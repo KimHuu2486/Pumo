@@ -23,3 +23,6 @@ submissions/**/ai-usage.md
 submissions/**/commit-history.md
 .DS_Store
 *.log
+
+# Personal prompts
+/prompt/
