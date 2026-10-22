@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content="pandoc" />
+    <title>$project$ · $title$</title>
+    $for(css)$
+    <link rel="stylesheet" href="$css$" />
+    $endfor$ $if(highlighting-css)$
+    <style>
+      $highlighting-css$
+    </style>
+    $endif$
+  </head>
+  <body>
+    <header class="report-cover">
+      <p class="institution">$institution$</p>
+      <p class="course">$course$</p>
+      <div class="cover-title">
+        <p class="report-kind">$title$</p>
+        <p class="project-name">$project$</p>
+        <p class="assistant">Trợ lý AI: $assistant$</p>
+      </div>
+      <p class="group">Nhóm $group$ · $class$</p>
+      <table class="members" aria-label="Thành viên nhóm">
+        <thead>
+          <tr>
+            <th scope="col">MSSV</th>
+            <th scope="col">Họ và tên</th>
+          </tr>
+        </thead>
+        <tbody>
+          $for(members)$
+          <tr>
+            <td>$members.student-id$</td>
+            <td>$members.name$</td>
+          </tr>
+          $endfor$
+        </tbody>
+      </table>
+      $if(draft)$
+      <p class="draft-note">
+        Bản nháp · Nhóm cần rà soát và hoàn thiện trước khi nộp
+      </p>
+      $endif$
+    </header>
+    $if(toc)$
+    <nav id="TOC" role="doc-toc" aria-label="Mục lục">
+      <p class="toc-title">Mục lục</p>
+      $table-of-contents$
+    </nav>
+    $endif$
+    <main id="report-content">$body$</main>
+    <footer class="report-footer">
+      $project$ · $title$ · Nhóm $group$ · $class$
+    </footer>
+  </body>
+</html>

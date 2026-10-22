@@ -20,7 +20,7 @@
     "report:ai": "python3 scripts/docs/report.py ai --template template0",
     "contributions": "python3 scripts/contributions/history.py --template template0",
     "submission:check": "python3 scripts/submission/package.py check --template template0",
-    "submission:zip": "python3 scripts/submission/package.py zip --template template0"
+    "submission:zip": "python3 scripts/submission/package.py zip --template template0 --pdf"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

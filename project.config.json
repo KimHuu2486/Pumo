@@ -1,6 +1,7 @@
 {
   "name": "Pumo",
   "assistant": "Pumi",
+  "institution": "Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM",
   "course": "Nhập môn Công nghệ Phần mềm",
   "class": "CNTN2024",
   "group": 9,
@@ -18,7 +19,7 @@
       "studentId": "24120059",
       "name": "Trần Kim Hữu",
       "github": "KimHuu2486",
-      "gitAuthors": []
+      "gitAuthors": ["24120059@student.hcmus.edu.vn"]
     },
     {
       "studentId": "24120228",

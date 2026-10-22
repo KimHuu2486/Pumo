@@ -1,12 +1,13 @@
 """Kiểm tra và xuất báo cáo Markdown theo thứ tự section đã cấu hình."""
 
 import argparse
+import json
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from reporting import (SECTIONS, check_links, load_config, local_path, output_directory,
-                       prepare_sections, record_artifacts, render, section_paths,
+                       prepare_sections, record_artifacts, render, report_styles, section_paths,
                        template_config)
 
 
@@ -24,11 +25,22 @@ def build_report(root: Path, key: str, format_name: str, engine: str | None) -> 
     paths = section_paths(root, key)
     config = load_config(root)
     output = output_directory(root, key)
-    merged, assets = prepare_sections(root, paths, output)
-    metadata = f"# {config['name']} — {template_config(root, key)['title']}\n\n{config['course']} · {config['class']} · Nhóm {config['group']}\n\n"
-    artifacts = render(root, output, "report", metadata + merged, format_name, engine)
+    merged, assets = prepare_sections(root, paths, output, report=True)
+    settings = template_config(root, key)
+    metadata = {
+        "title": settings["title"], "project": config["name"],
+        "assistant": config["assistant"], "institution": config["institution"],
+        "course": config["course"], "class": config["class"], "group": str(config["group"]),
+        "members": [{"student-id": member["studentId"], "name": member["name"]} for member in config["members"]],
+        "draft": not settings.get("reviewConfirmed", False),
+    }
+    # JSON is a YAML subset: preserve Vietnamese and quote configuration values safely.
+    content = "---\n" + json.dumps(metadata, ensure_ascii=False, indent=2) + "\n---\n\n" + merged
+    artifacts = render(root, output, "report", content, format_name, engine, report=True)
     artifacts += [output / "assets" / path.relative_to(root) for path in assets]
     sources = [root / "project.config.json", paths[0].parent / "index.md", *paths, *assets]
+    if format_name == "html":
+        sources += report_styles(root)
     record_artifacts(root, key, "report", sources, artifacts)
     print(f"Đã xuất bản nháp báo cáo tại {output.relative_to(root)}; chưa xác nhận hoàn thành.")
 

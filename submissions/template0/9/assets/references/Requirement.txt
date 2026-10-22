@@ -1,0 +1,110 @@
+
+Chào các bạn,
+
+Dưới đây là một số thông tin và hướng dẫn liên quan đến việc thực hiện project môn học. Các nhóm vui lòng đọc kỹ và thực hiện theo hướng dẫn.
+
+1. Phân công giáo viên thực hành
+Các nhóm sẽ được phân công cho một trong hai giáo viên thực hành (GVTH). Xem trong file Google Sheet.
+
+Thầy Ngô Ngọc Đăng Khoa: nndkhoa@fit.hcmus.edu.vn
+
+Thầy Hồ Tuấn Thanh: htthanh@fit.hcmus.edu.vn
+
+2. Kênh liên lạc và trao đổi
+Mỗi GVTH sẽ thông báo cách thức liên lạc và trao đổi với các nhóm do mình phụ trách.
+
+Riêng các nhóm do thầy Thanh phụ trách sẽ trao đổi thông qua Moodle Forum.
+
+3. Office Hours
+Cả thầy Khoa và thầy Thanh đều có Office Hours (online) hằng tuần để hỗ trợ các nhóm trong quá trình thực hiện project.
+
+Khi cần trao đổi trực tiếp, các nhóm vui lòng liên hệ và đặt lịch hẹn trước với GVTH phụ trách.
+
+4. Đề xuất ý tưởng project
+Các nhóm chủ động đề xuất ý tưởng project, dựa trên việc tham khảo một hệ thống hoặc sản phẩm nổi tiếng đang được sử dụng trong thực tế.
+
+Các nhóm có thể tham khảo giao diện người dùng (UI), luồng xử lý (workflow) và các chức năng của hệ thống đó để xây dựng project của mình.
+
+5. Phạm vi và độ phức tạp của project
+Project không cần có quá nhiều chức năng. Thông thường, dưới 5 nhóm chức năng chính là phạm vi phù hợp. Authentication được tính là một nhóm chức năng bao gồm: đăng ký, đăng nhập, đăng xuất, user profile, reset password.
+
+Tuy nhiên, các nhóm cần tập trung vào những chức năng cốt lõi, quan trọng và có độ phức tạp kỹ thuật nhất định, thay vì phát triển nhiều chức năng đơn giản nhưng thiếu chiều sâu. Nhóm chức năng vẫn phải đảm bảo mục đích sử dụng của người dùng, tránh việc demo kỹ thuật quá đà nhưng lại không có ý nghĩa sử dụng.
+
+6. Quản lý công việc và mã nguồn
+Các nhóm cần sử dụng:
+
+Trello hoặc Jira: Để lập kế hoạch, phân công và theo dõi tiến độ thực hiện công việc.
+
+Git: Để quản lý mã nguồn (source code) và các báo cáo (report) được viết bằng Markdown trong suốt quá trình thực hiện project. Nhắc lại: vì report được viết bằng Markdown nên cũng sẽ quản lý việc viết report bằng Git
+
+Lưu ý quan trọng: Mức độ đóng góp của từng sinh viên sẽ được xem xét thông qua lịch sử làm việc và các bằng chứng đóng góp, trong đó có Git commit history.
+
+Sinh viên cho rằng mình có tham gia project nhưng không có Git commit, hoặc có rất ít commit mà không có bằng chứng đóng góp phù hợp, có thể bị đánh giá rất thấp về mức độ tham gia.
+
+7. Yêu cầu về sự tham gia của từng thành viên
+Mỗi thành viên trong nhóm đều phải trực tiếp tham gia vào tất cả các công đoạn của quy trình phát triển phần mềm (SDLC), bao gồm phân tích yêu cầu, thiết kế, lập trình, kiểm thử và viết báo cáo.
+
+Cụ thể:
+
+Phân tích yêu cầu: Mỗi thành viên đều phải trực tiếp tham gia viết Requirements, User Stories, Use Case Specifications, v.v.
+
+Thiết kế hệ thống: Mỗi thành viên đều phải tham gia thiết kế các thành phần của hệ thống.
+
+Cài đặt: Mỗi thành viên đều phải trực tiếp viết code, không phân chia theo kiểu chỉ một số thành viên phụ trách lập trình.
+
+Kiểm thử: Mỗi thành viên đều phải tham gia xây dựng và thực hiện các test cases.
+
+Viết báo cáo: Mỗi thành viên đều phải tham gia biên soạn và cập nhật tài liệu của project.
+
+Lưu ý quan trọng:
+
+Các nhóm được phép phân chia công việc theo chức năng, module hoặc mức độ phức tạp, nhưng không được phân chia theo kiểu mỗi thành viên chỉ phụ trách một công đoạn duy nhất (ví dụ: một người chỉ viết tài liệu, một người chỉ thiết kế, một người chỉ lập trình).
+
+Mỗi thành viên phải có bằng chứng đóng góp thực tế ở từng công đoạn, thể hiện qua Git commit history, Trello/Jira và các sản phẩm tương ứng.
+
+Mức độ tham gia và chất lượng đóng góp của từng thành viên sẽ được xem xét khi đánh giá điểm cá nhân.
+
+Mục tiêu của yêu cầu này là bảo đảm mỗi sinh viên đều có cơ hội thực hành đầy đủ quy trình phát triển phần mềm, thay vì chỉ thực hiện một phần công việc chuyên biệt trong nhóm.
+
+8. Tài liệu, biểu mẫu và quy định nộp bài
+Trong thư mục Drive / Public, GVTH đã công bố:
+
+Danh sách phân nhóm.
+
+Các biểu mẫu (templates) cần thực hiện.
+
+Lịch trình và thời hạn nộp từng biểu mẫu.
+
+Các nhóm cần tuân thủ các quy định sau:
+
+Định dạng gốc: Tất cả báo cáo phải được viết bằng Markdown (.md), không sử dụng Microsoft Word (.docx).
+
+Định dạng trình bày: Các báo cáo Markdown cần được render sang PDF (.pdf) hoặc HTML (.html).
+
+Báo cáo sử dụng AI: File Markdown (.md) và PDF (.pdf) hoặc HTML (.html) trình bày quá trình sử dụng AI trong project.
+
+Git commit history: File Markdown (.md) và PDF (.pdf) hoặc HTML (.html) chứa danh sách commit của mỗi thành viên. Ghi rõ MSSV - Git username của mỗi thành viên.
+
+Yêu cầu nộp bài: Nộp đầy đủ các file nêu trên. Zip bài nộp thành file có dạng GroupID.zip. Không nhận bài nộp dạng link Drive. Link nộp bài nộp được tối đa 20 files và 20 MB / file. Nếu file zip bài nộp trên 20 MB, nhóm SV cần dùng chức năng split and zip trên các tool nén / giải nén file thông dụng.
+
+GVTH sẽ sử dụng công cụ AI để hỗ trợ rà soát sơ bộ nội dung Markdown, sau đó trực tiếp đọc và đánh giá báo cáo thông qua phiên bản PDF/HTML.
+
+Vì vậy, các nhóm cần bảo đảm nội dung giữa các phiên bản nhất quán, đồng thời kiểm tra kỹ chất lượng trình bày của phiên bản PDF/HTML trước khi nộp.
+
+9. Quy định về sử dụng AI
+Các nhóm được phép sử dụng các công cụ AI trong quá trình thực hiện project, bao gồm hỗ trợ phân tích, thiết kế, lập trình, kiểm thử và viết báo cáo.
+
+Tuy nhiên, cần tuân thủ các nguyên tắc sau:
+
+Minh bạch: Khai báo việc sử dụng AI theo tài liệu AI Usage Guideline của môn học.
+
+Kiểm tra: Chủ động đọc, kiểm tra, đánh giá và hiệu chỉnh các nội dung do AI tạo ra.
+
+Trách nhiệm: Chịu trách nhiệm về tính chính xác, chất lượng và tính phù hợp của toàn bộ sản phẩm, kể cả những nội dung được tạo ra với sự hỗ trợ của AI.
+
+Việc sử dụng AI không thay thế trách nhiệm học tập, khả năng hiểu và giải thích sản phẩm của từng thành viên trong nhóm.
+
+Đề nghị các nhóm đọc kỹ các hướng dẫn trên, chủ động phối hợp với GVTH phụ trách và tuân thủ lịch trình thực hiện project.
+
+Trân trọng,
+Thanh

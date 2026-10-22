@@ -2,8 +2,10 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import zipfile
@@ -124,13 +126,79 @@ def readiness(root: Path, key: str) -> list[str]:
     return errors
 
 
-def create_archive(root: Path, key: str, draft: bool) -> Path:
+def validate_submission_destination(root: Path, folder: Path, archive: Path) -> None:
+    """Reject unsafe existing destinations before staging a replacement.
+
+    Args:
+        root: Checked project root.
+        folder: Exact group folder to replace.
+        archive: Exact group ZIP to replace.
+    Returns:
+        None.
+    Raises:
+        ValueError: If either target has the wrong type or contains a symlink.
+    """
+    local_path(root, folder.relative_to(root))
+    local_path(root, archive.relative_to(root))
+    if folder.exists() and not folder.is_dir():
+        raise ValueError(f"Đích thư mục không hợp lệ: {folder.relative_to(root)}")
+    if archive.exists() and not archive.is_file():
+        raise ValueError(f"Đích ZIP không hợp lệ: {archive.relative_to(root)}")
+    if folder.exists():
+        for directory, children, files in os.walk(folder, followlinks=False):
+            for name in children + files:
+                local_path(root, (Path(directory) / name).relative_to(root))
+
+
+def publish_submission(staging: Path, folder: Path, archive: Path) -> None:
+    """Replace the staged group folder and ZIP, rolling back on publication errors.
+
+    Args:
+        staging: Sibling workspace containing the new group folder and ZIP.
+        folder: Final group directory.
+        archive: Final ZIP path.
+    Returns:
+        None.
+    Raises:
+        OSError: If publication fails and rollback succeeds.
+        ValueError: If rollback fails; backups stay in staging for recovery.
+    """
+    old_folder = staging / "previous-folder"
+    old_archive = staging / "previous.zip"
+    folder_published = False
+    archive_published = False
+    try:
+        if folder.exists():
+            folder.replace(old_folder)
+        if archive.exists():
+            archive.replace(old_archive)
+        (staging / folder.name).replace(folder)
+        folder_published = True
+        (staging / archive.name).replace(archive)
+        archive_published = True
+    except OSError:
+        try:
+            if archive_published:
+                archive.unlink()
+            if folder_published:
+                shutil.rmtree(folder)
+            if old_folder.exists():
+                old_folder.replace(folder)
+            if old_archive.exists():
+                old_archive.replace(archive)
+        except OSError as error:
+            raise ValueError(f"Không thể khôi phục đầy đủ; giữ bản cũ trong {staging}") from error
+        raise
+
+
+def create_archive(root: Path, key: str, draft: bool, include_pdf: bool = False) -> Path:
     """Tạo GroupID.zip trong đợt được chọn, không chặn vì dung lượng.
 
     Args:
         root: Root workspace.
         key: Đợt nộp.
         draft: Cho phép hồ sơ chưa đầy đủ và ghi cảnh báo rõ ràng.
+        include_pdf: In đủ ba PDF từ HTML đã được kiểm chứng trước khi đóng gói.
     Returns:
         File ZIP được tạo thành công.
     Raises:
@@ -140,6 +208,12 @@ def create_archive(root: Path, key: str, draft: bool) -> Path:
     group_id = str(config.get("groupId", ""))
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", group_id):
         raise ValueError("GroupID phải được nhóm xác nhận, không để trống hoặc chứa đường dẫn")
+    destination = local_path(root, Path("submissions") / key / f"{group_id}.zip")
+    group_folder = local_path(root, Path("submissions") / key / group_id)
+    validate_submission_destination(root, group_folder, destination)
+    if include_pdf:
+        from pdf_export import export_pdfs
+        export_pdfs(root, key)
     errors = readiness(root, key)
     if errors and not draft:
         raise ValueError("Hồ sơ chưa sẵn sàng:\n" + "\n".join(errors))
@@ -156,24 +230,38 @@ def create_archive(root: Path, key: str, draft: bool) -> Path:
                 if path.is_relative_to(output / "assets") and path.is_file():
                     files.append(path)
     files = [local_path(root, path.relative_to(root)) for path in files]
-    destination = local_path(root, Path("submissions") / key / f"{group_id}.zip")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if draft:
         print("CẢNH BÁO: ZIP bản nháp, không xác nhận hồ sơ sẵn sàng nộp.")
         for error in errors:
             print(f"- {error}")
-    with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".zip", delete=False) as stream:
-        temporary = Path(stream.name)
+    staging = Path(tempfile.mkdtemp(prefix=f".{group_id}-", dir=destination.parent))
+    success = False
     try:
-        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(set(files)):
-                archive.write(path, arcname=path.relative_to(output).as_posix())
-            if draft:
-                archive.writestr("DRAFT.txt", "Bản nháp, chưa sẵn sàng nộp.\n" + "\n".join(errors) + "\n")
-        temporary.replace(destination)
+        staged_folder = staging / group_id
+        staged_folder.mkdir()
+        for path in sorted(set(files)):
+            target = staged_folder / path.relative_to(output)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+        if draft:
+            (staged_folder / "DRAFT.txt").write_text("Bản nháp, chưa sẵn sàng nộp.\n" + "\n".join(errors) + "\n", encoding="utf-8")
+        staged_zip = staging / destination.name
+        with zipfile.ZipFile(staged_zip, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(staged_folder.rglob("*")):
+                if path.is_file():
+                    archive.write(path, arcname=path.relative_to(staged_folder).as_posix())
+        with zipfile.ZipFile(staged_zip) as archive:
+            if archive.testzip() is not None:
+                raise ValueError("ZIP mới không vượt qua kiểm tra CRC; giữ nguyên bộ cũ")
+        validate_submission_destination(root, group_folder, destination)
+        publish_submission(staging, group_folder, destination)
+        success = True
     finally:
-        if temporary.exists():
-            temporary.unlink()
+        # A failed rollback must never delete the only surviving old outputs.
+        if success or not ((staging / "previous-folder").exists() or (staging / "previous.zip").exists()):
+            shutil.rmtree(staging)
+    print(f"Đã thay thư mục {group_folder.relative_to(root)} bằng bộ mới.")
     print(f"Đã tạo {destination.relative_to(root)} ({destination.stat().st_size} byte)")
     if destination.stat().st_size > config["sizeLimitBytes"]:
         print(f"CẢNH BÁO: ZIP vượt {config['sizeLimitBytes']} byte; tự chia file trước khi nộp. ZIP vẫn được tạo.")
@@ -193,11 +281,12 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--template", choices=tuple(SECTIONS), default="template0")
     parser.add_argument("--draft", action="store_true")
+    parser.add_argument("--pdf", action="store_true", help="In 3 PDF A4 từ HTML bằng Chromium đã cài trước khi đóng gói")
     args = parser.parse_args()
     try:
         root = args.root.resolve()
         if args.command == "zip":
-            create_archive(root, args.template, args.draft)
+            create_archive(root, args.template, args.draft, args.pdf)
         else:
             errors = readiness(root, args.template)
             if errors:

@@ -87,7 +87,7 @@ def section_paths(root: Path, key: str) -> list[Path]:
     """
     folder = local_path(root, template_config(root, key)["directory"])
     content = (folder / "index.md").read_text(encoding="utf-8")
-    entries = re.findall(r"^\d+\. \[[^\]]+\]\(([^)]+)\)\s*$", content, re.MULTILINE)
+    entries = re.findall(r"^[ \t]*\d+\. \[[^\]]+\]\(([^)]+)\)[ \t]*$", content, re.MULTILINE)
     required = [f"{number:02}-{name}.md" for number, name in enumerate(SECTIONS[key], 1)]
     missing = [name for name in required if name not in entries]
     if missing:
@@ -97,12 +97,20 @@ def section_paths(root: Path, key: str) -> list[Path]:
     if [name for name in entries if name in required] != required:
         raise ValueError(f"{key}: sai thứ tự section bắt buộc")
     paths = []
+    active_section = None
     for entry in entries:
         path = local_path(root, folder.relative_to(root) / entry)
         if not path.is_relative_to(folder) or path.suffix != ".md":
             raise ValueError(f"Section ngoài template hoặc sai định dạng: {entry}")
         if not path.is_file() or not path.read_text(encoding="utf-8").strip():
             raise ValueError(f"Section thiếu hoặc trống: {entry}")
+        if path in paths:
+            raise ValueError(f"{key}: section trùng trong index.md: {entry}")
+        relative = path.relative_to(folder)
+        if entry in required:
+            active_section = path.stem
+        elif len(relative.parts) < 2 or relative.parts[0] != active_section:
+            raise ValueError(f"Section con phải nằm ngay sau mục chính tương ứng: {entry}")
         paths.append(path)
     return paths
 
@@ -286,6 +294,10 @@ def check_links(root: Path) -> list[str]:
     excluded = {".git", ".tools", ".work", ".superpowers", "node_modules", "build", "dist", "coverage", "playwright-report", "test-results", "prompt"}
     for directory, children, files in os.walk(root):
         children[:] = [name for name in children if name not in excluded]
+        relative = Path(directory).relative_to(root)
+        if len(relative.parts) == 2 and relative.parts[0] == "submissions" and relative.parts[1] in SECTIONS:
+            # Group folders are generated copies, with Pandoc IDs rather than GFM IDs.
+            children[:] = []
         for name in files:
             if name.endswith(".md"):
                 paths.append(local_path(root, (Path(directory) / name).relative_to(root)))
@@ -314,19 +326,33 @@ def check_links(root: Path) -> list[str]:
     return errors
 
 
-def prepare_sections(root: Path, paths: list[Path], output: Path) -> tuple[str, list[Path]]:
+def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: bool = False) -> tuple[str, list[Path]]:
     """Chuẩn hóa link theo nguồn trước khi ghép và sao chép assets local.
 
     Args:
         root: Root workspace.
         paths: Section theo thứ tự manifest.
         output: Thư mục output đã được kiểm tra.
+        report: Kiểm tra cấp heading của báo cáo chính, không áp dụng cho AI Log.
     Returns:
         Markdown ghép và danh sách nguồn assets đã sử dụng.
     Raises:
         ValueError: Nếu link hỏng hoặc Markdown liên kết chưa có trong manifest.
     """
     documents = {path: markdown_ast(root, path.read_text(encoding="utf-8")) for path in paths}
+    if report:
+        previous_level = 0
+        for path, document in documents.items():
+            levels = [node["c"][0] for node in ast_nodes(document) if node["t"] == "Header"]
+            primary = path.parent == paths[0].parent
+            if primary and (not levels or levels[0] != 1 or levels.count(1) != 1):
+                raise ValueError(f"Section chính cần đúng một heading cấp 1 ở đầu: {path.name}")
+            if not primary and 1 in levels:
+                raise ValueError(f"Section con chỉ được chứa heading cấp 2 trở xuống: {path.name}")
+            for level in levels:
+                if level > previous_level + 1:
+                    raise ValueError(f"Heading bị nhảy cấp trong {path.name}: H{previous_level} → H{level}")
+                previous_level = level
     first_anchors = {}
     anchors = {}
     for index, (path, document) in enumerate(documents.items(), 1):
@@ -360,19 +386,38 @@ def prepare_sections(root: Path, paths: list[Path], output: Path) -> tuple[str, 
                 raise ValueError(f"Thêm section được liên kết vào index.md: {path.relative_to(root)}")
             else:
                 relative = path.relative_to(root)
-                if relative.parts[0] not in ("docs", "references") or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf", ".docx"):
+                text_reference = relative.parts[0] == "references" and path.suffix.lower() == ".txt"
+                if relative.parts[0] not in ("docs", "references") or (not text_reference and path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf", ".docx")):
                     raise ValueError(f"Không đóng gói nguồn ngoài assets/tài liệu: {relative}")
                 destination = local_path(root, (output / "assets" / relative).relative_to(root))
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, destination)
                 node["c"][-1][0] = destination.relative_to(output).as_posix() + ("#" + fragment if fragment else "")
-                assets.append(path)
+                if path not in assets:
+                    assets.append(path)
         # Pandoc Markdown preserves explicit unique heading IDs; GFM drops them.
         parts.append(pandoc(root, ["--from=json", "--to=markdown", "--wrap=none"], json.dumps(document)))
     return "\n\n".join(parts), assets
 
 
-def render(root: Path, output: Path, stem: str, content: str, format_name: str, engine: str | None) -> list[Path]:
+def report_styles(root: Path) -> list[Path]:
+    """Locate shared presentation sources inside the checked workspace.
+
+    Args:
+        root: Root workspace containing the local HTML template and CSS.
+    Returns:
+        Template and stylesheet paths, also used for source snapshots.
+    Raises:
+        ValueError: If a presentation source is absent or unsafe.
+    """
+    paths = [local_path(root, f"scripts/docs/templates/report.{extension}") for extension in ("html", "css")]
+    for path in paths:
+        if not path.is_file():
+            raise ValueError(f"Thiếu template báo cáo: {path.relative_to(root)}")
+    return paths
+
+
+def render(root: Path, output: Path, stem: str, content: str, format_name: str, engine: str | None, *, report: bool = False) -> list[Path]:
     """Xuất Markdown và HTML/PDF từ cùng một nguồn.
 
     Args:
@@ -382,6 +427,7 @@ def render(root: Path, output: Path, stem: str, content: str, format_name: str, 
         content: Markdown đã chuẩn hóa đường dẫn.
         format_name: md, html hoặc pdf.
         engine: PDF engine tùy chọn, phải tồn tại.
+        report: Dùng bìa, TOC và numbering cho HTML báo cáo chính của cả bốn đợt.
     Returns:
         Những artifact vừa tạo thành công.
     """
@@ -390,10 +436,15 @@ def render(root: Path, output: Path, stem: str, content: str, format_name: str, 
     if format_name == "md":
         return [markdown]
     # Resource path affects embedding, not Markdown link rebasing.
-    args = ["--from=markdown-raw_html", "--standalone", "--metadata=lang:vi", "--metadata=title:Pumo", f"--resource-path={output}"]
+    args = ["--from=markdown-raw_html", "--standalone", "--metadata=lang:vi", f"--resource-path={output}"]
+    if not report:
+        args.append("--metadata=title:Pumo")
     target = output / f"{stem}.{format_name}"
     local_path(root, target.relative_to(root))
     if format_name == "html":
+        if report:
+            template, stylesheet = report_styles(root)
+            args.extend(["--template", str(template), "--css", str(stylesheet), "--toc", "--toc-depth=3", "--number-sections"])
         rendered = pandoc(root, [*args, "--to=html5", "--embed-resources"], content)
         write_output(root, target, rendered)
     else:

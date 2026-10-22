@@ -1,9 +1,11 @@
 """Kiểm thử hành vi công cụ báo cáo bằng dữ liệu tạm, không dùng hồ sơ nhóm."""
 
 import json
+import html
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
 
 
 class ReportToolsTest(unittest.TestCase):
@@ -36,10 +39,16 @@ class ReportToolsTest(unittest.TestCase):
             links = []
             for number, name in enumerate(names, 1):
                 filename = f"{number:02}-{name}.md"
-                (folder / filename).write_text(f"# {number}. {name}\n\nNội dung thử nghiệm riêng.\n")
+                (folder / filename).write_text(f"# {name}\n\nNội dung thử nghiệm riêng.\n")
                 links.append(f"{number}. [{name}]({filename})")
             (folder / "index.md").write_text("# Sections\n\n" + "\n".join(links) + "\n")
         self.save_config()
+        styles = ROOT / "scripts/docs/templates"
+        if styles.is_dir():
+            shutil.copytree(styles, self.root / "scripts/docs/templates")
+        pdf_helper = ROOT / "scripts/docs/print-pdf.mjs"
+        if pdf_helper.is_file():
+            shutil.copyfile(pdf_helper, self.root / "scripts/docs/print-pdf.mjs")
 
     def tearDown(self):
         """Dọn fixture do test tạo; input: none; Returns: None."""
@@ -61,7 +70,8 @@ class ReportToolsTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-B", str(ROOT / script), *args, "--root", str(self.root)],
             capture_output=True, text=True, timeout=30,
-            env={**os.environ, "PATH": str(ROOT / ".tools/pandoc/bin") + os.pathsep + os.environ["PATH"]},
+            env={**os.environ, "PATH": str(ROOT / ".tools/pandoc/bin") + os.pathsep + os.environ["PATH"],
+                 "PLAYWRIGHT_BROWSERS_PATH": str(ROOT / ".tools/ms-playwright")},
         )
 
     def make_artifacts(self):
@@ -234,7 +244,7 @@ class ReportToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         output = self.root / "build/reports/template0"
         self.assertIn("data:image/png;base64,", (output / "report.html").read_text())
-        self.assertIn("(#section-3-3-proposed-solution)", (output / "report.md").read_text())
+        self.assertIn("(#section-3-proposed-solution)", (output / "report.md").read_text())
         asset_copy = output / "assets" / asset.relative_to(self.root)
         self.assertEqual(asset_copy.read_bytes(), asset.read_bytes())
 
@@ -396,9 +406,438 @@ class ReportToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         content = (self.root / "build/reports/template0/report.html").read_text()
         target = re.search(r'href="#([^"]+)">Target fixture</a>', content).group(1)
-        details = re.findall(r'<h2 id="([^"]+)">Details</h2>', content)
+        details = re.findall(r'<h2[^>]*id="([^"]+)"[^>]*>(?:<span[^>]*>[^<]*</span>\s*)?Details</h2>', content)
         self.assertEqual(len(details), 2)
         self.assertEqual(target, details[1])
+
+    def nested_sections(self):
+        """Create nested report sources with a cross-file link and a local image.
+
+        Returns:
+            Template directory containing hand-ordered child sections.
+        """
+        import base64
+        folder = self.root / self.config["templates"]["template0"]["directory"]
+        child = folder / "03-proposed-solution"
+        child.mkdir()
+        (child / "01-software.md").write_text("## Software\n\nSoftware fixture.\n")
+        (child / "02-features.md").write_text("### Features\n\nFeature fixture.\n\n[Hardware](03-hardware.md)\n\n![Local pixel](../assets/pixel.png)\n")
+        (child / "03-hardware.md").write_text("## Hardware\n\nHardware fixture.\n")
+        (folder / "assets").mkdir()
+        (folder / "assets/pixel.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII="))
+        manifest = folder / "index.md"
+        content = manifest.read_text().replace(
+            "3. [proposed-solution](03-proposed-solution.md)",
+            "3. [proposed-solution](03-proposed-solution.md)\n"
+            "   1. [Software](03-proposed-solution/01-software.md)\n"
+            "   2. [Features](03-proposed-solution/02-features.md)\n"
+            "   3. [Hardware](03-proposed-solution/03-hardware.md)",
+        )
+        manifest.write_text(content)
+        return folder
+
+    def heading_text(self, markup):
+        """Read visible text without tying tests to Pandoc's attribute order.
+
+        Args:
+            markup: HTML heading or link markup.
+        Returns:
+            Normalized visible text.
+        """
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", "", markup)).split())
+
+    def test_nested_manifest_preserves_order_links_and_assets(self):
+        """Catch skipped nested includes, wrong source rebasing and duplicate headings.
+
+        Returns:
+            None.
+        """
+        self.nested_sections()
+        result = self.run_cli("scripts/docs/report.py", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "build/reports/template0"
+        markdown = (output / "report.md").read_text()
+        self.assertIn("Software fixture.", markdown)
+        self.assertLess(markdown.index("Software fixture."), markdown.index("Feature fixture."))
+        self.assertLess(markdown.index("Hardware fixture."), markdown.index("# development-plan"))
+        rendered = (output / "report.html").read_text()
+        target = re.search(r'<a href="#([^"]+)">Hardware</a>', rendered).group(1)
+        self.assertRegex(rendered, rf'<h2[^>]*id="{target}"')
+        self.assertIn("data:image/png;base64,", rendered)
+        self.assertEqual(len(re.findall(r'<h1[^>]*id="section-', rendered)), 5)
+        self.assertEqual(len(list((output / "assets").rglob("pixel.png"))), 1)
+
+    def test_children_cannot_be_merged_under_another_primary_section(self):
+        """Reject a manifest that silently assigns solution text to development.
+
+        Returns:
+            None.
+        """
+        folder = self.nested_sections()
+        path = folder / "index.md"
+        content = path.read_text().replace("   1. [Software](03-proposed-solution/01-software.md)\n", "")
+        path.write_text(content + "\n6. [Misplaced](03-proposed-solution/01-software.md)\n")
+        result = self.run_cli("scripts/docs/report.py", "check")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_duplicate_normalized_manifest_path_is_rejected(self):
+        """Catch an alias that would otherwise repeat a source or hide a duplicate.
+
+        Returns:
+            None.
+        """
+        folder = self.root / self.config["templates"]["template0"]["directory"]
+        with (folder / "index.md").open("a") as stream:
+            stream.write("6. [Duplicate](./05-staffing-and-costs.md)\n")
+        result = self.run_cli("scripts/docs/report.py", "check")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_child_cannot_add_a_sixth_primary_heading(self):
+        """Keep the official heading structure when a contributor edits a child.
+
+        Returns:
+            None.
+        """
+        folder = self.nested_sections()
+        (folder / "03-proposed-solution/01-software.md").write_text("# Incorrect primary\n")
+        result = self.run_cli("scripts/docs/report.py", "build")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_heading_level_cannot_skip_software_parent(self):
+        """Reject a structure that would produce numbering such as 3.0.1.
+
+        Returns:
+            None.
+        """
+        folder = self.nested_sections()
+        (folder / "03-proposed-solution/01-software.md").write_text("### Missing parent\n")
+        result = self.run_cli("scripts/docs/report.py", "build")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_cover_and_numbered_toc_match_content_on_all_templates(self):
+        """Catch title-as-section errors and numbering that differs from the TOC.
+
+        Returns:
+            None.
+        """
+        self.nested_sections()
+        for key in self.config["templates"]:
+            with self.subTest(template=key):
+                result = self.run_cli("scripts/docs/report.py", "build", "--template", key)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                rendered = (self.root / f"build/reports/{key}/report.html").read_text()
+                self.assertIn('class="report-cover"', rendered)
+                self.assertIn("Nguyễn Đắc Nhất", rendered)
+                self.assertIn("24120011", rendered)
+                self.assertIn("Pumi", rendered)
+                self.assertIn(self.config["templates"][key]["title"], rendered)
+                toc = re.search(r'<nav[^>]*id="TOC"[^>]*>(.*?)</nav>', rendered, re.S)
+                self.assertIsNotNone(toc)
+                links = re.findall(r'<a href="#([^"]+)"[^>]*>(.*?)</a>', toc.group(1), re.S)
+                headings = re.findall(r'<h([1-3])[^>]*id="([^"]+)"[^>]*>(.*?)</h[1-3]>', rendered, re.S)
+                self.assertEqual([(anchor, self.heading_text(label)) for anchor, label in links],
+                                 [(anchor, self.heading_text(label)) for _, anchor, label in headings])
+                self.assertEqual(self.heading_text(headings[0][2]), "1 member-assessment")
+                self.assertIn("@page", rendered)
+                self.assertNotRegex(rendered, r'<(?:script|link)\b[^>]*(?:src|href)="https?://')
+                if key == "template0":
+                    self.assertEqual([self.heading_text(label) for _, _, label in headings], [
+                        "1 member-assessment", "2 problem-statement", "3 proposed-solution",
+                        "3.1 Software", "3.1.1 Features", "3.2 Hardware",
+                        "4 development-plan", "5 staffing-and-costs",
+                    ])
+
+    def test_auxiliary_reports_remain_unnumbered(self):
+        """Prevent the report's cover/numbering options from leaking into AI/Git output.
+
+        Returns:
+            None.
+        """
+        output, _ = self.complete_fixture()
+        for stem in ("ai-usage", "commit-history"):
+            rendered = (output / f"{stem}.html").read_text()
+            self.assertNotIn('class="header-section-number"', rendered)
+            self.assertNotIn('class="report-cover"', rendered)
+
+    def test_style_changes_invalidate_report_snapshot(self):
+        """Require a rebuild after CSS changes instead of packaging stale report HTML.
+
+        Returns:
+            None.
+        """
+        output, _ = self.complete_fixture()
+        state = json.loads((output / "source-snapshot.json").read_text())
+        self.assertIn("scripts/docs/templates/report.css", state["report"]["sources"])
+        with (self.root / "scripts/docs/templates/report.css").open("a") as stream:
+            stream.write("\n/* changed fixture style */\n")
+        result = self.run_cli("scripts/submission/package.py", "check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("report.css", result.stderr)
+
+    def test_official_text_reference_is_packaged_offline(self):
+        """Allow the course's text requirement without allowing private text sources.
+
+        Returns:
+            None.
+        """
+        reference = self.root / "references/Requirement.txt"
+        reference.parent.mkdir()
+        reference.write_text("Course requirement fixture.\n")
+        folder = self.root / self.config["templates"]["template0"]["directory"]
+        section = folder / "02-problem-statement.md"
+        with section.open("a") as stream:
+            stream.write("\n[Requirement](../../references/Requirement.txt)\n")
+        result = self.run_cli("scripts/docs/report.py", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "build/reports/template0"
+        self.assertEqual((output / "assets/references/Requirement.txt").read_text(), "Course requirement fixture.\n")
+        self.assertIn('href="assets/references/Requirement.txt"', (output / "report.html").read_text())
+        private = self.root / "private.txt"
+        private.write_text("Do not package this.")
+        with section.open("a") as stream:
+            stream.write("\n[Private](../../private.txt)\n")
+        result = self.run_cli("scripts/docs/report.py", "build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((output / "assets/private.txt").exists())
+
+    def test_replacement_folder_and_zip_have_identical_contents(self):
+        """Remove stale files only from the exact group folder being replaced.
+
+        Returns:
+            None.
+        """
+        self.make_artifacts()
+        old = self.root / "submissions/template0/9"
+        old.mkdir(parents=True)
+        (old / "stale.txt").write_text("old output")
+        neighbor = old.parent / "9 (2)"
+        neighbor.mkdir()
+        (neighbor / "keep.txt").write_text("unrelated output")
+        archive = old.with_suffix(".zip")
+        archive.write_bytes(b"previous archive")
+        result = self.run_cli("scripts/submission/package.py", "zip", "--draft")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((old / "stale.txt").exists())
+        self.assertEqual((neighbor / "keep.txt").read_text(), "unrelated output")
+        with zipfile.ZipFile(archive) as zipped:
+            files = {p.relative_to(old).as_posix(): p.read_bytes() for p in old.rglob("*") if p.is_file()}
+            self.assertEqual(files, {name: zipped.read(name) for name in zipped.namelist()})
+            self.assertIn("DRAFT.txt", files)
+
+    def test_submission_publication_error_restores_both_old_outputs(self):
+        """A failed ZIP replacement must roll back a newly published directory.
+
+        Returns:
+            None.
+        """
+        from submission.package import create_archive
+        self.make_artifacts()
+        folder = self.root / "submissions/template0/9"
+        folder.mkdir(parents=True)
+        (folder / "keep.txt").write_text("old folder")
+        archive = folder.with_suffix(".zip")
+        archive.write_bytes(b"old ZIP")
+        original = Path.replace
+
+        def fail_new_zip(path, target):
+            """Fail only publication, allowing rollback of the saved old ZIP.
+
+            Args:
+                path: Source of the rename.
+                target: Destination of the rename.
+            Returns:
+                Renamed path when this is not the simulated publication failure.
+            """
+            if path.name == "9.zip" and path.parent != archive.parent and Path(target) == archive:
+                raise OSError("fixture ZIP publish failure")
+            return original(path, target)
+
+        with patch.object(Path, "replace", fail_new_zip):
+            with self.assertRaises(OSError):
+                create_archive(self.root, "template0", True)
+        self.assertEqual((folder / "keep.txt").read_text(), "old folder")
+        self.assertEqual(archive.read_bytes(), b"old ZIP")
+        self.assertFalse((folder / "report.md").exists())
+
+    def test_submission_refuses_symlink_in_old_folder(self):
+        """Do not recursively replace a group folder containing a redirected asset.
+
+        Returns:
+            None.
+        """
+        self.make_artifacts()
+        folder = self.root / "submissions/template0/9"
+        folder.mkdir(parents=True)
+        outside = self.root / "private.txt"
+        outside.write_text("preserve me")
+        (folder / "link.txt").symlink_to(outside)
+        result = self.run_cli("scripts/submission/package.py", "zip", "--draft")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(outside.read_text(), "preserve me")
+        self.assertTrue((folder / "link.txt").is_symlink())
+
+    def test_failed_rollback_retains_the_only_old_copies_for_recovery(self):
+        """Keep backups if publication and restoration both fail.
+
+        Returns:
+            None.
+        """
+        from submission.package import create_archive
+        self.make_artifacts()
+        folder = self.root / "submissions/template0/9"
+        folder.mkdir(parents=True)
+        (folder / "keep.txt").write_text("old directory content")
+        archive = folder.with_suffix(".zip")
+        archive.write_bytes(b"old archive content")
+        original = Path.replace
+
+        def fail_publication_and_restore(path, target):
+            """Simulate a ZIP publish failure followed by a directory restore failure.
+
+            Args:
+                path: Source being renamed.
+                target: Destination being replaced.
+            Returns:
+                Renamed path outside the two simulated failures.
+            """
+            if path.name == "previous-folder" or (path.name == "9.zip" and path.parent != archive.parent):
+                raise OSError("fixture rollback failure")
+            return original(path, target)
+
+        with patch.object(Path, "replace", fail_publication_and_restore):
+            with self.assertRaisesRegex(ValueError, "giữ bản cũ"):
+                create_archive(self.root, "template0", True)
+        backups = list(folder.parent.glob(".9-*/previous-folder/keep.txt"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(), "old directory content")
+        self.assertEqual((backups[0].parent.parent / "previous.zip").read_bytes(), b"old archive content")
+
+    @unittest.skipUnless((ROOT / ".tools/ms-playwright").is_dir() and shutil.which("node"), "Local Chromium/Node not available")
+    def test_pdf_export_packages_three_real_pdfs_and_records_freshness(self):
+        """Exercise Chromium output and its inclusion in the folder, ZIP and snapshot.
+
+        Returns:
+            None.
+        """
+        output, _ = self.complete_fixture()
+        result = self.run_cli("scripts/submission/package.py", "zip", "--pdf")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        folder = self.root / "submissions/template0/9"
+        state = json.loads((output / "source-snapshot.json").read_text())
+        with zipfile.ZipFile(folder.with_suffix(".zip")) as zipped:
+            for stem in ("report", "ai-usage", "commit-history"):
+                pdf = output / f"{stem}.pdf"
+                self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
+                self.assertGreater(pdf.stat().st_size, 1000)
+                self.assertEqual(pdf.read_bytes(), zipped.read(f"{stem}.pdf"))
+                self.assertEqual(pdf.read_bytes(), (folder / pdf.name).read_bytes())
+                self.assertIn(pdf.relative_to(self.root).as_posix(), state[stem]["artifacts"])
+                self.assertIn("scripts/docs/print-pdf.mjs", state[stem]["sources"])
+                if stem != "report" and shutil.which("pdftotext"):
+                    first_page = subprocess.run(["pdftotext", "-f", "1", "-l", "1", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+                    self.assertIn("AI Usage" if stem == "ai-usage" else "Git commit history", first_page)
+        result = self.run_cli("scripts/submission/package.py", "check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with (output / "report.pdf").open("ab") as stream:
+            stream.write(b"tampered fixture")
+        result = self.run_cli("scripts/submission/package.py", "check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("report.pdf", result.stderr)
+
+    def test_pdf_failure_preserves_submission_and_does_not_register_partial_pdfs(self):
+        """A missing browser must fail before touching either old submission output.
+
+        Returns:
+            None.
+        """
+        output, _ = self.complete_fixture()
+        folder = self.root / "submissions/template0/9"
+        folder.mkdir(parents=True)
+        (folder / "keep.txt").write_text("original folder")
+        archive = folder.with_suffix(".zip")
+        archive.write_bytes(b"original ZIP")
+        before = (output / "source-snapshot.json").read_bytes()
+        result = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/submission/package.py"), "zip", "--pdf", "--root", str(self.root)],
+            capture_output=True, text=True, timeout=30,
+            env={**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(self.root / "missing-browsers")},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Chromium", result.stderr)
+        self.assertEqual((folder / "keep.txt").read_text(), "original folder")
+        self.assertEqual(archive.read_bytes(), b"original ZIP")
+        self.assertEqual((output / "source-snapshot.json").read_bytes(), before)
+        self.assertFalse(any(output.glob("*.pdf")))
+
+    def test_pdf_refuses_stale_html_even_in_draft_mode(self):
+        """Do not print an outdated HTML report into a new draft submission.
+
+        Returns:
+            None.
+        """
+        output, _ = self.complete_fixture()
+        (output / "report.html").write_text("modified after build")
+        result = self.run_cli("scripts/submission/package.py", "zip", "--draft", "--pdf")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("report.html", result.stderr)
+        self.assertFalse((self.root / "submissions/template0/9.zip").exists())
+
+    def test_pdf_rejects_reports_built_with_different_configuration_versions(self):
+        """Do not combine an old report with newly rebuilt history after a config edit.
+
+        Returns:
+            None.
+        """
+        from pdf_export import export_pdfs
+        self.complete_fixture()
+        self.config["course"] = "Changed fixture course"
+        self.save_config()
+        result = self.run_cli("scripts/contributions/history.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with patch("pdf_export.subprocess.run", side_effect=AssertionError("Browser must not print mixed builds")):
+            with self.assertRaisesRegex(ValueError, "project.config.json"):
+                export_pdfs(self.root, "template0")
+
+    def test_link_check_skips_submission_outputs_but_checks_submission_readme(self):
+        """Generated Markdown has Pandoc IDs, while maintained submission docs still need validation.
+
+        Returns:
+            None.
+        """
+        folder = self.root / "submissions/template0/9"
+        folder.mkdir(parents=True)
+        (folder / "report.md").write_text("# Rendered heading {#section-1-rendered}\n\n[Self](#section-1-rendered)\n")
+        result = self.run_cli("scripts/docs/report.py", "check", "--links")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.root / "submissions/README.md").write_text("[Broken](missing.md)\n")
+        result = self.run_cli("scripts/docs/report.py", "check", "--links")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("submissions/README.md", result.stderr)
+
+    @unittest.skipUnless((ROOT / ".tools/ms-playwright").is_dir() and shutil.which("node") and shutil.which("pdfinfo") and shutil.which("pdftotext"), "Chromium/Node/Poppler not available")
+    def test_pdf_attachment_references_do_not_embed_absolute_workspace_urls(self):
+        """Printed references must remain usable after the submission moves to another machine.
+
+        Returns:
+            None.
+        """
+        output, _ = self.complete_fixture()
+        reference = self.root / "references/Requirement.txt"
+        reference.parent.mkdir()
+        reference.write_text("Requirement fixture")
+        folder = self.root / self.config["templates"]["template0"]["directory"]
+        with (folder / "02-problem-statement.md").open("a") as stream:
+            stream.write("\n[Course requirement](../../references/Requirement.txt)\n")
+        result = self.run_cli("scripts/docs/report.py", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_cli("scripts/submission/package.py", "zip", "--pdf")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pdf = output / "report.pdf"
+        links = subprocess.run(["pdfinfo", "-url", str(pdf)], capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("file://", links)
+        text = subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+        self.assertIn("Course requirement", text)
+        self.assertIn("assets/references/Requirement.txt", text)
 
 
 if __name__ == "__main__":
