@@ -12,4 +12,4 @@ Quy trình chung là Issue → branch → thay đổi → kiểm tra → commit 
 6. Mở PR liên kết Issue, mô tả lý do, phạm vi, kiểm chứng và hạn chế theo [hướng dẫn PR](docs/guides/pull-request-guide.md).
 7. Reviewer kiểm tra, tác giả xử lý góp ý; chỉ merge khi review và kiểm tra bắt buộc đạt.
 
-Không commit secret, node_modules, output sinh ra hoặc khai giả minh chứng. Giữ nguyên nguồn prompt/references. Ghi lại AI đã sử dụng trong AI Log cá nhân theo [hướng dẫn AI](docs/guides/ai-usage-guide.md); nhóm tự xác nhận nội dung, đóng góp và chữ ký. Không tự điền Git identity hoặc tỷ lệ đóng góp cho thành viên khác.
+Không commit secret, node_modules, output sinh ra hoặc khai giả minh chứng. Giữ nguyên nguồn trong `references/`. Ghi lại AI đã sử dụng trong AI Log cá nhân theo [hướng dẫn AI](docs/guides/ai-usage-guide.md); nhóm tự xác nhận nội dung, đóng góp và chữ ký. Không tự điền Git identity hoặc tỷ lệ đóng góp cho thành viên khác.

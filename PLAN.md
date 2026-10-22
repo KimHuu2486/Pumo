@@ -21,7 +21,7 @@
 
 - Tài liệu AI được cung cấp thuộc Tư duy tính toán – CS10014; chỉ tham khảo trường khai báo tương thích, không coi lệnh cấm hoặc chế tài là quy định NMCNPM.
 - Requirement và bốn DOCX NMCNPM là nguồn chính; proposal chỉ là draft. Phạm vi nghiệp vụ và phân nhóm chức năng chưa duyệt.
-- Bảo toàn toàn bộ nguồn trong `prompt/` và `references/`; không tự tải hoặc di chuyển nguồn.
+- Bảo toàn toàn bộ nguồn trong `references/`; không tự tải hoặc di chuyển nguồn.
 - Script chỉ ghi trong output của dự án, xử lý đường dẫn an toàn; bản Markdown và HTML dùng cùng nguồn và assets.
 - Mọi file code có documentation header; hàm có JSDoc/docstring mô tả chức năng, input và output.
 - Dependency chỉ cài sau khi trình danh sách và được đồng ý; không tự cài PDF engine, tạo Git repository, commit, push hoặc sửa remote.
