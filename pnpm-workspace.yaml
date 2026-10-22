@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  '@prisma/engines@7.10.1': true
+  esbuild@0.28.2: true
+  prisma@7.10.1: true
+verifyDepsBeforeRun: false
+minimumReleaseAgeExclude:
+  - vite@8.3.5

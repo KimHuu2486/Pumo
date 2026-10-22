@@ -1,0 +1,70 @@
+{
+  "name": "Pumo",
+  "assistant": "Pumi",
+  "course": "Nhập môn Công nghệ Phần mềm",
+  "class": "CNTN2024",
+  "group": 9,
+  "groupId": "9",
+  "currentTemplate": "template0",
+  "sizeLimitBytes": 20000000,
+  "members": [
+    {
+      "studentId": "24120011",
+      "name": "Nguyễn Đắc Nhất",
+      "github": "ncnhh",
+      "gitAuthors": []
+    },
+    {
+      "studentId": "24120059",
+      "name": "Trần Kim Hữu",
+      "github": "KimHuu2486",
+      "gitAuthors": []
+    },
+    {
+      "studentId": "24120228",
+      "name": "Phan Ngọc Thức",
+      "github": "pnthuc",
+      "gitAuthors": []
+    },
+    {
+      "studentId": "24120502",
+      "name": "Bùi Phương Nam",
+      "github": "Vodanhcc6",
+      "gitAuthors": []
+    }
+  ],
+  "templates": {
+    "template0": {
+      "directory": "docs/template0-proposal",
+      "title": "Project Proposal",
+      "startRef": null,
+      "endRef": null,
+      "fromRoot": false,
+      "reviewConfirmed": false
+    },
+    "template1": {
+      "directory": "docs/template1-analysis",
+      "title": "Requirements Analysis",
+      "startRef": null,
+      "endRef": null,
+      "fromRoot": false,
+      "reviewConfirmed": false
+    },
+    "template2": {
+      "directory": "docs/template2-design",
+      "title": "Software Design",
+      "startRef": null,
+      "endRef": null,
+      "fromRoot": false,
+      "reviewConfirmed": false
+    },
+    "template3": {
+      "directory": "docs/template3-testing",
+      "title": "Software Testing",
+      "startRef": null,
+      "endRef": null,
+      "fromRoot": false,
+      "reviewConfirmed": false
+    }
+  }
+}

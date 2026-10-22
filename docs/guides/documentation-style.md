@@ -1,0 +1,14 @@
+# Viết tài liệu
+
+Handbook dùng tiếng Việt ngắn gọn; giữ thuật ngữ kỹ thuật và identifier tiếng Anh. Mỗi file phụ trách một section; tên Markdown dùng `kebab-case` có số thứ tự cho report sections. Đặt ảnh trong `assets/`, dùng link tương đối và caption có ý nghĩa.
+
+Bổ sung section vào `index.md` theo đúng thứ tự nếu thay đổi cấu trúc được duyệt. File mẫu phụ không tự được ghép. Ví dụ đường dẫn ảnh trong section: `assets/confirmation-flow.png`; chỉ thêm link ảnh khi file đã tồn tại.
+
+Dùng TODO rõ công việc còn thiếu; không bịa nội dung học thuật, tiến độ, chữ ký, tỷ lệ hoặc kết quả test. Giữ nội dung chính trong Markdown rồi xuất từ cùng nguồn; không sửa riêng HTML/PDF. Trích nguồn ngay gần nội dung sử dụng.
+
+```sh
+python3 scripts/docs/report.py check --links
+python3 scripts/docs/report.py build --template template0 --format html
+```
+
+Đọc lại bản render, bảng, ảnh và thứ tự section trước khi xác nhận `reviewConfirmed`. Không thêm ngày khởi tạo, commit tạo file hoặc lời kể về AI trong báo cáo; khai báo AI tại [hệ thống AI Usage](../ai-logs/README.md).

@@ -1,0 +1,14 @@
+# Purpose: Provide an optional local database. Input: explicit local credentials. Output: loopback PostgreSQL service.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: pumo
+      POSTGRES_USER: pumo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Choose a local password in .env}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pumo_database:/var/lib/postgresql/data
+volumes:
+  pumo_database:

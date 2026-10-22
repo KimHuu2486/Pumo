@@ -1,0 +1,14 @@
+# Handbook Pumo
+
+- [Quy trình Git](git-workflow.md)
+- [Commit convention](commit-convention.md)
+- [Đặt tên branch](branch-naming.md)
+- [Pull Request](pull-request-guide.md)
+- [Naming convention](naming-convention.md)
+- [Code style](code-style.md)
+- [Viết tài liệu](documentation-style.md)
+- [Kiểm thử](testing-guide.md)
+- [Sử dụng AI](ai-usage-guide.md)
+- [Nộp bài](submission-guide.md)
+
+Nhóm 9, CNTN2024. Theo dõi công việc bằng Trello/Jira; mỗi thành viên tham gia đầy đủ SDLC và giữ minh chứng thực tế. Phạm vi nhóm chức năng cần nhóm xác nhận với Requirement: thông thường dưới 5 nhóm chính, Authentication tính là một nhóm; module code không tương đương nhóm chức năng.

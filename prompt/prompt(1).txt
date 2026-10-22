@@ -1,0 +1,788 @@
+# TASK: Initialize Pumo Software Engineering Repository
+
+Bạn là Senior Software Engineer, Software Architect và DevOps Engineer. Nhiệm vụ của bạn là khởi tạo cấu trúc Git repository chuyên nghiệp cho dự án **Pumo**, thuộc đồ án môn Nhập môn Công nghệ Phần mềm (NMCNPM), lớp CNTN2024, Nhóm 1, Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM.
+
+Tên ứng dụng Web: **Pumo**.
+
+Tên trợ lý AI: **Pumi**.
+
+Ngôn ngữ sử dụng:
+- Tên thư mục, file, identifier và mã nguồn: tiếng Anh.
+- Git commit messages: tiếng Việt có dấu.
+- Tài liệu hướng dẫn làm việc nhóm: tiếng Việt, giữ các thuật ngữ kỹ thuật tiếng Anh thông dụng.
+- Tài liệu báo cáo: tiếng Việt, giữ thuật ngữ chuyên môn và tiêu đề tiếng Anh khi phù hợp.
+
+**Working directory:** Bạn đang đứng tại thư mục gốc `Pumo/`. Phải tạo cấu trúc trực tiếp tại đây, không tạo thêm một thư mục `Pumo/` lồng bên trong.
+
+## 1. NGUYÊN TẮC BẮT BUỘC
+
+1. Kiểm tra cấu trúc thư mục hiện tại trước khi thao tác.
+2. Không xóa hoặc ghi đè file hiện có nếu chưa xác định rõ mục đích.
+3. Tìm đọc `Requirement.txt`, bản proposal Ví Nhỏ và bốn file DOCX chính thức nếu chúng có sẵn trong workspace hoặc các thư mục nguồn được cung cấp.
+4. Ưu tiên nội dung Requirement và DOCX chính thức so với các báo cáo PDF tham khảo của khóa trước.
+5. Nếu không tìm thấy tài liệu nguồn, không tự khẳng định đã kiểm tra tài liệu đó. Sử dụng danh sách mục bắt buộc trong prompt này và báo rõ phần chưa thể xác minh.
+6. Không tự ý sửa đổi phạm vi nghiệp vụ hoặc viết thêm các tính năng không có trong proposal.
+7. Không tự đặt tên thành viên, MSSV, GitHub username, nhóm GitHub hay thông tin giảng viên chưa được cung cấp.
+8. Không tự chạy `git init` nếu repository đã tồn tại.
+9. Không tự tạo commit, push hoặc thay đổi cấu hình Git toàn cục.
+10. Không thêm dependency không cần thiết, không tạo code phức tạp chỉ để có nhiều file.
+
+Ưu tiên một cấu trúc đơn giản, rõ ràng, có khả năng sử dụng và bảo trì thực tế.
+
+## 2. QUY ĐỊNH MÔN HỌC PHẢI TUÂN THỦ
+
+Dự án phải đáp ứng các nguyên tắc:
+
+- Sử dụng Git quản lý source code và tài liệu Markdown.
+- Sử dụng Trello hoặc Jira để lập kế hoạch, phân công và theo dõi công việc.
+- Mọi thành viên đều phải trực tiếp tham gia phân tích yêu cầu, thiết kế, lập trình, kiểm thử và viết báo cáo.
+- Không phân công mỗi người chỉ phụ trách duy nhất một giai đoạn SDLC.
+- Có bằng chứng đóng góp qua Git history, công việc được phân công và các sản phẩm tương ứng.
+- Có bảng ánh xạ MSSV với GitHub username.
+- Báo cáo được viết bằng Markdown, không dùng DOCX làm định dạng chỉnh sửa chính.
+- Báo cáo Markdown phải xuất được sang PDF hoặc HTML.
+- Báo cáo AI Usage phải có bản Markdown và PDF/HTML.
+- Báo cáo Git commit history phải có bản Markdown và PDF/HTML.
+- Mỗi đợt nộp phải đóng gói thành `GroupID.zip`, trong đó GroupID là giá trị thật được cấu hình, không tự đoán.
+- Cần hỗ trợ kiểm tra giới hạn dung lượng 20 MB cho mỗi file nộp, cảnh báo khi cần chia file ZIP.
+- Nội dung Markdown và phiên bản xuất phải nhất quán.
+- Minh bạch quá trình sử dụng AI, kiểm chứng kết quả do AI hỗ trợ và chịu trách nhiệm về sản phẩm.
+- Phạm vi các nhóm chức năng phải được rà soát theo Requirement; Authentication cũng được tính là một nhóm chức năng.
+
+Đặc biệt, không tự ý xóa hoặc giảm bớt nghĩa vụ báo cáo sử dụng AI.
+
+## 3. TECH STACK VÀ KIẾN TRÚC
+
+Sử dụng Monorepo với pnpm workspaces.
+
+Tech stack:
+
+- Frontend: React, TypeScript, Vite.
+- Styling: Tailwind CSS.
+- Backend: Node.js, Express, TypeScript.
+- Database: PostgreSQL.
+- ORM: Prisma.
+- Validation: Zod.
+- Unit/integration testing: Vitest và các thư viện tương thích.
+- End-to-end testing: Playwright.
+- Code formatting: Prettier.
+- Static analysis: ESLint.
+- Database local: Docker Compose.
+
+Chỉ dùng phiên bản package ổn định và tương thích.
+
+Repository tối thiểu phải có:
+
+```text
+.github/
+apps/
+  web/
+  api/
+packages/
+  shared/
+database/
+  migrations/
+  seeds/
+tests/
+  e2e/
+  fixtures/
+docs/
+scripts/
+submissions/
+references/
+```
+
+Các file root:
+
+```text
+README.md
+CONTRIBUTING.md
+.gitignore
+.editorconfig
+.env.example
+.prettierrc
+package.json
+pnpm-workspace.yaml
+docker-compose.yml
+```
+
+Không tạo `LICENSE` nếu chưa xác định được loại giấy phép mà nhóm muốn sử dụng.
+
+Không tự động kết nối ngân hàng, ví điện tử hoặc xây dựng tích hợp dịch vụ bên ngoài.
+
+## 4. MODULE NGHIỆP VỤ PUMO
+
+Thiết kế mã nguồn theo feature/module, không dồn toàn bộ logic vào một thư mục lớn.
+
+Các module dự kiến:
+
+- `auth`: Authentication và user profile.
+- `wallets`: Source Wallet và Purpose Wallet.
+- `transactions`: Thu chi, chuyển tiền, giao dịch nháp.
+- `budgets`: Quản lý ngân sách và cảnh báo.
+- `analytics`: Dashboard và thống kê.
+- `recurring`: Giao dịch định kỳ.
+- `pumi`: AI nhập liệu và trợ lý phân tích.
+
+Đây là phân chia module mã nguồn, không mặc nhiên tương đương với số nhóm chức năng được trình bày trong báo cáo.
+
+Điểm quan trọng của Pumo:
+
+1. Ví Nguồn tiền phản ánh số dư ghi chép của tiền mặt, tài khoản ngân hàng và ví điện tử.
+2. Ví Mục đích phản ánh số tiền phân bổ cho các mục đích sử dụng.
+3. Giao dịch thu chi phải cập nhật các số liệu liên quan một cách nhất quán.
+4. AI OCR/NLP chỉ đề xuất nội dung giao dịch nháp.
+5. Giao dịch nháp không thay đổi số dư cho đến khi người dùng xác nhận.
+6. Pumi sử dụng dữ liệu tổng hợp được Backend tính toán để diễn giải; không được tự bịa số liệu hoặc tự thay đổi số dư.
+
+Ở giai đoạn này chỉ cần bộ khung module, cấu hình và các thành phần mẫu tối thiểu, chưa cần hiện thực đầy đủ nghiệp vụ.
+
+## 5. CẤU TRÚC TÀI LIỆU `docs/`
+
+Tạo bốn thư mục:
+
+```text
+docs/
+├── template0-proposal/
+├── template1-analysis/
+├── template2-design/
+└── template3-testing/
+```
+
+Tên file dùng `kebab-case` và đánh số để xác định thứ tự section.
+
+Mỗi template cần có:
+
+- `README.md`: Hướng dẫn ngắn gọn về nội dung báo cáo.
+- `index.md`: Xác định thứ tự các section để ghép báo cáo.
+- Các file Markdown tương ứng từng section.
+- `assets/`: Lưu sơ đồ, mockup và hình minh họa của báo cáo.
+
+**Phải dựa trên cấu trúc DOCX chính thức, không sao chép nguyên cấu trúc PDF khóa trước nếu khác template.**
+
+Các mục chính cần giữ:
+
+### Template 0 — Project Proposal
+
+1. Bảng đánh giá thành viên.
+2. Phát biểu bài toán sơ lược.
+3. Giải pháp đề xuất.
+   - Phần mềm.
+   - Danh sách các chức năng.
+   - Kiến trúc tổng thể.
+   - Phần cứng.
+4. Kế hoạch phát triển.
+5. Kế hoạch nhân sự và chi phí.
+
+Các mục bổ sung chỉ tạo khi có trong tài liệu chính thức hoặc có lý do phù hợp, không coi nội dung PDF tham khảo là yêu cầu bắt buộc.
+
+### Template 1 — Requirements Analysis
+
+1. Bảng đánh giá thành viên.
+2. Mô tả bài toán.
+3. Tổng quan yêu cầu.
+   - Stakeholders.
+   - Danh sách yêu cầu chức năng.
+   - Yêu cầu phi chức năng.
+4. Đặc tả yêu cầu.
+   - Use Case Diagram.
+   - Use Case Specifications.
+5. Prototype.
+
+Thiết kế thư mục `use-cases/` để mỗi Use Case có thể nằm trong file riêng.
+
+Không tự quyết định danh sách Use Case cuối cùng hoặc đánh số nghiệp vụ chưa được phân tích. Có thể tạo một file mẫu chuẩn và các file khởi tạo dự kiến, ghi rõ trạng thái chưa đặc tả.
+
+### Template 2 — Software Design
+
+1. Bảng đánh giá thành viên.
+2. Mô hình quan niệm.
+3. Thiết kế kiến trúc.
+4. Thiết kế dữ liệu.
+
+Đối chiếu nội dung DOCX để bổ sung các mục chi tiết thực sự được yêu cầu.
+
+Nếu cần Class Specifications hoặc UI/UX Design, chia thành file nhỏ theo lớp hoặc màn hình để các thành viên làm việc độc lập.
+
+Không tự tạo class diagram hoặc ERD hoàn chỉnh khi mô hình dữ liệu chưa được duyệt.
+
+### Template 3 — Software Testing
+
+1. Bảng đánh giá thành viên.
+2. Kế hoạch kiểm thử.
+3. Test Case.
+   - Danh sách Test Case.
+   - Đặc tả Test Case.
+
+Chia đặc tả Test Case theo từng module hoặc từng ca kiểm thử khi cần.
+
+Định nghĩa mẫu Test Case gồm:
+
+- Test Case ID.
+- Requirement ID.
+- Mục tiêu.
+- Preconditions.
+- Test data.
+- Test steps.
+- Expected result.
+- Actual result.
+- Status.
+- Người thực hiện.
+- Bằng chứng kiểm thử.
+
+Không giả lập kết quả PASS hoặc FAILED nếu chưa chạy kiểm thử.
+
+### Cách tổ chức Markdown
+
+- Mỗi file chỉ phụ trách một section hoặc một nhóm nội dung có liên quan chặt chẽ.
+- Không lặp lại toàn bộ nội dung giữa các file.
+- Không tự điền giả nội dung học thuật để làm báo cáo trông hoàn chỉnh.
+- Có thể sử dụng TODO ngắn, rõ ràng cho section chưa có nội dung.
+- Không thêm ngày tạo, commit hash, thông tin AI-generated hay lời kể về quá trình tạo file vào phần báo cáo.
+- Bảng đánh giá đóng góp không được tự điền phần trăm hoặc chữ ký.
+- Có cơ chế kiểm tra thiếu section.
+- Có cơ chế ghép Markdown theo đúng thứ tự và render PDF/HTML.
+
+## 6. HỆ THỐNG AI LOG
+
+Tạo:
+
+```text
+docs/ai-logs/
+├── README.md
+├── templates/
+│   └── AIlog.template.md
+├── template0/
+├── template1/
+├── template2/
+└── template3/
+```
+
+Mỗi đợt nộp và mỗi thành viên có file riêng:
+
+```text
+docs/ai-logs/template0/<MSSV>/AIlog.md
+```
+
+Khi chưa có MSSV chính thức, chỉ tạo template và hướng dẫn khởi tạo. Không đưa tên placeholder dạng `<MSSV>` vào đường dẫn thực tế.
+
+Mẫu AI Log cần cho phép ghi:
+
+- Thành viên.
+- MSSV.
+- Đợt nộp.
+- Công cụ AI.
+- Nhiệm vụ được hỗ trợ.
+- Prompt hoặc nội dung tương tác cần khai báo.
+- Kết quả AI tạo ra.
+- Cách thành viên kiểm tra, chỉnh sửa và sử dụng kết quả.
+- Tài liệu hoặc mã nguồn liên quan.
+
+Nếu tài liệu AI Usage Guideline chính thức quy định biểu mẫu khác, phải ưu tiên biểu mẫu chính thức.
+
+**Quan trọng:** File `AIlog.md` phải ghi trung thực việc sử dụng AI. Không loại bỏ thông tin bắt buộc nhằm che giấu việc sử dụng Codex hoặc các công cụ AI khác.
+
+## 7. GIT CONTRIBUTION VÀ TRACEABILITY
+
+Tạo các thư mục:
+
+```text
+docs/contributions/
+docs/traceability/
+docs/decisions/
+```
+
+`docs/contributions/` cần có:
+
+- `members.md`: MSSV, họ tên, GitHub username.
+- File commit history theo từng đợt nộp.
+- Hướng dẫn xác định phạm vi commit của từng đợt.
+- Báo cáo đóng góp được sinh từ Git history.
+
+Sử dụng script để trích xuất commit theo Git author và ánh xạ với MSSV.
+
+Không dùng số lượng commit làm thước đo duy nhất về chất lượng đóng góp.
+
+Hỗ trợ lưu mốc nộp bằng Git tag hoặc commit SHA mà nhóm xác nhận.
+
+`docs/traceability/` cần có:
+
+- Requirements Traceability Matrix.
+- Requirement Change Log.
+
+Hỗ trợ liên kết:
+
+```text
+Requirement ID
+    ↓
+Use Case ID
+    ↓
+Design Component
+    ↓
+Source Module
+    ↓
+Test Case ID
+```
+
+`docs/decisions/` lưu Architecture Decision Records (ADR), chỉ ghi quyết định và lý do kỹ thuật thực sự được nhóm chốt.
+
+## 8. TÀI LIỆU HƯỚNG DẪN LÀM VIỆC NHÓM
+
+Đây là yêu cầu đặc biệt quan trọng.
+
+Tạo:
+
+```text
+docs/guides/
+├── README.md
+├── git-workflow.md
+├── commit-convention.md
+├── branch-naming.md
+├── pull-request-guide.md
+├── naming-convention.md
+├── code-style.md
+├── documentation-style.md
+├── testing-guide.md
+├── ai-usage-guide.md
+└── submission-guide.md
+```
+
+Có thể bổ sung file hướng dẫn phù hợp khi thực sự cần thiết, nhưng tránh tạo tài liệu trùng nhau.
+
+### Yêu cầu về phong cách viết tài liệu
+
+- Ngắn gọn.
+- Dễ hiểu.
+- Dễ đọc.
+- Thống nhất.
+- Có ví dụ thực tế.
+- Đi thẳng vào thao tác và quy định.
+- Không viết lan man hoặc giải thích lý thuyết không cần thiết.
+- Không dùng ngôn ngữ quảng cáo, sáo rỗng.
+- Không dùng emoji trang trí.
+- Không viết câu dẫn kiểu "Tài liệu này được AI tạo ra...".
+- Không thêm metadata về ngày khởi tạo, lịch sử tạo file, commit dùng để tạo tài liệu, hoặc các câu "đã đối chiếu theo..." không cần thiết.
+- Không thêm phần kết luận dài dòng cho mỗi hướng dẫn.
+
+Tài liệu phải đọc như một handbook nội bộ bình thường của nhóm phát triển.
+
+Những thông tin bắt buộc phục vụ minh bạch AI phải nằm trong hệ thống báo cáo AI Usage, không được xóa hoặc làm sai lệch.
+
+## 9. GIT COMMIT CONVENTION — TIẾNG VIỆT
+
+Thiết lập quy tắc sử dụng Conventional Commits với nội dung mô tả bằng tiếng Việt.
+
+Cú pháp:
+
+```text
+<type>(<scope>): <mô tả bằng tiếng Việt>
+```
+
+Các type:
+
+- `feat`: Thêm tính năng.
+- `fix`: Sửa lỗi.
+- `docs`: Cập nhật tài liệu.
+- `refactor`: Tái cấu trúc mã.
+- `test`: Thêm hoặc sửa kiểm thử.
+- `chore`: Công việc bảo trì, cấu hình.
+- `ci`: Thay đổi CI/CD.
+- `build`: Thay đổi hệ thống build.
+- `perf`: Cải thiện hiệu năng.
+
+Scope ưu tiên tên module hoặc khu vực thay đổi, chẳng hạn:
+
+`auth`, `wallets`, `transactions`, `budgets`, `recurring`, `pumi`, `web`, `api`, `docs`.
+
+Ví dụ commit hợp lệ:
+
+```text
+feat(wallets): thêm chức năng tạo ví nguồn
+fix(transactions): sửa lỗi cập nhật số dư khi xóa giao dịch
+docs(analysis): bổ sung đặc tả use case đăng nhập
+test(auth): thêm kiểm thử đăng nhập sai mật khẩu
+refactor(pumi): tách logic phân tích dữ liệu khỏi controller
+chore(api): cập nhật cấu hình môi trường phát triển
+```
+
+Quy tắc:
+
+- Mô tả ngắn, rõ nội dung thay đổi.
+- Dùng tiếng Việt có dấu.
+- Không đặt commit message chung chung như "update", "fix bug", "done", "sửa code".
+- Ưu tiên một commit cho một thay đổi logic có ý nghĩa.
+- Không gộp nhiều thay đổi không liên quan vào cùng một commit.
+- Không tự khai báo thành tích hoặc trạng thái hoàn thành khi chưa được kiểm chứng.
+- Không bắt buộc ghi AI usage trong tiêu đề commit; khai báo theo AI Usage Guideline.
+
+Tạo hướng dẫn sử dụng Git và các ví dụ terminal tối thiểu.
+
+## 10. BRANCH VÀ PULL REQUEST
+
+Branch naming:
+
+```text
+<type>/<issue-id>-<short-description>
+```
+
+Ví dụ:
+
+```text
+feat/12-create-source-wallet
+fix/18-transaction-balance
+docs/21-auth-use-case
+test/30-budget-validation
+```
+
+Quy tắc:
+
+- Tên branch dùng tiếng Anh và `kebab-case`.
+- Không chứa dấu cách hoặc ký tự tiếng Việt.
+- Mỗi branch giải quyết một Issue hoặc nhóm thay đổi liên quan.
+- Nhánh `main` luôn ở trạng thái ổn định.
+- Merge qua Pull Request.
+- Không force push lên `main`.
+- Không tạo các branch dài hạn không cần thiết.
+
+Tạo `PULL_REQUEST_TEMPLATE.md` với nội dung ngắn:
+
+```text
+## Mô tả thay đổi
+...
+
+## Công việc liên quan
+Closes #
+
+## Kiểm tra
+- [ ] Code chạy đúng
+- [ ] Đã kiểm tra các trường hợp liên quan
+- [ ] Đã cập nhật tài liệu nếu cần
+- [ ] Không chứa thông tin nhạy cảm
+```
+
+Bổ sung yêu cầu kiểm thử và review phù hợp.
+
+Không bắt buộc PR phải chứa phần giải thích dài dòng.
+
+Tạo Issue Templates cho bug, feature và documentation.
+
+## 11. CODE STYLE VÀ DOCUMENTATION
+
+Yêu cầu bắt buộc: **Mọi file mã nguồn và mọi hàm/phương thức đều phải có documentation.**
+
+Áp dụng cho:
+
+- React/TypeScript.
+- Express/TypeScript.
+- JavaScript configuration khi có thể sử dụng comment.
+- Python scripts.
+- Unit tests.
+- Integration tests.
+- Các module shared.
+
+### File documentation
+
+Mỗi file mã nguồn tự viết phải bắt đầu bằng một comment ngắn mô tả trách nhiệm của file.
+
+Ví dụ TypeScript:
+
+```ts
+/**
+ * Quản lý các thao tác nghiệp vụ liên quan đến ví nguồn.
+ */
+```
+
+Không bắt buộc thêm tên tác giả, ngày tạo hoặc lịch sử thay đổi vào header.
+
+### Function documentation
+
+Đối với TypeScript/JavaScript, dùng JSDoc.
+
+Ví dụ:
+
+```ts
+/**
+ * Tính số dư còn lại của ví sau khi ghi nhận giao dịch.
+ *
+ * @param currentBalance Số dư hiện tại.
+ * @param amount Số tiền giao dịch.
+ * @returns Số dư sau giao dịch.
+ * @throws Error Nếu số tiền không hợp lệ.
+ */
+function calculateBalance(
+  currentBalance: number,
+  amount: number
+): number {
+  return currentBalance - amount;
+}
+```
+
+Đối với Python, dùng Python docstrings.
+
+Ví dụ:
+
+```python
+def calculate_balance(current_balance: int, amount: int) -> int:
+    """Tính số dư còn lại sau giao dịch.
+
+    Args:
+        current_balance: Số dư hiện tại.
+        amount: Số tiền giao dịch.
+
+    Returns:
+        Số dư sau giao dịch.
+
+    Raises:
+        ValueError: Nếu số tiền không hợp lệ.
+    """
+```
+
+Quy định:
+
+- Mọi hàm đều mô tả tác dụng.
+- Mọi tham số đầu vào đều được giải thích.
+- Giá trị trả về phải được mô tả; hàm không trả dữ liệu ghi rõ `void` hoặc `None` khi phù hợp.
+- Mô tả ngoại lệ đáng chú ý nếu có.
+- Mọi React component và custom hook phải có documentation.
+- Mỗi file test và hàm test tự viết cần mô tả mục tiêu kiểm thử.
+- Không dùng documentation vô nghĩa như "This function handles data".
+- Không thêm comment lặp lại những gì code đã thể hiện rõ.
+- Documentation ngắn gọn, tập trung vào contract và hành vi.
+- Sử dụng explicit TypeScript types.
+- Không dùng `any` tùy tiện.
+- Tách business logic khỏi controllers và UI components.
+- Ưu tiên các hàm nhỏ, dễ kiểm thử.
+- Không để frontend chứa database credentials hoặc AI API secrets.
+
+Ngoại lệ hợp lý: JSON, YAML, Markdown, dữ liệu thuần, file tự động sinh và các định dạng không hỗ trợ comment.
+
+Không chỉnh sửa mã tự động sinh chỉ để thêm docstrings.
+
+Tạo một cơ chế kiểm tra documentation phù hợp, nhưng không áp đặt quy tắc gây lỗi giả cho file cấu hình hoặc generated code.
+
+## 12. NAMING CONVENTION
+
+Dùng quy tắc thống nhất:
+
+| Đối tượng | Quy ước |
+|---|---|
+| Folder | kebab-case |
+| Markdown file | kebab-case |
+| React component | PascalCase |
+| TypeScript interface/type | PascalCase |
+| Function | camelCase |
+| Variable | camelCase |
+| Constant | UPPER_SNAKE_CASE khi là hằng số toàn cục bất biến |
+| React hook | useSomething |
+| Database table/model | Theo quy ước ORM đã thống nhất |
+| API route | kebab-case |
+| Test file | *.test.ts hoặc *.spec.ts |
+| Requirement ID | FR-001, NFR-001 |
+| Use Case ID | UC-001 |
+| Test Case ID | TC-001 |
+| ADR ID | ADR-001 |
+
+Tên phải rõ nghĩa và nhất quán.
+
+Không dùng tên quá ngắn hoặc khó hiểu như `data1`, `func2`, `tempX` nếu không có lý do.
+
+## 13. SCRIPTS XỬ LÝ BÁO CÁO
+
+Tạo scripts trong:
+
+```text
+scripts/
+├── docs/
+├── contributions/
+└── submission/
+```
+
+Chức năng mong muốn:
+
+1. Kiểm tra cấu trúc bốn template.
+2. Kiểm tra file section bắt buộc.
+3. Ghép Markdown theo `index.md` hoặc manifest thứ tự.
+4. Render báo cáo sang HTML.
+5. Hỗ trợ PDF bằng công cụ phù hợp.
+6. Tổng hợp AI Log theo thành viên và đợt nộp.
+7. Trích xuất Git commit history theo thành viên.
+8. Kiểm tra file cần nộp.
+9. Tạo `GroupID.zip` cho từng đợt.
+10. Cảnh báo khi dung lượng vượt giới hạn.
+
+Các script phải:
+
+- Có documentation đầy đủ.
+- Có hướng dẫn chạy ngắn gọn.
+- Không phụ thuộc đường dẫn tuyệt đối của một thành viên.
+- Sử dụng relative path từ project root.
+- Không xóa hoặc ghi đè file ngoài output directory.
+- Báo lỗi rõ ràng khi thiếu dependency, file nguồn hoặc cấu hình.
+- Không tạo báo cáo giả hoặc tự điền dữ liệu còn thiếu.
+- Không tự đánh dấu báo cáo đã hoàn thành.
+
+Có thể dùng Pandoc cho chuyển đổi Markdown sang HTML/PDF nếu phù hợp, nhưng phải xử lý rõ ràng khi chưa cài Pandoc hoặc PDF engine.
+
+Không bắt buộc tải và cài toàn bộ công cụ hệ thống trong lần khởi tạo này.
+
+## 14. README VÀ CONTRIBUTING
+
+Root `README.md` phải ngắn gọn và có:
+
+- Giới thiệu Pumo.
+- Vai trò của Pumi.
+- Các chức năng chính.
+- Tech stack.
+- Cấu trúc repository.
+- Cách cài đặt.
+- Cách chạy Frontend.
+- Cách chạy Backend.
+- Cách khởi động PostgreSQL.
+- Cách chạy test.
+- Liên kết đến `docs/` và `CONTRIBUTING.md`.
+
+`CONTRIBUTING.md` gồm:
+
+- Chuẩn bị môi trường.
+- Quy trình nhận Issue.
+- Tạo branch.
+- Thực hiện thay đổi.
+- Chạy kiểm tra.
+- Commit.
+- Tạo Pull Request.
+- Review và merge.
+- Cập nhật tài liệu, AI Log và bằng chứng đóng góp khi cần.
+
+Không viết những phần dài không cần thiết.
+
+## 15. GITHUB ACTIONS
+
+Thiết lập workflow cơ bản:
+
+- `ci.yml`: lint, typecheck, test.
+- `docs-check.yml`: kiểm tra cấu trúc Markdown và các liên kết nội bộ.
+- `build-reports.yml`: build báo cáo khi được yêu cầu hoặc theo cách kích hoạt phù hợp.
+
+Không bắt buộc deploy Web trong giai đoạn này.
+
+Workflow không được yêu cầu secrets chưa tồn tại để chạy các bước kiểm tra cơ bản.
+
+Tránh commit PDF/ZIP build output ngược lại vào repository.
+
+## 16. REFERENCES VÀ SUBMISSIONS
+
+Tạo:
+
+```text
+references/
+├── requirements/
+├── official-templates/
+└── previous-cohorts/
+
+submissions/
+├── README.md
+├── template0/
+├── template1/
+├── template2/
+└── template3/
+```
+
+Thư mục `references/` chứa tài liệu nguồn khi nhóm cung cấp. Nếu chưa có, sử dụng `.gitkeep` hoặc README ngắn để giữ cấu trúc.
+
+Không tự tải hoặc sao chép tài liệu bên ngoài.
+
+`submissions/` là nơi lưu artifact phục vụ nộp bài, không phải nơi chỉnh sửa báo cáo gốc.
+
+Dùng `.gitignore` thích hợp để tránh commit ZIP/PDF sinh tự động, trừ khi nhóm chủ động chọn lưu bản phát hành.
+
+## 17. XỬ LÝ NHỮNG QUYẾT ĐỊNH CHƯA CHỐT
+
+Nếu chưa có:
+
+- Danh sách thành viên.
+- MSSV.
+- GitHub username.
+- GroupID chính xác.
+- AI Usage Guideline.
+- Lịch nộp từng template.
+- Danh sách Use Case cuối cùng.
+- Kiến trúc dữ liệu chính thức.
+
+Không tự bịa thông tin.
+
+Tạo template hoặc file cấu hình để bổ sung sau.
+
+Đặc biệt, proposal đang có năm nhóm nghiệp vụ cùng Authentication. Không tự ý bỏ tính năng hoặc khẳng định phạm vi này hoàn toàn phù hợp yêu cầu số lượng nhóm chức năng của môn học. Ghi nhận ngắn gọn đây là vấn đề cần nhóm xác nhận trước khi hoàn thành báo cáo.
+
+Các file handbook thông thường không cần trình bày các ghi chú về quá trình AI khởi tạo; chỉ giữ lại thông tin hành động cần thiết.
+
+## 18. KIỂM TRA CHẤT LƯỢNG
+
+Sau khi tạo xong, hãy:
+
+1. In cây thư mục cuối cùng.
+2. Kiểm tra đủ bốn thư mục template.
+3. Kiểm tra các section Markdown theo template.
+4. Kiểm tra các hướng dẫn Git, commit, branch, Pull Request, code style và documentation.
+5. Kiểm tra README và CONTRIBUTING.
+6. Kiểm tra cấu hình pnpm workspace.
+7. Kiểm tra các package script.
+8. Chạy lint, typecheck, test hoặc build nếu dependency có sẵn.
+9. Kiểm tra không có secrets, credentials hoặc file không nên commit.
+10. Kiểm tra `.gitignore`.
+11. Kiểm tra các script báo cáo bằng dữ liệu mẫu an toàn khi khả thi.
+12. Đảm bảo không có tham chiếu tên dự án cũ "Ví Nhỏ" trong các tài liệu sản phẩm chính, ngoại trừ tài liệu tham khảo hoặc tên file nguồn cần giữ nguyên.
+13. Đảm bảo tên trợ lý AI là "Pumi".
+14. Đảm bảo không có bất kỳ kết quả kiểm thử, tiến độ hay đóng góp giả nào.
+15. Kiểm tra `git status` và báo những file đã thêm, sửa, hoặc còn thiếu.
+
+Nếu một bước không chạy được, nêu rõ lý do; không tuyên bố thành công khi chưa kiểm tra.
+
+## 19. KẾT QUẢ MONG MUỐN
+
+Tạo repository scaffold thực tế ngay tại thư mục hiện tại.
+
+Không chỉ mô tả cây thư mục.
+
+Không viết báo cáo học thuật hoàn chỉnh.
+
+Không triển khai toàn bộ nghiệp vụ Pumo.
+
+Không tạo commit hoặc push.
+
+Không tự ý thay đổi tài liệu nguồn.
+
+Sau khi hoàn thành, chỉ báo cáo ngắn gọn:
+
+- Cấu trúc chính đã tạo.
+- Các file hướng dẫn quan trọng.
+- Những kiểm tra đã chạy và kết quả.
+- Những thông tin nhóm cần bổ sung.
+- Các vấn đề còn tồn tại, nếu có.
+
+**Ưu tiên tính chính xác, rõ ràng, dễ bảo trì và khả năng cộng tác thực tế hơn số lượng file hoặc độ phức tạp của cấu trúc.**
+
+
+## Yêu cầu thực hiện theo Plan
+
+Trước tiên, chỉ lập kế hoạch triển khai repository Pumo dựa trên toàn bộ yêu cầu phía trên.
+
+Ở giai đoạn này:
+- Chỉ đọc và phân tích tài liệu nguồn, kiểm tra cấu trúc workspace hiện có.
+- Chưa tạo, sửa, di chuyển hoặc xóa bất kỳ file nào.
+- Chưa cài đặt dependencies.
+- Chưa thực hiện Git commit hoặc push.
+
+Kế hoạch cần trình bày:
+
+1. Cấu trúc thư mục đề xuất và vai trò từng thành phần.
+2. Cách chia các section Markdown theo đúng bốn template chính thức.
+3. Cấu trúc AI Log và Git contribution reports.
+4. Danh sách tài liệu hướng dẫn Git, Pull Request, naming và code style.
+5. Các giai đoạn triển khai theo thứ tự hợp lý, kèm tiêu chí hoàn thành.
+6. Các yêu cầu chưa rõ hoặc mâu thuẫn cần xác minh.
+7. Những rủi ro có thể khiến repository không đáp ứng Requirement.
+
+Ưu tiên thiết kế tối giản, tránh overengineering.
+
+**Sau khi trình bày Plan, dừng lại và chờ tôi phê duyệt. Không tự động chuyển sang implementation.**

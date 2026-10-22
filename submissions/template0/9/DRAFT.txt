@@ -1,0 +1,19 @@
+Bản nháp, chưa sẵn sàng nộp.
+Thiếu commit-history.md
+Thiếu commit-history.html hoặc commit-history.pdf
+Nhóm chưa xác nhận review nội dung và bản xuất (reviewConfirmed)
+Chưa cấu hình endRef đã được nhóm xác nhận
+Chưa cấu hình startRef hoặc fromRoot cho đợt đầu
+Chưa đủ GitHub/Git author mapping: 24120011
+AI Log còn trường trống: 24120011
+Chưa đủ GitHub/Git author mapping: 24120059
+AI Log còn trường trống: 24120059
+Chưa đủ GitHub/Git author mapping: 24120228
+AI Log còn trường trống: 24120228
+Chưa đủ GitHub/Git author mapping: 24120502
+AI Log còn trường trống: 24120502
+Section còn placeholder: 02-problem-statement.md
+Section còn placeholder: 03-proposed-solution.md
+Section còn placeholder: 04-development-plan.md
+Section còn placeholder: 05-staffing-and-costs.md
+Thiếu snapshot cho commit-history

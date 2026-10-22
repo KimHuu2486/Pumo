@@ -1,0 +1,4 @@
+// Purpose: Declare the planned database provider. Input: Prisma tooling. Output: provider metadata only.
+datasource db {
+  provider = "postgresql"
+}

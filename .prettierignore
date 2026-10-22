@@ -1,0 +1,8 @@
+.tools
+node_modules
+build
+**/dist
+prompt
+references
+pnpm-lock.yaml
+.work

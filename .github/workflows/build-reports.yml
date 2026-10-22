@@ -1,0 +1,26 @@
+name: Build report preview
+on:
+  workflow_dispatch:
+    inputs:
+      template:
+        type: choice
+        default: template0
+        options: [template0, template1, template2, template3]
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y pandoc
+      - run: python3 scripts/docs/report.py build --template "$TEMPLATE" --format html
+        env:
+          TEMPLATE: ${{ inputs.template }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ inputs.template }}
+          path: build/reports/${{ inputs.template }}/
