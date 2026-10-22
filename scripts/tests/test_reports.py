@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -139,11 +140,36 @@ class ReportToolsTest(unittest.TestCase):
         self.assertFalse((outside / "reports/template0/report.md").exists())
 
     def test_history_requires_real_repository(self):
-        """Không tạo lịch sử Git giả khi chưa có repo; input: none; Returns: None."""
-        result = self.run_cli("scripts/contributions/history.py", "--template", "template0", "--from-root", "--to", "HEAD")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Git:", result.stderr)
-        self.assertFalse((self.root / "build/reports/template0/commit-history.md").exists())
+        """Từ chối workspace không có repo riêng, kể cả khi có repo cha.
+
+        Args:
+            None.
+        Returns:
+            None.
+        """
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        environment.update({"LC_ALL": "C", "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"})
+        for parent_repository in (False, True):
+            with self.subTest(parent_repository=parent_repository):
+                environment["GIT_CEILING_DIRECTORIES"] = str(ROOT.parent if parent_repository else ROOT)
+                with patch.dict(os.environ, environment, clear=True):
+                    discovery = subprocess.run(
+                        ["git", "-C", str(self.root), "rev-parse", "--show-toplevel"],
+                        capture_output=True, text=True, timeout=30,
+                    )
+                    if parent_repository:
+                        self.assertEqual(discovery.returncode, 0, discovery.stderr)
+                        self.assertEqual(Path(discovery.stdout.strip()).resolve(), ROOT)
+                    else:
+                        self.assertNotEqual(discovery.returncode, 0)
+                    result = self.run_cli(
+                        "scripts/contributions/history.py", "--template", "template0",
+                        "--from-root", "--to", "HEAD", "--format", "md",
+                    )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertRegex(result.stderr, r"(?i)\bgit\b.*\brepository\b")
+                self.assertEqual(result.stdout, "")
+                self.assertFalse((self.root / "build").exists())
 
     def git_command(self, *args):
         """Thao tác Git chỉ trong fixture do test tạo.
