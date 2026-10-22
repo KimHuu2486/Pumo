@@ -16,7 +16,7 @@ Cấu trúc chính:
 | `scripts/`               | Công cụ kiểm tra, xuất báo cáo và đóng gói      |
 | `tests/`                 | Browser smoke test, fixture và kiểm thử công cụ |
 | `.github/`               | CI, Issue và PR templates                       |
-| `references/`           | Nguồn đối chiếu cần bảo toàn                    |
+| `references/`            | Nguồn đối chiếu cần bảo toàn                    |
 | `build/`, `submissions/` | Output sinh ra, không phải nội dung nguồn       |
 
 Cần Node.js 24 và pnpm 12.14.0. Nếu dùng toolchain đã cài cục bộ trong workspace:
