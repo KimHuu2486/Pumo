@@ -1,15 +1,17 @@
 ### Danh sách các chức năng phần mềm
 
-Các mục dưới đây sắp xếp lại danh mục chức năng trong Phần II của bản Word. Phạm vi chưa được chốt.
+Để giải quyết bài toán quản lý tài chính cá nhân, các chức năng của hệ thống Pumo được phân chia thành **5 nhóm chức năng (5 Epics)** cốt lõi.
 
-**Điểm cần thống nhất về số nhóm chức năng:**
+Dưới đây là bảng tổng quan phân định trách nhiệm của 5 nhóm chức năng trong hệ thống:
 
-- Phần I — mục 3 của Word liệt kê năm tính năng cốt lõi: ví kép; nhập liệu AI; ngân sách và thống kê; lịch định kỳ; trợ lý hỏi đáp. Word xem tài khoản và xác thực là nền tảng nằm ngoài danh sách này.
-- Phần II của cùng Word lại tổ chức thành năm nhóm, trong đó có tài khoản và xác thực; OCR, NLP và chatbot cùng thuộc nhóm AI.
-- [Requirement môn học, mục 5](../../../references/Requirement.txt) nêu thông thường dưới năm nhóm chức năng là phạm vi phù hợp và tính Authentication là một nhóm chức năng.
+| STT | Nhóm chức năng (Epic)            | Vai trò trong hệ thống                                                                      | Phân mục chi tiết |
+| :-: | :------------------------------- | :------------------------------------------------------------------------------------------ | :---------------: |
+|  1  | **Quản lý Tài khoản & Xác thực** | Phân hệ nền tảng: đăng ký, đăng nhập, bảo vệ dữ liệu và hồ sơ cá nhân.                      |    Mục 3.1.1.1    |
+|  2  | **Quản lý Ví & Giao dịch**       | Phân hệ cốt lõi: mô hình ví kép (nguồn × mục đích), khả năng tích hợp ngân hàng/ví điện tử. |    Mục 3.1.1.2    |
+|  3  | **Quản lý Ngân sách & Thống kê** | Thiết lập hạn mức, phân tích cơ cấu chi tiêu và cảnh báo các mốc 80%, 100%.                 |    Mục 3.1.1.3    |
+|  4  | **Lịch định kỳ & Thông báo**     | Lập lịch các khoản cố định (tiền nhà, hóa đơn), nhắc hẹn và kiểm duyệt.                     |    Mục 3.1.1.4    |
+|  5  | **Trợ lý tài chính AI Pumi**     | Phân hệ AI thông minh: OCR hóa đơn, NLP nhập liệu nhanh và Chatbot đối thoại.               |    Mục 3.1.1.5    |
 
-TODO: Nhóm đối chiếu hai cách nhóm trong Word với Requirement, trao đổi GVTH và xác nhận phạm vi. Bản nháp giữ lại các đề xuất để rà soát, chưa tự gộp, loại bỏ hoặc cam kết toàn bộ chức năng.
+Mỗi nhóm chức năng ở các mục con dưới đây sẽ có **bảng câu chuyện người dùng riêng** (gồm Nhu cầu và Yêu cầu tương ứng) để lý giải sự cần thiết, kèm theo danh mục chức năng chi tiết và các quy định nghiệp vụ liên quan do từng thành viên phụ trách xây dựng.
 
-TODO: Nhóm tự viết bảng câu chuyện người dùng, lý giải sự cần thiết và xác nhận các quy định của những chức năng được chọn theo [DOCX Template 0](../../../references/Template0-ProjectProposal.docx). Word hiện cung cấp mô tả chức năng và tình huống, chưa có bảng user stories chính thức.
-
-Nguồn: [Word proposal, Phần I — mục 3 và Phần II](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).
+Nguồn: [Word proposal, Phần I — mục 3 và Phần II](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>) và [Requirement môn học](../../../references/Requirement.txt).

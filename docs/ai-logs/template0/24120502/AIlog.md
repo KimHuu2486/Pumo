@@ -4,22 +4,7 @@
 - MSSV: 24120502
 - Đợt nộp: template0
 
-## Bản ghi tương tác
-
-### Công cụ AI / phiên bản / nền tảng
-
-### Thời gian truy cập (ngày, giờ, múi giờ)
-
-### Nhiệm vụ / mục đích sử dụng
-
-### Prompt / nội dung tương tác
-
-### Nội dung AI tạo ra
-
-### Phần tự thực hiện / chỉnh sửa / cách sử dụng
-
-### Cách kiểm chứng và kết quả thực tế
-
-### Tài liệu / mã nguồn liên quan
-
-### Bằng chứng / ảnh / lịch sử chat
+1. Antigravity, Google DeepMind; phiên bản và nền tảng: Gemini; thời gian truy cập: 10h-11h 26/10/2026.
+   Prompt tóm tắt: “Sửa đổi khung template 0 khớp với mẫu DOCX chính thức của môn học, phân định 5 nhóm chức năng trong 3.1.1 và khắc phục lỗi định dạng Prettier”.
+   AI hỗ trợ rà soát cấu trúc phân cấp mục lục `index.md`, tạo bảng tổng quan 5 Epics trong `02-features-and-user-stories.md`, bổ sung trích nguồn và căn chỉnh định dạng Prettier; sinh viên cung cấp yêu cầu và đối chiếu tài liệu gốc.
+   Phần sinh viên tự chỉnh sửa và cách kiểm chứng: Sinh viên trực tiếp đối chiếu mẫu DOCX `Template0-ProjectProposal.docx` để chốt cấu trúc phân cấp; cập nhật thông tin tác giả trong `project.config.json`; chạy kiểm tra `report.py check --links`, build bản nháp HTML và xác minh Prettier đạt chuẩn trước khi commit, push lên remote.
