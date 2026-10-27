@@ -13,6 +13,11 @@ Phân hệ nền tảng giúp người dùng tạo tài khoản, đăng nhập a
 |  5  | Là người dùng, tôi muốn đặt lại mật khẩu qua email khi quên để lấy lại quyền truy cập mà không mất dữ liệu.               | Quên và đặt lại mật khẩu         |
 |  6  | Là người dùng, tôi muốn cập nhật họ tên, ảnh đại diện và thông tin cơ bản để thông tin hiển thị đúng với bản thân.        | Quản lý hồ sơ cá nhân            |
 |  7  | Là người dùng Việt Nam, tôi muốn tiền tệ VND và tiếng Việt được thiết lập sẵn để dùng ngay mà không phải cấu hình.        | Thiết lập mặc định cho tài khoản |
+|  8  | Là Mod, tôi muốn xử lý các yêu cầu hỗ trợ của người dùng để giải quyết kịp thời sự cố liên quan đến tài khoản.            | Xử lý yêu cầu hỗ trợ             |
+|  9  | Là Mod, tôi muốn khóa hoặc mở khóa tài khoản User kèm lý do để ngăn tài khoản vi phạm và khôi phục khi khóa nhầm.         | Khóa và mở khóa tài khoản User   |
+| 10  | Là quản trị hệ thống, tôi muốn mọi thao tác của Mod được lưu lịch sử để truy vết khi có tranh chấp.                       | Lưu lịch sử thao tác của Mod     |
+| 11  | Là người dùng, tôi muốn Mod không tự ý xem hay sửa dữ liệu tài chính riêng tư của tôi để yên tâm khi sử dụng.             | Phân quyền User và Mod           |
+| 12  | Là Mod, tôi muốn đăng nhập vào khu vực riêng của Mod để chỉ người được cấp quyền mới truy cập được.                       | Đăng nhập Mod và Mod Portal      |
 
 **Danh mục các chức năng chi tiết:**
 
@@ -23,6 +28,10 @@ Phân hệ nền tảng giúp người dùng tạo tài khoản, đăng nhập a
 - **Quên và đặt lại mật khẩu:** Gửi mã xác thực (OTP) hoặc liên kết đặt lại mật khẩu đến email đã đăng ký, sau đó cho phép đặt mật khẩu mới. Nếu mã hoặc liên kết sai hoặc hết hạn, thông báo và cho phép yêu cầu lại.
 - **Quản lý hồ sơ cá nhân:** Cho phép xem và cập nhật họ tên, ảnh đại diện và thông tin cá nhân cơ bản.
 - **Thiết lập mặc định cho tài khoản:** Tài khoản mới có đơn vị tiền tệ mặc định là VND và ngôn ngữ mặc định là tiếng Việt.
+- **Xử lý yêu cầu hỗ trợ:** Mod tiếp nhận và xử lý các yêu cầu hỗ trợ của người dùng; các loại yêu cầu cụ thể do nhóm xác định khi thiết kế.
+- **Khóa và mở khóa tài khoản User:** Mod khóa hoặc mở khóa tài khoản User và bắt buộc ghi lý do. Tài khoản bị khóa không đăng nhập được cho đến khi được mở khóa.
+- **Lưu lịch sử thao tác của Mod:** Mỗi thao tác khóa, mở khóa và xử lý yêu cầu được lưu lại gồm người thực hiện, tài khoản bị tác động, lý do và thời điểm.
+- **Đăng nhập Mod và Mod Portal:** Mod đăng nhập vào khu vực dành riêng cho Mod (Mod Portal); người dùng thường không truy cập được khu vực này.
 
 **Các quy định và ràng buộc nghiệp vụ liên quan:**
 
@@ -31,3 +40,8 @@ Phân hệ nền tảng giúp người dùng tạo tài khoản, đăng nhập a
 3. **Đặt lại mật khẩu có thời hạn:** Mã hoặc liên kết đặt lại chỉ dùng được trong thời hạn hiệu lực và không dùng lại sau khi đã đặt mật khẩu mới. Thời hạn cụ thể do nhóm xác định khi thiết kế.
 4. **Giới hạn quyền truy cập:** Backend kiểm tra phiên đăng nhập trước khi cung cấp dữ liệu. Mỗi người dùng chỉ xem và thao tác trên dữ liệu thuộc tài khoản của mình.
 5. **Giá trị mặc định:** Tài khoản mới sử dụng VND và tiếng Việt cho đến khi người dùng thay đổi, nếu tính năng này được hỗ trợ.
+6. **Hai vai trò User và Mod:** Tài khoản đăng ký mới mặc định là User; quyền Mod do nhóm vận hành cấp, không cho tự đăng ký.
+7. **Giới hạn quyền của Mod:** Mod chỉ xử lý yêu cầu hỗ trợ và khóa hoặc mở khóa tài khoản User; Mod không được tự ý xem hoặc chỉnh sửa dữ liệu tài chính riêng tư của người dùng.
+8. **Lý do và lịch sử thao tác:** Khóa hoặc mở khóa tài khoản phải kèm lý do; các thao tác của Mod được lưu lịch sử để truy vết.
+
+Nguồn: [Word proposal, Phần II — Nhóm 1](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).
