@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Báo cáo tuần 01 — PlantPet</title>
+  <link rel="stylesheet" href="../assets/report.css">
+</head>
+<body>
+<div class="document">
+
+  <section class="cover">
+    <div class="cover-project">PLANTPET – NHÓM 02</div>
+    <div class="cover-banner"><div class="cover-banner-text">Project Proposal</div></div>
+    <div class="cover-bottom">
+      <div class="cover-logo-cell"><img class="cover-logo" src="../assets/hcmus-logo.png" alt="Logo HCMUS"></div>
+      <div class="cover-faculty">Bộ môn Công nghệ phần mềm<br>Khoa Công nghệ thông tin<br>Đại học Khoa học tự nhiên TP HCM</div>
+    </div>
+  </section>
+  <section class="toc">
+    <div class="toc-title">MỤC LỤC</div>
+    <ul class="toc-list">
+      <li><a href="#sec-1"><span class="toc-number">1</span><span class="toc-text">Bảng đánh giá thành viên</span></a></li>
+      <li><a href="#sec-2"><span class="toc-number">2</span><span class="toc-text">Phát biểu sơ lược về bài toán</span></a></li>
+      <li><a href="#sec-3"><span class="toc-number">3</span><span class="toc-text">Giải pháp đề xuất</span></a></li>
+      <li><a href="#sec-4"><span class="toc-number">4</span><span class="toc-text">Kế hoạch phát triển</span></a></li>
+      <li><a href="#sec-5"><span class="toc-number">5</span><span class="toc-text">Kế hoạch nhân sự &amp; Chi phí</span></a></li>
+      <li><a href="#sec-6"><span class="toc-number">6</span><span class="toc-text">Thiết lập công cụ</span></a></li>
+    </ul>
+  </section>
+  <main class="content">
+
+<h1 id="sec-1"><span class="sec-number">1</span><span class="sec-text">Bảng đánh giá thành viên</span></h1>
+<div class="table-block"><p class="table-caption"><strong>Bảng 1.</strong> <em>Bảng đánh giá đóng góp của thành viên</em></p><table class="table-members">
+<thead>
+<tr>
+<th style="text-align: center;">MSSV</th>
+<th>Họ và tên</th>
+<th style="text-align: right;">Đóng góp (%)</th>
+<th>Chữ ký</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">24120060</td>
+<td>Lê Hữu Nguyên Huy</td>
+<td style="text-align: right;">100%</td>
+<td></td>
+</tr>
+<tr>
+<td style="text-align: center;">24120353</td>
+<td>Phạm Trung Kiên</td>
+<td style="text-align: right;">100%</td>
+<td></td>
+</tr>
+<tr>
+<td style="text-align: center;">24120498</td>
+<td>Phan Minh Anh</td>
+<td style="text-align: right;">100%</td>
+<td></td>
+</tr>
+<tr>
+<td style="text-align: center;">24120507</td>
+<td>Huỳnh Bảo Khang</td>
+<td style="text-align: right;">100%</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Tổng đóng góp: <strong>100%</strong>.</p>
+<h1 id="sec-2"><span class="sec-number">2</span><span class="sec-text">Phát biểu sơ lược về bài toán</span></h1>
+<h2 id="sec-2-1"><span class="h-number">2.1.</span>Giới thiệu chung</h2>
+<p>Trong phạm vi môn học, nhóm được giao xây dựng <strong>PlantPet</strong> – một ứng dụng web hỗ trợ người chăm cây quản lý nhiều cây, theo dõi lịch chăm sóc, ghi nhật ký, tham khảo tư vấn từ Bác sĩ AI và trao đổi kinh nghiệm với cộng đồng. Sản phẩm hướng đến việc đưa những hoạt động thường bị phân tán trong ghi chú, lịch nhắc và các công cụ khác nhau vào một không gian thống nhất.</p>
+<p>Người chăm sóc cây thường phải theo dõi nhu cầu riêng của từng cây như ánh sáng, loại đất, môi trường trong nhà hoặc ngoài trời và vị trí đặt cây. Khi số lượng cây tăng lên, việc ghi nhớ lần tưới gần nhất, lưu ảnh tình trạng cây, xem lại lịch sử chăm sóc hoặc tìm lời khuyên phù hợp trở nên khó khăn hơn. PlantPet được đề xuất nhằm giảm bớt sự phân tán đó, đồng thời giữ cho người dùng quyền quyết định đối với các thay đổi do AI đề xuất.</p>
+<h2 id="sec-2-2"><span class="h-number">2.2.</span>Mục tiêu hệ thống</h2>
+<p>PlantPet được thiết kế nhằm cung cấp cho người dùng một công cụ quản lý và chăm sóc cây tại nhà thông qua các mục tiêu:</p>
+<ul>
+<li>Quản lý nhiều cây trong cùng một tài khoản, mỗi cây có hồ sơ, lịch chăm sóc, nhật ký và ngữ cảnh AI riêng.</li>
+<li>Tạo và theo dõi lịch chăm sóc dựa trên thông tin loài cây, điều kiện trồng và dữ liệu thời tiết sẵn có.</li>
+<li>Ghi nhận hoạt động chăm sóc thực tế, theo dõi trạng thái công việc và xem lại quá trình chăm sóc của từng cây.</li>
+<li>Hỗ trợ nhận diện loài cây từ ảnh và tư vấn tình trạng cây bằng AI dựa trên ảnh, mô tả và ngữ cảnh liên quan.</li>
+<li>Tạo không gian cộng đồng để người dùng chia sẻ bài viết, hình ảnh và trao đổi kinh nghiệm chăm sóc cây.</li>
+<li>Bảo đảm các đề xuất của AI chỉ được áp dụng khi người dùng xem xét và chấp nhận.</li>
+</ul>
+<p>Các mục tiêu trên mang tính định tính và là định hướng thiết kế của sản phẩm. Các chỉ tiêu đo lường cụ thể sẽ được xem xét trong quá trình kiểm thử và đánh giá sản phẩm.</p>
+<h2 id="sec-2-3"><span class="h-number">2.3.</span>Quy trình sử dụng</h2>
+<p>Quy trình sử dụng chính của PlantPet được mô tả như sau:</p>
+<ul>
+<li><strong>Đăng ký và đăng nhập:</strong> người dùng tạo tài khoản bằng email hoặc tài khoản mạng xã hội, sau đó đăng nhập để truy cập dữ liệu cá nhân.</li>
+<li><strong>Tạo hồ sơ cây:</strong> người dùng tải ảnh cây lên, nhập thông tin về loài cây, ánh sáng, loại đất hoặc giá thể, môi trường trong nhà hoặc ngoài trời và vị trí ở mức tỉnh/thành phố, phường/xã.</li>
+<li><strong>Nhận diện loài và tạo lịch ban đầu:</strong> nếu chưa biết loài cây, người dùng có thể nhờ AI nhận diện từ ảnh. Hệ thống kết hợp thông tin cây, điều kiện trồng và dữ liệu thời tiết để đề xuất lịch chăm sóc ban đầu.</li>
+<li><strong>Xem xét lịch đề xuất:</strong> người dùng xem lịch do AI đề xuất, gửi phản hồi để điều chỉnh hoặc chấp nhận lịch. Chỉ lịch được chấp nhận mới trở thành lịch chăm sóc chính.</li>
+<li><strong>Theo dõi và ghi nhật ký:</strong> người dùng theo dõi công việc, đánh dấu hoàn thành, ghi nhận các sự kiện chăm sóc thực tế và bổ sung ảnh hoặc ghi chú vào nhật ký của từng cây.</li>
+<li><strong>Tư vấn với Bác sĩ AI:</strong> khi cây có dấu hiệu bất thường, người dùng gửi ảnh và mô tả tình trạng để nhận gợi ý. Người dùng tự quyết định có lưu kết quả vào nhật ký hoặc áp dụng đề xuất điều chỉnh lịch hay không.</li>
+<li><strong>Tham gia cộng đồng:</strong> người dùng đăng bài, tìm kiếm theo tiêu đề, lọc bài viết theo loài cây và bình luận để trao đổi kinh nghiệm.</li>
+</ul>
+<h2 id="sec-2-4"><span class="h-number">2.4.</span>Tính năng AI</h2>
+<p>Các tính năng AI trong PlantPet được sử dụng như công cụ hỗ trợ, không thay thế hoàn toàn đánh giá của người chăm cây:</p>
+<ul>
+<li><strong>Nhận diện loài cây:</strong> AI phân tích ảnh cây do người dùng tải lên để gợi ý loài cây khi người dùng chưa biết tên.</li>
+<li><strong>Đề xuất lịch chăm sóc:</strong> AI kết hợp thông tin loài, điều kiện trồng, vị trí và dữ liệu thời tiết để tạo lịch chăm sóc ban đầu hoặc đề xuất điều chỉnh khi điều kiện thay đổi.</li>
+<li><strong>Tư vấn tình trạng cây:</strong> Bác sĩ AI tiếp nhận ảnh, mô tả triệu chứng và ngữ cảnh của cây để đưa ra nguyên nhân có thể xảy ra và khuyến nghị chăm sóc.</li>
+<li><strong>Kiểm soát của người dùng:</strong> lịch do AI đề xuất không tự động thay đổi lịch chính. Người dùng cần xem xét và chấp nhận trước khi áp dụng; kết quả tư vấn chỉ được lưu vào nhật ký khi người dùng chủ động lựa chọn.</li>
+</ul>
+<p>Các dịch vụ AI được gọi từ backend để bảo vệ khóa truy cập và hạn chế việc phụ thuộc trực tiếp vào dịch vụ bên ngoài từ phía trình duyệt.</p>
+<h2 id="sec-2-5"><span class="h-number">2.5.</span>Giao diện và trải nghiệm người dùng</h2>
+<p>PlantPet được phát triển trên nền tảng web, hướng đến giao diện trực quan, thân thiện và phù hợp với người dùng phổ thông:</p>
+<ul>
+<li><strong>Dashboard tổng quan:</strong> hiển thị danh sách cây, các công việc cần thực hiện trong ngày, công việc quá hạn và nhắc nhở trong ứng dụng.</li>
+<li><strong>Hồ sơ cây:</strong> cho phép xem ảnh, thông tin loài, điều kiện trồng, vị trí và trạng thái chăm sóc của từng cây.</li>
+<li><strong>Lịch chăm sóc:</strong> trình bày lịch chính, lịch phụ, trạng thái công việc và các đề xuất điều chỉnh do AI tạo ra.</li>
+<li><strong>Nhật ký:</strong> hiển thị hoạt động chăm sóc, ảnh và ghi chú theo từng cây và theo thời gian.</li>
+<li><strong>Bác sĩ AI:</strong> cung cấp giao diện gửi ảnh, mô tả tình trạng cây và xem lại lịch sử các phiên tư vấn.</li>
+<li><strong>Cộng đồng:</strong> hiển thị danh sách bài viết, công cụ tìm kiếm, bộ lọc theo loài cây và khu vực bình luận.</li>
+</ul>
+<p>Giao diện được xây dựng theo kiến trúc component của React, có thể mở rộng và tái sử dụng giữa các màn hình. Các thao tác chính được giữ ở mức tối giản, trạng thái công việc được hiển thị rõ ràng và nội dung sử dụng tiếng Việt.</p>
+<h2 id="sec-2-6"><span class="h-number">2.6.</span>Phân quyền người dùng</h2>
+<p>Trong phạm vi hiện tại, PlantPet tập trung vào vai trò <strong>người dùng</strong> đã đăng nhập. Mỗi tài khoản chỉ được truy cập dữ liệu thuộc sở hữu của mình; backend kiểm tra quyền sở hữu trước khi cho phép xem, chỉnh sửa hoặc xóa cây, lịch, nhật ký và nội dung cộng đồng do người dùng tạo.</p>
+<p>Với nội dung cộng đồng, người dùng có thể đăng bài, bình luận và chỉnh sửa hoặc xóa bài viết, bình luận của chính mình. Các nội dung của người khác chỉ được xem và bình luận theo phạm vi sản phẩm. Phiên bản hiện tại chưa bao gồm cổng quản trị viên hoặc quy trình kiểm duyệt nội dung riêng.</p>
+<h2 id="sec-2-7"><span class="h-number">2.7.</span>Bảo mật và lưu trữ dữ liệu</h2>
+<ul>
+<li><strong>Xác thực:</strong> người dùng đăng nhập bằng tài khoản được tạo trong hệ thống; mật khẩu được kiểm tra độ mạnh và băm trước khi lưu.</li>
+<li><strong>Phân quyền dữ liệu:</strong> các yêu cầu truy cập dữ liệu đều được backend kiểm tra quyền sở hữu theo tài khoản và theo từng cây.</li>
+<li><strong>Bảo vệ khóa dịch vụ:</strong> khóa của Gemini API và thông tin kết nối được đặt trong biến môi trường ở backend, không đưa lên GitHub và không gửi xuống trình duyệt.</li>
+<li><strong>Lưu trữ dữ liệu:</strong> dữ liệu tài khoản, hồ sơ cây, lịch, nhật ký, lịch sử tư vấn, bài viết và bình luận được lưu trong PostgreSQL trên Supabase. Ảnh được lưu trong Supabase Storage; cơ sở dữ liệu lưu thông tin tham chiếu đến ảnh.</li>
+<li><strong>Tách biệt dữ liệu:</strong> hồ sơ, lịch, nhật ký và ngữ cảnh AI được tách riêng theo từng cây. Khi cây được chuyển sang trạng thái lưu trữ, lịch và nhắc nhở dừng hoạt động nhưng lịch sử chăm sóc vẫn được giữ lại.</li>
+</ul>
+<h2 id="sec-2-8"><span class="h-number">2.8.</span>Công nghệ và tiêu chuẩn kỹ thuật</h2>
+<div class="table-block"><p class="table-caption"><strong>Bảng 2.</strong> <em>Công nghệ sử dụng chính và tiêu chuẩn kỹ thuật</em></p><table class="table-tech">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Thành phần</th>
+<th>Công nghệ sử dụng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Frontend</td>
+<td>React + JavaScript, HTML5, CSS</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Backend</td>
+<td>Java Spring Boot</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Cơ sở dữ liệu</td>
+<td>PostgreSQL trên Supabase</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Lưu trữ ảnh</td>
+<td>Supabase Storage</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>Dịch vụ AI</td>
+<td>Gemini API</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td>Dữ liệu thời tiết</td>
+<td>Open-Meteo</td>
+</tr>
+<tr>
+<td style="text-align: right;">7</td>
+<td>Triển khai</td>
+<td>Render/Vercel</td>
+</tr>
+<tr>
+<td style="text-align: right;">8</td>
+<td>Quản lý mã nguồn</td>
+<td>GitHub</td>
+</tr>
+<tr>
+<td style="text-align: right;">9</td>
+<td>Tiêu chuẩn kỹ thuật</td>
+<td>RESTful API, giao diện responsive, biến môi trường, kiểm tra quyền sở hữu dữ liệu</td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Các API bên ngoài được gọi từ backend. Frontend nhận kết quả qua API của PlantPet và không trực tiếp quản lý khóa truy cập của dịch vụ AI. Cách tổ chức này giúp tách giao diện khỏi phần xử lý nghiệp vụ, đồng thời thuận tiện cho việc kiểm thử và mở rộng sau này.</p>
+<h2 id="sec-2-9"><span class="h-number">2.9.</span>Môi trường hoạt động và ràng buộc</h2>
+<p>PlantPet được định hướng là ứng dụng web. Người dùng truy cập bằng trình duyệt hiện đại có hỗ trợ HTML5 như Google Chrome, Firefox hoặc Microsoft Edge. Ứng dụng cần kết nối Internet để đăng nhập, lưu dữ liệu, tải ảnh và sử dụng các dịch vụ AI, thời tiết.</p>
+<p>Một số ràng buộc chính của phiên bản hiện tại:</p>
+<ul>
+<li>Lịch chăm sóc do AI đề xuất không được tự động trở thành lịch chính nếu người dùng chưa chấp nhận.</li>
+<li>Dữ liệu hồ sơ cây, lịch chăm sóc, nhật ký và lịch sử tư vấn phải được tách theo tài khoản và theo từng cây.</li>
+<li>Ảnh tải lên cần được kiểm tra định dạng, dung lượng và lưu trữ phù hợp.</li>
+<li>Nhắc nhở trong phạm vi hiện tại chỉ hiển thị trong ứng dụng; chưa gửi thông báo qua email hoặc điện thoại.</li>
+<li>Tư vấn AI chỉ mang tính tham khảo, không thay thế hoàn toàn đánh giá của người chăm cây.</li>
+<li>Các dịch vụ bên ngoài như Gemini API, Open-Meteo, Supabase và hosting có thể tạm thời không phản hồi; backend cần xử lý lỗi và thông báo phù hợp.</li>
+</ul>
+<h2 id="sec-2-10"><span class="h-number">2.10.</span>Giá trị dự kiến và mục tiêu hướng đến</h2>
+<p>PlantPet giúp người dùng theo dõi việc chăm cây tại một nơi, giảm việc phải tìm lại thông tin từ nhiều ghi chú riêng lẻ. Hồ sơ và nhật ký theo từng cây giúp người dùng biết mình đã làm gì và quan sát tình trạng cây qua thời gian. Thông tin về cây, điều kiện trồng và lịch sử chăm sóc có thể giúp AI đưa ra lời khuyên phù hợp hơn, trong khi người dùng vẫn giữ quyền quyết định đối với các thay đổi lịch chăm sóc.</p>
+<p>Bên cạnh đó, cộng đồng tạo thêm nơi chia sẻ và tham khảo kinh nghiệm thực tế. Các giá trị này là kỳ vọng ban đầu của sản phẩm và cần được kiểm chứng qua quá trình sử dụng thử.</p>
+<h1 id="sec-3"><span class="sec-number">3</span><span class="sec-text">Giải pháp đề xuất</span></h1>
+<h2 id="sec-3-1"><span class="h-number">3.1.</span>Phần mềm</h2>
+<h3 id="sec-3-1-1"><span class="h-number">3.1.1.</span>Danh sách các chức năng phần mềm</h3>
+<p>PlantPet cung cấp các chức năng về tài khoản, quản lý cây, lịch chăm sóc, nhật ký, tư vấn AI và cộng đồng.</p>
+<div class="table-block"><p class="table-caption"><strong>Bảng 3.</strong> <em>Danh sách các chức năng phần mềm</em></p><table class="table-functions">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Nhu cầu người dùng</th>
+<th>Yêu cầu chức năng</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Là người dùng mới, tôi muốn tạo tài khoản để sử dụng PlantPet.</td>
+<td>Cho phép đăng ký tài khoản bằng email hoặc tài khoản mạng xã hội.</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Là người dùng đã có tài khoản, tôi muốn truy cập và kết thúc phiên sử dụng.</td>
+<td>Đăng nhập và đăng xuất hệ thống.</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Là người dùng, tôi muốn quản lý dữ liệu cây và nội dung thuộc tài khoản của mình.</td>
+<td>Quản lý dữ liệu theo tài khoản và kiểm tra quyền sở hữu khi truy cập hoặc chỉnh sửa.</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Là người dùng đã đăng nhập, tôi muốn đổi mật khẩu để bảo vệ tài khoản.</td>
+<td>Đổi mật khẩu sau khi xác thực mật khẩu hiện tại; kiểm tra độ mạnh và băm mật khẩu mới.</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>Là người chăm sóc cây, tôi muốn thêm một cây vào danh sách quản lý.</td>
+<td>Tạo hồ sơ cây với ảnh, thông tin loài, điều kiện trồng và vị trí.</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td>Là người dùng có nhiều cây, tôi muốn xem danh sách và thông tin của từng cây.</td>
+<td>Hiển thị danh sách cây và hồ sơ chi tiết của từng cây.</td>
+</tr>
+<tr>
+<td style="text-align: right;">7</td>
+<td>Là người dùng, tôi muốn cập nhật thông tin hoặc ngừng quản lý một cây nhưng vẫn giữ lại lịch sử.</td>
+<td>Chỉnh sửa hồ sơ cây; khi ngừng quản lý, chuyển cây sang trạng thái lưu trữ, dừng lịch/nhắc nhở và giữ lại lịch sử chăm sóc.</td>
+</tr>
+<tr>
+<td style="text-align: right;">8</td>
+<td>Là người dùng chưa biết tên cây, tôi muốn nhận diện cây từ ảnh.</td>
+<td>Hỗ trợ nhận diện loài cây bằng AI từ ảnh đã tải lên.</td>
+</tr>
+<tr>
+<td style="text-align: right;">9</td>
+<td>Là người dùng mới tạo hồ sơ cây, tôi muốn có lịch chăm sóc phù hợp với cây của mình.</td>
+<td>Tạo lịch chăm sóc ban đầu dựa trên thông tin cây, điều kiện trồng và thời tiết liên quan.</td>
+</tr>
+<tr>
+<td style="text-align: right;">10</td>
+<td>Là người dùng, tôi muốn xem xét và yêu cầu điều chỉnh lịch chăm sóc do AI đề xuất trước khi sử dụng.</td>
+<td>Hiển thị lịch chăm sóc đề xuất, tiếp nhận phản hồi và hỗ trợ AI điều chỉnh lịch theo phản hồi của người dùng.</td>
+</tr>
+<tr>
+<td style="text-align: right;">11</td>
+<td>Là người chăm sóc cây, tôi muốn theo dõi các công việc cần thực hiện.</td>
+<td>Hiển thị lịch chăm sóc chính và trạng thái các công việc.</td>
+</tr>
+<tr>
+<td style="text-align: right;">12</td>
+<td>Là người dùng, tôi muốn ghi nhận công việc chăm sóc đã thực hiện và biết công việc nào quá hạn.</td>
+<td>Cập nhật trạng thái hoàn thành hoặc quá hạn của công việc mà không tự động dời lịch quá hạn.</td>
+</tr>
+<tr>
+<td style="text-align: right;">13</td>
+<td>Là người chăm sóc cây, tôi muốn ghi lại các hoạt động chăm sóc thực tế, kể cả khi thực hiện sớm, trễ hoặc hoãn.</td>
+<td>Ghi nhận sự kiện chăm sóc thực tế theo từng cây.</td>
+</tr>
+<tr>
+<td style="text-align: right;">14</td>
+<td>Là người dùng, tôi muốn điều chỉnh lịch khi điều kiện chăm sóc hoặc thời tiết thay đổi.</td>
+<td>Yêu cầu AI đánh giá lại lịch và đưa ra đề xuất mới mà không tự động thay đổi lịch chính.</td>
+</tr>
+<tr>
+<td style="text-align: right;">15</td>
+<td>Là người dùng, tôi muốn tạo các nhắc nhở riêng ngoài lịch chăm sóc chính.</td>
+<td>Tạo, chỉnh sửa, hoàn thành hoặc xóa lịch phụ độc lập với lịch do AI quản lý.</td>
+</tr>
+<tr>
+<td style="text-align: right;">16</td>
+<td>Là người dùng, tôi muốn xem lại quá trình chăm sóc từng cây theo thời gian.</td>
+<td>Hiển thị nhật ký chăm sóc theo từng cây và ngày.</td>
+</tr>
+<tr>
+<td style="text-align: right;">17</td>
+<td>Là người dùng, tôi muốn lưu ảnh, ghi chú và hoạt động chăm sóc vào nhật ký.</td>
+<td>Tạo hoặc cập nhật mục nhật ký, bao gồm ảnh, ghi chú và các hoạt động liên quan.</td>
+</tr>
+<tr>
+<td style="text-align: right;">18</td>
+<td>Là người dùng, tôi muốn tham khảo nguyên nhân và cách xử lý khi cây có dấu hiệu bất thường.</td>
+<td>Tư vấn tình trạng cây bằng AI dựa trên ảnh, mô tả và ngữ cảnh liên quan của cây.</td>
+</tr>
+<tr>
+<td style="text-align: right;">19</td>
+<td>Là người dùng, tôi muốn xem lại các lần đã trao đổi với Bác sĩ AI.</td>
+<td>Lưu và hiển thị lịch sử các phiên tư vấn AI.</td>
+</tr>
+<tr>
+<td style="text-align: right;">20</td>
+<td>Là người dùng, tôi muốn quyết định có áp dụng lịch chăm sóc do AI đề xuất hay không.</td>
+<td>Cho phép chấp nhận và áp dụng lịch đề xuất; không tự áp dụng khi chưa được người dùng chấp thuận.</td>
+</tr>
+<tr>
+<td style="text-align: right;">21</td>
+<td>Là người dùng, tôi muốn lưu kết quả tư vấn hữu ích vào nhật ký để tiện theo dõi.</td>
+<td>Cho phép chủ động lưu kết quả tư vấn vào nhật ký của cây được chọn.</td>
+</tr>
+<tr>
+<td style="text-align: right;">22</td>
+<td>Là người dùng, tôi muốn tham khảo bài viết chia sẻ kinh nghiệm chăm sóc cây.</td>
+<td>Hiển thị danh sách bài viết cộng đồng và nội dung chi tiết của từng bài.</td>
+</tr>
+<tr>
+<td style="text-align: right;">23</td>
+<td>Là người dùng, tôi muốn tìm bài viết theo tiêu đề hoặc loài cây quan tâm.</td>
+<td>Tìm kiếm bài viết theo tiêu đề và lọc bài viết theo loài cây.</td>
+</tr>
+<tr>
+<td style="text-align: right;">24</td>
+<td>Là người dùng, tôi muốn chia sẻ kinh nghiệm chăm sóc cây với cộng đồng.</td>
+<td>Tạo bài viết với thông tin loài cây, tiêu đề, ảnh và nội dung.</td>
+</tr>
+<tr>
+<td style="text-align: right;">25</td>
+<td>Là người dùng đã đăng bài, tôi muốn cập nhật hoặc gỡ bài viết của mình.</td>
+<td>Cho phép chủ sở hữu chỉnh sửa hoặc xóa bài viết của mình.</td>
+</tr>
+<tr>
+<td style="text-align: right;">26</td>
+<td>Là người dùng, tôi muốn xem và trao đổi ý kiến dưới bài viết.</td>
+<td>Hiển thị bình luận và cho phép tạo bình luận bằng văn bản, ảnh hoặc cả hai.</td>
+</tr>
+<tr>
+<td style="text-align: right;">27</td>
+<td>Là người đã bình luận, tôi muốn chỉnh sửa hoặc xóa bình luận của mình.</td>
+<td>Cho phép chủ sở hữu chỉnh sửa hoặc xóa bình luận do mình tạo.</td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Các quy định liên quan:</p>
+<ul>
+<li>Lịch chính do AI đề xuất chỉ được áp dụng sau khi người dùng chấp nhận; lịch phụ do người dùng tạo hoạt động độc lập.</li>
+<li>Nhật ký, lịch chăm sóc và ngữ cảnh AI được tách riêng theo từng cây.</li>
+<li>Nhắc nhở chỉ hiển thị trong ứng dụng. Cộng đồng không bao gồm lượt thích, bình luận lồng nhau, nhắn tin hoặc theo dõi người dùng.</li>
+</ul>
+<h3 id="sec-3-1-2"><span class="h-number">3.1.2.</span>Kiến trúc tổng thể phần mềm</h3>
+<p>PlantPet được thiết kế theo mô hình <strong>client–server</strong>. Frontend tiếp nhận thao tác và hiển thị thông tin trên trình duyệt; backend xử lý nghiệp vụ, kiểm tra quyền truy cập và kết nối với các dịch vụ dữ liệu. Cách tổ chức này giúp tách phần giao diện khỏi phần xử lý, đồng thời tập trung việc quản lý dữ liệu của từng tài khoản và từng cây tại backend.</p>
+<figure><img alt="Kiến trúc tổng thể phần mềm PlantPet" src="../assets/system-architecture.svg"/><figcaption class="figure-caption"><strong>Hình 1.</strong> <em>Kiến trúc tổng thể phần mềm PlantPet</em></figcaption></figure>
+
+<p class="subhead"><strong>a) Frontend</strong></p>
+<p>Frontend được xây dựng bằng <strong>React + JavaScript</strong>, chạy trên trình duyệt của máy tính, máy tính bảng hoặc điện thoại. Các màn hình cung cấp thao tác đăng ký, đăng nhập, quản lý cây, theo dõi lịch, ghi nhật ký, tư vấn AI và trao đổi trong cộng đồng. Frontend tiếp nhận dữ liệu người dùng nhập hoặc ảnh tải lên, gửi yêu cầu qua API và hiển thị kết quả do backend trả về.</p>
+<p class="subhead"><strong>b) Backend</strong></p>
+<p>Backend sử dụng <strong>Java Spring Boot</strong>, phụ trách các nhóm chức năng: tài khoản, hồ sơ cây, lịch chăm sóc, nhật ký, Bác sĩ AI và cộng đồng. Backend xác thực người dùng, kiểm tra quyền sở hữu trước khi truy cập hoặc thay đổi dữ liệu; xử lý các quy tắc như lưu trữ cây, ghi nhận công việc đã hoàn thành và áp dụng lịch đề xuất. Hồ sơ, lịch, nhật ký và lịch sử tư vấn được gắn với đúng cây và tài khoản.</p>
+<p>Các yêu cầu nhận diện, tư vấn hoặc điều chỉnh lịch được backend chuyển đến dịch vụ AI cùng thông tin liên quan. Backend tiếp nhận kết quả để cung cấp cho người dùng xem xét; AI không tự thay đổi lịch chính. Thao tác chấp nhận lịch và lưu kết quả tư vấn vào nhật ký được xử lý theo lựa chọn của người dùng.</p>
+<p class="subhead"><strong>c) Cơ sở dữ liệu và kho ảnh</strong></p>
+<p>Hệ thống sử dụng <strong>PostgreSQL trên Supabase</strong> để lưu dữ liệu tài khoản, hồ sơ cây, lịch chính, lịch phụ, hoạt động chăm sóc, nhật ký, lịch sử tư vấn, bài viết và bình luận. Các dữ liệu được liên kết để phục vụ việc tra cứu và theo dõi quá trình chăm sóc từng cây. Khi cây được chuyển sang trạng thái lưu trữ, lịch và nhắc nhở dừng hoạt động, còn lịch sử được giữ lại.</p>
+<p>Ảnh được lưu trong <strong>Supabase Storage</strong>; cơ sở dữ liệu lưu thông tin tham chiếu đến ảnh. Backend phối hợp việc lưu thông tin và tệp ảnh để phục vụ hồ sơ cây, nhật ký, tư vấn và nội dung cộng đồng.</p>
+<p class="subhead"><strong>d) Các API bên ngoài</strong></p>
+<ul>
+<li><strong>Gemini API:</strong> hỗ trợ nhận diện loài cây từ ảnh, tư vấn tình trạng cây và tạo hoặc đánh giá lại lịch chăm sóc dựa trên mô tả, thông tin cây và ngữ cảnh liên quan.</li>
+<li><strong>Open-Meteo:</strong> cung cấp dữ liệu thời tiết theo vị trí cây. Backend kết hợp thời tiết với thông tin loài và điều kiện trồng, bao gồm trong nhà/ngoài trời, để phục vụ việc đề xuất lịch chăm sóc.</li>
+</ul>
+<p>Các API được gọi từ backend. Frontend nhận kết quả qua API của PlantPet, không trực tiếp quản lý khóa truy cập dịch vụ AI.</p>
+<p class="subhead"><strong>e) Luồng xử lý tổng quát</strong></p>
+<ol>
+<li>Người dùng thao tác trên giao diện; frontend gửi yêu cầu đến backend.</li>
+<li>Backend xác thực và kiểm tra quyền đối với dữ liệu được yêu cầu, sau đó xử lý nghiệp vụ tương ứng.</li>
+<li>Backend đọc hoặc ghi PostgreSQL, trao đổi ảnh với Supabase Storage và gọi Gemini hoặc Open-Meteo khi chức năng cần sử dụng các dịch vụ này.</li>
+<li>Backend trả kết quả về frontend để hiển thị. Với lịch AI, người dùng có thể chấp nhận, phản hồi để điều chỉnh hoặc không áp dụng; chỉ lịch được chấp nhận mới trở thành lịch chăm sóc chính.</li>
+</ol>
+<p>Ứng dụng web sử dụng hosting <strong>Render/Vercel</strong>; cơ sở dữ liệu và kho ảnh được đặt trên <strong>Supabase</strong>.</p>
+<h2 id="sec-3-2"><span class="h-number">3.2.</span>Phần cứng</h2>
+<h3 id="sec-3-2-1"><span class="h-number">3.2.1.</span>Yêu cầu đối với người dùng</h3>
+<ul>
+<li><strong>Thiết bị:</strong> máy tính cá nhân, máy tính bảng hoặc điện thoại có trình duyệt web như Google Chrome, Firefox, Microsoft Edge.</li>
+<li><strong>Bộ nhớ:</strong> tối thiểu 4 GB RAM.</li>
+<li><strong>Màn hình:</strong> độ phân giải HD (1280 × 720) trở lên.</li>
+<li><strong>Lưu trữ:</strong> tối thiểu 5–10 GB dung lượng trống.</li>
+<li><strong>Kết nối mạng:</strong> Internet ổn định để truy cập và đồng bộ dữ liệu.</li>
+<li><strong>Camera, âm thanh, micro:</strong> không bắt buộc.</li>
+<li><strong>Quyền truy cập:</strong> cho phép chọn tệp để tải lên hoặc lưu dữ liệu khi cần.</li>
+</ul>
+<h3 id="sec-3-2-2"><span class="h-number">3.2.2.</span>Yêu cầu đối với máy chủ</h3>
+<ul>
+<li><strong>Bộ nhớ:</strong> tối thiểu 16 GB RAM.</li>
+<li><strong>Lưu trữ:</strong> khoảng 40–50 GB dung lượng ổ đĩa.</li>
+<li><strong>Kết nối mạng:</strong> băng thông cao để xử lý đồng thời nhiều yêu cầu từ người dùng.</li>
+</ul>
+<h3 id="sec-3-2-3"><span class="h-number">3.2.3.</span>Yêu cầu đối với đội ngũ phát triển</h3>
+<ul>
+<li><strong>Hệ điều hành:</strong> Windows, Linux hoặc macOS.</li>
+<li><strong>Bộ nhớ:</strong> tối thiểu 8 GB RAM.</li>
+<li><strong>Lưu trữ:</strong> tối thiểu 40 GB dung lượng trống để cài đặt công cụ và môi trường phát triển.</li>
+</ul>
+<h1 id="sec-4"><span class="sec-number">4</span><span class="sec-text">Kế hoạch phát triển</span></h1>
+<p>PlantPet được phát triển qua năm giai đoạn: phân tích yêu cầu, thiết kế, cài đặt, kiểm thử, triển khai và bảo trì. Tổng thời gian là 280 giờ (4 người × 70 giờ), phân bổ dự kiến như sau:</p>
+<div class="table-block"><p class="table-caption"><strong>Bảng 4.</strong> <em>Phân bổ thời gian theo giai đoạn</em></p><table class="table-plan">
+<thead>
+<tr>
+<th>Giai đoạn</th>
+<th style="text-align: right;">Giờ/người</th>
+<th style="text-align: right;">Tổng (4 người)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4.1. Phân tích yêu cầu</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">32</td>
+</tr>
+<tr>
+<td>4.2. Thiết kế</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">44</td>
+</tr>
+<tr>
+<td>4.3. Cài đặt</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">128</td>
+</tr>
+<tr>
+<td>4.4. Kiểm thử</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">44</td>
+</tr>
+<tr>
+<td>4.5. Triển khai, bảo trì</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">32</td>
+</tr>
+<tr>
+<td><strong>Tổng</strong></td>
+<td style="text-align: right;"><strong>70</strong></td>
+<td style="text-align: right;"><strong>280</strong></td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Việc viết báo cáo của từng giai đoạn được tính trong số giờ của giai đoạn đó. Cả nhóm cùng viết và chia theo từng phần. Phân công Frontend/Backend theo mục 5.1.</p>
+<h2 id="sec-4-1"><span class="h-number">4.1.</span>Phân tích yêu cầu</h2>
+<ul>
+<li><strong>Tham gia:</strong> cả nhóm, chia theo nhóm chức năng.</li>
+<li><strong>Thời gian dự kiến:</strong> 30/10/2026 – 05/11/2026 (1 tuần), 8 giờ/người.</li>
+<li><strong>Kế hoạch:</strong> Nhóm rà soát proposal, làm rõ quy trình sử dụng và tiêu chí chấp nhận của từng chức năng, rồi chuyển các chức năng thành công việc trên Jira.</li>
+</ul>
+<div class="table-block"><p class="table-caption"><strong>Bảng 5.</strong> <em>Bảng công việc phân tích yêu cầu</em></p><table class="table-schedule">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Công việc</th>
+<th>Ngày bắt đầu</th>
+<th>Ngày kết thúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Rà soát danh sách chức năng và tài liệu nghiệp vụ của proposal.</td>
+<td>30/10/2026</td>
+<td>31/10/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Làm rõ quy trình sử dụng tổng quan: đăng ký/đăng nhập, tạo hồ sơ cây, nhận diện loài, tạo và chấp nhận lịch AI, theo dõi và ghi nhật ký, tư vấn AI, cộng đồng.</td>
+<td>31/10/2026</td>
+<td>02/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Xác định tiêu chí chấp nhận cho từng chức năng và thứ tự ưu tiên khi cài đặt.</td>
+<td>02/11/2026</td>
+<td>04/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Chuyển các chức năng thành công việc trên Jira.</td>
+<td>04/11/2026</td>
+<td>05/11/2026</td>
+</tr>
+</tbody>
+</table></div>
+
+<ul>
+<li><strong>Kết quả mong muốn:</strong> danh sách yêu cầu và quy tắc nghiệp vụ đã chốt, tiêu chí chấp nhận, backlog trên Jira.</li>
+</ul>
+<h2 id="sec-4-2"><span class="h-number">4.2.</span>Thiết kế phần mềm</h2>
+<ul>
+<li><strong>Tham gia:</strong> Huy và Minh Anh thiết kế giao diện. Trung Kiên và Bảo Khang thiết kế cơ sở dữ liệu, API và phần tích hợp bên ngoài. Cả nhóm thống nhất danh sách API trước khi sang cài đặt.</li>
+<li><strong>Thời gian dự kiến:</strong> 06/11/2026 – 12/11/2026 (1 tuần), 11 giờ/người.</li>
+<li><strong>Kế hoạch:</strong> Nhóm thiết kế giao diện, cơ sở dữ liệu, API, cách gọi các dịch vụ bên ngoài và nơi lưu ảnh cho PlantPet.</li>
+</ul>
+<div class="table-block"><p class="table-caption"><strong>Bảng 6.</strong> <em>Bảng công việc thiết kế phần mềm</em></p><table class="table-schedule">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Công việc</th>
+<th>Ngày bắt đầu</th>
+<th>Ngày kết thúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Thiết kế giao diện trên Figma cho các màn hình chính.</td>
+<td>06/11/2026</td>
+<td>07/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Thiết kế cơ sở dữ liệu PostgreSQL trên Supabase, trong đó dữ liệu cây, lịch, nhật ký và ngữ cảnh AI được tách riêng theo từng cây.</td>
+<td>07/11/2026</td>
+<td>09/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Thiết kế API giữa frontend và backend.</td>
+<td>09/11/2026</td>
+<td>10/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Thiết kế cách gọi Gemini API (nhận diện loài, lịch chăm sóc, tư vấn) và Open-Meteo (thời tiết), gồm luồng đề xuất–chấp nhận của lịch AI.</td>
+<td>10/11/2026</td>
+<td>11/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>Thiết kế nơi lưu ảnh trên Supabase.</td>
+<td>11/11/2026</td>
+<td>12/11/2026</td>
+</tr>
+</tbody>
+</table></div>
+
+<ul>
+<li><strong>Kết quả mong muốn:</strong> bản thiết kế Figma, sơ đồ cơ sở dữ liệu, danh sách API, sơ đồ kiến trúc tổng thể.</li>
+</ul>
+<h2 id="sec-4-3"><span class="h-number">4.3.</span>Cài đặt phần mềm</h2>
+<ul>
+<li><strong>Tham gia:</strong> Huy và Minh Anh xây dựng giao diện và kết nối với API. Trung Kiên và Bảo Khang xử lý nghiệp vụ, cơ sở dữ liệu và tích hợp các API bên ngoài.</li>
+<li><strong>Thời gian dự kiến:</strong> 13/11/2026 – 26/11/2026 (2 tuần), 32 giờ/người.</li>
+<li><strong>Kế hoạch:</strong> Nhóm cài đặt frontend bằng React + JavaScript và backend bằng Java Spring Boot, lưu trữ trên PostgreSQL (Supabase). Mã nguồn quản lý trên GitHub, công việc theo dõi trên Jira. Cài đặt theo từng nhóm chức năng, mỗi nhóm hoàn thiện cả frontend và backend rồi mới sang nhóm tiếp theo. Công cụ AI hỗ trợ viết mã; mã do AI gợi ý vẫn được thành viên đọc và kiểm tra trước khi đưa vào dự án.</li>
+</ul>
+<div class="table-block"><p class="table-caption"><strong>Bảng 7.</strong> <em>Bảng công việc cài đặt phần mềm</em></p><table class="table-schedule">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Công việc</th>
+<th>Ngày bắt đầu</th>
+<th>Ngày kết thúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Tài khoản: đăng ký, đăng nhập, đăng xuất, đổi mật khẩu, kiểm tra quyền sở hữu dữ liệu.</td>
+<td>13/11/2026</td>
+<td>16/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Hồ sơ cây: tạo, xem, sửa, lưu trữ cây; tải ảnh; nhận diện loài từ ảnh.</td>
+<td>17/11/2026</td>
+<td>18/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Lịch chăm sóc: tạo lịch ban đầu từ thông tin cây và thời tiết; xem xét và chấp nhận; theo dõi công việc, trạng thái quá hạn; lịch phụ.</td>
+<td>19/11/2026</td>
+<td>21/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Nhật ký chăm sóc.</td>
+<td>21/11/2026</td>
+<td>22/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>Bác sĩ AI: tư vấn, lịch sử phiên, đề xuất điều chỉnh lịch, lưu kết quả vào nhật ký.</td>
+<td>22/11/2026</td>
+<td>23/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td>Cộng đồng: bài viết, tìm kiếm, lọc theo loài cây, bình luận.</td>
+<td>23/11/2026</td>
+<td>26/11/2026</td>
+</tr>
+</tbody>
+</table></div>
+
+<ul>
+<li><strong>Kết quả mong muốn:</strong> ứng dụng chạy được trên môi trường phát triển, mã nguồn trên GitHub.</li>
+</ul>
+<h2 id="sec-4-4"><span class="h-number">4.4.</span>Kiểm thử phần mềm</h2>
+<ul>
+<li><strong>Tham gia:</strong> cả nhóm, chia theo nhóm chức năng. Người kiểm thử một chức năng không phải người cài đặt chức năng đó.</li>
+<li><strong>Thời gian dự kiến:</strong> 27/11/2026 – 03/12/2026 (1 tuần), 11 giờ/người.</li>
+<li><strong>Kế hoạch:</strong> Sau khi cài đặt, nhóm kiểm thử chức năng theo tiêu chí chấp nhận, kiểm thử riêng các quy tắc nghiệp vụ quan trọng và ghi lỗi trên Jira để sửa.</li>
+</ul>
+<div class="table-block"><p class="table-caption"><strong>Bảng 8.</strong> <em>Bảng công việc kiểm thử phần mềm</em></p><table class="table-schedule">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Công việc</th>
+<th>Ngày bắt đầu</th>
+<th>Ngày kết thúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Kiểm thử chức năng theo tiêu chí chấp nhận đã đặt ở giai đoạn 4.1.</td>
+<td>27/11/2026</td>
+<td>29/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Kiểm thử riêng các quy tắc nghiệp vụ quan trọng: lịch chính chỉ thay đổi khi người dùng chấp nhận đề xuất của AI; công việc quá hạn không tự dời lịch; cây đã lưu trữ dừng nhắc nhở nhưng vẫn giữ lịch sử; người dùng không truy cập hay sửa được dữ liệu của người khác.</td>
+<td>27/11/2026</td>
+<td>29/11/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Kiểm thử phần gọi Gemini API và Open-Meteo khi dịch vụ lỗi hoặc phản hồi chậm.</td>
+<td>29/11/2026</td>
+<td>01/12/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Kiểm tra giao diện trên Chrome, Firefox, Edge và trên màn hình máy tính, máy tính bảng, điện thoại.</td>
+<td>01/12/2026</td>
+<td>02/12/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td>Ghi lỗi thành issue trên Jira, sửa rồi kiểm tra lại.</td>
+<td>02/12/2026</td>
+<td>03/12/2026</td>
+</tr>
+</tbody>
+</table></div>
+
+<ul>
+<li><strong>Kết quả mong muốn:</strong> kịch bản và kết quả kiểm thử, danh sách lỗi đã sửa và còn tồn đọng.</li>
+</ul>
+<h2 id="sec-4-5"><span class="h-number">4.5.</span>Triển khai và bảo trì</h2>
+<ul>
+<li><strong>Tham gia:</strong> Trung Kiên và Bảo Khang triển khai backend và cơ sở dữ liệu. Huy và Minh Anh triển khai frontend. Cả nhóm cùng xử lý lỗi phát sinh.</li>
+<li><strong>Thời gian dự kiến:</strong> 04/12/2026 – 11/12/2026 (1 tuần), 8 giờ/người.</li>
+<li><strong>Kế hoạch:</strong> Nhóm đưa ứng dụng lên môi trường thực tế, kiểm tra lại trên bản đã triển khai và bảo trì cho đến khi kết thúc dự án.</li>
+</ul>
+<div class="table-block"><p class="table-caption"><strong>Bảng 9.</strong> <em>Bảng công việc triển khai và bảo trì</em></p><table class="table-schedule">
+<thead>
+<tr>
+<th style="text-align: right;">STT</th>
+<th>Công việc</th>
+<th>Ngày bắt đầu</th>
+<th>Ngày kết thúc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td>Triển khai frontend và backend lên Render/Vercel, kết nối cơ sở dữ liệu và kho ảnh trên Supabase. Nền tảng cụ thể cho từng phần được chốt khi bắt đầu triển khai.</td>
+<td>04/12/2026</td>
+<td>07/12/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td>Cấu hình khóa API (Gemini) và thông tin kết nối bằng biến môi trường, không đưa lên GitHub.</td>
+<td>07/12/2026</td>
+<td>08/12/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td>Chạy lại các kịch bản kiểm thử chính trên bản đã triển khai.</td>
+<td>08/12/2026</td>
+<td>09/12/2026</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td>Bảo trì: sửa lỗi phát sinh theo Jira, theo dõi hạn mức của các gói miễn phí (Supabase, Gemini API, hosting), cập nhật tài liệu.</td>
+<td>09/12/2026</td>
+<td>11/12/2026</td>
+</tr>
+</tbody>
+</table></div>
+
+<ul>
+<li><strong>Kết quả mong muốn:</strong> ứng dụng truy cập được qua Internet, tài liệu cấu hình và hướng dẫn chạy.</li>
+</ul>
+<h1 id="sec-5"><span class="sec-number">5</span><span class="sec-text">Kế hoạch nhân sự &amp; Chi phí</span></h1>
+<h2 id="sec-5-1"><span class="h-number">5.1.</span>Cơ cấu nhân sự</h2>
+<p>Nhóm thực hiện PlantPet gồm 4 thành viên. Mỗi thành viên dự kiến dành 70 giờ cho dự án, tổng cộng 280 giờ. Các vai trò được phân chia theo công việc như sau:</p>
+<div class="table-block"><p class="table-caption"><strong>Bảng 10.</strong> <em>Cơ cấu nhân sự</em></p><table class="table-roles">
+<thead>
+<tr>
+<th>Công việc</th>
+<th>Mô tả công việc</th>
+<th>Phụ trách</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Project Manager</td>
+<td>Điều phối và giám sát tiến trình dự án qua các giai đoạn: phân tích yêu cầu, thiết kế, lập trình, kiểm thử và triển khai. Lập kế hoạch, phân công nhiệm vụ, theo dõi tiến độ trên Jira và chuẩn bị báo cáo tổng hợp định kỳ. Kết nối các nhóm Frontend, Backend, Tester, UI/UX và Business Analysis.</td>
+<td>Lê Hữu Nguyên Huy</td>
+</tr>
+<tr>
+<td>Business Analyst</td>
+<td>Xác định và phân tích các bên liên quan, nhu cầu của người dùng. Thu thập, tổng hợp và tài liệu hóa yêu cầu chức năng, phi chức năng; xây dựng use case và mô hình hóa quy trình nghiệp vụ. Phối hợp với UI/UX để bảo đảm yêu cầu phản ánh đúng trải nghiệm người dùng.</td>
+<td>Cả nhóm</td>
+</tr>
+<tr>
+<td>UI/UX Designer</td>
+<td>Thiết kế user flow, wireframe và prototype trên Figma. Xây dựng giao diện chi tiết, bảo đảm tính thẩm mỹ, dễ sử dụng và thống nhất trải nghiệm người dùng. Cập nhật thiết kế dựa trên phản hồi từ quá trình kiểm thử.</td>
+<td>Lê Hữu Nguyên Huy, Phan Minh Anh</td>
+</tr>
+<tr>
+<td>Frontend Developer</td>
+<td>Dựng và lập trình giao diện người dùng dựa trên thiết kế UI/UX. Cài đặt các tính năng chính và tích hợp với API backend qua các endpoint REST. Bảo đảm tính tương thích trình duyệt, hiệu năng và khả năng hiển thị trên nhiều kích thước màn hình. Tham gia kiểm thử để sửa lỗi giao diện.</td>
+<td>Lê Hữu Nguyên Huy, Phan Minh Anh</td>
+</tr>
+<tr>
+<td>Backend Developer</td>
+<td>Xây dựng kiến trúc server, cơ sở dữ liệu và API cho ứng dụng. Cài đặt các module tài khoản, hồ sơ cây, lịch chăm sóc, nhật ký, Bác sĩ AI và cộng đồng. Thiết kế database schema, kiểm tra quyền sở hữu dữ liệu và bảo vệ khóa dịch vụ bên ngoài. Hỗ trợ Frontend Developer và Tester trong giai đoạn tích hợp, sửa lỗi.</td>
+<td>Phạm Trung Kiên, Huỳnh Bảo Khang</td>
+</tr>
+<tr>
+<td>Tester</td>
+<td>Lập kế hoạch và viết các ca kiểm thử (Test Plan, Test Case). Thực hiện kiểm thử chức năng theo tiêu chí chấp nhận, kiểm thử các quy tắc nghiệp vụ quan trọng và kiểm thử phi chức năng trên nhiều trình duyệt, thiết bị. Theo dõi, ghi nhận và xác minh lỗi trên Jira.</td>
+<td>Cả nhóm</td>
+</tr>
+<tr>
+<td>Technical Writer</td>
+<td>Viết tài liệu hướng dẫn sử dụng, tài liệu API, tài liệu thiết kế và báo cáo kiểm thử. Bảo đảm tài liệu rõ ràng, logic và đúng chuẩn kỹ thuật. Hỗ trợ nhóm trong giai đoạn bàn giao và báo cáo cuối kỳ.</td>
+<td>Phạm Trung Kiên, Phan Minh Anh, Huỳnh Bảo Khang</td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Huy giữ vai trò Project Manager, đồng thời cùng Minh Anh phụ trách UI/UX và frontend. Trung Kiên và Bảo Khang phụ trách backend, gồm xử lý nghiệp vụ, cơ sở dữ liệu và tích hợp API. Phần Business Analysis và kiểm thử do cả nhóm cùng thực hiện. Technical Report do Trung Kiên, Minh Anh và Bảo Khang phụ trách; Huy không tham gia phần này.</p>
+<div class="table-block"><p class="table-caption"><strong>Bảng 11.</strong> <em>Phân bổ thời gian theo thành viên</em></p><table class="table-allocation">
+<thead>
+<tr>
+<th>MSSV</th>
+<th>Họ và tên</th>
+<th>Vai trò chính</th>
+<th style="text-align: right;">Thời gian dự kiến</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>24120060</td>
+<td>Lê Hữu Nguyên Huy</td>
+<td>Project Manager; UI/UX; Frontend</td>
+<td style="text-align: right;">70 giờ</td>
+</tr>
+<tr>
+<td>24120353</td>
+<td>Phạm Trung Kiên</td>
+<td>Backend; Technical Report</td>
+<td style="text-align: right;">70 giờ</td>
+</tr>
+<tr>
+<td>24120498</td>
+<td>Phan Minh Anh</td>
+<td>UI/UX; Frontend; Technical Report</td>
+<td style="text-align: right;">70 giờ</td>
+</tr>
+<tr>
+<td>24120507</td>
+<td>Huỳnh Bảo Khang</td>
+<td>Backend; Technical Report</td>
+<td style="text-align: right;">70 giờ</td>
+</tr>
+<tr>
+<td><strong>Tổng</strong></td>
+<td><strong>4 thành viên</strong></td>
+<td></td>
+<td style="text-align: right;"><strong>280 giờ</strong></td>
+</tr>
+</tbody>
+</table></div>
+
+<h2 id="sec-5-2"><span class="h-number">5.2.</span>Chi phí</h2>
+<p>Phần này trình bày ước tính chi phí nhân sự, hạ tầng kỹ thuật, công cụ hỗ trợ và một khoản dự phòng linh hoạt cho việc phát triển PlantPet trong thời gian thực hiện dự án. Các chi phí được chia thành bốn nhóm: (1) nhân sự, (2) hạ tầng và dịch vụ, (3) công cụ hỗ trợ, và (4) dự phòng.</p>
+<h3 id="sec-5-2-1"><span class="h-number">5.2.1.</span>Chi phí nhân sự</h3>
+<p>Chi phí nhân sự được tính theo thời gian làm việc dự kiến của 4 thành viên, với đơn giá quy đổi 100.000 VNĐ/giờ.</p>
+<div class="table-block"><p class="table-caption"><strong>Bảng 12.</strong> <em>Chi phí nhân sự</em></p><table class="table-cost">
+<thead>
+<tr>
+<th>Hạng mục</th>
+<th>Mô tả</th>
+<th>Đơn giá</th>
+<th style="text-align: right;">Số lượng</th>
+<th style="text-align: right;">Thành tiền</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nhân công</td>
+<td>4 thành viên × 70 giờ/người</td>
+<td>100.000 VNĐ/giờ</td>
+<td style="text-align: right;">280 giờ</td>
+<td style="text-align: right;">28.000.000 VNĐ</td>
+</tr>
+<tr>
+<td><strong>Tổng</strong></td>
+<td></td>
+<td></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"><strong>28.000.000 VNĐ</strong></td>
+</tr>
+</tbody>
+</table></div>
+
+<h3 id="sec-5-2-2"><span class="h-number">5.2.2.</span>Chi phí hạ tầng và dịch vụ</h3>
+<p>Trong giai đoạn phát triển và báo cáo, nhóm dự kiến sử dụng các gói miễn phí hoặc gói sinh viên của các dịch vụ bên dưới. Riêng tên miền chính thức được tính 300.000 VNĐ/năm; các khoản còn lại được ghi nhận bằng 0 VNĐ trong dự toán ban đầu.</p>
+<div class="table-block"><p class="table-caption"><strong>Bảng 13.</strong> <em>Chi phí hạ tầng và dịch vụ</em></p><table class="table-cost">
+<thead>
+<tr>
+<th>Hạng mục</th>
+<th>Mô tả</th>
+<th style="text-align: right;">Chi phí dự kiến</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hosting web (Render/Vercel)</td>
+<td>Triển khai frontend và backend ở mức phục vụ phát triển, demo</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Cơ sở dữ liệu PostgreSQL (Supabase)</td>
+<td>Gói miễn phí phục vụ dữ liệu tài khoản, cây, lịch và nhật ký</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Supabase Storage</td>
+<td>Lưu ảnh cây, nhật ký và nội dung cộng đồng trong hạn mức miễn phí</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Gemini API</td>
+<td>Sử dụng trong hạn mức miễn phí hoặc hạn mức dùng thử</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Open-Meteo</td>
+<td>Dữ liệu thời tiết cho mục đích phi thương mại</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Tên miền</td>
+<td>Tên miền chính thức cho trang web, tính theo năm</td>
+<td style="text-align: right;">300.000 VNĐ</td>
+</tr>
+<tr>
+<td><strong>Tổng</strong></td>
+<td></td>
+<td style="text-align: right;"><strong>300.000 VNĐ</strong></td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Ngoài tên miền, chi phí hạ tầng có thể phát sinh nếu nhóm vượt hạn mức miễn phí của Supabase, Gemini API hoặc hosting. Khi đó, nhóm sẽ ưu tiên sử dụng khoản dự phòng linh hoạt ở mục 5.2.4 và cập nhật lại dự toán.</p>
+<h3 id="sec-5-2-3"><span class="h-number">5.2.3.</span>Chi phí công cụ hỗ trợ</h3>
+<div class="table-block"><p class="table-caption"><strong>Bảng 14.</strong> <em>Chi phí công cụ hỗ trợ</em></p><table class="table-cost table-tools-cost">
+<thead>
+<tr>
+<th>Công cụ</th>
+<th>Mô tả</th>
+<th style="text-align: right;">Số lượng</th>
+<th style="text-align: right;">Đơn giá</th>
+<th style="text-align: right;">Thành tiền</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ChatGPT Pro</td>
+<td>Hỗ trợ viết mã, rà soát tài liệu và nội dung; 1 gói dự kiến dùng, 2 gói dự phòng</td>
+<td style="text-align: right;">3 gói</td>
+<td style="text-align: right;">500.000 VNĐ</td>
+<td style="text-align: right;">1.500.000 VNĐ</td>
+</tr>
+<tr>
+<td>Claude</td>
+<td>Hỗ trợ phân tích, viết tài liệu và rà soát nội dung; 1 gói dự kiến dùng</td>
+<td style="text-align: right;">1 gói</td>
+<td style="text-align: right;">600.000 VNĐ</td>
+<td style="text-align: right;">600.000 VNĐ</td>
+</tr>
+<tr>
+<td>Figma</td>
+<td>Thiết kế giao diện và prototype, dùng gói miễn phí</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0 VNĐ</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>GitHub</td>
+<td>Lưu trữ mã nguồn và tài liệu, dùng gói miễn phí</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0 VNĐ</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Jira Free</td>
+<td>Quản lý công việc, theo dõi tiến độ và lỗi</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0 VNĐ</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>VS Code</td>
+<td>Soạn thảo mã nguồn</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0 VNĐ</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td>Moodle, Messenger</td>
+<td>Trao đổi với giảng viên và trong nhóm</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">0 VNĐ</td>
+<td style="text-align: right;">0 VNĐ</td>
+</tr>
+<tr>
+<td><strong>Tổng</strong></td>
+<td></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"><strong>2.100.000 VNĐ</strong></td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Trong tổng 2.100.000 VNĐ của công cụ AI, nhóm dự kiến dùng 1.100.000 VNĐ cho 1 gói ChatGPT Pro (500.000 VNĐ) và 1 gói Claude (600.000 VNĐ). Hai gói ChatGPT Pro còn lại trong bảng tương ứng <strong>1.000.000 VNĐ</strong> được giữ làm dự phòng linh hoạt và chỉ mua khi cần. Khoản dự phòng này nằm trong hạn mức 2.100.000 VNĐ, không cộng thêm vào tổng chi phí dự án.</p>
+<h3 id="sec-5-2-4"><span class="h-number">5.2.4.</span>Tổng hợp chi phí dự án</h3>
+<div class="table-block"><p class="table-caption"><strong>Bảng 15.</strong> <em>Tổng hợp chi phí dự án</em></p><table class="table-summary">
+<thead>
+<tr>
+<th>Danh mục</th>
+<th style="text-align: right;">Thành tiền</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nhân sự</td>
+<td style="text-align: right;">28.000.000 VNĐ</td>
+</tr>
+<tr>
+<td>Công cụ hỗ trợ (bao gồm 1.000.000 VNĐ dự phòng linh hoạt)</td>
+<td style="text-align: right;">2.100.000 VNĐ</td>
+</tr>
+<tr>
+<td>Hạ tầng và dịch vụ (tên miền 300.000 VNĐ/năm)</td>
+<td style="text-align: right;">300.000 VNĐ</td>
+</tr>
+<tr>
+<td><strong>Tổng chi phí dự kiến</strong></td>
+<td style="text-align: right;"><strong>30.400.000 VNĐ</strong></td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Ghi chú:</p>
+<ul>
+<li>Chi phí nhân công được quy đổi từ thời gian làm việc dự kiến, không phải khoản tiền nhóm thực tế phải chi trả.</li>
+<li>Khoản 2.100.000 VNĐ cho công cụ AI là ước tính dựa trên các công cụ quen thuộc với thành viên; nhóm chưa chốt việc mua hoặc sử dụng gói trả phí. Khoản dự phòng 1.000.000 VNĐ tương ứng hai gói ChatGPT Pro dự phòng và nằm trong hạn mức này.</li>
+<li>Chi phí hạ tầng gồm 300.000 VNĐ/năm cho tên miền chính thức; hosting, cơ sở dữ liệu, lưu trữ và API dự kiến dùng gói miễn phí hoặc gói sinh viên. Chi phí thực tế có thể thay đổi nếu vượt hạn mức.</li>
+<li>Bảng hiện chưa tách chi phí hosting, lưu trữ hoặc API dùng trong ứng dụng thành các khoản trả phí riêng; nhóm sẽ cập nhật khi có nhu cầu triển khai chính thức.</li>
+</ul>
+<h1 id="sec-6"><span class="sec-number">6</span><span class="sec-text">Thiết lập công cụ</span></h1>
+<p>Nhóm dùng bốn công cụ để trao đổi, quản lý công việc và lưu trữ sản phẩm, theo mục 3.4 của proposal đã nộp. Mỗi công cụ được mô tả theo mục đích, cách dùng và trạng thái thiết lập tại thời điểm viết báo cáo tuần 1.</p>
+<h2 id="sec-6-1"><span class="h-number">6.1.</span>Moodle</h2>
+<ul>
+<li><strong>Mục đích:</strong> kênh trao đổi chính thức giữa nhóm và giảng viên: nhận thông báo, yêu cầu của môn học và trao đổi khi cần hướng dẫn.</li>
+<li><strong>Cách dùng:</strong> mỗi thành viên theo dõi thông báo bằng tài khoản của mình. Khi có thay đổi về yêu cầu, thành viên nhìn thấy trước báo lại trong nhóm Messenger để cả nhóm cùng nắm.</li>
+<li><strong>Trạng thái:</strong> dùng tài khoản và khóa học sẵn có của môn, không cần cài đặt riêng.</li>
+</ul>
+<h2 id="sec-6-2"><span class="h-number">6.2.</span>Messenger</h2>
+<ul>
+<li><strong>Mục đích:</strong> trao đổi hằng ngày trong nhóm: hỏi đáp nhanh, thống nhất công việc, báo lịch họp.</li>
+<li><strong>Cách dùng:</strong> một nhóm chat chung cho cả 4 thành viên. Trao đổi nhanh diễn ra ở Messenger. Quyết định ảnh hưởng đến công việc hoặc yêu cầu được ghi lại trong Jira hoặc GitHub để không bị trôi theo tin nhắn.</li>
+<li><strong>Trạng thái:</strong> đã tạo nhóm liên lạc giữa các thành viên và thực hiện trao đổi, nhắc nhở công việc thông qua Messenger.</li>
+</ul>
+<h2 id="sec-6-3"><span class="h-number">6.3.</span>Jira</h2>
+<ul>
+<li><strong>Mục đích:</strong> phân công, theo dõi tiến độ và ghi nhận lỗi trong quá trình phát triển PlantPet.</li>
+<li><strong>Cách dùng:</strong> một project cho PlantPet. Công việc được tạo từ danh sách chức năng (mục 3.1.1) và các đầu việc trong kế hoạch phát triển (mục 4). Mỗi việc có người phụ trách theo phân công Frontend/Backend (mục 5.1), số giờ ước lượng và trạng thái trên board: To Do, In Progress, Done. Lỗi phát hiện khi kiểm thử được ghi thành issue riêng.</li>
+<li><strong>Gói sử dụng:</strong> dự kiến dùng Jira Free, miễn phí, tối đa 10 người dùng, đủ cho nhóm 4 người.</li>
+<li><strong>Trạng thái:</strong> đã tạo project và chia việc trên Jira.</li>
+</ul>
+<h2 id="sec-6-4"><span class="h-number">6.4.</span>GitHub</h2>
+<ul>
+<li><strong>Mục đích:</strong> lưu trữ và quản lý phiên bản tài liệu, mã nguồn; cho phép các thành viên làm việc song song.</li>
+<li><strong>Cấu trúc thư mục:</strong> hiện tại cấu trúc thư mục được tổ chức như sau.</li>
+</ul>
+<p class="table-caption code-caption"><strong>Bảng 16.</strong> <em>Cấu trúc thư mục GitHub</em></p>
+<pre class="tree"><code class="language-text">├── src/                → Chứa mã nguồn dự án
+├── docs/               → Tài liệu dự án
+│   ├── assets/         → Chứa tài nguyên tĩnh
+│   ├── proposal/       → Tài liệu yêu cầu, tầm nhìn, use case
+│   └── weekly-reports/ → Báo cáo tiến độ theo từng tuần
+└── test/               → Chứa các file kiểm thử phần mềm
+</code></pre>
+<ul>
+<li><strong>Trạng thái:</strong> đã tạo repository và commit một số tài liệu.</li>
+</ul>
+<h2 id="sec-6-5"><span class="h-number">6.5.</span>Tổng kết</h2>
+<div class="table-block"><p class="table-caption"><strong>Bảng 17.</strong> <em>Tổng kết công cụ</em></p><table class="table-tools">
+<thead>
+<tr>
+<th>Công cụ</th>
+<th>Mục đích chính</th>
+<th>Trạng thái</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Moodle</td>
+<td>Trao đổi chính thức với giảng viên</td>
+<td>Dùng tài khoản môn học sẵn có</td>
+</tr>
+<tr>
+<td>Messenger</td>
+<td>Trao đổi hằng ngày trong nhóm</td>
+<td>Đã tạo nhóm chat chung cho 4 thành viên</td>
+</tr>
+<tr>
+<td>Jira</td>
+<td>Phân công, theo dõi tiến độ, ghi nhận lỗi</td>
+<td>Đã tạo project và chia việc trên Jira</td>
+</tr>
+<tr>
+<td>GitHub</td>
+<td>Lưu trữ tài liệu, mã nguồn, quản lý phiên bản</td>
+<td>Đã tạo repository và commit một số tài liệu</td>
+</tr>
+</tbody>
+</table></div>
+
+<p>Việc thiết lập đồng bộ các công cụ trên giúp tăng hiệu quả giao tiếp và phối hợp giữa các thành viên, bảo đảm tiến độ được theo dõi và tạo môi trường làm việc gần với quy trình phát triển phần mềm thực tế.</p>
+  </main>
+</div>
+</body>
+</html>

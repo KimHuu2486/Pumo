@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lịch sử Git commit — PlantPet (Week 01)</title>
+  <link rel="stylesheet" href="../assets/report.css">
+
+    <style>
+      @page {
+        @top-right {
+          content: "Git commit history";
+        }
+      }
+    </style>
+
+    <style>
+      .table-git-members td:first-child,
+      .table-git-members th:first-child { width: 12%; text-align: center; }
+      .table-git-members td:nth-child(2),
+      .table-git-members th:nth-child(2) { width: 26%; }
+      .table-git-members td:nth-child(3),
+      .table-git-members th:nth-child(3) { width: 18%; text-align: center; }
+      .table-git-members td:nth-child(4),
+      .table-git-members th:nth-child(4) { width: 12%; text-align: right; }
+      .table-git-members td:nth-child(5),
+      .table-git-members th:nth-child(5) { width: 16%; text-align: right; }
+      .table-git-members td:last-child,
+      .table-git-members th:last-child { width: 16%; }
+    </style>
+</head>
+<body>
+<div class="document">
+
+  <section class="cover">
+    <div class="cover-project">PLANTPET – NHÓM 02</div>
+    <div class="cover-banner"><div class="cover-banner-text">Git commit history</div></div>
+    <div class="cover-bottom">
+      <div class="cover-logo-cell"><img class="cover-logo" src="../assets/hcmus-logo.png" alt="Logo HCMUS"></div>
+      <div class="cover-faculty">Bộ môn Công nghệ phần mềm<br>Khoa Công nghệ thông tin<br>Đại học Khoa học tự nhiên TP HCM</div>
+    </div>
+  </section>
+  <section class="toc">
+    <div class="toc-title">MỤC LỤC</div>
+    <ul class="toc-list">
+      <li><a href="#sec-1"><span class="toc-number">1</span><span class="toc-text">Bảng đánh giá thành viên</span></a></li>
+      <li><a href="#sec-2"><span class="toc-number">2</span><span class="toc-text">Lịch sử commit</span></a></li>
+    </ul>
+  </section>
+  <main class="content">
+
+
+<h1 id="sec-1"><span class="sec-number">1</span><span class="sec-text">Bảng đánh giá thành viên</span></h1>
+<p class="table-caption"><strong>Bảng 1.</strong> <em>Thông tin thành viên và Git username</em></p>
+<div class="table-block"><table class="table-git-members">
+<thead>
+<tr>
+<th>MSSV</th>
+<th>Họ và tên</th>
+<th>Git username</th>
+<th>Số commit</th>
+<th>Đóng góp (%)</th>
+<th>Chữ ký</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>24120060</td>
+<td>Lê Hữu Nguyên Huy</td>
+<td><code>huylhn1810</code></td>
+<td>11</td>
+<td>100%</td>
+<td></td>
+</tr>
+<tr>
+<td>24120353</td>
+<td>Phạm Trung Kiên</td>
+<td><code>kcso199</code></td>
+<td>5</td>
+<td>100%</td>
+<td></td>
+</tr>
+<tr>
+<td>24120498</td>
+<td>Phan Minh Anh</td>
+<td><code>Solitudeshu</code></td>
+<td>8</td>
+<td>100%</td>
+<td></td>
+</tr>
+<tr>
+<td>24120507</td>
+<td>Huỳnh Bảo Khang</td>
+<td><code>khanghb2006</code></td>
+<td>12</td>
+<td>100%</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+
+<div class="landscape">
+<h1 id="sec-2"><span class="sec-number">2</span><span class="sec-text">Lịch sử commit</span></h1>
+<p class="meta"><strong>Lệnh thực hiện:</strong> <code>git log --graph --all --stat</code></p>
+<pre class="git-full-log">* commit b72094efa44f55fcfe2657d3b05594b753ad53e3
+| Author: jikaph &lt;kienpham190906@gmail.com&gt;
+| Date:   Tue Oct 27 00:05:55 2026 +0700
+| 
+|     docs: update week 01 report and AI usage log
+| 
+|  docs/weekly-reports/week-01/ai-usage/kcso199.md | 16 ++++++++++++++++
+|  1 file changed, 16 insertions(+)
+| 
+* commit 55453109bb49219e9cfee2152b418e12685d74d9
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Mon Oct 26 23:46:07 2026 +0700
+| 
+|     docs(week-01): add AI usage log for week 1 report
+| 
+|  docs/weekly-reports/week-01/ai-usage/.gitkeep      |  0
+|  docs/weekly-reports/week-01/ai-usage/huylhn1810.md | 13 +++++++++++++
+|  2 files changed, 13 insertions(+)
+| 
+* commit c6cac89a71b2d2ba98969fc66dcc30451841470a
+| Author: jikaph &lt;kienpham190906@gmail.com&gt;
+| Date:   Mon Oct 26 23:32:02 2026 +0700
+| 
+|     fix/report section 2 and 5
+| 
+|  .../report/sections/02-problem-statement.md       | 27 ++++++++++++++++++++-
+|  .../week-01/report/sections/05-team-cost.md       | 24 ++++++++++++------
+|  2 files changed, 43 insertions(+), 8 deletions(-)
+| 
+* commit 1256acb047c4afb5672765f5b2671e309f93cc43
+| Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| Date:   Mon Oct 26 23:23:23 2026 +0700
+| 
+|     docs(week-01): update AI usage log
+| 
+|  docs/weekly-reports/week-01/ai-usage/Solitudeshu.md | 2 +-
+|  1 file changed, 1 insertion(+), 1 deletion(-)
+| 
+* commit c1acddb540211fb90e23cd74cdb49519ae195393
+| Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| Date:   Mon Oct 26 21:27:06 2026 +0700
+| 
+|     docs(week-01): add AI usage log
+| 
+|  docs/weekly-reports/week-01/ai-usage/Solitudeshu.md | 14 ++++++++++++++
+|  1 file changed, 14 insertions(+)
+| 
+* commit 61d6cea7841b991037e504bba7ad16028ac62c4c
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Mon Oct 26 21:11:01 2026 +0700
+| 
+|     (khanghb2006) docs : Update report 04 for development plans
+| 
+|  .../report/sections/04-development-plan.md        | 140 ++++++++++++--------
+|  1 file changed, 83 insertions(+), 57 deletions(-)
+| 
+* commit c547e5fb21071e5edd82c0533d68ac7064813179
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Mon Oct 26 21:10:11 2026 +0700
+| 
+|     (khanghb2006) docs : Update report 06 for tools setup
+| 
+|  .../week-01/report/sections/06-tool-setup.md            | 15 +++++++--------
+|  1 file changed, 7 insertions(+), 8 deletions(-)
+| 
+* commit 7af5dd14890c2f6bc850b4171ea7c2b4a19cb6b7
+| Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| Date:   Mon Oct 26 17:38:40 2026 +0700
+| 
+|     docs(report): organize system architecture diagrams and update W01 report
+| 
+|  .../system-architecture.drawio}                           |   0
+|  .../system-architecture.png}                              | Bin
+|  .../system-architecture.svg}                              |   0
+|  .../weekly-reports/week-01/report/sections/03-solution.md |   2 +-
+|  4 files changed, 1 insertion(+), 1 deletion(-)
+| 
+* commit 8e0e399b1c85870ccfc7d6a5c88dd31c64b4c208
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Mon Oct 26 16:02:56 2026 +0700
+| 
+|     (khanghb2006) docs : Resolve stash conflict for khanghb2006.md
+| 
+|  .../weekly-reports/templates/ai-usage-template.md |  8 ++++----
+|  .../weekly-reports/week-01/reviews/khanghb2006.md | 21 +++++++++++++++++++++
+|  2 files changed, 25 insertions(+), 4 deletions(-)
+|   
+*   commit d20822a8cc4c8fedae83f5f3410f783c1b98d27b
+|\  Merge: b063629 6ef5b8c
+| | Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| | Date:   Mon Oct 26 15:58:53 2026 +0700
+| | 
+| |     Merge branch 'docs/project-docs' of https://github.com/huylhn1810/selab_project into docs/project-docs
+| | 
+| * commit 6ef5b8c1c161c163d52adc70971c83e9b502f591
+| | Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| | Date:   Mon Oct 26 09:11:47 2026 +0700
+| | 
+| |     docs(report): fix architecture diagram link in W01 solution
+| | 
+| |  docs/weekly-reports/week-01/report/sections/03-solution.md | 2 +-
+| |  1 file changed, 1 insertion(+), 1 deletion(-)
+| | 
+| * commit d49414f8eefc9d2dc20cab3ac9eb7274273cd084
+| | Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| | Date:   Mon Oct 26 09:09:03 2026 +0700
+| | 
+| |     docs(report): refine W01 proposed solution and architecture diagrams
+| | 
+| |  .../assets/diagrams/plantpet-architecture.drawio | 322 ++++++++++++++-----
+| |  docs/assets/diagrams/plantpet-architecture.png   | Bin 49145 -&gt; 231883 bytes
+| |  docs/assets/diagrams/plantpet-architecture.svg   | 173 ++++++----
+| |  .../week-01/report/sections/03-solution.md       |  23 +-
+| |  4 files changed, 350 insertions(+), 168 deletions(-)
+| | 
+| * commit a9a78923a973e05fde1550b84d4f4bd66135851b
+| | Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| | Date:   Sun Oct 25 21:34:05 2026 +0700
+| | 
+| |     docs(week-01): remove review notes
+| | 
+| |  docs/weekly-reports/week-01/reviews/.gitkeep     |  0
+| |  .../week-01/reviews/khanghb2006.md               | 21 --------------------
+| |  2 files changed, 21 deletions(-)
+| | 
+| * commit 01f7f6db60fbb89cb20a5bdd3ed9f5296318029a
+| | Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| | Date:   Sun Oct 25 18:39:55 2026 +0700
+| | 
+| |     docs(report): complete W01 proposed solution section and architecture diagram
+| | 
+| |  .../assets/diagrams/plantpet-architecture.drawio | 140 +++++++++++++++++++
+| |  docs/assets/diagrams/plantpet-architecture.png   | Bin 0 -&gt; 49145 bytes
+| |  docs/assets/diagrams/plantpet-architecture.svg   | 113 +++++++++++++++
+| |  .../week-01/report/sections/03-solution.md       | 110 +++++++++++++++
+| |  4 files changed, 363 insertions(+)
+| | 
+* | commit b063629517deea67dc74a9a748f2746688896f48
+|/  Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+|   Date:   Mon Oct 26 15:58:26 2026 +0700
+|   
+|       (khanghb2006) docs : Update file 06 report for tools setup
+|   
+|    .../week-01/report/sections/06-tool-setup.md     | 28 +++++++++++++-------
+|    1 file changed, 18 insertions(+), 10 deletions(-)
+| 
+* commit a8b33d0f5472957228790a7d2516fe36ffe9f19d
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Sun Oct 25 15:43:40 2026 +0700
+| 
+|     (khanghb2006) docs: add report for section 04 development plan
+| 
+|  .../report/sections/04-development-plan.md        | 79 +++++++++++++++++++++
+|  1 file changed, 79 insertions(+)
+| 
+* commit 97f5104e0274039e002c0064b6554437713c4949
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Sun Oct 25 15:16:46 2026 +0700
+| 
+|     (khanghb2006) docs: add report for section 06 on tool setup
+| 
+|  .../week-01/report/sections/06-tool-setup.md      | 37 +++++++++++++++++++++
+|  1 file changed, 37 insertions(+)
+| 
+* commit c9658d5e47b2e7df9c526e7b70f9bdcff0a3c851
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Sun Oct 25 15:04:00 2026 +0700
+| 
+|     (khanghb2006) docs: add review notes for full report
+| 
+|  .../weekly-reports/week-01/reviews/khanghb2006.md | 21 +++++++++++++++++++++
+|  1 file changed, 21 insertions(+)
+| 
+* commit 2e8ddc81b9f8b0dbd82ed053a2675553e80115f9
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Sun Oct 25 13:31:14 2026 +0700
+| 
+|     (khanghb2006) docs : add ai usage for week1
+| 
+|  docs/weekly-reports/week-01/ai-usage/khanghb2006.md | 19 +++++++++++++++++++
+|  1 file changed, 19 insertions(+)
+| 
+* commit c44d03c3453abdbc75c0f80d0c4e6e384e463a04
+| Author: jikaph &lt;kienpham190906@gmail.com&gt;
+| Date:   Sun Oct 25 10:09:23 2026 +0700
+| 
+|     complete report sections 02 and 05
+| 
+|  .../report/sections/02-problem-statement.md       | 49 +++++++++++++++++++++
+|  .../week-01/report/sections/05-team-cost.md       | 29 ++++++++++++
+|  2 files changed, 78 insertions(+)
+| 
+* commit 2172635fe55430a14640dafafae1b7bf428a3cb9
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Sat Oct 24 18:19:35 2026 +0700
+| 
+|     docs(week-01): add report section files
+| 
+|  .../week-01/report/PlantPet-report.md             | 73 +++++++++++++++++++++
+|  .../report/sections/01-member-evaluation.md       | 11 ++++
+|  .../report/sections/02-problem-statement.md}      |  0
+|  .../week-01/report/sections/03-solution.md}       |  0
+|  .../report/sections/04-development-plan.md        |  0
+|  .../week-01/report/sections/05-team-cost.md       |  0
+|  .../week-01/report/sections/06-tool-setup.md      |  0
+|  docs/weekly-reports/week-01/reviews/.gitkeep      |  0
+|  8 files changed, 84 insertions(+)
+| 
+* commit 503826de8135b3213f989b4565ef3b0a435bd138
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Sat Oct 24 18:09:10 2026 +0700
+| 
+|     docs(proposal): add completed PlantPet proposal
+| 
+|  docs/proposal/submission/PlantPet.md | 176 +++++++++++++++++++++++++++++++++
+|  1 file changed, 176 insertions(+)
+| 
+* commit 61c63d56f49ae9b754e4db0c36f0a3826a1639dc
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Sat Oct 24 17:38:52 2026 +0700
+| 
+|     Docs(Proposal): Add idea draft
+| 
+|  docs/proposal/draft/ideas/khanghb2006.md | 521 +++++++++++++++++++++++++++++
+|  1 file changed, 521 insertions(+)
+| 
+* commit 25d08118261c2257d4d46d74843708185dd2542f
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Sat Oct 24 16:40:33 2026 +0700
+| 
+|     docs(proposal): update draft features, tech stack, and cost estimate
+| 
+|  docs/proposal/draft/proposal-draft.md | 111 +++++++++++++++++++++-----------
+|  1 file changed, 72 insertions(+), 39 deletions(-)
+| 
+* commit dfd302d071ec6a6af3737c70f29a24fea9e31642
+| Author: jikaph &lt;kienpham190906@gmail.com&gt;
+| Date:   Fri Oct 23 17:32:23 2026 +0700
+| 
+|     add/upload idea proposal 01 &amp; 02
+| 
+|  docs/proposal/draft/ideas/kcso199_1.md | 679 +++++++++++++++++++++++++++++++
+|  docs/proposal/draft/ideas/kcso199_2.md | 465 +++++++++++++++++++++
+|  2 files changed, 1144 insertions(+)
+| 
+* commit 8a1c48a80113347f2c8d852b28cf9464d8690dda
+| Author: jikaph &lt;kienpham190906@gmail.com&gt;
+| Date:   Thu Oct 22 21:05:37 2026 +0700
+| 
+|     finish review task
+| 
+|  docs/proposal/reviews/kcso199.md | 95 ++++++++++++++++++++++++++++++++++++++
+|  1 file changed, 95 insertions(+)
+| 
+* commit d44a21dc0d2ad194e39f3b96427a7dff1fc40ace
+| Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| Date:   Thu Oct 22 19:19:32 2026 +0700
+| 
+|     docs(proposal): add idea draft
+| 
+|  docs/proposal/draft/ideas/Solitudeshu.md | 166 +++++++++++++++++++++++++++++
+|  1 file changed, 166 insertions(+)
+| 
+* commit 4576ebd9f7eba6c5c5decd79e7b72be5d7abb531
+| Author: shu &lt;pmanh.edu243@gmail.com&gt;
+| Date:   Thu Oct 22 18:59:19 2026 +0700
+| 
+|     docs(proposal): add review and technology cost research
+| 
+|  docs/proposal/reviews/Solitudeshu.md | 51 ++++++++++++++++++++++++++++++++++
+|  1 file changed, 51 insertions(+)
+| 
+* commit 08a25cdeea787a33ee8424ecfd48572b8be3ffae
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Thu Oct 22 18:29:46 2026 +0700
+| 
+|     Add research technologies and tools
+| 
+|  docs/proposal/reviews/khanghb2006.md | 119 +++++++++++++++++++++++++++++++++
+|  1 file changed, 119 insertions(+)
+| 
+* commit 9d24ec8bd5e0ea799a1147b9c6a713bcebf00319
+| Author: KhangHuynh &lt;khanghb.ti.2124@gmail.com&gt;
+| Date:   Thu Oct 22 18:06:51 2026 +0700
+| 
+|     Add review proposal
+| 
+|  docs/proposal/reviews/khanghb2006.md | 85 ++++++++++++++++++++++++++++++++++
+|  1 file changed, 85 insertions(+)
+| 
+* commit d46da7341d15b232ac7fb0079daf341d7ffe4c9e
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Wed Oct 21 23:01:45 2026 +0700
+| 
+|     docs(proposal): add features and business rules
+| 
+|  ...es-and-business-rules.md =&gt; proposal-draft.md} |   0
+|  docs/proposal/features-and-business-rules.md      | 286 ++++++++++++++++++++
+|  2 files changed, 286 insertions(+)
+| 
+* commit 8ff56389bdfee202006716f30df4a0c61026052f
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Wed Oct 21 22:54:47 2026 +0700
+| 
+|     docs(templates): add AI usage log template
+| 
+|  docs/weekly-reports/templates/.gitkeep            |  0
+|  .../weekly-reports/templates/ai-usage-template.md | 22 +++++++++++++++++++++
+|  2 files changed, 22 insertions(+)
+| 
+* commit aaabd04f70d457cc7fb9da09bc0e5856ceb24a5d
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Wed Oct 21 22:48:52 2026 +0700
+| 
+|     docs(proposal): add proposal draft
+| 
+|  .../proposal/draft/features-and-business-rules.md | 145 ++++++++++++++++++++
+|  1 file changed, 145 insertions(+)
+| 
+* commit 9297ac2bd8c35140b33439bbcd683cc967a6adef
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Wed Oct 21 22:46:50 2026 +0700
+| 
+|     docs(proposal): add idea draft by huylhn1810
+| 
+|  docs/proposal/draft/ideas/.gitkeep      |   0
+|  docs/proposal/draft/ideas/huylhn1810.md | 173 ++++++++++++++++++++++++++++++
+|  2 files changed, 173 insertions(+)
+| 
+* commit 70e754b830949f8cbc35f6c5d1eda8fa2cdbb497
+| Author: huylhn1810 &lt;lehuunguyenhuy@gmail.com&gt;
+| Date:   Wed Oct 21 22:44:43 2026 +0700
+| 
+|     chore: initialize documentation structure
+| 
+|  docs/README.md                                  | 0
+|  docs/assets/diagrams/.gitkeep                   | 0
+|  docs/assets/images/.gitkeep                     | 0
+|  docs/proposal/draft/ideas/.gitkeep              | 0
+|  docs/proposal/reviews/.gitkeep                  | 0
+|  docs/proposal/submission/.gitkeep               | 0
+|  docs/weekly-reports/templates/.gitkeep          | 0
+|  docs/weekly-reports/week-01/ai-usage/.gitkeep   | 0
+|  docs/weekly-reports/week-01/submission/.gitkeep | 0
+|  9 files changed, 0 insertions(+), 0 deletions(-)
+| 
+* commit 1f1b329122a6d016da7181a3db4b90104aa09f0e
+  Author: Lê Hữu Nguyên Huy &lt;lehuunguyenhuy@gmail.com&gt;
+  Date:   Mon Oct 12 17:06:50 2026 +0700
+  
+      Initial commit
+  
+   README.md | 1 +
+   1 file changed, 1 insertion(+)
+</pre>
+</div>
+  </main>
+</div>
+</body>
+</html>

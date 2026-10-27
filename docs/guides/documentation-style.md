@@ -6,7 +6,7 @@ Bổ sung section vào `index.md` theo đúng thứ tự nếu thay đổi cấu
 
 File con dùng heading cấp 2 trở xuống; không lặp heading cha hoặc bỏ qua cấp, ví dụ từ H1 đi thẳng tới H3. Không viết số mục thủ công trong heading nguồn: công cụ báo cáo sinh số mục và anchor từ cùng cấu trúc theo `index.md` cho cả bốn template. Markdown và HTML có mục lục đến cấp 4, bao gồm các nhóm chức năng dưới mục danh sách chức năng của Template 0; PDF mặc định được in từ HTML nên kế thừa mục lục và số mục đó.
 
-Markdown sinh ra dùng cú pháp Pandoc với ID heading tường minh để giữ đích liên kết nhất quán với HTML. Khi xem Markdown, dùng trình xem hỗ trợ cú pháp này; font, cách hiển thị bảng và phân trang phụ thuộc trình xem, không phải bố cục A4 của PDF.
+Markdown sinh ra dùng cú pháp Pandoc với ID heading tường minh để giữ đích liên kết nhất quán với HTML. Khi xem Markdown, dùng trình xem hỗ trợ cú pháp này; font, cách hiển thị bảng và phân trang phụ thuộc trình xem, không phải bố cục Letter của PDF Template 0 hoặc A4 của các đợt khác.
 
 Link và ảnh luôn tính từ file đang viết: `assets/confirmation-flow.png` ở file gốc hoặc `../assets/confirmation-flow.png` ở file con một cấp. Chỉ thêm link khi đích có thật; link tới file Markdown khác trong báo cáo yêu cầu file đích cũng có trong `index.md`.
 
@@ -18,3 +18,5 @@ python3 scripts/docs/report.py build --template template0 --format html
 ```
 
 Đọc lại bản render, bảng, ảnh và thứ tự section trước khi xác nhận `reviewConfirmed`. Không thêm ngày khởi tạo, commit tạo file hoặc lời kể về AI trong báo cáo; khai báo AI tại [hệ thống AI Usage](../ai-logs/README.md).
+
+Template 0 dùng riêng `scripts/docs/templates/template0.html` và `template0.css` theo mẫu thầy: font Times New Roman, khổ Letter, TOC đến cấp 4 và số trang thực tế do WeasyPrint 70.0 tính. Giữ bố cục trong renderer/CSS, không chèn số mục hoặc khoảng trắng để căn trang vào Markdown nguồn.

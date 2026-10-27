@@ -27,6 +27,8 @@ class ReportToolsTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT / "build" / "tests")
         self.root = Path(self.temp.name)
         self.config = json.loads((ROOT / "project.config.json").read_text())
+        # These fixtures exercise the unchanged legacy renderer and range contracts.
+        self.config["templates"]["template0"].update(presentation="legacy", pdfRenderer="chromium", historyScope="range")
         sections = {
             "template0": ["member-assessment", "problem-statement", "proposed-solution", "development-plan", "staffing-and-costs"],
             "template1": ["member-assessment", "problem-description", "requirements-overview", "requirements-specification", "prototype"],
@@ -49,6 +51,7 @@ class ReportToolsTest(unittest.TestCase):
         pdf_helper = ROOT / "scripts/docs/print-pdf.mjs"
         if pdf_helper.is_file():
             shutil.copyfile(pdf_helper, self.root / "scripts/docs/print-pdf.mjs")
+        shutil.copyfile(ROOT / "scripts/docs/print-weasy.py", self.root / "scripts/docs/print-weasy.py")
 
     def tearDown(self):
         """Dọn fixture do test tạo; input: none; Returns: None."""
