@@ -1,4 +1,4 @@
-"""Validate current HTML artifacts and stage three Chromium PDFs for submission."""
+"""Validate current HTML artifacts and stage selected Chromium PDFs."""
 
 import json
 from pathlib import Path
@@ -9,23 +9,25 @@ import tempfile
 from reporting import digest, local_path, output_directory, write_output
 
 
-def export_pdfs(root: Path, key: str) -> None:
+def export_pdfs(root: Path, key: str, *, stems: tuple[str, ...] = ("report", "ai-usage", "commit-history")) -> None:
     """Print current report HTML and record PDF provenance without losing other formats.
 
     Args:
         root: Checked project root with installed Node/Playwright/Chromium.
         key: Template to export.
+        stems: Artifacts to print; defaults to the complete submission set.
     Returns:
-        None; creates three PDFs and updates the existing source snapshot.
+        None; creates selected PDFs and updates the existing source snapshot.
     Raises:
         ValueError: If HTML is stale, a tool is missing or a PDF cannot be produced.
     """
     output = output_directory(root, key)
     state_path = local_path(root, (output / "source-snapshot.json").relative_to(root))
     if not state_path.is_file():
-        raise ValueError("PDF cần source-snapshot.json; build đủ ba HTML trước")
+        raise ValueError("PDF cần source-snapshot.json; build các HTML cần xuất trước")
     state = json.loads(state_path.read_text(encoding="utf-8"))
-    stems = ("report", "ai-usage", "commit-history")
+    if not stems or len(set(stems)) != len(stems) or any(stem not in ("report", "ai-usage", "commit-history") for stem in stems):
+        raise ValueError("Chỉ xuất PDF cho report, ai-usage hoặc commit-history, không lặp tên")
     expected = {}
     for stem in stems:
         entry = state.get(stem, {})
@@ -51,7 +53,8 @@ def export_pdfs(root: Path, key: str) -> None:
     with tempfile.TemporaryDirectory(prefix=".pdf-", dir=output) as temporary:
         folder = Path(temporary)
         try:
-            result = subprocess.run([node, str(helper), "--root", str(root), "--input", str(output), "--output", str(folder)],
+            selection = [argument for stem in stems for argument in ("--stem", stem)]
+            result = subprocess.run([node, str(helper), "--root", str(root), "--input", str(output), "--output", str(folder), *selection],
                                     text=True, capture_output=True, cwd=root, timeout=120)
         except subprocess.TimeoutExpired as error:
             raise ValueError("PDF Chromium vượt thời gian chờ 120 giây") from error
@@ -73,7 +76,7 @@ def export_pdfs(root: Path, key: str) -> None:
                 entry["sources"][relative] = expected[relative]
             entry.setdefault("details", {})["pdfRenderer"] = "Chromium A4 from recorded HTML"
         write_output(root, state_path, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
-    print("Đã xuất report.pdf, ai-usage.pdf, commit-history.pdf từ HTML hiện tại.")
+    print("Đã xuất " + ", ".join(f"{stem}.pdf" for stem in stems) + " từ HTML hiện tại.")
 
 
 def validate_sources(root: Path, expected: dict[str, str]) -> None:

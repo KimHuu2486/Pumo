@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from reporting import SECTIONS, load_config, output_directory, record_artifacts, render
+from reporting import SECTIONS, load_config, local_path, output_directory, record_artifacts, render
 
 
 def git(root: Path, arguments: list[str]) -> str:
@@ -90,6 +90,13 @@ def build_history(root: Path, key: str, start: str | None, end: str | None, from
         if result.returncode:
             raise ValueError("Mốc đầu phải là tổ tiên của mốc cuối")
     revision = f"{start_sha}..{end_sha}" if start_sha else end_sha
+    # Only form web links from a recognized GitHub remote; never expose remote credentials.
+    try:
+        remote = git(root, ["remote", "get-url", "origin"])
+    except ValueError:
+        remote = ""
+    match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?", remote)
+    repository_url = f"https://github.com/{match[1]}" if match else None
     mapping = {}
     for member in config["members"]:
         for identity in member["gitAuthors"]:
@@ -107,7 +114,9 @@ def build_history(root: Path, key: str, start: str | None, end: str | None, from
             raise ValueError(f"Author có ánh xạ mâu thuẫn: {name} <{email}>")
         student = next(iter(owners)) if owners else "Chưa ánh xạ"
         unknown |= not owners
-        rows.append("| " + " | ".join(escape_cell(cell) for cell in (student, sha, name, email, timestamp, subject)) + " |")
+        commit = f"[{sha[:10]}]({repository_url}/commit/{sha})" if repository_url else sha
+        cells = [escape_cell(student), commit, *(escape_cell(cell) for cell in (name, email, timestamp, subject))]
+        rows.append("| " + " | ".join(cells) + " |")
     roster = "\n".join(f"- {member['studentId']} — {member['name']} — {member['github']}" for member in config["members"])
     content = f"# Pumo — Git commit history\n\n{roster}\n\nPhạm vi: {'từ commit đầu tiên' if not start_sha else start_sha + ' (loại trừ)'} → {end_sha} (bao gồm).\n\n"
     content += "Số lượng commit không đại diện đầy đủ cho chất lượng đóng góp hoặc mức tham gia SDLC.\n\n"
@@ -116,7 +125,10 @@ def build_history(root: Path, key: str, start: str | None, end: str | None, from
         content += "\nKhông có commit trong phạm vi đã chọn.\n"
     output = output_directory(root, key)
     artifacts = render(root, output, "commit-history", content, format_name, engine)
-    record_artifacts(root, key, "commit-history", [root / "project.config.json"], artifacts, {"scope": {"startSha": start_sha, "endSha": end_sha}})
+    sources = [root / "project.config.json"]
+    if format_name == "html":
+        sources += [local_path(root, f"scripts/docs/templates/history.{extension}") for extension in ("html", "css")]
+    record_artifacts(root, key, "commit-history", sources, artifacts, {"scope": {"startSha": start_sha, "endSha": end_sha}})
     print(f"Đã trích xuất {len(rows)} commit thật; phạm vi {revision}.")
     if unknown:
         print("CẢNH BÁO: có author chưa ánh xạ; kiểm tra sẵn sàng nộp sẽ thất bại.")

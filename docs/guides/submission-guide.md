@@ -13,13 +13,25 @@ python3 scripts/docs/report.py ai --template template0 --format html
 python3 scripts/contributions/history.py --template template0 --from START_REF --to END_REF
 ```
 
-HTML là mặc định và cần Python 3, Pandoc. Không cần cài PDF engine để xuất HTML. Nếu chọn PDF, chỉ dùng engine đã có và đã được nhóm duyệt:
+HTML là mặc định và cần Python 3, Pandoc. Báo cáo chính có thể xuất riêng từng định dạng:
+
+```sh
+python3 scripts/docs/report.py build --template template0 --format md
+python3 scripts/docs/report.py build --template template0 --format html
+python3 scripts/docs/report.py build --template template0 --format pdf
+```
+
+Mỗi lần build đều ghi `report.md` với số mục và mục lục liên kết đến cấp 4. HTML dùng cùng số mục và anchor; PDF mặc định được in A4 từ HTML bằng Node, Playwright và Chromium đã cài, đồng thời tạo lại `report.md`, `report.html` và cập nhật snapshot. Xuất riêng `report.pdf` không yêu cầu có AI Usage hoặc Git History và không tạo ZIP. Không tự cài công cụ nếu môi trường còn thiếu.
+
+Markdown sinh ra dùng cú pháp Pandoc với ID heading tường minh. Trình xem cần hỗ trợ cú pháp này để liên kết đến đúng heading; bố cục Markdown phụ thuộc trình xem, không giống hoàn toàn bản HTML hoặc PDF A4.
+
+Luồng PDF qua engine Pandoc vẫn là lựa chọn riêng; chỉ dùng engine đã có và đã được nhóm duyệt:
 
 ```sh
 python3 scripts/docs/report.py build --template template0 --format pdf --pdf-engine ENGINE
 ```
 
-HTML của cả bốn template dùng chung bìa, CSS local và TOC đến heading cấp 3. Số mục trong TOC và nội dung do Pandoc tạo; bìa, mục lục và các báo cáo AI Usage/Git History không tham gia numbering của nội dung chính. Danh sách thành viên và thông tin bìa lấy từ `project.config.json`. Mở `report.html` trực tiếp khi offline; ảnh được nhúng, các tài liệu nguồn đính kèm nằm trong `assets/` nên cần giữ cùng thư mục.
+HTML của cả bốn template dùng chung bìa, CSS local và TOC đến heading cấp 4 để hiển thị cả các nhóm chức năng của Template 0. Số mục trong TOC và nội dung lấy từ cùng cấu trúc đã đánh số với Markdown; bìa, mục lục và các báo cáo AI Usage/Git History không tham gia numbering của nội dung chính. Danh sách thành viên và thông tin bìa lấy từ `project.config.json`. Mở `report.html` trực tiếp khi offline; ảnh được nhúng, các tài liệu nguồn đính kèm nằm trong `assets/` nên cần giữ cùng thư mục.
 
 In từ trình duyệt với khổ A4, tỷ lệ 100%; tắt header/footer tự thêm của trình duyệt để tránh lặp với thông tin báo cáo. CSS có ngắt trang và số trang ở lề dưới trên trình duyệt hỗ trợ CSS paged media; kiểm tra Print Preview trước khi lưu/in. Luồng PDF qua engine là lựa chọn riêng, không bảo đảm có bố cục giống bản HTML in từ trình duyệt.
 

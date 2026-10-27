@@ -1,4 +1,4 @@
-/** Purpose: Print three local report HTML files as offline A4 PDFs. Input: managed source/output directories. Output: PDFs staged for Python to validate and publish. */
+/** Purpose: Print selected local report HTML files as offline A4 PDFs. Input: managed source/output directories. Output: PDFs staged for Python to validate and publish. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { URL, fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,7 +55,7 @@ function portableAttachments() {
   section.style.fontSize = '8pt';
   section.style.marginTop = '8mm';
   const label = document.createElement('p');
-  label.textContent = 'Tài liệu đính kèm trong ZIP (đường dẫn tương đối):';
+  label.textContent = 'Tài liệu đính kèm (đường dẫn tương đối):';
   section.append(label);
   const list = document.createElement('ul');
   for (const file of files) {
@@ -76,13 +76,14 @@ function validLayout() {
   return document.documentElement.scrollWidth <= globalThis.innerWidth + 1;
 }
 
-/** Render local report HTML with installed Playwright/Chromium, never installing tools. @returns Promise resolving after all three PDFs are staged. */
+/** Render local report HTML with installed Playwright/Chromium, never installing tools. @returns Promise resolving after selected PDFs are staged. */
 async function main() {
   const { values } = parseArgs({
     options: {
       root: { type: 'string' },
       input: { type: 'string' },
       output: { type: 'string' },
+      stem: { type: 'string', multiple: true },
     },
   });
   if (!values.root || !values.input || !values.output)
@@ -101,7 +102,16 @@ async function main() {
     if (!fs.statSync(directory).isDirectory())
       throw new Error('Đường dẫn PDF phải là thư mục');
   }
-  const stems = ['report', 'ai-usage', 'commit-history'];
+  const supported = ['report', 'ai-usage', 'commit-history'];
+  const stems = values.stem ?? supported;
+  const selected = new Set();
+  for (const stem of stems) {
+    if (!supported.includes(stem) || selected.has(stem))
+      throw new Error(
+        'Chỉ xuất PDF cho report, ai-usage hoặc commit-history, không lặp tên',
+      );
+    selected.add(stem);
+  }
   const allowed = new Set();
   for (const stem of stems)
     allowed.add(checkedPath(root, path.join(input, `${stem}.html`)));
@@ -123,7 +133,7 @@ async function main() {
       viewport: { width: 1280, height: 1000 },
     });
     let blocked = false;
-    /** Allow only the three known local HTML documents; embedded assets need no network. @param route Intercepted browser request. @returns Promise resolving when the request is allowed or aborted. */
+    /** Allow only selected local HTML documents; embedded assets need no network. @param route Intercepted browser request. @returns Promise resolving when the request is allowed or aborted. */
     async function localOnly(route) {
       const url = new URL(route.request().url());
       if (url.protocol === 'file:' && allowed.has(fileURLToPath(url)))
@@ -163,7 +173,7 @@ async function main() {
   } finally {
     await browser.close();
   }
-  console.log('Đã in 3 PDF A4 bằng Chromium local.');
+  console.log(`Đã in ${stems.length} PDF A4 bằng Chromium local.`);
 }
 
 try {
