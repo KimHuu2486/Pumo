@@ -13,7 +13,7 @@
       "studentId": "24120011",
       "name": "Nguyễn Đắc Nhất",
       "github": "ncnhh",
-      "gitAuthors": []
+      "gitAuthors": ["nhatngdac@gmail.com"]
     },
     {
       "studentId": "24120059",
@@ -31,7 +31,10 @@
       "studentId": "24120502",
       "name": "Bùi Phương Nam",
       "github": "Vodanhcc6",
-      "gitAuthors": ["nambp.ti.2124@gmail.com"]
+      "gitAuthors": [
+        "nambp.ti.2124@gmail.com",
+        "115641746+Vodanhcc6@users.noreply.github.com"
+      ]
     }
   ],
   "templates": {
@@ -41,7 +44,10 @@
       "startRef": null,
       "endRef": null,
       "fromRoot": false,
-      "reviewConfirmed": false
+      "reviewConfirmed": false,
+      "presentation": "teacher",
+      "pdfRenderer": "weasyprint",
+      "historyScope": "all-refs"
     },
     "template1": {
       "directory": "docs/template1-analysis",

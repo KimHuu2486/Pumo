@@ -1,6 +1,6 @@
 # AI Usage
 
-Mỗi thành viên ghi trung thực tương tác theo đợt tại `templateN/<studentId>/AIlog.md`, dùng [mẫu chung](templates/AIlog.template.md). Bản ghi trống không có nghĩa là không sử dụng AI. Không tự ký tuyên bố không dùng AI khi chưa xác minh.
+Mỗi thành viên ghi trung thực tương tác theo đợt tại `templateN/<studentId>/AIlog.md`, dùng [bảng sáu cột cho Template 0](templates/AIlog-template0.template.md) hoặc [mẫu chung cho các đợt khác](templates/AIlog.template.md). Bản ghi trống không có nghĩa là không sử dụng AI. Không tự ký tuyên bố không dùng AI khi chưa xác minh.
 
 Ghi cả Codex và các công cụ hỗ trợ khác, prompt, đầu ra, phần tự làm, kiểm chứng và bằng chứng thực tế. Không đưa secrets hay dữ liệu cá nhân không cần thiết vào log; giữ bản gốc an toàn và ghi rõ nếu đã che thông tin.
 
