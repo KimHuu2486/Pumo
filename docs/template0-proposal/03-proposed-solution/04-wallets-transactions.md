@@ -13,7 +13,7 @@
 |  7  | Là người dùng có tài khoản ngân hàng/ví điện tử, tôi muốn liên kết tài khoản của mình, để hệ thống đồng bộ 100% dữ liệu biến động số dư và giao dịch thực tế từ ngân hàng.                                               | Khả năng kết nối và đồng bộ tự động nguồn tiền trực tuyến                |
 |  8  | Là người dùng vừa có giao dịch ngân hàng phát sinh, tôi muốn xem thông tin biến động tự động và bấm duyệt 1 chạm để gán ví mục đích, để hoàn tất phân loại giao dịch mà không cần gõ tay lại.                            | Tiếp nhận biến động số dư tự động và duyệt phân loại giao dịch ngân hàng |
 |  9  | Là người dùng ghi chép thủ công trên ví chưa liên kết, tôi muốn sửa lại hoặc xóa giao dịch nhập nhầm, để hệ thống hoàn trả lại số dư ví nguồn về đúng trạng thái ban đầu.                                                | Chỉnh sửa và hoàn trả số dư trên các ví thủ công                         |
-| 10  | Là người dùng muốn theo dõi lại chi tiêu, tôi muốn xem danh sách lịch sử giao dịch, tìm kiếm theo ghi chú và lọc theo khoảng thời gian, ví nguồn hoặc ví mục đích, để dễ dàng tra cứu và kiểm tra lại dòng tiền khi cần. | Tra cứu và lọc lịch sử giao dịch                     |
+| 10  | Là người dùng muốn theo dõi lại chi tiêu, tôi muốn xem danh sách lịch sử giao dịch, tìm kiếm theo ghi chú và lọc theo khoảng thời gian, ví nguồn hoặc ví mục đích, để dễ dàng tra cứu và kiểm tra lại dòng tiền khi cần. | Tra cứu và lọc lịch sử giao dịch                                         |
 
 **Danh mục các chức năng chi tiết:**
 
