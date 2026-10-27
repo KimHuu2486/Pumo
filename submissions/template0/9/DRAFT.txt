@@ -2,17 +2,12 @@ Bản nháp, chưa sẵn sàng nộp.
 Nhóm chưa xác nhận review nội dung và bản xuất (reviewConfirmed)
 Chưa cấu hình endRef đã được nhóm xác nhận
 Chưa cấu hình startRef hoặc fromRoot cho đợt đầu
-Chưa đủ GitHub/Git author mapping: 24120011
 AI Log còn trường trống: 24120011
 AI Log còn trường trống: 24120059
 Chưa đủ GitHub/Git author mapping: 24120228
 AI Log còn trường trống: 24120228
-Chưa đủ GitHub/Git author mapping: 24120502
 AI Log còn trường trống: 24120502
 Section còn placeholder: 02-problem-statement.md
-Section còn placeholder: 02-features-and-user-stories.md
-Section còn placeholder: 08-user-scenarios.md
-Section còn placeholder: 09-related-products.md
 Section còn placeholder: 10-system-architecture.md
 Section còn placeholder: 11-hardware.md
 Section còn placeholder: 01-requirements.md

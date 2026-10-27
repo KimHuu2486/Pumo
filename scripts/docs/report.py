@@ -36,12 +36,17 @@ def build_report(root: Path, key: str, format_name: str, engine: str | None) -> 
     }
     # JSON is a YAML subset: preserve Vietnamese and quote configuration values safely.
     content = "---\n" + json.dumps(metadata, ensure_ascii=False, indent=2) + "\n---\n\n" + merged
-    artifacts = render(root, output, "report", content, format_name, engine, report=True)
+    chromium_pdf = format_name == "pdf" and engine is None
+    rendered_format = "html" if chromium_pdf else format_name
+    artifacts = render(root, output, "report", content, rendered_format, engine, report=True)
     artifacts += [output / "assets" / path.relative_to(root) for path in assets]
     sources = [root / "project.config.json", paths[0].parent / "index.md", *paths, *assets]
-    if format_name == "html":
+    if rendered_format == "html":
         sources += report_styles(root)
     record_artifacts(root, key, "report", sources, artifacts)
+    if chromium_pdf:
+        from pdf_export import export_pdfs
+        export_pdfs(root, key, stems=("report",))
     print(f"Đã xuất bản nháp báo cáo tại {output.relative_to(root)}; chưa xác nhận hoàn thành.")
 
 
@@ -87,7 +92,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--template", choices=tuple(SECTIONS), default="template0")
     parser.add_argument("--format", choices=("html", "pdf", "md"), default="html")
-    parser.add_argument("--pdf-engine")
+    parser.add_argument("--pdf-engine", help="Engine Pandoc tùy chọn; PDF báo cáo chính mặc định in từ HTML bằng Chromium")
     parser.add_argument("--links", action="store_true")
     args = parser.parse_args()
     root = args.root.resolve()
