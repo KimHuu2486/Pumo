@@ -18,3 +18,8 @@
    Prompt tóm tắt: “Hoàn thiện phần Ngân sách & Thống kê, Lịch định kỳ & Thông báo cho Template 0, task VN-8”.
    AI hỗ trợ soạn bản nháp user stories, danh sách chức năng, quy định nghiệp vụ và căn chỉnh Markdown theo các yêu cầu đã thảo luận.
    Phần sinh viên tự chỉnh sửa và cách kiểm chứng: Sinh viên xác định phạm vi Epic 3, 4, đề xuất cấp ngân sách cố định theo kỳ tùy chọn, không cộng/trừ phần dư/vượt kỳ trước và chỉ cấp ít hơn khi nguồn tiền không đủ; đồng thời yêu cầu mức chi tiết phù hợp với Template 0. Tài liệu được kiểm tra cấu trúc, liên kết và xuất HTML với sự hỗ trợ của AI.
+
+4. Codex, OpenAI; phiên bản và nền tảng: GPT-6.1, ứng dụng desktop; thời gian truy cập: 27/10/2026 (UTC+07:00).
+   Prompt tóm tắt: “Đối chiếu Epic 3, 4 với web Pumo và bổ sung chức năng còn thiếu vào bản nháp để đọc thử, chưa commit”.
+   AI hỗ trợ đối chiếu giao diện web, làm rõ Dashboard, lịch sử phân bổ, bật/tắt cấp tự động và bỏ qua một kỳ định kỳ.
+   Phần sinh viên tự chỉnh sửa và cách kiểm chứng: Sinh viên chỉ ra nhu cầu rà soát Dashboard và tra cứu giao dịch, giới hạn phạm vi bổ sung ở Epic 3, 4 và yêu cầu giữ bản nháp để đọc lại trước khi chốt; AI kiểm tra cấu trúc, liên kết và xuất HTML để hỗ trợ việc đọc thử.
