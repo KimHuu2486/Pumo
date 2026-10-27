@@ -33,4 +33,3 @@ Pumi được đề xuất để hỗ trợ người dùng ghi chép thu chi t�
 5. **Gợi ý ngân sách cần được xác nhận:** Pumi chỉ đưa ra gợi ý điều chỉnh phân bổ. Việc thay đổi được thực hiện qua chức năng quản lý ngân sách sau khi người dùng xác nhận.
 
 ---
-
