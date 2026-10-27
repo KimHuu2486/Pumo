@@ -228,7 +228,11 @@ class ReportToolsTest(unittest.TestCase):
         self.assertNotIn("test: fixture first", content)
 
     def test_history_links_short_sha_to_full_commit_and_has_single_heading(self):
-        """Keep full commit evidence in links while avoiding a duplicate title."""
+        """Keep full commit evidence in links while avoiding a duplicate title.
+
+        Returns:
+            None.
+        """
         _, last = self.seed_repository()
         self.git_command("remote", "add", "origin", "git@github.com:fixture/repository.git")
         result = self.run_cli("scripts/contributions/history.py", "--from-root", "--to", last)
@@ -239,7 +243,11 @@ class ReportToolsTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r'<h1\b', rendered)), 1)
 
     def test_history_style_changes_require_rebuild_before_packaging(self):
-        """Do not package history built with an obsolete layout."""
+        """Do not package history built with an obsolete layout.
+
+        Returns:
+            None.
+        """
         self.complete_fixture()
         stylesheet = self.root / "scripts/docs/templates/history.css"
         with stylesheet.open("a") as stream:
