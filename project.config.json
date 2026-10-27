@@ -44,7 +44,10 @@
       "startRef": null,
       "endRef": null,
       "fromRoot": false,
-      "reviewConfirmed": false
+      "reviewConfirmed": false,
+      "presentation": "teacher",
+      "pdfRenderer": "weasyprint",
+      "historyScope": "all-refs"
     },
     "template1": {
       "directory": "docs/template1-analysis",
