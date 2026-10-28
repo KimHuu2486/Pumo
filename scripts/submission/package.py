@@ -54,9 +54,10 @@ def readiness(root: Path, key: str) -> list[str]:
     paths = section_paths(root, key)
     if not settings.get("reviewConfirmed"):
         errors.append("Nhóm chưa xác nhận review nội dung và bản xuất (reviewConfirmed)")
-    if not settings.get("endRef"):
+    all_refs = settings.get("historyScope") == "all-refs"
+    if not all_refs and not settings.get("endRef"):
         errors.append("Chưa cấu hình endRef đã được nhóm xác nhận")
-    if not settings.get("startRef") and not settings.get("fromRoot", False):
+    if not all_refs and not settings.get("startRef") and not settings.get("fromRoot", False):
         errors.append("Chưa cấu hình startRef hoặc fromRoot cho đợt đầu")
     for member in config["members"]:
         if not member.get("github") or not member.get("gitAuthors"):
@@ -66,11 +67,15 @@ def readiness(root: Path, key: str) -> list[str]:
             errors.append(f"Thiếu AI Log: {member['studentId']}")
         else:
             text = log.read_text(encoding="utf-8")
-            fields = re.split(r"^### .+$", text, flags=re.MULTILINE)[1:]
-            if not fields or any(not field.strip() for field in fields):
-                errors.append(f"AI Log còn trường trống: {member['studentId']}")
-            if re.search(r"\bTODO\b|\bTBD\b", text, re.IGNORECASE):
-                errors.append(f"AI Log còn placeholder: {member['studentId']}")
+            if key == "template0" and settings.get("presentation") == "teacher":
+                from ai_logs import table_ai_errors
+                errors.extend(table_ai_errors(root, log))
+            else:
+                fields = re.split(r"^### .+$", text, flags=re.MULTILINE)[1:]
+                if not fields or any(not field.strip() for field in fields):
+                    errors.append(f"AI Log còn trường trống: {member['studentId']}")
+                if re.search(r"\bTODO\b|\bTBD\b", text, re.IGNORECASE):
+                    errors.append(f"AI Log còn placeholder: {member['studentId']}")
     for path in paths:
         text = path.read_text(encoding="utf-8")
         if re.search(r"\bTODO\b|\bTBD\b", text, re.IGNORECASE):
@@ -101,7 +106,14 @@ def readiness(root: Path, key: str) -> list[str]:
                 errors.append(f"Artifact chưa có snapshot hợp lệ: {path.name}")
         history_state = state.get("commit-history", {})
         actual_scope = history_state.get("details", {}).get("scope")
-        if actual_scope and settings.get("endRef") and (settings.get("startRef") or settings.get("fromRoot")):
+        if all_refs and history_state:
+            from contributions.history import git_scope_snapshot
+            try:
+                if actual_scope != git_scope_snapshot(root):
+                    errors.append("Git history không khớp phạm vi all-refs: refs/HEAD đã thay đổi; cần build lại")
+            except ValueError as error:
+                errors.append(f"Không xác minh được refs Git: {error}")
+        elif actual_scope and settings.get("endRef") and (settings.get("startRef") or settings.get("fromRoot")):
             from contributions.history import resolve_ref
             try:
                 expected_scope = {
@@ -224,6 +236,10 @@ def create_archive(root: Path, key: str, draft: bool, include_pdf: bool = False)
     state_path = output / "source-snapshot.json"
     if state_path.is_file():
         state = json.loads(state_path.read_text())
+        if config["templates"][key].get("historyScope") == "all-refs":
+            from contributions.history import git_scope_snapshot
+            if state.get("commit-history", {}).get("details", {}).get("scope") != git_scope_snapshot(root):
+                raise ValueError("Git refs/HEAD đã thay đổi hoặc thiếu snapshot all-refs; build lại lịch sử trước khi đóng gói")
         for item in state.values():
             for relative in item.get("artifacts", {}):
                 path = local_path(root, relative)

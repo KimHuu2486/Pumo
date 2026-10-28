@@ -36,12 +36,17 @@ def build_report(root: Path, key: str, format_name: str, engine: str | None) -> 
     }
     # JSON is a YAML subset: preserve Vietnamese and quote configuration values safely.
     content = "---\n" + json.dumps(metadata, ensure_ascii=False, indent=2) + "\n---\n\n" + merged
-    artifacts = render(root, output, "report", content, format_name, engine, report=True)
+    chromium_pdf = format_name == "pdf" and engine is None
+    rendered_format = "html" if chromium_pdf else format_name
+    artifacts = render(root, output, "report", content, rendered_format, engine, report=True, template_key=key)
     artifacts += [output / "assets" / path.relative_to(root) for path in assets]
     sources = [root / "project.config.json", paths[0].parent / "index.md", *paths, *assets]
-    if format_name == "html":
-        sources += report_styles(root)
+    if rendered_format == "html":
+        sources += report_styles(root, key)
     record_artifacts(root, key, "report", sources, artifacts)
+    if chromium_pdf:
+        from pdf_export import export_pdfs
+        export_pdfs(root, key, stems=("report",))
     print(f"Đã xuất bản nháp báo cáo tại {output.relative_to(root)}; chưa xác nhận hoàn thành.")
 
 
@@ -67,10 +72,29 @@ def build_ai_report(root: Path, key: str, format_name: str, engine: str | None) 
             raise ValueError(f"Thiếu AI Log: {path.relative_to(root)}")
         paths.append(path)
     output = output_directory(root, key)
-    content, assets = prepare_sections(root, paths, output)
-    artifacts = render(root, output, "ai-usage", "# Pumo — AI Usage\n\n" + content, format_name, engine)
+    teacher = key == "template0" and template_config(root, key).get("presentation") == "teacher"
+    if teacher:
+        from ai_logs import table_structure_errors
+        errors = [error for path in paths for error in table_structure_errors(root, path)]
+        if errors:
+            raise ValueError("\n".join(errors))
+        assessment = section_paths(root, key)[0]
+        titles = {path: f"{member['name']} — {member['studentId']}" for path, member in zip(paths, config["members"])}
+        content, assets = prepare_sections(root, [assessment, *paths], output, heading_titles=titles)
+    else:
+        content, assets = prepare_sections(root, paths, output)
+        content = "# Pumo — AI Usage\n\n" + content
+    chromium_pdf = format_name == "pdf" and engine is None
+    rendered_format = "html" if chromium_pdf and teacher else format_name
+    artifacts = render(root, output, "ai-usage", content, rendered_format, engine, report=teacher, template_key=key)
     artifacts += [output / "assets" / path.relative_to(root) for path in assets]
-    record_artifacts(root, key, "ai-usage", [root / "project.config.json", *paths, *assets], artifacts)
+    sources = [root / "project.config.json", *paths, *assets]
+    if teacher:
+        sources += [assessment, *report_styles(root, key)]
+    record_artifacts(root, key, "ai-usage", sources, artifacts)
+    if chromium_pdf and teacher:
+        from pdf_export import export_pdfs
+        export_pdfs(root, key, stems=("ai-usage",))
     print(f"Đã tổng hợp {len(paths)} biểu mẫu; nội dung và việc kiểm chứng do thành viên khai báo.")
 
 
@@ -87,7 +111,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--template", choices=tuple(SECTIONS), default="template0")
     parser.add_argument("--format", choices=("html", "pdf", "md"), default="html")
-    parser.add_argument("--pdf-engine")
+    parser.add_argument("--pdf-engine", help="Engine Pandoc tùy chọn; PDF báo cáo chính mặc định in từ HTML bằng Chromium")
     parser.add_argument("--links", action="store_true")
     args = parser.parse_args()
     root = args.root.resolve()

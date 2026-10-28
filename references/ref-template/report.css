@@ -1,0 +1,951 @@
+/* ==========================================================================
+   PlantPet — Week 01 submission
+   Shared A4 report stylesheet (print / WeasyPrint + browser preview)
+   ========================================================================== */
+
+@page {
+  size: A4;
+  margin: 24mm 20mm 19mm 20mm;
+
+  @top-left {
+    content: "Nhập môn Công nghệ phần mềm";
+    width: 58%;
+    background: #0070c0;
+    color: #ffffff;
+    font-family: Arial, "Liberation Sans", sans-serif;
+    font-size: 9pt;
+    font-weight: bold;
+    padding: 1.8mm 3mm;
+    vertical-align: bottom;
+  }
+
+  @top-right {
+    content: "Project Proposal";
+    width: 39%;
+    border-bottom: 1.2pt solid #0070c0;
+    color: #000000;
+    font-family: Arial, "Liberation Sans", sans-serif;
+    font-size: 9pt;
+    font-weight: bold;
+    text-align: right;
+    padding-bottom: 1.2mm;
+    vertical-align: bottom;
+  }
+
+  @bottom-left {
+    content: "HCMUS | Bộ môn Công nghệ phần mềm";
+    width: 82%;
+    border-top: 0.8pt solid #0070c0;
+    color: #000000;
+    font-family: Arial, "Liberation Sans", sans-serif;
+    font-size: 8.5pt;
+    padding-top: 1.2mm;
+    vertical-align: top;
+  }
+
+  @bottom-right {
+    content: counter(page);
+    width: 17%;
+    background: #0070c0;
+    color: #ffffff;
+    font-family: Arial, "Liberation Sans", sans-serif;
+    font-size: 9pt;
+    font-weight: bold;
+    text-align: center;
+    padding: 1.4mm 0;
+    vertical-align: top;
+  }
+}
+
+@page cover {
+  margin: 0;
+  counter-reset: page -1;
+
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+
+@page toc {
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+
+/* Wide appendix pages for raw Git graphs/logs */
+@page landscape {
+  size: A4 landscape;
+  margin: 18mm 12mm 15mm 12mm;
+
+
+  @top-left {
+    width: 32%;
+  }
+
+  @top-right {
+    width: 66%;
+  }
+
+  @bottom-left {
+    width: 88%;
+  }
+
+  @bottom-right {
+    width: 11%;
+  }
+}
+
+.landscape {
+  page: landscape;
+}
+
+.landscape + * {
+  page-break-before: always;
+  break-before: page;
+}
+
+/* --------------------------------------------------------------------------
+   Base typography
+   -------------------------------------------------------------------------- */
+
+html {
+  font-size: 12.5pt;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  color: #000000;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 12.5pt;
+  line-height: 1.45;
+  text-align: justify;
+  counter-reset: none;
+}
+
+p {
+  margin: 0 0 2.4mm 0;
+  text-indent: 10mm;
+  orphans: 3;
+  widows: 3;
+}
+
+p + p {
+  margin-top: 0;
+}
+
+strong {
+  font-weight: bold;
+}
+
+em {
+  font-style: italic;
+}
+
+a {
+  color: #0070c0;
+  text-decoration: none;
+}
+
+ul,
+ol {
+  margin: 1mm 0 3mm 0;
+  padding-left: 8mm;
+}
+
+li {
+  margin: 0 0 1.1mm 0;
+  text-align: justify;
+}
+
+li > p {
+  text-indent: 0;
+}
+
+blockquote {
+  margin: 4mm 0;
+  padding: 3mm 4mm;
+  background: #eef4fb;
+  border-left: 3pt solid #0070c0;
+  color: #1a1a1a;
+  font-size: 11pt;
+  line-height: 1.4;
+  text-indent: 0;
+}
+
+blockquote p {
+  text-indent: 0;
+  margin: 0;
+}
+
+code {
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 0.82em;
+  background: #f1f3f5;
+  padding: 0 0.6mm;
+  border-radius: 0.8mm;
+}
+
+pre {
+  margin: 2mm 0 5mm 0;
+  padding: 3mm 3.5mm;
+  background: #f6f8fa;
+  border: 0.5pt solid #cfd8e3;
+  color: #111111;
+  font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 7.6pt;
+  line-height: 1.3;
+  text-align: left;
+  text-indent: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  page-break-inside: auto;
+}
+
+pre code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+pre.tree {
+  font-size: 8.6pt;
+  line-height: 1.35;
+  background: #f8fafc;
+}
+
+/* --------------------------------------------------------------------------
+   Headings
+   -------------------------------------------------------------------------- */
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  color: #0070c0;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+h1 {
+  display: table;
+  width: 100%;
+  margin: 0 0 8mm 0;
+  padding: 0;
+  font-size: 22pt;
+  font-weight: bold;
+  line-height: 1.15;
+  page-break-before: always;
+  break-before: page;
+}
+
+/* The TOC already ends with a page break; do not add a blank page. */
+.content > h1:first-child {
+  page-break-before: auto;
+  break-before: auto;
+}
+
+h1 .sec-number {
+  display: table-cell;
+  width: 21mm;
+  color: #0070c0;
+  font-size: 50pt;
+  font-weight: bold;
+  line-height: 0.9;
+  vertical-align: bottom;
+}
+
+h1 .sec-text {
+  display: table-cell;
+  vertical-align: bottom;
+  padding-bottom: 1mm;
+}
+
+h2 {
+  margin: 6mm 0 2.5mm 0;
+  font-size: 12.5pt;
+  font-style: italic;
+  font-weight: bold;
+  line-height: 1.3;
+}
+
+h2 .h-number {
+  margin-right: 2mm;
+}
+
+h3 {
+  margin: 5mm 0 2mm 0;
+  color: #000000;
+  font-size: 13.5pt;
+  font-style: italic;
+  font-weight: bold;
+  line-height: 1.3;
+}
+
+h3 .h-number {
+  margin-right: 2mm;
+}
+
+/* --------------------------------------------------------------------------
+   Cover
+   -------------------------------------------------------------------------- */
+
+.cover {
+  page: cover;
+  position: relative;
+  width: 210mm;
+  height: 297mm;
+  overflow: hidden;
+  background: #ffffff;
+  page-break-after: always;
+  break-after: page;
+}
+
+.cover-project {
+  position: absolute;
+  top: 31mm;
+  left: 20mm;
+  right: 20mm;
+  color: #000000;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 25pt;
+  font-weight: bold;
+  letter-spacing: 0.6pt;
+  text-align: center;
+}
+
+.cover-banner {
+  position: absolute;
+  top: 54.5mm;
+  left: 13.5mm;
+  right: 13.5mm;
+  display: table;
+  width: 183mm;
+  height: 47mm;
+  background: #4f81bd;
+}
+
+.cover-banner-text {
+  display: table-cell;
+  vertical-align: middle;
+  color: #ffffff;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 40pt;
+  font-weight: bold;
+  text-align: center;
+  letter-spacing: 0.5pt;
+}
+
+.cover-banner-text.small {
+  font-size: 28pt;
+}
+
+.cover-bottom {
+  position: absolute;
+  left: 20mm;
+  right: 20mm;
+  bottom: 32mm;
+  display: table;
+  width: 170mm;
+}
+
+.cover-logo-cell {
+  display: table-cell;
+  width: 29mm;
+  vertical-align: middle;
+  text-align: center;
+}
+
+.cover-logo {
+  width: 23mm;
+  height: auto;
+}
+
+.cover-faculty {
+  display: table-cell;
+  vertical-align: middle;
+  padding-left: 20mm;
+  color: #000000;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 12pt;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* --------------------------------------------------------------------------
+   Table of contents
+   -------------------------------------------------------------------------- */
+
+.toc {
+  page: toc;
+  page-break-after: always;
+  break-after: page;
+}
+
+.toc-title {
+  display: block;
+  margin: 13mm 0 12mm 0;
+  padding: 0;
+  color: #0070c0;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 30pt;
+  font-weight: bold;
+  letter-spacing: 1pt;
+  text-align: center;
+  page-break-before: auto;
+  break-before: auto;
+}
+
+.toc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12pt;
+}
+
+.toc-list li {
+  margin: 4.2mm 0;
+  padding: 0;
+  text-align: left;
+}
+
+.toc-list a {
+  display: block;
+  color: #000000;
+  text-decoration: none;
+}
+
+.toc-list a::after {
+  content: leader(".") target-counter(attr(href), page);
+  color: #000000;
+  font-style: normal;
+  font-weight: normal;
+}
+
+.toc-number {
+  display: inline-block;
+  width: 12mm;
+  color: #000000;
+  font-style: italic;
+  font-weight: bold;
+}
+
+.toc-text {
+  font-style: italic;
+  font-weight: bold;
+}
+
+/* --------------------------------------------------------------------------
+   Tables
+   -------------------------------------------------------------------------- */
+
+.table-block {
+  margin: 0 0 2mm 0;
+  page-break-inside: auto;
+}
+
+.table-caption {
+  margin: 4mm 0 1.8mm 0;
+  color: #000000;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 12pt;
+  font-weight: normal;
+  font-style: italic;
+  line-height: 1.3;
+  text-align: center;
+  text-indent: 0;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+.table-caption strong,
+.figure-caption strong {
+  font-style: normal;
+}
+
+.table-caption strong {
+  font-weight: bold;
+}
+
+.code-caption {
+  margin-bottom: 2mm;
+}
+
+/* Metadata lines directly under a report title */
+.meta {
+  margin: 0 0 1.2mm 0;
+  text-indent: 0;
+}
+
+.meta strong {
+  color: #0070c0;
+}
+
+.meta + ul li {
+  text-align: left;
+}
+
+/* Bold run-in headings such as a), b), c) */
+.subhead {
+  margin: 3.5mm 0 1.5mm 0;
+  text-indent: 0;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+table {
+  width: 100%;
+  margin: 0 0 4mm 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  box-sizing: border-box;
+  color: #000000;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 12pt;
+  line-height: 1.3;
+  text-align: left;
+  page-break-inside: auto;
+}
+
+thead {
+  display: table-header-group;
+}
+
+tr {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+th {
+  padding: 2mm 1.4mm;
+  box-sizing: border-box;
+  background: #548dd4;
+  border: 0.5pt solid #ffffff;
+  color: #ffffff;
+  font-size: 12pt;
+  font-weight: bold;
+  line-height: 1.25;
+  text-align: center;
+  vertical-align: middle;
+}
+
+td {
+  padding: 2mm 1.4mm;
+  box-sizing: border-box;
+  border-bottom: 0.5pt solid #7f7f7f;
+  vertical-align: top;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0.8pt solid #000000;
+}
+
+td.num,
+th.num {
+  text-align: right;
+}
+
+td.center,
+th.center {
+  text-align: center;
+}
+
+/* Table variants ---------------------------------------------------------- */
+
+.table-members td:first-child,
+.table-members th:first-child {
+  width: 14%;
+  text-align: center;
+}
+
+.table-members td:nth-child(2),
+.table-members th:nth-child(2) {
+  width: 34%;
+}
+
+.table-members td:nth-child(3),
+.table-members th:nth-child(3) {
+  width: 18%;
+  text-align: center;
+}
+
+.table-members td:nth-child(4),
+.table-members th:nth-child(4) {
+  width: 34%;
+}
+
+.table-tech td:first-child,
+.table-tech th:first-child {
+  width: 7%;
+  text-align: center;
+}
+
+.table-tech td:nth-child(2),
+.table-tech th:nth-child(2) {
+  width: 24%;
+}
+
+.table-tech td:nth-child(3),
+.table-tech th:nth-child(3) {
+  width: 69%;
+}
+
+.table-functions td:first-child,
+.table-functions th:first-child {
+  width: 7%;
+  text-align: center;
+}
+
+.table-functions td:nth-child(2),
+.table-functions th:nth-child(2) {
+  width: 46%;
+}
+
+.table-functions td:nth-child(3),
+.table-functions th:nth-child(3) {
+  width: 47%;
+}
+
+.table-plan td:first-child,
+.table-plan th:first-child {
+  width: 42%;
+}
+
+.table-plan td:nth-child(2),
+.table-plan th:nth-child(2),
+.table-plan td:nth-child(3),
+.table-plan th:nth-child(3) {
+  width: 29%;
+  text-align: center;
+}
+
+.table-schedule td:first-child,
+.table-schedule th:first-child {
+  width: 7%;
+  text-align: center;
+}
+
+.table-schedule td:nth-child(2),
+.table-schedule th:nth-child(2) {
+  width: 55%;
+}
+
+.table-schedule td:nth-child(3),
+.table-schedule th:nth-child(3),
+.table-schedule td:nth-child(4),
+.table-schedule th:nth-child(4) {
+  width: 19%;
+  text-align: center;
+}
+
+.table-roles td:first-child,
+.table-roles th:first-child {
+  width: 16%;
+  text-align: center;
+}
+
+.table-roles td:nth-child(2),
+.table-roles th:nth-child(2) {
+  width: 61%;
+}
+
+.table-roles td:nth-child(3),
+.table-roles th:nth-child(3) {
+  width: 23%;
+}
+
+.table-allocation td:first-child,
+.table-allocation th:first-child {
+  width: 14%;
+  text-align: center;
+}
+
+.table-allocation td:nth-child(2),
+.table-allocation th:nth-child(2) {
+  width: 24%;
+}
+
+.table-allocation td:nth-child(3),
+.table-allocation th:nth-child(3) {
+  width: 45%;
+}
+
+.table-allocation td:nth-child(4),
+.table-allocation th:nth-child(4) {
+  width: 17%;
+  text-align: right;
+}
+
+.table-cost {
+  table-layout: auto;
+}
+
+.table-cost td:first-child,
+.table-cost th:first-child {
+  width: 17%;
+}
+
+.table-cost td:last-child,
+.table-cost th:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Tool-cost table has a different column order: qty before unit price. */
+.table-tools-cost td:first-child,
+.table-tools-cost th:first-child {
+  width: 17%;
+}
+
+.table-tools-cost td:nth-child(2),
+.table-tools-cost th:nth-child(2) {
+  width: 42%;
+}
+
+.table-tools-cost td:nth-child(3),
+.table-tools-cost th:nth-child(3) {
+  width: 10%;
+  text-align: center;
+}
+
+.table-tools-cost td:nth-child(4),
+.table-tools-cost th:nth-child(4) {
+  width: 15%;
+  text-align: right;
+}
+
+.table-tools-cost td:last-child,
+.table-tools-cost th:last-child {
+  width: 16%;
+}
+
+.table-summary td:first-child,
+.table-summary th:first-child {
+  width: 62%;
+}
+
+.table-summary td:last-child,
+.table-summary th:last-child {
+  width: 38%;
+  text-align: right;
+}
+
+.table-tools td:first-child,
+.table-tools th:first-child {
+  width: 18%;
+}
+
+.table-tools td:nth-child(2),
+.table-tools th:nth-child(2) {
+  width: 55%;
+}
+
+.table-tools td:last-child,
+.table-tools th:last-child {
+  width: 27%;
+}
+
+.table-commits {
+  font-size: 8.4pt;
+}
+
+.table-commits td:first-child,
+.table-commits th:first-child {
+  width: 5%;
+  text-align: center;
+}
+
+.table-commits td:nth-child(2),
+.table-commits th:nth-child(2) {
+  width: 14%;
+  text-align: center;
+}
+
+.table-commits td:nth-child(3),
+.table-commits th:nth-child(3) {
+  width: 15%;
+  white-space: nowrap;
+}
+
+.table-commits td:nth-child(4),
+.table-commits th:nth-child(4) {
+  width: 46%;
+}
+
+.table-commits td:nth-child(5),
+.table-commits th:nth-child(5) {
+  width: 20%;
+  text-align: center;
+}
+
+.table-ai-summary {
+  font-size: 8.8pt;
+}
+
+.table-ai-log {
+  table-layout: fixed;
+  font-size: 7.15pt;
+  line-height: 1.28;
+}
+
+.table-ai-log th {
+  font-size: 7.3pt;
+  padding: 1.3mm 1mm;
+}
+
+.table-ai-log td {
+  padding: 1.3mm 1mm;
+  border-bottom: 0.45pt solid #888888;
+}
+
+.table-ai-log td:first-child,
+.table-ai-log th:first-child {
+  width: 13%;
+}
+
+.table-ai-log td:nth-child(2),
+.table-ai-log th:nth-child(2) {
+  width: 8%;
+  text-align: center;
+}
+
+.table-ai-log td:nth-child(3),
+.table-ai-log th:nth-child(3) {
+  width: 27%;
+}
+
+.table-ai-log td:nth-child(4),
+.table-ai-log th:nth-child(4) {
+  width: 14%;
+}
+
+.table-ai-log td:nth-child(5),
+.table-ai-log th:nth-child(5) {
+  width: 22%;
+}
+
+.table-ai-log td:nth-child(6),
+.table-ai-log th:nth-child(6) {
+  width: 16%;
+}
+
+.table-ai-log code {
+  font-size: 0.9em;
+  background: transparent;
+  padding: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Figures
+   -------------------------------------------------------------------------- */
+
+figure {
+  margin: 4mm 0 5mm 0;
+  padding: 0;
+  text-align: center;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 2mm auto;
+}
+
+.figure-caption {
+  margin: 0;
+  color: #000000;
+  font-family: "Times New Roman", "Liberation Serif", serif;
+  font-size: 12pt;
+  font-weight: normal;
+  font-style: italic;
+  line-height: 1.3;
+  text-align: center;
+  text-indent: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Git-specific helpers
+   -------------------------------------------------------------------------- */
+
+.git-graph,
+.git-full-log {
+  font-size: 7pt;
+  line-height: 1.32;
+}
+
+.git-graph {
+  white-space: pre-wrap;
+}
+
+.git-full-log {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 6.7pt;
+}
+
+/* --------------------------------------------------------------------------
+   Screen preview (not used by WeasyPrint)
+   -------------------------------------------------------------------------- */
+
+@media screen {
+  html {
+    background: #e8edf4;
+  }
+
+  body {
+    margin: 0;
+    padding: 24px 0;
+    background: #e8edf4;
+  }
+
+  .document {
+    width: 210mm;
+    margin: 0 auto;
+    background: #ffffff;
+    box-shadow: 0 4px 28px rgba(0, 0, 0, 0.18);
+  }
+
+  .cover {
+    box-shadow: none;
+  }
+
+  .toc {
+    min-height: 297mm;
+    padding: 24mm 20mm 19mm 20mm;
+    box-sizing: border-box;
+  }
+
+  .content {
+    padding: 0 20mm 20mm 20mm;
+  }
+
+  .content h1:first-child {
+    padding-top: 24mm;
+  }
+
+  .content h1 {
+    page-break-before: auto;
+    break-before: auto;
+    margin-top: 16mm;
+  }
+
+  .table-ai-log {
+    font-size: 7.6pt;
+  }
+}
+
+@media print {
+  .document {
+    width: auto;
+    margin: 0;
+    box-shadow: none;
+  }
+}

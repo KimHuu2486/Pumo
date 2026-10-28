@@ -27,6 +27,8 @@ class ReportToolsTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT / "build" / "tests")
         self.root = Path(self.temp.name)
         self.config = json.loads((ROOT / "project.config.json").read_text())
+        # These fixtures exercise the unchanged legacy renderer and range contracts.
+        self.config["templates"]["template0"].update(presentation="legacy", pdfRenderer="chromium", historyScope="range")
         sections = {
             "template0": ["member-assessment", "problem-statement", "proposed-solution", "development-plan", "staffing-and-costs"],
             "template1": ["member-assessment", "problem-description", "requirements-overview", "requirements-specification", "prototype"],
@@ -49,6 +51,7 @@ class ReportToolsTest(unittest.TestCase):
         pdf_helper = ROOT / "scripts/docs/print-pdf.mjs"
         if pdf_helper.is_file():
             shutil.copyfile(pdf_helper, self.root / "scripts/docs/print-pdf.mjs")
+        shutil.copyfile(ROOT / "scripts/docs/print-weasy.py", self.root / "scripts/docs/print-weasy.py")
 
     def tearDown(self):
         """Dọn fixture do test tạo; input: none; Returns: None."""
@@ -227,6 +230,35 @@ class ReportToolsTest(unittest.TestCase):
         self.assertIn("test: fixture second", content)
         self.assertNotIn("test: fixture first", content)
 
+    def test_history_links_short_sha_to_full_commit_and_has_single_heading(self):
+        """Keep full commit evidence in links while avoiding a duplicate title.
+
+        Returns:
+            None.
+        """
+        _, last = self.seed_repository()
+        self.git_command("remote", "add", "origin", "git@github.com:fixture/repository.git")
+        result = self.run_cli("scripts/contributions/history.py", "--from-root", "--to", last)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = (self.root / "build/reports/template0/commit-history.html").read_text()
+        self.assertIn(f'href="https://github.com/fixture/repository/commit/{last}"', rendered)
+        self.assertIn(f'>{last[:10]}</a>', rendered)
+        self.assertEqual(len(re.findall(r'<h1\b', rendered)), 1)
+
+    def test_history_style_changes_require_rebuild_before_packaging(self):
+        """Do not package history built with an obsolete layout.
+
+        Returns:
+            None.
+        """
+        self.complete_fixture()
+        stylesheet = self.root / "scripts/docs/templates/history.css"
+        with stylesheet.open("a") as stream:
+            stream.write("\n/* fixture layout change */\n")
+        result = self.run_cli("scripts/submission/package.py", "check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("history.css", result.stderr)
+
     def test_html_embeds_rebased_local_image_and_checks_anchor(self):
         """Bản xuất offline dùng đúng ảnh local và anchor section.
 
@@ -254,7 +286,7 @@ class ReportToolsTest(unittest.TestCase):
         Returns:
             None.
         """
-        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template0", "--format", "pdf")
+        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template0", "--format", "pdf", "--pdf-engine", "missing-pumo-pdf-engine")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PDF", result.stderr)
         self.assertFalse((self.root / "build/reports/template0/report.pdf").exists())
@@ -406,9 +438,10 @@ class ReportToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         content = (self.root / "build/reports/template0/report.html").read_text()
         target = re.search(r'href="#([^"]+)">Target fixture</a>', content).group(1)
-        details = re.findall(r'<h2[^>]*id="([^"]+)"[^>]*>(?:<span[^>]*>[^<]*</span>\s*)?Details</h2>', content)
-        self.assertEqual(len(details), 2)
-        self.assertEqual(target, details[1])
+        headings = re.findall(r'<h2[^>]*id="([^"]+)"[^>]*>(.*?)</h2>', content, re.S)
+        details = [(anchor, self.heading_text(label)) for anchor, label in headings]
+        self.assertEqual([label for _, label in details], ["2.1 Details", "3.1 Details"])
+        self.assertEqual(target, details[1][0])
 
     def nested_sections(self):
         """Create nested report sources with a cross-file link and a local image.
@@ -459,7 +492,7 @@ class ReportToolsTest(unittest.TestCase):
         markdown = (output / "report.md").read_text()
         self.assertIn("Software fixture.", markdown)
         self.assertLess(markdown.index("Software fixture."), markdown.index("Feature fixture."))
-        self.assertLess(markdown.index("Hardware fixture."), markdown.index("# development-plan"))
+        self.assertLess(markdown.index("Hardware fixture."), markdown.index("# 4 development-plan"))
         rendered = (output / "report.html").read_text()
         target = re.search(r'<a href="#([^"]+)">Hardware</a>', rendered).group(1)
         self.assertRegex(rendered, rf'<h2[^>]*id="{target}"')
@@ -534,7 +567,7 @@ class ReportToolsTest(unittest.TestCase):
                 toc = re.search(r'<nav[^>]*id="TOC"[^>]*>(.*?)</nav>', rendered, re.S)
                 self.assertIsNotNone(toc)
                 links = re.findall(r'<a href="#([^"]+)"[^>]*>(.*?)</a>', toc.group(1), re.S)
-                headings = re.findall(r'<h([1-3])[^>]*id="([^"]+)"[^>]*>(.*?)</h[1-3]>', rendered, re.S)
+                headings = re.findall(r'<h([1-4])[^>]*id="([^"]+)"[^>]*>(.*?)</h[1-4]>', rendered, re.S)
                 self.assertEqual([(anchor, self.heading_text(label)) for anchor, label in links],
                                  [(anchor, self.heading_text(label)) for _, anchor, label in headings])
                 self.assertEqual(self.heading_text(headings[0][2]), "1 member-assessment")
@@ -546,6 +579,127 @@ class ReportToolsTest(unittest.TestCase):
                         "3.1 Software", "3.1.1 Features", "3.2 Hardware",
                         "4 development-plan", "5 staffing-and-costs",
                     ])
+
+    def test_html_toc_includes_five_epics_with_matching_anchors_and_numbers(self):
+        """Catch missing level-four TOC links without shifting later sections.
+
+        Returns:
+            None.
+        """
+        self.epic_sections()
+        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template0", "--format", "html")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = (self.root / "build/reports/template0/report.html").read_text()
+        toc = re.search(r'<nav[^>]*id="TOC"[^>]*>(.*?)</nav>', rendered, re.S)
+        self.assertIsNotNone(toc)
+        links = re.findall(r'<a href="#([^"]+)"[^>]*>(.*?)</a>', toc.group(1), re.S)
+        headings = re.findall(r'<h([1-4])[^>]*id="([^"]+)"[^>]*>(.*?)</h[1-4]>', rendered, re.S)
+        expected = [
+            "1 member-assessment", "2 problem-statement", "3 proposed-solution",
+            "3.1 Software", "3.1.1 Features",
+            "3.1.1.1 Accounts", "3.1.1.2 Wallets", "3.1.1.3 Budgets",
+            "3.1.1.4 Recurring", "3.1.1.5 Pumi",
+            "3.1.2 Architecture", "3.2 Hardware",
+            "4 development-plan", "5 staffing-and-costs",
+        ]
+        self.assertEqual([self.heading_text(label) for _, _, label in headings], expected)
+        self.assertEqual([self.heading_text(label) for _, label in links], expected)
+        self.assertEqual([(anchor, self.heading_text(label)) for anchor, label in links],
+                         [(anchor, self.heading_text(label)) for _, anchor, label in headings])
+
+    def epic_sections(self):
+        """Create five level-four Epics followed by architecture and hardware.
+
+        Returns:
+            None; writes only isolated fixture sources.
+        """
+        folder = self.nested_sections()
+        manifest = folder / "index.md"
+        entries = ""
+        for number, title in enumerate(("Accounts", "Wallets", "Budgets", "Recurring", "Pumi"), 1):
+            filename = f"03-proposed-solution/epic-{number}.md"
+            (folder / filename).write_text(f"#### {title}\n\nEpic fixture.\n")
+            entries += f"         {number}. [{title}]({filename})\n"
+        architecture = "03-proposed-solution/architecture.md"
+        (folder / architecture).write_text("### Architecture\n\nArchitecture fixture.\n")
+        manifest.write_text(manifest.read_text().replace(
+            "   2. [Features](03-proposed-solution/02-features.md)\n",
+            "      1. [Features](03-proposed-solution/02-features.md)\n"
+            + entries + f"      2. [Architecture]({architecture})\n",
+        ))
+
+    def test_markdown_and_html_share_numbered_headings_and_toc_on_all_templates(self):
+        """Catch unnumbered Markdown, duplicate numbering and broken TOC anchors.
+
+        Returns:
+            None.
+        """
+        from reporting import pandoc
+        self.epic_sections()
+        for key in self.config["templates"]:
+            with self.subTest(template=key):
+                result = self.run_cli("scripts/docs/report.py", "build", "--template", key, "--format", "md")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = self.root / f"build/reports/{key}"
+                markdown = (output / "report.md").read_text()
+                preview = pandoc(ROOT, ["--from=markdown", "--to=html5"], markdown)
+                headings = re.findall(r'<h[1-4][^>]*id="([^"]+)"[^>]*>(.*?)</h[1-4]>', preview, re.S)
+                toc_part = preview.split('<h1', 1)[0]
+                links = re.findall(r'<a href="#([^"]+)"[^>]*>(.*?)</a>', toc_part, re.S)
+                expected = [(anchor, self.heading_text(label)) for anchor, label in headings]
+                self.assertEqual([(anchor, self.heading_text(label)) for anchor, label in links], expected)
+                self.assertEqual(expected[0][1], "1 member-assessment")
+                if key == "template0":
+                    self.assertIn("3.1.1.5 Pumi", [label for _, label in expected])
+                    self.assertIn("3.1.2 Architecture", [label for _, label in expected])
+                    self.assertIn("3.2 Hardware", [label for _, label in expected])
+                result = self.run_cli("scripts/docs/report.py", "build", "--template", key, "--format", "html")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((output / "report.md").read_text(), markdown)
+                rendered = (output / "report.html").read_text()
+                html_headings = re.findall(r'<h[1-4][^>]*id="([^"]+)"[^>]*>(.*?)</h[1-4]>', rendered, re.S)
+                self.assertEqual([(anchor, self.heading_text(label)) for anchor, label in html_headings], expected)
+                self.assertEqual(rendered.count('id="TOC"'), 1)
+
+    @unittest.skipUnless((ROOT / ".tools/ms-playwright").is_dir() and shutil.which("node") and shutil.which("pdftotext"), "Chromium/Node/Poppler not available")
+    def test_standalone_pdf_uses_html_toc_without_auxiliary_reports(self):
+        """Catch a separate PDF layout or a dependency on AI/Git artifacts.
+
+        Returns:
+            None.
+        """
+        self.epic_sections()
+        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template0", "--format", "pdf")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "build/reports/template0"
+        pdf = output / "report.pdf"
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
+        text = subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+        text = " ".join(text.split())
+        labels = ("3.1.1.1 Accounts", "3.1.1.2 Wallets", "3.1.1.3 Budgets", "3.1.1.4 Recurring", "3.1.1.5 Pumi")
+        for label in (*labels, "3.1.2 Architecture", "3.2 Hardware"):
+            self.assertEqual(text.count(label), 2, label)
+        if shutil.which("pdftohtml"):
+            from xml.etree import ElementTree
+            converted = subprocess.run(["pdftohtml", "-xml", "-i", "-stdout", str(pdf)], capture_output=True, text=True, check=True)
+            pages = ElementTree.fromstring(converted.stdout).findall("page")
+            targets = {page.attrib["number"]: " ".join(" ".join(page.itertext()).split()) for page in pages}
+            found = []
+            for page in pages:
+                for link in page.findall(".//a"):
+                    label = " ".join("".join(link.itertext()).split())
+                    if label not in labels:
+                        continue
+                    destination = link.attrib["href"].rsplit("#", 1)[-1]
+                    self.assertNotEqual(destination, page.attrib["number"])
+                    self.assertIn(label, targets[destination])
+                    found.append(label)
+            self.assertEqual(found, list(labels))
+        self.assertFalse((output / "ai-usage.html").exists())
+        self.assertFalse((output / "commit-history.html").exists())
+        state = json.loads((output / "source-snapshot.json").read_text())["report"]
+        self.assertIn(pdf.relative_to(self.root).as_posix(), state["artifacts"])
+        self.assertEqual(state["details"]["pdfRenderer"], "Chromium A4 from recorded HTML")
 
     def test_auxiliary_reports_remain_unnumbered(self):
         """Prevent the report's cover/numbering options from leaking into AI/Git output.

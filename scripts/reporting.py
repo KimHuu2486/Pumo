@@ -326,7 +326,7 @@ def check_links(root: Path) -> list[str]:
     return errors
 
 
-def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: bool = False) -> tuple[str, list[Path]]:
+def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: bool = False, heading_titles: dict[Path, str] | None = None) -> tuple[str, list[Path]]:
     """Chuẩn hóa link theo nguồn trước khi ghép và sao chép assets local.
 
     Args:
@@ -334,12 +334,26 @@ def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: boo
         paths: Section theo thứ tự manifest.
         output: Thư mục output đã được kiểm tra.
         report: Kiểm tra cấp heading của báo cáo chính, không áp dụng cho AI Log.
+        heading_titles: Tiêu đề thành viên theo file nguồn AI Log, giữ ID và liên kết gốc.
     Returns:
         Markdown ghép và danh sách nguồn assets đã sử dụng.
     Raises:
         ValueError: Nếu link hỏng hoặc Markdown liên kết chưa có trong manifest.
     """
     documents = {path: markdown_ast(root, path.read_text(encoding="utf-8")) for path in paths}
+    for path, title in (heading_titles or {}).items():
+        document = documents[path]
+        headers = [node for node in document["blocks"] if node["t"] == "Header" and node["c"][0] == 1]
+        if headers:
+            headers[0]["c"][2] = [{"t": "Str", "c": title}]
+        else:
+            document["blocks"].insert(0, {"t": "Header", "c": [1, ["ai-log", [], []], [{"t": "Str", "c": title}]]})
+        # Source ownership comes from the configured path, never heading order.
+        for block in document["blocks"]:
+            if block["t"] == "BulletList":
+                from teacher_layout import plain_text
+                block["c"][:] = [item for item in block["c"] if not plain_text(item).startswith(("Thành viên:", "MSSV:", "Đợt nộp:"))]
+        document["blocks"][:] = [block for block in document["blocks"] if block["t"] != "BulletList" or block["c"]]
     if report:
         previous_level = 0
         for path, document in documents.items():
@@ -400,24 +414,69 @@ def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: boo
     return "\n\n".join(parts), assets
 
 
-def report_styles(root: Path) -> list[Path]:
+def report_styles(root: Path, key: str | None = None) -> list[Path]:
     """Locate shared presentation sources inside the checked workspace.
 
     Args:
         root: Root workspace containing the local HTML template and CSS.
+        key: Optional template whose approved presentation is selected.
     Returns:
         Template and stylesheet paths, also used for source snapshots.
     Raises:
         ValueError: If a presentation source is absent or unsafe.
     """
-    paths = [local_path(root, f"scripts/docs/templates/report.{extension}") for extension in ("html", "css")]
+    teacher = key == "template0" and template_config(root, key).get("presentation") == "teacher"
+    name = "template0" if teacher else "report"
+    paths = [local_path(root, f"scripts/docs/templates/{name}.{extension}") for extension in ("html", "css")]
+    if teacher:
+        paths.append(local_path(root, "scripts/docs/templates/assets/hcmus-logo.jpeg"))
     for path in paths:
         if not path.is_file():
             raise ValueError(f"Thiếu template báo cáo: {path.relative_to(root)}")
     return paths
 
 
-def render(root: Path, output: Path, stem: str, content: str, format_name: str, engine: str | None, *, report: bool = False) -> list[Path]:
+def numbered_report(root: Path, content: str) -> tuple[dict, dict]:
+    """Derive numbered body and Markdown TOC from the same anchored document.
+
+    Args:
+        root: Workspace containing an approved Pandoc installation.
+        content: Merged Pandoc Markdown with metadata and unique heading IDs.
+    Returns:
+        Body AST and Markdown AST with a linked TOC through level four.
+    """
+    from copy import deepcopy
+    document = json.loads(pandoc(root, ["--from=markdown-raw_html", "--to=json"], content))
+    counters = [0] * 6
+    items = []
+    stack = [items]
+    for header in (node for node in ast_nodes(document) if node["t"] == "Header"):
+        level, attributes, label = header["c"]
+        if "unnumbered" not in attributes[1]:
+            counters[level - 1] += 1
+            counters[level:] = [0] * (6 - level)
+            number = ".".join(str(value) for value in counters[:level])
+            label[:0] = [{"t": "Str", "c": number}, {"t": "Space"}]
+        if level > 4 or "unlisted" in attributes[1]:
+            continue
+        while len(stack) > level:
+            stack.pop()
+        # A skipped unlisted parent still leaves a valid nested bullet list.
+        while len(stack) < level and stack[-1]:
+            children = []
+            stack[-1][-1].append({"t": "BulletList", "c": children})
+            stack.append(children)
+        link = {"t": "Link", "c": [["", [], []], deepcopy(label), ["#" + attributes[0], ""]]}
+        stack[-1].append([{"t": "Plain", "c": [link]}])
+    markdown = deepcopy(document)
+    markdown["blocks"][:0] = [
+        {"t": "Para", "c": [{"t": "Strong", "c": [{"t": "Str", "c": "Mục lục"}]}]},
+        {"t": "BulletList", "c": items},
+    ]
+    return document, markdown
+
+
+def render(root: Path, output: Path, stem: str, content: str, format_name: str, engine: str | None, *, report: bool = False, template_key: str | None = None) -> list[Path]:
     """Xuất Markdown và HTML/PDF từ cùng một nguồn.
 
     Args:
@@ -428,23 +487,45 @@ def render(root: Path, output: Path, stem: str, content: str, format_name: str, 
         format_name: md, html hoặc pdf.
         engine: PDF engine tùy chọn, phải tồn tại.
         report: Dùng bìa, TOC và numbering cho HTML báo cáo chính của cả bốn đợt.
+        template_key: Đợt nộp để chọn giao diện riêng, không đổi các đợt khác.
     Returns:
         Những artifact vừa tạo thành công.
     """
     markdown = output / f"{stem}.md"
-    write_output(root, markdown, content)
+    reader = "markdown-raw_html"
+    markdown_content = content
+    teacher = template_key == "template0" and template_config(root, template_key).get("presentation") == "teacher"
+    if teacher:
+        from teacher_layout import document_metadata
+        content = document_metadata(root, stem, content)
+    if report:
+        document, markdown_document = numbered_report(root, content)
+        if teacher:
+            from teacher_layout import decorate_document
+            decorate_document(document, stem)
+            # Table captions belong to all representations; header spans are visual only.
+            decorate_document(markdown_document, stem, headings=False)
+            markdown_document["meta"].pop("logo", None)
+        markdown_content = pandoc(root, ["--from=json", "--to=markdown", "--standalone", "--wrap=none"], json.dumps(markdown_document))
+        content = json.dumps(document)
+        reader = "json"
+    write_output(root, markdown, markdown_content)
     if format_name == "md":
         return [markdown]
     # Resource path affects embedding, not Markdown link rebasing.
-    args = ["--from=markdown-raw_html", "--standalone", "--metadata=lang:vi", f"--resource-path={output}"]
+    args = [f"--from={reader}", "--standalone", "--metadata=lang:vi", f"--resource-path={output}"]
     if not report:
         args.append("--metadata=title:Pumo")
     target = output / f"{stem}.{format_name}"
     local_path(root, target.relative_to(root))
     if format_name == "html":
         if report:
-            template, stylesheet = report_styles(root)
-            args.extend(["--template", str(template), "--css", str(stylesheet), "--toc", "--toc-depth=3", "--number-sections"])
+            template, stylesheet, *_ = report_styles(root, template_key)
+            args.extend(["--template", str(template), "--css", str(stylesheet), "--toc", "--toc-depth=4"])
+        elif stem == "commit-history":
+            template = local_path(root, "scripts/docs/templates/history.html")
+            stylesheet = local_path(root, "scripts/docs/templates/history.css")
+            args.extend(["--template", str(template), "--css", str(stylesheet)])
         rendered = pandoc(root, [*args, "--to=html5", "--embed-resources"], content)
         write_output(root, target, rendered)
     else:

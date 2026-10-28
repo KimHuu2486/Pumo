@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>$project$ · $title$</title>
+    $for(css)$
+    <link rel="stylesheet" href="$css$" />
+    $endfor$
+    <style>
+      @page {
+        @top-right {
+          content: '$title$';
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="document">
+      <header class="report-cover cover">
+        <div class="cover-project">$cover-project$</div>
+        <div class="cover-banner">
+          <div class="cover-banner-text">$title$</div>
+        </div>
+        <div class="cover-bottom">
+          <img class="cover-logo" src="$logo$" alt="Logo HCMUS" />
+          <div class="cover-faculty">
+            Bộ môn Công nghệ phần mềm<br />Khoa Công nghệ thông tin<br />Đại học
+            Khoa học tự nhiên TP HCM
+          </div>
+        </div>
+      </header>
+      $if(toc)$
+      <nav id="TOC" class="toc" role="doc-toc" aria-label="Mục lục">
+        <p class="toc-title">MỤC LỤC</p>
+        $table-of-contents$
+      </nav>
+      $endif$
+      <main id="report-content" class="content">$body$</main>
+    </div>
+  </body>
+</html>

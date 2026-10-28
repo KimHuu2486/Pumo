@@ -4,22 +4,6 @@
 - MSSV: 24120011
 - Đợt nộp: template0
 
-## Bản ghi tương tác
-
-### Công cụ AI / phiên bản / nền tảng
-
-### Thời gian truy cập (ngày, giờ, múi giờ)
-
-### Nhiệm vụ / mục đích sử dụng
-
-### Prompt / nội dung tương tác
-
-### Nội dung AI tạo ra
-
-### Phần tự thực hiện / chỉnh sửa / cách sử dụng
-
-### Cách kiểm chứng và kết quả thực tế
-
-### Tài liệu / mã nguồn liên quan
-
-### Bằng chứng / ảnh / lịch sử chat
+| Công cụ, phiên bản, nền tảng                    | Thời gian truy cập     | Prompt                                                                                                              | Mục đích sử dụng                                                                   | Nội dung AI tạo                                                                                                                                                                                                               | Phần sinh viên tự thực hiện, chỉnh sửa và kiểm chứng                                                                                                                                                                                                     |
+| ----------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude, Anthropic; Claude Sonnet 5.5, claude.ai | 21h 26/10/2026 (GMT+7) | Prompt tóm tắt: “Hướng dẫn tải mã nguồn repository Pumo về máy và giải thích tin nhắn của nhóm về PR cần chỉnh sửa” | Nắm tình hình công việc Template 0 và chuẩn bị môi trường làm việc với repository. | AI hỗ trợ giải thích các bước dùng git và GitHub CLI, tóm tắt tin nhắn nhóm, đối chiếu mẫu Template 0 với nội dung đang có trong repository và soạn nháp file AI Log này; AI không viết nội dung nào vào tài liệu Template 0. | Sinh viên tự chạy các lệnh trên terminal, đăng nhập GitHub, clone repository và tạo branch riêng; đối chiếu phần tóm tắt của AI với tin nhắn gốc và các file thực tế trong repository, đồng thời tự rà soát, chỉnh sửa nội dung AI Log trước khi commit. |

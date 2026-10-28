@@ -4,7 +4,7 @@ Chạy từ project root với Python 3.12 trở lên. Phần Python dùng stand
 
 - `docs/report.py`: kiểm tra section/link, xuất báo cáo và tổng hợp AI Log.
 - `contributions/history.py`: đọc Git history thật theo author và phạm vi đã xác nhận.
-- `submission/package.py`: kiểm tra sẵn sàng nộp, thay thư mục `9/` và tạo `9.zip` của từng đợt; `zip --pdf` in đủ ba PDF A4 trước khi đóng gói.
+- `submission/package.py`: kiểm tra sẵn sàng nộp, thay thư mục `9/` và tạo `9.zip` của từng đợt; `zip --pdf` in đủ ba PDF trước khi đóng gói: Template 0 Letter bằng WeasyPrint 70.0, Template 1–3 A4 bằng Chromium.
 - `pdf_export.py`, `docs/print-pdf.mjs`: kiểm chứng snapshot HTML, in PDF bằng Chromium local không chạy JavaScript trang/không tải tài nguyên ngoài, rồi ghi nhận PDF trong snapshot.
 - `check-documentation.mjs`, `check-documentation.py`: kiểm tra documentation trên source tự viết.
 - `tests/`: fixture riêng cho công cụ; không phải hồ sơ hoặc minh chứng của nhóm.
@@ -15,9 +15,9 @@ Xem thao tác tại [hướng dẫn nộp bài](../docs/guides/submission-guide.
 
 `index.md` xác định thứ tự toàn bộ file nguồn, bao gồm các file con trong danh sách đánh số thụt lề. File con nằm trong thư mục cùng tên section chính và ngay sau section đó; không quét hoặc include ngầm. Kiểm tra vẫn bắt buộc tên/thứ tự section chính thức, chặn file trùng, symlink và đường dẫn ngoài template. Build báo cáo chính kiểm tra cấp heading để tránh mất heading cha hoặc sinh số mục dạng `3.0.1`.
 
-`docs/templates/report.html` và `report.css` dùng chung cho HTML của Template 0–3. Metadata bìa nằm trong YAML đầu `report.md`, lấy từ cấu hình dự án. Pandoc tạo TOC và section numbers từ heading, không dùng CSS counter để đánh số mục. HTML nhúng CSS/ảnh để đọc offline; AI Usage và Git History giữ luồng xuất riêng không numbering. PDF tiếp tục dùng engine đã chọn.
+`docs/templates/template0.html` và `template0.css` dùng riêng khi Template 0 có `presentation: "teacher"`; các đợt khác giữ `report.html` và `report.css`. PDF Template 0 dùng môi trường `.tools/reporting-venv/`, phiên bản khóa trong `docs/requirements.lock`, font Times New Roman/Arial thật và helper `docs/print-weasy.py`. Metadata bìa nằm trong YAML đầu `report.md`, lấy từ cấu hình dự án. Pandoc tạo TOC và section numbers từ heading, không dùng CSS counter để đánh số mục. HTML nhúng CSS/ảnh để đọc offline. Template 0 dùng chung bìa, TOC và numbering cho cả ba bộ; AI Usage tổng hợp bảng sáu cột của từng thành viên, Git History dùng graph trên trang Letter ngang. Các đợt khác giữ luồng AI/Git không numbering.
 
-`source-snapshot.json` ràng buộc artifact với nguồn, assets, template/CSS của HTML chính và phạm vi commit. Không sửa riêng bản xuất; sau khi sửa nguồn hoặc mốc nộp, build lại các báo cáo trước khi kiểm tra sẵn sàng. Đợt đầu có thể dùng `fromRoot: true` và `endRef` đã xác nhận; các đợt sau dùng `startRef` loại trừ và `endRef` bao gồm.
+`source-snapshot.json` ràng buộc artifact với nguồn, assets, template/CSS của HTML chính và phạm vi commit. Không sửa riêng bản xuất; sau khi sửa nguồn hoặc mốc nộp, build lại các báo cáo trước khi kiểm tra sẵn sàng. Template 0 dùng `historyScope: "all-refs"`, snapshot toàn bộ refs/HEAD và đếm commit thật một lần; công cụ không fetch/pull. Chế độ `range` giữ `startRef` loại trừ, `endRef` bao gồm hoặc `fromRoot: true` cho đợt đầu.
 
 `pnpm submission:zip` đã bật xuất PDF. Sau khi build đủ ba HTML, thêm `--draft` để thử với hồ sơ còn thiếu. Mỗi lần đóng gói dựng thư mục và ZIP trong vùng tạm rồi thay đúng output GroupID; có rollback nếu xuất bản lỗi. Nếu rollback cũng lỗi, giữ backup và báo đường dẫn, không xóa bản cũ. ZIP chứa nội dung trực tiếp của thư mục GroupID, không lồng thêm một cấp thư mục.
 
