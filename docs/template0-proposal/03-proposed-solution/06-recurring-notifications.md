@@ -1,10 +1,39 @@
 #### Lịch thu chi định kỳ và thông báo nhắc nhở
 
-Các chức năng được đề xuất trong Word:
+Phân hệ giúp người dùng chuẩn bị cho các khoản thu chi lặp lại và xử lý những việc cần chú ý. Lịch định kỳ thể hiện giao dịch dự kiến; thông báo tập hợp nhắc lịch và cảnh báo từ các phân hệ liên quan.
 
-- Lập lịch tiền nhà, điện nước, internet, học phí, lương và các khoản định kỳ khác.
-- Hiển thị khoản dự kiến đến hạn trong 7 ngày tới và nhắc người dùng chuẩn bị.
-- Khi thu hoặc chi thực tế, người dùng kiểm tra số tiền, ví nguồn và ví mục đích rồi xác nhận để tạo giao dịch chính thức. Khoản mới lên lịch chưa thay đổi số dư.
-- Xem thông báo lịch định kỳ, cảnh báo ngân sách và đánh dấu đã đọc.
+**Bảng câu chuyện người dùng phân hệ Lịch định kỳ & Thông báo:**
 
-Nguồn: [Word proposal, Phần II — Nhóm 4](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).
+| STT | Nhu cầu (User Story: Là..., Tôi muốn..., Để...)                                                                                                                                    | Yêu cầu (Chức năng tương ứng)      |
+| :-: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------- |
+|  1  | Là người dùng có các khoản thu chi lặp lại, tôi muốn tạo, sửa, tạm dừng hoặc xóa lịch khi không còn nhu cầu, để quản lý các khoản dự kiến phù hợp với thực tế.                     | Quản lý lịch thu chi định kỳ       |
+|  2  | Là người dùng chuẩn bị thanh toán, tôi muốn xem các khoản đến hạn trong 7 ngày tới và các khoản quá hạn chưa xử lý, để chủ động sắp xếp tiền.                                      | Theo dõi đến hạn và quá hạn        |
+|  3  | Là người dùng có ví thủ công, tôi muốn xác nhận kỳ đến hạn bằng giao dịch đã có hoặc ghi mới khoản thực tế, để hoàn thành lịch mà không ghi nhận trùng.                            | Xác nhận giao dịch từ ví thủ công  |
+|  4  | Là người dùng có ví liên kết, tôi muốn đối chiếu kỳ đến hạn với giao dịch đã đồng bộ, để hoàn thành lịch mà không ghi thu chi hai lần.                                             | Đối chiếu giao dịch từ ví liên kết |
+|  5  | Là người dùng muốn kiểm tra các kỳ đã xử lý, tôi muốn xem lịch sử hoàn thành hoặc bỏ qua và có thể hủy xác nhận nhầm, để trạng thái lịch phản ánh đúng thực tế.                    | Quản lý lịch sử xử lý              |
+|  6  | Là người dùng cần theo dõi việc quan trọng, tôi muốn xem thông báo nhắc lịch, cảnh báo ngân sách và đánh dấu đã đọc, để biết việc nào cần xử lý tiếp.                              | Xem và xử lý thông báo             |
+|  7  | Là người dùng có khoản định kỳ không phát sinh trong kỳ này, tôi muốn bỏ qua riêng kỳ đó và giữ lịch cho các kỳ tiếp theo, để không bị nhắc quá hạn cho khoản không cần thực hiện. | Bỏ qua một kỳ định kỳ              |
+
+**Danh mục các chức năng chi tiết:**
+
+- **Quản lý lịch thu chi định kỳ:** Tạo và sửa lịch thu hoặc chi với tên, số tiền dự kiến, ngày đến hạn, chu kỳ ngày/tuần/tháng/năm, ví nguồn và mục đích chi tiêu hoặc mục tiêu để dành nếu là khoản chi. Hỗ trợ tạm dừng, tiếp tục hoặc xóa lịch; thay đổi cấu hình áp dụng cho các kỳ chưa đến hạn và chưa xử lý, giữ nguyên kỳ đã đến hạn hoặc đã xử lý.
+- **Theo dõi đến hạn và quá hạn:** Hiển thị các khoản dự kiến trong 7 ngày tới, đến hạn hôm nay và quá hạn chưa xử lý; cho lọc theo trạng thái và mở chi tiết lịch.
+- **Xác nhận giao dịch từ ví thủ công:** Người dùng chọn giao dịch đã ghi phù hợp hoặc kiểm tra số tiền, ngày thực tế và các ví liên quan để ghi mới qua phân hệ Ví & Giao dịch. Chọn giao dịch đã có chỉ tạo liên kết với kỳ; ghi mới phải thành công trước khi kỳ được đánh dấu hoàn thành.
+- **Đối chiếu giao dịch từ ví liên kết:** Người dùng chọn giao dịch đã đồng bộ phù hợp với kỳ cần xử lý. Chỉ liên kết giao dịch và cập nhật phân loại cần thiết, không tạo thêm khoản thu chi hay thay đổi dữ liệu gốc từ ngân hàng.
+- **Bỏ qua một kỳ định kỳ:** Cho phép bỏ qua kỳ chưa hoàn thành khi khoản dự kiến không phát sinh; ghi nhận trạng thái đã bỏ qua và tiếp tục lịch sang kỳ kế tiếp. Không tạo giao dịch hoặc thay đổi số dư; không tạm dừng toàn bộ lịch.
+- **Quản lý lịch sử xử lý:** Xem các kỳ đã hoàn thành hoặc đã bỏ qua, phân biệt rõ trạng thái và giao dịch liên quan nếu có. Hủy xác nhận chỉ gỡ liên kết giữa kỳ và giao dịch, không tự xóa giao dịch. Cập nhật trạng thái lịch khi giao dịch thủ công liên quan bị sửa hoặc xóa.
+- **Xem và xử lý thông báo:** Nhắc lịch sắp đến hạn hoặc quá hạn; tiếp nhận cảnh báo gần/vượt ngân sách, phân bổ thiếu tiền và lỗi đồng bộ. Hỗ trợ xem chi tiết, đánh dấu từng thông báo hoặc tất cả là đã đọc và mở đúng lịch, mục đích hoặc ví cần kiểm tra.
+
+**Các quy định và ràng buộc nghiệp vụ liên quan:**
+
+1. **Lịch chưa phải giao dịch:** Tạo, sửa lịch hoặc đến ngày hẹn không tự thay đổi số dư, không tính vào thu chi hay mức đã dùng của ngân sách. Số tiền và ngày trong lịch là dự kiến, có thể khác giao dịch thực tế.
+2. **Phân biệt chế độ ví:** Với ví thủ công, có thể chọn giao dịch đã ghi hoặc tạo giao dịch mới sau khi người dùng xác nhận và đáp ứng kiểm tra của phân hệ Ví & Giao dịch. Với ví liên kết, chỉ hoàn thành bằng giao dịch đã đồng bộ; khi chưa có dữ liệu phù hợp thì giữ kỳ chưa hoàn thành và cho kiểm tra đồng bộ. Giao dịch được chọn phải thuộc đúng ví nguồn, loại thu/chi của lịch và chưa gắn với kỳ khác; ngày và số tiền hoàn thành lấy theo giao dịch thực tế.
+3. **Không ghi nhận trùng:** Mỗi kỳ chỉ có một giao dịch hoàn thành; một giao dịch chỉ đối chiếu với một kỳ. Giao dịch chi bằng tiền mục tiêu có thể đồng thời được tham chiếu bởi mục tiêu và lịch định kỳ, nhưng chỉ ghi nhận chi một lần theo quy định của phân hệ Ngân sách & Thống kê; lịch không tạo thêm khoản chi. Chuyển tiền nội bộ không được dùng để xác nhận lịch thu/chi. Thao tác xác nhận lặp không tạo thêm giao dịch hay trừ tiền lần nữa.
+4. **Bảo toàn các kỳ:** Hoàn thành hoặc bỏ qua một kỳ không làm mất lịch sử kỳ đó. Kỳ sau được xác định theo ngày đến hạn đã đặt và chu kỳ lặp, không theo ngày người dùng xác nhận muộn hoặc bỏ qua. Với lịch tháng/năm có ngày không tồn tại, dùng ngày cuối cùng của tháng tương ứng; tạm dừng lịch không xóa lịch sử.
+5. **Sửa sai trạng thái hoàn thành:** Hủy xác nhận chỉ gỡ liên kết với giao dịch và đưa kỳ về trạng thái chưa hoàn thành, không xóa giao dịch hoặc hoàn trả số dư. Nếu khoản ghi chép thực sự sai, người dùng sửa/xóa riêng qua phân hệ Ví & Giao dịch; không sửa dữ liệu gốc ngân hàng. Khi xác nhận lại khoản đã ghi, chọn lại giao dịch đó thay vì tạo thêm. Nếu giao dịch thủ công đang gắn với kỳ bị xóa, kỳ trở về chưa hoàn thành. Nếu giao dịch được sửa số tiền hoặc ngày, lịch sử cập nhật theo; nếu đổi ví nguồn hoặc loại thu/chi khiến không còn phù hợp, gỡ liên kết và đưa kỳ về chưa hoàn thành để đối chiếu lại.
+6. **Thông báo và trách nhiệm phân hệ:** Ngân sách & Thống kê xác định ngưỡng và phần tiền còn thiếu; Ví & Giao dịch cung cấp trạng thái đồng bộ; phân hệ này hiển thị thông báo và dẫn tới nơi xử lý. Đánh dấu đã đọc không đồng nghĩa thanh toán, hoàn thành lịch hoặc xử lý xong cảnh báo. Phạm vi trước mắt là thông báo trong ứng dụng.
+7. **Bỏ qua không phải hoàn thành giao dịch:** Chỉ bỏ qua kỳ chưa hoàn thành; lưu trạng thái riêng, không tính vào tổng thu chi hoặc mức đã dùng của ngân sách và không tiếp tục nhắc quá hạn cho kỳ đã bỏ qua. Thao tác này không xóa hoặc làm thay đổi giao dịch thực tế đã ghi nhận trong phân hệ Ví & Giao dịch.
+8. **Sửa, tạm dừng và tiếp tục lịch:** Sửa lịch áp dụng cho các kỳ chưa đến hạn và chưa xử lý. Kỳ đã đến hạn đang chờ hoặc quá hạn giữ nguyên thông tin để người dùng xác nhận hoặc bỏ qua; kỳ đã hoàn thành hoặc đã bỏ qua giữ nguyên lịch sử. Tạm dừng giữ lịch nhưng từ kỳ tiếp theo không phát sinh khoản dự kiến mới; các kỳ đang chờ/quá hạn đã có vẫn được giữ để xử lý. Khi tiếp tục, lấy lần đến hạn kế tiếp từ thời điểm tiếp tục theo lịch đã đặt, không tạo lại kỳ đã có hoặc tự tạo bù các kỳ trong thời gian dừng. Hủy xác nhận một kỳ cũ không làm thay đổi lịch tương lai.
+9. **Xóa lịch:** Ngừng hẳn việc lặp lại và bỏ lịch khỏi danh sách quản lý; muốn sử dụng lại phải tạo lịch mới. Các kỳ đang chờ/quá hạn đã tạo vẫn hiển thị để người dùng xác nhận hoặc bỏ qua. Giữ nguyên giao dịch và lịch sử các kỳ đã xử lý, không tự coi các kỳ đang chờ là đã thanh toán và không tự xóa giao dịch khi xóa lịch.
+
+Tham khảo: [Word proposal, Phần II — Nhóm 4](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).
