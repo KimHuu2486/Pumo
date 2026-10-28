@@ -90,12 +90,16 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
             if variant == "table-members" and len(colspec) == 4:
                 colspec[:] = [[{"t": "AlignCenter"}, {"t": "ColWidth", "c": width}]
                               for width in (0.24, 0.28, 0.25, 0.23)]
+            if variant == "table-functions":
+                colspec[:] = [[alignment, {"t": "ColWidth", "c": width}]
+                              for (alignment, _), width in zip(colspec, (0.07, 0.62, 0.31))]
             if variant == "table-ai-log":
                 colspec[:] = [[{"t": "AlignLeft"}, {"t": "ColWidth", "c": width}]
                               for width in (0.13, 0.08, 0.27, 0.14, 0.22, 0.16)]
             if variant == "table-epics":
                 colspec[:] = [[{"t": "AlignLeft"}, {"t": "ColWidth", "c": width}]
                               for width in (0.07, 0.30, 0.44, 0.19)]
+                colspec[0][0] = {"t": "AlignCenter"}
         elif kind == "CodeBlock" and stem == "commit-history":
             node["c"][0][1].append("git-full-log")
     if stem == "commit-history" and headings:

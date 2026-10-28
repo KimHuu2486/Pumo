@@ -111,8 +111,8 @@ class Template0HistoryTest(unittest.TestCase):
         self.assertRegex(content, r"(?m)^# 2 Lịch sử commit")
         rendered = (self.root / "build/reports/template0/commit-history.html").read_text()
         rows = TableRows(rendered).rows
-        self.assertIn(["001", "Known Member", "known-user", "2", "", ""], rows)
-        self.assertIn(["002", "No Commits", "other-user", "0", "", ""], rows)
+        self.assertIn(["001", "Known Member", "known-user", "2", "100%", ""], rows)
+        self.assertIn(["002", "No Commits", "other-user", "0", "100%", ""], rows)
         self.assertIn(["Unknown Author", "unknown@example.invalid", "1"], rows)
         self.assertIn("Chưa ánh xạ", content)
         self.assertIn("unknown@example.invalid", content)
