@@ -68,12 +68,12 @@ flowchart LR
 
 #### Bảng vai trò của các tầng và thành phần hạ tầng
 
-| Tầng kiến trúc | Thành phần | Công nghệ / Nền tảng | Trách nhiệm chính trong hệ thống |
-| :--- | :--- | :--- | :--- |
-| **1. Presentation Layer** | Web App, Mobile Web, Mobile App | React, TypeScript, Tailwind CSS, Flutter/React Native | Đa kênh giao diện người dùng (Desktop, Mobile Web và Ứng dụng di động iOS/Android), hiển thị sổ thu chi và khung chat Pumi. |
-| **2. Application Layer** | Backend API Gateway & 5 Modules | C# ASP.NET Core Web API (.NET 8) | Điểm vào duy nhất tiếp nhận request người dùng và Webhook ngân hàng; điều phối logic 5 phân hệ lõi qua Dependency Injection. |
-| **3. Data & Cache Layer** | PostgreSQL & Redis Cache | PostgreSQL 15+, Redis In-Memory Cache | **PostgreSQL:** Lưu trữ bền vững dữ liệu quan hệ ACID.<br/>**Redis:** Lưu phiên đăng nhập tạm thời, mã OTP và bộ đệm số dư ví để truy vấn tức thì. |
-| **4. External Services** | Google OAuth, Gemini AI, Banking/e-Wallets | Google Services, Open Banking / Webhooks | Xác thực liên kết tài khoản, bóc tách hóa đơn bằng AI và tự động tiếp nhận biến động số dư thực tế từ ngân hàng/ví điện tử. |
+| Tầng kiến trúc            | Thành phần                                 | Công nghệ / Nền tảng                                  | Trách nhiệm chính trong hệ thống                                                                                                                   |
+| :------------------------ | :----------------------------------------- | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Presentation Layer** | Web App, Mobile Web, Mobile App            | React, TypeScript, Tailwind CSS, Flutter/React Native | Đa kênh giao diện người dùng (Desktop, Mobile Web và Ứng dụng di động iOS/Android), hiển thị sổ thu chi và khung chat Pumi.                        |
+| **2. Application Layer**  | Backend API Gateway & 5 Modules            | C# ASP.NET Core Web API (.NET 8)                      | Điểm vào duy nhất tiếp nhận request người dùng và Webhook ngân hàng; điều phối logic 5 phân hệ lõi qua Dependency Injection.                       |
+| **3. Data & Cache Layer** | PostgreSQL & Redis Cache                   | PostgreSQL 15+, Redis In-Memory Cache                 | **PostgreSQL:** Lưu trữ bền vững dữ liệu quan hệ ACID.<br/>**Redis:** Lưu phiên đăng nhập tạm thời, mã OTP và bộ đệm số dư ví để truy vấn tức thì. |
+| **4. External Services**  | Google OAuth, Gemini AI, Banking/e-Wallets | Google Services, Open Banking / Webhooks              | Xác thực liên kết tài khoản, bóc tách hóa đơn bằng AI và tự động tiếp nhận biến động số dư thực tế từ ngân hàng/ví điện tử.                        |
 
 #### Các luồng dữ liệu chính trong hệ thống
 
