@@ -1,6 +1,7 @@
 """Verify the teacher layout and Letter PDF without changing the real Git repository."""
 
 import json
+from html.parser import HTMLParser
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,6 +46,44 @@ class Template0PresentationTests(unittest.TestCase):
         sources = state["report"]["sources"]
         self.assertIn("scripts/docs/templates/template0.css", sources)
         self.assertIn("scripts/docs/templates/assets/hcmus-logo.jpeg", sources)
+
+    def test_user_story_html_exposes_column_widths(self):
+        """Story tables must emit columns so fixed-layout CSS can size them. Returns: None."""
+        source = self.root / "docs/template0-proposal/03-proposed-solution.md"
+        source.write_text(
+            "# Giải pháp đề xuất\n\n"
+            "| STT | Nhu cầu (User Story) | Yêu cầu |\n"
+            "| :-: | :--- | :--- |\n"
+            "| 1 | Là người dùng, tôi muốn xem lịch để chuẩn bị thanh toán. | Xem lịch |\n"
+        )
+        result = self.fixture.run_cli("scripts/docs/report.py", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        class StoryColumns(HTMLParser):
+            """Read column sizing from the generated story table."""
+
+            def __init__(self):
+                """Initialize story-table tracking and collected widths. Returns: None."""
+                super().__init__()
+                self.in_story = False
+                self.widths = []
+
+            def handle_starttag(self, tag, attrs):
+                """Track tag and attrs to collect story-column widths. Returns: None."""
+                attributes = dict(attrs)
+                if tag == "table":
+                    self.in_story = "table-functions" in attributes.get("class", "").split()
+                elif tag == "col" and self.in_story:
+                    self.widths.append(attributes.get("style"))
+
+            def handle_endtag(self, tag):
+                """Stop tracking when tag closes the current table. Returns: None."""
+                if tag == "table":
+                    self.in_story = False
+
+        parser = StoryColumns()
+        parser.feed((self.root / "build/reports/template0/report.html").read_text())
+        self.assertEqual(parser.widths, ["width: 7%", "width: 62%", "width: 31%"])
 
     def test_custom_ai_title_keeps_ownership_and_existing_links(self):
         """Custom source headings must not shift another member's identity. Returns: None."""

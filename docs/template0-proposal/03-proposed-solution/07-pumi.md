@@ -31,5 +31,3 @@ Pumi được đề xuất để hỗ trợ người dùng ghi chép thu chi t�
 3. **Số liệu có căn cứ:** Pumi sử dụng kết quả truy vấn và tính toán từ backend để trả lời bằng ngôn ngữ tự nhiên. Khi thiếu dữ liệu hoặc truy vấn thất bại, phải thông báo cho người dùng, không tự tạo số liệu thay thế.
 4. **Giới hạn quyền truy cập:** Backend kiểm tra quyền truy cập trước khi cung cấp dữ liệu cho Pumi. Trợ lý chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập; nội dung câu hỏi không làm thay đổi phạm vi quyền này.
 5. **Gợi ý ngân sách cần được xác nhận:** Pumi chỉ đưa ra gợi ý điều chỉnh phân bổ. Việc thay đổi được thực hiện qua chức năng quản lý ngân sách sau khi người dùng xác nhận.
-
----

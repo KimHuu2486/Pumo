@@ -142,16 +142,15 @@ def build_all_refs(root: Path, key: str, config: dict, format_name: str, engine:
     content += "| MSSV | Họ và tên | Git username | Số commit | Đóng góp (%) | Chữ ký |\n| --- | --- | --- | --- | --- | --- |\n"
     for member in config["members"]:
         cells = [literal_cell(member[field]) for field in ("studentId", "name", "github")]
-        content += "| " + " | ".join([*cells, str(counts[member["studentId"]]), "", ""]) + " |\n"
-    content += "\nSố lượng commit không đại diện đầy đủ cho chất lượng đóng góp hoặc mức tham gia SDLC. "
-    content += "Đóng góp (%) và chữ ký để trống, chờ nhóm xác nhận.\n\n"
+        content += "| " + " | ".join([*cells, str(counts[member["studentId"]]), "100%", ""]) + " |\n"
+    content += "\n"
     if unknown:
         content += "Author Chưa ánh xạ (vẫn có mặt trong lịch sử và tổng số commit):\n\n"
         content += "| Author | Email | Số commit |\n| --- | --- | --- |\n"
         for (name, email), count in sorted(unknown.items()):
             content += f"| {literal_cell(name)} | {literal_cell(email)} | {count} |\n"
         content += "\n"
-    content += "# Lịch sử commit\n\nPhạm vi: tất cả refs hiện có trong repository local và HEAD; mỗi commit chỉ được đếm một lần.\n\n"
+    content += "# Lịch sử commit\n\n"
     content += "Lệnh thực hiện: `git log --graph --all --stat`\n\n"
     graph = git(root, ["-c", "log.showSignature=false", "log", "--graph", "--all", "--stat", "--format=medium", "--no-color", "--no-abbrev", "--no-decorate", "--"])
     # Color flags stop Git-generated escapes; remove any terminal controls supplied
