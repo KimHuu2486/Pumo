@@ -7,5 +7,3 @@ Theo bản Word, Pumo hướng tới ba tiêu chí “Linh hoạt – Nhanh chó
 - **Trợ lý Pumi dựa trên số liệu backend:** backend truy vấn, tính toán số liệu; AI diễn giải để hỗ trợ hỏi đáp, phân tích biến động và gợi ý điều chỉnh ngân sách.
 
 Các nội dung này là giải pháp đề xuất trong Word, chưa phải chức năng đã hoàn thành hoặc hiệu quả đã được đo.
-
-Nguồn: [Word proposal, Phần I — mục 2 và 6](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).

@@ -13,8 +13,6 @@ Các vấn đề được nêu trong bản Word gồm:
 
 Đây là các nhận định trong proposal, chưa phải kết quả khảo sát hoặc kiểm chứng người dùng của Pumo.
 
-Nguồn: [Word proposal, Phần I — mục 1](<../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>). Tên Ví Nhỏ và Nhóm 1 trong nguồn được chuyển thành Pumo và Nhóm 9 trong bản nháp này.
-
 ## Môi trường hoạt động và ràng buộc
 
 Word đề xuất ứng dụng Web; các nguồn tiền được mô tả là ví ghi chép tiền mặt, tài khoản ngân hàng và ví điện tử. Nội dung đề xuất phần mềm được trình bày ở [Giải pháp đề xuất](03-proposed-solution.md).

@@ -40,7 +40,3 @@
 6. **Hoàn trả số dư khi Sửa / Xóa (Ví thủ công):** Khi chỉnh sửa số tiền hoặc xóa bỏ một giao dịch thủ công hợp lệ, hệ thống tự động hoàn trả/bù trừ khoản tiền chênh lệch vào đúng ví nguồn phát sinh.
 7. **Bảo toàn lịch sử dữ liệu ví:** Ví nguồn chưa từng phát sinh giao dịch được phép xóa vĩnh viễn; ví đã phát sinh giao dịch chỉ được chuyển sang trạng thái "Lưu trữ" (Archive) để đảm bảo tính toàn vẹn của lịch sử sổ sách.
 8. **Đơn vị tiền tệ chuẩn:** Mọi số tiền giao dịch và số dư ví trong hệ thống mặc định theo đơn vị tiền tệ thống nhất được cài đặt.
-
----
-
-_Nguồn tham khảo: [Word proposal, Phần I — mục 3 và Phần II — Nhóm 2](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>)._
