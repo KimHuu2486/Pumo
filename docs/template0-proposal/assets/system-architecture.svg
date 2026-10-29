@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 900" width="100%" height="100%" style="background-color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <!-- Card & Layer Shadows -->
+    <filter id="card-shadow" x="-8%" y="-8%" width="116%" height="120%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.05"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#0f172a" flood-opacity="0.03"/>
+    </filter>
+    <filter id="layer-shadow" x="-2%" y="-2%" width="104%" height="106%" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.03"/>
+    </filter>
+    
+    <!-- Gemini Official Multi-tone Gradient -->
+    <linearGradient id="gemini-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1ba1e2"/>
+      <stop offset="35%" stop-color="#4285f4"/>
+      <stop offset="65%" stop-color="#9b72cb"/>
+      <stop offset="100%" stop-color="#d96570"/>
+    </linearGradient>
+
+    <!-- Arrow Markers: refX=8 aligns arrow tip exactly with the path endpoint -->
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#ea580c"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#db2777"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#0d9488"/>
+    </marker>
+  </defs>
+
+  <!-- ========================================== -->
+  <!-- 1. PRESENTATION LAYER                      -->
+  <!-- ========================================== -->
+  <g transform="translate(40, 20)">
+    <rect width="880" height="95" rx="14" fill="#f0f7ff" stroke="#3b82f6" stroke-width="2" filter="url(#layer-shadow)"/>
+    <rect x="20" y="-12" width="180" height="26" rx="6" fill="#2563eb"/>
+    <text x="110" y="5" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="0.5">PRESENTATION LAYER</text>
+
+    <!-- Web App: Absolute X = 170 to 450, Center X = 310 -->
+    <g transform="translate(130, 24)" filter="url(#card-shadow)">
+      <rect width="280" height="52" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/>
+      <g transform="translate(100, 26)">
+        <circle cx="0" cy="0" r="15" fill="#eff6ff"/>
+        <path d="M -8 -6 L 8 -6 C 9.1 -6 10 -5.1 10 -4 L 10 4 C 10 5.1 9.1 6 8 6 L -8 6 C -9.1 6 -10 5.1 -10 4 L -10 -4 C -10 -5.1 -9.1 -6 -8 -6 Z M -3 6 L -3 9 L 3 9 L 3 6" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <text x="126" y="26" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="600">Web App</text>
+    </g>
+
+    <!-- Mobile Web: Absolute X = 510 to 790, Center X = 650 -->
+    <g transform="translate(470, 24)" filter="url(#card-shadow)">
+      <rect width="280" height="52" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/>
+      <g transform="translate(90, 26)">
+        <circle cx="0" cy="0" r="15" fill="#eff6ff"/>
+        <rect x="-7" y="-9" width="14" height="18" rx="2.5" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+        <circle cx="0" cy="5" r="1" fill="#2563eb"/>
+      </g>
+      <text x="116" y="26" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="600">Mobile Web</text>
+    </g>
+  </g>
+
+  <!-- ========================================== -->
+  <!-- 2. APPLICATION LAYER                       -->
+  <!-- ========================================== -->
+  <g transform="translate(40, 175)">
+    <rect width="880" height="340" rx="14" fill="#fbfaff" stroke="#8b5cf6" stroke-width="2" filter="url(#layer-shadow)"/>
+    <rect x="20" y="-12" width="170" height="26" rx="6" fill="#7c3aed"/>
+    <text x="105" y="5" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="0.5">APPLICATION LAYER</text>
+
+    <!-- Backend API Gateway: Absolute X = 230 to 730, Center X = 480, Y = 195 to 245 -->
+    <g transform="translate(190, 20)" filter="url(#card-shadow)">
+      <rect width="500" height="50" rx="10" fill="#ffffff" stroke="#a78bfa" stroke-width="1.8"/>
+      <g transform="translate(162, 25)">
+        <circle cx="0" cy="0" r="14" fill="#f5f3ff"/>
+        <rect x="-9" y="-6.5" width="18" height="5.5" rx="1.2" fill="none" stroke="#7c3aed" stroke-width="1.5"/>
+        <rect x="-9" y="1" width="18" height="5.5" rx="1.2" fill="none" stroke="#7c3aed" stroke-width="1.5"/>
+        <circle cx="5" cy="-3.7" r="1" fill="#7c3aed"/>
+        <circle cx="5" cy="3.7" r="1" fill="#7c3aed"/>
+      </g>
+      <text x="188" y="25" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="700">Backend API Gateway</text>
+    </g>
+
+    <!-- Arrow Gateway -> Modules: Gateway bottom Y=245 to Business Modules top Y=280. Midpoint Y = 262.5 -->
+    <path d="M 440 70 L 440 105" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrow-purple)"/>
+    <rect x="400" y="76.5" width="80" height="22" rx="11" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" filter="url(#card-shadow)"/>
+    <text x="440" y="87.5" dominant-baseline="central" text-anchor="middle" fill="#6d28d9" font-size="11" font-weight="600">Dispatch</text>
+
+    <!-- Subgraph: Business Modules -->
+    <g transform="translate(25, 105)">
+      <rect width="830" height="215" rx="12" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <rect x="18" y="-11" width="145" height="22" rx="5" fill="#f3f0ff" stroke="#a78bfa" stroke-width="1"/>
+      <text x="90" y="4" fill="#6d28d9" font-size="11" font-weight="700" text-anchor="middle">BUSINESS MODULES</text>
+
+      <!-- Row 1: 3 Modules (W=250, H=60) -->
+      <!-- Authentication: Absolute X = 85 to 335, Center = 210, Y = 305 to 365, Center Y = 335 -->
+      <g id="node-auth" transform="translate(20, 25)" filter="url(#card-shadow)">
+        <rect width="250" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+        <g transform="translate(66, 30)">
+          <circle cx="0" cy="0" r="15" fill="#eff6ff"/>
+          <path d="M 0 -8 L 7 -4 C 7 3 3 8 0 10 C -3 8 -7 3 -7 -4 Z" fill="none" stroke="#2563eb" stroke-width="1.7" stroke-linejoin="round"/>
+        </g>
+        <text x="92" y="30" dominant-baseline="central" fill="#0f172a" font-size="15" font-weight="700">Authentication</text>
+      </g>
+
+      <!-- Wallet & Transactions: Absolute X = 355 to 605, Center X = 480, Y = 305 to 365, Bottom Y = 365 -->
+      <g id="node-wallet" transform="translate(290, 25)" filter="url(#card-shadow)">
+        <rect width="250" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+        <g transform="translate(42, 30)">
+          <circle cx="0" cy="0" r="15" fill="#ecfdf5"/>
+          <rect x="-8" y="-6.5" width="16" height="13" rx="2.5" fill="none" stroke="#10b981" stroke-width="1.7"/>
+          <circle cx="3" cy="0" r="1.3" fill="#10b981"/>
+          <path d="M -8 -3 L 8 -3" stroke="#10b981" stroke-width="1.4"/>
+        </g>
+        <text x="68" y="30" dominant-baseline="central" fill="#0f172a" font-size="15" font-weight="700">Wallet &amp; Transactions</text>
+      </g>
+
+      <!-- Budget & Analytics: Absolute X = 625 to 875, Center = 750, Y = 305 to 365 -->
+      <g id="node-budget" transform="translate(560, 25)" filter="url(#card-shadow)">
+        <rect width="250" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+        <g transform="translate(51, 30)">
+          <circle cx="0" cy="0" r="15" fill="#fffbeb"/>
+          <path d="M -6 6 L -6 -6 M -2 6 L -2 -2 M 2 6 L 2 -4 M 6 6 L 6 1" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <text x="77" y="30" dominant-baseline="central" fill="#0f172a" font-size="15" font-weight="700">Budget &amp; Analytics</text>
+      </g>
+
+      <!-- Row 2: 2 Modules (W=270, H=60) -->
+      <!-- Schedule & Notifications: Absolute X = 180 to 450, Y = 400 to 460 -->
+      <g id="node-schedule" transform="translate(115, 120)" filter="url(#card-shadow)">
+        <rect width="270" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+        <g transform="translate(41, 30)">
+          <circle cx="0" cy="0" r="15" fill="#ecfeff"/>
+          <path d="M 0 -8 C -3 -8 -5.5 -5.5 -5.5 -2.5 L -5.5 1 L -8 3.5 L 8 3.5 L 5.5 1 L 5.5 -2.5 C 5.5 -5.5 3 -8 0 -8 Z M -2 5.5 C -2 6.6 -1 7.5 0 7.5 C 1 7.5 2 6.6 2 5.5" fill="none" stroke="#06b6d4" stroke-width="1.7" stroke-linejoin="round"/>
+        </g>
+        <text x="67" y="30" dominant-baseline="central" fill="#0f172a" font-size="15" font-weight="700">Schedule &amp; Notifications</text>
+      </g>
+
+      <!-- Pumi AI Assistant: Absolute X = 510 to 780, Right Edge X = 780, Y = 400 to 460, Center Y = 430 -->
+      <!-- Mascot avatar: cute Pumi icon embedded cleanly with soft circle -->
+      <g id="node-ai" transform="translate(445, 120)" filter="url(#card-shadow)">
+        <rect width="270" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+        <g transform="translate(67, 30)">
+          <circle cx="0" cy="0" r="16" fill="#e6f4ea"/>
+          <image href="data:image/png;base64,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" x="-13" y="-13.5" width="26" height="27" preserveAspectRatio="xMidYMid meet"/>
+        </g>
+        <text x="93" y="30" dominant-baseline="central" fill="#0f172a" font-size="15" font-weight="700">Pumi AI Assistant</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ========================================== -->
+  <!-- 3. DATA & CACHE LAYER                      -->
+  <!-- ========================================== -->
+  <g transform="translate(40, 575)">
+    <rect width="880" height="110" rx="14" fill="#fffdfa" stroke="#f59e0b" stroke-width="2" filter="url(#layer-shadow)"/>
+    <rect x="20" y="-12" width="160" height="26" rx="6" fill="#d97706"/>
+    <text x="100" y="5" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="0.5">DATA &amp; CACHE LAYER</text>
+
+    <!-- PostgreSQL: W=330, H=60. Absolute X = 100 to 430, Center X = 265, Top Y = 600 -->
+    <g transform="translate(60, 25)" filter="url(#card-shadow)">
+      <rect width="330" height="60" rx="10" fill="#ffffff" stroke="#fcd34d" stroke-width="1.6"/>
+      <g transform="translate(116, 30)">
+        <circle cx="0" cy="0" r="15" fill="#fef3c7"/>
+        <path d="M 0 -7 C 5.5 -7 9.5 -5.2 9.5 -3.5 C 9.5 -1.8 5.5 0 0 0 C -5.5 0 -9.5 -1.8 -9.5 -3.5 C -9.5 -5.2 -5.5 -7 0 -7 Z" fill="#fde68a" stroke="#d97706" stroke-width="1.3"/>
+        <path d="M -9.5 -3.5 L -9.5 5.5 C -9.5 7.2 -5.5 9 0 9 C 5.5 9 9.5 7.2 9.5 5.5 L 9.5 -3.5" fill="none" stroke="#d97706" stroke-width="1.3"/>
+        <path d="M -9.5 1 C -9.5 2.7 -5.5 4.5 0 4.5 C 5.5 4.5 9.5 2.7 9.5 1" fill="none" stroke="#d97706" stroke-width="1.3"/>
+      </g>
+      <text x="142" y="30" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="700">PostgreSQL</text>
+    </g>
+
+    <!-- Redis Cache: W=330, H=60. Absolute X = 530 to 860, Center X = 695, Top Y = 600 -->
+    <g transform="translate(490, 25)" filter="url(#card-shadow)">
+      <rect width="330" height="60" rx="10" fill="#ffffff" stroke="#fcd34d" stroke-width="1.6"/>
+      <g transform="translate(139, 30)">
+        <circle cx="0" cy="0" r="15" fill="#ffedd5"/>
+        <polygon points="0,-8 -7,2 -1,2 -3,9 7,-2 1,-2" fill="#ea580c" stroke="#ea580c" stroke-width="1" stroke-linejoin="round"/>
+      </g>
+      <text x="165" y="30" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="700">Redis</text>
+    </g>
+  </g>
+
+  <!-- ========================================== -->
+  <!-- 4. EXTERNAL SERVICES                       -->
+  <!-- ========================================== -->
+  <g transform="translate(40, 745)">
+    <rect width="880" height="110" rx="14" fill="#fdfafc" stroke="#ec4899" stroke-width="2" filter="url(#layer-shadow)"/>
+    <rect x="20" y="-12" width="180" height="26" rx="6" fill="#db2777"/>
+    <text x="110" y="5" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="0.5">EXTERNAL SERVICES</text>
+
+    <!-- Google OAuth: W=250, H=60. Absolute X = 70 to 320, Center Y = 800 -->
+    <g transform="translate(30, 25)" filter="url(#card-shadow)">
+      <rect width="250" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+      <g transform="translate(65, 30)">
+        <circle cx="0" cy="0" r="15" fill="#eff6ff"/>
+        <path d="M 0 -7 L 6.5 -3.5 C 6.5 2.5 2.5 7 0 9 C -2.5 7 -6.5 2.5 -6.5 -3.5 Z" fill="none" stroke="#2563eb" stroke-width="1.7" stroke-linejoin="round"/>
+      </g>
+      <text x="91" y="30" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="700">Google OAuth</text>
+    </g>
+
+    <!-- Banking Webhook: W=250, H=60. Absolute X = 355 to 605, Center X = 480, Top Y = 770 -->
+    <g transform="translate(315, 25)" filter="url(#card-shadow)">
+      <rect width="250" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+      <g transform="translate(49, 30)">
+        <circle cx="0" cy="0" r="15" fill="#ecfdf5"/>
+        <path d="M -8 -4 L 0 -9 L 8 -4 M -6 -4 L -6 4 M -2 -4 L -2 4 M 2 -4 L 2 4 M 6 -4 L 6 4 M -8 6 L 8 6" stroke="#0d9488" stroke-width="1.6" stroke-linecap="round"/>
+      </g>
+      <text x="75" y="30" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="700">Banking Webhook</text>
+    </g>
+
+    <!-- Gemini AI: Official Google Gemini sparkle logo with official multi-tone gradient -->
+    <g transform="translate(600, 25)" filter="url(#card-shadow)">
+      <rect width="250" height="60" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+      <g transform="translate(82, 30)">
+        <circle cx="0" cy="0" r="16" fill="#f5f3ff"/>
+        <g transform="translate(-10.5, -10.5) scale(0.875)">
+          <path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" fill="url(#gemini-gradient)"/>
+        </g>
+      </g>
+      <text x="108" y="30" dominant-baseline="central" fill="#0f172a" font-size="16" font-weight="700">Gemini AI</text>
+    </g>
+  </g>
+
+  <!-- ========================================== -->
+  <!-- 5. ALL CONNECTORS & FLOATING LABELS        -->
+  <!-- ========================================== -->
+  <g id="connectors-layer">
+    
+    <!-- 1. PRESENTATION -> APPLICATION LAYER -->
+    <path d="M 310 115 L 310 145 L 480 145" fill="none" stroke="#2563eb" stroke-width="2"/>
+    <path d="M 650 115 L 650 145 L 480 145" fill="none" stroke="#2563eb" stroke-width="2"/>
+    <path d="M 480 145 L 480 175" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+    <rect x="423" y="134" width="114" height="22" rx="11" fill="#ffffff" stroke="#2563eb" stroke-width="1.3" filter="url(#card-shadow)"/>
+    <text x="480" y="145" dominant-baseline="central" text-anchor="middle" fill="#1d4ed8" font-size="11" font-weight="600">HTTPS / JSON</text>
+
+    <!-- 2. APPLICATION -> POSTGRESQL -->
+    <path d="M 265 515 L 265 600" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <rect x="233" y="527" width="64" height="22" rx="11" fill="#ffffff" stroke="#d97706" stroke-width="1.3" filter="url(#card-shadow)"/>
+    <text x="265" y="538" dominant-baseline="central" text-anchor="middle" fill="#b45309" font-size="11" font-weight="700">CRUD</text>
+
+    <!-- 3. APPLICATION -> REDIS -->
+    <path d="M 695 515 L 695 600" fill="none" stroke="#ea580c" stroke-width="2" marker-end="url(#arrow-orange)"/>
+    <rect x="635" y="527" width="120" height="22" rx="11" fill="#ffffff" stroke="#ea580c" stroke-width="1.3" filter="url(#card-shadow)"/>
+    <text x="695" y="538" dominant-baseline="central" text-anchor="middle" fill="#c2410c" font-size="11" font-weight="600">Cache &amp; Session</text>
+
+    <!-- 4. BANKING WEBHOOK -> WALLET -->
+    <path d="M 480 770 L 480 365" fill="none" stroke="#0d9488" stroke-width="2.4" marker-end="url(#arrow-teal)"/>
+    <rect x="424" y="527" width="112" height="22" rx="11" fill="#ffffff" stroke="#0d9488" stroke-width="1.3" filter="url(#card-shadow)"/>
+    <text x="480" y="538" dominant-baseline="central" text-anchor="middle" fill="#0f766e" font-size="11" font-weight="600">Webhook Event</text>
+
+    <!-- 5. AUTH -> GOOGLE OAUTH -->
+    <path d="M 85 335 L 18 335 L 18 800 L 70 800" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrow-blue)"/>
+    <rect x="7" y="509" width="22" height="58" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" filter="url(#card-shadow)"/>
+    <text x="18" y="538" dominant-baseline="central" text-anchor="middle" fill="#2563eb" font-size="10" font-weight="700" transform="rotate(-90 18 538)">OAuth 2.0</text>
+
+    <!-- 6. PUMI AI ASSISTANT -> GEMINI AI -->
+    <path d="M 780 430 L 942 430 L 942 800 L 890 800" fill="none" stroke="#ec4899" stroke-width="2.2" marker-end="url(#arrow-rose)"/>
+    <rect x="931" y="509" width="22" height="58" rx="4" fill="#ffffff" stroke="#ec4899" stroke-width="1.2" filter="url(#card-shadow)"/>
+    <text x="942" y="538" dominant-baseline="central" text-anchor="middle" fill="#db2777" font-size="10" font-weight="700" transform="rotate(90 942 538)">OCR &amp; NLP</text>
+
+  </g>
+
+</svg>
