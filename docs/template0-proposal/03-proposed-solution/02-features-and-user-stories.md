@@ -13,5 +13,3 @@ Dưới đây là bảng tổng quan phân định trách nhiệm của 5 nhóm 
 |  5  | **Trợ lý tài chính AI Pumi**     | Phân hệ AI thông minh: OCR hóa đơn, NLP nhập liệu nhanh và Chatbot đối thoại.               |    Mục 3.1.1.5    |
 
 Mỗi nhóm chức năng ở các mục con dưới đây sẽ có **bảng câu chuyện người dùng riêng** (gồm Nhu cầu và Yêu cầu tương ứng) để lý giải sự cần thiết, kèm theo danh mục chức năng chi tiết và các quy định nghiệp vụ liên quan do từng thành viên phụ trách xây dựng.
-
-Nguồn: [Word proposal, Phần I — mục 3 và Phần II](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>) và [Requirement môn học](../../../references/Requirement.txt).

@@ -53,5 +53,3 @@ Phân hệ giúp người dùng lập kế hoạch sử dụng tiền, theo dõi
 Ví dụ thứ tự ưu tiên: Ăn uống cần 2,5 triệu đồng và được cấp trước Đi lại cần 1 triệu đồng. Nếu chỉ còn 3 triệu đồng có thể phân bổ thì Ăn uống nhận 2,5 triệu đồng, Đi lại nhận 500 nghìn đồng và được thông báo còn thiếu 500 nghìn đồng.
 
 Ví dụ thiếu tiền cho kế hoạch: Nếu nguồn thực còn 2 triệu đồng nhưng các mục đích và mục tiêu còn dành riêng tổng cộng 2,5 triệu đồng, hiển thị tiền chưa phân bổ bằng 0 và cảnh báo thiếu 500 nghìn đồng. Giữ nguyên các hạn mức đã cấp để người dùng xem và chủ động điều chỉnh.
-
-Tham khảo: [Word proposal, Phần II — Nhóm 3](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).

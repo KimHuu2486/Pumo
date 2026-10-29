@@ -13,5 +13,3 @@ TODO: Nhóm làm rõ ví MoMo trong tình huống vì phần đầu chỉ khai b
 Word mô tả Lan được nhắc khoản internet 250.000đ trong danh sách đến hạn 7 ngày tới; sau thanh toán, Lan xác nhận giao dịch từ ví ngân hàng và ví hóa đơn. Khi ví ăn uống đã dùng 85% ngân sách, Lan hỏi trợ lý về biến động. Trong tình huống minh họa, backend cung cấp mức tăng 45% của khoản cà phê và ăn tối so với tháng trước; AI gợi ý chuyển 400.000đ từ phần phân bổ quần áo sang ăn uống.
 
 TODO: Nhóm rà soát tính nhất quán của các tình huống với phạm vi và quy định ngân sách sau khi được chốt.
-
-Nguồn: [Word proposal, Phần I — mục 4](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).

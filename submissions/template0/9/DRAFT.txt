@@ -3,11 +3,5 @@ Nhóm chưa xác nhận review nội dung và bản xuất (reviewConfirmed)
 Section còn placeholder: 02-problem-statement.md
 Section còn placeholder: 10-system-architecture.md
 Section còn placeholder: 11-hardware.md
-Section còn placeholder: 01-requirements.md
-Section còn placeholder: 02-design.md
-Section còn placeholder: 03-implementation.md
-Section còn placeholder: 04-testing.md
-Section còn placeholder: 05-deployment-maintenance.md
 Section còn placeholder: 01-team-assignment.md
-Section còn placeholder: 02-schedule.md
 Section còn placeholder: 03-cost-estimation.md

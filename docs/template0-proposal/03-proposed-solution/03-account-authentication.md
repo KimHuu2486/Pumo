@@ -42,5 +42,3 @@ Phân hệ nền tảng giúp người dùng tạo tài khoản, đăng nhập a
 7. **Giới hạn quyền của Mod:** Mod chỉ có hai quyền là khóa hoặc mở khóa tài khoản User và xem lịch sử thao tác của Mod; Mod không có quyền nào khác, kể cả xem hoặc chỉnh sửa dữ liệu tài chính riêng tư của người dùng.
 8. **Lý do và lịch sử thao tác:** Khóa hoặc mở khóa tài khoản phải kèm lý do; các thao tác của Mod được lưu lịch sử để truy vết.
 9. **Phiên đăng nhập:** Đăng xuất chỉ kết thúc phiên hiện tại; đăng xuất khỏi mọi thiết bị thu hồi toàn bộ phiên. Phiên cũng bị thu hồi khi đổi hoặc đặt lại mật khẩu và khi tài khoản bị khóa. Thời hạn phiên do nhóm xác định khi thiết kế (phiên Mod có thể ngắn hơn phiên User).
-
-Nguồn: [Word proposal, Phần II — Nhóm 1](<../../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>).
