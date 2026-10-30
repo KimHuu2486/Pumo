@@ -4,6 +4,8 @@
 - **Người tham gia:** Tất cả thành viên trong nhóm (Trần Kim Hữu, Bùi Phương Nam, Nguyễn Đắc Nhất, Phan Ngọc Thức).
 - **Mục tiêu:** Triển khai ứng dụng lên môi trường thực tế (Production), kiểm tra tính sẵn sàng vận hành và chuẩn bị kịch bản App Demo cho ngày báo cáo nghiệm thu đề tài.
 
+**Kế hoạch công việc cụ thể:**
+
 | STT | Công việc cụ thể                                                                             |   Thời gian   | Người phụ trách                |
 | :-: | :------------------------------------------------------------------------------------------- | :-----------: | :----------------------------- |
 |  1  | Đóng gói ứng dụng bằng Docker container (Docker Compose cho Web, API, Database)              | 11/12 - 11/12 | Trần Kim Hữu, Nguyễn Đắc Nhất  |

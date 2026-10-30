@@ -4,6 +4,8 @@
 - **Người tham gia:** Tất cả thành viên trong nhóm (Trần Kim Hữu, Bùi Phương Nam, Nguyễn Đắc Nhất, Phan Ngọc Thức).
 - **Mục tiêu:** Thu thập, làm rõ và tài liệu hóa toàn diện các yêu cầu nghiệp vụ của hệ thống Pumo; xây dựng mô hình Use Case chi tiết và thiết kế bản mẫu giao diện người dùng (UI Prototype).
 
+**Kế hoạch công việc cụ thể:**
+
 | STT | Công việc cụ thể                                                             |  Thời gian  | Người phụ trách                              |
 | :-: | :--------------------------------------------------------------------------- | :---------: | :------------------------------------------- |
 |  1  | Xác định các tác nhân (Actors) và khảo sát bài toán thực tế của người dùng   | 1/11 - 2/11 | Phan Ngọc Thức, Bùi Phương Nam               |

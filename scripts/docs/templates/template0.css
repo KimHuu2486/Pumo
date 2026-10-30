@@ -358,6 +358,22 @@ td p {
 .table-functions col:last-child {
   width: 31% !important;
 }
+.table-plan col:first-child {
+  width: 7% !important;
+}
+.table-plan col:nth-child(2) {
+  width: 52% !important;
+}
+.table-plan col:nth-child(3) {
+  width: 16% !important;
+}
+.table-plan col:last-child {
+  width: 25% !important;
+}
+.table-plan td:first-child,
+.table-plan td:nth-child(3) {
+  text-align: center !important;
+}
 .table-ai-log {
   font-size: 7.15pt;
   line-height: 1.28;
