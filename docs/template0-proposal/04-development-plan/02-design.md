@@ -4,6 +4,8 @@
 - **Người tham gia:** Tất cả thành viên trong nhóm (Trần Kim Hữu, Bùi Phương Nam, Nguyễn Đắc Nhất, Phan Ngọc Thức).
 - **Mục tiêu:** Chuyển hóa toàn bộ yêu cầu phần mềm thành bản thiết kế kỹ thuật chi tiết về kiến trúc hệ thống, cơ sở dữ liệu và giao diện người dùng để sẵn sàng cho giai đoạn lập trình.
 
+**Kế hoạch công việc cụ thể:**
+
 | STT | Công việc cụ thể                                                                |   Thời gian   | Người phụ trách                         |
 | :-: | :------------------------------------------------------------------------------ | :-----------: | :-------------------------------------- |
 |  1  | Thiết kế mô hình khái niệm (Conceptual Model) và sơ đồ lớp phân tích            | 8/11 - 10/11  | Phan Ngọc Thức, Bùi Phương Nam          |

@@ -4,6 +4,8 @@
 - **Người tham gia:** Tất cả thành viên trong nhóm (Trần Kim Hữu, Bùi Phương Nam, Nguyễn Đắc Nhất, Phan Ngọc Thức).
 - **Mục tiêu:** Đảm bảo chất lượng phần mềm, phát hiện và xử lý lỗi kịp thời thông qua kiểm thử đơn vị, kiểm thử tích hợp và kiểm thử đầu - cuối tự động.
 
+**Kế hoạch công việc cụ thể:**
+
 | STT | Công việc cụ thể                                                                       |   Thời gian   | Người phụ trách                     |
 | :-: | :------------------------------------------------------------------------------------- | :-----------: | :---------------------------------- |
 |  1  | Xây dựng Kế hoạch kiểm thử (Test Plan) và quy chuẩn viết Test Cases                    | 05/12 - 06/12 | Trần Kim Hữu, Bùi Phương Nam        |

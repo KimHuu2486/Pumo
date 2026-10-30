@@ -4,6 +4,8 @@
 - **Người tham gia:** Tất cả thành viên trong nhóm (Trần Kim Hữu và Nguyễn Đắc Nhất chuyên trách Frontend UI/UX; mỗi cá nhân trực tiếp lập trình Backend API và logic nghiệp vụ cho phân hệ mình phụ trách).
 - **Mục tiêu:** Hiện thực hóa toàn bộ bản vẽ thiết kế trên Figma và đặc tả kỹ thuật thành mã nguồn hoàn chỉnh chạy thực tế; bảo đảm tính đồng nhất, thẩm mỹ của giao diện Web và tính toàn vẹn của logic nghiệp vụ dữ liệu.
 
+**Kế hoạch công việc cụ thể:**
+
 | STT | Công việc cụ thể                                                                                                           |   Thời gian   | Người phụ trách                |
 | :-: | :------------------------------------------------------------------------------------------------------------------------- | :-----------: | :----------------------------- |
 |  1  | Xây dựng hạ tầng Monorepo, cấu hình cơ sở dữ liệu SQLite/PostgreSQL và Prisma Client                                       | 16/11 - 18/11 | Bùi Phương Nam, Phan Ngọc Thức |
