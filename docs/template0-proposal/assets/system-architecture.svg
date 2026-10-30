@@ -65,88 +65,84 @@
   <text x="204" y="667" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff" letter-spacing="0.8">EXTERNAL SERVICES</text>
 
 
-  <!-- ==================== 2. CARDS INSIDE TIERS ==================== -->
+  <!-- ==================== 2. CARDS INSIDE TIERS (ALL CENTERED) ==================== -->
 
-  <!-- PRESENTATION TIER CARD (y: 41 to 85, center: 63) -->
+  <!-- PRESENTATION TIER CARD (y: 41 to 85, center: 63, width: 580) -->
   <g transform="translate(150, 41)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="580" height="44" rx="9" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.2" />
-    <g transform="translate(200, 12)" stroke="#2563eb" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(195, 12)" stroke="#2563eb" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <rect x="0" y="0" width="20" height="14" rx="2" />
       <line x1="6" y1="18" x2="14" y2="18" />
       <line x1="10" y1="14" x2="10" y2="18" />
       <rect x="23" y="3" width="9" height="15" rx="1.5" />
       <circle cx="27.5" cy="15.5" r="0.6" fill="#2563eb" />
     </g>
-    <text x="245" y="27" font-size="15" font-weight="600" fill="#0f172a">Responsive Web App</text>
+    <text x="237" y="27" font-size="15" font-weight="600" fill="#0f172a">Responsive Web App</text>
   </g>
 
   <!-- APPLICATION TIER CARDS -->
-  <!-- Top: Backend REST API + Middleware (y: 174 to 216, center: 195) -->
+  <!-- Top: Backend REST API + Middleware (y: 174 to 216, center: 195, width: 580) -->
   <g transform="translate(150, 174)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="580" height="42" rx="9" fill="#ffffff" stroke="#ddd6fe" stroke-width="1.2" />
-    <g transform="translate(155, 12)" stroke="#7c3aed" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(161, 12)" stroke="#7c3aed" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <rect x="0" y="0" width="18" height="7" rx="1.5" />
       <rect x="0" y="11" width="18" height="7" rx="1.5" />
       <circle cx="4" cy="3.5" r="0.75" fill="#7c3aed" />
       <circle cx="4" cy="14.5" r="0.75" fill="#7c3aed" />
     </g>
-    <text x="186" y="26" font-size="14.5" font-weight="600" fill="#0f172a">Backend REST API + Middleware</text>
+    <text x="191" y="26" font-size="14.5" font-weight="600" fill="#0f172a">Backend REST API + Middleware</text>
   </g>
 
-  <!-- Row 1 (y: 232 to 272, center: 252): Authentication | Wallet & Transactions -->
+  <!-- Row 1 (y: 232 to 272, center: 252, width: 280): Authentication | Wallet & Transactions -->
   <g transform="translate(150, 232)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-    <g transform="translate(16, 11)">
+    <g transform="translate(82, 11)">
       <path d="M8 1.5 L15 4 V8.5 C15 12.5 12 15.5 8 16.5 C4 15.5 1 12.5 1 8.5 V4 Z" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
     </g>
-    <text x="40" y="25" font-size="13" font-weight="600" fill="#0f172a">Authentication</text>
+    <text x="106" y="25" font-size="13" font-weight="600" fill="#0f172a">Authentication</text>
   </g>
 
   <g transform="translate(450, 232)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-    <g transform="translate(16, 11)">
+    <g transform="translate(58, 11)">
       <rect x="1" y="2" width="16" height="13" rx="2" fill="none" stroke="#059669" stroke-width="1.8" />
       <path d="M1 5.5 H17" stroke="#059669" stroke-width="1.4" />
       <circle cx="13.5" cy="10" r="1" fill="#059669" />
     </g>
-    <text x="40" y="25" font-size="13" font-weight="600" fill="#0f172a">Wallet &amp; Transactions</text>
+    <text x="84" y="25" font-size="13" font-weight="600" fill="#0f172a">Wallet &amp; Transactions</text>
   </g>
 
-  <!-- Row 2 (y: 284 to 324, center: 304): Budget & Analytics | Recurring & Notifications -->
+  <!-- Row 2 (y: 284 to 324, center: 304, width: 280): Budget & Analytics | Recurring & Notifications -->
   <g transform="translate(150, 284)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-    <g transform="translate(16, 11)" stroke="#ea580c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <g transform="translate(68, 11)" stroke="#ea580c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <line x1="3" y1="15" x2="3" y2="8" />
       <line x1="8" y1="15" x2="8" y2="3" />
       <line x1="13" y1="15" x2="13" y2="10" />
     </g>
-    <text x="40" y="25" font-size="13" font-weight="600" fill="#0f172a">Budget &amp; Analytics</text>
+    <text x="92" y="25" font-size="13" font-weight="600" fill="#0f172a">Budget &amp; Analytics</text>
   </g>
 
   <g transform="translate(450, 284)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-    <g transform="translate(16, 11)" stroke="#0891b2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <g transform="translate(49, 11)" stroke="#0891b2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <path d="M13 5.5 A4.5 4.5 0 0 0 4 5.5 C4 10 2 11.5 2 11.5 H15 C15 11.5 13 10 13 5.5 Z" />
       <path d="M7 14.5 A1.8 1.8 0 0 0 10 14.5" />
     </g>
-    <text x="40" y="25" font-size="13" font-weight="600" fill="#0f172a">Recurring &amp; Notifications</text>
+    <text x="73" y="25" font-size="13" font-weight="600" fill="#0f172a">Recurring &amp; Notifications</text>
   </g>
 
-  <!-- Row 3 (y: 336 to 376, center: 356): Pumi AI Assistant | Banking Integration -->
+  <!-- Row 3 (y: 336 to 376, center: 356, width: 280): Pumi AI Assistant | Banking Integration -->
+  <!-- Pumi AI Assistant with official Pumi Mascot Logo -->
   <g transform="translate(150, 336)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-    <g transform="translate(16, 11)" stroke="#0d9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <rect x="1" y="3" width="15" height="12" rx="2.5" />
-      <circle cx="5.5" cy="9" r="0.8" fill="#0d9488" />
-      <circle cx="11.5" cy="9" r="0.8" fill="#0d9488" />
-      <line x1="8.5" y1="0.5" x2="8.5" y2="3" />
-    </g>
-    <text x="40" y="25" font-size="13" font-weight="600" fill="#0f172a">Pumi AI Assistant</text>
+    <image href="data:image/png;base64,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" x="70" y="9" width="22" height="22" preserveAspectRatio="xMidYMid meet" />
+    <text x="100" y="25" font-size="13" font-weight="600" fill="#0f172a">Pumi AI Assistant</text>
   </g>
 
   <g transform="translate(450, 336)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-    <g transform="translate(16, 11)" stroke="#4f46e5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <g transform="translate(65, 11)" stroke="#4f46e5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <polygon points="9 1, 1 6, 17 6" fill="#4f46e5" fill-opacity="0.1" />
       <line x1="3" y1="6" x2="3" y2="13" />
       <line x1="6.5" y1="6" x2="6.5" y2="13" />
@@ -154,61 +150,61 @@
       <line x1="15" y1="6" x2="15" y2="13" />
       <line x1="1" y1="14" x2="17" y2="14" stroke-width="1.8" />
     </g>
-    <text x="40" y="25" font-size="13" font-weight="600" fill="#0f172a">Banking Integration</text>
+    <text x="91" y="25" font-size="13" font-weight="600" fill="#0f172a">Banking Integration</text>
   </g>
 
-  <!-- Bottom Wide Card: Background Scheduler / Worker (y: 402 to 444, center: 423) -->
+  <!-- Bottom Wide Card: Background Scheduler / Worker (y: 402 to 444, center: 423, width: 580) -->
   <g transform="translate(150, 402)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="580" height="42" rx="8" fill="#ffffff" stroke="#ddd6fe" stroke-width="1.2" />
-    <g transform="translate(180, 12)" stroke="#7c3aed" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(168, 12)" stroke="#7c3aed" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="9" cy="9" r="8" />
       <polyline points="9 4, 9 9, 13 11" />
     </g>
-    <text x="206" y="26" font-size="14" font-weight="600" fill="#0f172a">Background Scheduler / Worker</text>
+    <text x="196" y="26" font-size="14" font-weight="600" fill="#0f172a">Background Scheduler / Worker</text>
   </g>
 
   <!-- DATA TIER CARDS (y: 548 to 592, center: 570) -->
   <g transform="translate(150, 548)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="182" height="44" rx="8" fill="#ffffff" stroke="#fde68a" stroke-width="1.2" />
-    <g transform="translate(14, 12)" stroke="#ea580c" stroke-width="1.6" fill="none" stroke-linecap="round">
+    <g transform="translate(44, 12)" stroke="#ea580c" stroke-width="1.6" fill="none" stroke-linecap="round">
       <ellipse cx="8" cy="3.5" rx="7" ry="2.5" />
       <path d="M1 3.5 v5 c0 1.38 3.13 2.5 7 2.5 s7 -1.12 7 -2.5 v-5" />
       <path d="M1 8.5 v5 c0 1.38 3.13 2.5 7 2.5 s7 -1.12 7 -2.5 v-5" />
     </g>
-    <text x="38" y="27" font-size="13" font-weight="600" fill="#0f172a">PostgreSQL</text>
+    <text x="67" y="27" font-size="13" font-weight="600" fill="#0f172a">PostgreSQL</text>
   </g>
 
   <g transform="translate(348, 548)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="184" height="44" rx="8" fill="#ffffff" stroke="#fde68a" stroke-width="1.2" />
-    <g transform="translate(14, 12)">
+    <g transform="translate(30, 12)">
       <polygon points="10 1, 3 9, 8 9, 6 17, 14 8, 9 8" fill="#ea580c" stroke="#ea580c" stroke-width="1" stroke-linejoin="round" />
     </g>
-    <text x="36" y="27" font-size="12.5" font-weight="600" fill="#0f172a">Redis (Optional)</text>
+    <text x="53" y="27" font-size="12.5" font-weight="600" fill="#0f172a">Redis (Optional)</text>
   </g>
 
   <g transform="translate(548, 548)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="182" height="44" rx="8" fill="#ffffff" stroke="#fde68a" stroke-width="1.2" />
-    <g transform="translate(14, 12)" stroke="#ea580c" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(34, 12)" stroke="#ea580c" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2 13 V4 A2 2 0 0 1 4 2 H7 L9 4 H14 A2 2 0 0 1 16 6 V13 A2 2 0 0 1 14 15 H4 A2 2 0 0 1 2 13 Z" />
     </g>
-    <text x="38" y="27" font-size="13" font-weight="600" fill="#0f172a">Object Storage</text>
+    <text x="57" y="27" font-size="13" font-weight="600" fill="#0f172a">Object Storage</text>
   </g>
 
   <!-- EXTERNAL SERVICES CARDS -->
-  <!-- Row 1 (y: 684 to 724, center: 704): Google OAuth | Banking Provider -->
+  <!-- Row 1 (y: 684 to 724, center: 704, width: 280): Google OAuth | Banking Provider -->
   <g transform="translate(150, 684)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#fecdd3" stroke-width="1.2" />
-    <g transform="translate(18, 11)">
+    <g transform="translate(84, 11)">
       <path d="M7 1.5 L13 3.5 V8 C13 11.5 10.5 14 7 15.5 C3.5 14 1 11.5 1 8 V3.5 Z" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
       <circle cx="7" cy="6.5" r="1.3" fill="#2563eb" />
       <line x1="7" y1="8" x2="7" y2="10.5" stroke="#2563eb" stroke-width="1.4" />
     </g>
-    <text x="42" y="25" font-size="13" font-weight="600" fill="#0f172a">Google OAuth</text>
+    <text x="108" y="25" font-size="13" font-weight="600" fill="#0f172a">Google OAuth</text>
   </g>
 
   <g transform="translate(450, 684)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#fecdd3" stroke-width="1.2" />
-    <g transform="translate(18, 11)" stroke="#0d9488" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <g transform="translate(73, 11)" stroke="#0d9488" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <polygon points="9 1, 1 5.5, 17 5.5" fill="#0d9488" fill-opacity="0.1" />
       <line x1="3" y1="5.5" x2="3" y2="12" />
       <line x1="7" y1="5.5" x2="7" y2="12" />
@@ -216,25 +212,25 @@
       <line x1="15" y1="5.5" x2="15" y2="12" />
       <line x1="1" y1="13" x2="17" y2="13" stroke-width="1.8" />
     </g>
-    <text x="42" y="25" font-size="13" font-weight="600" fill="#0f172a">Banking Provider</text>
+    <text x="99" y="25" font-size="13" font-weight="600" fill="#0f172a">Banking Provider</text>
   </g>
 
-  <!-- Row 2 (y: 744 to 784, center: 764): Gemini AI | Email Provider -->
+  <!-- Row 2 (y: 744 to 784, center: 764, width: 280): Gemini AI | Email Provider -->
   <g transform="translate(150, 744)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#fecdd3" stroke-width="1.2" />
-    <g transform="translate(20, 11)">
+    <g transform="translate(97, 11)">
       <path d="M9 1 Q9 8 2 9 Q9 10 9 17 Q9 10 16 9 Q9 8 9 1 Z" fill="#6366f1" />
     </g>
-    <text x="44" y="25" font-size="13" font-weight="600" fill="#0f172a">Gemini AI</text>
+    <text x="121" y="25" font-size="13" font-weight="600" fill="#0f172a">Gemini AI</text>
   </g>
 
   <g transform="translate(450, 744)" filter="url(#card-shadow)">
     <rect x="0" y="0" width="280" height="40" rx="8" fill="#ffffff" stroke="#fecdd3" stroke-width="1.2" />
-    <g transform="translate(18, 11)" stroke="#e11d48" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <g transform="translate(81, 11)" stroke="#e11d48" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <rect x="1" y="2" width="16" height="12" rx="2" />
       <polyline points="1 4, 9 9.5, 17 4" />
     </g>
-    <text x="42" y="25" font-size="13" font-weight="600" fill="#0f172a">Email Provider</text>
+    <text x="107" y="25" font-size="13" font-weight="600" fill="#0f172a">Email Provider</text>
   </g>
 
 
