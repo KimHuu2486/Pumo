@@ -1,4 +1,4 @@
-### Lịch thực hiện
+## Lịch thực hiện
 
 Dưới đây là bảng tổng hợp các mốc thời gian chính (Milestones) cho 5 giai đoạn phát triển của dự án Pumo, bảo đảm hoàn thành trước các mốc nộp bài chính thức trên Moodle:
 
