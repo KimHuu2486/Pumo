@@ -72,6 +72,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
             elif len(colspec) == 6 and "Prompt" in headers:
                 variant = "table-ai-log"
                 title = f"Nhật ký sử dụng AI — {section.partition(' ')[2]}"
+            elif len(colspec) == 4 and "Thời gian" in headers:
+                variant = "table-plan"
+                title = section.partition(" ")[2]
             elif len(colspec) == 4 and "STT" in headers:
                 variant = "table-epics"
                 title = section.partition(" ")[2]
@@ -100,6 +103,11 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
                 colspec[:] = [[{"t": "AlignLeft"}, {"t": "ColWidth", "c": width}]
                               for width in (0.07, 0.30, 0.44, 0.19)]
                 colspec[0][0] = {"t": "AlignCenter"}
+            if variant == "table-plan":
+                colspec[:] = [[{"t": "AlignLeft"}, {"t": "ColWidth", "c": width}]
+                              for width in (0.07, 0.52, 0.16, 0.25)]
+                colspec[0][0] = {"t": "AlignCenter"}
+                colspec[2][0] = {"t": "AlignCenter"}
         elif kind == "CodeBlock" and stem == "commit-history":
             node["c"][0][1].append("git-full-log")
     if stem == "commit-history" and headings:
