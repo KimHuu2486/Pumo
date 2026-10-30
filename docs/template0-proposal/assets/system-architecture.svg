@@ -238,8 +238,9 @@
     <path d="M 310 115 L 310 145 L 480 145" fill="none" stroke="#2563eb" stroke-width="2"/>
     <path d="M 650 115 L 650 145 L 480 145" fill="none" stroke="#2563eb" stroke-width="2"/>
     <path d="M 480 145 L 480 175" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
-    <rect x="423" y="134" width="114" height="22" rx="11" fill="#ffffff" stroke="#2563eb" stroke-width="1.3" filter="url(#card-shadow)"/>
-    <text x="480" y="145" dominant-baseline="central" text-anchor="middle" fill="#1d4ed8" font-size="11" font-weight="600">HTTPS / JSON</text>
+    <!-- Floating pill 'API Request': centered at X=480, Y=145 -->
+    <rect x="427" y="134" width="106" height="22" rx="11" fill="#ffffff" stroke="#2563eb" stroke-width="1.3" filter="url(#card-shadow)"/>
+    <text x="480" y="145" dominant-baseline="central" text-anchor="middle" fill="#1d4ed8" font-size="11" font-weight="600">API Request</text>
 
     <!-- 2. APPLICATION -> POSTGRESQL -->
     <path d="M 265 515 L 265 600" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
