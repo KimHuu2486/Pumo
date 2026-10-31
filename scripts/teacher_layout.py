@@ -110,6 +110,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
                 colspec[2][0] = {"t": "AlignCenter"}
         elif kind == "CodeBlock" and stem == "commit-history":
             node["c"][0][1].append("git-full-log")
+        elif kind == "Code" and node["c"][1] in ("<br>", "<br/>", "<br />"):
+            node.clear()
+            node["t"] = "LineBreak"
     if stem == "commit-history" and headings:
         # A containing block is necessary for a whole multi-page landscape appendix.
         blocks = document["blocks"]
