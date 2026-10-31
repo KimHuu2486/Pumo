@@ -17,6 +17,6 @@ python3 scripts/docs/report.py check --links
 python3 scripts/docs/report.py build --template template0 --format html
 ```
 
-Đọc lại bản render, bảng, ảnh và thứ tự section trước khi xác nhận `reviewConfirmed`. Không thêm ngày khởi tạo, commit tạo file hoặc lời kể về AI trong báo cáo; khai báo AI tại [hệ thống AI Usage](../ai-logs/README.md).
+Đọc lại bản render, bảng, ảnh và thứ tự section từ bản nháp trước khi đóng gói chính thức; không cần bật `reviewConfirmed`. Không thêm ngày khởi tạo, commit tạo file hoặc lời kể về AI trong báo cáo; khai báo AI tại [hệ thống AI Usage](../ai-logs/README.md).
 
 Template 0 dùng riêng `scripts/docs/templates/template0.html` và `template0.css` theo mẫu thầy: font Times New Roman, khổ Letter, TOC đến cấp 4 và số trang thực tế do WeasyPrint 70.0 tính. Giữ bố cục trong renderer/CSS, không chèn số mục hoặc khoảng trắng để căn trang vào Markdown nguồn.

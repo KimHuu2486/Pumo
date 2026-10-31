@@ -1,6 +1,7 @@
 """Verify the teacher layout and Letter PDF without changing the real Git repository."""
 
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 import shutil
@@ -46,6 +47,80 @@ class Template0PresentationTests(unittest.TestCase):
         sources = state["report"]["sources"]
         self.assertIn("scripts/docs/templates/template0.css", sources)
         self.assertIn("scripts/docs/templates/assets/hcmus-logo.jpeg", sources)
+
+    def test_figures_are_numbered_independently_of_tables_and_cover_logo(self):
+        """Check independent figure numbering in HTML and Markdown. Returns: None."""
+        image = self.root / "docs/template0-proposal/diagram.jpeg"
+        shutil.copyfile(self.root / "scripts/docs/templates/assets/hcmus-logo.jpeg", image)
+        source = self.root / "docs/template0-proposal/03-proposed-solution.md"
+        source.write_text(
+            "# Giải pháp đề xuất\n\n"
+            "![Kiến trúc **tổng thể**](diagram.jpeg)\n\n"
+            "| Thành phần | Vai trò |\n| --- | --- |\n| Web | Giao diện |\n\n"
+            "## Chi tiết\n\n![Luồng xử lý](diagram.jpeg)\n"
+        )
+        result = self.fixture.run_cli("scripts/docs/report.py", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "build/reports/template0"
+        content = (output / "report.html").read_text()
+        captions = [" ".join(caption.split()) for caption in
+                    re.findall(r"<figcaption[^>]*>(.*?)</figcaption>", content, re.DOTALL)]
+        self.assertEqual(captions, [
+            "<strong>Hình 1.</strong> Kiến trúc <strong>tổng thể</strong>",
+            "<strong>Hình 2.</strong> Luồng xử lý",
+        ])
+        self.assertIn("<caption><strong>Bảng 1.</strong>", content)
+        markdown = (output / "report.md").read_text()
+        self.assertIn("Hình 1.", markdown)
+        self.assertIn("Hình 2.", markdown)
+        self.assertIn("Bảng 1.", markdown)
+
+    def test_gfm_preview_renders_tables_captions_and_toc_for_all_reports(self):
+        """Exercise Markdown previews for report, AI logs and history. Returns: None."""
+        from reporting import pandoc
+
+        image = self.root / "docs/template0-proposal/diagram.jpeg"
+        shutil.copyfile(self.root / "scripts/docs/templates/assets/hcmus-logo.jpeg", image)
+        (self.root / "docs/template0-proposal/03-proposed-solution.md").write_text(
+            "# Giải pháp đề xuất\n\n"
+            "| Thành phần | Vai trò |\n| --- | --- |\n| Web | Giao diện |\n\n"
+            "![Sơ đồ **kiến trúc**](diagram.jpeg)\n"
+        )
+        for member in self.fixture.config["members"]:
+            log = self.root / f"docs/ai-logs/template0/{member['studentId']}/AIlog.md"
+            log.parent.mkdir(parents=True)
+            log.write_text("# AI Usage Log\n\n| Công cụ | Mục đích |\n| --- | --- |\n| AI | Kiểm tra |\n")
+        self.fixture.seed_repository()
+        self.fixture.config["templates"]["template0"]["historyScope"] = "all-refs"
+        self.fixture.save_config()
+        commands = [
+            ("report", "scripts/docs/report.py", "build"),
+            ("ai-usage", "scripts/docs/report.py", "ai"),
+            ("commit-history", "scripts/contributions/history.py"),
+        ]
+        for stem, script, *args in commands:
+            with self.subTest(stem=stem):
+                result = self.fixture.run_cli(script, *args, "--format", "html")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = self.root / "build/reports/template0"
+                rendered = (output / f"{stem}.html").read_text()
+                markdown = (output / f"{stem}.md").read_text()
+                preview = pandoc(test_reports.ROOT, ["--from=gfm", "--to=html5"], markdown)
+                self.assertEqual(preview.count("<table>"), len(re.findall(r"<table[ >]", rendered)))
+                self.assertGreater(preview.count("<table>"), 0)
+                self.assertRegex(preview, r"<p><strong>Bảng 1\.</strong>")
+                anchors = set(re.findall(r'id="([^"]+)"', preview))
+                links = re.findall(r'href="#([^"]+)"', preview)
+                self.assertTrue(links)
+                self.assertTrue(set(links) <= anchors)
+                self.assertNotRegex(markdown, r"\{#section-|\{\.table-|\{alt=")
+                if stem == "report":
+                    self.assertRegex(preview, r"<p><strong>Hình 1\.</strong> Sơ đồ\s+<strong>kiến trúc</strong></p>")
+                    self.assertIn('alt="Sơ đồ kiến trúc"', preview)
+                result = self.fixture.run_cli(script, *args, "--format", "md")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((output / f"{stem}.md").read_text(), markdown)
+                self.assertEqual((output / f"{stem}.html").read_text(), rendered)
 
     def test_user_story_html_exposes_column_widths(self):
         """Story tables must emit columns so fixed-layout CSS can size them. Returns: None."""
@@ -116,7 +191,7 @@ class Template0PresentationTests(unittest.TestCase):
         """All-ref submissions need current refs rather than artificial start/end refs. Returns: None."""
         self.fixture.seed_repository()
         settings = self.fixture.config["templates"]["template0"]
-        settings.update(historyScope="all-refs", reviewConfirmed=True)
+        settings.update(historyScope="all-refs", reviewConfirmed=False)
         columns = "| Công cụ, phiên bản, nền tảng | Thời gian truy cập | Prompt | Mục đích sử dụng | Nội dung AI tạo | Phần sinh viên tự thực hiện, chỉnh sửa và kiểm chứng |\n"
         for index, member in enumerate(self.fixture.config["members"]):
             member["gitAuthors"] = ["fixture@example.invalid" if index == 0 else f"member{index}@example.invalid"]
@@ -134,13 +209,18 @@ class Template0PresentationTests(unittest.TestCase):
         ai = (self.root / "build/reports/template0/ai-usage.html").read_text()
         self.assertIn("Nguyễn Đắc Nhất — 24120011", ai)
         self.assertIn('class="table-ai-log"', ai)
+        result = self.fixture.run_cli("scripts/submission/package.py", "zip")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        archive = self.root / "submissions/template0/9.zip"
+        archive_content = archive.read_bytes()
+        self.assertFalse((self.root / "submissions/template0/9/DRAFT.txt").exists())
         self.fixture.git_command("update-ref", "refs/remotes/origin/new-member", "HEAD")
         result = self.fixture.run_cli("scripts/submission/package.py", "check")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("refs", result.stderr)
         result = self.fixture.run_cli("scripts/submission/package.py", "zip", "--draft")
         self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.root / "submissions/template0/9.zip").exists())
+        self.assertEqual(archive.read_bytes(), archive_content)
 
     @unittest.skipUnless((test_reports.ROOT / ".tools/reporting-venv/bin/python").is_file() and shutil.which("pdfinfo"), "Local WeasyPrint/Poppler unavailable")
     def test_pdf_is_letter_and_body_numbering_starts_after_toc(self):

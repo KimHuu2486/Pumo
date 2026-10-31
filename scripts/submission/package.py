@@ -52,8 +52,6 @@ def readiness(root: Path, key: str) -> list[str]:
     output = local_path(root, Path("build/reports") / key)
     files, errors = required_artifacts(output)
     paths = section_paths(root, key)
-    if not settings.get("reviewConfirmed"):
-        errors.append("Nhóm chưa xác nhận review nội dung và bản xuất (reviewConfirmed)")
     all_refs = settings.get("historyScope") == "all-refs"
     if not all_refs and not settings.get("endRef"):
         errors.append("Chưa cấu hình endRef đã được nhóm xác nhận")

@@ -2,6 +2,7 @@
 
 import json
 import base64
+from html import escape
 from pathlib import Path
 
 from reporting import ast_nodes, load_config, local_path
@@ -37,12 +38,46 @@ def plain_text(nodes) -> str:
     return "".join(result)
 
 
+def prepare_markdown(document: dict) -> None:
+    """Adapt document captions and anchors for GFM. Returns: None; edits Markdown AST only."""
+
+    def rewrite(value):
+        """Rewrite block lists within value for GFM. Returns: adapted AST value."""
+        if isinstance(value, dict):
+            return {key: rewrite(child) for key, child in value.items()}
+        if not isinstance(value, list):
+            return value
+        result = []
+        for child in value:
+            node = rewrite(child)
+            kind = node.get("t") if isinstance(node, dict) else None
+            if kind == "Header":
+                anchor = node["c"][1][0]
+                if anchor:
+                    result.append({"t": "RawBlock", "c": ["html", f'<a id="{escape(anchor, quote=True)}"></a>']})
+                    node["c"][1][0] = ""
+            elif kind == "Table":
+                caption = node["c"][1][1]
+                result.extend({"t": "Para", "c": block["c"]} if block["t"] == "Plain" else block
+                              for block in caption)
+                node["c"][1] = [None, []]
+            elif kind == "Figure":
+                result.extend({"t": "Para", "c": block["c"]} if block["t"] == "Plain" else block
+                              for block in [*node["c"][2], *node["c"][1][1]])
+                continue
+            result.append(node)
+        return result
+
+    document["blocks"] = rewrite(document["blocks"])
+
+
 def decorate_document(document: dict, stem: str, *, headings: bool = True) -> None:
-    """Decorate document headings and tables for stem. Returns: None; edits AST in place.
+    """Decorate headings, tables and figures in document for stem. Returns: None; edits AST in place.
 
     headings controls visual spans; Markdown keeps its original numbered headings.
     """
     caption_number = 0
+    figure_number = 0
     section = "Bảng dữ liệu"
     for node in ast_nodes(document["blocks"]):
         kind = node["t"]
@@ -59,6 +94,15 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
                 cls = "sec-number" if level == 1 else "h-number"
                 label[:] = [{"t": "Span", "c": [["", [cls], []], [number]]}, {"t": "Space"},
                             {"t": "Span", "c": [["", ["sec-text"], []], rest]}]
+        elif kind == "Figure":
+            figure_number += 1
+            caption = node["c"][1][1]
+            prefix = [{"t": "Strong", "c": [{"t": "Str", "c": f"Hình {figure_number}."}]},
+                      {"t": "Space"}]
+            if caption and caption[0]["t"] in ("Plain", "Para"):
+                caption[0]["c"][:0] = prefix
+            else:
+                caption.insert(0, {"t": "Plain", "c": prefix})
         elif kind == "Table":
             caption_number += 1
             attrs, caption, colspec, head, bodies, foot = node["c"]

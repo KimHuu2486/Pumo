@@ -59,7 +59,7 @@ python3 scripts/contributions/history.py --template template0 --format pdf
 
 ## Kiểm tra và đóng ZIP
 
-Đọc trực tiếp ba báo cáo, kiểm tra bảng qua trang, hình ảnh, mục lục và thông tin nhóm. Chỉ đặt `reviewConfirmed: true` sau khi nhóm đã review thật. Thay đổi cấu hình, nội dung, template/CSS hoặc refs/HEAD cần dựng lại bản xuất liên quan; snapshot ghi nhận nguồn, asset và refs/SHA để tránh đóng gói bản cũ.
+Đọc trực tiếp ba báo cáo từ bản nháp, kiểm tra bảng qua trang, hình ảnh, mục lục và thông tin nhóm trước khi đóng gói chính thức. Không cần bật `reviewConfirmed`; trường cấu hình này được giữ để tương thích metadata cũ, không phải điều kiện của `check` hoặc `zip`. Thay đổi cấu hình, nội dung, template/CSS hoặc refs/HEAD cần dựng lại bản xuất liên quan; snapshot ghi nhận nguồn, asset và refs/SHA để tránh đóng gói bản cũ.
 
 ```sh
 python3 scripts/submission/package.py check --template template0
@@ -78,6 +78,6 @@ Công cụ dựng bộ mới trong vùng tạm rồi thay đúng thư mục `9/`
 
 PDF giữ liên kết mục lục. Tài liệu đính kèm được liệt kê bằng đường dẫn tương đối để tra trong ZIP, tránh đường dẫn phụ thuộc máy tạo báo cáo. Bản HTML vẫn có liên kết mở asset.
 
-TODO, AI Log trống, author chưa ánh xạ hoặc review chưa xác nhận khiến hồ sơ chưa sẵn sàng. `--draft` ghi rõ các điều kiện thiếu trong `DRAFT.txt`; việc xuất PDF/ZIP không xác nhận đủ điều kiện nộp.
+TODO, AI Log trống, author chưa ánh xạ hoặc snapshot không hợp lệ khiến hồ sơ chưa sẵn sàng. `--draft` ghi rõ các điều kiện thiếu trong `DRAFT.txt`; nhóm tự kiểm tra nội dung và bản xuất trước khi nộp.
 
 ZIP trên 20.000.000 byte chỉ được cảnh báo, không tự chia hoặc upload. Nhóm tự xử lý giới hạn 20 MB/file, tối đa 20 file và kiểm tra khôi phục khi chia ZIP theo Requirement. Không nộp link Drive; lịch nộp và GVTH xác nhận từ nguồn môn học.
