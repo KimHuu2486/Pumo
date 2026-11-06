@@ -328,7 +328,7 @@ class ReportToolsTest(unittest.TestCase):
         output = (self.root / "build/reports/template0/report.html").read_text()
         self.assertNotIn('<img src="https://example.invalid', output)
 
-    def test_blank_logs_and_unverified_review_fail_readiness(self):
+    def test_blank_logs_fail_readiness_without_review_confirmation_gate(self):
         """Không coi biểu mẫu AI trống là khai báo đã hoàn tất.
 
         Returns:
@@ -342,7 +342,7 @@ class ReportToolsTest(unittest.TestCase):
         result = self.run_cli("scripts/submission/package.py", "check", "--template", "template0")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("AI Log còn trường trống", result.stderr)
-        self.assertIn("reviewConfirmed", result.stderr)
+        self.assertNotIn("reviewConfirmed", result.stderr)
 
     def complete_fixture(self):
         """Tạo hồ sơ fixture đầy đủ để kiểm tra độ mới, không dùng dữ liệu nhóm.

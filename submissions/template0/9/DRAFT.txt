@@ -1,7 +1,2 @@
 Bản nháp, chưa sẵn sàng nộp.
 Nhóm chưa xác nhận review nội dung và bản xuất (reviewConfirmed)
-Section còn placeholder: 02-problem-statement.md
-Section còn placeholder: 10-system-architecture.md
-Section còn placeholder: 11-hardware.md
-Section còn placeholder: 01-team-assignment.md
-Section còn placeholder: 03-cost-estimation.md
