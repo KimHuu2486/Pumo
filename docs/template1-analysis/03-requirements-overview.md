@@ -1,15 +1,3 @@
 # Tổng quan yêu cầu
 
-## Danh sách các stakeholder
-
-TODO: Vai trò của từng stakeholder.
-
-## Danh sách yêu cầu
-
-### Đặc tả yêu cầu chức năng
-
-TODO: Phân nhóm, đánh số và mô tả yêu cầu.
-
-### Đặc tả yêu cầu phi chức năng
-
-TODO: Yêu cầu và tiêu chí đo.
+Pumo hỗ trợ người dùng quản lý thu chi, phân bổ ngân sách và theo dõi tình hình tài chính cá nhân. Các yêu cầu được trình bày theo stakeholder, chức năng hệ thống và các thuộc tính chất lượng cần đáp ứng.

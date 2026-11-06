@@ -72,7 +72,7 @@ def build_ai_report(root: Path, key: str, format_name: str, engine: str | None) 
             raise ValueError(f"Thiếu AI Log: {path.relative_to(root)}")
         paths.append(path)
     output = output_directory(root, key)
-    teacher = key == "template0" and template_config(root, key).get("presentation") == "teacher"
+    teacher = template_config(root, key).get("presentation") == "teacher"
     if teacher:
         from ai_logs import table_structure_errors
         errors = [error for path in paths for error in table_structure_errors(root, path)]

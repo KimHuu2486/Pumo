@@ -2,7 +2,7 @@
 
 Khai báo trung thực AI hỗ trợ phân tích, thiết kế, code, test và tài liệu, gồm Codex hoặc công cụ khác. Mỗi thành viên chịu trách nhiệm hiểu, giải thích, kiểm chứng và hiệu chỉnh sản phẩm của mình.
 
-Dùng [bảng AI Log sáu cột cho Template 0](../ai-logs/templates/AIlog-template0.template.md), hoặc [mẫu AI Log cho các đợt khác](../ai-logs/templates/AIlog.template.md) tại `docs/ai-logs/templateN/<studentId>/AIlog.md`. Ghi công cụ, version/platform, ngày giờ kèm múi giờ, prompt, mục đích, đầu ra AI, phần tự làm, cách kiểm chứng và bằng chứng. Nếu không biết version, ghi không xác định thay vì đoán.
+Dùng [bảng AI Log sáu cột cho Template 0 và Template 1](../ai-logs/templates/AIlog-template0.template.md) (điền đúng đợt nộp), hoặc [mẫu AI Log cho các đợt khác](../ai-logs/templates/AIlog.template.md) tại `docs/ai-logs/templateN/<studentId>/AIlog.md`. Ghi công cụ, version/platform, ngày giờ kèm múi giờ, prompt, mục đích, đầu ra AI, phần tự làm, cách kiểm chứng và bằng chứng. Nếu không biết version, ghi không xác định thay vì đoán.
 
 Ví dụ cách ghi khi thực sự có tương tác: mục đích “rà soát điều kiện tiền đề”; lưu prompt và đầu ra gốc, chỉ ra điều kiện đã tự sửa, dẫn đến đoạn đặc tả và tài liệu dùng đối chiếu. Đây là hướng dẫn ghi, không phải khai báo một lần sử dụng đã xảy ra.
 

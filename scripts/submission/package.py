@@ -65,7 +65,7 @@ def readiness(root: Path, key: str) -> list[str]:
             errors.append(f"Thiếu AI Log: {member['studentId']}")
         else:
             text = log.read_text(encoding="utf-8")
-            if key == "template0" and settings.get("presentation") == "teacher":
+            if settings.get("presentation") == "teacher":
                 from ai_logs import table_ai_errors
                 errors.extend(table_ai_errors(root, log))
             else:

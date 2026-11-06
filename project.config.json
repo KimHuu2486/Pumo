@@ -55,10 +55,12 @@
     "template1": {
       "directory": "docs/template1-analysis",
       "title": "Requirements Analysis",
-      "startRef": null,
-      "endRef": null,
+      "startRef": "7537e584ba7ebe7d0b064ba3f14ea206cedf20f9",
+      "endRef": "8890babb7f93e5c7b9a30298c5ee319c00e3f01a",
       "fromRoot": false,
-      "reviewConfirmed": false
+      "reviewConfirmed": false,
+      "presentation": "teacher",
+      "pdfRenderer": "weasyprint"
     },
     "template2": {
       "directory": "docs/template2-design",

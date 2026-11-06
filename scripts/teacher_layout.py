@@ -1,17 +1,27 @@
-"""Prepare Template 0 presentation metadata and semantic Pandoc decorations."""
+"""Prepare shared teacher presentation metadata and semantic Pandoc decorations."""
 
 import json
 import base64
 from html import escape
+from math import inf, nextafter
 from pathlib import Path
 
 from reporting import ast_nodes, load_config, local_path
 
 
-def document_metadata(root: Path, stem: str, content: str) -> str:
-    """Add trusted cover data to content for root and artifact stem. Returns: Markdown."""
+def document_metadata(root: Path, stem: str, content: str, *, template_key: str = "template0") -> str:
+    """Add trusted cover data without losing existing front matter.
+
+    Args:
+        root: Workspace containing project configuration and the cover logo.
+        stem: Artifact name selecting the report, AI usage or history title.
+        content: Markdown document with optional JSON front matter.
+        template_key: Submission template supplying the main report title.
+    Returns:
+        Markdown with merged cover metadata and its original body.
+    """
     config = load_config(root)
-    title = {"report": config["templates"]["template0"]["title"],
+    title = {"report": config["templates"][template_key]["title"],
              "ai-usage": "Báo cáo sử dụng AI", "commit-history": "Git commit history"}[stem]
     metadata = {"title": title, "project": config["name"],
                 "cover-project": f"{config['name'].upper()} – NHÓM {config['groupId']}",
@@ -71,6 +81,56 @@ def prepare_markdown(document: dict) -> None:
     document["blocks"] = rewrite(document["blocks"])
 
 
+def decorate_requirements_table(table: list) -> None:
+    """Turn dash-separated detail cells into lists and merge consecutive groups.
+
+    Source cells start with ``- ``; a standalone dash separates each next item.
+    Work with inline nodes so emphasis, links and punctuation remain intact.
+
+    Args:
+        table: Pandoc Table contents with group, function and detail columns.
+    Returns:
+        None; updates detail lists and consecutive group cells in place.
+    """
+    for body in table[4]:
+        previous_group = None
+        group_cell = None
+        for _, cells in body[3]:
+            if len(cells) != 3:
+                continue
+            detail = cells[2][-1]
+            if len(detail) == 1 and detail[0]['t'] in ('Plain', 'Para'):
+                inlines = detail[0]['c']
+                if inlines and inlines[0] == {'t': 'Str', 'c': '-'}:
+                    items = []
+                    current = []
+                    for index, inline in enumerate(inlines[1:], 1):
+                        separator = (inline == {'t': 'Str', 'c': '-'}
+                                     and inlines[index - 1]['t'] == 'Space'
+                                     and index + 1 < len(inlines)
+                                     and inlines[index + 1]['t'] == 'Space')
+                        if separator:
+                            while current and current[-1]['t'] == 'Space':
+                                current.pop()
+                            if current:
+                                items.append([{'t': 'Plain', 'c': current}])
+                            current = []
+                        elif current or inline['t'] != 'Space':
+                            current.append(inline)
+                    if current:
+                        items.append([{'t': 'Plain', 'c': current}])
+                    if items:
+                        detail[:] = [{'t': 'BulletList', 'c': items}]
+            group = plain_text(cells[0][-1])
+            if group and group == previous_group:
+                group_cell[2] += 1
+                cells.pop(0)
+            else:
+                previous_group = group
+                group_cell = cells[0]
+                group_cell[0][1].append('requirement-group')
+
+
 def decorate_document(document: dict, stem: str, *, headings: bool = True) -> None:
     """Decorate headings, tables and figures in document for stem. Returns: None; edits AST in place.
 
@@ -79,6 +139,13 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
     caption_number = 0
     figure_number = 0
     section = "Bảng dữ liệu"
+    if headings and stem == 'report':
+        active_section = ''
+        for index, block in enumerate(document['blocks']):
+            if block['t'] == 'Header':
+                active_section = plain_text(block['c'][2])
+            elif block['t'] == 'BulletList' and active_section.endswith('Đặc tả yêu cầu phi chức năng'):
+                document['blocks'][index] = {'t': 'Div', 'c': [['', ['requirements-nfr'], []], [block]]}
     for node in ast_nodes(document["blocks"]):
         kind = node["t"]
         if kind == "Header":
@@ -122,6 +189,10 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
             elif len(colspec) == 4 and "STT" in headers:
                 variant = "table-epics"
                 title = section.partition(" ")[2]
+            elif len(colspec) == 3 and "Nhóm chức năng" in headers and "Chi tiết" in headers:
+                variant = "table-requirements"
+                title = section.partition(" ")[2]
+                decorate_requirements_table(node['c'])
             elif len(colspec) == 3 and ("User Story" in headers or "STT" in headers):
                 variant = "table-functions"
                 title = section.partition(" ")[2]
@@ -140,6 +211,10 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
             if variant == "table-functions":
                 colspec[:] = [[alignment, {"t": "ColWidth", "c": width}]
                               for (alignment, _), width in zip(colspec, (0.07, 0.62, 0.31))]
+            if variant == "table-requirements":
+                # Pandoc truncates HTML percentages; avoid 0.58 becoming 57%.
+                colspec[:] = [[{'t': 'AlignLeft'}, {'t': 'ColWidth', 'c': nextafter(width, inf)}]
+                              for width in (0.18, 0.24, 0.58)]
             if variant == "table-ai-log":
                 colspec[:] = [[{"t": "AlignLeft"}, {"t": "ColWidth", "c": width}]
                               for width in (0.13, 0.08, 0.27, 0.14, 0.22, 0.16)]
