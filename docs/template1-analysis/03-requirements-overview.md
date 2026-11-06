@@ -1,3 +1,3 @@
 # Tổng quan yêu cầu
 
-TODO: Giới thiệu ngắn phạm vi yêu cầu của Pumo gồm 5 nhóm chức năng và các yêu cầu phi chức năng.
+Pumo hỗ trợ người dùng quản lý thu chi, phân bổ ngân sách và theo dõi tình hình tài chính cá nhân. Các yêu cầu được trình bày theo stakeholder, chức năng hệ thống và các thuộc tính chất lượng cần đáp ứng.

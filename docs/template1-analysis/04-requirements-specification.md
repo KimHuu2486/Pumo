@@ -1,3 +1,3 @@
-# Đặc tả yêu cầu
+# Phân tích yêu cầu
 
-TODO: Giới thiệu ngắn mô hình Use Case của Pumo và cách tổ chức đặc tả theo 5 nhóm chức năng.
+Mô hình Use Case thể hiện các tác nhân và mục tiêu tương tác với Pumo. Mỗi Use Case được đặc tả bằng điều kiện thực hiện, kết quả, kịch bản chính, các trường hợp thay thế và ràng buộc phi chức năng.

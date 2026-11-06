@@ -1,0 +1,48 @@
+## Đặc tả yêu cầu phi chức năng
+
+Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu năng, khả năng sử dụng, độ tin cậy, tính tương thích và khả năng bảo trì của Pumo.
+
+- **NFR-01 — Bảo mật (Security)**
+  - Mật khẩu không được lưu hoặc hiển thị dưới dạng văn bản thường.
+  - Mọi thao tác đặt hoặc đổi mật khẩu áp dụng cùng một chính sách: mật khẩu có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt.
+  - Hệ thống sử dụng JWT và Google OAuth 2.0 để xác thực.
+  - Dữ liệu truyền giữa client và server được mã hóa bằng HTTPS/TLS.
+  - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
+  - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
+  - Phiên đăng nhập của User hết hạn sau 30 ngày, phiên của Mod hết hạn sau 1 ngày.
+  - Mã OTP đặt lại mật khẩu có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
+  - Mỗi tài khoản được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
+  - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
+  - Pumi chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập.
+  - Dữ liệu gửi đến dịch vụ AI chỉ gồm ảnh, câu nhập và số liệu tổng hợp cần thiết, không kèm email hoặc họ tên.
+  - Ảnh hóa đơn được xóa sau khi người dùng xác nhận hoặc hủy bản nháp.
+
+- **NFR-02 — Hiệu năng (Performance)**
+  - Các chức năng OCR, nhập giao dịch bằng ngôn ngữ tự nhiên và duyệt biến động số dư hỗ trợ rút ngắn thao tác ghi chép giao dịch.
+  - Với ít nhất 95% số yêu cầu, trang chính phải tải xong trong 3 giây, các API nghiệp vụ ghi giao dịch, xem lịch sử và xem ngân sách phải phản hồi trong 2 giây.
+  - Pumi phải trả kết quả trong 10 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
+
+- **NFR-03 — Tính dễ sử dụng (Usability)**
+  - Giao diện Web cần rõ ràng và thích ứng với màn hình máy tính, thiết bị di động.
+  - Tài khoản mới mặc định sử dụng tiếng Việt và đơn vị tiền tệ VND.
+  - Thông báo lỗi phải chỉ rõ nội dung cần sửa.
+  - Giao dịch được nhận diện bằng AI luôn phải qua bước người dùng kiểm tra và xác nhận trước khi ghi nhận.
+  - Từ màn hình chính, người dùng có thể ghi xong một khoản chi thủ công trong tối đa 4 thao tác.
+
+- **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
+  - Số dư ví nguồn luôn không âm.
+  - Chuyển tiền giữa các ví nguồn phải bảo toàn tổng tài sản.
+  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa; ví đã phát sinh giao dịch chỉ được lưu trữ, không được xóa.
+  - Thao tác xác nhận lặp lại không được tạo thêm giao dịch hoặc trừ tiền lần nữa.
+  - Khi thiếu dữ liệu hoặc truy vấn thất bại, Pumi phải thông báo cho người dùng và không tự tạo số liệu.
+  - Cơ sở dữ liệu phải được sao lưu ít nhất mỗi ngày một lần và khôi phục được từ bản sao lưu gần nhất.
+  - Cách thực hiện sao lưu và khôi phục được trình bày trong bản thiết kế.
+
+- **NFR-05 — Tính tương thích (Compatibility)**
+  - Pumo hoạt động trên các trình duyệt hỗ trợ HTML5, CSS3 và ES6+, gồm Google Chrome, Microsoft Edge, Mozilla Firefox và Safari, trên máy tính và thiết bị di động.
+
+- **NFR-06 — Khả năng bảo trì và triển khai (Maintainability)**
+  - Hệ thống sử dụng kiến trúc phân tầng và chia mô-đun theo nhóm chức năng.
+  - Ứng dụng được đóng gói, cài đặt bằng Docker hoặc Docker Compose trên Linux Server hoặc môi trường Cloud.
+  - Mã nguồn và tài liệu được quản lý bằng Git/GitHub.
+  - Công nghệ backend và dịch vụ AI chưa được xác định.

@@ -41,7 +41,7 @@ def export_pdfs(root: Path, key: str, *, stems: tuple[str, ...] = ("report", "ai
             validate_sources(root, entry.get(category, {}))
             expected.update(entry.get(category, {}))
     validate_history_refs(root, key, state, stems)
-    teacher = key == "template0" and template_config(root, key).get("pdfRenderer") == "weasyprint"
+    teacher = template_config(root, key).get("pdfRenderer") == "weasyprint"
     helper = local_path(root, "scripts/docs/print-weasy.py" if teacher else "scripts/docs/print-pdf.mjs")
     stylesheet = local_path(root, "scripts/docs/templates/template0.css" if teacher else "scripts/docs/templates/report.css")
     for source in (helper, stylesheet):

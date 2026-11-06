@@ -346,6 +346,52 @@ td p {
   text-indent: 0;
   margin: 0 0 2pt;
 }
+.table-requirements col:nth-child(1) {
+  width: 18%;
+}
+.table-requirements col:nth-child(2) {
+  width: 24%;
+}
+.table-requirements col:nth-child(3) {
+  width: 58%;
+}
+.table-requirements td {
+  text-align: left;
+  border-left: 0.5pt solid #7f7f7f;
+}
+.table-requirements .requirement-group {
+  font-weight: bold;
+}
+.table-requirements ul {
+  margin: 0;
+  padding-left: 9pt;
+}
+.table-requirements li {
+  margin: 0 0 4pt;
+}
+.table-requirements li,
+.requirements-nfr li {
+  list-style: none;
+  position: relative;
+}
+.table-requirements li::before,
+.requirements-nfr li::before {
+  content: '- ';
+  position: absolute;
+  left: -9pt;
+  top: 0;
+  width: 9pt;
+}
+.requirements-nfr li {
+  text-align: left;
+  margin-bottom: 5pt;
+}
+.requirements-nfr > ul {
+  padding-left: 12pt;
+}
+.requirements-nfr ul ul {
+  padding-left: 14pt;
+}
 .table-members td {
   text-align: center !important;
 }

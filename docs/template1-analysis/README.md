@@ -1,30 +1,51 @@
 # Requirements Analysis
 
-Bản nháp Template 1 (Phân tích yêu cầu) của Nhóm 9. [Thứ tự báo cáo](index.md) là danh sách file được ghép, không phải mục lục viết tay. Năm file section gốc giữ heading cấp 1; nội dung lớn nằm trong thư mục cùng tên (bỏ `.md`), mỗi file con bắt đầu bằng heading đúng cấp thụt lề của nó trong `index.md`.
+Bản nháp Template 1 (Phân tích yêu cầu) của Nhóm 9. [index.md](index.md) xác định thứ tự ghép báo cáo. Năm mục chính giữ heading cấp 1; các subsection ở file riêng trong thư mục cùng tên với mục chính.
 
-| Mục                         | File / thư mục                                               | Heading mở đầu | Phụ trách                      |
-| --------------------------- | ------------------------------------------------------------ | -------------- | ------------------------------ |
-| 1. Bảng đánh giá thành viên | `01-member-assessment.md`                                    | H1             | Cả nhóm xác nhận               |
-| 2. Mô tả bài toán           | `02-problem-description.md`                                  | H1             | Bùi Phương Nam                 |
-| 3.1 Stakeholder             | `03-requirements-overview/01-stakeholders.md`                | H2             | Bùi Phương Nam, Phan Ngọc Thức |
-| 3.2.1 Yêu cầu chức năng     | `03-requirements-overview/04..08-fr-*.md` (mỗi Epic 1 file)  | H4             | Chủ Epic tương ứng             |
-| 3.2.2 Yêu cầu phi chức năng | `03-requirements-overview/09-non-functional-requirements.md` | H3             | Bùi Phương Nam, Phan Ngọc Thức |
-| 4.1 Sơ đồ Use Case          | `04-requirements-specification/01-use-case-diagram.md`       | H2             | Cả nhóm                        |
-| 4.2 Đặc tả Use Case         | `04-requirements-specification/03..07-uc-*.md`               | H3 (UC là H4)  | Chủ Epic tương ứng             |
-| 5. Bản mẫu (Prototype)      | `05-prototype/01..05-*.md`                                   | H2             | Chủ Epic, UI do Nhất và Hữu    |
+| Mục                              | File hoặc thư mục                                                   | Heading mở đầu |
+| -------------------------------- | ------------------------------------------------------------------- | -------------- |
+| 1. Bảng đánh giá thành viên      | `01-member-assessment.md`                                           | H1             |
+| 2. Mô tả bài toán                | `02-problem-description.md`                                         | H1             |
+| 3.1 Stakeholder                  | `03-requirements-overview/01-stakeholders.md`                       | H2             |
+| 3.2 Đặc tả yêu cầu chức năng     | `03-requirements-overview/02-functional-requirements.md`            | H2             |
+| 3.3 Đặc tả yêu cầu phi chức năng | `03-requirements-overview/03-non-functional-requirements.md`        | H2             |
+| 4.1 Mô hình Use Case             | `04-requirements-specification/01-use-case-diagram.md`              | H2             |
+| 4.2 Đặc tả Use Case              | `04-requirements-specification/02-use-case-specifications.md`       | H2             |
+| 4.2.1–4.2.20 Use Case            | `04-requirements-specification/use-case-01.md` đến `use-case-20.md` | H3             |
+| 5. Bản mẫu (Prototype)           | `05-prototype/`                                                     | H2             |
 
-Chủ Epic: 1 — Nguyễn Đắc Nhất; 2 — Bùi Phương Nam; 3, 4 — Phan Ngọc Thức; 5 — Trần Kim Hữu.
+Mục 3.2 dùng mã `FR-<nhóm>-<nn>`; mục 3.3 dùng mã `NFR-<nn>`. Các nhóm chức năng được trình bày trong cùng file yêu cầu chức năng, không tạo heading theo Epic. Mỗi Use Case có một file riêng; số mục `4.2.x` được sinh theo thứ tự trong `index.md`, không phải mã nghiệp vụ của Use Case.
 
-Quy ước mã (cần cả nhóm chốt):
+Mục 3.2 dùng một bảng với ba cột `Nhóm chức năng`, `Chức năng`, `Chi tiết`. Lặp lại tên nhóm ở mỗi dòng nguồn; bộ xuất gộp các ô nhóm liên tiếp có cùng tên. Trong ô Chi tiết, bắt đầu mỗi ý bằng dấu `- `, ví dụ `- Ý thứ nhất. - Ý thứ hai.`; bản HTML/PDF chuyển các ý này thành danh sách, với độ rộng cột lần lượt 18%, 24%, 58%. Không dùng dấu gạch ngang đứng riêng để nối câu trong ô này vì nó được hiểu là dấu tách ý. Mục 3.3 dùng danh sách lồng nhau: mỗi nhóm NFR là một mục in đậm, từng yêu cầu là một mục con.
 
-- Yêu cầu chức năng `FR-<nhóm>-<nn>`, quy định `QĐ-<nhóm>-<nn>`, biểu mẫu `BM-<nhóm>-<nn>`, yêu cầu phi chức năng `NFR-<nn>`.
-- Use Case `U<nhóm><nn>` (ví dụ `U201`); mỗi Use Case là một heading cấp 4 kèm bảng theo [mẫu đặc tả Use Case](use-cases/use-case.template.md). File mẫu không nằm trong `index.md` nên không được ghép vào báo cáo; không liên kết tới nó từ các section.
+Hai mươi file Use Case hiện là khung TODO. Khi nhận một Use Case, đổi tên heading thành mục tiêu nghiệp vụ và điền bảng; giữ tên file để các liên kết không phụ thuộc tên heading. Mã Use Case có thể theo quy ước `U<nhóm><nn>` sau khi nhóm thống nhất; không suy ra mã từ vị trí file trong mục lục.
 
-Khi cộng tác:
+## Thêm Use Case mới
 
-- Chỉ sửa file thuộc Epic mình phụ trách; chỉ đổi `index.md` khi thêm, bớt hoặc đổi thứ tự file.
-- Không lặp heading cấp 1 trong file con, không bỏ qua cấp heading, không gõ số mục vào heading.
-- Lưu ảnh trong `assets/`; đường dẫn tính từ file đang viết, ví dụ `../assets/uc-wallets.png` trong file con. Không dùng HTML thô.
-- Giữ ranh giới Epic: phần hạn mức, quỹ chưa phân bổ, cảnh báo ngân sách và thống kê thuộc nhóm 3, không đặc tả trong nhóm 2.
+1. Tạo `04-requirements-specification/use-case-21.md` theo [mẫu Use Case](use-cases/use-case.template.md), với heading cấp 3, ví dụ `### Use Case 21`. Tiếp tục tăng tên file khi cần thêm Use Case 22, 23 hoặc nhiều hơn.
+2. Thêm một dòng dưới mục **4.2 Đặc tả Use Case** trong `index.md`, cùng cấp thụt lề với 20 dòng hiện tại. Không đặt dòng này sau mục 5:
 
-Bảng đánh giá cần nhóm xác nhận tỷ lệ và chữ ký. TODO là nội dung chưa hoàn thành; không điền trước kết quả hoặc mô hình chưa duyệt. Xem [hướng dẫn nộp bài](../guides/submission-guide.md) và cập nhật [AI Log](../ai-logs/README.md) trước khi nộp.
+   ```markdown
+         21. [Use Case 21](04-requirements-specification/use-case-21.md)
+   ```
+
+3. Liên kết từ một file Use Case đến file khác bằng đường dẫn tương đối, ví dụ `[Use Case 21](use-case-21.md)`. Trong `index.md`, dùng đường dẫn từ thư mục chứa `index.md` như ví dụ trên. Các liên kết này được chuyển thành anchor của báo cáo khi ghép.
+4. Chạy kiểm tra rồi dựng lại báo cáo:
+
+   ```sh
+   python3 -B scripts/docs/report.py check --links
+   python3 -B scripts/docs/report.py build --template template1 --format html
+   ```
+
+File mới phải có trong `index.md` để được ghép và liên kết trong bản xuất. Chỉ tạo file trên đĩa chưa đưa nó vào báo cáo. Không cần sửa renderer hoặc thiết lập giới hạn số lượng Use Case.
+
+## Khi cộng tác
+
+- Phân công theo subsection hoặc Use Case; cập nhật `index.md` khi thêm, bớt hoặc đổi thứ tự file.
+- Không lặp heading cấp 1 trong file con, không bỏ qua cấp heading và không gõ số mục vào heading.
+- Dùng heading riêng cho từng Use Case. Ưu tiên liên kết theo đường dẫn file, không ghi anchor viết tay vào heading; bộ đọc GFM không hỗ trợ cú pháp này. Bộ xuất tự tạo anchor và chuyển liên kết đến file thành liên kết nội bộ của báo cáo.
+- Lưu ảnh trong `assets/`; đường dẫn tính từ file đang viết, ví dụ `../assets/use-case-01.png` từ file Use Case. Không dùng HTML thô.
+- Không đưa file mẫu vào `index.md` hoặc liên kết đến file mẫu từ nội dung báo cáo.
+- Bảng đánh giá cần nhóm xác nhận tỷ lệ và chữ ký. TODO là nội dung chưa hoàn thành; không điền trước kết quả hoặc mô hình chưa duyệt.
+
+Xem [hướng dẫn nộp bài](../guides/submission-guide.md) và cập nhật [AI Log](../ai-logs/README.md) trước khi nộp.

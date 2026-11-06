@@ -425,7 +425,7 @@ def report_styles(root: Path, key: str | None = None) -> list[Path]:
     Raises:
         ValueError: If a presentation source is absent or unsafe.
     """
-    teacher = key == "template0" and template_config(root, key).get("presentation") == "teacher"
+    teacher = key is not None and template_config(root, key).get("presentation") == "teacher"
     name = "template0" if teacher else "report"
     paths = [local_path(root, f"scripts/docs/templates/{name}.{extension}") for extension in ("html", "css")]
     if teacher:
@@ -494,10 +494,10 @@ def render(root: Path, output: Path, stem: str, content: str, format_name: str, 
     markdown = output / f"{stem}.md"
     reader = "markdown-raw_html"
     markdown_content = content
-    teacher = template_key == "template0" and template_config(root, template_key).get("presentation") == "teacher"
+    teacher = template_key is not None and template_config(root, template_key).get("presentation") == "teacher"
     if teacher:
         from teacher_layout import document_metadata
-        content = document_metadata(root, stem, content)
+        content = document_metadata(root, stem, content, template_key=template_key)
     if report:
         document, markdown_document = numbered_report(root, content)
         if teacher:

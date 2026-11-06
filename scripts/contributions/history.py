@@ -113,8 +113,9 @@ def literal_cell(value: str) -> str:
     return re.sub(r"([\\`*_\[\]!])", r"\\\1", escape_cell(value))
 
 
-def build_all_refs(root: Path, key: str, config: dict, format_name: str, engine: str | None) -> None:
-    """Render one deduplicated graph and member counts from all local refs.
+def build_graph_history(root: Path, key: str, config: dict, format_name: str, engine: str | None,
+                        *, revision: str | None = None, start_sha: str | None = None, end_sha: str | None = None) -> None:
+    """Render a graph and member counts from all refs or a resolved commit range.
 
     Args:
         root: Checked project repository.
@@ -122,14 +123,19 @@ def build_all_refs(root: Path, key: str, config: dict, format_name: str, engine:
         config: Project configuration containing confirmed member identities.
         format_name: Requested md, html or pdf format.
         engine: Optional explicitly selected Pandoc PDF engine.
+        revision: Resolved range; None keeps the all-refs behavior.
+        start_sha: Exclusive baseline for range snapshot metadata.
+        end_sha: Inclusive endpoint for range snapshot metadata.
     Returns:
         None; records artifacts only if refs and HEAD remain unchanged.
     """
     before = git_scope_snapshot(root)
+    scope = before if revision is None else {"startSha": start_sha, "endSha": end_sha}
+    selection = ["--all"] if revision is None else [revision]
     mapping = author_mapping(config)
     counts = {member["studentId"]: 0 for member in config["members"]}
     unknown = {}
-    raw = git(root, ["-c", "log.showSignature=false", "log", "--all", "--format=%H%x00%an%x00%ae", "--"])
+    raw = git(root, ["-c", "log.showSignature=false", "log", *selection, "--format=%H%x00%an%x00%ae", "--"])
     for line in raw.splitlines():
         _, name, email = line.split("\0", 2)
         owner = author_owner(mapping, name, email)
@@ -142,8 +148,15 @@ def build_all_refs(root: Path, key: str, config: dict, format_name: str, engine:
     content += "| MSSV | Họ và tên | Git username | Số commit | Đóng góp (%) | Chữ ký |\n| --- | --- | --- | --- | --- | --- |\n"
     for member in config["members"]:
         cells = [literal_cell(member[field]) for field in ("studentId", "name", "github")]
-        content += "| " + " | ".join([*cells, str(counts[member["studentId"]]), "100%", ""]) + " |\n"
+        contribution = "100%" if revision is None else ""
+        content += "| " + " | ".join([*cells, str(counts[member["studentId"]]), contribution, ""]) + " |\n"
     content += "\n"
+    if revision is not None:
+        if key == "template1":
+            content += "Phạm vi: kể từ commit cuối cùng được khai báo trong Template 0 đến commit mới nhất.\n\n"
+        else:
+            content += f"Phạm vi: {start_sha or 'từ commit đầu tiên'} (loại trừ mốc đầu nếu có) → {end_sha} (bao gồm).\n\n"
+        content += "Số commit không thay thế đánh giá chất lượng đóng góp; tỷ lệ và chữ ký chờ nhóm xác nhận.\n\n"
     if unknown:
         content += "Author Chưa ánh xạ (vẫn có mặt trong lịch sử và tổng số commit):\n\n"
         content += "| Author | Email | Số commit |\n| --- | --- | --- |\n"
@@ -151,8 +164,12 @@ def build_all_refs(root: Path, key: str, config: dict, format_name: str, engine:
             content += f"| {literal_cell(name)} | {literal_cell(email)} | {count} |\n"
         content += "\n"
     content += "# Lịch sử commit\n\n"
-    content += "Lệnh thực hiện: `git log --graph --all --stat`\n\n"
-    graph = git(root, ["-c", "log.showSignature=false", "log", "--graph", "--all", "--stat", "--format=medium", "--no-color", "--no-abbrev", "--no-decorate", "--"])
+    selection_label = "--all" if revision is None else revision
+    if revision is None:
+        content += f"Lệnh thực hiện: `git log --graph {selection_label} --stat`\n\n"
+    else:
+        content += f"Lệnh thực hiện:\n\n```\ngit log --graph {selection_label} --stat\n```\n\n"
+    graph = git(root, ["-c", "log.showSignature=false", "log", "--graph", *selection, "--stat", "--format=medium", "--no-color", "--no-abbrev", "--no-decorate", "--"])
     # Color flags stop Git-generated escapes; remove any terminal controls supplied
     # by an untrusted author/message as well. Fences exceed every embedded run.
     graph = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))", "", graph)
@@ -167,13 +184,13 @@ def build_all_refs(root: Path, key: str, config: dict, format_name: str, engine:
     sources = [root / "project.config.json"]
     if rendered_format == "html":
         sources += report_styles(root, key)
-    record_artifacts(root, key, "commit-history", sources, artifacts, {"scope": before})
+    record_artifacts(root, key, "commit-history", sources, artifacts, {"scope": scope})
     if html_pdf:
         from pdf_export import export_pdfs
         export_pdfs(root, key, stems=("commit-history",))
         if git_scope_snapshot(root) != before:
             raise ValueError("Git refs hoặc HEAD đã thay đổi trong khi xuất PDF lịch sử; cần build lại")
-    print(f"Đã trích xuất {len(raw.splitlines())} commit thật; phạm vi all-refs.")
+    print(f"Đã trích xuất {len(raw.splitlines())} commit thật; phạm vi {selection_label}.")
     if unknown:
         print("CẢNH BÁO: có author chưa ánh xạ; kiểm tra sẵn sàng nộp sẽ thất bại.")
 
@@ -206,7 +223,7 @@ def build_history(root: Path, key: str, start: str | None, end: str | None, from
     if selected_scope == "all-refs":
         if start is not None or end is not None or from_root:
             raise ValueError("Không kết hợp all-refs với --from/--to/--from-root")
-        build_all_refs(root, key, config, format_name, engine)
+        build_graph_history(root, key, config, format_name, engine)
         return
     if not from_root and start is None:
         from_root = bool(settings.get("fromRoot", False))
@@ -223,6 +240,11 @@ def build_history(root: Path, key: str, start: str | None, end: str | None, from
         if result.returncode:
             raise ValueError("Mốc đầu phải là tổ tiên của mốc cuối")
     revision = f"{start_sha}..{end_sha}" if start_sha else end_sha
+    # Preserve the existing explicit-range override of all-refs templates.
+    if settings.get("presentation") == "teacher" and settings.get("historyScope", "range") == "range":
+        build_graph_history(root, key, config, format_name, engine,
+                            revision=revision, start_sha=start_sha, end_sha=end_sha)
+        return
     # Only form web links from a recognized GitHub remote; never expose remote credentials.
     try:
         remote = git(root, ["remote", "get-url", "origin"])

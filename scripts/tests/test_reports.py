@@ -28,7 +28,8 @@ class ReportToolsTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.config = json.loads((ROOT / "project.config.json").read_text())
         # These fixtures exercise the unchanged legacy renderer and range contracts.
-        self.config["templates"]["template0"].update(presentation="legacy", pdfRenderer="chromium", historyScope="range")
+        for settings in self.config["templates"].values():
+            settings.update(presentation="legacy", pdfRenderer="chromium", historyScope="range")
         sections = {
             "template0": ["member-assessment", "problem-statement", "proposed-solution", "development-plan", "staffing-and-costs"],
             "template1": ["member-assessment", "problem-description", "requirements-overview", "requirements-specification", "prototype"],
