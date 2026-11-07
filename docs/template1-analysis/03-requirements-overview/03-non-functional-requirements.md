@@ -14,13 +14,15 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Mỗi tài khoản được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
   - Pumi chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập.
+  - Bản thường giới hạn 15 lượt sử dụng Pumi/người dùng/ngày.
+  - Pumi chỉ truy cập camera sau khi người dùng cho phép; chỉ gửi ảnh được chọn dùng để nhận diện và đóng camera khi rời luồng chụp.
   - Dữ liệu gửi đến dịch vụ AI chỉ gồm ảnh, câu nhập và số liệu tổng hợp cần thiết, không kèm email hoặc họ tên.
   - Ảnh hóa đơn được xóa sau khi người dùng xác nhận hoặc hủy bản nháp.
 
 - **NFR-02 — Hiệu năng (Performance)**
   - Các chức năng OCR, nhập giao dịch bằng ngôn ngữ tự nhiên và duyệt biến động số dư hỗ trợ rút ngắn thao tác ghi chép giao dịch.
   - Với ít nhất 95% số yêu cầu, trang chính phải tải xong trong 3 giây, các API nghiệp vụ ghi giao dịch, xem lịch sử và xem ngân sách phải phản hồi trong 2 giây.
-  - Pumi phải trả kết quả trong 10 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
+  - Pumi phải trả kết quả trong 5 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
 
 - **NFR-03 — Tính dễ sử dụng (Usability)**
   - Giao diện Web cần rõ ràng và thích ứng với màn hình máy tính, thiết bị di động.
