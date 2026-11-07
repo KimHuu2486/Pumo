@@ -20,7 +20,8 @@
     "report:ai": "python3 scripts/docs/report.py ai --template template0",
     "contributions": "python3 scripts/contributions/history.py --template template0",
     "submission:check": "python3 scripts/submission/package.py check --template template0",
-    "submission:zip": "python3 scripts/submission/package.py zip --template template0 --pdf"
+    "submission:zip": "python3 scripts/submission/package.py zip --template template0 --pdf",
+    "test:api": "dotnet test tests/api/Pumo.Api.Tests.csproj"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -30,8 +31,6 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.7",
     "prettier": "3.9.10",
-    "prisma": "7.10.1",
-    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.0",
     "vitest": "5.0.5"

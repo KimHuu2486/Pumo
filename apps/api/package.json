@@ -4,17 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "tsx watch src/server.ts"
-  },
-  "dependencies": {
-    "@prisma/client": "7.10.1",
-    "@pumo/shared": "workspace:*",
-    "express": "5.3.0",
-    "zod": "4.6.7"
-  },
-  "devDependencies": {
-    "@types/express": "5.0.6"
+    "build": "dotnet build Pumo.Api.csproj",
+    "dev": "dotnet watch --project Pumo.Api.csproj --non-interactive run --no-launch-profile"
   }
 }
