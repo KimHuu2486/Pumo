@@ -2,7 +2,7 @@
 
 | Thuộc tính              | Nội dung                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Use case ID             | U206                                                                                                          |
+| Use case ID             | U207                                                                                                          |
 | Tên Use Case            | Ghi nhận khoản thu thủ công                                                                                   |
 | Tóm tắt                 | Người dùng nhập khoản thu vào ví nguồn chưa liên kết để ghi lại thu nhập và cập nhật tăng số dư ví nhận tiền. |
 | Tác nhân                | TODO                                                                                                          |
