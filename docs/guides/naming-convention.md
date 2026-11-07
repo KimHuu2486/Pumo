@@ -8,9 +8,10 @@
 | Function, variable        | camelCase: `calculateBalance`, `currentBalance` |
 | Hằng toàn cục bất biến    | UPPER_SNAKE_CASE: `MAX_RETRY_COUNT`             |
 | React hook                | `useWallets`                                    |
-| Database model/table      | Theo schema Prisma đã được nhóm duyệt           |
+| C# type và phương thức    | PascalCase: `PumoDbContext`, `SaveChangesAsync` |
+| Database model/table      | Theo mô hình EF Core đã được nhóm duyệt         |
 | API route                 | kebab-case: `/source-wallets`                   |
-| Test file                 | `*.test.ts`, `*.spec.ts`                        |
+| Test file                 | `*.test.ts`, `*.spec.ts`, `*Tests.cs`           |
 | Requirement ID            | `FR-001`, `NFR-001`                             |
 | Use Case ID               | `UC-001`                                        |
 | Test Case ID              | `TC-001`                                        |

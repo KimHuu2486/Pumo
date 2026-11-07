@@ -9,7 +9,7 @@
 
 ## Công việc
 
-1. Tạo monorepo pnpm: React/TypeScript/Vite/Tailwind, Express/TypeScript/Zod, PostgreSQL/Prisma, shared contract tối thiểu; module dự kiến chưa có nghiệp vụ.
+1. Tạo monorepo pnpm: React/TypeScript/Vite/Tailwind, ASP.NET Core/C# trên .NET 10, PostgreSQL 18/EF Core qua Npgsql và schema dùng ở phía web; module dự kiến chưa có nghiệp vụ.
 2. Tạo bốn template theo DOCX; Template 0 đủ heading và placeholder, Template 1–3 chỉ skeleton. Không tự viết Use Case, ERD, Class Diagram, Test Case hoặc kết quả.
 3. Tạo bốn AI Log Template 0 chỉ có định danh và biểu mẫu trống; chuẩn bị mẫu dùng chung cho các đợt sau.
 4. Tạo handbook, GitHub templates, RTM, change log và ADR template; giữ nội dung ngắn và nghĩa vụ khai báo AI trung thực.
@@ -23,7 +23,7 @@
 - Requirement và bốn DOCX NMCNPM là nguồn chính; proposal chỉ là draft. Phạm vi nghiệp vụ và phân nhóm chức năng chưa duyệt.
 - Bảo toàn toàn bộ nguồn trong `references/`; không tự tải hoặc di chuyển nguồn.
 - Script chỉ ghi trong output của dự án, xử lý đường dẫn an toàn; bản Markdown và HTML dùng cùng nguồn và assets.
-- Mọi file code có documentation header; hàm có JSDoc/docstring mô tả chức năng, input và output.
+- Mọi file code có documentation header. Dùng JSDoc, docstring hoặc XML documentation theo ngôn ngữ để mô tả chức năng, đầu vào và đầu ra.
 - Dependency chỉ cài sau khi trình danh sách và được đồng ý; không tự cài PDF engine, tạo Git repository, commit, push hoặc sửa remote.
 
 ## Tiêu chí nghiệm thu
