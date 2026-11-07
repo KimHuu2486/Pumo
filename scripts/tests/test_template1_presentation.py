@@ -158,5 +158,38 @@ class Template1PresentationTests(unittest.TestCase):
         self.assertTrue(all(item['details']['pdfRenderer'].startswith('WeasyPrint') for item in state.values()))
 
 
+    def test_use_case_columns_are_30_70_without_changing_other_tables(self):
+        """Reserve content space only for use-case specification tables.
+
+        Returns:
+            None; checks real HTML column widths and generic-table isolation.
+        """
+        (self.root / 'docs/template1-analysis/04-requirements-specification.md').write_text(
+            '# Phân tích yêu cầu\n\n## Đặc tả Use Case\n\n'
+            '### Phân tích biến động chi tiêu cùng Pumi\n\n'
+            '| Thuộc tính | Nội dung |\n| --- | --- |\n'
+            '| Use case ID | U504 |\n'
+            '| Tên Use Case | Phân tích biến động chi tiêu cùng Pumi |\n'
+            '| Ràng buộc phi chức năng | TODO |\n\n'
+            '### Bảng thuộc tính khác\n\n'
+            '| Thuộc tính | Nội dung |\n| --- | --- |\n'
+            '| Mô tả | Bảng dữ liệu chung |\n\n'
+            '### Bảng hai cột khác\n\n'
+            '| Mã | Tên |\n| --- | --- |\n| A | B |\n'
+        )
+        output = self.build('scripts/docs/report.py', 'build')
+        content = (output / 'report.html').read_text()
+        tables = re.findall(r'<table\b[^>]*>[\s\S]*?</table>', content)
+        use_case = next(table for table in tables if 'U504' in table)
+        self.assertIn('class="table-use-case"', use_case)
+        for width in (30, 70):
+            self.assertRegex(use_case, rf'<col style="width: {width}%"\s*/>')
+        self.assertEqual(content.count('class="table-use-case"'), 1)
+        for table in tables:
+            if 'U504' not in table:
+                self.assertIn('class="table-data"', table)
+                self.assertNotIn('<colgroup>', table)
+
+
 if __name__ == '__main__':
     unittest.main()

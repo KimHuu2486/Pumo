@@ -11,25 +11,25 @@ Bản nháp Template 1 (Phân tích yêu cầu) của Nhóm 9. [index.md](index.
 | 3.3 Đặc tả yêu cầu phi chức năng | `03-requirements-overview/03-non-functional-requirements.md`        | H2             |
 | 4.1 Mô hình Use Case             | `04-requirements-specification/01-use-case-diagram.md`              | H2             |
 | 4.2 Đặc tả Use Case              | `04-requirements-specification/02-use-case-specifications.md`       | H2             |
-| 4.2.1–4.2.20 Use Case            | `04-requirements-specification/use-case-01.md` đến `use-case-20.md` | H3             |
+| 4.2.1–4.2.43 Use Case            | `04-requirements-specification/use-case-01.md` đến `use-case-43.md` | H3             |
 | 5. Bản mẫu (Prototype)           | `05-prototype/`                                                     | H2             |
 
 Mục 3.2 dùng mã `FR-<nhóm>-<nn>`; mục 3.3 dùng mã `NFR-<nn>`. Các nhóm chức năng được trình bày trong cùng file yêu cầu chức năng, không tạo heading theo Epic. Mỗi Use Case có một file riêng; số mục `4.2.x` được sinh theo thứ tự trong `index.md`, không phải mã nghiệp vụ của Use Case.
 
 Mục 3.2 dùng một bảng với ba cột `Nhóm chức năng`, `Chức năng`, `Chi tiết`. Lặp lại tên nhóm ở mỗi dòng nguồn; bộ xuất gộp các ô nhóm liên tiếp có cùng tên. Trong ô Chi tiết, bắt đầu mỗi ý bằng dấu `- `, ví dụ `- Ý thứ nhất. - Ý thứ hai.`; bản HTML/PDF chuyển các ý này thành danh sách, với độ rộng cột lần lượt 18%, 24%, 58%. Không dùng dấu gạch ngang đứng riêng để nối câu trong ô này vì nó được hiểu là dấu tách ý. Mục 3.3 dùng danh sách lồng nhau: mỗi nhóm NFR là một mục in đậm, từng yêu cầu là một mục con.
 
-Hai mươi file Use Case hiện là khung TODO. Khi nhận một Use Case, đổi tên heading thành mục tiêu nghiệp vụ và điền bảng; giữ tên file để các liên kết không phụ thuộc tên heading. Mã Use Case có thể theo quy ước `U<nhóm><nn>` sau khi nhóm thống nhất; không suy ra mã từ vị trí file trong mục lục.
+Danh mục hiện có 43 Use Case thuộc năm nhóm, với mã theo quy ước `U<nhóm><nn>`. Mỗi file đã có mã, tên và tóm tắt; các trường đặc tả còn lại là `TODO`. Heading thể hiện mục tiêu nghiệp vụ; giữ tên file để các liên kết không phụ thuộc tên heading. Không suy ra mã Use Case từ vị trí file trong mục lục.
 
 ## Thêm Use Case mới
 
-1. Tạo `04-requirements-specification/use-case-21.md` theo [mẫu Use Case](use-cases/use-case.template.md), với heading cấp 3, ví dụ `### Use Case 21`. Tiếp tục tăng tên file khi cần thêm Use Case 22, 23 hoặc nhiều hơn.
-2. Thêm một dòng dưới mục **4.2 Đặc tả Use Case** trong `index.md`, cùng cấp thụt lề với 20 dòng hiện tại. Không đặt dòng này sau mục 5:
+1. Tạo file tiếp theo, ví dụ `04-requirements-specification/use-case-44.md`, theo [mẫu Use Case](use-cases/use-case.template.md). Dùng heading cấp 3 là tên mục tiêu nghiệp vụ và điền mã đã chốt vào bảng.
+2. Thêm một dòng dưới mục **4.2 Đặc tả Use Case** trong `index.md`, cùng cấp thụt lề với 43 dòng hiện tại. Không đặt dòng này sau mục 5:
 
    ```markdown
-         21. [Use Case 21](04-requirements-specification/use-case-21.md)
+         44. [Tên Use Case](04-requirements-specification/use-case-44.md)
    ```
 
-3. Liên kết từ một file Use Case đến file khác bằng đường dẫn tương đối, ví dụ `[Use Case 21](use-case-21.md)`. Trong `index.md`, dùng đường dẫn từ thư mục chứa `index.md` như ví dụ trên. Các liên kết này được chuyển thành anchor của báo cáo khi ghép.
+3. Liên kết từ một file Use Case đến file khác bằng đường dẫn tương đối, ví dụ `[Tên Use Case](use-case-44.md)`. Trong `index.md`, dùng đường dẫn từ thư mục chứa `index.md` như ví dụ trên. Các liên kết này được chuyển thành anchor của báo cáo khi ghép.
 4. Chạy kiểm tra rồi dựng lại báo cáo:
 
    ```sh

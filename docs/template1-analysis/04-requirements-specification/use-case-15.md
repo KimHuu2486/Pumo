@@ -1,13 +1,13 @@
-### Use Case 15
+### Xóa ví
 
-| Thuộc tính              | Nội dung |
-| ----------------------- | -------- |
-| Use case ID             | TODO     |
-| Tên Use Case            | TODO     |
-| Tóm tắt                 | TODO     |
-| Tác nhân                | TODO     |
-| Điều kiện tiên quyết    | TODO     |
-| Kết quả                 | TODO     |
-| Kịch bản chính          | TODO     |
-| Kịch bản phụ            | TODO     |
-| Ràng buộc phi chức năng | TODO     |
+| Thuộc tính              | Nội dung                                                                                                                                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case ID             | U204                                                                                                                                                                                                                                               |
+| Tên Use Case            | Xóa ví                                                                                                                                                                                                                                             |
+| Tóm tắt                 | Người dùng xóa các ví nguồn, ví mục đích không còn sử dụng: Ví đã có lịch sử giao dịch → Lưu trữ trong 30 ngày trước khi xóa hẳn (người dùng có thể vào mục lưu trữ để khôi phục trước thời gian); Ví chưa có giao dịch phát sinh → Xóa hoàn toàn. |
+| Tác nhân                | TODO                                                                                                                                                                                                                                               |
+| Điều kiện tiên quyết    | TODO                                                                                                                                                                                                                                               |
+| Kết quả                 | TODO                                                                                                                                                                                                                                               |
+| Kịch bản chính          | TODO                                                                                                                                                                                                                                               |
+| Kịch bản phụ            | TODO                                                                                                                                                                                                                                               |
+| Ràng buộc phi chức năng | TODO                                                                                                                                                                                                                                               |

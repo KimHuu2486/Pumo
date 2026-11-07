@@ -346,6 +346,12 @@ td p {
   text-indent: 0;
   margin: 0 0 2pt;
 }
+.table-use-case col:nth-child(1) {
+  width: 30%;
+}
+.table-use-case col:nth-child(2) {
+  width: 70%;
+}
 .table-requirements col:nth-child(1) {
   width: 18%;
 }
@@ -423,6 +429,9 @@ td p {
 .table-ai-log {
   font-size: 7.15pt;
   line-height: 1.28;
+}
+.table-ai-log tbody tr {
+  break-inside: auto;
 }
 .table-ai-log th {
   font-size: 7.3pt;
