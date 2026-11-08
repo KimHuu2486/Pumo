@@ -1,7 +1,19 @@
 ## Danh sách các stakeholder
 
-TODO (Bùi Phương Nam, Phan Ngọc Thức): Liệt kê hoặc vẽ Context Diagram và giải thích vai trò của từng stakeholder.
+Stakeholder của Pumo gồm những người trực tiếp sử dụng hoặc vận hành hệ thống, bên đặt yêu cầu cho đồ án và các dịch vụ bên ngoài mà hệ thống phụ thuộc. Sơ đồ ngữ cảnh dưới đây thể hiện các tác nhân trao đổi dữ liệu trực tiếp với Pumo và luồng dữ liệu vào, ra giữa từng tác nhân với hệ thống.
 
-| STT | Stakeholder | Mô tả |
-| :-: | :---------- | :---- |
-|  1  | TODO        | TODO  |
+![Sơ đồ ngữ cảnh các stakeholder của Pumo](../assets/stakeholder-context-diagram.png)
+
+_Ghi chú:_ Giảng viên hướng dẫn và nhóm phát triển là stakeholder của dự án nhưng không trực tiếp tương tác với hệ thống khi vận hành, nên không xuất hiện trong sơ đồ. Ngân hàng và ví điện tử trao đổi dữ liệu với Pumo thông qua SePay.
+
+| STT | Stakeholder                 | Mô tả                                                                                                                                                                                                                                                                   |
+| :-: | :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|  1  | Người dùng (User)           | Học sinh, sinh viên, người đi làm trẻ và các cá nhân cần quản lý tài chính. Người dùng ghi chép thu chi, quản lý ví nguồn và ví mục đích, lập ngân sách, theo dõi lịch định kỳ và trao đổi với trợ lý Pumi. Mỗi người dùng chỉ truy cập dữ liệu của tài khoản mình.     |
+|  2  | Mod                         | Tài khoản do nhóm vận hành cấp quyền trực tiếp trong cơ sở dữ liệu. Mod làm việc trên Mod Portal: tìm tài khoản User, khóa hoặc mở khóa kèm lý do, xem nhật ký hoạt động và xử lý cảnh báo hành vi bất thường. Mod không xem hoặc sửa dữ liệu tài chính của người dùng. |
+|  3  | Nhóm phát triển và vận hành | Nhóm 9 phân tích, thiết kế, cài đặt, kiểm thử và triển khai Pumo. Nhóm cấp tài khoản Mod, sao lưu và khôi phục cơ sở dữ liệu, theo dõi hạn mức sử dụng các dịch vụ bên ngoài.                                                                                           |
+|  4  | Giảng viên hướng dẫn        | Đặt yêu cầu và biểu mẫu tài liệu cho đồ án, theo dõi tiến độ qua các đợt nộp và đánh giá sản phẩm.                                                                                                                                                                      |
+|  5  | SePay                       | Dịch vụ trung gian kết nối tài khoản ngân hàng và ví điện tử. SePay đẩy biến động số dư về Pumo qua webhook và cung cấp dữ liệu để hệ thống lấy bổ sung các biến động còn thiếu.                                                                                        |
+|  6  | Ngân hàng và ví điện tử     | Nơi lưu giữ tiền thực tế của người dùng và là nguồn gốc dữ liệu biến động số dư của ví liên kết. Pumo không sửa số tiền hoặc xóa dữ liệu gốc này.                                                                                                                       |
+|  7  | Google                      | Cung cấp đăng nhập bằng Google OAuth 2.0 và xác nhận email của tài khoản Google.                                                                                                                                                                                        |
+|  8  | Dịch vụ AI bên ngoài        | Dự kiến dùng Google Gemini API để nhận diện ảnh hóa đơn, phân tích câu tiếng Việt và hỗ trợ hỏi đáp cho Pumi. Dịch vụ chỉ nhận ảnh, câu nhập và số liệu tổng hợp cần thiết, không nhận email hoặc họ tên người dùng.                                                    |
+|  9  | Dịch vụ email               | Gửi mã OTP đặt lại mật khẩu đến email người dùng đã đăng ký.                                                                                                                                                                                                            |

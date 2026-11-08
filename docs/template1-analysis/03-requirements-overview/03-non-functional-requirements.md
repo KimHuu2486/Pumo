@@ -13,6 +13,9 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Mã OTP đặt lại mật khẩu có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
   - Mỗi tài khoản được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
+  - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày.
+  - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
+  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
   - Pumi chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập.
   - Bản thường giới hạn 15 lượt sử dụng Pumi/người dùng/ngày.
   - Pumi chỉ truy cập camera sau khi người dùng cho phép; chỉ gửi ảnh được chọn dùng để nhận diện và đóng camera khi rời luồng chụp.
@@ -34,7 +37,8 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 - **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
   - Số dư ví nguồn luôn không âm.
   - Chuyển tiền giữa các ví nguồn phải bảo toàn tổng tài sản.
-  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa; ví đã phát sinh giao dịch chỉ được lưu trữ, không được xóa.
+  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa.
+  - Ví đã phát sinh giao dịch sau khi xóa được lưu trữ tối đa 30 ngày; khi ví bị xóa hẳn, các giao dịch của ví vẫn được giữ.
   - Thao tác xác nhận lặp lại không được tạo thêm giao dịch hoặc trừ tiền lần nữa.
   - Khi thiếu dữ liệu hoặc truy vấn thất bại, Pumi phải thông báo cho người dùng và không tự tạo số liệu.
   - Cơ sở dữ liệu phải được sao lưu ít nhất mỗi ngày một lần và khôi phục được từ bản sao lưu gần nhất.
