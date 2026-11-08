@@ -92,6 +92,12 @@ def decorate_requirements_table(table: list) -> None:
     Returns:
         None; updates detail lists and consecutive group cells in place.
     """
+    def is_item_boundary(inline):
+        """Identify spacing or break markup in inline. Returns: boundary status."""
+        return (inline['t'] in ('Space', 'SoftBreak', 'LineBreak')
+                or (inline['t'] == 'Code'
+                    and inline['c'][1] in ('<br>', '<br/>', '<br />')))
+
     for body in table[4]:
         previous_group = None
         group_cell = None
@@ -110,13 +116,15 @@ def decorate_requirements_table(table: list) -> None:
                                      and index + 1 < len(inlines)
                                      and inlines[index + 1]['t'] == 'Space')
                         if separator:
-                            while current and current[-1]['t'] == 'Space':
+                            while current and is_item_boundary(current[-1]):
                                 current.pop()
                             if current:
                                 items.append([{'t': 'Plain', 'c': current}])
                             current = []
-                        elif current or inline['t'] != 'Space':
+                        elif current or not is_item_boundary(inline):
                             current.append(inline)
+                    while current and is_item_boundary(current[-1]):
+                        current.pop()
                     if current:
                         items.append([{'t': 'Plain', 'c': current}])
                     if items:
