@@ -1,13 +1,22 @@
 ### Ghi nhận chi tiêu bằng tiền mục tiêu
 
-| Thuộc tính              | Nội dung                                                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Use case ID             | U307                                                                                                                                                |
-| Tên Use Case            | Ghi nhận chi tiêu bằng tiền mục tiêu                                                                                                                |
-| Tóm tắt                 | Người dùng ghi mới khoản chi trên ví thủ công hoặc đối chiếu khoản chi đã đồng bộ với mục tiêu để cập nhật tiền dành riêng và chỉ tính chi một lần. |
-| Tác nhân                | TODO                                                                                                                                                |
-| Điều kiện tiên quyết    | TODO                                                                                                                                                |
-| Kết quả                 | TODO                                                                                                                                                |
-| Kịch bản chính          | TODO                                                                                                                                                |
-| Kịch bản phụ            | TODO                                                                                                                                                |
-| Ràng buộc phi chức năng | TODO                                                                                                                                                |
+| Thuộc tính              | Nội dung                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case ID             | U307                                                                                                                                                                                              |
+| Tên Use Case            | Ghi nhận chi tiêu bằng tiền mục tiêu                                                                                                                                                              |
+| Tóm tắt                 | Người dùng chi từng phần trong phạm vi số tiền còn dành, bằng cách ghi mới trên ví thủ công hoặc đối chiếu khoản chi đồng bộ chưa phân loại. Yêu cầu liên quan: FR-3-06.                          |
+| Tác nhân                | Người dùng (User).                                                                                                                                                                                |
+| Điều kiện tiên quyết    | Người dùng đã đăng nhập, có mục tiêu đang hoạt động và có khoản chi thực tế cần ghi nhận hoặc đối chiếu.                                                                                          |
+| Kết quả                 | Khoản chi được gắn với mục tiêu và tính một lần. Số tiền đã dùng tăng, số tiền còn dành giảm theo số tiền chi.                                                                                    |
+| Kịch bản chính          | 1. Người dùng mở mục tiêu và chọn ghi nhận chi bằng tiền mục tiêu.                                                                                                                                |
+|                         | 2. Hệ thống hiển thị tiền mục tiêu còn lại và cách ghi theo loại ví.                                                                                                                              |
+|                         | 3. Người dùng nhập khoản chi theo [U206](use-case-16.md) trên ví thủ công hoặc chọn khoản chi đồng bộ chưa phân loại.                                                                             |
+|                         | 4. Hệ thống kiểm tra quyền, loại chi, số tiền và tiền còn dành. Người dùng kiểm tra rồi xác nhận.                                                                                                 |
+|                         | 5. Hệ thống ghi giao dịch mới qua Ví & Giao dịch hoặc gắn mục tiêu vào giao dịch đã có.                                                                                                           |
+|                         | 6. Hệ thống cập nhật số đã dùng, số còn dành và báo cáo của kỳ phát sinh. Khi đối chiếu khoản đã đồng bộ, số dư ví nguồn giữ nguyên.                                                              |
+| Kịch bản phụ            | 3a. Chưa có giao dịch đồng bộ phù hợp: cho kiểm tra đồng bộ và giữ nguyên mục tiêu.                                                                                                               |
+|                         | 4a. Khoản chi vượt số đã dành: hiển thị phần thiếu và cho bổ sung tiền mục tiêu trước khi xác nhận.                                                                                               |
+|                         | 4b. Khoản chi đồng bộ đã xác nhận phân loại vào mục đích hoặc mục tiêu khác được giữ nguyên phân loại. Nếu đã gắn đúng mục tiêu, hiển thị liên kết hiện có.                                       |
+|                         | 5a. Lưu thất bại: báo lỗi và giữ nhất quán số dư, tiền mục tiêu và liên kết.                                                                                                                      |
+| Quy tắc liên quan       | Khoản chi đồng thời hoàn thành kỳ định kỳ: [U403](use-case-34.md) hoặc [U404](use-case-35.md) tham chiếu cùng giao dịch.                                                                          |
+| Ràng buộc phi chức năng | NFR-01 — Chỉ truy cập giao dịch, ví và mục tiêu của tài khoản. NFR-04 — Không ghi trùng hoặc sửa dữ liệu ngân hàng. Khoản chi bằng tiền mục tiêu không tính đồng thời vào ngân sách thường xuyên. |
