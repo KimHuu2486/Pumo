@@ -10,8 +10,10 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
   - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
   - Phiên đăng nhập của User hết hạn sau 30 ngày, phiên của Mod hết hạn sau 1 ngày.
-  - Mã OTP đặt lại mật khẩu có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
-  - Mỗi tài khoản được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
+  - Mã OTP (xác nhận email khi đăng ký và đặt lại mật khẩu) có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
+  - Mỗi email được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
+  - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
+  - Tài khoản chỉ được tạo sau khi chủ email nhập đúng mã OTP gửi tới địa chỉ đó, nhằm chặn email rác, email không tồn tại và việc đăng ký bằng email của người khác.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
   - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày.
   - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
