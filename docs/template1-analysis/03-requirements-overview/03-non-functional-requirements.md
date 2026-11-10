@@ -53,4 +53,4 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Hệ thống sử dụng kiến trúc phân tầng và chia mô-đun theo nhóm chức năng.
   - Ứng dụng được đóng gói, cài đặt bằng Docker hoặc Docker Compose trên Linux Server hoặc môi trường Cloud.
   - Mã nguồn và tài liệu được quản lý bằng Git/GitHub.
-  - Công nghệ backend và dịch vụ AI chưa được xác định.
+  - Backend dùng ASP.NET Core trên .NET 10 và truy cập PostgreSQL 18 qua EF Core/Npgsql. Module Pumi dự kiến gọi dịch vụ Python tích hợp Gemini API. Xem mục Kiến trúc tổng thể phần mềm của Template 0.

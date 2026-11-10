@@ -29,3 +29,10 @@ submissions/**/commit-history.md
 me/
 .codex/
 submissions
+
+# .NET build outputs
+/apps/api/bin/
+/apps/api/obj/
+/tests/api/bin/
+/tests/api/obj/
+/tests/api/TestResults/
