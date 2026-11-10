@@ -7,6 +7,8 @@ import subprocess
 import unittest
 
 import test_reports
+from reporting import ast_nodes, markdown_ast
+from teacher_layout import decorate_document, decorate_requirements_table
 
 
 class Template1PresentationTests(unittest.TestCase):
@@ -103,6 +105,66 @@ class Template1PresentationTests(unittest.TestCase):
         markdown = (output / 'report.md').read_text()
         self.assertIn('OAuth 2.0.', markdown)
         self.assertIn('Giữ nguyên mã A-1.', markdown)
+
+    def test_function_table_breaks_between_items_render_clean_bullets(self):
+        """Render explicit break separators without empty lines inside list items.
+
+        Returns:
+            None; checks two BulletList items and their rendered HTML.
+        """
+        source = self.root / 'docs/template1-analysis/03-requirements-overview.md'
+        markdown = (
+            '# Tổng quan yêu cầu\n\n## Đặc tả yêu cầu chức năng\n\n'
+            '| Nhóm chức năng | Chức năng | Chi tiết |\n'
+            '| --- | --- | --- |\n'
+            '| Nhóm A | FR-1-01 | - A. <br> - B. |\n'
+        )
+        source.write_text(markdown)
+        document = markdown_ast(test_reports.ROOT, markdown)
+        decorate_document(document, 'report')
+        lists = [node for node in ast_nodes(document) if node['t'] == 'BulletList']
+        self.assertEqual(len(lists), 1)
+        self.assertEqual(lists[0]['c'], [
+            [{'t': 'Plain', 'c': [{'t': 'Str', 'c': 'A.'}]}],
+            [{'t': 'Plain', 'c': [{'t': 'Str', 'c': 'B.'}]}],
+        ])
+        output = self.build('scripts/docs/report.py', 'build')
+        html = (output / 'report.html').read_text()
+        match = re.search(r'<table[^>]*class="[^"]*table-requirements[^>]*>(.*?)</table>', html, re.S)
+        self.assertIsNotNone(match, 'Expected a functional requirements table')
+        self.assertEqual(re.findall(r'<li>(.*?)</li>', match.group(1), re.S), ['A.', 'B.'])
+
+    def test_function_table_trims_all_item_boundary_breaks(self):
+        """Trim repeated spacing and break nodes at both ends of every item.
+
+        Returns:
+            None; checks all break spellings, leading nodes and the final item.
+        """
+        markdown = (
+            '| Nhóm chức năng | Chức năng | Chi tiết |\n'
+            '| --- | --- | --- |\n'
+            '| Nhóm A | FR-1-01 | - A. - B. |\n'
+        )
+        for marker in ('<br>', '<br/>', '<br />'):
+            with self.subTest(marker=marker):
+                document = markdown_ast(test_reports.ROOT, markdown)
+                table = next(node['c'] for node in ast_nodes(document) if node['t'] == 'Table')
+                detail = table[4][0][3][0][1][2][-1]
+                boundary = [
+                    {'t': 'Space'}, {'t': 'SoftBreak'}, {'t': 'LineBreak'},
+                    {'t': 'Code', 'c': [['', [], []], marker]}, {'t': 'Space'},
+                ]
+                detail[0]['c'] = [
+                    {'t': 'Str', 'c': '-'}, *boundary,
+                    {'t': 'Str', 'c': 'A.'}, *boundary,
+                    {'t': 'Str', 'c': '-'}, *boundary,
+                    {'t': 'Str', 'c': 'B.'}, *boundary,
+                ]
+                decorate_requirements_table(table)
+                self.assertEqual(detail, [{'t': 'BulletList', 'c': [
+                    [{'t': 'Plain', 'c': [{'t': 'Str', 'c': 'A.'}]}],
+                    [{'t': 'Plain', 'c': [{'t': 'Str', 'c': 'B.'}]}],
+                ]}])
 
     def test_ai_and_range_history_use_teacher_layout_without_widening_git_scope(self):
         """Keep draft AI logs renderable and exclude the baseline commit from graph/counts.

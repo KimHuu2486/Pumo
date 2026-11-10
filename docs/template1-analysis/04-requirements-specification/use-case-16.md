@@ -1,13 +1,27 @@
 ### Ghi nhận khoản chi thủ công
 
-| Thuộc tính              | Nội dung                                                                                                                            |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Use case ID             | U206                                                                                                                                |
-| Tên Use Case            | Ghi nhận khoản chi thủ công                                                                                                         |
-| Tóm tắt                 | Người dùng nhập khoản chi từ ví nguồn chưa liên kết, chọn ví mục đích và bổ sung thông tin để cập nhật số dư cùng số liệu chi tiêu. |
-| Tác nhân                | TODO                                                                                                                                |
-| Điều kiện tiên quyết    | TODO                                                                                                                                |
-| Kết quả                 | TODO                                                                                                                                |
-| Kịch bản chính          | TODO                                                                                                                                |
-| Kịch bản phụ            | TODO                                                                                                                                |
-| Ràng buộc phi chức năng | TODO                                                                                                                                |
+| Thuộc tính              | Nội dung                                                                                                                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case ID             | U206                                                                                                                                                                                           |
+| Tên Use Case            | Ghi nhận khoản chi thủ công                                                                                                                                                                    |
+| Tóm tắt                 | Người dùng nhập khoản chi từ ví nguồn thủ công và chọn ví mục đích hoặc mục tiêu để dành. Hệ thống trừ số dư ví nguồn và cập nhật số liệu chi tiêu. Yêu cầu liên quan: FR-2-04.                |
+| Tác nhân                | Người dùng (User).                                                                                                                                                                             |
+| Điều kiện tiên quyết    | Người dùng đã đăng nhập, có ít nhất một ví nguồn thủ công đang sử dụng và một ví mục đích chi đang hoạt động hoặc một mục tiêu để dành đang hoạt động.                                         |
+| Kết quả                 | Khoản chi được lưu với ví nguồn, ví mục đích hoặc mục tiêu, ngày giờ và ghi chú. Số dư ví nguồn giảm đúng số tiền chi. Mức đã dùng của ví mục đích trong kỳ chứa ngày giao dịch được cập nhật. |
+| Kịch bản chính          | 1. Người dùng chọn thêm khoản chi từ màn hình chính.                                                                                                                                           |
+|                         | 2. Hệ thống hiển thị biểu mẫu, chọn sẵn ví nguồn thủ công dùng gần nhất và ngày giờ hiện tại. Danh sách chọn chỉ gồm ví nguồn thủ công đang sử dụng và ví mục đích chi đang hoạt động.         |
+|                         | 3. Người dùng nhập số tiền, chọn ví mục đích, có thể đổi ví nguồn, ngày giờ và thêm ghi chú.                                                                                                   |
+|                         | 4. Hệ thống kiểm tra số tiền lớn hơn 0, đủ trường bắt buộc, ngày giờ không sau thời điểm hiện tại và số dư ví nguồn đủ để chi.                                                                 |
+|                         | 5. Người dùng xác nhận. Hệ thống lưu giao dịch, trừ số dư ví nguồn và cập nhật [mức sử dụng ngân sách](use-case-26.md) của ví mục đích theo ngày giao dịch.                                    |
+|                         | 6. Hệ thống thông báo đã ghi và hiển thị số dư mới của ví nguồn.                                                                                                                               |
+| Kịch bản phụ            | 2a. Chưa có ví nguồn thủ công đang sử dụng: báo và cho [tạo ví nguồn](use-case-12.md).                                                                                                         |
+|                         | 3a. Người dùng chọn chi bằng tiền mục tiêu thay cho ví mục đích: áp dụng [U307](use-case-29.md).                                                                                               |
+|                         | 4a. Thiếu trường bắt buộc, số tiền không hợp lệ hoặc ngày giờ ở tương lai: chỉ rõ trường cần sửa và giữ dữ liệu đã nhập.                                                                       |
+|                         | 4b. Số dư ví nguồn không đủ: từ chối, báo số dư hiện có và giữ dữ liệu đã nhập.                                                                                                                |
+|                         | 4c. Đã đạt 200 giao dịch thủ công trong ngày: từ chối và báo giới hạn.                                                                                                                         |
+|                         | 5a. Xác nhận lặp hoặc mất phản hồi: kiểm tra kết quả lần trước, không ghi thêm giao dịch hay trừ tiền lần nữa.                                                                                 |
+|                         | 5b. Lưu thất bại: không ghi giao dịch, giữ nguyên số dư và dữ liệu đã nhập.                                                                                                                    |
+| Ràng buộc phi chức năng | NFR-01 — Bảo mật: chỉ dùng ví của tài khoản hiện tại; mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày.                                                                               |
+|                         | NFR-02 — Hiệu năng: API ghi giao dịch phản hồi trong 2 giây với ít nhất 95% yêu cầu.                                                                                                           |
+|                         | NFR-03 — Tính dễ sử dụng: từ màn hình chính, người dùng ghi xong khoản chi trong tối đa 4 thao tác.                                                                                            |
+|                         | NFR-04 — Toàn vẹn dữ liệu: số dư ví nguồn không âm; giao dịch và số dư được cập nhật nhất quán; xác nhận lặp không ghi trùng.                                                                  |

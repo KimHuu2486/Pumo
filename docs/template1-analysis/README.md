@@ -18,7 +18,7 @@ Mục 3.2 dùng mã `FR-<nhóm>-<nn>`; mục 3.3 dùng mã `NFR-<nn>`. Các nhó
 
 Mục 3.2 dùng một bảng với ba cột `Nhóm chức năng`, `Chức năng`, `Chi tiết`. Lặp lại tên nhóm ở mỗi dòng nguồn; bộ xuất gộp các ô nhóm liên tiếp có cùng tên. Trong ô Chi tiết, bắt đầu mỗi ý bằng dấu `- `, ví dụ `- Ý thứ nhất. - Ý thứ hai.`; bản HTML/PDF chuyển các ý này thành danh sách, với độ rộng cột lần lượt 18%, 24%, 58%. Không dùng dấu gạch ngang đứng riêng để nối câu trong ô này vì nó được hiểu là dấu tách ý. Mục 3.3 dùng danh sách lồng nhau: mỗi nhóm NFR là một mục in đậm, từng yêu cầu là một mục con.
 
-Danh mục hiện có 45 Use Case thuộc năm nhóm, với mã theo quy ước `U<nhóm><nn>`. Sáu Use Case Pumi U501–U506 có đầy đủ các trường đặc tả; các Use Case còn lại mới có mã, tên và tóm tắt, những trường khác còn để `TODO`. Heading thể hiện mục tiêu nghiệp vụ; giữ tên file để các liên kết không phụ thuộc tên heading. Không suy ra mã Use Case từ vị trí file trong mục lục.
+Danh mục hiện có 45 Use Case thuộc năm nhóm, với mã theo quy ước `U<nhóm><nn>`. Các Use Case U201–U212, U301–U309, U401–U407 và U501–U506 đã có đặc tả chi tiết. Các Use Case còn lại có mã, tên và tóm tắt. Những trường đặc tả khác còn để `TODO`. Heading thể hiện mục tiêu nghiệp vụ; giữ tên file để các liên kết không phụ thuộc tên heading. Không suy ra mã Use Case từ vị trí file trong mục lục.
 
 ## Thêm Use Case mới
 
