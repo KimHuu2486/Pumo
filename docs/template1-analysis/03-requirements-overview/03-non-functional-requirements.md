@@ -10,17 +10,24 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
   - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
   - Phiên đăng nhập của User hết hạn sau 30 ngày, phiên của Mod hết hạn sau 1 ngày.
-  - Mã OTP đặt lại mật khẩu có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
-  - Mỗi tài khoản được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
+  - Mã OTP (xác nhận email khi đăng ký và đặt lại mật khẩu) có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
+  - Mỗi email được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
+  - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
+  - Tài khoản chỉ được tạo sau khi chủ email nhập đúng mã OTP gửi tới địa chỉ đó, nhằm chặn email rác, email không tồn tại và việc đăng ký bằng email của người khác.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
+  - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày.
+  - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
+  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
   - Pumi chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập.
+  - Bản thường giới hạn 15 lượt sử dụng Pumi/người dùng/ngày.
+  - Pumi chỉ truy cập camera sau khi người dùng cho phép; chỉ gửi ảnh được chọn dùng để nhận diện và đóng camera khi rời luồng chụp.
   - Dữ liệu gửi đến dịch vụ AI chỉ gồm ảnh, câu nhập và số liệu tổng hợp cần thiết, không kèm email hoặc họ tên.
   - Ảnh hóa đơn được xóa sau khi người dùng xác nhận hoặc hủy bản nháp.
 
 - **NFR-02 — Hiệu năng (Performance)**
   - Các chức năng OCR, nhập giao dịch bằng ngôn ngữ tự nhiên và duyệt biến động số dư hỗ trợ rút ngắn thao tác ghi chép giao dịch.
   - Với ít nhất 95% số yêu cầu, trang chính phải tải xong trong 3 giây, các API nghiệp vụ ghi giao dịch, xem lịch sử và xem ngân sách phải phản hồi trong 2 giây.
-  - Pumi phải trả kết quả trong 10 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
+  - Pumi phải trả kết quả trong 5 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
 
 - **NFR-03 — Tính dễ sử dụng (Usability)**
   - Giao diện Web cần rõ ràng và thích ứng với màn hình máy tính, thiết bị di động.
@@ -32,7 +39,8 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 - **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
   - Số dư ví nguồn luôn không âm.
   - Chuyển tiền giữa các ví nguồn phải bảo toàn tổng tài sản.
-  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa; ví đã phát sinh giao dịch chỉ được lưu trữ, không được xóa.
+  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa.
+  - Ví đã phát sinh giao dịch sau khi xóa được lưu trữ tối đa 30 ngày; khi ví bị xóa hẳn, các giao dịch của ví vẫn được giữ.
   - Thao tác xác nhận lặp lại không được tạo thêm giao dịch hoặc trừ tiền lần nữa.
   - Khi thiếu dữ liệu hoặc truy vấn thất bại, Pumi phải thông báo cho người dùng và không tự tạo số liệu.
   - Cơ sở dữ liệu phải được sao lưu ít nhất mỗi ngày một lần và khôi phục được từ bản sao lưu gần nhất.

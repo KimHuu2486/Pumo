@@ -1,13 +1,13 @@
 ### Xem lịch sử thao tác của Mod
 
-| Thuộc tính              | Nội dung                                                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Use case ID             | U111                                                                                                              |
-| Tên Use Case            | Xem lịch sử thao tác của Mod                                                                                      |
-| Tóm tắt                 | Mod tra cứu các thao tác khóa, mở khóa tài khoản, gồm người thực hiện, tài khoản bị tác động, thời điểm và lý do. |
-| Tác nhân                | TODO                                                                                                              |
-| Điều kiện tiên quyết    | TODO                                                                                                              |
-| Kết quả                 | TODO                                                                                                              |
-| Kịch bản chính          | TODO                                                                                                              |
-| Kịch bản phụ            | TODO                                                                                                              |
-| Ràng buộc phi chức năng | TODO                                                                                                              |
+| Thuộc tính              | Nội dung                                                                                                                                                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case ID             | U111                                                                                                                                                                                                                                                  |
+| Tên Use Case            | Xem lịch sử thao tác của Mod                                                                                                                                                                                                                          |
+| Tóm tắt                 | Mod tra cứu các thao tác khóa, mở khóa tài khoản, gồm người thực hiện, tài khoản bị tác động, thời điểm và lý do.                                                                                                                                     |
+| Tác nhân                | Mod.                                                                                                                                                                                                                                                  |
+| Điều kiện tiên quyết    | Mod đã đăng nhập Mod Portal ([Đăng nhập Mod Portal](use-case-07.md)).                                                                                                                                                                                 |
+| Kết quả                 | Thành công: Mod xem được danh sách lịch sử thao tác khóa và mở khóa tài khoản; lịch sử không bị sửa hoặc xóa.                                                                                                                                         |
+| Kịch bản chính          | 1. Mod mở mục lịch sử thao tác của Mod trên Mod Portal. `<br>` 2. Backend kiểm tra vai trò Mod. `<br>` 3. Hệ thống hiển thị các bản ghi, mỗi bản ghi gồm người thực hiện, tài khoản bị tác động, loại thao tác khóa hoặc mở khóa, lý do và thời điểm. |
+| Kịch bản phụ            | 2a. Phiên hết hạn hoặc người dùng không có vai trò Mod: backend từ chối truy cập. `<br>` 3a. Chưa có thao tác nào: hệ thống hiển thị danh sách trống. `<br>` Ghi chú: Mod chỉ xem, không sửa hoặc xóa được lịch sử.                                   |
+| Ràng buộc phi chức năng | NFR-01 — Bảo mật: backend kiểm tra phiên và vai trò Mod; lịch sử chỉ cho phép xem, không sửa hoặc xóa; Mod không xem hoặc sửa dữ liệu tài chính của người dùng.                                                                                       |

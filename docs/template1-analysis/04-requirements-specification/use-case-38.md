@@ -1,13 +1,19 @@
 ### Xem và xử lý thông báo
 
-| Thuộc tính              | Nội dung                                                                                                                          |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Use case ID             | U407                                                                                                                              |
-| Tên Use Case            | Xem và xử lý thông báo                                                                                                            |
-| Tóm tắt                 | Người dùng xem nhắc lịch, cảnh báo ngân sách, phân bổ thiếu tiền hoặc lỗi đồng bộ; đánh dấu đã đọc và mở đúng nội dung cần xử lý. |
-| Tác nhân                | TODO                                                                                                                              |
-| Điều kiện tiên quyết    | TODO                                                                                                                              |
-| Kết quả                 | TODO                                                                                                                              |
-| Kịch bản chính          | TODO                                                                                                                              |
-| Kịch bản phụ            | TODO                                                                                                                              |
-| Ràng buộc phi chức năng | TODO                                                                                                                              |
+| Thuộc tính              | Nội dung                                                                                                                                                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case ID             | U407                                                                                                                                                                                                                         |
+| Tên Use Case            | Xem và xử lý thông báo                                                                                                                                                                                                       |
+| Tóm tắt                 | Người dùng xem nhắc lịch, cảnh báo ngân sách, phân bổ thiếu tiền hoặc lỗi đồng bộ; đánh dấu đã đọc và mở đúng nội dung cần xử lý. Yêu cầu liên quan: FR-4-07, FR-3-05.                                                       |
+| Tác nhân                | Người dùng (User).                                                                                                                                                                                                           |
+| Điều kiện tiên quyết    | Người dùng đã đăng nhập và mở Thông báo trong ứng dụng.                                                                                                                                                                      |
+| Kết quả                 | Hiển thị thông báo, lưu trạng thái đã đọc và cho mở nội dung liên quan.                                                                                                                                                      |
+| Kịch bản chính          | 1. Người dùng mở Thông báo.                                                                                                                                                                                                  |
+|                         | 2. Hệ thống hiển thị nhắc lịch, cảnh báo ngân sách, phân bổ thiếu tiền và lỗi đồng bộ, kèm trạng thái đã đọc.                                                                                                                |
+|                         | 3. Người dùng mở chi tiết hoặc chọn đánh dấu một hay tất cả thông báo là đã đọc.                                                                                                                                             |
+|                         | 4. Hệ thống lưu trạng thái đã đọc cho các mục được chọn.                                                                                                                                                                     |
+|                         | 5. Người dùng chọn xử lý. Hệ thống mở kỳ, ví mục đích hoặc ví nguồn tương ứng. Cảnh báo thiếu tiền mở màn hình [điều chỉnh ngân sách](use-case-24.md).                                                                       |
+| Kịch bản phụ            | 2a. Chưa có thông báo: hiển thị trạng thái trống. Nếu tải lỗi, cho thử lại.                                                                                                                                                  |
+|                         | 4a. Đánh dấu đã đọc lặp lại: giữ kết quả hiện có. Nếu lưu lỗi, hiển thị trạng thái đã lưu gần nhất.                                                                                                                          |
+|                         | 5a. Nội dung đích đã thay đổi hoặc không còn khả dụng: hiển thị trạng thái hiện tại hoặc báo không mở được.                                                                                                                  |
+| Ràng buộc phi chức năng | NFR-01 — Chỉ xem và đánh dấu thông báo của tài khoản. NFR-03 — Phân biệt thông báo đã đọc và chưa đọc, dẫn tới nội dung tương ứng. NFR-04 — Đánh dấu đã đọc không hoàn thành kỳ hoặc thay đổi giao dịch, số dư và ngân sách. |

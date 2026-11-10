@@ -1,13 +1,20 @@
 ### Theo dõi mức sử dụng ngân sách
 
-| Thuộc tính              | Nội dung                                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Use case ID             | U304                                                                                                                     |
-| Tên Use Case            | Theo dõi mức sử dụng ngân sách                                                                                           |
-| Tóm tắt                 | Người dùng xem hạn mức, số tiền đã dùng, còn lại hoặc vượt của từng mục đích trong kỳ để quyết định điều chỉnh chi tiêu. |
-| Tác nhân                | TODO                                                                                                                     |
-| Điều kiện tiên quyết    | TODO                                                                                                                     |
-| Kết quả                 | TODO                                                                                                                     |
-| Kịch bản chính          | TODO                                                                                                                     |
-| Kịch bản phụ            | TODO                                                                                                                     |
-| Ràng buộc phi chức năng | TODO                                                                                                                     |
+| Thuộc tính              | Nội dung                                                                                                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case ID             | U304                                                                                                                                                                                                            |
+| Tên Use Case            | Theo dõi mức sử dụng ngân sách                                                                                                                                                                                  |
+| Tóm tắt                 | Người dùng xem hạn mức, số tiền đã dùng, còn lại hoặc vượt của từng mục đích trong kỳ để quyết định điều chỉnh chi tiêu. Yêu cầu liên quan: FR-3-04, FR-3-05, FR-4-07.                                          |
+| Tác nhân                | Người dùng (User).                                                                                                                                                                                              |
+| Điều kiện tiên quyết    | Người dùng đã đăng nhập và có kỳ ngân sách để xem.                                                                                                                                                              |
+| Kết quả                 | Hiển thị mức dùng và trạng thái của từng mục đích, cùng tổng ngân sách của kỳ.                                                                                                                                  |
+| Kịch bản chính          | 1. Người dùng mở Ngân sách và chọn kỳ.                                                                                                                                                                          |
+|                         | 2. Hệ thống lấy hạn mức thực cấp sau điều chỉnh và các giao dịch thuộc kỳ.                                                                                                                                      |
+|                         | 3. Hệ thống hiển thị ngày bắt đầu, ngày kết thúc, Đã dùng / Hạn mức và phần còn lại hoặc vượt.                                                                                                                  |
+|                         | 4. Với hạn mức dương, hệ thống hiển thị gần hết từ 80% đến dưới 100%, hết tại 100% và vượt khi trên 100%.                                                                                                       |
+|                         | 5. Người dùng có thể mở mục đích để điều chỉnh hoặc xem cảnh báo trong [Thông báo](use-case-38.md).                                                                                                             |
+| Kịch bản phụ            | 2a. Khoản đồng bộ chưa phân loại hoặc chi bằng tiền mục tiêu được trình bày riêng trong [báo cáo](use-case-31.md), không cộng vào mức dùng của ngân sách thường xuyên.                                          |
+|                         | 3a. Hạn mức bằng 0: hiển thị chưa được cấp và số đã chi. Nếu đã chi, cảnh báo theo số tiền.                                                                                                                     |
+| Quy tắc liên quan       | Tính lại mức đã dùng của kỳ phát sinh khi giao dịch bị sửa, xóa, đồng bộ muộn hoặc được phân loại sau khi chốt kỳ. Giữ nguyên hạn mức đã cấp và lịch sử phân bổ.                                                |
+|                         | Khi mức dùng, hạn mức hoặc số dư ví nguồn thay đổi, gửi cảnh báo đủ điều kiện sang Thông báo. Nếu nguồn thiếu để bảo đảm các khoản đã dành, hiển thị số thiếu và cho mở [điều chỉnh ngân sách](use-case-24.md). |
+| Ràng buộc phi chức năng | NFR-01 — Chỉ tính dữ liệu của tài khoản hiện tại. NFR-02 — API xem ngân sách phản hồi trong 2 giây với ít nhất 95% yêu cầu. NFR-04 — Số liệu nhất quán với giao dịch và ngày phát sinh thực tế.                 |
