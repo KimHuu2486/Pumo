@@ -326,7 +326,7 @@ def check_links(root: Path) -> list[str]:
     return errors
 
 
-def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: bool = False, heading_titles: dict[Path, str] | None = None) -> tuple[str, list[Path]]:
+def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: bool = False, heading_titles: dict[Path, str] | None = None, linked_template: str | None = None, linked_sources: list[Path] | None = None) -> tuple[str, list[Path]]:
     """Chuẩn hóa link theo nguồn trước khi ghép và sao chép assets local.
 
     Args:
@@ -335,6 +335,8 @@ def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: boo
         output: Thư mục output đã được kiểm tra.
         report: Kiểm tra cấp heading của báo cáo chính, không áp dụng cho AI Log.
         heading_titles: Tiêu đề thành viên theo file nguồn AI Log, giữ ID và liên kết gốc.
+        linked_template: Đợt báo cáo để AI Log liên kết sang các section trong report.html.
+        linked_sources: Nhận các section thực sự được liên kết để lưu snapshot nguồn.
     Returns:
         Markdown ghép và danh sách nguồn assets đã sử dụng.
     Raises:
@@ -380,6 +382,8 @@ def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: boo
         first_anchors[path] = headers[0]["c"][1][0] if headers else ""
     parts = []
     assets = []
+    linked_indices = None
+    linked_anchors = {}
     for source, document in documents.items():
         for node in ast_nodes(document):
             if node["t"] not in ("Image", "Link"):
@@ -397,7 +401,22 @@ def prepare_sections(root: Path, paths: list[Path], output: Path, *, report: boo
                     raise ValueError(f"Thiếu anchor: {target}")
                 node["c"][-1][0] = "#" + (anchors[path][fragment] if fragment else first_anchors[path])
             elif path.suffix == ".md":
-                raise ValueError(f"Thêm section được liên kết vào index.md: {path.relative_to(root)}")
+                if node["t"] != "Link" or linked_template is None:
+                    raise ValueError(f"Thêm section được liên kết vào index.md: {path.relative_to(root)}")
+                if linked_indices is None:
+                    linked_indices = {section: index for index, section in enumerate(section_paths(root, linked_template), 1)}
+                if path not in linked_indices:
+                    raise ValueError(f"Section được liên kết chưa có trong index.md của {linked_template}: {path.relative_to(root)}")
+                if path not in linked_anchors:
+                    linked_document = markdown_ast(root, path.read_text(encoding="utf-8"))
+                    linked_headers = [n for n in ast_nodes(linked_document) if n["t"] == "Header"]
+                    linked_anchors[path] = {n["c"][1][0]: f"section-{linked_indices[path]}-{n['c'][1][0]}" for n in linked_headers}
+                    linked_anchors[path][""] = next(iter(linked_anchors[path].values()), "")
+                    if linked_sources is not None:
+                        linked_sources.append(path)
+                if fragment not in linked_anchors[path]:
+                    raise ValueError(f"Thiếu anchor: {target}")
+                node["c"][-1][0] = "report.html#" + linked_anchors[path][fragment]
             else:
                 relative = path.relative_to(root)
                 text_reference = relative.parts[0] == "references" and path.suffix.lower() == ".txt"

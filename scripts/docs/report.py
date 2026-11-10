@@ -73,6 +73,7 @@ def build_ai_report(root: Path, key: str, format_name: str, engine: str | None) 
         paths.append(path)
     output = output_directory(root, key)
     teacher = template_config(root, key).get("presentation") == "teacher"
+    linked_sources = []
     if teacher:
         from ai_logs import table_structure_errors
         errors = [error for path in paths for error in table_structure_errors(root, path)]
@@ -80,15 +81,18 @@ def build_ai_report(root: Path, key: str, format_name: str, engine: str | None) 
             raise ValueError("\n".join(errors))
         assessment = section_paths(root, key)[0]
         titles = {path: f"{member['name']} — {member['studentId']}" for path, member in zip(paths, config["members"])}
-        content, assets = prepare_sections(root, [assessment, *paths], output, heading_titles=titles)
+        content, assets = prepare_sections(root, [assessment, *paths], output, heading_titles=titles, linked_template=key, linked_sources=linked_sources)
     else:
-        content, assets = prepare_sections(root, paths, output)
+        content, assets = prepare_sections(root, paths, output, linked_template=key, linked_sources=linked_sources)
         content = "# Pumo — AI Usage\n\n" + content
     chromium_pdf = format_name == "pdf" and engine is None
     rendered_format = "html" if chromium_pdf and teacher else format_name
     artifacts = render(root, output, "ai-usage", content, rendered_format, engine, report=teacher, template_key=key)
     artifacts += [output / "assets" / path.relative_to(root) for path in assets]
     sources = [root / "project.config.json", *paths, *assets]
+    if linked_sources:
+        manifest = local_path(root, Path(template_config(root, key)["directory"]) / "index.md")
+        sources += [manifest, *linked_sources]
     if teacher:
         sources += [assessment, *report_styles(root, key)]
     record_artifacts(root, key, "ai-usage", sources, artifacts)

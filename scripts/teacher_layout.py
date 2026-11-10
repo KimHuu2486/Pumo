@@ -201,6 +201,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
                 variant = "table-requirements"
                 title = section.partition(" ")[2]
                 decorate_requirements_table(node['c'])
+            elif len(colspec) == 3 and "STT" in headers and "Stakeholder" in headers and "Mô tả" in headers:
+                variant = "table-stakeholders"
+                title = section.partition(" ")[2]
             elif len(colspec) == 3 and ("User Story" in headers or "STT" in headers):
                 variant = "table-functions"
                 title = section.partition(" ")[2]
@@ -224,6 +227,10 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
             if variant == "table-functions":
                 colspec[:] = [[alignment, {"t": "ColWidth", "c": width}]
                               for (alignment, _), width in zip(colspec, (0.07, 0.62, 0.31))]
+            if variant == "table-stakeholders":
+                colspec[:] = [[{'t': 'AlignLeft'}, {'t': 'ColWidth', 'c': nextafter(width, inf)}]
+                              for width in (0.07, 0.28, 0.65)]
+                colspec[0][0] = {'t': 'AlignCenter'}
             if variant == "table-requirements":
                 # Pandoc truncates HTML percentages; avoid 0.58 becoming 57%.
                 colspec[:] = [[{'t': 'AlignLeft'}, {'t': 'ColWidth', 'c': nextafter(width, inf)}]

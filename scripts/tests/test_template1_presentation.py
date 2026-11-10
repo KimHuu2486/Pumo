@@ -220,6 +220,32 @@ class Template1PresentationTests(unittest.TestCase):
         self.assertTrue(all(item['details']['pdfRenderer'].startswith('WeasyPrint') for item in state.values()))
 
 
+    def test_stakeholder_columns_reserve_space_for_descriptions_without_changing_user_stories(self):
+        """Catch stakeholder misclassification as a User Story table.
+
+        Returns:
+            None; verifies exported widths, STT alignment and User Story isolation.
+        """
+        (self.root / 'docs/template1-analysis/03-requirements-overview.md').write_text(
+            '# Tổng quan yêu cầu\n\n## Danh sách các stakeholder\n\n'
+            '| STT | Stakeholder | Mô tả |\n| :-: | --- | --- |\n'
+            '| 1 | Người dùng (User) | Người dùng ghi chép thu chi và quản lý ngân sách. |\n\n'
+            '## User Stories\n\n'
+            '| STT | Nhu cầu (User Story) | Yêu cầu |\n| :-: | --- | --- |\n'
+            '| 1 | Là người dùng, tôi muốn ghi khoản chi. | Thêm giao dịch. |\n'
+        )
+        output = self.build('scripts/docs/report.py', 'build')
+        tables = re.findall(r'<table\b[^>]*>[\s\S]*?</table>', (output / 'report.html').read_text())
+        stakeholders = next(table for table in tables if '>Stakeholder<' in table)
+        self.assertIn('class="table-stakeholders"', stakeholders)
+        for width in (7, 28, 65):
+            self.assertRegex(stakeholders, rf'<col style="width: {width}%"\s*/>')
+        self.assertIn('<td style="text-align: center;">1</td>', stakeholders)
+        stories = next(table for table in tables if 'User Story' in table)
+        self.assertIn('class="table-functions"', stories)
+        for width in (7, 62, 31):
+            self.assertRegex(stories, rf'<col style="width: {width}%"\s*/>')
+
     def test_use_case_columns_are_30_70_without_changing_other_tables(self):
         """Reserve content space only for use-case specification tables.
 

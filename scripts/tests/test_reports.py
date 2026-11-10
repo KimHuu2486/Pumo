@@ -345,6 +345,95 @@ class ReportToolsTest(unittest.TestCase):
         self.assertIn("AI Log còn trường trống", result.stderr)
         self.assertNotIn("reviewConfirmed", result.stderr)
 
+    def linked_ai_fixture(self, presentation="legacy"):
+        """Create linked Template 1 logs using presentation. Returns: log and section paths."""
+        self.config["members"] = self.config["members"][:2]
+        self.config["templates"]["template1"]["presentation"] = presentation
+        self.save_config()
+        folder = self.root / self.config["templates"]["template1"]["directory"]
+        section = folder / "04-requirements-specification/use-case-23.md"
+        section.parent.mkdir()
+        section.write_text("### Budget plan\n\nBudget specification only.\n\n#### Details\n\nDetails fixture.\n")
+        with (folder / "04-requirements-specification.md").open("a") as stream:
+            stream.write("\n## Use cases\n")
+        manifest = folder / "index.md"
+        manifest.write_text(manifest.read_text().replace(
+            "5. [prototype]", "   1. [Budget plan](04-requirements-specification/use-case-23.md)\n5. [prototype]",
+        ))
+        header = (
+            "| Công cụ, phiên bản, nền tảng | Thời gian truy cập | Prompt | Mục đích sử dụng | "
+            "Nội dung AI tạo | Phần sinh viên tự thực hiện, chỉnh sửa và kiểm chứng |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+        )
+        for member in self.config["members"]:
+            log = self.root / "docs/ai-logs/template1" / member["studentId"] / "AIlog.md"
+            log.parent.mkdir(parents=True)
+            log.write_text("# Log\n\n" + header + "| Fixture tool | Fixture time | Fixture prompt | Review | Notes | Checked |\n")
+        with log.open("a") as stream:
+            stream.write(
+                "\n[Budget](../../../template1-analysis/04-requirements-specification/use-case-23.md)\n\n"
+                "[Details](../../../template1-analysis/04-requirements-specification/use-case-23.md#details)\n\n"
+                "[Self](#log)\n"
+            )
+        return log, section
+
+    def test_ai_links_open_report_sections_without_merging_specifications(self):
+        """Catch rejection, wrong anchors and accidental inclusion of referenced specifications. Returns: None."""
+        log, section = self.linked_ai_fixture("teacher")
+        original = log.read_bytes()
+        result = self.run_cli("scripts/docs/report.py", "ai", "--template", "template1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "build/reports/template1"
+        rendered = (output / "ai-usage.html").read_text()
+        for anchor in ("section-5-budget-plan", "section-5-details"):
+            self.assertIn(f'href="report.html#{anchor}"', rendered)
+        self.assertIn('href="#section-3-log"', rendered)
+        self.assertNotIn("Budget specification only.", rendered)
+        self.assertEqual(log.read_bytes(), original)
+        state = json.loads((output / "source-snapshot.json").read_text())["ai-usage"]
+        self.assertIn(section.relative_to(self.root).as_posix(), state["sources"])
+        self.assertIn("docs/template1-analysis/index.md", state["sources"])
+        self.assertNotIn("docs/template1-analysis/02-problem-description.md", state["sources"])
+        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = (output / "report.html").read_text()
+        for anchor in ("section-5-budget-plan", "section-5-details"):
+            self.assertIn(f'id="{anchor}"', report)
+
+    def test_legacy_ai_links_open_report_sections(self):
+        """Keep legacy AI output compatible with links to report sections. Returns: None."""
+        self.linked_ai_fixture()
+        result = self.run_cli("scripts/docs/report.py", "ai", "--template", "template1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = (self.root / "build/reports/template1/ai-usage.html").read_text()
+        self.assertIn('href="report.html#section-5-details"', rendered)
+
+    def test_legacy_ai_without_report_links_does_not_require_report_sections(self):
+        """Keep standalone legacy AI logs exportable while the main report is incomplete. Returns: None."""
+        log, section = self.linked_ai_fixture()
+        log.write_text(log.read_text().split("\n[Budget]", 1)[0])
+        section.unlink()
+        result = self.run_cli("scripts/docs/report.py", "ai", "--template", "template1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / "build/reports/template1/ai-usage.html").is_file())
+
+    def test_ai_report_link_rejects_missing_fragment(self):
+        """Reject an invalid report anchor instead of emitting a broken link. Returns: None."""
+        log, _ = self.linked_ai_fixture()
+        log.write_text(log.read_text().replace(".md#details", ".md#missing-anchor"))
+        result = self.run_cli("scripts/docs/report.py", "ai", "--template", "template1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Thiếu anchor", result.stderr)
+
+    def test_ai_report_link_rejects_unlisted_markdown(self):
+        """Do not turn an unlisted Markdown file into an invented report anchor. Returns: None."""
+        _, section = self.linked_ai_fixture()
+        manifest = section.parent.parent / "index.md"
+        manifest.write_text("\n".join(line for line in manifest.read_text().splitlines() if "use-case-23.md" not in line))
+        result = self.run_cli("scripts/docs/report.py", "ai", "--template", "template1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("use-case-23.md", result.stderr)
+
     def complete_fixture(self):
         """Tạo hồ sơ fixture đầy đủ để kiểm tra độ mới, không dùng dữ liệu nhóm.
 
