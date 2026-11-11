@@ -3,17 +3,17 @@
 Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu năng, khả năng sử dụng, độ tin cậy, tính tương thích và khả năng bảo trì của Pumo.
 
 - **NFR-01 — Bảo mật (Security)**
-  - Mật khẩu được lưu bằng hàm băm dành cho mật khẩu, có salt; không lưu hoặc hiển thị dưới dạng văn bản thường và không lưu dạng có thể khôi phục mật khẩu gốc.
+  - Mật khẩu không được lưu hoặc hiển thị dưới dạng văn bản thường.
   - Mọi thao tác đặt hoặc đổi mật khẩu áp dụng cùng một chính sách: mật khẩu có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt.
   - Hệ thống sử dụng JWT và Google OAuth 2.0 để xác thực.
   - Dữ liệu truyền giữa client và server được mã hóa bằng HTTPS/TLS.
   - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
   - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
   - Phiên đăng nhập của User hết hạn sau 30 ngày, phiên của Mod hết hạn sau 1 ngày.
-  - Mã OTP (xác nhận email khi đăng ký và đặt lại mật khẩu) có hiệu lực 5 phút, chỉ dùng một lần và bị vô hiệu sau lần nhập sai thứ ba.
-  - Mỗi email được gửi mã tối đa 3 lần trong 15 phút; khi đã có 3 lần gửi trong khoảng này, yêu cầu tiếp theo bị từ chối. Gửi mã mới làm mã cũ mất hiệu lực.
+  - Mã OTP (xác nhận email khi đăng ký và đặt lại mật khẩu) có hiệu lực 5 phút, chỉ dùng một lần và được thử tối đa 3 lần.
+  - Mỗi email được yêu cầu gửi mã tối đa 3 lần trong 15 phút.
   - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
-  - Tài khoản chỉ được tạo sau khi người đăng ký nhập đúng mã OTP gửi tới email, nhằm xác minh người đăng ký có quyền truy cập email đó; OTP không bảo đảm chặn hoàn toàn đăng ký tự động hoặc email tạm thời.
+  - Tài khoản chỉ được tạo sau khi chủ email nhập đúng mã OTP gửi tới địa chỉ đó, nhằm chặn email rác, email không tồn tại và việc đăng ký bằng email của người khác.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
   - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày.
   - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
@@ -32,7 +32,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 - **NFR-03 — Tính dễ sử dụng (Usability)**
   - Giao diện Web cần rõ ràng và thích ứng với màn hình máy tính, thiết bị di động.
   - Tài khoản mới mặc định sử dụng tiếng Việt và đơn vị tiền tệ VND.
-  - Lỗi nhập liệu phải chỉ rõ nội dung cần sửa; riêng sai thông tin đăng nhập dùng thông báo chung, không cho biết trường nào sai (theo FR-1-02).
+  - Thông báo lỗi phải chỉ rõ nội dung cần sửa.
   - Giao dịch được nhận diện bằng AI luôn phải qua bước người dùng kiểm tra và xác nhận trước khi ghi nhận.
   - Từ màn hình chính, người dùng có thể ghi xong một khoản chi thủ công trong tối đa 4 thao tác.
 
