@@ -56,9 +56,8 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Backend dùng ASP.NET Core trên .NET 10 và truy cập PostgreSQL 18 qua EF Core/Npgsql. Module Pumi dự kiến gọi dịch vụ Python tích hợp Gemini API. Xem mục Kiến trúc tổng thể phần mềm của Template 0.
 
 - **NFR-07 — Hạn mức sử dụng (Usage limits)**
-  - Mỗi người dùng có tối đa 20 ví nguồn đang sử dụng.
-  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích đang sử dụng cộng lại, tính mỗi ví một lần.
-  - Ví đang lưu trữ chờ xóa hẳn không tính vào hai giới hạn trên; khi khôi phục, hệ thống kiểm tra lại giới hạn.
+  - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
+  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
   - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày. Số đếm đặt lại lúc 00:00 theo múi giờ Asia/Ho_Chi_Minh.
   - Hạn mức chỉ đếm giao dịch được tạo thủ công trên ví thủ công, kể cả giao dịch do Pumi tạo. Với khoản chuyển nội bộ, số đếm tăng theo số giao dịch thủ công được tạo ra, tức số ví thủ công tham gia: hai khi chuyển giữa hai ví thủ công, một khi chỉ một phía là ví thủ công. Giao dịch đồng bộ không tính.
   - Khi đạt hạn mức, hệ thống từ chối thao tác và thông báo hạn mức đã đạt.
