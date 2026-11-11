@@ -37,7 +37,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Số dư ví nguồn thủ công luôn không âm; hệ thống từ chối thao tác làm số dư âm.
   - Số dư ví liên kết chỉ lấy từ dữ liệu nguồn. Chỉ liên kết được ngân hàng hoặc ví điện tử nằm trong danh sách SePay hỗ trợ kết nối; hệ thống không tự sửa dữ liệu nguồn.
   - Biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ.
-  - Sau khi được phân loại là giao dịch nội bộ, hai giao dịch liên kết của khoản chuyển bảo toàn tổng tài sản. Trước khi được phân loại, biến động đồng bộ là một giao dịch bình thường và làm thay đổi tổng tài sản.
+  - Xét riêng một khoản chuyển nội bộ, hai giao dịch cùng số tiền và ngược chiều bù nhau trong tổng số dư. Khi hệ thống mới ghi nhận một phía, tổng số dư hiển thị tạm thời chỉ phản ánh biến động của phía đó. Với hai ví nguồn liên kết, bước ghép dùng hai giao dịch đã đồng bộ và giữ nguyên số dư của cả hai ví.
   - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa. Hai giao dịch liên kết của một khoản chuyển luôn cùng số tiền.
   - Việc sửa hoặc xóa giao dịch thủ công và các cập nhật số dư, ngân sách, mục tiêu, kỳ định kỳ liên quan được áp dụng cùng nhau; nếu thất bại thì toàn bộ dữ liệu giữ nguyên.
   - Ví đã phát sinh giao dịch sau khi xóa được lưu trữ tối đa 30 ngày; khi ví bị xóa hẳn, các giao dịch của ví vẫn được giữ.
