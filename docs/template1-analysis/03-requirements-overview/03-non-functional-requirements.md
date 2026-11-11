@@ -35,7 +35,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 
 - **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
   - Số dư ví nguồn thủ công luôn không âm; hệ thống từ chối thao tác làm số dư âm.
-  - Số dư ví liên kết chỉ lấy từ dữ liệu nguồn. Chỉ liên kết được nguồn mà SePay hỗ trợ trả số dư; hệ thống không tự sửa dữ liệu nguồn.
+  - Số dư ví liên kết chỉ lấy từ dữ liệu nguồn. Chỉ liên kết được ngân hàng hoặc ví điện tử nằm trong danh sách SePay hỗ trợ kết nối; hệ thống không tự sửa dữ liệu nguồn.
   - Biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ.
   - Sau khi được phân loại là giao dịch nội bộ, hai giao dịch liên kết của khoản chuyển bảo toàn tổng tài sản. Trước khi được phân loại, biến động đồng bộ là một giao dịch bình thường và làm thay đổi tổng tài sản.
   - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa. Hai giao dịch liên kết của một khoản chuyển luôn cùng số tiền.
