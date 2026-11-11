@@ -59,5 +59,5 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
   - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
   - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày. Số đếm đặt lại lúc 00:00 theo múi giờ Asia/Ho_Chi_Minh.
-  - Hạn mức chỉ đếm giao dịch được tạo thủ công trên ví thủ công, kể cả giao dịch do Pumi tạo. Với khoản chuyển nội bộ, số đếm tăng theo số giao dịch thủ công được tạo ra, tức số ví thủ công tham gia: hai khi chuyển giữa hai ví thủ công, một khi chỉ một phía là ví thủ công. Giao dịch đồng bộ không tính.
-  - Khi đạt hạn mức, hệ thống từ chối thao tác và thông báo hạn mức đã đạt.
+  - Hạn mức chỉ đếm giao dịch được tạo thủ công trên ví thủ công, kể cả giao dịch do Pumi tạo. Với khoản chuyển nội bộ, số đếm tăng theo số giao dịch thủ công được tạo mới. Chuyển giữa hai ví thủ công tính hai lượt. Tạo đối ứng mới trên ví thủ công khi ghép với ví liên kết tính một lượt. Ghép giao dịch đã có giữ nguyên số đếm. Giao dịch đồng bộ không tính.
+  - Khi thao tác tạo ví hoặc giao dịch mới sẽ vượt hạn mức tương ứng, hệ thống từ chối và thông báo hạn mức đã đạt.
