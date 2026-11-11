@@ -1,9 +1,13 @@
-/** Purpose: Verify the initial browser screen. Input: local frontend page. Output: visible product assertions. */
+/** Purpose: Verify the built Pages frontend accepts typed demo credentials. */
 import { test, expect, type Page } from '@playwright/test';
-/** Check product and assistant names. @param context Browser page fixture. @returns Browser assertion completion. */
+import { login, readLedger } from './prototype-helpers';
+/** Verify login and the shared identity on the production base path. @param context Browser page fixture. @returns Browser assertion completion. */
 async function verifyScreen({ page }: { page: Page }): Promise<void> {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Pumo' })).toBeVisible();
-  await expect(page.getByText('Trợ lý Pumi')).toBeVisible();
+  await login(page);
+  await expect(
+    page.getByRole('button', { name: 'Ghi chi', exact: true }),
+  ).toBeVisible();
+  expect((await readLedger(page)).profile.name).toBe('Kim Hữu');
+  expect(page.url()).toContain('/Pumo/');
 }
-test('shows Pumo and Pumi', verifyScreen);
+test('signs in on the Pages base and opens the demo', verifyScreen);

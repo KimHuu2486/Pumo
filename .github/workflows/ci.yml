@@ -21,4 +21,12 @@ jobs:
       - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm format:check
       - run: pnpm test:api
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
+      - name: Test the built frontend at /Pumo/
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-evidence
+          path: |
+            build/test-results/
+            build/playwright-report/
