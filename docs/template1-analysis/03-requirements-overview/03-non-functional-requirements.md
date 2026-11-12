@@ -37,7 +37,8 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 - **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
   - Số dư ví nguồn thủ công luôn không âm; hệ thống từ chối thao tác làm số dư âm.
   - Số dư ví liên kết chỉ lấy từ dữ liệu nguồn. Chỉ liên kết được ngân hàng hoặc ví điện tử nằm trong danh sách SePay hỗ trợ kết nối; hệ thống không tự sửa dữ liệu nguồn.
-  - Biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ.
+  - Biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ. Biến động cùng thời điểm với số dư đang xác nhận nhưng khác số dư không được chọn theo thứ tự nhận hoặc mã biến động.
+  - Khi ví liên kết đang chờ đối soát (webhook báo số dư 0đ, nhiều biến động cùng thời điểm khác số dư, đồng bộ thất bại khi khôi phục ví), hệ thống hiển thị số dư xác nhận gần nhất kèm thời điểm để tham khảo, không tự đổi thành 0đ và không dùng phần chưa xác nhận để phân bổ thêm, kể cả khi cấp thủ công hay cấp tự động đầu kỳ. Các khoản đã phân bổ giữ nguyên.
   - Xét riêng một khoản chuyển nội bộ, hai giao dịch cùng số tiền và ngược chiều bù nhau trong tổng số dư. Khi hệ thống mới ghi nhận một phía, tổng số dư hiển thị tạm thời chỉ phản ánh biến động của phía đó. Với hai ví nguồn liên kết, bước ghép dùng hai giao dịch đã đồng bộ và giữ nguyên số dư của cả hai ví.
   - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa. Hai giao dịch liên kết của một khoản chuyển luôn cùng số tiền.
   - Việc sửa hoặc xóa giao dịch thủ công và các cập nhật số dư, ngân sách, mục tiêu, kỳ định kỳ liên quan được áp dụng cùng nhau; nếu thất bại thì toàn bộ dữ liệu giữ nguyên.
