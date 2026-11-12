@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1082" height="850" viewBox="-15.0 -48.0 1081.5 850.0">
+<defs><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto"><path d="M1 1 L11 6 L1 11" fill="none" stroke="#405164" stroke-width="1.2"/></marker><marker id="triangle" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="15" markerHeight="15" orient="auto"><path d="M1 1 L13 7 L1 13 Z" fill="white" stroke="#405164" stroke-width="1.15"/></marker></defs>
+<rect x="-15.0" y="-48.0" width="1081.5" height="850.0" fill="white"/>
+<rect x="174.0" y="-23.0" width="867.5" height="702.0" rx="7" fill="#F8FCFD" stroke="#A9C3D2" stroke-width="1.5"/>
+<text x="198.0" y="11.0" text-anchor="start" font-family="Arial" font-size="24" font-weight="bold" font-style="normal" fill="#203344">Pumo - Mod Portal · Phiên và thao tác quản trị</text>
+<path data-source="U107" data-target="Password" d="M519.0,112.0 L527.0,112.0 M533.0,112.0 L541.0,112.0 M547.0,112.0 L555.0,112.0 M561.0,112.0 L569.0,112.0 M575.0,112.0 L583.0,112.0 M589.0,112.0 L597.0,112.0 M603.0,112.0 L611.0,112.0 M617.0,112.0 L625.0,112.0 M631.0,112.0 L639.0,112.0 M645.0,112.0 L653.0,112.0 M659.0,112.0 L667.0,112.0 M673.0,112.0 L681.0,112.0 M687.0,112.0 L695.0,112.0" fill="none" stroke="#405164" stroke-width="1.65"/>
+<path d="M684.5,118.0 L696.5,112.0 L684.5,106.0" fill="none" stroke="#405164" stroke-width="1.65"/>
+<path data-source="Mod" data-target="U103" d="M110.0,264.0 L290.7,533.1" fill="none" stroke="#405164" stroke-width="1.65"/>
+<path data-source="Mod" data-target="U107" d="M110.0,264.0 L306.4,156.2" fill="none" stroke="#405164" stroke-width="1.65"/>
+<path data-source="Mod" data-target="U108" d="M110.0,264.0 L237.2,282.6" fill="none" stroke="#405164" stroke-width="1.65"/>
+<path data-source="Mod" data-target="U111" d="M110.0,264.0 L280.9,381.7" fill="none" stroke="#405164" stroke-width="1.65"/>
+<circle cx="85.0" cy="235.0" r="14" stroke="#405164" fill="white" stroke-width="1.5"/>
+<path d="M85.0,249.0 V288.0 M60.0,264.0 H110.0 M85.0,288.0 L63.0,318.0 M85.0,288.0 L107.0,318.0" fill="none" stroke="#405164" stroke-width="1.5"/>
+<text x="85.0" y="339.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">Mod</text>
+<ellipse cx="374.0" cy="112.0" rx="145.0" ry="50.0" fill="#FFFFFF" stroke="#405164" stroke-width="1.6"/>
+<text x="374.0" y="106.0" text-anchor="middle" font-family="Arial" font-size="17" font-weight="bold" font-style="normal" fill="#203344">U107</text><text x="374.0" y="129.0" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Đăng nhập Mod Portal</text>
+<ellipse cx="374.0" cy="266.0" rx="145.0" ry="50.0" fill="#FFFFFF" stroke="#405164" stroke-width="1.6"/>
+<text x="374.0" y="248.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="bold" font-style="normal" fill="#203344">U108</text><text x="374.0" y="271.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Khóa và mở khóa tài khoản</text><text x="374.0" y="294.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">User</text>
+<ellipse cx="374.0" cy="420.0" rx="145.0" ry="50.0" fill="#FFFFFF" stroke="#405164" stroke-width="1.6"/>
+<text x="374.0" y="402.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="bold" font-style="normal" fill="#203344">U111</text><text x="374.0" y="425.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Xem lịch sử thao tác của</text><text x="374.0" y="448.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Mod</text>
+<ellipse cx="374.0" cy="574.0" rx="145.0" ry="50.0" fill="#E7EEF7" stroke="#405164" stroke-width="1.6"/>
+<text x="374.0" y="568.0" text-anchor="middle" font-family="Arial" font-size="17" font-weight="bold" font-style="normal" fill="#203344">U103</text><text x="374.0" y="591.0" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Đăng xuất</text>
+<ellipse cx="841.5" cy="112.0" rx="145.0" ry="50.0" fill="#FFF8E8" stroke="#405164" stroke-width="1.6"/>
+<text x="841.5" y="117.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Xác thực mật khẩu</text>
+<rect x="561.8" y="74.0" width="92.0" height="32.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
+<text x="607.8" y="95.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«include»</text>
+<text x="525.8" y="729.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="525.8" y="748.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+</svg>
