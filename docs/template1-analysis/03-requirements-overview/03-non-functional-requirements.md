@@ -15,15 +15,16 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
   - Tài khoản chỉ được tạo sau khi người đăng ký nhập đúng mã OTP gửi tới email, nhằm xác minh người đăng ký có quyền truy cập email đó; OTP không bảo đảm chặn hoàn toàn đăng ký tự động hoặc email tạm thời.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
-  - Pumi chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập.
-  - Bản thường giới hạn 15 lượt sử dụng Pumi/người dùng/ngày.
+  - Backend kiểm tra quyền truy cập trước khi lấy dữ liệu cho Pumi; Pumi chỉ sử dụng dữ liệu thuộc tài khoản đang đăng nhập.
   - Pumi chỉ truy cập camera sau khi người dùng cho phép; chỉ gửi ảnh được chọn dùng để nhận diện và đóng camera khi rời luồng chụp.
-  - Dữ liệu gửi đến dịch vụ AI chỉ gồm ảnh, câu nhập và số liệu tổng hợp cần thiết, không kèm email hoặc họ tên.
-  - Ảnh hóa đơn được xóa sau khi người dùng xác nhận hoặc hủy bản nháp.
+  - Chỉ gửi đến dịch vụ AI ảnh, câu nhập và số liệu tổng hợp cần thiết cho yêu cầu. Không đính kèm email hoặc họ tên từ hồ sơ tài khoản; nội dung ảnh và câu nhập vẫn có thể chứa thông tin cá nhân do người dùng cung cấp.
+  - Ảnh hóa đơn phải là JPG hoặc PNG, tối đa 5 MB. Mỗi yêu cầu nhận diện dùng một ảnh chứa một hóa đơn để tạo một giao dịch nháp; ảnh có nhiều hóa đơn phải được tách trước khi nhận diện.
+  - Pumo xóa ảnh tạm khi người dùng xác nhận, hủy hoặc nháp ảnh hết hạn. Ảnh của yêu cầu không tạo được nháp được xóa khi kết thúc xử lý. Việc lưu dữ liệu ở dịch vụ AI tuân theo chính sách của nhà cung cấp, cần được xác nhận trong bản thiết kế.
 
 - **NFR-02 — Hiệu năng (Performance)**
   - Với ít nhất 95% số yêu cầu, trang chính phải tải xong trong 3 giây, các API nghiệp vụ ghi giao dịch, xem lịch sử và xem ngân sách phải phản hồi trong 2 giây.
-  - Pumi phải trả kết quả trong 5 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
+  - Với ít nhất 95% yêu cầu hợp lệ, Pumi phải hiển thị bản nháp hoặc câu trả lời trong 5 giây, tính từ khi người dùng gửi yêu cầu nhận diện, hỏi đáp, phân tích hoặc gợi ý. Thời gian này gồm truyền dữ liệu và xử lý AI bên ngoài, không gồm lúc người dùng chụp ảnh, nhập liệu, sửa hoặc xác nhận nháp.
+  - Khi kiểm thử Pumi, ghi rõ số yêu cầu đồng thời, lượng dữ liệu, kích thước ảnh và điều kiện mạng. Yêu cầu lỗi hoặc hết thời gian chờ không được tính là đáp ứng mốc 5 giây.
 
 - **NFR-03 — Tính dễ sử dụng (Usability)**
   - Giao diện Web cần rõ ràng và thích ứng với màn hình máy tính, thiết bị di động.
@@ -43,6 +44,9 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Ví đã phát sinh giao dịch sau khi xóa được lưu trữ tối đa 30 ngày; khi ví bị xóa hẳn, các giao dịch của ví vẫn được giữ.
   - Thao tác xác nhận lặp lại không được tạo thêm giao dịch hoặc trừ tiền lần nữa.
   - Khi thiếu dữ liệu hoặc truy vấn thất bại, Pumi phải thông báo cho người dùng và không tự tạo số liệu.
+  - Backend cung cấp số dư, tổng thu chi, chênh lệch và số tiền có thể điều chỉnh ngân sách cho Pumi. Dịch vụ AI chỉ diễn đạt kết quả hoặc đề xuất trong phạm vi số liệu đó; không tự thay số liệu thiếu bằng 0.
+  - Nếu dịch vụ AI lỗi hoặc hết thời gian chờ, Pumi thông báo chưa có kết quả và cho thử lại. Khi mất phản hồi, hệ thống kiểm tra kết quả đã lưu trước khi xử lý lại; cùng một yêu cầu không bị tính lượt hoặc ghi giao dịch hai lần.
+  - Nháp từ ảnh hết hạn sau 24 giờ kể từ khi tạo, kể cả khi người dùng đóng tab, hết phiên hoặc mất kết nối. Nháp đã hủy hoặc hết hạn không được xác nhận; các trường hợp này không thay đổi dữ liệu tài chính.
   - Cơ sở dữ liệu phải được sao lưu ít nhất mỗi ngày một lần và khôi phục được từ bản sao lưu gần nhất.
   - Cách thực hiện sao lưu và khôi phục được trình bày trong bản thiết kế.
 
@@ -61,3 +65,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày. Số đếm đặt lại lúc 00:00 theo múi giờ Asia/Ho_Chi_Minh.
   - Hạn mức chỉ đếm giao dịch được tạo thủ công trên ví thủ công, kể cả giao dịch do Pumi tạo. Với khoản chuyển nội bộ, số đếm tăng theo số giao dịch thủ công được tạo mới. Chuyển giữa hai ví thủ công tính hai lượt. Tạo đối ứng mới trên ví thủ công khi ghép với ví liên kết tính một lượt. Ghép giao dịch đã có giữ nguyên số đếm. Giao dịch đồng bộ không tính.
   - Khi thao tác tạo ví hoặc giao dịch mới sẽ vượt hạn mức tương ứng, hệ thống từ chối và thông báo hạn mức đã đạt.
+  - Mỗi người dùng có tối đa 15 lượt Pumi mỗi ngày, đặt lại lúc 00:00 theo múi giờ Asia/Ho_Chi_Minh. Lượt được tính vào ngày hệ thống lưu kết quả xử lý thành công, gồm bản nháp, câu trả lời, phân tích, gợi ý hoặc phản hồi yêu cầu làm rõ từ AI.
+  - Từ chối đầu vào trước khi gọi AI, lỗi kỹ thuật hoặc hết thời gian chờ mà chưa có kết quả không tính lượt. Hủy nháp sau khi đã có kết quả vẫn tính lượt. Nếu gửi lại cùng yêu cầu và đã có kết quả được lưu, hệ thống trả lại kết quả đó, không tính thêm.
+  - Chụp hóa đơn qua U506 rồi nhận diện theo U501 là một yêu cầu, chỉ tính một lượt. Xem, sửa, xác nhận hoặc hủy nháp đã có không tính thêm lượt Pumi; xác nhận ghi giao dịch vẫn áp dụng hạn mức giao dịch thủ công.
+  - Khi hết lượt Pumi, hệ thống từ chối yêu cầu AI mới nhưng vẫn cho xử lý nháp còn hiệu lực. Tổng số lượt thành công trong ngày không được vượt 15, kể cả khi người dùng gửi nhiều yêu cầu cùng lúc.
