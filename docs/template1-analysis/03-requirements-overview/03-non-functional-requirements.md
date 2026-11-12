@@ -1,6 +1,6 @@
 ## Đặc tả yêu cầu phi chức năng
 
-Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu năng, khả năng sử dụng, độ tin cậy, tính tương thích và khả năng bảo trì của Pumo.
+Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu năng, khả năng sử dụng, độ tin cậy, tính tương thích, khả năng bảo trì và hạn mức sử dụng của Pumo.
 
 - **NFR-01 — Bảo mật (Security)**
   - Mật khẩu được lưu bằng hàm băm dành cho mật khẩu, có salt; không lưu hoặc hiển thị dưới dạng văn bản thường và không lưu dạng có thể khôi phục mật khẩu gốc.
@@ -15,9 +15,6 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
   - Tài khoản chỉ được tạo sau khi người đăng ký nhập đúng mã OTP gửi tới email, nhằm xác minh người đăng ký có quyền truy cập email đó; OTP không bảo đảm chặn hoàn toàn đăng ký tự động hoặc email tạm thời.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
-  - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày.
-  - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
-  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
   - Pumi chỉ sử dụng dữ liệu mà người dùng hiện tại có quyền truy cập.
   - Bản thường giới hạn 15 lượt sử dụng Pumi/người dùng/ngày.
   - Pumi chỉ truy cập camera sau khi người dùng cho phép; chỉ gửi ảnh được chọn dùng để nhận diện và đóng camera khi rời luồng chụp.
@@ -25,7 +22,6 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Ảnh hóa đơn được xóa sau khi người dùng xác nhận hoặc hủy bản nháp.
 
 - **NFR-02 — Hiệu năng (Performance)**
-  - Các chức năng OCR, nhập giao dịch bằng ngôn ngữ tự nhiên và duyệt biến động số dư hỗ trợ rút ngắn thao tác ghi chép giao dịch.
   - Với ít nhất 95% số yêu cầu, trang chính phải tải xong trong 3 giây, các API nghiệp vụ ghi giao dịch, xem lịch sử và xem ngân sách phải phản hồi trong 2 giây.
   - Pumi phải trả kết quả trong 5 giây với ít nhất 95% số yêu cầu; thời gian xử lý bao gồm thời gian sử dụng dịch vụ AI bên ngoài.
 
@@ -34,12 +30,16 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Tài khoản mới mặc định sử dụng tiếng Việt và đơn vị tiền tệ VND.
   - Lỗi nhập liệu phải chỉ rõ nội dung cần sửa; riêng sai thông tin đăng nhập dùng thông báo chung, không cho biết trường nào sai (theo FR-1-02).
   - Giao dịch được nhận diện bằng AI luôn phải qua bước người dùng kiểm tra và xác nhận trước khi ghi nhận.
-  - Từ màn hình chính, người dùng có thể ghi xong một khoản chi thủ công trong tối đa 4 thao tác.
+  - Ở kịch bản chuẩn, từ màn hình chính người dùng ghi xong một khoản chi thủ công trong tối đa 4 thao tác: mở biểu mẫu thêm khoản chi, nhập số tiền, chọn ví mục đích và xác nhận. Kịch bản chuẩn dùng ví nguồn và ngày giờ được chọn sẵn, không ghi chú. Mỗi thao tác là một lần chọn một điều khiển hoặc nhập xong một trường; đổi ví nguồn, đổi ngày giờ, thêm ghi chú hoặc chọn mục tiêu nằm ngoài phép đo.
+  - OCR, nhập giao dịch bằng ngôn ngữ tự nhiên và hàng chờ phân loại giao dịch đồng bộ điền sẵn số tiền, ngày và nội dung lấy từ ảnh, câu nhập hoặc dữ liệu nguồn để người dùng không phải nhập lại.
 
 - **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
-  - Số dư ví nguồn luôn không âm.
-  - Chuyển tiền giữa các ví nguồn phải bảo toàn tổng tài sản.
-  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa.
+  - Số dư ví nguồn thủ công luôn không âm; hệ thống từ chối thao tác làm số dư âm.
+  - Số dư ví liên kết chỉ lấy từ dữ liệu nguồn. Chỉ liên kết được ngân hàng hoặc ví điện tử nằm trong danh sách SePay hỗ trợ kết nối; hệ thống không tự sửa dữ liệu nguồn.
+  - Biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ.
+  - Xét riêng một khoản chuyển nội bộ, hai giao dịch cùng số tiền và ngược chiều bù nhau trong tổng số dư. Khi hệ thống mới ghi nhận một phía, tổng số dư hiển thị tạm thời chỉ phản ánh biến động của phía đó. Với hai ví nguồn liên kết, bước ghép dùng hai giao dịch đã đồng bộ và giữ nguyên số dư của cả hai ví.
+  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa. Hai giao dịch liên kết của một khoản chuyển luôn cùng số tiền.
+  - Việc sửa hoặc xóa giao dịch thủ công và các cập nhật số dư, ngân sách, mục tiêu, kỳ định kỳ liên quan được áp dụng cùng nhau; nếu thất bại thì toàn bộ dữ liệu giữ nguyên.
   - Ví đã phát sinh giao dịch sau khi xóa được lưu trữ tối đa 30 ngày; khi ví bị xóa hẳn, các giao dịch của ví vẫn được giữ.
   - Thao tác xác nhận lặp lại không được tạo thêm giao dịch hoặc trừ tiền lần nữa.
   - Khi thiếu dữ liệu hoặc truy vấn thất bại, Pumi phải thông báo cho người dùng và không tự tạo số liệu.
@@ -54,3 +54,10 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Ứng dụng được đóng gói, cài đặt bằng Docker hoặc Docker Compose trên Linux Server hoặc môi trường Cloud.
   - Mã nguồn và tài liệu được quản lý bằng Git/GitHub.
   - Backend dùng ASP.NET Core trên .NET 10 và truy cập PostgreSQL 18 qua EF Core/Npgsql. Module Pumi dự kiến gọi dịch vụ Python tích hợp Gemini API. Xem mục Kiến trúc tổng thể phần mềm của Template 0.
+
+- **NFR-07 — Hạn mức sử dụng (Usage limits)**
+  - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
+  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng, ví mục đích tạm ngưng và ví đang lưu trữ chờ xóa hẳn.
+  - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày. Số đếm đặt lại lúc 00:00 theo múi giờ Asia/Ho_Chi_Minh.
+  - Hạn mức chỉ đếm giao dịch được tạo thủ công trên ví thủ công, kể cả giao dịch do Pumi tạo. Với khoản chuyển nội bộ, số đếm tăng theo số giao dịch thủ công được tạo mới. Chuyển giữa hai ví thủ công tính hai lượt. Tạo đối ứng mới trên ví thủ công khi ghép với ví liên kết tính một lượt. Ghép giao dịch đã có giữ nguyên số đếm. Giao dịch đồng bộ không tính.
+  - Khi thao tác tạo ví hoặc giao dịch mới sẽ vượt hạn mức tương ứng, hệ thống từ chối và thông báo hạn mức đã đạt.
