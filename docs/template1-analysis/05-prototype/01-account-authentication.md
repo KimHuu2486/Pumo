@@ -28,9 +28,9 @@ Từ menu tài khoản ở góc trên bên phải, hộp thoại "Tài khoản" 
 
 ![Hộp thoại Tài khoản với lựa chọn Đăng xuất (U103)](../assets/prototype-auth-account-menu.png)
 
-Khi chọn "Đăng xuất", hộp thoại "Đăng xuất" cho chọn phạm vi: "Phiên hiện tại" hoặc "Mọi phiên cục bộ", kèm lưu ý dữ liệu tài khoản vẫn được giữ. Người dùng chọn "Xác nhận đăng xuất" hoặc "Hủy".
+Khi chọn "Đăng xuất", hộp thoại "Đăng xuất" nhắc "Chọn phiên cần kết thúc" và lưu ý dữ liệu tài chính vẫn được giữ. Người dùng chọn "Phiên hiện tại" hoặc "Mọi phiên cục bộ"; nút "Hủy" đóng hộp thoại.
 
-![Hộp thoại Đăng xuất với lựa chọn phạm vi phiên hiện tại hoặc mọi phiên cục bộ (U103)](../assets/prototype-auth-logout-scope.png)
+![Hộp thoại Đăng xuất với lựa chọn phiên hiện tại hoặc mọi phiên cục bộ (U103)](../assets/prototype-auth-logout-scope.png)
 
 ### Khôi phục mật khẩu (U104)
 
@@ -44,7 +44,11 @@ Sau khi gửi, màn hình thông báo "Nếu email đã được đăng ký, mã
 
 ### Đổi mật khẩu (U105)
 
-Phần "Bảo mật tài khoản" trong trang tài khoản cho biết phương thức đăng nhập và trạng thái mật khẩu. Với tài khoản chỉ đăng nhập bằng Google và chưa có mật khẩu, hệ thống không cho đổi mật khẩu mà hướng dẫn "Đặt mật khẩu qua OTP", đúng nhánh dành cho tài khoản chưa có mật khẩu của use case này và dẫn sang khôi phục mật khẩu (U104).
+Phần "Bảo mật tài khoản" trong trang tài khoản cho biết phương thức đăng nhập và trạng thái mật khẩu. Với tài khoản đăng nhập bằng email và mật khẩu, nút "Đổi mật khẩu" mở hộp thoại gồm mật khẩu hiện tại, mật khẩu mới và nhập lại mật khẩu mới. Hộp thoại nêu chính sách mật khẩu (ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt) và lưu ý mọi phiên cục bộ sẽ bị thu hồi sau khi lưu; người dùng chọn "Xác nhận đổi mật khẩu".
+
+![Hộp thoại Đổi mật khẩu gồm mật khẩu hiện tại, mật khẩu mới và nhập lại mật khẩu mới (U105)](../assets/prototype-auth-change-password.png)
+
+Với tài khoản chỉ đăng nhập bằng Google và chưa có mật khẩu, hệ thống không cho đổi mật khẩu mà hướng dẫn "Đặt mật khẩu qua OTP", đúng nhánh dành cho tài khoản chưa có mật khẩu của use case này và dẫn sang khôi phục mật khẩu (U104).
 
 ![Phần Bảo mật tài khoản của tài khoản Google chưa có mật khẩu, với nút Đặt mật khẩu qua OTP (U105)](../assets/prototype-auth-google-set-password.png)
 
@@ -63,3 +67,9 @@ Chọn "Chỉnh sửa hồ sơ" mở biểu mẫu "Hồ sơ cá nhân" gồm tê
 Mod Portal có màn hình đăng nhập riêng với tiêu đề "Đăng nhập Mod Portal", gồm email, mật khẩu và nút "Đăng nhập". Liên kết "Đăng nhập tài khoản cá nhân" quay về màn hình đăng nhập thường (U102).
 
 ![Màn hình Đăng nhập Mod Portal (U107)](../assets/prototype-mod-login.png)
+
+### Xem nhật ký hoạt động của User (U109)
+
+Trang "Nhật ký hoạt động" của Mod Portal nằm trong thanh bên (Tài khoản, Nhật ký, Cảnh báo, Lịch sử Mod) và các tab cùng tên ở đầu trang. Mod lọc nhật ký theo tài khoản (mặc định "Tất cả User") và theo loại sự kiện (mặc định "Tất cả loại"). Mỗi sự kiện, ví dụ "Đăng nhập thành công", nêu tài khoản, thời điểm, loại hoạt động (Xác thực), thiết bị và địa chỉ (mô phỏng). Góc trên bên phải có nút "Đăng xuất" để Mod kết thúc phiên.
+
+![Trang Nhật ký hoạt động của Mod Portal với bộ lọc tài khoản và loại sự kiện (U109)](../assets/prototype-mod-activity-log.png)
