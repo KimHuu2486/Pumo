@@ -1,6 +1,6 @@
 # Pumo · Trợ lý Pumi
 
-Dự án Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 9. Định danh và danh sách thành viên được quản lý tại [project.config.json](project.config.json).
+Dự án Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 1. Định danh và danh sách thành viên được quản lý tại [project.config.json](project.config.json).
 
 Frontend dùng React, TypeScript, Vite và Tailwind CSS. Backend dùng ASP.NET Core trên .NET 10 với C# và EF Core qua Npgsql. API hiện phục vụ `GET /health`. PostgreSQL 18 dùng được cho phát triển cục bộ khi cung cấp cấu hình kết nối; các module nghiệp vụ và migration sẽ được bổ sung theo thiết kế đã duyệt.
 

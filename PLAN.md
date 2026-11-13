@@ -2,8 +2,8 @@
 
 ## Thông tin đã duyệt
 
-- Pumo, trợ lý Pumi; Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 9.
-- GroupID `9`; mỗi đợt xuất `submissions/templateN/9.zip`.
+- Pumo, trợ lý Pumi; Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 1.
+- GroupID `1`; mỗi đợt xuất `submissions/templateN/1.zip`.
 - Template 0 là giai đoạn hiện tại. Chỉ chuẩn bị cấu trúc và công cụ; nhóm tự viết nội dung học thuật.
 - Thành viên và GitHub: 24120011 Nguyễn Đắc Nhất (`ncnhh`), 24120059 Trần Kim Hữu (`KimHuu2486`), 24120228 Phan Ngọc Thức (`pnthuc`), 24120502 Bùi Phương Nam (`Vodanhcc6`). Không tự điền Git author identity, tỷ lệ đóng góp hoặc chữ ký.
 

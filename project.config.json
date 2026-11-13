@@ -4,8 +4,8 @@
   "institution": "Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM",
   "course": "Nhập môn Công nghệ Phần mềm",
   "class": "CNTN2024",
-  "group": 9,
-  "groupId": "9",
+  "group": 1,
+  "groupId": "1",
   "currentTemplate": "template0",
   "sizeLimitBytes": 20000000,
   "members": [
@@ -45,12 +45,12 @@
       "directory": "docs/template0-proposal",
       "title": "Project Proposal",
       "startRef": null,
-      "endRef": null,
-      "fromRoot": false,
+      "endRef": "7537e584ba7ebe7d0b064ba3f14ea206cedf20f9",
+      "fromRoot": true,
       "reviewConfirmed": false,
       "presentation": "teacher",
       "pdfRenderer": "weasyprint",
-      "historyScope": "all-refs"
+      "historyScope": "range"
     },
     "template1": {
       "directory": "docs/template1-analysis",

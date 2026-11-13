@@ -11,4 +11,4 @@
 - [Sử dụng AI](ai-usage-guide.md)
 - [Nộp bài](submission-guide.md)
 
-Nhóm 9, CNTN2024. Theo dõi công việc bằng Trello/Jira; mỗi thành viên tham gia đầy đủ SDLC và giữ minh chứng thực tế. Phạm vi nhóm chức năng cần nhóm xác nhận với Requirement: thông thường dưới 5 nhóm chính, Authentication tính là một nhóm; module code không tương đương nhóm chức năng.
+Nhóm 1, CNTN2024. Theo dõi công việc bằng Trello/Jira; mỗi thành viên tham gia đầy đủ SDLC và giữ minh chứng thực tế. Phạm vi nhóm chức năng cần nhóm xác nhận với Requirement: thông thường dưới 5 nhóm chính, Authentication tính là một nhóm; module code không tương đương nhóm chức năng.

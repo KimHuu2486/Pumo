@@ -154,7 +154,7 @@ def build_graph_history(root: Path, key: str, config: dict, format_name: str, en
     if revision is not None:
         if key == "template1":
             content += "Phạm vi: kể từ commit cuối cùng được khai báo trong Template 0 đến commit mới nhất.\n\n"
-        else:
+        elif key != "template0":
             content += f"Phạm vi: {start_sha or 'từ commit đầu tiên'} (loại trừ mốc đầu nếu có) → {end_sha} (bao gồm).\n\n"
         content += "Số commit không thay thế đánh giá chất lượng đóng góp; tỷ lệ và chữ ký chờ nhóm xác nhận.\n\n"
     if unknown:
