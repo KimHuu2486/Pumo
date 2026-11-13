@@ -45,12 +45,12 @@
       "directory": "docs/template0-proposal",
       "title": "Project Proposal",
       "startRef": null,
-      "endRef": null,
-      "fromRoot": false,
+      "endRef": "7537e584ba7ebe7d0b064ba3f14ea206cedf20f9",
+      "fromRoot": true,
       "reviewConfirmed": false,
       "presentation": "teacher",
       "pdfRenderer": "weasyprint",
-      "historyScope": "all-refs"
+      "historyScope": "range"
     },
     "template1": {
       "directory": "docs/template1-analysis",

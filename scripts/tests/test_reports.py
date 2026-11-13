@@ -442,7 +442,7 @@ class ReportToolsTest(unittest.TestCase):
         """
         first, last = self.seed_repository()
         settings = self.config["templates"]["template0"]
-        settings.update({"startRef": first, "endRef": last, "reviewConfirmed": True})
+        settings.update({"startRef": first, "endRef": last, "fromRoot": False, "reviewConfirmed": True})
         for index, member in enumerate(self.config["members"]):
             member["gitAuthors"] = ["fixture@example.invalid" if index == 0 else f"fixture{index}@example.invalid"]
             log = self.root / "docs/ai-logs/template0" / member["studentId"] / "AIlog.md"
