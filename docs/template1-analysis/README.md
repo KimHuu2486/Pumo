@@ -1,6 +1,6 @@
 # Requirements Analysis
 
-Bản nháp Template 1 (Phân tích yêu cầu) của Nhóm 9. [index.md](index.md) xác định thứ tự ghép báo cáo. Năm mục chính giữ heading cấp 1; các subsection ở file riêng trong thư mục cùng tên với mục chính.
+Bản nháp Template 1 (Phân tích yêu cầu) của Nhóm 1. [index.md](index.md) xác định thứ tự ghép báo cáo. Năm mục chính giữ heading cấp 1; các subsection ở file riêng trong thư mục cùng tên với mục chính.
 
 | Mục                              | File hoặc thư mục                                                   | Heading mở đầu |
 | -------------------------------- | ------------------------------------------------------------------- | -------------- |

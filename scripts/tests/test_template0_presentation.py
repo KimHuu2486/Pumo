@@ -32,7 +32,7 @@ class Template0PresentationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         content = (self.root / "build/reports/template0/report.html").read_text()
         self.assertIn('class="cover-banner"', content)
-        self.assertIn("PUMO – NHÓM 9", content)
+        self.assertIn(f"PUMO – NHÓM {self.fixture.config['groupId']}", content)
         self.assertIn("Times New Roman", content)
         self.assertIn("size: Letter", content)
         self.assertIn('class="sec-number"', content)
@@ -211,9 +211,9 @@ class Template0PresentationTests(unittest.TestCase):
         self.assertIn('class="table-ai-log"', ai)
         result = self.fixture.run_cli("scripts/submission/package.py", "zip")
         self.assertEqual(result.returncode, 0, result.stderr)
-        archive = self.root / "submissions/template0/9.zip"
+        archive = self.root / f"submissions/template0/{self.fixture.config['groupId']}.zip"
         archive_content = archive.read_bytes()
-        self.assertFalse((self.root / "submissions/template0/9/DRAFT.txt").exists())
+        self.assertFalse((self.root / f"submissions/template0/{self.fixture.config['groupId']}/DRAFT.txt").exists())
         self.fixture.git_command("update-ref", "refs/remotes/origin/new-member", "HEAD")
         result = self.fixture.run_cli("scripts/submission/package.py", "check")
         self.assertNotEqual(result.returncode, 0)

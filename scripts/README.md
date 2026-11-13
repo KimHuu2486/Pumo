@@ -4,7 +4,7 @@ Chạy từ project root với Python 3.12 trở lên. Phần Python dùng stand
 
 - `docs/report.py`: kiểm tra section/link, xuất báo cáo và tổng hợp AI Log.
 - `contributions/history.py`: đọc Git history thật theo author và phạm vi đã xác nhận.
-- `submission/package.py`: kiểm tra sẵn sàng nộp, thay thư mục `9/` và tạo `9.zip` của từng đợt; `zip --pdf` in đủ ba PDF trước khi đóng gói: Template 0 Letter bằng WeasyPrint 70.0, Template 1–3 A4 bằng Chromium.
+- `submission/package.py`: kiểm tra sẵn sàng nộp, thay thư mục `1/` và tạo `1.zip` của từng đợt; `zip --pdf` in đủ ba PDF trước khi đóng gói: Template 0 Letter bằng WeasyPrint 70.0, Template 1–3 A4 bằng Chromium.
 - `pdf_export.py`, `docs/print-pdf.mjs`: kiểm chứng snapshot HTML, in PDF bằng Chromium local không chạy JavaScript trang/không tải tài nguyên ngoài, rồi ghi nhận PDF trong snapshot.
 - `check-documentation.mjs`, `check-documentation.py`: kiểm tra documentation trên source tự viết.
 - `tests/`: fixture riêng cho công cụ; không phải hồ sơ hoặc minh chứng của nhóm.

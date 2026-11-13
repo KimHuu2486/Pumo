@@ -130,7 +130,7 @@ class ReportToolsTest(unittest.TestCase):
         self.save_config()
         result = self.run_cli("scripts/submission/package.py", "zip", "--template", "template0", "--draft")
         self.assertEqual(result.returncode, 0, result.stderr)
-        archive = self.root / "submissions/template0/9.zip"
+        archive = self.root / f"submissions/template0/{self.config['groupId']}.zip"
         self.assertTrue(archive.is_file())
         self.assertIn("CẢNH BÁO", result.stdout)
         with zipfile.ZipFile(archive) as zipped:
@@ -509,7 +509,7 @@ class ReportToolsTest(unittest.TestCase):
         unused.write_text("fixture private stale file")
         result = self.run_cli("scripts/submission/package.py", "zip")
         self.assertEqual(result.returncode, 0, result.stderr)
-        with zipfile.ZipFile(self.root / "submissions/template0/9.zip") as archive:
+        with zipfile.ZipFile(self.root / f"submissions/template0/{self.config['groupId']}.zip") as archive:
             self.assertNotIn("assets/unused.txt", archive.namelist())
 
     def test_duplicate_headings_keep_cross_section_links_correct(self):
@@ -851,10 +851,10 @@ class ReportToolsTest(unittest.TestCase):
             None.
         """
         self.make_artifacts()
-        old = self.root / "submissions/template0/9"
+        old = self.root / "submissions/template0" / self.config["groupId"]
         old.mkdir(parents=True)
         (old / "stale.txt").write_text("old output")
-        neighbor = old.parent / "9 (2)"
+        neighbor = old.parent / f"{self.config['groupId']} (2)"
         neighbor.mkdir()
         (neighbor / "keep.txt").write_text("unrelated output")
         archive = old.with_suffix(".zip")
@@ -876,7 +876,7 @@ class ReportToolsTest(unittest.TestCase):
         """
         from submission.package import create_archive
         self.make_artifacts()
-        folder = self.root / "submissions/template0/9"
+        folder = self.root / "submissions/template0" / self.config["groupId"]
         folder.mkdir(parents=True)
         (folder / "keep.txt").write_text("old folder")
         archive = folder.with_suffix(".zip")
@@ -892,7 +892,7 @@ class ReportToolsTest(unittest.TestCase):
             Returns:
                 Renamed path when this is not the simulated publication failure.
             """
-            if path.name == "9.zip" and path.parent != archive.parent and Path(target) == archive:
+            if path.name == f"{self.config['groupId']}.zip" and path.parent != archive.parent and Path(target) == archive:
                 raise OSError("fixture ZIP publish failure")
             return original(path, target)
 
@@ -910,7 +910,7 @@ class ReportToolsTest(unittest.TestCase):
             None.
         """
         self.make_artifacts()
-        folder = self.root / "submissions/template0/9"
+        folder = self.root / "submissions/template0" / self.config["groupId"]
         folder.mkdir(parents=True)
         outside = self.root / "private.txt"
         outside.write_text("preserve me")
@@ -928,7 +928,7 @@ class ReportToolsTest(unittest.TestCase):
         """
         from submission.package import create_archive
         self.make_artifacts()
-        folder = self.root / "submissions/template0/9"
+        folder = self.root / "submissions/template0" / self.config["groupId"]
         folder.mkdir(parents=True)
         (folder / "keep.txt").write_text("old directory content")
         archive = folder.with_suffix(".zip")
@@ -944,14 +944,14 @@ class ReportToolsTest(unittest.TestCase):
             Returns:
                 Renamed path outside the two simulated failures.
             """
-            if path.name == "previous-folder" or (path.name == "9.zip" and path.parent != archive.parent):
+            if path.name == "previous-folder" or (path.name == f"{self.config['groupId']}.zip" and path.parent != archive.parent):
                 raise OSError("fixture rollback failure")
             return original(path, target)
 
         with patch.object(Path, "replace", fail_publication_and_restore):
             with self.assertRaisesRegex(ValueError, "giữ bản cũ"):
                 create_archive(self.root, "template0", True)
-        backups = list(folder.parent.glob(".9-*/previous-folder/keep.txt"))
+        backups = list(folder.parent.glob(f".{self.config['groupId']}-*/previous-folder/keep.txt"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_text(), "old directory content")
         self.assertEqual((backups[0].parent.parent / "previous.zip").read_bytes(), b"old archive content")
@@ -966,7 +966,7 @@ class ReportToolsTest(unittest.TestCase):
         output, _ = self.complete_fixture()
         result = self.run_cli("scripts/submission/package.py", "zip", "--pdf")
         self.assertEqual(result.returncode, 0, result.stderr)
-        folder = self.root / "submissions/template0/9"
+        folder = self.root / "submissions/template0" / self.config["groupId"]
         state = json.loads((output / "source-snapshot.json").read_text())
         with zipfile.ZipFile(folder.with_suffix(".zip")) as zipped:
             for stem in ("report", "ai-usage", "commit-history"):
@@ -995,7 +995,7 @@ class ReportToolsTest(unittest.TestCase):
             None.
         """
         output, _ = self.complete_fixture()
-        folder = self.root / "submissions/template0/9"
+        folder = self.root / "submissions/template0" / self.config["groupId"]
         folder.mkdir(parents=True)
         (folder / "keep.txt").write_text("original folder")
         archive = folder.with_suffix(".zip")
@@ -1024,7 +1024,7 @@ class ReportToolsTest(unittest.TestCase):
         result = self.run_cli("scripts/submission/package.py", "zip", "--draft", "--pdf")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("report.html", result.stderr)
-        self.assertFalse((self.root / "submissions/template0/9.zip").exists())
+        self.assertFalse((self.root / f"submissions/template0/{self.config['groupId']}.zip").exists())
 
     def test_pdf_rejects_reports_built_with_different_configuration_versions(self):
         """Do not combine an old report with newly rebuilt history after a config edit.
@@ -1048,7 +1048,7 @@ class ReportToolsTest(unittest.TestCase):
         Returns:
             None.
         """
-        folder = self.root / "submissions/template0/9"
+        folder = self.root / "submissions/template0" / self.config["groupId"]
         folder.mkdir(parents=True)
         (folder / "report.md").write_text("# Rendered heading {#section-1-rendered}\n\n[Self](#section-1-rendered)\n")
         result = self.run_cli("scripts/docs/report.py", "check", "--links")

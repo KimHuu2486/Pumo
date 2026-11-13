@@ -212,7 +212,7 @@ class Template1PresentationTests(unittest.TestCase):
         self.build('scripts/docs/report.py', 'ai')
         self.build('scripts/contributions/history.py')
         self.build('scripts/submission/package.py', 'zip', '--pdf', '--draft')
-        output = self.root / 'submissions/template1/9'
+        output = self.root / 'submissions/template1' / self.fixture.config['groupId']
         for stem in ('report', 'ai-usage', 'commit-history'):
             info = subprocess.run(['pdfinfo', str(output / f'{stem}.pdf')], capture_output=True, text=True, check=True).stdout
             self.assertIn('612 x 792 pts (letter)', info)

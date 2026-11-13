@@ -1,6 +1,6 @@
 # Nộp bài
 
-Báo cáo gốc ở `docs/`; output ở `build/reports/templateN/`; bộ nộp ở `submissions/templateN/9/` và `submissions/templateN/9.zip`. GroupID lấy từ `project.config.json`.
+Báo cáo gốc ở `docs/`; output ở `build/reports/templateN/`; bộ nộp ở `submissions/templateN/1/` và `submissions/templateN/1.zip`. GroupID lấy từ `project.config.json`.
 
 ## Chuẩn bị công cụ
 
