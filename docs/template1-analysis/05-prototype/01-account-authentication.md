@@ -68,8 +68,44 @@ Mod Portal có màn hình đăng nhập riêng với tiêu đề "Đăng nhập 
 
 ![Màn hình Đăng nhập Mod Portal (U107)](../assets/prototype-mod-login.png)
 
+Sau khi đăng nhập, Mod vào Mod Portal với các tab "Tài khoản", "Nhật ký", "Cảnh báo" và "Lịch sử thao tác" (các mục trình bày ở U108 đến U111).
+
+### Khóa và mở khóa tài khoản User (U108)
+
+Tab "Tài khoản" ("Tài khoản User") có ô "Tìm theo tên hoặc email" và danh sách User, mỗi User nêu tên, email, trạng thái ("Đang hoạt động" hoặc "Đã khóa") cùng hai nút "Xem nhật ký" và "Khóa tài khoản". Khi chọn "Khóa tài khoản", hộp thoại cùng tên hiển thị tên và email của User và yêu cầu nhập "Lý do"; Mod chọn "Xem lại" để sang bước xác nhận hoặc "Hủy".
+
+![Hộp thoại Khóa tài khoản yêu cầu nhập lý do (U108)](../assets/prototype-mod-lock-reason.png)
+
+Bước xác nhận nhắc lại lý do đã nhập và nêu hệ quả: mọi phiên cục bộ của tài khoản bị thu hồi và tài khoản không thể đăng nhập cho đến khi được mở khóa. Mod chọn "Xác nhận khóa tài khoản" hoặc "Quay lại".
+
+![Hộp thoại xác nhận khóa tài khoản kèm lý do và hệ quả (U108)](../assets/prototype-mod-lock-confirm.png)
+
+Sau khi khóa, trạng thái của User chuyển thành "Đã khóa" và nút "Khóa tài khoản" đổi thành "Mở khóa tài khoản".
+
+![Danh sách tài khoản User với tài khoản ở trạng thái Đã khóa và nút Mở khóa tài khoản (U108)](../assets/prototype-mod-account-locked.png)
+
+Mở khóa cũng qua hộp thoại xác nhận có lý do; hộp thoại nêu tài khoản có thể đăng nhập lại và các phiên đã thu hồi không được khôi phục.
+
+![Hộp thoại xác nhận mở khóa tài khoản kèm lý do (U108)](../assets/prototype-mod-unlock-confirm.png)
+
 ### Xem nhật ký hoạt động của User (U109)
 
 Trang "Nhật ký hoạt động" của Mod Portal nằm trong thanh bên (Tài khoản, Nhật ký, Cảnh báo, Lịch sử Mod) và các tab cùng tên ở đầu trang. Mod lọc nhật ký theo tài khoản (mặc định "Tất cả User") và theo loại sự kiện (mặc định "Tất cả loại"). Mỗi sự kiện, ví dụ "Đăng nhập thành công", nêu tài khoản, thời điểm, loại hoạt động (Xác thực), thiết bị và địa chỉ (mô phỏng). Góc trên bên phải có nút "Đăng xuất" để Mod kết thúc phiên.
 
 ![Trang Nhật ký hoạt động của Mod Portal với bộ lọc tài khoản và loại sự kiện (U109)](../assets/prototype-mod-activity-log.png)
+
+Từ danh sách tài khoản, nút "Xem nhật ký" mở hộp thoại "Nhật ký" của riêng User đó, liệt kê các sự kiện như đăng nhập thành công hoặc đăng nhập thất bại, mỗi sự kiện nêu thời điểm, loại hoạt động, thiết bị và địa chỉ (mô phỏng).
+
+![Hộp thoại Nhật ký của một User trong Mod Portal (U109)](../assets/prototype-mod-user-activity.png)
+
+### Xem và xử lý cảnh báo hành vi bất thường (U110)
+
+Tab "Cảnh báo" ("Cảnh báo hành vi") liệt kê các cảnh báo, ví dụ "Nhiều lần đăng nhập thất bại", kèm User, thời điểm và trạng thái (ví dụ "Chưa xử lý"). Mỗi cảnh báo có ba lựa chọn: "Xem nhật ký liên quan", "Bỏ qua cảnh báo" và "Khóa tài khoản".
+
+![Danh sách cảnh báo hành vi bất thường với các nút Xem nhật ký liên quan, Bỏ qua cảnh báo và Khóa tài khoản (U110)](../assets/prototype-mod-alerts.png)
+
+### Xem lịch sử thao tác của Mod (U111)
+
+Tab "Lịch sử thao tác" ("Lịch sử thao tác Mod") liệt kê các thao tác của Mod. Mỗi bản ghi nêu loại thao tác (ví dụ "Khóa tài khoản"), tài khoản bị tác động, thời điểm và nút "Xem chi tiết".
+
+![Danh sách lịch sử thao tác của Mod (U111)](../assets/prototype-mod-action-history.png)
