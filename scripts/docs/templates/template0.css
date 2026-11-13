@@ -535,6 +535,9 @@ hr {
 }
 
 @media print {
+  p:has(+ figure) {
+    break-after: avoid;
+  }
   #TOC a::after {
     content: leader('.') target-counter(attr(href), page);
     font-weight: normal;
