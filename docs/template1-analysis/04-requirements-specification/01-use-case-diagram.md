@@ -29,7 +29,7 @@ Ví nguồn thể hiện số tiền thực có ở tiền mặt, tài khoản n
 
 ![Sơ đồ Use Case quản lý ví nguồn](../assets/use-cases/03a-source-wallet.svg)
 
-Ví mục đích giúp nhóm các khoản thu hoặc chi, chẳng hạn lương hoặc tiền nhà. Người dùng có thể tạo ví theo loại thu hoặc chi, tạm ngưng hoặc kích hoạt lại ví, đồng thời chọn tùy chỉnh giao diện hoặc xóa ví khi cần.
+Ví mục đích giúp nhóm các khoản chi, chẳng hạn tiền nhà hoặc ăn uống; khoản thu chỉ gắn với ví nguồn nhận tiền. Người dùng có thể tạo ví mục đích, tạm ngưng hoặc kích hoạt lại ví, đồng thời chọn tùy chỉnh giao diện hoặc xóa ví khi cần.
 
 ![Sơ đồ Use Case quản lý ví mục đích](../assets/use-cases/03b-purpose-wallet.svg)
 
