@@ -24,5 +24,5 @@
 <text x="909.5" y="479.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="bold" font-style="normal" fill="#203344">U211</text><text x="909.5" y="502.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">Chỉnh sửa và xóa giao</text><text x="909.5" y="525.5" text-anchor="middle" font-family="Arial" font-size="17" font-weight="normal" font-style="normal" fill="#203344">dịch thủ công</text>
 <rect x="576.2" y="503.0" width="131.0" height="54.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
 <text x="641.8" y="524.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="641.8" y="546.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[chọn sửa / xóa]</text>
-<text x="559.8" y="677.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="559.8" y="696.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+
 </svg>

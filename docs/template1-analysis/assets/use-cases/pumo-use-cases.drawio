@@ -104,9 +104,6 @@
         <mxCell id="edge13" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=1.0;exitY=0.5;entryX=0.3333333333333333;entryY=0.22592592592592592;endArrow=none;" edge="1" parent="1" source="OTP" target="Email">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="896.5" width="1477.5" height="58" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -153,9 +150,6 @@
         </mxCell>
         <mxCell id="edge4" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.17898003769159795;entryY=0.11666439794937901;endArrow=none;" edge="1" parent="1" source="Mod" target="U111">
           <mxGeometry as="geometry" relative="1" />
-        </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="760.0" width="1041.5" height="58" />
         </mxCell>
       </root>
     </mxGraphModel>
@@ -213,9 +207,6 @@
         <mxCell id="edge5" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.21896923369924287;entryY=0.08645229006508885;endArrow=none;" edge="1" parent="1" source="Mod" target="U110">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="796.0" width="1432.5" height="58" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -263,9 +254,6 @@
         <mxCell id="edge3" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.013166516426234459;entryY=0.6139875399832462;endArrow=none;" edge="1" parent="1" source="User" target="U201">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="676.0" width="1101.0" height="58" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -309,9 +297,6 @@
         </mxCell>
         <mxCell id="edge4" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.23684463633952135;entryY=0.07485384327654913;endArrow=none;" edge="1" parent="1" source="User" target="U204">
           <mxGeometry as="geometry" relative="1" />
-        </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="662.0" width="1101.0" height="58" />
         </mxCell>
       </root>
     </mxGraphModel>
@@ -372,9 +357,6 @@
         <mxCell id="edge6" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.9146924389673088;exitY=0.22066117157948725;entryX=0.3333333333333333;entryY=0.22592592592592592;endArrow=none;" edge="1" parent="1" source="Sync" target="SePay">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="701.0" width="1290.5" height="58" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -418,9 +400,6 @@
         </mxCell>
         <mxCell id="edge4" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.14764753459443816;entryY=0.1452497496510788;endArrow=none;" edge="1" parent="1" source="User" target="U212">
           <mxGeometry as="geometry" relative="1" />
-        </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="715.0" width="1109.5" height="58" />
         </mxCell>
       </root>
     </mxGraphModel>
@@ -471,9 +450,6 @@
         </mxCell>
         <mxCell id="edge4" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.12645227149317784;entryY=0.1676416173354528;endArrow=none;" edge="1" parent="1" source="User" target="U210">
           <mxGeometry as="geometry" relative="1" />
-        </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="981.0" width="1118.0" height="58" />
         </mxCell>
       </root>
     </mxGraphModel>
@@ -542,9 +518,6 @@
         </mxCell>
         <mxCell id="edge7" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.10275781667114643;entryY=0.19635769763729286;endArrow=none;" edge="1" parent="1" source="User" target="U309">
           <mxGeometry as="geometry" relative="1" />
-        </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="893.0" width="1050.0" height="58" />
         </mxCell>
       </root>
     </mxGraphModel>
@@ -628,9 +601,6 @@
         </mxCell>
         <mxCell id="edge8" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.18626879050862574;entryY=0.11067657636474072;endArrow=none;" edge="1" parent="1" source="User" target="U307">
           <mxGeometry as="geometry" relative="1" />
-        </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="792.0" width="1500.5" height="58" />
         </mxCell>
       </root>
     </mxGraphModel>
@@ -718,9 +688,6 @@
         <mxCell id="edge9" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.10310589804203314;entryY=0.19590285790396023;endArrow=none;" edge="1" parent="1" source="User" target="U407">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
-          <mxGeometry as="geometry" x="20.0" y="1054.0" width="1466.5" height="58" />
-        </mxCell>
       </root>
     </mxGraphModel>
   </diagram>
@@ -792,7 +759,7 @@
         <mxCell id="edge7" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.6666666666666666;exitY=0.22592592592592592;entryX=0.12645227149317784;entryY=0.1676416173354528;endArrow=none;" edge="1" parent="1" source="User" target="U404">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.&lt;br&gt;U404: Được phân loại sau nếu kỳ không yêu cầu mục tiêu. Không tạo giao dịch mới." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+        <mxCell id="legend" value="U404: Được phân loại sau nếu kỳ không yêu cầu mục tiêu. Không tạo giao dịch mới." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="20.0" y="802.0" width="1517.5" height="77" />
         </mxCell>
       </root>
@@ -902,7 +869,7 @@
         <mxCell id="edge13" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=0.5;exitY=1.0;entryX=0.5;entryY=-0.10740740740740741;endArrow=none;" edge="1" parent="1" source="NLP" target="NLPService">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.&lt;br&gt;U501: Hiển thị nháp để người dùng kiểm tra và xác nhận trước khi ghi. U506 thay đầu vào tải ảnh bằng chụp ảnh." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+        <mxCell id="legend" value="U501: Hiển thị nháp để người dùng kiểm tra và xác nhận trước khi ghi. U506 thay đầu vào tải ảnh bằng chụp ảnh." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="20.0" y="1369.0" width="1840.5" height="77" />
         </mxCell>
       </root>
@@ -991,7 +958,7 @@
         <mxCell id="edge10" value="" style="noEdgeStyle=1;edgeStyle=none;rounded=0;curved=0;jumpStyle=none;html=1;strokeColor=#405164;strokeWidth=1.65;exitPerimeter=0;entryPerimeter=0;exitX=1.0;exitY=0.5;entryX=0.3333333333333333;entryY=0.22592592592592592;endArrow=none;" edge="1" parent="1" source="Explain" target="AI">
           <mxGeometry as="geometry" relative="1" />
         </mxCell>
-        <mxCell id="legend" value="Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.&lt;br&gt;Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.&lt;br&gt;U505: Gợi ý không tự đổi ngân sách. Áp dụng qua U302 sau khi kiểm tra lại và xác nhận." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+        <mxCell id="legend" value="U505: Gợi ý không tự đổi ngân sách. Áp dụng qua U302 sau khi kiểm tra lại và xác nhận." style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=top;fontSize=13;strokeColor=none;fillColor=none;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="20.0" y="928.0" width="1715.5" height="77" />
         </mxCell>
       </root>

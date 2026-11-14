@@ -34,5 +34,5 @@
 <text x="807.5" y="135.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="807.5" y="157.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[ghép đồng bộ, tạo đối ứng</text><text x="807.5" y="179.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">mới]</text>
 <rect x="380.0" y="547.0" width="195.0" height="54.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
 <text x="477.5" y="568.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="477.5" y="590.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[đồng bộ chưa phân loại]</text>
-<text x="564.0" y="866.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="564.0" y="885.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+
 </svg>
