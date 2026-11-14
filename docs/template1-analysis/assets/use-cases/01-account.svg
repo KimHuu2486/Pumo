@@ -63,5 +63,5 @@
 <text x="581.2" y="95.1" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«include»</text>
 <rect x="518.9" y="133.7" width="92.0" height="32.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
 <text x="564.9" y="154.7" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«include»</text>
-<text x="726.8" y="844.5" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="726.8" y="863.5" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+
 </svg>

@@ -355,6 +355,15 @@ td p {
 .table-stakeholders col:nth-child(3) {
   width: 65%;
 }
+.table-design-constraints col:nth-child(1) {
+  width: 7%;
+}
+.table-design-constraints col:nth-child(2) {
+  width: 25%;
+}
+.table-design-constraints col:nth-child(3) {
+  width: 68%;
+}
 .table-use-case col:nth-child(1) {
   width: 30%;
 }
@@ -517,6 +526,11 @@ img {
   max-width: 100%;
   height: auto;
 }
+/* Ảnh màn hình prototype Template 1 (chú thích có mã use case "(Uxxx)"): thu gọn để giảm số trang. */
+figure img[aria-label*='(U'] {
+  max-height: 60mm;
+  width: auto;
+}
 figcaption {
   font-size: 12pt;
   font-style: italic;
@@ -537,6 +551,10 @@ hr {
 @media print {
   p:has(+ figure) {
     break-after: avoid;
+  }
+  /* Ảnh prototype: cho đoạn mô tả ở lại trang trước để bớt khoảng trống. */
+  p:has(+ figure img[aria-label*='(U']) {
+    break-after: auto;
   }
   #TOC a::after {
     content: leader('.') target-counter(attr(href), page);

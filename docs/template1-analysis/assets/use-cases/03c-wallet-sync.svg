@@ -35,5 +35,5 @@
 <text x="616.1" y="281.2" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«include»</text>
 <rect x="565.9" y="334.3" width="115.0" height="54.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
 <text x="623.4" y="355.3" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="623.4" y="377.3" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[ví đã liên kết]</text>
-<text x="650.2" y="663.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="650.2" y="682.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+
 </svg>

@@ -25,5 +25,5 @@
 <text x="644.1" y="140.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="644.1" y="162.0" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[đổi giao diện]</text>
 <rect x="567.7" y="310.8" width="88.0" height="54.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
 <text x="611.7" y="331.8" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="611.7" y="353.8" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[xóa ví]</text>
-<text x="555.5" y="631.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="555.5" y="650.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+
 </svg>

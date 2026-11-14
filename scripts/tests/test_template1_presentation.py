@@ -246,6 +246,34 @@ class Template1PresentationTests(unittest.TestCase):
         for width in (7, 62, 31):
             self.assertRegex(stories, rf'<col style="width: {width}%"\s*/>')
 
+    def test_design_constraints_reserve_space_for_technology_without_changing_user_stories(self):
+        """Catch design constraints misclassified as a User Story table.
+
+        Returns:
+            None; verifies exported column widths, alignment and table isolation.
+        """
+        (self.root / 'docs/template1-analysis/02-problem-description.md').write_text(
+            '# Mô tả bài toán\n\n## Ràng buộc thiết kế và triển khai\n\n'
+            '| STT | Thành phần | Công nghệ và ràng buộc |\n| :-: | --- | --- |\n'
+            '| 1 | Frontend | React, TypeScript, Vite và Tailwind CSS. |\n'
+            '| 2 | Cơ sở dữ liệu | PostgreSQL, truy cập qua Entity Framework Core. |\n\n'
+            '## User Stories\n\n'
+            '| STT | Nhu cầu (User Story) | Yêu cầu |\n| :-: | --- | --- |\n'
+            '| 1 | Là người dùng, tôi muốn ghi khoản chi. | Thêm giao dịch. |\n'
+        )
+        output = self.build('scripts/docs/report.py', 'build')
+        tables = re.findall(r'<table\b[^>]*>[\s\S]*?</table>', (output / 'report.html').read_text())
+        constraints = next(table for table in tables if '>Thành phần<' in table)
+        self.assertIn('class="table-design-constraints"', constraints)
+        for width in (7, 25, 68):
+            self.assertRegex(constraints, rf'<col style="width: {width}%"\s*/>')
+        self.assertIn('<td style="text-align: center;">1</td>', constraints)
+        self.assertIn('<td style="text-align: left;">Frontend</td>', constraints)
+        stories = next(table for table in tables if 'User Story' in table)
+        self.assertIn('class="table-functions"', stories)
+        for width in (7, 62, 31):
+            self.assertRegex(stories, rf'<col style="width: {width}%"\s*/>')
+
     def test_use_case_columns_are_30_70_without_changing_other_tables(self):
         """Reserve content space only for use-case specification tables.
 

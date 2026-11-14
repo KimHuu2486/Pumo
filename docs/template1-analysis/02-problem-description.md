@@ -4,7 +4,7 @@
 
 Học sinh, sinh viên và người đi làm trẻ thường giữ tiền ở nhiều nơi cùng lúc: tiền mặt, tài khoản ngân hàng và ví điện tử. Tiền chi tiêu hằng ngày lại nằm chung với tiền dành cho các khoản cố định như tiền nhà, học phí, hóa đơn, nên người dùng khó biết mình còn bao nhiêu tiền thật sự được tiêu. Các ứng dụng sổ thu chi hiện có giúp ghi chép, nhưng mỗi khoản chi nhỏ đều phải nhập tay qua nhiều bước, khiến phần lớn người dùng bỏ dở sau một thời gian.
 
-Nhóm 9 xây dựng Pumo, một ứng dụng Web quản lý tài chính cá nhân có trợ lý AI tên Pumi. Pumo theo dõi riêng tiền thực tế ở từng nơi cất giữ (ví nguồn) và mục đích sử dụng của từng khoản tiền (ví mục đích). Ví nguồn có thể ghi chép thủ công hoặc liên kết với ngân hàng, ví điện tử để nhận biến động số dư tự động. Để giảm thời gian nhập liệu, Pumi tạo giao dịch nháp từ ảnh hóa đơn hoặc từ một câu tiếng Việt như "trưa nay ăn phở 45 nghìn tiền mặt"; giao dịch chỉ được ghi sổ sau khi người dùng xác nhận.
+Nhóm 1 xây dựng Pumo, một ứng dụng Web quản lý tài chính cá nhân có trợ lý AI tên Pumi. Pumo theo dõi riêng tiền thực tế ở từng nơi cất giữ (ví nguồn) và mục đích sử dụng của từng khoản tiền (ví mục đích). Ví nguồn có thể ghi chép thủ công hoặc liên kết với ngân hàng, ví điện tử để nhận biến động số dư tự động. Để giảm thời gian nhập liệu, Pumi tạo giao dịch nháp từ ảnh hóa đơn hoặc từ một câu tiếng Việt như "trưa nay ăn phở 45 nghìn tiền mặt"; giao dịch chỉ được ghi sổ sau khi người dùng xác nhận.
 
 ## Mục tiêu và phạm vi hệ thống
 
@@ -25,12 +25,12 @@ Pumo hoạt động theo mô hình Client-Server trên nền tảng Web.
 
 ## Ràng buộc thiết kế và triển khai
 
-| STT | Thành phần         | Công nghệ và ràng buộc                                                                                                                                                 |
-| :-: | :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-|  1  | Frontend           | React, TypeScript, Vite và Tailwind CSS.                                                                                                                               |
-|  2  | Backend            | ASP.NET Core Web API (C#) trên .NET 10, cung cấp RESTful API; kiến trúc phân tầng, chia mô-đun theo năm nhóm chức năng.                                                |
-|  3  | Cơ sở dữ liệu      | PostgreSQL 18, truy cập qua Entity Framework Core và Npgsql; sao lưu ít nhất mỗi ngày một lần.                                                                         |
-|  4  | Dịch vụ AI         | Module Pumi dự kiến gọi một dịch vụ Python tích hợp Google Gemini API. Giao dịch do AI nhận diện bắt buộc qua bước người dùng xác nhận.                                |
-|  5  | Tích hợp ngân hàng | Kết nối qua SePay; chỉ hỗ trợ ngân hàng, ví điện tử nằm trong danh sách SePay công bố. Pumo không sửa số tiền hay xóa dữ liệu gốc từ ngân hàng.                        |
-|  6  | Bảo mật            | Xác thực bằng JWT và Google OAuth 2.0; mật khẩu lưu bằng hàm băm có salt; dữ liệu truyền qua HTTPS/TLS; mỗi người dùng chỉ truy cập dữ liệu của tài khoản mình.        |
-|  7  | Chuẩn và quy tắc   | Mã nguồn và tài liệu quản lý bằng Git/GitHub theo quy ước commit của nhóm; tài liệu theo biểu mẫu của Bộ môn Công nghệ phần mềm, soạn bằng Markdown và xuất HTML, PDF. |
+| STT | Thành phần         | Công nghệ và ràng buộc                                                                                                                                                                                                                                             |
+| :-: | :----------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|  1  | Frontend           | React, TypeScript, Vite và Tailwind CSS.                                                                                                                                                                                                                           |
+|  2  | Backend            | ASP.NET Core Web API (C#) trên .NET 10, cung cấp RESTful API; kiến trúc phân tầng, chia mô-đun theo năm nhóm chức năng.                                                                                                                                            |
+|  3  | Cơ sở dữ liệu      | PostgreSQL 18, truy cập qua Entity Framework Core và Npgsql; sao lưu ít nhất mỗi ngày một lần.                                                                                                                                                                     |
+|  4  | Dịch vụ AI         | Module Pumi dự kiến gọi một dịch vụ Python tích hợp Google Gemini API. Giao dịch do AI nhận diện bắt buộc qua bước người dùng xác nhận.                                                                                                                            |
+|  5  | Tích hợp ngân hàng | Kết nối qua SePay; chỉ hỗ trợ ngân hàng, ví điện tử nằm trong danh sách SePay công bố. Pumo không sửa số tiền hay xóa dữ liệu gốc từ ngân hàng.                                                                                                                    |
+|  6  | Bảo mật            | Xác thực bằng JWT và Google OAuth 2.0; mật khẩu lưu bằng hàm băm có salt; dữ liệu truyền qua HTTPS/TLS; mỗi người dùng chỉ truy cập dữ liệu của tài khoản mình.                                                                                                    |
+|  7  | Chuẩn và quy tắc   | Mã TypeScript theo cấu hình ESLint và Prettier của dự án. Mã nguồn và tài liệu quản lý bằng Git/GitHub, commit theo Conventional Commits (`<type>(<scope>): <mô tả>`). Tài liệu theo biểu mẫu của Bộ môn Công nghệ phần mềm, soạn bằng Markdown và xuất HTML, PDF. |

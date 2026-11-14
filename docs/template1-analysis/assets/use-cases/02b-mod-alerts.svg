@@ -36,5 +36,5 @@
 <text x="818.1" y="473.7" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="818.1" y="495.7" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[Mod chọn khóa]</text>
 <rect x="715.9" y="128.3" width="209.0" height="54.0" fill="white" stroke="#CFDDE5" stroke-width="1" rx="5"/>
 <text x="820.4" y="149.3" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" font-style="normal" fill="#203344">«extend»</text><text x="820.4" y="171.3" text-anchor="middle" font-family="Arial" font-size="16" font-weight="normal" font-style="normal" fill="#203344">[Mod chọn khóa từ nhật ký]</text>
-<text x="721.2" y="726.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Trắng: Use Case có đặc tả. Vàng: hành vi được tách từ đặc tả.</text><text x="721.2" y="745.0" text-anchor="middle" font-family="Arial" font-size="13" font-weight="normal" font-style="normal" fill="#203344">Xanh xám: tham chiếu. Chữ nghiêng: hành vi khái quát.</text>
+
 </svg>
