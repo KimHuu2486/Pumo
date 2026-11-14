@@ -4,7 +4,7 @@
 
 Học sinh, sinh viên và người đi làm trẻ thường giữ tiền ở nhiều nơi cùng lúc: tiền mặt, tài khoản ngân hàng và ví điện tử. Tiền chi tiêu hằng ngày lại nằm chung với tiền dành cho các khoản cố định như tiền nhà, học phí, hóa đơn, nên người dùng khó biết mình còn bao nhiêu tiền thật sự được tiêu. Các ứng dụng sổ thu chi hiện có giúp ghi chép, nhưng mỗi khoản chi nhỏ đều phải nhập tay qua nhiều bước, khiến phần lớn người dùng bỏ dở sau một thời gian.
 
-Nhóm 9 xây dựng Pumo, một ứng dụng Web quản lý tài chính cá nhân có trợ lý AI tên Pumi. Pumo theo dõi riêng tiền thực tế ở từng nơi cất giữ (ví nguồn) và mục đích sử dụng của từng khoản tiền (ví mục đích). Ví nguồn có thể ghi chép thủ công hoặc liên kết với ngân hàng, ví điện tử để nhận biến động số dư tự động. Để giảm thời gian nhập liệu, Pumi tạo giao dịch nháp từ ảnh hóa đơn hoặc từ một câu tiếng Việt như "trưa nay ăn phở 45 nghìn tiền mặt"; giao dịch chỉ được ghi sổ sau khi người dùng xác nhận.
+Nhóm 1 xây dựng Pumo, một ứng dụng Web quản lý tài chính cá nhân có trợ lý AI tên Pumi. Pumo theo dõi riêng tiền thực tế ở từng nơi cất giữ (ví nguồn) và mục đích sử dụng của từng khoản tiền (ví mục đích). Ví nguồn có thể ghi chép thủ công hoặc liên kết với ngân hàng, ví điện tử để nhận biến động số dư tự động. Để giảm thời gian nhập liệu, Pumi tạo giao dịch nháp từ ảnh hóa đơn hoặc từ một câu tiếng Việt như "trưa nay ăn phở 45 nghìn tiền mặt"; giao dịch chỉ được ghi sổ sau khi người dùng xác nhận.
 
 ## Mục tiêu và phạm vi hệ thống
 
