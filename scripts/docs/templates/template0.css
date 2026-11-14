@@ -527,7 +527,7 @@ img {
   height: auto;
 }
 /* Ảnh màn hình prototype Template 1 (chú thích có mã use case "(Uxxx)"): thu gọn để giảm số trang. */
-figure img[aria-label*='(U'] {
+figure img[alt*='(U'] {
   max-height: 60mm;
   width: auto;
 }
@@ -553,7 +553,7 @@ hr {
     break-after: avoid;
   }
   /* Ảnh prototype: cho đoạn mô tả ở lại trang trước để bớt khoảng trống. */
-  p:has(+ figure img[aria-label*='(U']) {
+  p:has(+ figure img[alt*='(U']) {
     break-after: auto;
   }
   #TOC a::after {
