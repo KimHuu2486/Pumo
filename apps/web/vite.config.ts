@@ -11,7 +11,6 @@ const basePath = isCapacitorBuild ? './' : '/Pumo/';
 export default defineConfig({
   base: basePath,
   server: {
-    allowedHosts: true,
     proxy: {
       '/api': process.env.PUMO_API_TARGET ?? 'http://127.0.0.1:3001',
     },
