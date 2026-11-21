@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pumo.Ledger</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../building-blocks/Pumo.BuildingBlocks.Infrastructure/Pumo.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="../../../shared/Pumo.Shared/Pumo.Shared.csproj" />
+    <ProjectReference Include="../Ledger.Domain/Ledger.Domain.csproj" />
+    <ProjectReference Include="../Ledger.Contracts/Ledger.Contracts.csproj" />
+    <ProjectReference Include="../Ledger.Application/Ledger.Application.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.14" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+  </ItemGroup>
+</Project>

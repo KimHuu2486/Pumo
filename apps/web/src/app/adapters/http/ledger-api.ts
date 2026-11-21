@@ -1,0 +1,347 @@
+/** Purpose: Encapsulate Ledger & XePay bounded-context HTTP API calls. */
+import { api, businessNow } from '../../data/api-client';
+import type { FinanceCommand } from '../../domain/phase2-finance';
+import { getLedgerSourceBalance } from '../../domain/phase2-selectors';
+import type { LedgerState } from '../../models/index';
+
+const LEDGER_BASE = '/api/v1/ledger';
+const XEPAY_BASE = '/api/v1/xepay';
+
+export interface ApiSourceWalletDto {
+  id: string;
+  name: string;
+  balanceVnd: number;
+  awaitingReconciliation: boolean;
+  balanceConfirmedAt: string | null;
+  archivedAt?: string | null;
+  deletedAt?: string | null;
+  excludeBalanceUntil?: string | null;
+  provider: string | null;
+  providerAccountId: string | null;
+  sourceType: LedgerState['sources'][number]['sourceType'];
+  color: string;
+  icon: string;
+}
+
+export interface ApiPurposeWalletDto {
+  id: string;
+  name: string;
+  isActive: boolean;
+  color: string;
+  icon: string;
+}
+
+export interface ApiLedgerEntryDto {
+  id: string;
+  sourceWalletId: string;
+  purposeWalletId: string | null;
+  amountVnd: number;
+  isExpense: boolean;
+  occurredAt: string;
+  note: string | null;
+  providerEventId: string | null;
+  isClassified: boolean;
+  transferId: string | null;
+  goalId: string | null;
+}
+
+/** Resolves a transaction timestamp without defaulting today's entries into the future before noon.
+ * @param date Business date in YYYY-MM-DD format.
+ * @param time Local time of day.
+ * @returns Computed text.
+ */
+export function resolveOccurredAt(date: string, time?: string): string {
+  if (time) {
+    return `${date}T${time}:00+07:00`;
+  }
+  const now = businessNow();
+  const resolvedTime = date === now.slice(0, 10) ? now.slice(11, 16) : '12:00';
+  return `${date}T${resolvedTime}:00+07:00`;
+}
+
+/** Converts an expense or income command into the backend transaction payload.
+ * @param command Requested operation.
+ * @returns Result of the operation.
+ */
+export function buildTransactionPayload(
+  command: Extract<FinanceCommand, { type: 'recordExpense' | 'recordIncome' }>,
+) {
+  return {
+    requestId: command.operationId ?? crypto.randomUUID(),
+    sourceWalletId: command.sourceId,
+    purposeWalletId: command.purposeId || null,
+    goalId: command.goalId || null,
+    isExpense: command.type === 'recordExpense',
+    amountVnd: command.amount,
+    occurredAt: resolveOccurredAt(command.date, command.time),
+    note: command.note,
+  };
+}
+
+/** Fetches owned source wallets.
+ * @param token Session token for the authenticated request.
+ * @returns Result of type `Promise<ApiSourceWalletDto[]>`.
+ */
+export function fetchSourceWallets(
+  token: string,
+): Promise<ApiSourceWalletDto[]> {
+  return api<ApiSourceWalletDto[]>(`${LEDGER_BASE}/source-wallets`, token);
+}
+
+/** Fetches owned purpose wallets.
+ * @param token Session token for the authenticated request.
+ * @returns Result of type `Promise<ApiPurposeWalletDto[]>`.
+ */
+export function fetchPurposeWallets(
+  token: string,
+): Promise<ApiPurposeWalletDto[]> {
+  return api<ApiPurposeWalletDto[]>(`${LEDGER_BASE}/purpose-wallets`, token);
+}
+
+/** Fetches paginated ledger entries up to a bounded safety cap.
+ * @param token Session token for the authenticated request.
+ * @returns Result of type `Promise<ApiLedgerEntryDto[]>`.
+ */
+export async function fetchAllLedgerEntries(
+  token: string,
+): Promise<ApiLedgerEntryDto[]> {
+  const entries: ApiLedgerEntryDto[] = [];
+  const pageSize = 200;
+  const maxPages = 25;
+
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+    const page = await api<ApiLedgerEntryDto[]>(
+      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${entries.length}`,
+      token,
+    );
+    entries.push(...page);
+    if (page.length < pageSize) {
+      break;
+    }
+  }
+
+  return entries;
+}
+
+/** Dispatches Ledger-owned commands (wallets, manual entries, classifications, transfers, bank sync).
+ * @param token Session token for the authenticated request.
+ * @param state State used by this operation.
+ * @param command Requested operation.
+ * @returns Result of type `Promise<boolean>`.
+ */
+export async function sendLedgerCommand(
+  token: string,
+  state: LedgerState,
+  command: FinanceCommand,
+): Promise<boolean> {
+  const requestId = command.operationId ?? crypto.randomUUID();
+  /** Handles send for the current view.
+   * @param path Route or API path.
+   * @param body Request payload to serialize as JSON.
+   * @param method HTTP method for the request.
+   * @returns Promise that settles when the operation finishes.
+   */
+  const send = (path: string, body: unknown, method = 'POST') =>
+    api(path, token, method, body);
+
+  switch (command.type) {
+    case 'archiveWallet':
+    case 'restoreWallet': {
+      if (
+        !state.sources.some(
+          /** Checks whether this entry meets the condition. @param source Source wallet. @returns Whether the entry matches. */ (
+            source,
+          ) => source.id === command.walletId,
+        )
+      )
+        return false;
+      const restore = command.type === 'restoreWallet';
+      await send(
+        `${LEDGER_BASE}/source-wallets/${command.walletId}/${restore ? 'restore' : 'archive'}`,
+        restore ? { name: command.name } : undefined,
+      );
+      return true;
+    }
+    case 'unlinkSource':
+      await send(`${LEDGER_BASE}/source-wallets/${command.walletId}/unlink`, {
+        accountId: command.accountId,
+        balanceVnd: command.balance,
+      });
+      return true;
+    case 'createSource':
+      await send(`${LEDGER_BASE}/source-wallets`, {
+        name: command.name,
+        openingBalanceVnd: command.openingBalance,
+        sourceType: command.sourceType,
+        color: command.color,
+        icon: command.icon,
+      });
+      return true;
+    case 'updateSource':
+      await send(
+        `${LEDGER_BASE}/source-wallets/${command.sourceId}`,
+        { name: command.name, sourceType: command.sourceType },
+        'PUT',
+      );
+      return true;
+    case 'createPurpose':
+      if (command.kind !== 'expense') {
+        throw new Error('Ví mục đích dùng cho khoản chi.');
+      }
+      await send(`${LEDGER_BASE}/purpose-wallets`, {
+        name: command.name,
+        color: command.color,
+        icon: command.icon,
+      });
+      return true;
+    case 'updatePurpose':
+      await send(
+        `${LEDGER_BASE}/purpose-wallets/${command.purposeId}`,
+        { name: command.name, isActive: command.active },
+        'PUT',
+      );
+      return true;
+    case 'customizeWallet': {
+      const group = state.sources.some(
+        /** Checks whether this entry meets the condition. @param item Current item in the collection. @returns Whether the entry matches. */ (
+          item,
+        ) => item.id === command.walletId,
+      )
+        ? 'source-wallets'
+        : 'purpose-wallets';
+      await send(
+        `${LEDGER_BASE}/${group}/${command.walletId}`,
+        { color: command.color, icon: command.icon },
+        'PUT',
+      );
+      return true;
+    }
+    case 'recordExpense':
+    case 'recordIncome':
+      if (command.goalId) {
+        return false;
+      }
+      await send(
+        `${LEDGER_BASE}/transactions`,
+        buildTransactionPayload(command),
+      );
+      return true;
+    case 'deleteTransaction': {
+      const item = state.transactions.find(
+        /** Matches the record being looked up.
+         * @param entry Ledger entry.
+         * @returns Whether the record matches.
+         */
+        (entry) => entry.id === command.transactionId,
+      );
+      if (item?.goalId) {
+        return false;
+      }
+      await send(
+        `${LEDGER_BASE}/transactions/${command.transactionId}`,
+        undefined,
+        'DELETE',
+      );
+      return true;
+    }
+    case 'updateTransaction': {
+      const item = state.transactions.find(
+        /** Matches the record being looked up.
+         * @param entry Ledger entry.
+         * @returns Whether the record matches.
+         */
+        (entry) => entry.id === command.transactionId,
+      );
+      if (
+        !item ||
+        item.goalId ||
+        (command.transactionType && item.type !== command.transactionType) ||
+        (command.goalId && command.goalId !== item.goalId)
+      ) {
+        return false;
+      }
+      const nextPurposeId =
+        command.purposeId !== undefined ? command.purposeId : item.purposeId;
+      await send(
+        `${LEDGER_BASE}/transactions/${item.id}`,
+        {
+          amountVnd: command.amount ?? item.amount,
+          sourceWalletId: command.sourceId ?? item.sourceId,
+          purposeWalletId: nextPurposeId || null,
+          occurredAt: `${command.date ?? item.occurredAt.slice(0, 10)}T${command.time ?? item.occurredAt.slice(11, 16)}:00+07:00`,
+          note: command.note ?? item.note,
+        },
+        'PUT',
+      );
+      return true;
+    }
+    case 'transferSources':
+      await send(`${LEDGER_BASE}/internal-transfers/manual`, {
+        requestId,
+        fromWalletId: command.fromSourceId,
+        toWalletId: command.toSourceId,
+        amountVnd: command.amount,
+        occurredAt: resolveOccurredAt(command.date, command.time),
+        note: command.note,
+      });
+      return true;
+    case 'linkSource': {
+      const source = state.sources.find(
+        /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+          item,
+        ) => item.id === command.id,
+      );
+      await send(`${XEPAY_BASE}/links`, {
+        accountId: command.linkedAccountId,
+        name: command.name,
+        existingWalletId: source?.id,
+        expectedManualBalanceVnd: source
+          ? getLedgerSourceBalance(state, source.id)
+          : undefined,
+        expectedProviderBalanceVnd: command.balance,
+      });
+      return true;
+    }
+    case 'receiveSyncBatch':
+      await send(`${XEPAY_BASE}/links/${command.sourceId}/sync`, undefined);
+      return true;
+    case 'classifyTransaction':
+      if (command.goalId) {
+        return false;
+      }
+      await send(
+        `${LEDGER_BASE}/transactions/${command.transactionId}/classification`,
+        { purposeWalletId: command.purposeId || null },
+        'PUT',
+      );
+      return true;
+    case 'pairLinkedManual':
+      await send(`${LEDGER_BASE}/internal-transfers/manual-counterpart`, {
+        linkedEntryId: command.transactionId,
+        manualWalletId: command.manualSourceId,
+      });
+      return true;
+    case 'pairLinkedTransactions': {
+      const entry = state.transactions.find(
+        /** Matches the record being looked up.
+         * @param item Current item in the collection.
+         * @returns Whether the record matches.
+         */
+        (item) => item.id === command.transactionId,
+      );
+      await send(`${LEDGER_BASE}/internal-transfers/pair`, {
+        outgoingId:
+          entry?.type === 'expense'
+            ? command.transactionId
+            : command.counterpartId,
+        incomingId:
+          entry?.type === 'expense'
+            ? command.counterpartId
+            : command.transactionId,
+      });
+      return true;
+    }
+    default:
+      return false;
+  }
+}

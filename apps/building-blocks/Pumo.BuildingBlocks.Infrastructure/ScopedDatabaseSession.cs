@@ -1,0 +1,111 @@
+// Purpose: Coordinate a shared PostgreSQL connection and enlist module DbContexts in ambient transactions.
+using System.Data;
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Pumo.BuildingBlocks.Infrastructure;
+
+/// <summary>
+/// Owns the per-scope PostgreSQL connection and synchronizes active transactions across all module DbContexts.
+/// </summary>
+public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncDisposable, IDisposable
+{
+    private readonly List<DbContext> _trackedContexts = [];
+    public DbConnection Connection { get; } = dataSource.CreateConnection();
+    public DbTransaction? CurrentTransaction { get; private set; }
+
+    /// <summary>Registers a module DbContext in this scope and enlists it if a transaction is already active.</summary>
+    public void Track(DbContext context)
+    {
+        if (!_trackedContexts.Contains(context))
+        {
+            _trackedContexts.Add(context);
+        }
+
+        if (CurrentTransaction is not null && context.Database.CurrentTransaction is null)
+        {
+            context.Database.UseTransaction(CurrentTransaction);
+        }
+    }
+
+    /// <summary>Begins a new transaction on the shared connection and enlists all tracked DbContexts.</summary>
+    public async Task<DbTransaction> BeginTransactionAsync(IsolationLevel isolationLevel, CancellationToken ct)
+    {
+        if (CurrentTransaction is not null)
+        {
+            throw new InvalidOperationException("An ambient database transaction is already active in this scope.");
+        }
+
+        if (Connection.State != ConnectionState.Open)
+        {
+            await Connection.OpenAsync(ct);
+        }
+
+        var transaction = await Connection.BeginTransactionAsync(isolationLevel, ct);
+        CurrentTransaction = transaction;
+        foreach (var context in _trackedContexts)
+        {
+            if (context.Database.CurrentTransaction is null)
+            {
+                await context.Database.UseTransactionAsync(transaction, ct);
+            }
+        }
+
+        return transaction;
+    }
+
+    /// <summary>Detaches all tracked DbContexts from the finished transaction and disposes it safely.</summary>
+    public async Task EndTransactionAsync(DbTransaction transaction)
+    {
+        CurrentTransaction = null;
+        foreach (var context in _trackedContexts)
+        {
+            try
+            {
+                if (context.Database.CurrentTransaction is not null)
+                {
+                    await context.Database.UseTransactionAsync(null, CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // Preserve the original commit/execution exception if the underlying connection aborted.
+            }
+        }
+
+        await transaction.DisposeAsync();
+    }
+
+    /// <summary>Acquires a transaction-scoped PostgreSQL advisory lock using hashtextextended.</summary>
+    public async Task AcquireAdvisoryLockAsync(string key, int namespaceId, CancellationToken ct)
+    {
+        if (CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("PostgreSQL transaction-scoped advisory locks require an active transaction.");
+        }
+
+        await using var command = Connection.CreateCommand();
+        command.Transaction = CurrentTransaction;
+        command.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@key, @ns))";
+
+        var keyParam = command.CreateParameter();
+        keyParam.ParameterName = "key";
+        keyParam.Value = key;
+        command.Parameters.Add(keyParam);
+
+        var nsParam = command.CreateParameter();
+        nsParam.ParameterName = "ns";
+        nsParam.DbType = DbType.Int64;
+        nsParam.Value = (long)namespaceId;
+        command.Parameters.Add(nsParam);
+
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Connection.Dispose();
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => Connection.DisposeAsync();
+}

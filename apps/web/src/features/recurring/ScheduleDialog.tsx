@@ -1,0 +1,271 @@
+/** Purpose: Edit an expected schedule without recording any payment. */
+import { apiMode, screenDate } from '../../app/data/api-client';
+import { useState, type JSX, type FormEvent } from 'react';
+import type { LedgerState, Schedule } from '../../app/models/index';
+import { Modal } from '../../components/Modal';
+import { Field } from '../../components/FormField';
+interface Props {
+  ledger: LedgerState;
+  schedule?: Schedule;
+  onClose: () => void;
+  onSave: (schedule: Schedule) => Promise<void>;
+}
+/** Render a schedule editor. @param props Existing plan and save boundary. @returns Form dialog. */
+export function ScheduleDialog({
+  ledger,
+  schedule,
+  onClose,
+  onSave,
+}: Props): JSX.Element {
+  const [draft, setDraft] = useState<Schedule>(
+    schedule ?? {
+      id: crypto.randomUUID(),
+      name: '',
+      kind: 'expense',
+      amount: 50000,
+      sourceId:
+        ledger.sources.find(
+          /** Pick active source. @param item Source. @returns Match flag. */ (
+            item,
+          ) => item.status === 'active',
+        )?.id ?? '',
+      targetType: apiMode ? 'none' : 'purpose',
+      targetId: '',
+      startDate: screenDate('2026-11-11'),
+      nextDueDate: screenDate('2026-11-11'),
+      unit: 'month',
+      interval: 1,
+      status: 'active',
+    },
+  );
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  /** Persist the edited schedule after validation at the command boundary. @param event Submit event. @returns Completion. */
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await onSave({
+        ...draft,
+        name: draft.name.trim(),
+        nextDueDate: draft.startDate,
+      });
+      onClose();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Chưa lưu được lịch');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={schedule ? 'Sửa lịch định kỳ' : 'Tạo lịch định kỳ'}
+      onClose={onClose}
+    >
+      <form onSubmit={submit} className="phase2-form">
+        <Field label="Tên lịch" id="schedule-name">
+          <input
+            id="schedule-name"
+            required
+            maxLength={80}
+            value={draft.name}
+            onChange={
+              /** Change name. @param event Input event. @returns No value. */ (
+                event,
+              ) => setDraft({ ...draft, name: event.target.value })
+            }
+          />
+        </Field>
+        <Field label="Loại" id="schedule-kind">
+          <select
+            id="schedule-kind"
+            value={draft.kind}
+            onChange={
+              /** Change expected type. @param event Input event. @returns No value. */ (
+                event,
+              ) =>
+                setDraft({
+                  ...draft,
+                  kind: event.target.value as Schedule['kind'],
+                  targetType:
+                    event.target.value === 'income' ? 'none' : 'purpose',
+                  targetId: undefined,
+                })
+            }
+          >
+            <option value="expense">Chi</option>
+            <option value="income">Thu</option>
+          </select>
+        </Field>
+        <Field label="Số tiền dự kiến" id="schedule-amount">
+          <input
+            id="schedule-amount"
+            type="number"
+            min={1}
+            max={999999999}
+            required
+            value={draft.amount}
+            onChange={
+              /** Change amount. @param event Input event. @returns No value. */ (
+                event,
+              ) => setDraft({ ...draft, amount: Number(event.target.value) })
+            }
+          />
+        </Field>
+        <Field label="Ví nguồn dự kiến" id="schedule-source">
+          <select
+            id="schedule-source"
+            value={draft.sourceId}
+            onChange={
+              /** Change source. @param event Input event. @returns No value. */ (
+                event,
+              ) => setDraft({ ...draft, sourceId: event.target.value })
+            }
+          >
+            <option value="">Chưa cài đặt</option>
+            {ledger.sources
+              .filter(
+                /** List active sources. @param item Source. @returns Match flag. */ (
+                  item,
+                ) => item.status === 'active',
+              )
+              .map(
+                /** Render source. @param item Source. @returns Option. */ (
+                  item,
+                ) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ),
+              )}
+          </select>
+        </Field>
+        <Field label="Mục đích hoặc mục tiêu" id="schedule-target">
+          <select
+            id="schedule-target"
+            required={!apiMode && draft.kind === 'expense'}
+            value={
+              draft.targetId ? `${draft.targetType}:${draft.targetId}` : ''
+            }
+            onChange={
+              /** Change expected target. @param event Input event. @returns No value. */ (
+                event,
+              ) => {
+                const [type, id] = event.target.value.split(':');
+                setDraft({
+                  ...draft,
+                  targetType: (type || 'none') as Schedule['targetType'],
+                  targetId: id,
+                });
+              }
+            }
+          >
+            <option value="">
+              {draft.kind === 'income'
+                ? 'Không chọn mục đích thu'
+                : 'Chọn mục đích hoặc mục tiêu'}
+            </option>
+            {ledger.purposes
+              .filter(
+                /** Select compatible purposes. @param item Purpose. @returns Match flag. */ (
+                  item,
+                ) => item.active && item.kind === draft.kind,
+              )
+              .map(
+                /** Render purpose. @param item Purpose. @returns Option. */ (
+                  item,
+                ) => (
+                  <option key={item.id} value={`purpose:${item.id}`}>
+                    {item.name}
+                  </option>
+                ),
+              )}
+            {draft.kind === 'expense' &&
+              ledger.goals
+                .filter(
+                  /** Select active goals. @param item Goal. @returns Match flag. */ (
+                    item,
+                  ) => item.status === 'active',
+                )
+                .map(
+                  /** Render goal. @param item Goal. @returns Option. */ (
+                    item,
+                  ) => (
+                    <option key={item.id} value={`goal:${item.id}`}>
+                      Mục tiêu · {item.name}
+                    </option>
+                  ),
+                )}
+          </select>
+        </Field>
+        <Field label="Ngày đến hạn đầu tiên" id="schedule-start">
+          <input
+            type="date"
+            id="schedule-start"
+            required
+            value={draft.startDate}
+            onChange={
+              /** Change start. @param event Input event. @returns No value. */ (
+                event,
+              ) => setDraft({ ...draft, startDate: event.target.value })
+            }
+          />
+        </Field>
+        <div className="phase2-grid">
+          <Field label="Lặp mỗi" id="schedule-interval">
+            <input
+              type="number"
+              id="schedule-interval"
+              min={1}
+              max={365}
+              value={draft.interval}
+              onChange={
+                /** Change step. @param event Input event. @returns No value. */ (
+                  event,
+                ) =>
+                  setDraft({ ...draft, interval: Number(event.target.value) })
+              }
+            />
+          </Field>
+          <Field label="Đơn vị" id="schedule-unit">
+            <select
+              id="schedule-unit"
+              value={draft.unit}
+              onChange={
+                /** Change unit. @param event Input event. @returns No value. */ (
+                  event,
+                ) =>
+                  setDraft({
+                    ...draft,
+                    unit: event.target.value as Schedule['unit'],
+                  })
+              }
+            >
+              <option value="day">Ngày</option>
+              <option value="week">Tuần</option>
+              <option value="month">Tháng</option>
+              <option value="year">Năm</option>
+            </select>
+          </Field>
+        </div>
+        <p className="muted">
+          Lịch chỉ là dự kiến. Không tự trừ tiền khi đến hạn.
+        </p>
+        {error && (
+          <p role="alert" className="field-error">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button type="button" className="button-secondary" onClick={onClose}>
+            Hủy
+          </button>
+          <button className="button-primary" disabled={busy}>
+            {busy ? 'Đang lưu…' : 'Lưu lịch'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

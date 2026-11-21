@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pumo.Recurring</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../building-blocks/Pumo.BuildingBlocks.Abstractions/Pumo.BuildingBlocks.Abstractions.csproj" />
+    <ProjectReference Include="../../../shared/Pumo.Shared/Pumo.Shared.csproj" />
+    <ProjectReference Include="../Recurring.Domain/Recurring.Domain.csproj" />
+    <ProjectReference Include="../Recurring.Contracts/Recurring.Contracts.csproj" />
+    <ProjectReference Include="../../Ledger/Ledger.Contracts/Ledger.Contracts.csproj" />
+    <ProjectReference Include="../../Planning/Planning.Contracts/Planning.Contracts.csproj" />
+    <ProjectReference Include="../../Notifications/Notifications.Contracts/Notifications.Contracts.csproj" />
+  </ItemGroup>
+</Project>

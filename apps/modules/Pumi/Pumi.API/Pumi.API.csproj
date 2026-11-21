@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pumo.Pumi.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../building-blocks/Pumo.BuildingBlocks.Web/Pumo.BuildingBlocks.Web.csproj" />
+    <ProjectReference Include="../../../shared/Pumo.Shared/Pumo.Shared.csproj" />
+    <ProjectReference Include="../Pumi.Contracts/Pumi.Contracts.csproj" />
+    <ProjectReference Include="../Pumi.Application/Pumi.Application.csproj" />
+  </ItemGroup>
+</Project>

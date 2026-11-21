@@ -1,19 +1,22 @@
-/** Render the initial Pumo screen while product requirements remain under review. */
+/** Purpose: Composition Root wiring the active IWorkspaceGateway adapter into WorkspaceProvider and PumoApplication. */
 import type { JSX } from 'react';
+import { createHttpWorkspaceGateway } from './app/adapters/http/http-workspace-gateway';
+import { createLocalSandboxGateway } from './app/adapters/sandbox/local-sandbox-gateway';
+import { apiMode } from './app/data/api-client';
+import { PumoApplication } from './app/shell/PumoRouter';
+import { WorkspaceProvider } from './app/WorkspaceProvider';
 
-/** Render the product introduction. @returns The Pumo and Pumi introduction screen. */
+const ACTIVE_GATEWAY = apiMode
+  ? createHttpWorkspaceGateway()
+  : createLocalSandboxGateway();
+
+/** Renders the Pumo application root with its configured persistence gateway.
+ * @returns Rendered interface.
+ */
 export function App(): JSX.Element {
   return (
-    <main className="mx-auto max-w-3xl px-8 py-20">
-      <p className="text-sm font-semibold tracking-widest text-teal-700">
-        CNTN2024 · NHÓM 9
-      </p>
-      <h1 className="mt-4 text-5xl font-bold">Pumo</h1>
-      <p className="mt-6 text-lg text-slate-600">Trợ lý Pumi</p>
-      <p className="mt-3 text-slate-600">
-        Khung dự án đang được chuẩn bị. Phạm vi chức năng đang chờ nhóm phê
-        duyệt.
-      </p>
-    </main>
+    <WorkspaceProvider gateway={ACTIVE_GATEWAY}>
+      <PumoApplication />
+    </WorkspaceProvider>
   );
 }

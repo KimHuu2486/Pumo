@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pumo.Notifications.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../building-blocks/Pumo.BuildingBlocks.Web/Pumo.BuildingBlocks.Web.csproj" />
+    <ProjectReference Include="../../../shared/Pumo.Shared/Pumo.Shared.csproj" />
+    <ProjectReference Include="../Notifications.Contracts/Notifications.Contracts.csproj" />
+    <ProjectReference Include="../Notifications.Application/Notifications.Application.csproj" />
+  </ItemGroup>
+</Project>

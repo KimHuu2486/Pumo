@@ -31,8 +31,18 @@ me/
 submissions
 
 # .NET build outputs
-/apps/api/bin/
-/apps/api/obj/
-/tests/api/bin/
-/tests/api/obj/
-/tests/api/TestResults/
+[Bb]in/
+[Oo]bj/
+TestResults/
+
+# Mobile / Capacitor generated web assets & native build outputs
+apps/web/dev-dist/
+apps/web/android/.gradle/
+apps/web/android/build/
+apps/web/android/app/build/
+apps/web/android/app/src/main/assets/public/
+apps/web/android/capacitor-cordova-android-plugins/
+apps/web/android/local.properties
+apps/web/ios/App/App/public/
+apps/web/ios/App/Pods/
+apps/web/ios/DerivedData/

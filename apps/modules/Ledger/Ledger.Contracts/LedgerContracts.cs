@@ -1,0 +1,111 @@
+// Purpose: Define public DTOs, cross-module facades and integration events exposed by the Ledger bounded context.
+using Pumo.BuildingBlocks;
+
+namespace Pumo.Ledger;
+
+/// <summary>Public projection of a source wallet (manual or linked).</summary>
+public sealed record WalletSummary(
+    Guid Id,
+    string Name,
+    long BalanceVnd,
+    string? Provider,
+    bool AwaitingReconciliation,
+    string? ProviderAccountId = null,
+    string SourceType = "cash",
+    string Color = "#00583B",
+    string Icon = "cash",
+    DateTimeOffset? BalanceConfirmedAt = null,
+    DateTimeOffset? ArchivedAt = null,
+    DateTimeOffset? DeletedAt = null,
+    DateTimeOffset? ExcludeBalanceUntil = null);
+
+/// <summary>Public projection of a purpose wallet used to classify spending.</summary>
+public sealed record PurposeSummary(
+    Guid Id,
+    string Name,
+    bool IsActive,
+    string Color = "#00583B",
+    string Icon = "wallet");
+
+/// <summary>Public projection of a recorded ledger entry (income, expense or internal transfer leg).</summary>
+public sealed record EntrySummary(
+    Guid Id,
+    Guid SourceWalletId,
+    Guid? PurposeWalletId,
+    long AmountVnd,
+    bool IsExpense,
+    DateTimeOffset OccurredAt,
+    string? Note,
+    string? ProviderEventId,
+    bool IsClassified,
+    Guid? TransferId,
+    Guid? GoalId);
+
+/// <summary>Aggregated total grouped by classification and direction over a date range.</summary>
+public sealed record SpendingGroup(Guid? PurposeWalletId, Guid? GoalId, bool IsExpense, long TotalVnd);
+
+/// <summary>Snapshot of confirmed wallet balance, purpose spending and purpose names for budget evaluation.</summary>
+public sealed record LedgerPeriodSnapshot(
+    long ConfirmedBalanceVnd,
+    IReadOnlyDictionary<Guid, long> PurposeSpending,
+    IReadOnlyDictionary<Guid, string> PurposeNames);
+
+/// <summary>Command payload for recording a manual ledger entry inside an ambient cross-module workflow.</summary>
+public sealed record RecordManualEntryCommand(
+    Guid UserId,
+    Guid RequestId,
+    Guid SourceWalletId,
+    Guid? PurposeWalletId,
+    bool IsExpense,
+    long AmountVnd,
+    DateTimeOffset OccurredAt,
+    string? Note,
+    Guid? GoalId = null);
+
+/// <summary>Integration event raised whenever a user's wallet balances, entries, budgets or goals change.</summary>
+public sealed record SourceWalletArchivedEvent(Guid UserId, Guid WalletId, bool RemovedBalance) : IIntegrationEvent;
+
+public interface IWalletBudgetCalendar
+{
+    Task<DateTimeOffset?> CurrentPeriodEndAsync(Guid owner, CancellationToken ct);
+}
+
+public sealed record FinancialStateChangedEvent(Guid UserId) : IIntegrationEvent;
+
+/// <summary>Integration event raised when a manual ledger entry is soft-deleted so dependent links can be cleared.</summary>
+public sealed record LedgerEntryRemovedEvent(Guid UserId, Guid EntryId) : IIntegrationEvent;
+
+/// <summary>Integration event raised when an active purpose wallet is paused so open-period remaining budget is reclaimed.</summary>
+public sealed record PurposeWalletPausedEvent(Guid UserId, Guid PurposeId) : IIntegrationEvent;
+
+/// <summary>Read-only facade exposing Ledger queries to other bounded contexts.</summary>
+public interface ILedgerQueryFacade
+{
+    Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default);
+    Task<Dictionary<Guid, long>> GetPurposeSpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default);
+    Task<LedgerPeriodSnapshot> GetPeriodSnapshotAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default);
+    Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default);
+    Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default);
+    Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default);
+    Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default);
+    Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default);
+}
+
+/// <summary>Write facade exposing atomic Ledger entry mutations to cross-module application workflows.</summary>
+public interface ILedgerCommandFacade
+{
+    Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct);
+    Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand command, CancellationToken ct = default);
+    Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default);
+    Task AdjustManualGoalExpenseInTransactionAsync(
+        Guid userId,
+        Guid entryId,
+        Guid goalId,
+        long amountVnd,
+        bool remove,
+        CancellationToken ct = default,
+        Guid? sourceWalletId = null,
+        DateTimeOffset? occurredAt = null,
+        string? note = null);
+}

@@ -1,0 +1,188 @@
+// Purpose: Model recurring Schedule and Occurrence aggregates, lifecycle states and domain rule exceptions.
+using Pumo.BuildingBlocks;
+
+namespace Pumo.Recurring;
+
+/// <summary>Domain exception thrown when recurring schedule or occurrence rules are violated.</summary>
+public sealed class RecurringRuleException(string message) : DomainRuleException(message);
+
+/// <summary>Lifecycle states of a recurring schedule.</summary>
+public enum ScheduleStatus
+{
+    Active,
+    Paused,
+    Deleted
+}
+
+/// <summary>Canonical external code mapping for ScheduleStatus.</summary>
+public static class ScheduleStatusCodes
+{
+    public static string Format(ScheduleStatus status) => status switch
+    {
+        ScheduleStatus.Active => "active",
+        ScheduleStatus.Paused => "paused",
+        ScheduleStatus.Deleted => "deleted",
+        _ => throw new ArgumentOutOfRangeException(nameof(status))
+    };
+
+    public static ScheduleStatus Parse(string code) =>
+        FromCode(code) ?? throw new ArgumentOutOfRangeException(nameof(code));
+
+    public static ScheduleStatus? FromCode(string? code) => code switch
+    {
+        "active" => ScheduleStatus.Active,
+        "paused" => ScheduleStatus.Paused,
+        "deleted" => ScheduleStatus.Deleted,
+        _ => null
+    };
+}
+
+/// <summary>Value object encapsulating validated schedule configuration parameters.</summary>
+public sealed record ScheduleDetails(
+    string Name,
+    long ExpectedAmountVnd,
+    bool IsExpense,
+    string Frequency,
+    DateOnly FirstDueOn,
+    Guid? SuggestedPurposeId,
+    Guid? RequiredGoalId,
+    int Interval,
+    Guid? ExpectedSourceId)
+{
+    public const int MaxNameLength = 100;
+    public const int MaxInterval = 365;
+
+    public static bool SupportsFrequency(string? frequency) =>
+        frequency is "daily" or "weekly" or "monthly" or "yearly";
+
+    public bool HasValidTarget() => IsExpense
+        ? !SuggestedPurposeId.HasValue || !RequiredGoalId.HasValue
+        : !SuggestedPurposeId.HasValue && !RequiredGoalId.HasValue;
+}
+
+/// <summary>Aggregate root representing a user's recurring income or expense schedule.</summary>
+public sealed class Schedule
+{
+    private Schedule()
+    {
+    }
+
+    public Schedule(Guid id, Guid userId, ScheduleDetails details)
+    {
+        Id = id;
+        UserId = userId;
+        Revise(details);
+    }
+
+    public Guid Id { get; private set; }
+    public Guid UserId { get; private set; }
+    public string Name { get; private set; } = "";
+    public long ExpectedAmountVnd { get; private set; }
+    public bool IsExpense { get; private set; }
+    public string Frequency { get; private set; } = "";
+    public int Interval { get; private set; } = 1;
+    public Guid? ExpectedSourceId { get; private set; }
+    public DateOnly FirstDueOn { get; private set; }
+    public DateOnly NextDueOn { get; set; }
+    public Guid? SuggestedPurposeId { get; private set; }
+    public Guid? RequiredGoalId { get; private set; }
+    public ScheduleStatus Status { get; private set; } = ScheduleStatus.Active;
+
+    public void Revise(ScheduleDetails details)
+    {
+        if (Status == ScheduleStatus.Deleted)
+        {
+            throw new RecurringRuleException("Lịch đã xóa.");
+        }
+
+        if (details.Name?.Trim().Length is not (>= 1 and <= ScheduleDetails.MaxNameLength) ||
+            details.ExpectedAmountVnd <= 0 ||
+            details.Interval is < 1 or > ScheduleDetails.MaxInterval ||
+            !ScheduleDetails.SupportsFrequency(details.Frequency) ||
+            !details.HasValidTarget())
+        {
+            throw new RecurringRuleException("Thông tin lịch không hợp lệ.");
+        }
+
+        Name = details.Name.Trim();
+        ExpectedAmountVnd = details.ExpectedAmountVnd;
+        IsExpense = details.IsExpense;
+        Frequency = details.Frequency;
+        Interval = details.Interval;
+        ExpectedSourceId = details.ExpectedSourceId;
+        FirstDueOn = NextDueOn = details.FirstDueOn;
+        SuggestedPurposeId = details.SuggestedPurposeId;
+        RequiredGoalId = details.RequiredGoalId;
+    }
+
+    public void AdvanceDueDate()
+    {
+        var current = NextDueOn;
+        var first = FirstDueOn;
+        var elapsedMonths = (current.Year - first.Year) * 12 + current.Month - first.Month;
+        NextDueOn = Frequency switch
+        {
+            "daily" => current.AddDays(Interval),
+            "weekly" => current.AddDays(7 * Interval),
+            "monthly" => first.AddMonths(elapsedMonths + Interval),
+            _ => first.AddYears(current.Year - first.Year + Interval)
+        };
+    }
+
+    public bool ChangeStatus(ScheduleStatus status)
+    {
+        if (Status == status)
+        {
+            return false;
+        }
+
+        if (Status == ScheduleStatus.Deleted)
+        {
+            throw new RecurringRuleException("Lịch đã xóa.");
+        }
+
+        Status = status;
+        return true;
+    }
+}
+
+/// <summary>Generated recurring occurrence awaiting confirmation, reconciliation or skip.</summary>
+public sealed class Occurrence
+{
+    public string Name { get; set; } = "";
+    public Guid Id { get; set; }
+    public Guid ScheduleId { get; set; }
+    public Guid UserId { get; set; }
+    public DateOnly DueOn { get; set; }
+    public bool IsExpense { get; set; }
+    public long ExpectedAmountVnd { get; set; }
+    public Guid? ExpectedSourceId { get; set; }
+    public Guid? SuggestedPurposeId { get; set; }
+    public Guid? RequiredGoalId { get; set; }
+    public Guid? TransactionId { get; private set; }
+    public bool IsSkipped { get; private set; }
+
+    public void Confirm(Guid transactionId, bool isExpense, Guid? goalId)
+    {
+        if (IsSkipped || IsExpense != isExpense ||
+            (RequiredGoalId.HasValue && RequiredGoalId != goalId) ||
+            (TransactionId.HasValue && TransactionId != transactionId))
+        {
+            throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+        }
+
+        TransactionId = transactionId;
+    }
+
+    public void UndoConfirmation() => TransactionId = null;
+
+    public void Skip()
+    {
+        if (TransactionId.HasValue)
+        {
+            throw new RecurringRuleException("Hủy xác nhận trước khi bỏ qua kỳ.");
+        }
+
+        IsSkipped = true;
+    }
+}

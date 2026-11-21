@@ -1,0 +1,78 @@
+/** Purpose: Read and write Pumo data over HTTP across Web, Mobile Web PWA and Native Capacitor shells. */
+import { resolveApiUrl } from '../platform/runtime';
+
+export const apiMode = import.meta.env.VITE_PUMO_API_MODE === 'true';
+
+/** Sends JSON to Pumo and returns the typed response.
+ * @param path Route or API path.
+ * @param token Session token for the authenticated request.
+ * @param method HTTP method for the request.
+ * @param body Request payload to serialize as JSON.
+ * @returns Result of type `Promise<T>`.
+ */
+export async function api<T = void>(
+  path: string,
+  token = '',
+  method = 'GET',
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(resolveApiUrl(path), {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const problem = (await response
+      .json()
+      .catch(
+        /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
+          null,
+      )) as {
+      detail?: string;
+    } | null;
+    throw new ApiError(
+      response.status,
+      problem?.detail ??
+        (response.status === 401
+          ? 'Phiên đăng nhập không hợp lệ.'
+          : `Yêu cầu thất bại (${response.status}).`),
+    );
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export class ApiError extends Error {
+  /** Records the HTTP status and the API error message. */
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Returns the current time with a Vietnamese business date and offset.
+ * @returns Computed text.
+ */
+export function businessNow(): string {
+  return businessTimestamp(Date.now());
+}
+
+/** Formats a Unix timestamp in milliseconds using the Vietnamese business timezone.
+ * @param timestamp Timestamp to convert.
+ * @returns Computed text.
+ */
+export function businessTimestamp(timestamp: number): string {
+  return new Date(timestamp + 7 * 3600000).toISOString().replace('Z', '+07:00');
+}
+
+/** Returns the prototype date or the current business date when connected to the API.
+ * @param demoDate Date used by the sandbox fixture.
+ * @returns Computed text.
+ */
+export function screenDate(demoDate: string): string {
+  return apiMode ? businessNow().slice(0, 10) : demoDate;
+}

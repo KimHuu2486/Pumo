@@ -1,0 +1,349 @@
+/** Purpose: Assemble persisted bounded-context API responses into the unified LedgerState view model without N+1 queries. */
+import { businessNow, businessTimestamp } from '../../data/api-client';
+import {
+  createEmptyLedger,
+  type LedgerState,
+  type LocalAccount,
+} from '../../models/index';
+import {
+  fetchAllLedgerEntries,
+  fetchPurposeWallets,
+  fetchSourceWallets,
+} from './ledger-api';
+import { fetchNotifications } from './notifications-api';
+import {
+  fetchBudgetPlan,
+  fetchGoals,
+  fetchPeriodBundles,
+  fetchPeriods,
+} from './planning-api';
+import { fetchOccurrences, fetchSchedules } from './recurring-api';
+
+const DEFAULT_GOAL_COLOR = '#00583B';
+
+/** Formats local time.
+ * @param isoTimestamp ISO-8601 date and time.
+ * @returns Computed text.
+ */
+function formatLocalTime(isoTimestamp: string): string {
+  return businessTimestamp(Date.parse(isoTimestamp));
+}
+
+/** Resolves target.
+ * @param purposeId Purpose wallet ID.
+ * @param goalId Savings goal ID.
+ * @returns Result of the operation.
+ */
+function resolveTarget(purposeId: string | null, goalId: string | null) {
+  return {
+    targetType: goalId
+      ? ('goal' as const)
+      : purposeId
+        ? ('purpose' as const)
+        : ('none' as const),
+    targetId: goalId ?? purposeId ?? undefined,
+  };
+}
+
+/** Loads all bounded-context projections concurrently in a single flat fan-out (zero N+1 loops).
+ * @param token Session token for the authenticated request.
+ * @param account Account returned by Identity.
+ * @returns Result of the operation.
+ */
+export async function loadAssembledLedger(
+  token: string,
+  account: LocalAccount,
+): Promise<LedgerState> {
+  const state = createEmptyLedger(account, businessNow());
+
+  const [
+    sources,
+    purposes,
+    entries,
+    goals,
+    periods,
+    periodBundles,
+    planResult,
+    schedules,
+    occurrences,
+    notifications,
+  ] = await Promise.all([
+    fetchSourceWallets(token),
+    fetchPurposeWallets(token),
+    fetchAllLedgerEntries(token),
+    fetchGoals(token),
+    fetchPeriods(token),
+    fetchPeriodBundles(token),
+    fetchBudgetPlan(token),
+    fetchSchedules(token),
+    fetchOccurrences(token),
+    fetchNotifications(token),
+  ]);
+
+  state.transactions = entries.map(
+    /** Transforms one element for the caller. @param entry Ledger entry. @param index Zero-based position in the input array. @returns Transformed element. */ (
+      entry,
+      index,
+    ) => ({
+      id: entry.id,
+      amount: entry.amountVnd,
+      type: entry.isExpense ? 'expense' : 'income',
+      sourceId: entry.sourceWalletId,
+      purposeId: entry.purposeWalletId ?? '',
+      goalId: entry.goalId ?? undefined,
+      occurredAt: formatLocalTime(entry.occurredAt),
+      note: entry.note ?? '',
+      sequence: entries.length - index,
+      internal: !!entry.transferId,
+      transferId: entry.transferId ?? undefined,
+      origin: entry.providerEventId ? 'sync' : 'manual',
+      classification: entry.isClassified ? 'confirmed' : 'pending',
+      externalId: entry.providerEventId ?? undefined,
+    }),
+  );
+
+  const netBySource = new Map<string, number>();
+  for (const entry of entries) {
+    const net = netBySource.get(entry.sourceWalletId) ?? 0;
+    const change = entry.isExpense ? -entry.amountVnd : entry.amountVnd;
+    netBySource.set(entry.sourceWalletId, net + change);
+  }
+
+  state.sources = sources.map(
+    /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
+      source,
+    ) => ({
+      id: source.id,
+      name: source.name,
+      kind: 'manual',
+      mode: source.provider ? 'linked' : 'manual',
+      openingBalance: source.balanceVnd - (netBySource.get(source.id) ?? 0),
+      active: !source.archivedAt && !source.deletedAt,
+      status: source.deletedAt
+        ? 'deleted'
+        : source.archivedAt
+          ? 'archived'
+          : 'active',
+      archivedAt: source.archivedAt ?? undefined,
+      expiresAt: source.archivedAt
+        ? new Date(Date.parse(source.archivedAt) + 30 * 86400000).toISOString()
+        : undefined,
+      excludeBalanceUntil: source.excludeBalanceUntil ?? undefined,
+      sourceType: source.sourceType,
+      color: source.color,
+      icon: source.icon,
+      linkedBalance: source.provider ? source.balanceVnd : undefined,
+      awaitingReconciliation: source.awaitingReconciliation,
+      balanceConfirmedAt: source.balanceConfirmedAt
+        ? formatLocalTime(source.balanceConfirmedAt)
+        : undefined,
+      linkedAccountId: source.providerAccountId ?? undefined,
+      syncBatchIds: [],
+    }),
+  );
+
+  state.lastSourceId =
+    state.sources.find(
+      /** Matches the record being looked up. @param source Source wallet. @returns Whether the record matches. */ (
+        source,
+      ) => source.active && source.mode === 'manual',
+    )?.id ?? '';
+
+  state.purposes = purposes.map(
+    /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
+      purpose,
+    ) => ({
+      id: purpose.id,
+      name: purpose.name,
+      kind: 'expense',
+      active: purpose.isActive,
+      status: 'active',
+      color: purpose.color,
+      icon: purpose.icon,
+    }),
+  );
+
+  state.goals = goals.map(
+    /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
+      goal,
+    ) => ({
+      id: goal.id,
+      name: goal.name,
+      target: goal.targetVnd,
+      held: goal.savedVnd,
+      used: goal.spentVnd,
+      status: goal.status,
+      auto: false,
+      priority: 0,
+      plannedAmount: 0,
+      color: goal.color || DEFAULT_GOAL_COLOR,
+      icon: goal.icon || 'target',
+    }),
+  );
+
+  state.reservedGoalAmount = goals.reduce(
+    /** Combines the current item with the accumulator.
+     * @param sum Running total.
+     * @param goal Savings goal.
+     * @returns Updated accumulator.
+     */
+    (sum, goal) => sum + goal.savedVnd,
+    0,
+  );
+
+  if (planResult.plan) {
+    state.budgetPlan = planResult.plan;
+  }
+
+  state.allocations = periodBundles.flatMap(
+    /** Expands one element of the collection. @param bundle Allocations and automatic grants for one budget period. @returns Elements to add to the result. */ (
+      bundle,
+    ) => {
+      const automaticIds = new Set(
+        bundle.automaticGrants.map(
+          /** Transforms one element for the caller. @param grant Automatic allocation returned by Planning. @returns Transformed element. */ (
+            grant,
+          ) => grant.id,
+        ),
+      );
+      const manual = bundle.allocations
+        .filter(
+          /** Filters entries for this view. @param row Current record in the list. @returns Whether to keep the entry. */ (
+            row,
+          ) => !automaticIds.has(row.requestId),
+        )
+        .map(
+          /** Transforms one element for the caller. @param row Current record in the list. @returns Transformed element. */ (
+            row,
+          ) => ({
+            id: `${row.requestId}:${row.purposeId}`,
+            purposeId: row.purposeId,
+            amount: row.amountVnd,
+            kind:
+              row.amountVnd < 0
+                ? ('reclaim' as const)
+                : ('supplement' as const),
+            periodId: bundle.periodId,
+            createdAt: formatLocalTime(row.createdAt),
+          }),
+        );
+
+      const automatic = bundle.automaticGrants.map(
+        /** Transforms one element for the caller. @param grant Automatic allocation returned by Planning. @returns Transformed element. */ (
+          grant,
+        ) => ({
+          id: grant.id,
+          purposeId: grant.targetType === 'purpose' ? grant.targetId : '',
+          ...(grant.targetType === 'goal' ? { goalId: grant.targetId } : {}),
+          amount: grant.grantedVnd,
+          kind: 'auto' as const,
+          planned: grant.plannedVnd,
+          actual: grant.grantedVnd,
+          missing: grant.plannedVnd - grant.grantedVnd,
+          periodId: bundle.periodId,
+          createdAt: formatLocalTime(grant.createdAt),
+        }),
+      );
+
+      return [...manual, ...automatic];
+    },
+  );
+
+  const today = state.demoNow.slice(0, 10);
+  const mappedPeriods = periods.map(
+    /** Transforms one element for the caller. @param period Budget period. @returns Transformed element. */ (
+      period,
+    ) => ({
+      id: period.id,
+      start: period.startOn,
+      end: new Date(Date.parse(period.endOnExclusive) - 86400000)
+        .toISOString()
+        .slice(0, 10),
+      processed: true,
+      closed: period.endOnExclusive <= today,
+    }),
+  );
+
+  state.period =
+    mappedPeriods.find(
+      /** Matches the record being looked up.
+       * @param period Budget period.
+       * @returns Whether the record matches.
+       */
+      (period) => period.start <= today && today <= period.end,
+    ) ?? state.period;
+  state.periods = mappedPeriods.some(
+    /** Checks whether this entry meets the condition. @param period Budget period. @returns Whether the entry matches. */ (
+      period,
+    ) => period.id === state.period.id,
+  )
+    ? mappedPeriods
+    : [...mappedPeriods, state.period];
+
+  state.schedules = schedules.map(
+    /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+      item,
+    ) => ({
+      id: item.id,
+      name: item.name,
+      kind: item.isExpense ? 'expense' : 'income',
+      amount: item.expectedAmountVnd,
+      sourceId: item.expectedSourceId ?? '',
+      ...resolveTarget(item.suggestedPurposeId, item.requiredGoalId),
+      startDate: item.firstDueOn,
+      nextDueDate: item.nextDueOn,
+      unit:
+        item.frequency === 'daily'
+          ? 'day'
+          : item.frequency === 'weekly'
+            ? 'week'
+            : item.frequency === 'yearly'
+              ? 'year'
+              : 'month',
+      interval: item.interval,
+      status: item.status,
+    }),
+  );
+
+  state.occurrences = occurrences.map(
+    /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+      item,
+    ) => ({
+      id: item.id,
+      scheduleId: item.scheduleId,
+      dueDate: item.dueOn,
+      name:
+        item.name ||
+        schedules.find(
+          /** Matches the record being looked up. @param schedule Recurring schedule. @returns Whether the record matches. */ (
+            schedule,
+          ) => schedule.id === item.scheduleId,
+        )?.name ||
+        'Kỳ định kỳ',
+      kind: item.isExpense ? 'expense' : 'income',
+      amount: item.expectedAmountVnd,
+      sourceId: item.expectedSourceId ?? '',
+      ...resolveTarget(item.suggestedPurposeId, item.requiredGoalId),
+      status: item.isSkipped
+        ? 'skipped'
+        : item.transactionId
+          ? 'confirmed'
+          : 'pending',
+      transactionId: item.transactionId ?? undefined,
+    }),
+  );
+
+  const occurrenceByTransaction = new Map(
+    occurrences.map(
+      /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+        item,
+      ) => [item.transactionId, item.id],
+    ),
+  );
+  for (const entry of state.transactions) {
+    entry.occurrenceId = occurrenceByTransaction.get(entry.id);
+  }
+
+  state.notifications = notifications;
+  return state;
+}
