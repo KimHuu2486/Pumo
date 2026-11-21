@@ -24,7 +24,7 @@ pnpm build
 pnpm dev
 ```
 
-Aspire khởi động PostgreSQL 18, API và web. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/) hoặc [kiểm tra API](http://127.0.0.1:3001/health). Để tích hợp từng module, đặt `VITE_PUMO_API_MODE=true` trước khi chạy Aspire. Khi chạy riêng API, có thể đặt `HOST` và `PORT` qua biến môi trường.
+Aspire khởi động PostgreSQL 18, API và web. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/) hoặc [kiểm tra API](http://127.0.0.1:3001/health).
 
 Có thể chạy riêng từng thành phần từ thư mục gốc:
 
@@ -36,7 +36,50 @@ pnpm --filter @pumo/web dev
 dotnet run --project apps/Pumo.Api.csproj
 ```
 
-Aspire cấp chuỗi kết nối PostgreSQL và áp dụng migration của từng module trong Development. Mỗi module có một migration khởi tạo sinh từ `DbContext` của sườn, nằm trong thư mục `*.Infrastructure/Migrations`. AppHost dùng volume `pumo-main-postgres18` cho lịch sử migration của sườn. Khi chạy API với một PostgreSQL đã có sẵn, truyền `ConnectionStrings__Pumo` của database dành cho bản sườn qua biến môi trường. Để API áp dụng migration, đặt thêm `ASPNETCORE_ENVIRONMENT=Development` và `Database__MigrateOnStartup=true`.
+## Biến môi trường
+
+**Chạy local như bình thường chỉ cần `pnpm dev`.** Bạn không cần tạo file `.env`. [AppHost](apphost.cs) cấp chuỗi kết nối, khóa ký JWT, cấu hình migration và địa chỉ proxy cho các tiến trình con. `.env.example` ở gốc là file tham khảo. ASP.NET Core và AppHost đọc các biến dưới đây từ môi trường của tiến trình khi chạy.
+
+### Khi dùng Aspire
+
+| Biến có thể tự đặt trong shell | Mặc định | Khi nào cần đổi                                                                     |
+| ------------------------------ | -------- | ----------------------------------------------------------------------------------- |
+| `VITE_PUMO_API_MODE`           | `false`  | Đặt `true` khi tích hợp với API. Các use case còn `TODO` vẫn cần được triển khai.   |
+| `PUMO_LAN`                     | `false`  | Đặt `true` khi cho thiết bị khác trong mạng LAN truy cập web hoặc API trên máy bạn. |
+
+Ví dụ bật API mode bằng PowerShell rồi khởi động Aspire.
+
+```powershell
+$env:VITE_PUMO_API_MODE = 'true'
+pnpm dev
+```
+
+Aspire tự truyền `ConnectionStrings__Pumo`, `Identity__SigningKey`, `ASPNETCORE_ENVIRONMENT=Development`, `Database__MigrateOnStartup=true`, `HOST` và `PORT` cho API. Nó cũng truyền `PUMO_API_TARGET` cho Vite. Mỗi module có một migration khởi tạo trong `*.Infrastructure/Migrations`. AppHost dùng volume `pumo-main-postgres18` cho lịch sử migration của sườn.
+
+### Khi chạy từng thành phần riêng
+
+| Biến                                                                                        | Thành phần đọc  | Khi nào cần đặt                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                           | API             | Đặt cả hai để đăng ký các route nghiệp vụ khi chạy API với PostgreSQL riêng. `/health` có thể chạy với cấu hình mặc định.                                          |
+| `ASPNETCORE_ENVIRONMENT`, `Database__MigrateOnStartup`                                      | API             | Dùng `Development` và `true` nếu muốn áp dụng migration lúc khởi động trên database của bản sườn.                                                                  |
+| `HOST`, `PORT`                                                                              | API             | Đổi địa chỉ lắng nghe, mặc định `127.0.0.1:3001`.                                                                                                                  |
+| `Cors__AllowedOrigins`                                                                      | API             | Thêm origin cho frontend gọi API trực tiếp. Tách các origin bằng dấu `,` hoặc `;`.                                                                                 |
+| `XePay__WebhookKey`                                                                         | API             | Dùng khi tích hợp dịch vụ XePay trong Development.                                                                                                                 |
+| `Notifications__Email__Host`, `__Port`, `__EnableSsl`, `__Username`, `__Password`, `__From` | API             | Cấu hình SMTP. Mọi tên trong nhóm đều có tiền tố `Notifications__Email__`, ví dụ `Notifications__Email__Password`.                                                 |
+| `VITE_PUMO_API_MODE`                                                                        | Frontend        | Khi chạy Vite riêng, đặt trong shell hoặc `apps/web/.env.local`. Khi chạy Aspire hoặc build mobile, đặt trong shell vì tiến trình khởi chạy cấp biến này cho Vite. |
+| `VITE_PUMO_API_BASE_URL`                                                                    | Frontend        | Đặt trong shell hoặc `apps/web/.env.local` khi client cần gọi API trực tiếp, chẳng hạn trên thiết bị thật. Để trống khi dùng web qua proxy Vite.                   |
+| `PUMO_API_TARGET`                                                                           | Vite dev server | Đặt trong shell khi Vite cần proxy tới địa chỉ khác mặc định `http://127.0.0.1:3001`. Aspire tự cấp khi chạy chung.                                                |
+| `CAPACITOR_BUILD`                                                                           | Vite            | `pnpm --filter @pumo/web build:mobile` tự bật biến này để build gói Capacitor. Script mobile mặc định bật API mode, có thể đổi qua shell.                          |
+
+Các biến `VITE_` được đưa vào bundle phía client. Giữ khóa JWT, chuỗi kết nối có mật khẩu, khóa webhook và mật khẩu SMTP ở phía backend. `CI` thuộc cấu hình chạy test. Playwright dùng biến này để quyết định có tái sử dụng dev server đang chạy hay không.
+
+## Tích hợp từng module
+
+Các use case còn `TODO` trả HTTP `501 Not Implemented`. Trong Development, phản hồi có `detail` để nhóm biết hàm nào cần triển khai. Hai route `GET /api/v1/notifications/preferences` và `GET /api/v1/pumi/usage/today` cũng thuộc nhóm này.
+
+Khi hoàn thành use case mà worker phụ thuộc, thêm lại đăng ký `AddHostedService` tại tầng Infrastructure của module tương ứng. Với Identity, khôi phục bootstrap Moderator trong [điểm khởi động API](apps/Program.cs) sau khi use case ghi dữ liệu sẵn sàng. Dịch vụ `apps/xepay/` sẽ được đưa vào khi tích hợp Ledger/XePay.
+
+## Kiểm tra và xuất báo cáo
 
 ```bash
 pnpm lint

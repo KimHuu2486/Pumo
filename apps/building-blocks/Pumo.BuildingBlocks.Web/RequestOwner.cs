@@ -1,9 +1,11 @@
-// Purpose: Resolve authenticated identity claims and translate domain/validation exceptions into HTTP ProblemDetails.
+// Purpose: Resolve authenticated identity claims and translate known exceptions into HTTP ProblemDetails.
 using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Pumo.Shared.Validation;
 
 namespace Pumo.BuildingBlocks.Web;
@@ -23,7 +25,7 @@ public static class RequestOwner
 }
 
 /// <summary>
-/// Centralized HTTP exception boundary mapping FluentValidation and DomainRuleException to RFC 9457 ProblemDetails.
+/// Centralized HTTP exception boundary mapping known exceptions to RFC 9457 ProblemDetails.
 /// </summary>
 public static class PumoExceptionHandling
 {
@@ -49,6 +51,15 @@ public static class PumoExceptionHandling
                     await Results.Problem(
                         detail: domainError.Message,
                         statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(context);
+                    return;
+                }
+                case NotImplementedException todo:
+                {
+                    var environment = context.RequestServices.GetRequiredService<IHostEnvironment>();
+                    await Results.Problem(
+                        title: "Not Implemented",
+                        statusCode: StatusCodes.Status501NotImplemented,
+                        detail: environment.IsDevelopment() ? todo.Message : null).ExecuteAsync(context);
                     return;
                 }
                 default:
