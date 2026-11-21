@@ -24,7 +24,7 @@ pnpm build
 pnpm dev
 ```
 
-Aspire khởi động PostgreSQL 18, API và web. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/) hoặc [kiểm tra API](http://127.0.0.1:3001/health).
+Aspire khởi động PostgreSQL 18, API, web và mặc định cả Mailpit. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/), [kiểm tra API](http://127.0.0.1:3001/health) hoặc [xem hộp thư Mailpit](http://127.0.0.1:8025). API gửi thư thử tới SMTP `127.0.0.1:1025` với địa chỉ gửi `no-reply@pumo.local`, không dùng TLS hoặc tài khoản.
 
 Có thể chạy riêng từng thành phần từ thư mục gốc:
 
@@ -55,6 +55,23 @@ pnpm dev
 ```
 
 Aspire tự truyền `ConnectionStrings__Pumo`, `Identity__SigningKey`, `ASPNETCORE_ENVIRONMENT=Development`, `Database__MigrateOnStartup=true`, `HOST` và `PORT` cho API. Nó cũng truyền `PUMO_API_TARGET` cho Vite. Mỗi module có một migration khởi tạo trong `*.Infrastructure/Migrations`. AppHost dùng volume `pumo-main-postgres18` cho lịch sử migration của sườn.
+
+### Thử SMTP thật
+
+Khi có cấu hình SMTP Host trong shell hoặc user-secrets của API, `pnpm dev` bỏ qua Mailpit. Ví dụ lưu cấu hình Gmail trên máy phát triển:
+
+```powershell
+dotnet user-secrets set "Notifications:Email:Host" "smtp.gmail.com" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:Port" "587" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:EnableSsl" "true" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:From" "your-account@gmail.com" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:Username" "your-account@gmail.com" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:Password" "<Gmail App Password>" --project apps/Pumo.Api.csproj
+```
+
+Cũng có thể đặt sáu biến `Notifications__Email__*` trong shell theo [.env.example](.env.example). Biến shell được ưu tiên. Để quay về Mailpit, bỏ biến Host trong shell và chạy `dotnet user-secrets remove "Notifications:Email:Host" --project apps/Pumo.Api.csproj` nếu đã lưu Host, rồi khởi động lại.
+
+Worker gửi thư của scaffold đang tắt. Sau khi triển khai luồng tạo bản ghi gửi và `EmailDeliveryProcessor.ProcessNextAsync`, đăng ký `EmailDeliveryWorker`, bật API mode, bật nhận email cho một loại thông báo rồi tạo sự kiện tương ứng. Kiểm tra thư tại [hộp thư Mailpit](http://127.0.0.1:8025).
 
 ### Khi chạy từng thành phần riêng
 

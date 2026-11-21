@@ -70,7 +70,7 @@ public sealed class RecurringService(
         throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ListOwnersDueAsync");
 
     public Task<List<ScheduleSummary>> ListSchedulesAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<ScheduleSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ListSchedulesAsync");
 
     public Task<Guid> CreateAsync(
         Guid userId,
@@ -107,7 +107,7 @@ public sealed class RecurringService(
         throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.GenerateAsync");
 
     public Task<List<OccurrenceSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<OccurrenceSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ListAsync");
 
     public Task SetStatusAsync(Guid userId, Guid id, string status, CancellationToken ct = default)
     =>

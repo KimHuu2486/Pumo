@@ -24,10 +24,10 @@ public sealed class WalletService(
         throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.OwnsSourceAsync");
 
     public Task<List<WalletSummary>> ListWalletsAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<WalletSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.ListWalletsAsync");
 
     public Task<List<PurposeSummary>> ListPurposesAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<PurposeSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.ListPurposesAsync");
 
     public Task<WalletSummary> CreateWalletAsync(
         Guid userId,
@@ -143,7 +143,7 @@ public sealed class LedgerService(
         throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.GetEntryAsync");
 
     public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0) =>
-        Task.FromResult<List<EntrySummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ListEntriesAsync");
 
     public Task<EntrySummary> ClassifyAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ClassifyAsync");

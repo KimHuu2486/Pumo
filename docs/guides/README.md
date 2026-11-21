@@ -1,5 +1,7 @@
 # Handbook Pumo
 
+- [Kiến trúc và vận hành Pumo](architecture-guide.md)
+- [Hợp đồng dữ liệu frontend và backend](api-contract-guide.md)
 - [Quy trình Git](git-workflow.md)
 - [Commit convention](commit-convention.md)
 - [Đặt tên branch](branch-naming.md)

@@ -160,12 +160,12 @@ public sealed class ModerationService(
         throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.EnsureBootstrapModeratorAsync");
 
     public Task<List<AccountSummary>> SearchAsync(string? query, CancellationToken ct = default) =>
-        Task.FromResult<List<AccountSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.SearchAsync");
 
     public Task<AccountSummary> SetLockAsync(Guid modId, Guid userId, bool locked, string reason, CancellationToken ct = default)
     =>
         throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.SetLockAsync");
 
     public Task<List<ModerationEntry>> ModHistoryAsync(CancellationToken ct = default) =>
-        Task.FromResult<List<ModerationEntry>>([]);
+        throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.ModHistoryAsync");
 }

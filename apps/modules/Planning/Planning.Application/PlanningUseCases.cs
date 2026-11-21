@@ -19,7 +19,7 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
 
     public Task<BudgetPlan?> GetPlanAsync(Guid userId, DateOnly? asOf, CancellationToken ct = default)
     =>
-        Task.FromResult<BudgetPlan?>(null);
+        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.GetPlanAsync");
 
     public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ListPlanOwnersAsync");
@@ -54,7 +54,7 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
         throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.CreatePeriodAsync");
 
     public Task<List<PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<PeriodSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ListPeriodsAsync");
 
     public Task<PeriodSummary> ReadPeriodAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ReadPeriodAsync");
@@ -65,7 +65,7 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
 
     /// <summary>Returns allocations and automatic grants across all periods of an owner in one batch query.</summary>
     public Task<List<PeriodAllocationsBundle>> ListPeriodBundlesAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<PeriodAllocationsBundle>>([]);
+        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ListPeriodBundlesAsync");
 
     public Task<BudgetSummary> SummarizeAsync(
         PeriodSummary period,
@@ -100,7 +100,7 @@ public sealed class GoalService(
         throw new NotImplementedException("TODO: Pumo.Planning.GoalService.FindActiveSummaryAsync");
 
     public Task<List<GoalSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
-        Task.FromResult<List<GoalSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.ListAsync");
 
     public Task<long> ReservedAsync(Guid userId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Planning.GoalService.ReservedAsync");

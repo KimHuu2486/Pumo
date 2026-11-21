@@ -19,7 +19,7 @@ public sealed class NotificationService(
 
     /// <summary>Returns caller-owned notifications with bounded pagination.</summary>
     public Task<List<NotificationSummary>> ListAsync(Guid owner, int limit, int offset, CancellationToken ct = default) =>
-        Task.FromResult<List<NotificationSummary>>([]);
+        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.ListAsync");
 
     /// <summary>Marks one or all caller-owned notifications read and returns the updated row count.</summary>
     public Task<int> MarkReadAsync(Guid owner, Guid? id, CancellationToken ct = default, string? targetType = null) =>
