@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="654" viewBox="0 0 1040 654" role="img" aria-labelledby="title desc">
+<title id="title">CÂY PHÂN RÃ HỆ THỐNG PUMO</title><desc id="desc">Cây từ trên xuống. Pumo gồm Web, API, mã dùng chung và cơ sở dữ liệu. API sở hữu sáu module nghiệp vụ.</desc>
+<defs><marker id="tip" markerWidth="9" markerHeight="9" viewBox="0 0 9 9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4.5 L0 9 Z" fill="#374151"/></marker></defs>
+<style>text{font-family:Inter,"Segoe UI",Arial,sans-serif}</style>
+<rect width="1040" height="654" fill="white"/>
+<text x="520.0" y="43" text-anchor="middle" font-size="30" font-weight="700" fill="#101827" >CÂY PHÂN RÃ HỆ THỐNG PUMO</text>
+<rect x="382" y="70" width="276" height="62" rx="2" fill="#121d30" stroke="#121d30" stroke-width="2" />
+<text x="520.0" y="97.9" text-anchor="middle" font-size="22" font-weight="700" fill="#ffffff" >Pumo</text>
+<text x="520.0" y="120.9" text-anchor="middle" font-size="16.5" font-weight="400" fill="#ffffff" >Hệ thống quản lý tài chính</text>
+<path d="M520 132 L520 151" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M123.5 151 L916.0 151" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M123.5 151 L123.5 174" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="14" y="174" width="219" height="459" rx="8" fill="#fff" stroke="#397fad" stroke-width="1.7" stroke-dasharray="5 4"/>
+<rect x="21" y="180" width="205" height="67" rx="2" fill="#edf6fc" stroke="#397fad" stroke-width="2" />
+<text x="123.5" y="210.04999999999998" text-anchor="middle" font-size="21" font-weight="700" fill="#164b70" >Web</text>
+<text x="123.5" y="233.04999999999998" text-anchor="middle" font-size="16.5" font-weight="400" fill="#164b70" >apps/web</text>
+<path d="M384.0 151 L384.0 174" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="245" y="174" width="278" height="459" rx="8" fill="#fff" stroke="#298361" stroke-width="1.7" stroke-dasharray="5 4"/>
+<rect x="252" y="180" width="264" height="67" rx="2" fill="#ecf9f3" stroke="#298361" stroke-width="2" />
+<text x="384.0" y="210.04999999999998" text-anchor="middle" font-size="21" font-weight="700" fill="#12563e" >API nghiệp vụ</text>
+<text x="384.0" y="233.04999999999998" text-anchor="middle" font-size="16.5" font-weight="400" fill="#12563e" >Pumo.Api  ·  apps/modules</text>
+<path d="M664.5 151 L664.5 174" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="535" y="174" width="259" height="459" rx="8" fill="#fff" stroke="#6b7a90" stroke-width="1.7" stroke-dasharray="5 4"/>
+<rect x="542" y="180" width="245" height="67" rx="2" fill="#f1f4f9" stroke="#6b7a90" stroke-width="2" />
+<text x="664.5" y="210.04999999999998" text-anchor="middle" font-size="21" font-weight="700" fill="#29394f" >Mã dùng chung</text>
+<text x="664.5" y="233.04999999999998" text-anchor="middle" font-size="16.5" font-weight="400" fill="#29394f" >Thư viện .NET</text>
+<path d="M916.0 151 L916.0 174" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="806" y="174" width="220" height="459" rx="8" fill="#fff" stroke="#a9751d" stroke-width="1.7" stroke-dasharray="5 4"/>
+<rect x="813" y="180" width="206" height="67" rx="2" fill="#fff8e9" stroke="#a9751d" stroke-width="2" />
+<text x="916.0" y="210.04999999999998" text-anchor="middle" font-size="21" font-weight="700" fill="#744c0c" >Cơ sở dữ liệu</text>
+<text x="916.0" y="233.04999999999998" text-anchor="middle" font-size="16.5" font-weight="400" fill="#744c0c" >PostgreSQL  ·  pumo</text>
+<path d="M28 247 L28 521.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M28 305.5 L43 305.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="43" y="269" width="179" height="73" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="132.5" y="301.525" text-anchor="middle" font-size="19.5" font-weight="700" fill="#121d30" >Web / PWA</text>
+<text x="132.5" y="324.525" text-anchor="middle" font-size="16.5" font-weight="400" fill="#121d30" >React · TypeScript</text>
+<path d="M28 413.5 L43 413.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="43" y="377" width="179" height="73" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="132.5" y="409.525" text-anchor="middle" font-size="19.5" font-weight="700" fill="#121d30" >Android / iOS</text>
+<text x="132.5" y="432.525" text-anchor="middle" font-size="16.5" font-weight="400" fill="#121d30" >Shell Capacitor</text>
+<path d="M28 521.5 L43 521.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="43" y="485" width="179" height="73" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="132.5" y="517.5250000000001" text-anchor="middle" font-size="19.5" font-weight="700" fill="#121d30" >Truy cập dữ liệu</text>
+<text x="132.5" y="540.5250000000001" text-anchor="middle" font-size="16.5" font-weight="400" fill="#121d30" >HTTP hoặc sandbox</text>
+<path d="M259 247 L259 594.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M259 284.0 L274 284.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="274" y="257" width="238" height="54" rx="2" fill="#f1f4f9" stroke="#6b7a90" stroke-width="2" />
+<text x="393.0" y="280.025" text-anchor="middle" font-size="19.5" font-weight="700" fill="#29394f" >Identity</text>
+<text x="393.0" y="303.025" text-anchor="middle" font-size="16.5" font-weight="400" fill="#29394f" >Tài khoản và kiểm duyệt</text>
+<path d="M259 346.0 L274 346.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="274" y="319" width="238" height="54" rx="2" fill="#ecf9f3" stroke="#298361" stroke-width="2" />
+<text x="393.0" y="342.025" text-anchor="middle" font-size="19.5" font-weight="700" fill="#12563e" >Ledger</text>
+<text x="393.0" y="365.025" text-anchor="middle" font-size="16.5" font-weight="400" fill="#12563e" >Ví và sổ giao dịch</text>
+<path d="M259 408.0 L274 408.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="274" y="381" width="238" height="54" rx="2" fill="#fdf0f3" stroke="#b6546b" stroke-width="2" />
+<text x="393.0" y="404.025" text-anchor="middle" font-size="19.5" font-weight="700" fill="#89273f" >Planning</text>
+<text x="393.0" y="427.025" text-anchor="middle" font-size="16.5" font-weight="400" fill="#89273f" >Ngân sách và mục tiêu</text>
+<path d="M259 470.0 L274 470.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="274" y="443" width="238" height="54" rx="2" fill="#edf6fc" stroke="#397fad" stroke-width="2" />
+<text x="393.0" y="466.025" text-anchor="middle" font-size="19.5" font-weight="700" fill="#164b70" >Recurring</text>
+<text x="393.0" y="489.025" text-anchor="middle" font-size="16.5" font-weight="400" fill="#164b70" >Lịch thu chi định kỳ</text>
+<path d="M259 532.0 L274 532.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="274" y="505" width="238" height="54" rx="2" fill="#fff8e9" stroke="#a9751d" stroke-width="2" />
+<text x="393.0" y="528.0250000000001" text-anchor="middle" font-size="19.5" font-weight="700" fill="#744c0c" >Notifications</text>
+<text x="393.0" y="551.0250000000001" text-anchor="middle" font-size="16.5" font-weight="400" fill="#744c0c" >Thông báo và email</text>
+<path d="M259 594.0 L274 594.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="274" y="567" width="238" height="54" rx="2" fill="#f6f2fd" stroke="#7957ad" stroke-width="2" />
+<text x="393.0" y="590.0250000000001" text-anchor="middle" font-size="19.5" font-weight="700" fill="#503285" >Pumi</text>
+<text x="393.0" y="613.0250000000001" text-anchor="middle" font-size="16.5" font-weight="400" fill="#503285" >Trợ lý nhập liệu</text>
+<path d="M549 247 L549 383.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M549 301.5 L564 301.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="564" y="269" width="219" height="65" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="673.5" y="297.525" text-anchor="middle" font-size="19.5" font-weight="700" fill="#121d30" >Pumo.Shared</text>
+<text x="673.5" y="320.525" text-anchor="middle" font-size="16.5" font-weight="400" fill="#121d30" >Vai trò, lịch nghiệp vụ</text>
+<path d="M549 383.5 L564 383.5" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="564" y="351" width="219" height="65" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="673.5" y="379.525" text-anchor="middle" font-size="19.5" font-weight="700" fill="#121d30" >BuildingBlocks</text>
+<text x="673.5" y="402.525" text-anchor="middle" font-size="16.5" font-weight="400" fill="#121d30" >Hạ tầng dùng chung</text>
+<path d="M574 416 L574 577" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M574 451 L593 451" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="593" y="432" width="182" height="38" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="684.0" y="457.3" text-anchor="middle" font-size="18" font-weight="700" fill="#121d30" >Abstractions</text>
+<path d="M574 514 L593 514" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="593" y="495" width="182" height="38" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="684.0" y="520.3" text-anchor="middle" font-size="18" font-weight="700" fill="#121d30" >Infrastructure</text>
+<path d="M574 577 L593 577" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="593" y="558" width="182" height="38" rx="2" fill="#fff" stroke="#758194" stroke-width="2" />
+<text x="684.0" y="583.3" text-anchor="middle" font-size="18" font-weight="700" fill="#121d30" >Web</text>
+<path d="M820 247 L820 594.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M820 284.0 L835 284.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="835" y="257" width="180" height="54" rx="2" fill="#f1f4f9" stroke="#6b7a90" stroke-width="2" />
+<text x="925.0" y="290.825" text-anchor="middle" font-size="19.5" font-weight="700" fill="#29394f" >identity</text>
+<path d="M820 346.0 L835 346.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="835" y="319" width="180" height="54" rx="2" fill="#ecf9f3" stroke="#298361" stroke-width="2" />
+<text x="925.0" y="352.825" text-anchor="middle" font-size="19.5" font-weight="700" fill="#12563e" >ledger</text>
+<path d="M820 408.0 L835 408.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="835" y="381" width="180" height="54" rx="2" fill="#fdf0f3" stroke="#b6546b" stroke-width="2" />
+<text x="925.0" y="414.825" text-anchor="middle" font-size="19.5" font-weight="700" fill="#89273f" >planning</text>
+<path d="M820 470.0 L835 470.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="835" y="443" width="180" height="54" rx="2" fill="#edf6fc" stroke="#397fad" stroke-width="2" />
+<text x="925.0" y="476.825" text-anchor="middle" font-size="19.5" font-weight="700" fill="#164b70" >recurring</text>
+<path d="M820 532.0 L835 532.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="835" y="505" width="180" height="54" rx="2" fill="#fff8e9" stroke="#a9751d" stroke-width="2" />
+<text x="925.0" y="538.825" text-anchor="middle" font-size="19.5" font-weight="700" fill="#744c0c" >notifications</text>
+<path d="M820 594.0 L835 594.0" fill="none" stroke="#374151" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="835" y="567" width="180" height="54" rx="2" fill="#f6f2fd" stroke="#7957ad" stroke-width="2" />
+<text x="925.0" y="600.825" text-anchor="middle" font-size="19.5" font-weight="700" fill="#503285" >pumi</text>
+</svg>
