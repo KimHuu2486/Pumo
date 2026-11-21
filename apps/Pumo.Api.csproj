@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UserSecretsId>pumo-api-development</UserSecretsId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;building-blocks/**;modules/**;shared/**;web/**;xepay/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="building-blocks/Pumo.BuildingBlocks.Abstractions/Pumo.BuildingBlocks.Abstractions.csproj" />
+    <ProjectReference Include="building-blocks/Pumo.BuildingBlocks.Infrastructure/Pumo.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="building-blocks/Pumo.BuildingBlocks.Web/Pumo.BuildingBlocks.Web.csproj" />
+    <ProjectReference Include="shared/Pumo.Shared/Pumo.Shared.csproj" />
+    <ProjectReference Include="modules/Identity/Identity.Infrastructure/Identity.Infrastructure.csproj" />
+    <ProjectReference Include="modules/Identity/Identity.API/Identity.API.csproj" />
+    <ProjectReference Include="modules/Ledger/Ledger.Infrastructure/Ledger.Infrastructure.csproj" />
+    <ProjectReference Include="modules/Ledger/Ledger.API/Ledger.API.csproj" />
+    <ProjectReference Include="modules/Planning/Planning.Infrastructure/Planning.Infrastructure.csproj" />
+    <ProjectReference Include="modules/Planning/Planning.API/Planning.API.csproj" />
+    <ProjectReference Include="modules/Recurring/Recurring.Infrastructure/Recurring.Infrastructure.csproj" />
+    <ProjectReference Include="modules/Recurring/Recurring.API/Recurring.API.csproj" />
+    <ProjectReference Include="modules/Notifications/Notifications.Infrastructure/Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="modules/Notifications/Notifications.API/Notifications.API.csproj" />
+    <ProjectReference Include="modules/Pumi/Pumi.Infrastructure/Pumi.Infrastructure.csproj" />
+    <ProjectReference Include="modules/Pumi/Pumi.API/Pumi.API.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.4">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Scalar.AspNetCore" Version="2.21.0" />
+  </ItemGroup>
+</Project>

@@ -4,12 +4,61 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Folder Name="/apps/" />
-  <Folder Name="/apps/api/">
-    <Project Path="apps/api/Pumo.Api.csproj" />
+  <Folder Name="/apps/">
+    <Project Path="apps/Pumo.Api.csproj" />
   </Folder>
   <Folder Name="/tests/" />
   <Folder Name="/tests/api/">
     <Project Path="tests/api/Pumo.Api.Tests.csproj" />
+  </Folder>
+  <Folder Name="/apps/building-blocks/">
+    <Project Path="apps/building-blocks/Pumo.BuildingBlocks.Abstractions/Pumo.BuildingBlocks.Abstractions.csproj" />
+    <Project Path="apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/Pumo.BuildingBlocks.Infrastructure.csproj" />
+    <Project Path="apps/building-blocks/Pumo.BuildingBlocks.Web/Pumo.BuildingBlocks.Web.csproj" />
+  </Folder>
+  <Folder Name="/apps/shared/">
+    <Project Path="apps/shared/Pumo.Shared/Pumo.Shared.csproj" />
+  </Folder>
+  <Folder Name="/apps/modules/Identity/">
+    <Project Path="apps/modules/Identity/Identity.Contracts/Identity.Contracts.csproj" />
+    <Project Path="apps/modules/Identity/Identity.Domain/Identity.Domain.csproj" />
+    <Project Path="apps/modules/Identity/Identity.Application/Identity.Application.csproj" />
+    <Project Path="apps/modules/Identity/Identity.Infrastructure/Identity.Infrastructure.csproj" />
+    <Project Path="apps/modules/Identity/Identity.API/Identity.API.csproj" />
+  </Folder>
+  <Folder Name="/apps/modules/Ledger/">
+    <Project Path="apps/modules/Ledger/Ledger.Contracts/Ledger.Contracts.csproj" />
+    <Project Path="apps/modules/Ledger/Ledger.Domain/Ledger.Domain.csproj" />
+    <Project Path="apps/modules/Ledger/Ledger.Application/Ledger.Application.csproj" />
+    <Project Path="apps/modules/Ledger/Ledger.Infrastructure/Ledger.Infrastructure.csproj" />
+    <Project Path="apps/modules/Ledger/Ledger.API/Ledger.API.csproj" />
+  </Folder>
+  <Folder Name="/apps/modules/Planning/">
+    <Project Path="apps/modules/Planning/Planning.Contracts/Planning.Contracts.csproj" />
+    <Project Path="apps/modules/Planning/Planning.Domain/Planning.Domain.csproj" />
+    <Project Path="apps/modules/Planning/Planning.Application/Planning.Application.csproj" />
+    <Project Path="apps/modules/Planning/Planning.Infrastructure/Planning.Infrastructure.csproj" />
+    <Project Path="apps/modules/Planning/Planning.API/Planning.API.csproj" />
+  </Folder>
+  <Folder Name="/apps/modules/Recurring/">
+    <Project Path="apps/modules/Recurring/Recurring.Contracts/Recurring.Contracts.csproj" />
+    <Project Path="apps/modules/Recurring/Recurring.Domain/Recurring.Domain.csproj" />
+    <Project Path="apps/modules/Recurring/Recurring.Application/Recurring.Application.csproj" />
+    <Project Path="apps/modules/Recurring/Recurring.Infrastructure/Recurring.Infrastructure.csproj" />
+    <Project Path="apps/modules/Recurring/Recurring.API/Recurring.API.csproj" />
+  </Folder>
+  <Folder Name="/apps/modules/Notifications/">
+    <Project Path="apps/modules/Notifications/Notifications.Contracts/Notifications.Contracts.csproj" />
+    <Project Path="apps/modules/Notifications/Notifications.Domain/Notifications.Domain.csproj" />
+    <Project Path="apps/modules/Notifications/Notifications.Application/Notifications.Application.csproj" />
+    <Project Path="apps/modules/Notifications/Notifications.Infrastructure/Notifications.Infrastructure.csproj" />
+    <Project Path="apps/modules/Notifications/Notifications.API/Notifications.API.csproj" />
+  </Folder>
+  <Folder Name="/apps/modules/Pumi/">
+    <Project Path="apps/modules/Pumi/Pumi.Contracts/Pumi.Contracts.csproj" />
+    <Project Path="apps/modules/Pumi/Pumi.Domain/Pumi.Domain.csproj" />
+    <Project Path="apps/modules/Pumi/Pumi.Application/Pumi.Application.csproj" />
+    <Project Path="apps/modules/Pumi/Pumi.Infrastructure/Pumi.Infrastructure.csproj" />
+    <Project Path="apps/modules/Pumi/Pumi.API/Pumi.API.csproj" />
   </Folder>
 </Solution>

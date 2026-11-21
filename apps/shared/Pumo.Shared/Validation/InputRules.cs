@@ -1,0 +1,97 @@
+// Purpose: Share pure FluentValidation rules across module services without database or HTTP dependencies.
+using System.Net.Mail;
+using FluentValidation;
+using FluentValidation.Results;
+
+namespace Pumo.Shared.Validation;
+
+public static class InputRules
+{
+    public static IValidator<string?> Name { get; } = new RequiredTextValidator("Name", 100);
+    public static IValidator<string?> Reason { get; } = new RequiredTextValidator("Reason", 500);
+    public static IValidator<string?> Email { get; } = new EmailInputValidator();
+    public static IValidator<string?> Password { get; } = new PasswordInputValidator();
+    public static IValidator<string?> CurrentPassword { get; } = new CurrentPasswordInputValidator();
+    public static IValidator<long> PositiveAmount { get; } = new InlineValidator<long>
+    {
+        rules => rules.RuleFor(amount => amount).GreaterThan(0)
+            .WithMessage("Số tiền phải lớn hơn 0.").OverridePropertyName("AmountVnd")
+    };
+
+    public static IValidator<long> OpeningBalance { get; } = new InlineValidator<long>
+    {
+        rules => rules.RuleFor(amount => amount).GreaterThanOrEqualTo(0)
+            .WithMessage("Số dư ban đầu không được âm.").OverridePropertyName("OpeningBalanceVnd")
+    };
+
+    /// <summary>Returns field errors and removes duplicate messages without retaining the submitted values.</summary>
+    /// <param name="exception">The rejected input rules.</param>
+    /// <returns>Errors keyed by request property name.</returns>
+    public static Dictionary<string, string[]> Errors(ValidationException exception) => exception.Errors
+        .GroupBy(error => error.PropertyName)
+        .ToDictionary(group => group.Key, group => group.Select(error => error.ErrorMessage).Distinct().ToArray());
+}
+
+public abstract class TextInputValidator(string propertyName) : AbstractValidator<string?>
+{
+    /// <summary>Reports a missing scalar input as a field error instead of FluentValidation's null-model exception.</summary>
+    /// <param name="context">The scalar validation request.</param>
+    /// <param name="result">The accumulated errors.</param>
+    /// <returns>Whether normal field rules should continue.</returns>
+    protected override bool PreValidate(ValidationContext<string?> context, ValidationResult result)
+    {
+        if (context.InstanceToValidate is not null)
+        {
+            return true;
+        }
+        result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} không được để trống."));
+        return false;
+    }
+}
+
+public sealed class RequiredTextValidator : TextInputValidator
+{
+    /// <summary>Builds a required trimmed text rule for a named field.</summary>
+    /// <param name="propertyName">The field to report.</param>
+    /// <param name="maximumLength">The maximum trimmed length.</param>
+    public RequiredTextValidator(string propertyName, int maximumLength) : base(propertyName)
+    {
+        RuleFor(value => value).Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage($"{propertyName} không được để trống.")
+            .Must(value => value!.Trim().Length <= maximumLength)
+            .WithMessage($"{propertyName} tối đa {maximumLength} ký tự.")
+            .OverridePropertyName(propertyName);
+    }
+}
+
+internal sealed class EmailInputValidator : TextInputValidator
+{
+    /// <summary>Builds the existing email policy; callers normalize before validation.</summary>
+    public EmailInputValidator() : base("Email")
+    {
+        RuleFor(value => value).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(254)
+            .Must(value => MailAddress.TryCreate(value!, out var address) && address.Address == value &&
+                value!.Count(character => character == '@') == 1 && address.Host.Contains('.'))
+            .WithMessage("Email không hợp lệ.").OverridePropertyName("Email");
+    }
+}
+
+internal sealed class PasswordInputValidator : TextInputValidator
+{
+    /// <summary>Builds the shared registration, reset and password change policy.</summary>
+    public PasswordInputValidator() : base("Password")
+    {
+        RuleFor(value => value).Cascade(CascadeMode.Stop).NotEmpty().Length(8, 256)
+            .Must(value => value!.Any(char.IsUpper) && value.Any(char.IsLower) && value.Any(char.IsDigit) &&
+                value.Any(character => char.IsPunctuation(character) || char.IsSymbol(character)))
+            .WithMessage("Mật khẩu cần chữ hoa, chữ thường, số và ký tự đặc biệt.")
+            .OverridePropertyName("Password");
+    }
+}
+
+internal sealed class CurrentPasswordInputValidator : TextInputValidator
+{
+    /// <summary>Bounds an existing password without applying the new-password character policy.</summary>
+    public CurrentPasswordInputValidator() : base("CurrentPassword") => RuleFor(value => value)
+        .Length(1, 256).WithMessage("Mật khẩu hiện tại không hợp lệ.").OverridePropertyName("CurrentPassword");
+}

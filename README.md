@@ -2,22 +2,21 @@
 
 Dự án Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 1. Định danh và danh sách thành viên được quản lý tại [project.config.json](project.config.json).
 
-Frontend dùng React, TypeScript, Vite và Tailwind CSS. Backend dùng ASP.NET Core trên .NET 10 với C# và EF Core qua Npgsql. API hiện phục vụ `GET /health`. PostgreSQL 18 dùng được cho phát triển cục bộ khi cung cấp cấu hình kết nối; các module nghiệp vụ và migration sẽ được bổ sung theo thiết kế đã duyệt.
+Frontend dùng React, TypeScript, Vite và Tailwind CSS. Backend dùng ASP.NET Core trên .NET 10 với C# và EF Core qua Npgsql. Sườn backend có sáu module, hợp đồng, route và migration. Các use case nghiệp vụ có `TODO` để từng thành viên triển khai. Web mặc định chạy sandbox trong trình duyệt.
 
-| Đường dẫn                | Vai trò                                               |
-| ------------------------ | ----------------------------------------------------- |
-| `apps/web/`              | Giao diện React tối thiểu                             |
-| `apps/api/`              | API ASP.NET Core, EF Core và các module dự kiến       |
-| `packages/shared/`       | Schema TypeScript/Zod cho dữ liệu phía web            |
-| `database/`              | Hướng dẫn PostgreSQL và thư mục dự kiến cho migration |
-| `docs/`                  | Báo cáo, AI Log, handbook và traceability             |
-| `scripts/`               | Công cụ kiểm tra, xuất báo cáo và đóng gói            |
-| `tests/`                 | Kiểm thử API .NET, browser smoke test và fixture      |
-| `.github/`               | CI, Issue và PR templates                             |
-| `references/`            | Nguồn đối chiếu cần bảo toàn                          |
-| `build/`, `submissions/` | Output sinh ra, không phải nội dung nguồn             |
+| Đường dẫn                | Vai trò                                                            |
+| ------------------------ | ------------------------------------------------------------------ |
+| `apps/web/`              | Giao diện React từ prototype                                       |
+| `apps/Program.cs`        | Điểm khởi chạy và đăng ký API                                      |
+| `apps/modules/`          | Khung Identity, Ledger, Planning, Recurring, Notifications và Pumi |
+| `docs/`                  | Báo cáo, AI Log, handbook và traceability                          |
+| `scripts/`               | Công cụ kiểm tra, xuất báo cáo và đóng gói                         |
+| `tests/`                 | Kiểm thử API .NET, browser smoke test và fixture                   |
+| `.github/`               | CI, Issue và PR templates                                          |
+| `references/`            | Nguồn đối chiếu cần bảo toàn                                       |
+| `build/`, `submissions/` | Output sinh ra, không phải nội dung nguồn                          |
 
-Cần .NET 10 SDK, Node.js 24 và pnpm 12.14.0 trong PATH. Kiểm tra SDK bằng `dotnet --version` trước khi chạy lệnh từ thư mục gốc.
+Cần .NET 10 SDK, Aspire CLI 17, Node.js 24, pnpm 12.14.0 và Docker đang chạy. Chạy các lệnh sau từ thư mục gốc.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -25,20 +24,79 @@ pnpm build
 pnpm dev
 ```
 
-Web dùng `http://127.0.0.1:5173` và API dùng `http://127.0.0.1:3001/health`. Có thể đặt `HOST` và `PORT` qua biến môi trường. `GET /health` kiểm tra tiến trình API và chạy được khi chưa có database.
+Aspire khởi động PostgreSQL 18, API, web và mặc định cả Mailpit. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/), [kiểm tra API](http://127.0.0.1:3001/health) hoặc [xem hộp thư Mailpit](http://127.0.0.1:8025). API gửi thư thử tới SMTP `127.0.0.1:1025` với địa chỉ gửi `no-reply@pumo.local`, không dùng TLS hoặc tài khoản.
 
 Có thể chạy riêng từng thành phần từ thư mục gốc:
 
 ```bash
-# Frontend: chuẩn bị package dùng chung trước lần chạy đầu
-pnpm --filter @pumo/shared build
+# Frontend: chạy sandbox mà không cần API
 pnpm --filter @pumo/web dev
 
 # Backend: chạy ASP.NET Core trong terminal khác
-dotnet run --project apps/api/Pumo.Api.csproj
+dotnet run --project apps/Pumo.Api.csproj
 ```
 
-Để dùng database cục bộ, tạo `.env` từ `.env.example` nếu chưa có, đặt `POSTGRES_PASSWORD` rồi chạy `docker compose up -d db`. Cấp cấu hình `ConnectionStrings__Pumo` cho tiến trình API theo [hướng dẫn PostgreSQL](database/README.md). Docker Compose dùng `.env`; ASP.NET Core nhận chuỗi kết nối qua biến môi trường hoặc cấu hình .NET.
+## Biến môi trường
+
+**Chạy local như bình thường chỉ cần `pnpm dev`.** Bạn không cần tạo file `.env`. [AppHost](apphost.cs) cấp chuỗi kết nối, khóa ký JWT, cấu hình migration và địa chỉ proxy cho các tiến trình con. `.env.example` ở gốc là file tham khảo. ASP.NET Core và AppHost đọc các biến dưới đây từ môi trường của tiến trình khi chạy.
+
+### Khi dùng Aspire
+
+| Biến có thể tự đặt trong shell | Mặc định | Khi nào cần đổi                                                                     |
+| ------------------------------ | -------- | ----------------------------------------------------------------------------------- |
+| `VITE_PUMO_API_MODE`           | `false`  | Đặt `true` khi tích hợp với API. Các use case còn `TODO` vẫn cần được triển khai.   |
+| `PUMO_LAN`                     | `false`  | Đặt `true` khi cho thiết bị khác trong mạng LAN truy cập web hoặc API trên máy bạn. |
+
+Ví dụ bật API mode bằng PowerShell rồi khởi động Aspire.
+
+```powershell
+$env:VITE_PUMO_API_MODE = 'true'
+pnpm dev
+```
+
+Aspire tự truyền `ConnectionStrings__Pumo`, `Identity__SigningKey`, `ASPNETCORE_ENVIRONMENT=Development`, `Database__MigrateOnStartup=true`, `HOST` và `PORT` cho API. Nó cũng truyền `PUMO_API_TARGET` cho Vite. Mỗi module có một migration khởi tạo trong `*.Infrastructure/Migrations`. AppHost dùng volume `pumo-main-postgres18` cho lịch sử migration của sườn.
+
+### Thử SMTP thật
+
+Khi có cấu hình SMTP Host trong shell hoặc user-secrets của API, `pnpm dev` bỏ qua Mailpit. Ví dụ lưu cấu hình Gmail trên máy phát triển:
+
+```powershell
+dotnet user-secrets set "Notifications:Email:Host" "smtp.gmail.com" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:Port" "587" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:EnableSsl" "true" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:From" "your-account@gmail.com" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:Username" "your-account@gmail.com" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:Password" "<Gmail App Password>" --project apps/Pumo.Api.csproj
+```
+
+Cũng có thể đặt sáu biến `Notifications__Email__*` trong shell theo [.env.example](.env.example). Biến shell được ưu tiên. Để quay về Mailpit, bỏ biến Host trong shell và chạy `dotnet user-secrets remove "Notifications:Email:Host" --project apps/Pumo.Api.csproj` nếu đã lưu Host, rồi khởi động lại.
+
+Worker gửi thư của scaffold đang tắt. Sau khi triển khai luồng tạo bản ghi gửi và `EmailDeliveryProcessor.ProcessNextAsync`, đăng ký `EmailDeliveryWorker`, bật API mode, bật nhận email cho một loại thông báo rồi tạo sự kiện tương ứng. Kiểm tra thư tại [hộp thư Mailpit](http://127.0.0.1:8025).
+
+### Khi chạy từng thành phần riêng
+
+| Biến                                                                                        | Thành phần đọc  | Khi nào cần đặt                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                           | API             | Đặt cả hai để đăng ký các route nghiệp vụ khi chạy API với PostgreSQL riêng. `/health` có thể chạy với cấu hình mặc định.                                          |
+| `ASPNETCORE_ENVIRONMENT`, `Database__MigrateOnStartup`                                      | API             | Dùng `Development` và `true` nếu muốn áp dụng migration lúc khởi động trên database của bản sườn.                                                                  |
+| `HOST`, `PORT`                                                                              | API             | Đổi địa chỉ lắng nghe, mặc định `127.0.0.1:3001`.                                                                                                                  |
+| `Cors__AllowedOrigins`                                                                      | API             | Thêm origin cho frontend gọi API trực tiếp. Tách các origin bằng dấu `,` hoặc `;`.                                                                                 |
+| `XePay__WebhookKey`                                                                         | API             | Dùng khi tích hợp dịch vụ XePay trong Development.                                                                                                                 |
+| `Notifications__Email__Host`, `__Port`, `__EnableSsl`, `__Username`, `__Password`, `__From` | API             | Cấu hình SMTP. Mọi tên trong nhóm đều có tiền tố `Notifications__Email__`, ví dụ `Notifications__Email__Password`.                                                 |
+| `VITE_PUMO_API_MODE`                                                                        | Frontend        | Khi chạy Vite riêng, đặt trong shell hoặc `apps/web/.env.local`. Khi chạy Aspire hoặc build mobile, đặt trong shell vì tiến trình khởi chạy cấp biến này cho Vite. |
+| `VITE_PUMO_API_BASE_URL`                                                                    | Frontend        | Đặt trong shell hoặc `apps/web/.env.local` khi client cần gọi API trực tiếp, chẳng hạn trên thiết bị thật. Để trống khi dùng web qua proxy Vite.                   |
+| `PUMO_API_TARGET`                                                                           | Vite dev server | Đặt trong shell khi Vite cần proxy tới địa chỉ khác mặc định `http://127.0.0.1:3001`. Aspire tự cấp khi chạy chung.                                                |
+| `CAPACITOR_BUILD`                                                                           | Vite            | `pnpm --filter @pumo/web build:mobile` tự bật biến này để build gói Capacitor. Script mobile mặc định bật API mode, có thể đổi qua shell.                          |
+
+Các biến `VITE_` được đưa vào bundle phía client. Giữ khóa JWT, chuỗi kết nối có mật khẩu, khóa webhook và mật khẩu SMTP ở phía backend. `CI` thuộc cấu hình chạy test. Playwright dùng biến này để quyết định có tái sử dụng dev server đang chạy hay không.
+
+## Tích hợp từng module
+
+Các use case còn `TODO` trả HTTP `501 Not Implemented`. Trong Development, phản hồi có `detail` để nhóm biết hàm nào cần triển khai. Hai route `GET /api/v1/notifications/preferences` và `GET /api/v1/pumi/usage/today` cũng thuộc nhóm này.
+
+Khi hoàn thành use case mà worker phụ thuộc, thêm lại đăng ký `AddHostedService` tại tầng Infrastructure của module tương ứng. Với Identity, khôi phục bootstrap Moderator trong [điểm khởi động API](apps/Program.cs) sau khi use case ghi dữ liệu sẵn sàng. Dịch vụ `apps/xepay/` sẽ được đưa vào khi tích hợp Ledger/XePay.
+
+## Kiểm tra và xuất báo cáo
 
 ```bash
 pnpm lint

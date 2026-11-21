@@ -1,0 +1,123 @@
+// Purpose: Define Planning persistence ports and FluentValidation rules for budgets and goals.
+using FluentValidation;
+
+namespace Pumo.Planning;
+
+/// <summary>Persistence port for budget plans, periods, allocations and savings goals.</summary>
+public interface IPlanningStore
+{
+    Task<BudgetPlanVersion?> FindLatestPlanAsync(Guid userId, DateOnly? asOf, CancellationToken ct);
+    Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct);
+    Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct);
+    Task UpsertFuturePlanVersionAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, string cadence, string itemsJson, CancellationToken ct);
+
+    Task<bool> HasOverlappingPeriodAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct);
+    Task AddPeriodAsync(BudgetPeriod period, CancellationToken ct);
+    Task<List<PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct);
+    Task<PeriodSummary?> FindPeriodAsync(Guid userId, Guid periodId, CancellationToken ct);
+
+    Task<List<AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct);
+    Task<List<AutomaticGrantSummary>> ListAutomaticGrantsAsync(Guid periodId, CancellationToken ct);
+    Task<List<PeriodAllocationsBundle>> ListPeriodBundlesAsync(Guid userId, CancellationToken ct);
+    Task<Dictionary<Guid, long>> SumPeriodAllocationsAsync(Guid periodId, CancellationToken ct);
+    Task<List<AllocationEntry>> FindAllocationsByRequestAsync(Guid periodId, Guid requestId, CancellationToken ct);
+    Task AddAllocationsAsync(IEnumerable<AllocationEntry> entries, CancellationToken ct);
+    Task AddAutomaticGrantAsync(AutomaticGrant grant, CancellationToken ct);
+
+    Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct);
+    Task<GoalSummary?> FindActiveGoalSummaryAsync(Guid userId, Guid goalId, CancellationToken ct);
+    Task<List<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct);
+    Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct);
+    Task<Goal?> FindGoalAsync(Guid userId, Guid goalId, CancellationToken ct);
+    Task AddGoalAsync(Goal goal, CancellationToken ct);
+    Task<GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct);
+    Task AddGoalMovementAsync(GoalMovement movement, CancellationToken ct);
+    Task<GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct);
+    Task<GoalExpense?> FindGoalExpenseAsync(Guid goalId, Guid transactionId, CancellationToken ct);
+    Task AddGoalExpenseAsync(GoalExpense expense, CancellationToken ct);
+    Task RemoveGoalExpenseAsync(GoalExpense expense, CancellationToken ct);
+
+    Task SaveChangesAsync(CancellationToken ct);
+}
+
+internal sealed record GoalInput(string? Name, long? TargetVnd, string? Color = null, string? Icon = null);
+internal sealed record SavingsInput(Guid RequestId, long AmountVnd);
+internal sealed record AllocationInput(Guid RequestId, Guid? FromPurposeId, Guid? ToPurposeId, long AmountVnd);
+internal sealed record BudgetPeriodInput(DateOnly StartOn, string Cycle);
+
+internal sealed class BudgetPeriodInputValidator : AbstractValidator<BudgetPeriodInput>
+{
+    public BudgetPeriodInputValidator()
+    {
+        RuleFor(input => input.StartOn).GreaterThanOrEqualTo(new DateOnly(1900, 1, 1))
+            .LessThan(new DateOnly(9998, 1, 1));
+        RuleFor(input => input.Cycle).Must(cycle => cycle is "weekly" or "monthly");
+    }
+}
+
+internal sealed class GoalInputValidator : AbstractValidator<GoalInput>
+{
+    public GoalInputValidator(bool create)
+    {
+        RuleFor(input => input.Name).Cascade(CascadeMode.Stop).NotEmpty()
+            .Must(name => name!.Trim().Length <= Goal.MaxNameLength).When(input => create || input.Name is not null);
+        RuleFor(input => input.TargetVnd).NotNull().GreaterThan(Goal.TargetLowerBound)
+            .When(input => create || input.TargetVnd.HasValue);
+        RuleFor(input => input.Color).Length(7).Matches("^#[0-9a-fA-F]{6}$")
+            .WithMessage("Màu phải có dạng #RRGGBB.")
+            .When(input => input.Color is not null);
+        RuleFor(input => input.Icon)
+            .Must(icon => icon is "wallet" or "cash" or "bank" or "ewallet" or "food" or "shopping" or "home" or "travel" or "target")
+            .WithMessage("Biểu tượng mục tiêu không hợp lệ.")
+            .When(input => input.Icon is not null);
+    }
+}
+
+internal sealed class SavingsInputValidator : AbstractValidator<SavingsInput>
+{
+    public SavingsInputValidator()
+    {
+        RuleFor(input => input.RequestId).NotEmpty();
+        RuleFor(input => input.AmountVnd).NotEqual(0).NotEqual(long.MinValue);
+    }
+}
+
+internal sealed class AllocationInputValidator : AbstractValidator<AllocationInput>
+{
+    public AllocationInputValidator()
+    {
+        RuleFor(input => input.RequestId).NotEmpty();
+        RuleFor(input => input.AmountVnd).GreaterThan(0);
+        RuleFor(input => input.FromPurposeId).NotEqual(input => input.ToPurposeId)
+            .WithMessage("Chọn mục đích gửi hoặc nhận khác nhau.");
+    }
+}
+
+internal sealed class BudgetPlanInputValidator : AbstractValidator<BudgetPlan>
+{
+    public BudgetPlanInputValidator(DateOnly today)
+    {
+        RuleFor(plan => plan.EffectiveFrom).GreaterThanOrEqualTo(today)
+            .LessThan(new DateOnly(9998, 1, 1));
+        RuleFor(plan => plan.Cadence).Must(cadence => cadence is "week" or "month");
+        RuleFor(plan => plan.Items).NotNull();
+        When(plan => plan.Items is not null, () =>
+        {
+            RuleForEach(plan => plan.Items).NotNull().SetValidator(new BudgetPlanRuleInputValidator());
+            RuleFor(plan => plan.Items)
+                .Must(items => items.Where(item => item is not null).Select(item => item.TargetId).Distinct().Count() == items.Count)
+                .WithMessage("Mỗi đối tượng chỉ xuất hiện một lần trong kế hoạch.");
+        });
+    }
+}
+
+internal sealed class BudgetPlanRuleInputValidator : AbstractValidator<BudgetPlanRule>
+{
+    public BudgetPlanRuleInputValidator()
+    {
+        RuleFor(item => item.TargetId).NotEmpty();
+        RuleFor(item => item.TargetType).Must(type => type is "purpose" or "goal");
+        RuleFor(item => item.Amount).InclusiveBetween(0, 999_999_999);
+        RuleFor(item => item.Priority).GreaterThanOrEqualTo(0);
+    }
+}

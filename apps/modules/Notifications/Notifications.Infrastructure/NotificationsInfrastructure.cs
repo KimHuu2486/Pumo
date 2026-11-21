@@ -1,0 +1,336 @@
+// Purpose: Implement EF Core persistence, SMTP email adapter, background workers and DI wiring for Notifications.
+using System.Net;
+using System.Net.Mail;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Pumo.BuildingBlocks.Infrastructure;
+
+namespace Pumo.Notifications;
+
+/// <summary>EF Core DbContext owning the 'notifications' PostgreSQL schema.</summary>
+public sealed class NotificationsDbContext(
+    DbContextOptions<NotificationsDbContext> options,
+    ScopedDatabaseSession? session = null) : ModuleDbContext(options, session)
+{
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationPreference> Preferences => Set<NotificationPreference>();
+    public DbSet<EmailDelivery> Deliveries => Set<EmailDelivery>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.HasDefaultSchema("notifications");
+
+        var notification = model.Entity<Notification>().ToTable("notifications");
+        notification.HasIndex(x => new { x.UserId, x.DeduplicationKey }).IsUnique();
+        notification.HasIndex(x => new { x.UserId, x.CreatedAt });
+        notification.Property(x => x.Kind).HasMaxLength(50);
+        notification.Property(x => x.DeduplicationKey).HasMaxLength(240);
+        notification.Property(x => x.Title).HasMaxLength(200);
+        notification.Property(x => x.Message).HasMaxLength(2000);
+        notification.Property(x => x.TargetType).HasMaxLength(50);
+
+        model.Entity<NotificationPreference>().ToTable("notification_preferences").HasKey(x => new { x.UserId, x.Kind });
+        model.Entity<NotificationPreference>().Property(x => x.Kind).HasMaxLength(50);
+
+        var delivery = model.Entity<EmailDelivery>().ToTable("email_deliveries");
+        delivery.HasIndex(x => x.NotificationId).IsUnique();
+        delivery.HasIndex(x => new { x.Status, x.NextAttemptAt });
+        delivery.HasOne<Notification>().WithMany().HasForeignKey(x => x.NotificationId).OnDelete(DeleteBehavior.Restrict);
+        delivery.Property(x => x.Status).HasMaxLength(20)
+            .HasConversion(status => EmailDeliveryStatusCodes.Format(status), code => EmailDeliveryStatusCodes.Parse(code));
+        delivery.Property(x => x.LastError).HasMaxLength(100);
+    }
+}
+
+/// <summary>PostgreSQL/EF Core implementation of INotificationStore.</summary>
+internal sealed class EfNotificationStore(NotificationsDbContext db) : INotificationStore
+{
+    public Task<List<NotificationSummary>> ListAsync(Guid ownerId, int limit, int offset, CancellationToken ct) =>
+        db.Notifications.AsNoTracking()
+            .Where(x => x.UserId == ownerId)
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.Id)
+            .Skip(offset)
+            .Take(limit)
+            .Select(x => new NotificationSummary(
+                x.Id, x.Kind, x.Title, x.Message, x.TargetType, x.TargetId,
+                x.ConditionActive, x.CreatedAt, x.ReadAt))
+            .ToListAsync(ct);
+
+    public Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, string? targetType, DateTimeOffset readAt, CancellationToken ct) =>
+        db.Notifications
+            .Where(x => x.UserId == ownerId && x.ReadAt == null &&
+                        (notificationId == null || x.Id == notificationId) &&
+                        (targetType == null || x.TargetType == targetType))
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.ReadAt, readAt), ct);
+
+    public Task<Dictionary<string, bool>> GetSavedPreferencesAsync(Guid ownerId, CancellationToken ct) =>
+        db.Preferences.AsNoTracking()
+            .Where(x => x.UserId == ownerId)
+            .ToDictionaryAsync(x => x.Kind, x => x.EmailEnabled, ct);
+
+    public async Task UpsertPreferenceAsync(Guid ownerId, string kind, bool enabled, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO notifications.notification_preferences ("UserId", "Kind", "EmailEnabled")
+            VALUES ({ownerId}, {kind}, {enabled}) ON CONFLICT ("UserId", "Kind")
+            DO UPDATE SET "EmailEnabled" = EXCLUDED."EmailEnabled"
+            """, ct);
+
+        if (!enabled)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE notifications.email_deliveries d SET "Status" = 'cancelled'
+                FROM notifications.notifications n WHERE d."NotificationId" = n."Id"
+                AND n."UserId" = {ownerId} AND n."Kind" = {kind} AND d."Status" IN ('pending', 'failed')
+                """, ct);
+        }
+    }
+
+    public async Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!request.Active)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE notifications.notifications SET "ConditionActive" = false
+                WHERE "UserId" = {request.UserId} AND "DeduplicationKey" = {request.DeduplicationKey}
+                """, ct);
+            await CancelResolvedAsync(request.UserId, ct);
+            return;
+        }
+
+        if (request.TargetType == "occurrence")
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE notifications.notifications SET "ConditionActive" = false
+                WHERE "UserId" = {request.UserId} AND "TargetType" = 'occurrence' AND "TargetId" = {request.TargetId}
+                AND "Kind" <> {request.Kind}
+                """, ct);
+            await CancelResolvedAsync(request.UserId, ct);
+        }
+
+        var id = Guid.NewGuid();
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO notifications.notifications
+                ("Id", "UserId", "Kind", "DeduplicationKey", "Title", "Message", "TargetType", "TargetId", "ConditionActive", "CreatedAt")
+            VALUES ({id}, {request.UserId}, {request.Kind}, {request.DeduplicationKey}, {request.Title}, {request.Message},
+                {request.TargetType}, {request.TargetId}, true, {now})
+            ON CONFLICT ("UserId", "DeduplicationKey") DO NOTHING
+            """, ct);
+
+        if (inserted == 0)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE notifications.notifications SET "ConditionActive" = true
+                WHERE "UserId" = {request.UserId} AND "DeduplicationKey" = {request.DeduplicationKey}
+                """, ct);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO notifications.email_deliveries ("Id", "NotificationId", "Status", "Attempts", "NextAttemptAt")
+                SELECT {Guid.NewGuid()}, {id}, 'pending', 0, {now}
+                WHERE EXISTS (SELECT 1 FROM notifications.notification_preferences
+                    WHERE "UserId" = {request.UserId} AND "Kind" = {request.Kind} AND "EmailEnabled")
+                """, ct);
+        }
+    }
+
+    public async Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE notifications.notifications SET "ConditionActive" = false
+            WHERE "UserId" = {userId} AND "TargetType" = {targetType} AND "TargetId" = {targetId}
+            """, ct);
+        await CancelResolvedAsync(userId, ct);
+    }
+
+    public Task<List<EmailDeliverySummary>> ListDeliveriesAsync(Guid ownerId, CancellationToken ct) =>
+        (from d in db.Deliveries.AsNoTracking()
+         join n in db.Notifications on d.NotificationId equals n.Id
+         where n.UserId == ownerId
+         orderby n.CreatedAt descending
+         select new EmailDeliverySummary(
+             d.Id, d.NotificationId, EmailDeliveryStatusCodes.Format(d.Status),
+             d.Attempts, d.NextAttemptAt, d.SentAt, d.LastError))
+        .Take(200)
+        .ToListAsync(ct);
+
+    public async Task<Guid?> ClaimNextDueDeliveryAsync(
+        Guid leaseToken,
+        DateTimeOffset now,
+        DateTimeOffset leaseUntil,
+        CancellationToken ct)
+    {
+        await db.Deliveries
+            .Where(x => x.Status == EmailDeliveryStatus.Sending && x.LeaseUntil <= now && x.Attempts >= 8)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Status, EmailDeliveryStatus.Failed)
+                .SetProperty(x => x.LeaseToken, (Guid?)null)
+                .SetProperty(x => x.LeaseUntil, (DateTimeOffset?)null)
+                .SetProperty(x => x.LastError, "LeaseExpired"), ct);
+
+        var candidate = await db.Deliveries.FromSqlInterpolated($"""
+            SELECT * FROM notifications.email_deliveries
+            WHERE (("Status" = 'pending' AND "NextAttemptAt" <= {now})
+                OR ("Status" = 'sending' AND "LeaseUntil" <= {now})) AND "Attempts" < 8
+            ORDER BY "NextAttemptAt", "Id" LIMIT 1 FOR UPDATE SKIP LOCKED
+            """).ToListAsync(ct);
+
+        var delivery = candidate.SingleOrDefault();
+        if (delivery is null)
+        {
+            return null;
+        }
+
+        delivery.Claim(leaseToken, leaseUntil);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        return delivery.Id;
+    }
+
+    public async Task<ClaimedDeliveryContext> GetClaimedDeliveryContextAsync(Guid deliveryId, CancellationToken ct)
+    {
+        var claimed = await db.Deliveries.AsNoTracking().SingleAsync(x => x.Id == deliveryId, ct);
+        var notice = await db.Notifications.AsNoTracking().SingleAsync(x => x.Id == claimed.NotificationId, ct);
+        var enabled = await db.Preferences.AnyAsync(
+            x => x.UserId == notice.UserId && x.Kind == notice.Kind && x.EmailEnabled, ct);
+
+        return new ClaimedDeliveryContext(
+            deliveryId, claimed.Attempts, notice.UserId, notice.Kind,
+            notice.Title, notice.Message, notice.ConditionActive, enabled);
+    }
+
+    public Task CompleteDeliveryAttemptAsync(
+        Guid deliveryId,
+        Guid leaseToken,
+        EmailDeliveryStatus status,
+        DateTimeOffset? sentAt,
+        DateTimeOffset nextAttemptAt,
+        string? lastError,
+        CancellationToken ct) =>
+        db.Deliveries
+            .Where(x => x.Id == deliveryId && x.LeaseToken == leaseToken && x.Status == EmailDeliveryStatus.Sending)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Status, status)
+                .SetProperty(x => x.LeaseToken, (Guid?)null)
+                .SetProperty(x => x.LeaseUntil, (DateTimeOffset?)null)
+                .SetProperty(x => x.SentAt, sentAt)
+                .SetProperty(x => x.NextAttemptAt, nextAttemptAt)
+                .SetProperty(x => x.LastError, lastError), ct);
+
+    private Task<int> CancelResolvedAsync(Guid userId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE notifications.email_deliveries d SET "Status" = 'cancelled'
+            FROM notifications.notifications n WHERE n."Id" = d."NotificationId" AND n."UserId" = {userId} AND NOT n."ConditionActive"
+            AND d."Status" IN ('pending', 'failed')
+            """, ct);
+}
+
+/// <summary>SMTP email transport adapter.</summary>
+public sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
+{
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(options.Value.Host) &&
+        MailAddress.TryCreate(options.Value.From, out _) &&
+        options.Value.Port is > 0 and <= 65535;
+
+    public async Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct)
+    {
+        if (!IsConfigured)
+        {
+            throw new InvalidOperationException("SMTP is not configured.");
+        }
+
+        var config = options.Value;
+        using var client = new SmtpClient(config.Host, config.Port) { EnableSsl = config.EnableSsl };
+        if (!string.IsNullOrWhiteSpace(config.Username))
+        {
+            client.Credentials = new NetworkCredential(config.Username, config.Password);
+        }
+
+        using var mail = new MailMessage(config.From!, recipient, subject, message)
+        {
+            SubjectEncoding = Encoding.UTF8,
+            BodyEncoding = Encoding.UTF8
+        };
+        mail.Headers.Add("X-Pumo-Delivery-Id", deliveryId.ToString());
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        await client.SendMailAsync(mail, timeout.Token);
+    }
+}
+
+/// <summary>Hosted background worker draining leased outbound email deliveries.</summary>
+public sealed class EmailDeliveryWorker(IServiceScopeFactory scopes, ILogger<EmailDeliveryWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        do
+        {
+            try
+            {
+                for (var batch = 0; batch < 20; batch++)
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    if (!await scope.ServiceProvider.GetRequiredService<EmailDeliveryProcessor>().ProcessNextAsync(stoppingToken))
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(error, "Unable to process notification email deliveries.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}
+
+/// <summary>Hosted background worker generating daily unclassified transaction digests.</summary>
+public sealed class UnclassifiedDigestWorker(IServiceScopeFactory scopes, ILogger<UnclassifiedDigestWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>().ProcessAsync(stoppingToken);
+            }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(error, "Unable to generate unclassified transaction summaries.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}
+
+/// <summary>DI registration entry point for the Notifications bounded context.</summary>
+public static class NotificationsModule
+{
+    public static IServiceCollection AddNotificationsModule(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddModuleDbContext<NotificationsDbContext>("notifications");
+        services.AddScoped<INotificationStore, EfNotificationStore>();
+        services.AddScoped<NotificationService>();
+        services.AddScoped<INotificationPublisher>(sp => sp.GetRequiredService<NotificationService>());
+        services.AddScoped<EmailDeliveryProcessor>();
+        services.Configure<EmailOptions>(configuration.GetSection("Notifications:Email"));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        // TODO: Register EmailDeliveryWorker when its use case is implemented.
+        services.AddScoped<UnclassifiedDigestProcessor>();
+        // TODO: Register UnclassifiedDigestWorker when its use case is implemented.
+        return services;
+    }
+}

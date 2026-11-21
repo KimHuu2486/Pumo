@@ -1,0 +1,2740 @@
+/** Purpose: Provide unified wallet lifecycle, linked bank sync, transaction history, pending classification and money workflows. */
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ChangeEvent, CSSProperties, FormEvent, JSX } from 'react';
+import {
+  api,
+  apiMode,
+  businessNow,
+  screenDate,
+} from '../../app/data/api-client';
+import { formatMoney, parseMoney } from '../../app/domain/money';
+import {
+  applyFinance,
+  type FinanceCommand,
+} from '../../app/domain/phase2-finance';
+import type { RecurringCommand } from '../../app/domain/phase2-recurring';
+import {
+  getLedgerBudget,
+  getLedgerSourceBalance,
+  getLedgerSummary,
+  getManualUsage,
+} from '../../app/domain/phase2-selectors';
+import type {
+  LedgerPurpose,
+  LedgerSource,
+  LedgerState,
+  LedgerTransaction,
+} from '../../app/models/index';
+import { useWorkspace } from '../../app/use-workspace';
+import { ActionPopover } from '../../components/ActionPopover';
+import { Icon } from '../../components/Button';
+import { PageHeader, Tabs } from '../../components/FeatureUI';
+import { Field } from '../../components/FormField';
+import { Modal } from '../../components/Modal';
+import { TransactionEditor } from './TransactionEditor';
+import { TransactionHistory } from './TransactionHistory';
+
+type Wallet = LedgerSource | LedgerPurpose;
+export type WalletSection =
+  'sources' | 'purposes' | 'transactions' | 'pending' | 'archived';
+
+interface ManagerProps {
+  ledger: LedgerState;
+  dispatch: (command: FinanceCommand) => Promise<void>;
+  dispatchRecurring?: (command: RecurringCommand) => Promise<void>;
+  query?: URLSearchParams;
+  section?: WalletSection;
+}
+
+type Dialog = {
+  kind:
+    | 'source'
+    | 'purpose'
+    | 'customize'
+    | 'link'
+    | 'income'
+    | 'expense'
+    | 'transfer'
+    | 'transaction'
+    | 'classify';
+  wallet?: Wallet;
+  transaction?: LedgerTransaction;
+};
+
+interface WorkflowProps {
+  ledger: LedgerState;
+  onSave: (command: FinanceCommand) => Promise<void>;
+  onClose: () => void;
+}
+
+const catalog = [
+  {
+    id: 'bank-a',
+    name: 'Ngân hàng A',
+    balance: 500000,
+    sourceType: 'bank' as const,
+  },
+  {
+    id: 'bank-b',
+    name: 'Ngân hàng B',
+    balance: 300000,
+    sourceType: 'bank' as const,
+  },
+  {
+    id: 'ewallet',
+    name: 'Ví điện tử',
+    balance: 250000,
+    sourceType: 'ewallet' as const,
+  },
+];
+
+/** Render the unified Wallets & Transactions workspace over the authoritative ledger.
+ * @returns Rendered interface.
+ */
+export function WalletManager({
+  ledger,
+  dispatch,
+  dispatchRecurring,
+  query,
+  section = 'sources',
+}: ManagerProps): JSX.Element {
+  const { reload } = useWorkspace();
+  const testTools =
+    new URLSearchParams(location.search).get('demoTools') === '1';
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [review, setReview] = useState<FinanceCommand | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [dismissed, setDismissed] = useState('');
+  const [syncScenario, setSyncScenario] = useState('expense');
+
+  const goalId =
+    query?.get('action') === 'expense' ? (query.get('goalId') ?? '') : '';
+  const routeKey =
+    transactionIdFromQuery(query) || (goalId ? `goal:${goalId}` : '');
+  const transactionId = query?.get('transactionId') ?? '';
+  const requested = ledger.transactions.find(
+    /** Matches the record being looked up. @param tx Ledger transaction. @returns Whether the record matches. */ (
+      tx,
+    ) => tx.id === transactionId,
+  );
+
+  const currentDialog =
+    dialog ??
+    (requested && dismissed !== routeKey
+      ? { kind: 'transaction' as const, transaction: requested }
+      : goalId && dismissed !== routeKey
+        ? { kind: 'expense' as const }
+        : null);
+
+  const summary = getLedgerSummary(ledger);
+  const sources = ledger.sources.filter(
+    /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
+      item,
+    ) => item.status === 'active',
+  );
+  const purposes = ledger.purposes.filter(
+    /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
+      item,
+    ) => item.status === 'active',
+  );
+  const archived = [...ledger.sources, ...ledger.purposes].filter(
+    /** Filters entries for this view.
+     * @param item Current item in the collection.
+     * @returns Whether to keep the entry.
+     */
+    (item) => item.status !== 'active',
+  );
+  const waiting = ledger.transactions.filter(
+    /** Filters entries for this view.
+     * @param tx Ledger transaction.
+     * @returns Whether to keep the entry.
+     */
+    (tx) => tx.classification === 'pending',
+  );
+  const refreshedPendingRef = useRef(false);
+
+  useEffect(
+    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+      if (!apiMode || section !== 'pending') {
+        refreshedPendingRef.current = false;
+        return;
+      }
+      if (refreshedPendingRef.current) {
+        return;
+      }
+      refreshedPendingRef.current = true;
+      void reload();
+    },
+    [section, reload],
+  );
+
+  const reviewWarningId = useId();
+  let candidate: LedgerState | undefined;
+  let reviewError = '';
+  if (review) {
+    try {
+      candidate = applyFinance(ledger, review);
+    } catch (failure) {
+      reviewError = failureMessage(failure);
+    }
+  }
+  const pausedPurpose =
+    review?.type === 'updatePurpose' && review.active === false
+      ? ledger.purposes.find(
+          /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+            item,
+          ) => item.id === review.purposeId,
+        )
+      : undefined;
+  const pausedRemaining =
+    pausedPurpose && !ledger.period.closed && pausedPurpose.kind === 'expense'
+      ? getLedgerBudget(ledger, pausedPurpose.id).remaining
+      : 0;
+  const isDestructiveOrWarningReview = Boolean(
+    review &&
+    (pausedRemaining > 0 ||
+      review.type === 'archiveWallet' ||
+      review.type === 'deleteTransaction'),
+  );
+
+  /** Opens dialog.
+   * @param kind Kind of operation or record.
+   * @param wallet Wallet being accessed.
+   * @param transaction Ledger transaction.
+   * @returns No value.
+   */
+  function openDialog(
+    kind: Dialog['kind'],
+    wallet?: Wallet,
+    transaction?: LedgerTransaction,
+  ): void {
+    setDialog({
+      kind,
+      ...(wallet ? { wallet } : {}),
+      ...(transaction ? { transaction } : {}),
+    });
+    setReview(null);
+    setError('');
+    setNotice('');
+  }
+
+  /** Handles close for the current view.
+   * @returns No value.
+   */
+  function close(): void {
+    if (pending) {
+      return;
+    }
+    setDialog(null);
+    setReview(null);
+    setError('');
+    setDismissed(routeKey);
+  }
+
+  /** Handles preview for the current view.
+   * @param command Requested operation.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function preview(command: FinanceCommand): Promise<void> {
+    applyFinance(ledger, command);
+    setReview(command);
+    setError('');
+  }
+
+  /** Saves wallet.
+   * @param command Requested operation.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function saveWallet(command: FinanceCommand): Promise<void> {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    try {
+      await dispatch(command);
+      setDialog(null);
+      setReview(null);
+      setNotice('Đã lưu thông tin ví.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  /** Handles confirm for the current view.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function confirm(): Promise<void> {
+    if (!review || pending) {
+      return;
+    }
+    setPending(true);
+    setError('');
+    try {
+      await dispatch(review);
+      setDialog(null);
+      setReview(null);
+      setDismissed(routeKey);
+      setNotice(
+        review.type === 'receiveSyncBatch'
+          ? 'Đã nhận lô đồng bộ mô phỏng. Lặp lại lô không tạo giao dịch trùng.'
+          : 'Đã cập nhật dữ liệu ví.',
+      );
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  /** Handles back for the current view.
+   * @returns No value.
+   */
+  function back(): void {
+    if (!pending) {
+      setReview(null);
+      setError('');
+    }
+  }
+
+  /** Handles trigger lifecycle for the current view.
+   * @param id ID of the record being accessed.
+   * @param action Workspace action to apply.
+   * @returns No value.
+   */
+  function triggerLifecycle(
+    id: string,
+    action: 'pause' | 'resume' | 'archive' | 'restore',
+  ): void {
+    let command: FinanceCommand;
+    if (action === 'pause' || action === 'resume') {
+      command = {
+        type: 'updatePurpose',
+        purposeId: id,
+        active: action === 'resume',
+      };
+    } else {
+      command = {
+        type: action === 'restore' ? 'restoreWallet' : 'archiveWallet',
+        walletId: id,
+      };
+    }
+    setReview({ ...command, operationId: crypto.randomUUID() });
+    setError('');
+    setNotice('');
+  }
+
+  /** Handles sync source for the current view.
+   * @param source Source wallet.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function syncSource(source: LedgerSource): Promise<void> {
+    if (pending) {
+      return;
+    }
+    if (apiMode) {
+      setPending(true);
+      setError('');
+      try {
+        await dispatch({
+          type: 'receiveSyncBatch',
+          sourceId: source.id,
+          batchId: '',
+          balance: source.linkedBalance ?? 0,
+          transactions: [],
+          version: 0,
+        });
+        setNotice('Đã đồng bộ biến động mới từ XePay.');
+      } catch (failure) {
+        setError(failureMessage(failure));
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
+    if (testTools && syncScenario === 'failure') {
+      if (!dispatchRecurring) {
+        return;
+      }
+      setPending(true);
+      try {
+        await dispatchRecurring({
+          type: 'recordSyncError',
+          sourceId: source.id,
+          failureId: `mock-${source.linkedAccountId}-failure-v1`,
+          message:
+            'Kết nối nguồn mô phỏng bị gián đoạn. Số dư và giao dịch đã biết được giữ nguyên.',
+        });
+        setError(
+          'Chưa thể đồng bộ. Bạn có thể thử lại với lô biến động hoặc xem Thông báo.',
+        );
+      } catch (failure) {
+        setError(failureMessage(failure));
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
+    const activeScenario = testTools ? syncScenario : 'expense';
+    const income = activeScenario === 'income';
+    const amount = activeScenario === 'small-expense' ? 60000 : 120000;
+    const batchId =
+      activeScenario === 'expense'
+        ? `mock-${source.linkedAccountId}-20261111-v1`
+        : `mock-${source.linkedAccountId}-20261111-${activeScenario}-v1`;
+    const balance = source.linkedBalance ?? 0;
+    setReview({
+      type: 'receiveSyncBatch',
+      sourceId: source.id,
+      batchId,
+      version: (source.syncVersion ?? 0) + 1,
+      balance: Math.max(balance + (income ? amount : -amount), 0),
+      transactions: [
+        {
+          externalId:
+            activeScenario === 'expense'
+              ? `mock-${source.linkedAccountId}-expense-20261111`
+              : `${batchId}-movement`,
+          type: income ? 'income' : 'expense',
+          amount,
+          occurredAt: '2026-11-11T18:00:00+07:00',
+          note: income
+            ? 'Nhận chuyển khoản mẫu sau liên kết'
+            : activeScenario === 'small-expense'
+              ? 'Chi tiêu mẫu bổ sung sau liên kết'
+              : 'Chi tiêu mẫu sau liên kết',
+        },
+      ],
+    });
+    setError('');
+    setNotice('');
+  }
+
+  /** Handles source card for the current view.
+   * @param source Source wallet.
+   * @returns Rendered interface.
+   */
+  function sourceCard(source: LedgerSource): JSX.Element {
+    const balance = getLedgerSourceBalance(ledger, source.id);
+    return (
+      <article
+        className="card phase2-wallet wallet-card-clean"
+        style={{ '--wallet-color': source.color } as CSSProperties}
+        key={source.id}
+      >
+        <div className="wallet-card-top">
+          <div className="wallet-card-identity">
+            <span className="wallet-icon-pill" style={{ color: source.color }}>
+              <Icon name={walletIcon(source.icon)} />
+            </span>
+            <div>
+              <h2>{source.name}</h2>
+              <p className="caption">
+                {sourceTypeLabel(source.sourceType)} ·{' '}
+                {source.mode === 'linked'
+                  ? source.awaitingReconciliation
+                    ? 'Chờ đối soát'
+                    : 'Đã liên kết'
+                  : 'Thủ công'}
+              </p>
+            </div>
+          </div>
+          <ActionPopover label={`Tùy chọn ví ${source.name}`}>
+            {
+              /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
+                closeMenu,
+              ) => (
+                <div className="popover-action-list">
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        openDialog('source', source);
+                      }
+                    }
+                  >
+                    Sửa thông tin ví
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        openDialog('customize', source);
+                      }
+                    }
+                  >
+                    Đổi biểu tượng & màu sắc
+                  </button>
+                  <hr className="popover-divider" />
+                  <button
+                    type="button"
+                    className="popover-action-item popover-action-danger"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        triggerLifecycle(source.id, 'archive');
+                      }
+                    }
+                  >
+                    Lưu trữ / Xóa ví
+                  </button>
+                </div>
+              )
+            }
+          </ActionPopover>
+        </div>
+
+        <p className="wallet-card-balance">{formatMoney(balance)}</p>
+
+        {source.balanceConfirmedAt && (
+          <p className="caption">
+            Xác nhận gần nhất:{' '}
+            {new Date(source.balanceConfirmedAt).toLocaleString('vi-VN', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+            })}
+          </p>
+        )}
+
+        <div className="wallet-card-footer">
+          {source.mode === 'manual' ? (
+            <button
+              type="button"
+              className="secondary compact-button"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  openDialog('link', source)
+              }
+            >
+              Liên kết tài khoản
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="secondary compact-button"
+              disabled={pending}
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  void syncSource(source)
+              }
+            >
+              {apiMode ? 'Đồng bộ XePay' : 'Đồng bộ mô phỏng'}
+            </button>
+          )}
+          {source.mode === 'linked' && source.linkedAccountId && (
+            <button
+              type="button"
+              className="secondary compact-button"
+              disabled={pending || source.awaitingReconciliation}
+              title={
+                source.awaitingReconciliation
+                  ? 'Đồng bộ thành công trước khi ngắt liên kết'
+                  : undefined
+              }
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  setReview({
+                    type: 'unlinkSource',
+                    walletId: source.id,
+                    accountId: source.linkedAccountId!,
+                    balance: source.linkedBalance ?? 0,
+                  })
+              }
+            >
+              Ngắt liên kết
+            </button>
+          )}
+          <a
+            className="subtle-link"
+            href={`#/wallets/transactions?sourceId=${encodeURIComponent(source.id)}`}
+          >
+            Giao dịch →
+          </a>
+        </div>
+      </article>
+    );
+  }
+
+  /** Handles purpose card for the current view.
+   * @param purpose Purpose wallet.
+   * @returns Rendered interface.
+   */
+  function purposeCard(purpose: LedgerPurpose): JSX.Element {
+    const budget =
+      purpose.kind === 'expense' ? getLedgerBudget(ledger, purpose.id) : null;
+    return (
+      <article
+        className={`card phase2-wallet wallet-card-clean${purpose.active ? '' : ' phase2-wallet--paused'}`}
+        style={{ '--wallet-color': purpose.color } as CSSProperties}
+        key={purpose.id}
+      >
+        <div className="wallet-card-top">
+          <div className="wallet-card-identity">
+            <span className="wallet-icon-pill" style={{ color: purpose.color }}>
+              <Icon name={walletIcon(purpose.icon)} />
+            </span>
+            <div>
+              <h2>{purpose.name}</h2>
+              <div className="wallet-status">
+                <span className="caption">
+                  {purpose.kind === 'expense' ? 'Mục đích chi' : 'Mục đích thu'}
+                </span>
+                <span
+                  className={`phase2-badge${purpose.active ? '' : ' phase2-badge--closed'}`}
+                >
+                  {purpose.active ? 'Đang dùng' : 'Tạm ngưng'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <ActionPopover label={`Tùy chọn mục đích ${purpose.name}`}>
+            {
+              /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
+                closeMenu,
+              ) => (
+                <div className="popover-action-list">
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        openDialog('purpose', purpose);
+                      }
+                    }
+                  >
+                    Sửa tên mục đích
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        openDialog('customize', purpose);
+                      }
+                    }
+                  >
+                    Đổi biểu tượng & màu sắc
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        triggerLifecycle(
+                          purpose.id,
+                          purpose.active ? 'pause' : 'resume',
+                        );
+                      }
+                    }
+                  >
+                    {purpose.active ? 'Tạm ngưng sử dụng' : 'Kích hoạt lại'}
+                  </button>
+                  <hr className="popover-divider" />
+                  <button
+                    type="button"
+                    className="popover-action-item popover-action-danger"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        triggerLifecycle(purpose.id, 'archive');
+                      }
+                    }
+                  >
+                    Lưu trữ / Xóa ví
+                  </button>
+                </div>
+              )
+            }
+          </ActionPopover>
+        </div>
+
+        {budget && (
+          <div className="purpose-card-budget">
+            <div className="budget-usage">
+              <span className="caption">Còn lại kỳ này</span>
+              <strong>{formatMoney(budget.remaining)}</strong>
+            </div>
+            <div className="progress">
+              <i
+                style={{
+                  width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
+                  background: purpose.color,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="wallet-card-footer">
+          <button
+            type="button"
+            className="secondary compact-button"
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                openDialog('purpose', purpose)
+            }
+          >
+            Chỉnh sửa
+          </button>
+          <a
+            className="subtle-link"
+            href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
+          >
+            Giao dịch →
+          </a>
+        </div>
+      </article>
+    );
+  }
+
+  /** Handles archived card for the current view.
+   * @param wallet Wallet being accessed.
+   * @returns Rendered interface.
+   */
+  function archivedCard(wallet: Wallet): JSX.Element {
+    const days = wallet.expiresAt
+      ? Math.max(
+          0,
+          Math.ceil(
+            (Date.parse(wallet.expiresAt) - Date.parse(ledger.demoNow)) /
+              86400000,
+          ),
+        )
+      : 0;
+    const recoverable = wallet.status === 'archived' && days > 0;
+    return (
+      <article className="card phase2-wallet wallet-card-clean" key={wallet.id}>
+        <h2>
+          {wallet.status === 'deleted' || !recoverable
+            ? 'Ví đã xóa'
+            : wallet.name}
+        </h2>
+        <p className="muted">
+          {recoverable
+            ? `Đang lưu trữ · Còn ${days} ngày để khôi phục`
+            : 'Đã hết hạn hoặc đã xóa vĩnh viễn · Lịch sử giao dịch vẫn được giữ'}
+        </p>
+        {recoverable && (
+          <div className="wallet-card-footer">
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  triggerLifecycle(wallet.id, 'restore')
+              }
+            >
+              Khôi phục ví
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  }
+
+  /** Handles pending card for the current view.
+   * @param transaction Ledger transaction.
+   * @returns Rendered interface.
+   */
+  function pendingCard(transaction: LedgerTransaction): JSX.Element {
+    const source = ledger.sources.find(
+      /** Matches the record being looked up.
+       * @param item Current item in the collection.
+       * @returns Whether the record matches.
+       */
+      (item) => item.id === transaction.sourceId,
+    );
+    return (
+      <article
+        className="card phase2-wallet wallet-card-clean"
+        key={transaction.id}
+      >
+        <div className="wallet-card-top">
+          <div>
+            <span className="phase2-badge phase2-badge--today">
+              {transaction.type === 'income'
+                ? 'Khoản thu đồng bộ'
+                : 'Khoản chi đồng bộ'}
+            </span>
+            <h2>{transaction.note || 'Biến động đồng bộ'}</h2>
+          </div>
+          <strong className={`transaction-money ${transaction.type}`}>
+            {transaction.type === 'income' ? '+' : '−'}
+            {formatMoney(transaction.amount)}
+          </strong>
+        </div>
+        <p className="caption">
+          {source?.name ?? 'Ví liên kết'} ·{' '}
+          {transaction.occurredAt.slice(0, 10)} · Chưa gán ví mục đích
+        </p>
+        <div className="wallet-card-footer">
+          <button
+            type="button"
+            className="primary"
+            disabled={source?.status !== 'active'}
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                openDialog('classify', undefined, transaction)
+            }
+          >
+            Phân loại ngay
+          </button>
+        </div>
+      </article>
+    );
+  }
+
+  /** Handles delete selected for the current view.
+   * @returns No value.
+   */
+  function deleteSelected(): void {
+    if (!currentDialog?.transaction) {
+      return;
+    }
+    setReview({
+      type: 'deleteTransaction',
+      transactionId: currentDialog.transaction.id,
+      operationId: crypto.randomUUID(),
+    });
+    setError('');
+  }
+
+  const selectedTransaction = currentDialog?.transaction;
+  let mutable = false;
+  if (selectedTransaction) {
+    for (const source of ledger.sources) {
+      if (source.id === selectedTransaction.sourceId) {
+        mutable =
+          source.status === 'active' &&
+          source.mode === 'manual' &&
+          selectedTransaction.origin !== 'sync';
+      }
+    }
+  }
+
+  return (
+    <div className="phase2-workspace">
+      <PageHeader
+        title="Ví & Giao dịch"
+        subtitle={`Nguồn tiền thực tế, ví mục đích & lịch sử thu chi · ${getManualUsage(ledger)}/200 thao tác hôm nay`}
+        actions={
+          section === 'sources' ? (
+            <>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('transfer')
+                }
+              >
+                Chuyển giữa ví
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('link')
+                }
+              >
+                Liên kết ngân hàng
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('source')
+                }
+              >
+                + Tạo ví nguồn
+              </button>
+            </>
+          ) : section === 'purposes' ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  openDialog('purpose')
+              }
+            >
+              + Tạo ví mục đích
+            </button>
+          ) : section === 'transactions' ? (
+            <>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('income')
+                }
+              >
+                + Ghi thu
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('transfer')
+                }
+              >
+                Chuyển giữa ví
+              </button>
+            </>
+          ) : undefined
+        }
+      />
+
+      <Tabs
+        label="Ví và giao dịch"
+        items={[
+          {
+            label: 'Ví nguồn',
+            href: '#/wallets/sources',
+            active: section === 'sources',
+          },
+          {
+            label: 'Ví mục đích',
+            href: '#/wallets/purposes',
+            active: section === 'purposes',
+          },
+          {
+            label: 'Lịch sử giao dịch',
+            href: '#/wallets/transactions',
+            active: section === 'transactions',
+          },
+          {
+            label: 'Chờ phân loại',
+            href: '#/wallets/pending',
+            active: section === 'pending',
+            badge: waiting.length,
+          },
+          {
+            label: 'Lưu trữ',
+            href: '#/wallets/archived',
+            active: section === 'archived',
+            badge: archived.length,
+          },
+        ]}
+      />
+
+      {notice && (
+        <p role="status" className="success-notice">
+          {notice}
+        </p>
+      )}
+      {error && !review && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+
+      {section !== 'transactions' && (
+        <section className="card kpi-strip-card">
+          <div className="kpi-strip-item">
+            <span className="caption">Tổng tài sản ví nguồn</span>
+            <strong className="large-money">
+              {formatMoney(summary.assets)}
+            </strong>
+          </div>
+          <div className="kpi-strip-item">
+            <span className="caption">Tiền chưa phân bổ</span>
+            <strong>{formatMoney(summary.unallocated)}</strong>
+          </div>
+          <div className="kpi-strip-item">
+            <span className="caption">Tiền đang dành</span>
+            <strong>{formatMoney(summary.reserved)}</strong>
+          </div>
+          {summary.shortfall > 0 && (
+            <p role="alert" className="warning">
+              Thiếu hụt: {formatMoney(summary.shortfall)}
+            </p>
+          )}
+        </section>
+      )}
+
+      {section === 'sources' && testTools && (
+        <div className="card filter-bar-card">
+          <Field
+            label="Kịch bản đồng bộ mô phỏng cục bộ"
+            id="mock-sync-scenario"
+          >
+            <select
+              id="mock-sync-scenario"
+              value={syncScenario}
+              onChange={
+                /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
+                  event,
+                ) => setSyncScenario(event.target.value)
+              }
+            >
+              <option value="expense">Chi 120.000 ₫ (mặc định)</option>
+              <option value="income">
+                Nhận 120.000 ₫ (đối ứng chuyển tiền)
+              </option>
+              <option value="small-expense">Chi bổ sung 60.000 ₫</option>
+              {dispatchRecurring && (
+                <option value="failure">Lỗi kết nối mô phỏng</option>
+              )}
+            </select>
+          </Field>
+        </div>
+      )}
+
+      {section === 'transactions' ? (
+        <TransactionHistory
+          state={ledger}
+          query={query ?? new URLSearchParams()}
+        />
+      ) : (
+        <div className="phase2-grid">
+          {section === 'sources' &&
+            (sources.length ? (
+              sources.map(sourceCard)
+            ) : (
+              <div className="phase2-empty">
+                <p>Chưa có ví nguồn nào.</p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={
+                    /** Handles activation of this control. @returns No value. */ () =>
+                      openDialog('source')
+                  }
+                >
+                  + Tạo ví nguồn đầu tiên
+                </button>
+              </div>
+            ))}
+          {section === 'purposes' &&
+            (purposes.length ? (
+              purposes.map(purposeCard)
+            ) : (
+              <div className="phase2-empty">
+                <p>Chưa có ví mục đích nào.</p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={
+                    /** Handles activation of this control. @returns No value. */ () =>
+                      openDialog('purpose')
+                  }
+                >
+                  + Tạo ví mục đích
+                </button>
+              </div>
+            ))}
+          {section === 'archived' &&
+            (archived.length ? (
+              archived.map(archivedCard)
+            ) : (
+              <div className="phase2-empty">Không có ví lưu trữ.</div>
+            ))}
+          {section === 'pending' &&
+            (waiting.length ? (
+              waiting.map(pendingCard)
+            ) : (
+              <div className="phase2-empty">
+                Không có giao dịch chờ phân loại. Mọi biến động đồng bộ đã được
+                xử lý!
+              </div>
+            ))}
+        </div>
+      )}
+
+      {(currentDialog || review) && (
+        <Modal
+          title={review ? 'Xem trước thay đổi' : dialogTitle(currentDialog!)}
+          onClose={close}
+          wide
+        >
+          <div hidden={Boolean(review)}>
+            {currentDialog?.kind === 'source' && (
+              <WalletForm
+                ledger={ledger}
+                wallet={currentDialog.wallet}
+                kind="source"
+                onSave={saveWallet}
+                onClose={close}
+              />
+            )}
+            {currentDialog?.kind === 'purpose' && (
+              <WalletForm
+                ledger={ledger}
+                wallet={currentDialog.wallet}
+                kind="purpose"
+                onSave={saveWallet}
+                onClose={close}
+              />
+            )}
+            {currentDialog?.kind === 'customize' && currentDialog.wallet && (
+              <CustomizeForm
+                ledger={ledger}
+                wallet={currentDialog.wallet}
+                onSave={preview}
+                onClose={close}
+              />
+            )}
+            {currentDialog?.kind === 'link' && (
+              <LinkForm
+                ledger={ledger}
+                wallet={currentDialog.wallet}
+                onSave={preview}
+                onClose={close}
+              />
+            )}
+            {(currentDialog?.kind === 'income' ||
+              currentDialog?.kind === 'expense') && (
+              <TransactionEditor
+                ledger={ledger}
+                initial={{
+                  type:
+                    currentDialog.kind === 'income'
+                      ? 'recordIncome'
+                      : 'recordExpense',
+                  ...(goalId ? { goalId } : {}),
+                }}
+                onSave={preview}
+                onClose={close}
+              />
+            )}
+            {currentDialog?.kind === 'transfer' && (
+              <TransferForm ledger={ledger} onSave={preview} onClose={close} />
+            )}
+            {currentDialog?.kind === 'transaction' &&
+              selectedTransaction &&
+              (mutable ? (
+                <>
+                  <EditTransactionForm
+                    ledger={ledger}
+                    transaction={selectedTransaction}
+                    onSave={preview}
+                    onClose={close}
+                  />
+                  <div className="dialog-danger-zone">
+                    <button
+                      type="button"
+                      className="secondary danger-outline"
+                      onClick={deleteSelected}
+                    >
+                      Xóa giao dịch
+                      {selectedTransaction.internal ? ' (cả cặp chuyển)' : ''}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="phase2-list">
+                  <p className="muted">
+                    Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép
+                    xem.
+                  </p>
+                  <p>
+                    <strong>{selectedTransaction.note || 'Giao dịch'}</strong> ·{' '}
+                    {formatMoney(selectedTransaction.amount)}
+                  </p>
+                  {selectedTransaction.classification === 'pending' && (
+                    <a
+                      className="primary"
+                      href="#/wallets/pending"
+                      onClick={close}
+                    >
+                      Mở hàng chờ phân loại
+                    </a>
+                  )}
+                </div>
+              ))}
+            {currentDialog?.kind === 'classify' && selectedTransaction && (
+              <ClassificationForm
+                ledger={ledger}
+                transaction={selectedTransaction}
+                onSave={preview}
+                onClose={close}
+              />
+            )}
+          </div>
+          {review && (
+            <>
+              {review.type === 'restoreWallet' &&
+                ledger.sources.some(
+                  /** Checks whether this entry meets the condition. @param s Source wallet being considered. @returns Whether the entry matches. */ (
+                    s,
+                  ) => s.id === review.walletId,
+                ) && (
+                  <label>
+                    Tên ví khi khôi phục
+                    <input
+                      value={
+                        review.name ??
+                        ledger.sources.find(
+                          /** Matches the record being looked up. @param s Source wallet being considered. @returns Whether the record matches. */ (
+                            s,
+                          ) => s.id === review.walletId,
+                        )?.name ??
+                        ''
+                      }
+                      onChange={
+                        /** Updates the form using the new field value. @param e E used by this operation. @returns No value. */ (
+                          e,
+                        ) => setReview({ ...review, name: e.target.value })
+                      }
+                    />
+                  </label>
+                )}
+              <ImpactPreview
+                before={ledger}
+                after={candidate}
+                command={review}
+                warningId={pausedRemaining > 0 ? reviewWarningId : undefined}
+              />
+              {(error || reviewError) && (
+                <p role="alert" className="error-banner">
+                  {error || reviewError}
+                </p>
+              )}
+              <div className="dialog-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  autoFocus={isDestructiveOrWarningReview}
+                  onClick={currentDialog ? back : close}
+                  disabled={pending}
+                >
+                  {currentDialog ? 'Quay lại chỉnh sửa' : 'Hủy'}
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  aria-describedby={
+                    pausedRemaining > 0 ? reviewWarningId : undefined
+                  }
+                  onClick={
+                    /** Handles activation of this control. @returns No value. */ () =>
+                      void confirm()
+                  }
+                  disabled={pending || !candidate}
+                >
+                  {pending
+                    ? 'Đang lưu…'
+                    : review.type === 'unlinkSource'
+                      ? 'Ngắt liên kết và tự ghi giao dịch từ bây giờ'
+                      : 'Xác nhận thay đổi'}
+                </button>
+              </div>
+            </>
+          )}
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/** Renders the impact preview component.
+ * @returns Rendered interface.
+ */
+function ImpactPreview({
+  before,
+  after,
+  command,
+  warningId,
+}: {
+  before: LedgerState;
+  after?: LedgerState;
+  command: FinanceCommand;
+  warningId?: string | undefined;
+}): JSX.Element {
+  const original = getLedgerSummary(before);
+  const next = after ? getLedgerSummary(after) : original;
+  const pausedPurpose =
+    command.type === 'updatePurpose' && command.active === false
+      ? before.purposes.find(
+          /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+            item,
+          ) => item.id === command.purposeId,
+        )
+      : undefined;
+  const pausedRemaining =
+    pausedPurpose && !before.period.closed && pausedPurpose.kind === 'expense'
+      ? getLedgerBudget(before, pausedPurpose.id).remaining
+      : 0;
+  let explanation = 'Dữ liệu chỉ thay đổi sau khi bạn xác nhận.';
+  if (command.type === 'updatePurpose' && command.active === false)
+    explanation =
+      'Ví mục đích tạm ngưng sẽ ẩn khỏi danh sách ghi chi mới nhưng vẫn giữ nguyên lịch sử giao dịch.';
+  if (command.type === 'updatePurpose' && command.active === true)
+    explanation =
+      'Kích hoạt lại ví mục đích để tiếp tục ghi nhận khoản chi mới và phân bổ ngân sách.';
+  if (command.type === 'unlinkSource') {
+    const wallet = before.sources.find(
+      /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+        item,
+      ) => item.id === command.walletId,
+    );
+    explanation = `Chuyển sang ví thủ công với số dư ${formatMoney(command.balance)}${wallet?.balanceConfirmedAt ? ' (đối soát ' + new Date(wallet.balanceConfirmedAt).toLocaleString('vi-VN') + ')' : ''}. Từ bây giờ bạn tự ghi giao dịch. Lịch sử được giữ nguyên.`;
+  }
+  if (command.type === 'archiveWallet')
+    explanation =
+      'Ví rỗng không giao dịch và số dư bằng 0 sẽ được xóa ngay. Ví khác được lưu trữ 30 ngày; nguồn bị loại khỏi tài sản, ngân sách được cấp lại theo ưu tiên, tự động và lịch liên quan được tắt/gỡ ví.';
+  if (command.type === 'restoreWallet')
+    explanation =
+      'Khôi phục ví và số dư. Ngân sách, phân bổ tự động và cấu hình ví của lịch cũ không được tự khôi phục.';
+  if (command.type === 'deleteTransaction')
+    explanation =
+      'Hoàn trả tác động của giao dịch; khoản chuyển được xóa cả cặp. Kỳ định kỳ liên quan trở về chưa hoàn thành khi mất giao dịch.';
+  if (command.type === 'updateTransaction')
+    explanation =
+      'Cập nhật theo chênh lệch, không tạo khoản thu/chi mới. Sửa chuyển nội bộ tác động cả cặp.';
+  if (
+    command.type === 'pairLinkedManual' ||
+    command.type === 'pairLinkedTransactions'
+  )
+    explanation =
+      command.type === 'pairLinkedManual'
+        ? 'Tạo đối ứng thủ công, cập nhật số dư ví đó và loại cả hai phía khỏi báo cáo thu chi.'
+        : 'Ghép hai giao dịch đã có và loại cả hai phía khỏi báo cáo thu chi.';
+  if (command.type === 'linkSource')
+    explanation =
+      'MÔ PHỎNG CỤC BỘ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.';
+  if (command.type === 'receiveSyncBatch')
+    explanation = `MÔ PHỎNG CỤC BỘ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
+  if (command.type === 'classifyTransaction')
+    explanation =
+      'Giữ nguyên số dư nguồn đồng bộ; phân loại đúng kỳ của ngày giao dịch.';
+
+  /** Handles balance row for the current view.
+   * @param source Source wallet.
+   * @returns Result of type `JSX.Element | null`.
+   */
+  function balanceRow(source: LedgerSource): JSX.Element | null {
+    if (!after) return null;
+    const current = getLedgerSourceBalance(before, source.id);
+    const changed = getLedgerSourceBalance(after, source.id);
+    return current !== changed ? (
+      <p key={source.id}>
+        {source.name}: {formatMoney(current)} →{' '}
+        <strong>{formatMoney(changed)}</strong>
+      </p>
+    ) : null;
+  }
+
+  /** Handles budget row for the current view.
+   * @param purpose Purpose wallet.
+   * @returns Result of type `JSX.Element | null`.
+   */
+  function budgetRow(purpose: LedgerPurpose): JSX.Element | null {
+    if (!after || purpose.kind !== 'expense') return null;
+    const current = getLedgerBudget(before, purpose.id).remaining;
+    const changed = getLedgerBudget(after, purpose.id).remaining;
+    return current !== changed ? (
+      <p key={purpose.id}>
+        Ngân sách {purpose.name}: {formatMoney(current)} →{' '}
+        <strong>{formatMoney(changed)}</strong>
+      </p>
+    ) : null;
+  }
+
+  return (
+    <div className="expense-preview phase2-impact">
+      {pausedPurpose && pausedRemaining > 0 && (
+        <p id={warningId} className="warning">
+          Cảnh báo: Ví mục đích &ldquo;{pausedPurpose.name}&rdquo; đang còn dư{' '}
+          <strong>{formatMoney(pausedRemaining)}</strong> ngân sách chưa dùng
+          trong kỳ hiện tại. Khi bạn xác nhận tạm ngưng, khoản tiền này sẽ được
+          tự động thu hồi về quỹ <strong>Chưa phân bổ</strong>.
+        </p>
+      )}
+      <p className="muted">{explanation}</p>
+      <p>
+        Tài sản: {formatMoney(original.assets)} →{' '}
+        <strong>{formatMoney(next.assets)}</strong>
+      </p>
+      <p>
+        Tiền đã dành: {formatMoney(original.reserved)} →{' '}
+        <strong>{formatMoney(next.reserved)}</strong>
+      </p>
+      <p>
+        Chưa phân bổ: {formatMoney(original.unallocated)} →{' '}
+        <strong>{formatMoney(next.unallocated)}</strong>
+      </p>
+      {next.shortfall > 0 && (
+        <p className="warning">
+          Thiếu hụt sau thay đổi: {formatMoney(next.shortfall)}
+        </p>
+      )}
+      {before.sources.map(balanceRow)}
+      {before.purposes.map(budgetRow)}
+      {after &&
+        before.goals.map(
+          /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
+            goal,
+          ) => {
+            const changed = after.goals.find(
+              /** Matches the record being looked up.
+               * @param nextGoal Next goal used by this operation.
+               * @returns Whether the record matches.
+               */
+              (nextGoal) => nextGoal.id === goal.id,
+            );
+            return changed && changed.held !== goal.held ? (
+              <p key={goal.id}>
+                Mục tiêu {goal.name}: {formatMoney(goal.held)} →{' '}
+                <strong>{formatMoney(changed.held)}</strong>
+              </p>
+            ) : null;
+          },
+        )}
+    </div>
+  );
+}
+
+/** Handles failure message for the current view.
+ * @param failure Error raised by the operation.
+ * @returns Computed text.
+ */
+function failureMessage(failure: unknown): string {
+  return failure instanceof Error
+    ? failure.message
+    : 'Chưa thể lưu. Dữ liệu được giữ nguyên; hãy thử lại.';
+}
+
+/** Handles source type label for the current view.
+ * @param type Operation or record type.
+ * @returns Computed text.
+ */
+function sourceTypeLabel(type: LedgerSource['sourceType']): string {
+  return type === 'cash'
+    ? 'Tiền mặt'
+    : type === 'bank'
+      ? 'Ngân hàng'
+      : 'Ví điện tử';
+}
+
+/** Handles dialog title for the current view.
+ * @param dialog Dialog to open.
+ * @returns Computed text.
+ */
+function dialogTitle(dialog: Dialog): string {
+  if (dialog.kind === 'source')
+    return dialog.wallet ? 'Sửa ví nguồn' : 'Tạo ví nguồn';
+  if (dialog.kind === 'purpose')
+    return dialog.wallet ? 'Sửa ví mục đích' : 'Tạo ví mục đích';
+  if (dialog.kind === 'customize') return 'Tùy chỉnh giao diện ví';
+  if (dialog.kind === 'link') return 'Liên kết tài khoản ngân hàng / ví';
+  if (dialog.kind === 'transfer') return 'Chuyển tiền giữa hai ví';
+  if (dialog.kind === 'transaction') return 'Chi tiết & chỉnh sửa giao dịch';
+  if (dialog.kind === 'classify') return 'Phân loại giao dịch đồng bộ';
+  return dialog.kind === 'income' ? 'Ghi khoản thu' : 'Ghi khoản chi';
+}
+
+/** Renders the wallet form component.
+ * @returns Rendered interface.
+ */
+function WalletForm({
+  ledger,
+  wallet,
+  kind,
+  onSave,
+  onClose,
+}: WorkflowProps & {
+  wallet?: Wallet;
+  kind: 'source' | 'purpose';
+}): JSX.Element {
+  const [draft, setDraft] = useState({
+    name: wallet?.name ?? '',
+    balance: '0',
+    sourceType: wallet && 'sourceType' in wallet ? wallet.sourceType : 'cash',
+    purposeType:
+      wallet && 'mode' in wallet ? 'expense' : (wallet?.kind ?? 'expense'),
+  });
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ): void {
+    setDraft({ ...draft, [event.target.name]: event.target.value });
+    setError('');
+  }
+
+  let opening = 0;
+  try {
+    opening = draft.balance === '0' ? 0 : parseMoney(draft.balance);
+  } catch {
+    /* Submit reports invalid input. */
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (pending) return;
+    setError('');
+    try {
+      const operationId = crypto.randomUUID();
+      let command: FinanceCommand;
+      if (kind === 'source')
+        command = wallet
+          ? {
+              type: 'updateSource',
+              operationId,
+              sourceId: wallet.id,
+              name: draft.name,
+              ...('mode' in wallet && wallet.mode === 'linked'
+                ? {}
+                : {
+                    sourceType: draft.sourceType as LedgerSource['sourceType'],
+                  }),
+            }
+          : {
+              type: 'createSource',
+              operationId,
+              id: crypto.randomUUID(),
+              name: draft.name,
+              openingBalance:
+                draft.balance === '0' ? 0 : parseMoney(draft.balance),
+              sourceType: draft.sourceType as LedgerSource['sourceType'],
+            };
+      else
+        command = wallet
+          ? {
+              type: 'updatePurpose',
+              operationId,
+              purposeId: wallet.id,
+              name: draft.name,
+              kind: draft.purposeType as 'income' | 'expense',
+            }
+          : {
+              type: 'createPurpose',
+              operationId,
+              id: crypto.randomUUID(),
+              name: draft.name,
+              kind: draft.purposeType as 'income' | 'expense',
+            };
+      applyFinance(ledger, command);
+      setPending(true);
+      await onSave(command);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form className="phase2-form" onSubmit={submit} noValidate>
+      <Field label="Tên ví" id="wallet-name">
+        <input
+          id="wallet-name"
+          name="name"
+          autoFocus
+          value={draft.name}
+          maxLength={80}
+          onChange={change}
+          placeholder={
+            kind === 'source'
+              ? 'Ví dụ: Tiền mặt cá nhân, Vietcombank…'
+              : 'Ví dụ: Ăn uống, Di chuyển, Giải trí…'
+          }
+        />
+      </Field>
+      {kind === 'source' ? (
+        <>
+          <Field label="Loại ví nguồn" id="wallet-type">
+            <select
+              id="wallet-type"
+              name="sourceType"
+              value={draft.sourceType}
+              disabled={Boolean(
+                wallet && 'mode' in wallet && wallet.mode === 'linked',
+              )}
+              onChange={change}
+            >
+              <option value="cash">Tiền mặt</option>
+              <option value="bank">Ngân hàng</option>
+              <option value="ewallet">Ví điện tử</option>
+            </select>
+          </Field>
+          {!wallet && (
+            <Field label="Số dư ban đầu" id="wallet-opening">
+              <div className="money-input">
+                <input
+                  id="wallet-opening"
+                  name="balance"
+                  inputMode="numeric"
+                  value={draft.balance}
+                  onChange={change}
+                />
+                <span>₫</span>
+              </div>
+            </Field>
+          )}
+          <p className="expense-preview">
+            {wallet
+              ? 'Số dư không sửa trực tiếp. Ghi thu/chi hoặc chuyển tiền để phản ánh biến động thực tế.'
+              : `Tài sản sau lưu: ${formatMoney(getLedgerSummary(ledger).assets + opening)}. Số dư ban đầu không tính là thu nhập.`}
+          </p>
+        </>
+      ) : (
+        <>
+          {!apiMode && (
+            <Field label="Loại mục đích" id="wallet-purpose-kind">
+              <select
+                id="wallet-purpose-kind"
+                name="purposeType"
+                value={draft.purposeType}
+                onChange={change}
+              >
+                <option value="expense">Chi tiêu</option>
+                <option value="income">Thu nhập</option>
+              </select>
+            </Field>
+          )}
+          <p className="expense-preview">
+            {wallet
+              ? 'Chỉ đổi loại nếu chưa có giao dịch hoặc phân bổ. Sửa tên không làm thay đổi số tiền.'
+              : 'Tạo mục đích mới ở trạng thái đang sử dụng. Bạn có thể cấp ngân sách ngay tại mục Kế hoạch.'}
+          </p>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button
+          type="button"
+          className="secondary"
+          disabled={pending}
+          onClick={onClose}
+        >
+          Hủy
+        </button>
+        <button type="submit" className="primary" disabled={pending}>
+          {pending ? 'Đang lưu…' : 'Lưu ví'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Renders the customize form component.
+ * @returns Rendered interface.
+ */
+function CustomizeForm({
+  wallet,
+  onSave,
+  onClose,
+}: WorkflowProps & { wallet: Wallet }): JSX.Element {
+  const [color, setColor] = useState(wallet.color);
+  const [icon, setIcon] = useState(wallet.icon);
+  const [error, setError] = useState('');
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ): void {
+    if (event.target.name === 'color') setColor(event.target.value);
+    else setIcon(event.target.value);
+  }
+
+  /** Handles reset for the current view.
+   * @returns No value.
+   */
+  function reset(): void {
+    setColor('#00583b');
+    setIcon('wallet');
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    try {
+      await onSave({
+        type: 'customizeWallet',
+        walletId: wallet.id,
+        color,
+        icon,
+        operationId: crypto.randomUUID(),
+      });
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
+  }
+
+  return (
+    <form className="phase2-form" onSubmit={submit}>
+      <div className="phase2-fields">
+        <Field label="Màu nhận diện" id="wallet-color">
+          <input
+            type="color"
+            id="wallet-color"
+            name="color"
+            value={color}
+            onChange={change}
+          />
+        </Field>
+        <Field label="Biểu tượng" id="wallet-icon">
+          <select id="wallet-icon" name="icon" value={icon} onChange={change}>
+            <option value="wallet">Ví</option>
+            <option value="cash">Tiền mặt</option>
+            <option value="bank">Ngân hàng</option>
+            <option value="ewallet">Ví điện tử</option>
+            <option value="food">Ăn uống</option>
+            <option value="shopping">Mua sắm</option>
+            <option value="home">Nhà ở</option>
+            <option value="travel">Đi lại</option>
+            <option value="target">Mục tiêu</option>
+          </select>
+        </Field>
+      </div>
+      <div className="wallet-customization-preview">
+        <p className="caption">Xem trước thẻ ví</p>
+        <article
+          aria-label={`Xem trước ví ${wallet.name}`}
+          className={`card phase2-wallet wallet-card-clean${'kind' in wallet && !wallet.active ? ' phase2-wallet--paused' : ''}`}
+          style={{ '--wallet-color': color } as CSSProperties}
+        >
+          <div className="wallet-card-identity">
+            <span className="wallet-icon-pill" style={{ color }}>
+              <Icon name={walletIcon(icon)} />
+            </span>
+            <h2>{wallet.name}</h2>
+          </div>
+        </article>
+      </div>
+      {error && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="secondary" onClick={reset}>
+          Mặc định
+        </button>
+        <button type="button" className="secondary" onClick={onClose}>
+          Hủy
+        </button>
+        <button type="submit" className="primary">
+          Xem trước thay đổi
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Renders the link form component.
+ * @returns Rendered interface.
+ */
+function LinkForm({
+  ledger,
+  wallet,
+  onSave,
+  onClose,
+}: WorkflowProps & { wallet?: Wallet }): JSX.Element {
+  const { token } = useWorkspace();
+  const [accounts, setAccounts] = useState(apiMode ? [] : catalog);
+  const [accountId, setAccountId] = useState(apiMode ? '' : 'bank-a');
+  const [name, setName] = useState(wallet?.name ?? '');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(apiMode);
+  const [opening, setOpening] = useState(false);
+  const [institution, setInstitution] = useState('techcumbank');
+
+  useEffect(
+    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+      if (!apiMode) return;
+      const controller = new AbortController();
+      void api<{ id: string; name: string; balanceVnd: number }[]>(
+        '/api/v1/xepay/accounts',
+        token,
+      )
+        .then(
+          /** Handles the resolved result. @param rows Records returned by the query. @returns Value for the next step. */ (
+            rows,
+          ) => {
+            if (controller.signal.aborted) return;
+            const options = rows.map(
+              /** Transforms one element for the caller. @param row Current record in the list. @returns Transformed element. */ (
+                row,
+              ) => ({
+                id: row.id,
+                name: row.name,
+                balance: row.balanceVnd,
+                sourceType: ['nono', 'zolapay', 'shopipay'].includes(
+                  row.id.split('-')[0] ?? '',
+                )
+                  ? ('ewallet' as const)
+                  : ('bank' as const),
+              }),
+            );
+            setAccounts(options);
+            setAccountId(
+              options.find(
+                /** Matches the record being looked up.
+                 * @param item Current item in the collection.
+                 * @returns Whether the record matches.
+                 */
+                (item) =>
+                  !ledger.sources.some(
+                    /** Checks whether this entry meets the condition.
+                     * @param source Source wallet.
+                     * @returns Whether the entry matches.
+                     */
+                    (source) => source.linkedAccountId === item.id,
+                  ),
+              )?.id ?? '',
+            );
+          },
+        )
+        .catch(
+          /** Handles a rejected asynchronous operation. @param failure Error raised by the operation. @returns Recovery result, if any. */ (
+            failure: unknown,
+          ) => {
+            if (!controller.signal.aborted) setError(failureMessage(failure));
+          },
+        )
+        .finally(
+          /** Runs the callback for the current operation. @returns No value. */ () => {
+            if (!controller.signal.aborted) setLoading(false);
+          },
+        );
+      return /** Runs the callback for the current operation. @returns No value. */ () =>
+        controller.abort();
+    },
+    [token, ledger.sources],
+  );
+
+  const account = accounts.find(
+    /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+      item,
+    ) => item.id === accountId,
+  );
+
+  /** Opens account.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function openAccount(): Promise<void> {
+    if (opening) return;
+    setOpening(true);
+    setError('');
+    try {
+      const label = {
+        nono: 'NoNo',
+        zolapay: 'ZolaPay',
+        shopipay: 'ShopiPay',
+        techcumbank: 'Techcumbank',
+        mdbank: 'Mdbank',
+      }[institution]!;
+      const row = await api<{ id: string; name: string; balanceVnd: number }>(
+        '/api/v1/xepay/accounts',
+        token,
+        'POST',
+        {
+          institution,
+          name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
+          openingBalanceVnd: 0,
+        },
+      );
+      setAccounts(
+        /** Runs the callback for the current operation. @param current Workspace snapshot before the operation. @returns Result of the operation. */ (
+          current,
+        ) => [
+          ...current,
+          {
+            id: row.id,
+            name: row.name,
+            balance: row.balanceVnd,
+            sourceType: ['nono', 'zolapay', 'shopipay'].includes(institution)
+              ? 'ewallet'
+              : 'bank',
+          },
+        ],
+      );
+      setAccountId(row.id);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ): void {
+    if (event.target.name === 'name') setName(event.target.value);
+    else setAccountId(event.target.value);
+    setError('');
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!account) return;
+    try {
+      await onSave({
+        type: 'linkSource',
+        id: wallet?.id ?? crypto.randomUUID(),
+        name: name.trim() || account.name,
+        linkedAccountId: account.id,
+        balance: account.balance,
+        sourceType: account.sourceType,
+        operationId: crypto.randomUUID(),
+      });
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
+  }
+
+  /** Handles account option for the current view.
+   * @param item Current item in the collection.
+   * @returns Rendered interface.
+   */
+  function accountOption(item: (typeof catalog)[number]): JSX.Element {
+    const linked = ledger.sources.some(
+      /** Checks whether this entry meets the condition.
+       * @param source Source wallet.
+       * @returns Whether the entry matches.
+       */
+      (source) =>
+        source.linkedAccountId === item.id && source.status !== 'deleted',
+    );
+    return (
+      <option key={item.id} value={item.id} disabled={linked}>
+        {item.name} · {formatMoney(item.balance)}
+        {linked ? ' · Đã liên kết' : ''}
+      </option>
+    );
+  }
+
+  return (
+    <form className="phase2-form" onSubmit={submit}>
+      <p className="caption">
+        {apiMode
+          ? 'Tài khoản mẫu đồng bộ qua cổng giả lập XePay.'
+          : 'MÔ PHỎNG CỤC BỘ · Dùng tài khoản mẫu xác định.'}
+      </p>
+      <div className="phase2-fields">
+        <Field label="Tên hiển thị ví" id="link-name">
+          <input
+            id="link-name"
+            name="name"
+            maxLength={80}
+            value={name}
+            onChange={change}
+            placeholder={account?.name}
+          />
+        </Field>
+        <Field label="Tài khoản mẫu" id="link-account">
+          <select
+            id="link-account"
+            name="accountId"
+            value={accountId}
+            onChange={change}
+          >
+            {!account && (
+              <option value="">
+                {loading ? 'Đang tải…' : 'Chọn tài khoản'}
+              </option>
+            )}
+            {accounts.map(accountOption)}
+          </select>
+        </Field>
+      </div>
+      {apiMode && (
+        <div className="link-simulator-box">
+          <Field label="Mở thêm tài khoản mẫu mới" id="link-institution">
+            <select
+              id="link-institution"
+              value={institution}
+              onChange={
+                /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
+                  event,
+                ) => setInstitution(event.target.value)
+              }
+            >
+              <option value="techcumbank">Techcumbank</option>
+              <option value="mdbank">Mdbank</option>
+              <option value="nono">NoNo</option>
+              <option value="zolapay">ZolaPay</option>
+              <option value="shopipay">ShopiPay</option>
+            </select>
+          </Field>
+          <button
+            type="button"
+            className="secondary"
+            disabled={opening || loading}
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                void openAccount()
+            }
+          >
+            {opening ? 'Đang mở…' : '+ Mở tài khoản mẫu'}
+          </button>
+        </div>
+      )}
+      {account && (
+        <p className="expense-preview">
+          Số dư đồng bộ ban đầu: <strong>{formatMoney(account.balance)}</strong>
+          .{' '}
+          {wallet
+            ? `Thay số dư ${formatMoney(getLedgerSourceBalance(ledger, wallet.id))} của ví hiện tại; lịch sử thủ công cũ vẫn giữ nhưng chỉ đọc.`
+            : 'Tạo ví nguồn liên kết mới.'}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="secondary" onClick={onClose}>
+          Hủy
+        </button>
+        <button
+          type="submit"
+          className="primary"
+          disabled={!account || opening}
+        >
+          Xem trước liên kết
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Renders the transfer form component.
+ * @returns Rendered interface.
+ */
+function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
+  const eligible = ledger.sources.filter(
+    /** Filters entries for this view.
+     * @param source Source wallet.
+     * @returns Whether to keep the entry.
+     */
+    (source) => source.status === 'active' && source.mode === 'manual',
+  );
+  const [draft, setDraft] = useState({
+    from: eligible[0]?.id ?? '',
+    to: eligible[1]?.id ?? '',
+    amount: '',
+    date: screenDate('2026-11-11'),
+    time: apiMode ? businessNow().slice(11, 16) : '18:00',
+    note: '',
+  });
+  const [error, setError] = useState('');
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ): void {
+    setDraft({ ...draft, [event.target.name]: event.target.value });
+    setError('');
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    try {
+      await onSave({
+        type: 'transferSources',
+        fromSourceId: draft.from,
+        toSourceId: draft.to,
+        amount: parseMoney(draft.amount),
+        date: draft.date,
+        time: draft.time,
+        note: draft.note,
+        operationId: crypto.randomUUID(),
+      });
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
+  }
+
+  /** Handles option for the current view.
+   * @param source Source wallet.
+   * @returns Rendered interface.
+   */
+  function option(source: LedgerSource): JSX.Element {
+    return (
+      <option key={source.id} value={source.id}>
+        {source.name} · {formatMoney(getLedgerSourceBalance(ledger, source.id))}
+      </option>
+    );
+  }
+
+  return (
+    <form className="phase2-form" onSubmit={submit} noValidate>
+      {eligible.length < 2 && (
+        <p role="alert" className="warning">
+          Cần ít nhất hai ví thủ công đang sử dụng để chuyển nội bộ.
+        </p>
+      )}
+      <div className="phase2-fields">
+        <Field label="Ví chuyển" id="transfer-from">
+          <select
+            id="transfer-from"
+            name="from"
+            value={draft.from}
+            onChange={change}
+          >
+            {eligible.map(option)}
+          </select>
+        </Field>
+        <Field label="Ví nhận" id="transfer-to">
+          <select id="transfer-to" name="to" value={draft.to} onChange={change}>
+            {eligible.map(option)}
+          </select>
+        </Field>
+        <Field label="Số tiền chuyển" id="transfer-amount">
+          <div className="money-input">
+            <input
+              id="transfer-amount"
+              name="amount"
+              inputMode="numeric"
+              value={draft.amount}
+              onChange={change}
+              placeholder="0"
+            />
+            <span>₫</span>
+          </div>
+        </Field>
+        <Field label="Ngày chuyển" id="transfer-date">
+          <input
+            id="transfer-date"
+            name="date"
+            type="date"
+            max={screenDate('2026-11-11')}
+            value={draft.date}
+            onChange={change}
+          />
+        </Field>
+        <Field label="Giờ chuyển" id="transfer-time">
+          <input
+            id="transfer-time"
+            name="time"
+            type="time"
+            value={draft.time}
+            onChange={change}
+          />
+        </Field>
+      </div>
+      <Field label="Ghi chú" id="transfer-note">
+        <input
+          id="transfer-note"
+          name="note"
+          value={draft.note}
+          maxLength={200}
+          onChange={change}
+        />
+      </Field>
+      <p className="expense-preview">
+        Hai phía ghi nhận cùng số tiền; tổng tài sản được bảo toàn và không tính
+        vào thu chi.
+      </p>
+      {error && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="secondary" onClick={onClose}>
+          Hủy
+        </button>
+        <button
+          className="primary"
+          type="submit"
+          disabled={eligible.length < 2}
+        >
+          Xem trước chuyển tiền
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Renders the edit transaction form component.
+ * @returns Rendered interface.
+ */
+function EditTransactionForm({
+  ledger,
+  transaction,
+  onSave,
+  onClose,
+}: WorkflowProps & { transaction: LedgerTransaction }): JSX.Element {
+  const closed = ledger.goals.some(
+    /** Checks whether this entry meets the condition.
+     * @param goal Savings goal.
+     * @returns Whether the entry matches.
+     */
+    (goal) => goal.id === transaction.goalId && goal.status !== 'active',
+  );
+  const [draft, setDraft] = useState({
+    kind: transaction.type,
+    sourceId: transaction.sourceId,
+    amount: String(transaction.amount),
+    target: transaction.goalId
+      ? `goal:${transaction.goalId}`
+      : transaction.purposeId
+        ? `purpose:${transaction.purposeId}`
+        : '',
+    date: transaction.occurredAt.slice(0, 10),
+    time: transaction.occurredAt.slice(11, 16),
+    note: transaction.note,
+  });
+  const [error, setError] = useState('');
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ): void {
+    setDraft({
+      ...draft,
+      [event.target.name]: event.target.value,
+      ...(event.target.name === 'kind' ? { target: '' } : {}),
+    });
+    setError('');
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    try {
+      const command: Extract<FinanceCommand, { type: 'updateTransaction' }> = {
+        type: 'updateTransaction',
+        transactionId: transaction.id,
+        date: draft.date,
+        time: draft.time,
+        note: draft.note,
+        operationId: crypto.randomUUID(),
+      };
+      if (!closed) command.amount = parseMoney(draft.amount);
+      if (!transaction.internal) {
+        command.sourceId = draft.sourceId;
+        if (!closed) {
+          command.transactionType = draft.kind;
+          const [kind, id] = draft.target.split(':');
+          command.purposeId = kind === 'purpose' ? id : '';
+          command.goalId = kind === 'goal' ? id : '';
+        }
+      }
+      await onSave(command);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
+  }
+
+  return (
+    <form className="phase2-form" onSubmit={submit} noValidate>
+      {transaction.internal && (
+        <p className="caption">
+          Khoản chuyển nội bộ: số tiền, ngày giờ và ghi chú được cập nhật đồng
+          thời cho cả hai phía.
+        </p>
+      )}
+      {closed && (
+        <p className="caption">
+          Mục tiêu đã đóng: giữ nguyên số tiền, loại và đích. Bạn vẫn có thể sửa
+          ví nguồn, ngày giờ hoặc ghi chú.
+        </p>
+      )}
+      <div className="phase2-fields">
+        {!transaction.internal && (
+          <>
+            <Field label="Loại giao dịch" id="edit-kind">
+              <select
+                id="edit-kind"
+                name="kind"
+                value={draft.kind}
+                disabled={closed}
+                onChange={change}
+              >
+                <option value="expense">Chi tiêu</option>
+                <option value="income">Thu nhập</option>
+              </select>
+            </Field>
+            <Field label="Ví nguồn" id="edit-source">
+              <select
+                id="edit-source"
+                name="sourceId"
+                value={draft.sourceId}
+                onChange={change}
+              >
+                {ledger.sources
+                  .filter(
+                    /** Filters entries for this view.
+                     * @param source Source wallet.
+                     * @returns Whether to keep the entry.
+                     */
+                    (source) =>
+                      source.status === 'active' && source.mode === 'manual',
+                  )
+                  .map(
+                    /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
+                      source,
+                    ) => (
+                      <option key={source.id} value={source.id}>
+                        {source.name}
+                      </option>
+                    ),
+                  )}
+              </select>
+            </Field>
+          </>
+        )}
+        <Field label="Số tiền" id="edit-amount">
+          <div className="money-input">
+            <input
+              id="edit-amount"
+              name="amount"
+              inputMode="numeric"
+              value={draft.amount}
+              disabled={closed}
+              onChange={change}
+            />
+            <span>₫</span>
+          </div>
+        </Field>
+        {!transaction.internal && (
+          <Field label="Mục đích hoặc mục tiêu" id="edit-target">
+            <select
+              id="edit-target"
+              name="target"
+              value={draft.target}
+              disabled={closed}
+              onChange={change}
+            >
+              <option value="">Không chọn</option>
+              {ledger.purposes
+                .filter(
+                  /** Filters entries for this view.
+                   * @param purpose Purpose wallet.
+                   * @returns Whether to keep the entry.
+                   */
+                  (purpose) =>
+                    purpose.kind === draft.kind &&
+                    ((purpose.active && purpose.status === 'active') ||
+                      purpose.id === transaction.purposeId),
+                )
+                .map(
+                  /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
+                    purpose,
+                  ) => (
+                    <option key={purpose.id} value={`purpose:${purpose.id}`}>
+                      {purpose.name}
+                    </option>
+                  ),
+                )}
+              {draft.kind === 'expense' &&
+                ledger.goals
+                  .filter(
+                    /** Filters entries for this view.
+                     * @param goal Savings goal.
+                     * @returns Whether to keep the entry.
+                     */
+                    (goal) =>
+                      goal.status === 'active' ||
+                      goal.id === transaction.goalId,
+                  )
+                  .map(
+                    /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
+                      goal,
+                    ) => (
+                      <option key={goal.id} value={`goal:${goal.id}`}>
+                        Mục tiêu · {goal.name}
+                      </option>
+                    ),
+                  )}
+            </select>
+          </Field>
+        )}
+        <Field label="Ngày giao dịch" id="edit-date">
+          <input
+            id="edit-date"
+            name="date"
+            type="date"
+            max={screenDate('2026-11-11')}
+            value={draft.date}
+            onChange={change}
+          />
+        </Field>
+        <Field label="Giờ giao dịch" id="edit-time">
+          <input
+            id="edit-time"
+            name="time"
+            type="time"
+            value={draft.time}
+            onChange={change}
+          />
+        </Field>
+      </div>
+      <Field label="Ghi chú" id="edit-note">
+        <input
+          id="edit-note"
+          name="note"
+          value={draft.note}
+          maxLength={200}
+          onChange={change}
+        />
+      </Field>
+      {error && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button className="secondary" type="button" onClick={onClose}>
+          Hủy
+        </button>
+        <button className="primary" type="submit">
+          Xem trước sửa giao dịch
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Renders the classification form component.
+ * @returns Rendered interface.
+ */
+function ClassificationForm({
+  ledger,
+  transaction,
+  onSave,
+  onClose,
+}: WorkflowProps & { transaction: LedgerTransaction }): JSX.Element {
+  const [mode, setMode] = useState(
+    apiMode && transaction.type === 'income' ? 'income' : 'purpose',
+  );
+  const [target, setTarget] = useState('');
+  const [error, setError] = useState('');
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(event: ChangeEvent<HTMLSelectElement>): void {
+    if (event.target.name === 'mode') {
+      setMode(event.target.value);
+      setTarget('');
+    } else {
+      setTarget(event.target.value);
+    }
+    setError('');
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    try {
+      if (!target && mode !== 'income') {
+        throw new Error(
+          'Chọn mục đích, mục tiêu hoặc đối ứng trước khi xác nhận.',
+        );
+      }
+      let command: FinanceCommand;
+      const operationId = crypto.randomUUID();
+      if (mode === 'manual') {
+        command = {
+          type: 'pairLinkedManual',
+          transactionId: transaction.id,
+          manualSourceId: target,
+          operationId,
+        };
+      } else if (mode === 'linked' || mode === 'existing-manual') {
+        command = {
+          type: 'pairLinkedTransactions',
+          transactionId: transaction.id,
+          counterpartId: target,
+          operationId,
+        };
+      } else {
+        command = {
+          type: 'classifyTransaction',
+          transactionId: transaction.id,
+          ...(mode === 'goal'
+            ? { goalId: target }
+            : mode === 'purpose'
+              ? { purposeId: target }
+              : {}),
+          operationId,
+        };
+      }
+      await onSave(command);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
+  }
+
+  /** Handles eligible linked for the current view.
+   * @param row Current record in the list.
+   * @returns Whether the condition holds.
+   */
+  function eligibleLinked(row: LedgerTransaction): boolean {
+    const active = ledger.sources.some(
+      /** Checks whether this entry meets the condition.
+       * @param source Source wallet.
+       * @returns Whether the entry matches.
+       */
+      (source) =>
+        source.id === row.sourceId &&
+        source.mode === 'linked' &&
+        source.status === 'active',
+    );
+    return (
+      active &&
+      row.id !== transaction.id &&
+      row.sourceId !== transaction.sourceId &&
+      row.classification === 'pending' &&
+      row.type !== transaction.type &&
+      row.amount === transaction.amount &&
+      !row.internal
+    );
+  }
+
+  /** Handles eligible manual for the current view.
+   * @param row Current record in the list.
+   * @returns Whether the condition holds.
+   */
+  function eligibleManual(row: LedgerTransaction): boolean {
+    return (
+      row.origin !== 'sync' &&
+      !row.internal &&
+      !row.goalId &&
+      !row.occurrenceId &&
+      row.type !== transaction.type &&
+      row.amount === transaction.amount &&
+      ledger.sources.some(
+        /** Checks whether this entry meets the condition.
+         * @param source Source wallet.
+         * @returns Whether the entry matches.
+         */
+        (source) =>
+          source.id === row.sourceId &&
+          source.mode === 'manual' &&
+          source.active,
+      )
+    );
+  }
+
+  /** Handles linked option for the current view.
+   * @param row Current record in the list.
+   * @returns Rendered interface.
+   */
+  function linkedOption(row: LedgerTransaction): JSX.Element {
+    const source = ledger.sources.find(
+      /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+        item,
+      ) => item.id === row.sourceId,
+    );
+    return (
+      <option key={row.id} value={row.id}>
+        {source?.name ?? ''} · {row.type === 'income' ? 'Thu' : 'Chi'}{' '}
+        {formatMoney(row.amount)} · {row.occurredAt.slice(0, 10)} · {row.note}
+      </option>
+    );
+  }
+
+  return (
+    <form className="phase2-form" onSubmit={submit}>
+      <p>
+        <strong>{transaction.note || 'Biến động đồng bộ'}</strong> ·{' '}
+        {transaction.type === 'income' ? 'Thu' : 'Chi'}{' '}
+        <strong>{formatMoney(transaction.amount)}</strong>
+      </p>
+      <Field label="Phân loại là" id="classify-mode">
+        <select id="classify-mode" name="mode" value={mode} onChange={change}>
+          {apiMode && transaction.type === 'income' ? (
+            <option value="income">Xác nhận khoản thu</option>
+          ) : (
+            <option value="purpose">
+              Mục đích {transaction.type === 'income' ? 'thu' : 'chi'}
+            </option>
+          )}
+          {transaction.type === 'expense' && (
+            <option value="goal">Chi từ mục tiêu</option>
+          )}
+          <option value="manual">
+            Giao dịch nội bộ · Tạo đối ứng thủ công
+          </option>
+          {apiMode && (
+            <option value="existing-manual">
+              Giao dịch nội bộ · Chọn đối ứng thủ công có sẵn
+            </option>
+          )}
+          <option value="linked">
+            Giao dịch nội bộ · Ghép biến động liên kết
+          </option>
+        </select>
+      </Field>
+      {mode !== 'income' && (
+        <Field
+          label={
+            mode === 'manual'
+              ? 'Ví thủ công đối ứng'
+              : mode === 'linked' || mode === 'existing-manual'
+                ? 'Biến động đối ứng'
+                : mode === 'goal'
+                  ? 'Mục tiêu'
+                  : 'Ví mục đích'
+          }
+          id="classify-target"
+        >
+          <select
+            id="classify-target"
+            name="target"
+            value={target}
+            onChange={change}
+          >
+            <option value="">Chọn đối tượng</option>
+            {mode === 'purpose' &&
+              ledger.purposes
+                .filter(
+                  /** Filters entries for this view.
+                   * @param purpose Purpose wallet.
+                   * @returns Whether to keep the entry.
+                   */
+                  (purpose) =>
+                    purpose.status === 'active' &&
+                    purpose.active &&
+                    purpose.kind === transaction.type,
+                )
+                .map(
+                  /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
+                    purpose,
+                  ) => (
+                    <option key={purpose.id} value={purpose.id}>
+                      {purpose.name}
+                    </option>
+                  ),
+                )}
+            {mode === 'goal' &&
+              ledger.goals
+                .filter(
+                  /** Filters entries for this view. @param goal Savings goal. @returns Whether to keep the entry. */ (
+                    goal,
+                  ) => goal.status === 'active',
+                )
+                .map(
+                  /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
+                    goal,
+                  ) => (
+                    <option key={goal.id} value={goal.id}>
+                      {goal.name} · Đang dành {formatMoney(goal.held)}
+                    </option>
+                  ),
+                )}
+            {mode === 'manual' &&
+              ledger.sources
+                .filter(
+                  /** Filters entries for this view.
+                   * @param source Source wallet.
+                   * @returns Whether to keep the entry.
+                   */
+                  (source) =>
+                    source.status === 'active' && source.mode === 'manual',
+                )
+                .map(
+                  /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
+                    source,
+                  ) => (
+                    <option key={source.id} value={source.id}>
+                      {source.name} ·{' '}
+                      {formatMoney(getLedgerSourceBalance(ledger, source.id))}
+                    </option>
+                  ),
+                )}
+            {mode === 'linked' &&
+              ledger.transactions.filter(eligibleLinked).map(linkedOption)}
+            {mode === 'existing-manual' &&
+              ledger.transactions.filter(eligibleManual).map(linkedOption)}
+          </select>
+        </Field>
+      )}
+      {error && (
+        <p role="alert" className="error-banner">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="secondary" onClick={onClose}>
+          Để sau
+        </button>
+        <button type="submit" className="primary">
+          Xem trước phân loại
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Handles wallet icon for the current view.
+ * @param icon Icon to display.
+ * @returns Computed text.
+ */
+function walletIcon(icon: string): string {
+  const names: Record<string, string> = {
+    food: 'fork',
+    shopping: 'layers',
+    home: 'house',
+    travel: 'car',
+    bank: 'bank',
+    cash: 'cash',
+    ewallet: 'ewallet',
+    target: 'target',
+  };
+  return names[icon] ?? 'wallet';
+}
+
+/** Handles transaction id from query for the current view.
+ * @param query Query used by this operation.
+ * @returns Computed text.
+ */
+function transactionIdFromQuery(query?: URLSearchParams): string {
+  return query?.get('transactionId') ?? '';
+}

@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "Pumo — Quản lý Tài chính Cá nhân",
+  "short_name": "Pumo",
+  "description": "Ứng dụng quản lý tài chính cá nhân thông minh cùng trợ lý Pumi.",
+  "lang": "vi",
+  "start_url": "./#/overview",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#00583b",
+  "background_color": "#f5faf4",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

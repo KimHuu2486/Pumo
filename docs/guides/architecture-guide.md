@@ -1,0 +1,338 @@
+# Pumo — Kiến trúc & Hướng dẫn Vận hành Hệ thống
+
+> Xem [README của scaffold](../../README.md) để chạy môi trường hiện tại và kiểm tra phạm vi các use case còn TODO.
+
+**Pumo** là ứng dụng quản lý tài chính cá nhân đa nền tảng (Web / PWA / Android / iOS), hỗ trợ quản lý ví nguồn & ví mục đích, sổ giao dịch thu/chi/chuyển khoản, lập ngân sách theo kỳ, mục tiêu tiết kiệm, lịch thu/chi định kỳ, thông báo, quản trị kiểm duyệt (Moderation), trợ lý nhập liệu thông minh (**Pumi**) và mô phỏng liên kết ngân hàng (**XePay**).
+
+## 1. Bức tranh toàn cảnh & Điều phối hệ thống (`apphost.cs`)
+
+Aspire chạy web, API, PostgreSQL 18 và mặc định cả Mailpit. Web dùng sandbox trong trình duyệt. Khi bật `VITE_PUMO_API_MODE=true`, Vite chuyển request `/api` đến API. AppHost dùng database `pumo` và bật migration trong Development. Bootstrap Moderator và dịch vụ giả lập XePay hiện dành cho giai đoạn tích hợp.
+
+```mermaid
+graph LR
+    Web["React / Vite :5173"] -->|API mode| API["Pumo.Api :3001"]
+    API --> DB[("PostgreSQL / pumo")]
+    API -. "SMTP khi gửi thư thử" .-> Mailpit["Mailpit :1025 / Web UI :8025"]
+```
+
+## 2. Kiến trúc backend và trách nhiệm của sáu module
+
+Bảng dưới đây mô tả phạm vi nghiệp vụ của từng module. Trên scaffold, các use case còn TODO trả HTTP 501 và các worker nghiệp vụ đang tắt.
+
+Thay vì gom chung toàn bộ code vào các thư mục kỹ thuật (`Controllers/`, `Services/`, `Models/`) hay tách sớm thành nhiều Microservices phức tạp, `Pumo.Api` áp dụng kiến trúc **Modular Monolith**: triển khai đơn giản như một ứng dụng duy nhất (`apps/Program.cs`), nhưng bên trong chia thành **6 Bounded Context (Module nghiệp vụ độc lập)** nằm tại `apps/modules/`:
+
+| Module              | Trách nhiệm cốt lõi                                                                                                                                                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`Identity`**      | Tài khoản, đăng ký + OTP, đăng nhập JWT, theo dõi thiết bị đã biết (`KnownDevices`), và cổng kiểm duyệt (Mod khóa/mở khóa tài khoản, lịch sử kiểm duyệt).                                                                                                                   |
+| **`Ledger`**        | **Sổ cái tài chính (Module lõi).** Quản lý ví nguồn (tiền mặt, ngân hàng liên kết XePay), ví mục đích (phân loại chi tiêu), giao dịch thu/chi, chuyển khoản nội bộ, giữ lại giao dịch đã xóa mềm, tự xử lý ví hết hạn lưu trữ (`ArchiveExpiryWorker`) và báo cáo dòng tiền. |
+| **`Planning`**      | Kế hoạch ngân sách theo kỳ (Budget Periods), phân bổ tiền vào ví mục đích, tự động xử lý kế hoạch đến hạn (`BudgetPlanWorker`), và mục tiêu tiết kiệm (Goals).                                                                                                              |
+| **`Recurring`**     | Lịch thu/chi định kỳ (Schedules), tự động sinh kỳ (`RecurringWorker`) và xử lý các kỳ phát sinh (Occurrences — xác nhận + ghi sổ, bỏ qua kỳ, hoặc gắn với mục tiêu).                                                                                                        |
+| **`Notifications`** | Trung tâm thông báo trong app (chống trùng lặp bằng `DeduplicationKey`), cài đặt nhận email theo loại, hàng đợi gửi email (`EmailDeliveryWorker`) và gộp nhắc giao dịch chưa phân loại (`UnclassifiedDigestWorker`).                                                        |
+| **`Pumi`**          | Trợ lý hỗ trợ bóc tách giao dịch từ **văn bản** thành bản nháp (`Draft`) chờ người dùng xác nhận và kiểm soát hạn mức sử dụng trong ngày.                                                                                                                                   |
+
+### Cấu trúc 5 tầng chuẩn trong MỖI Module
+
+Cả 6 module đều tuân thủ cùng một khuôn mẫu gồm 5 project `.csproj` (Clean Architecture thu nhỏ bên trong từng module):
+
+```text
+<Module>/
+├── <Module>.Domain          # Thực thể (Entities) & luật nghiệp vụ cốt lõi. Không phụ thuộc framework nào.
+├── <Module>.Contracts       # "Mặt tiền" công khai: DTOs, Facade Interfaces, Integration Events cho module khác dùng.
+├── <Module>.Application     # UseCases (xử lý nghiệp vụ), Validators (FluentValidation), Event Handlers.
+├── <Module>.Infrastructure  # EF Core DbContext, Migrations (schema riêng), Repository, Background Workers, triển khai Facade.
+└── <Module>.API             # ASP.NET Core Minimal APIs (*Endpoints.cs) nhận HTTP Request và gọi xuống Application.
+```
+
+### Hàng rào bảo vệ kiến trúc (`ArchitectureFitnessTests.cs`)
+
+Ranh giới giữa các module không chỉ là quy ước miệng mà được **ép buộc tự động bằng Reflection Test** trong `tests/api/ArchitectureFitnessTests.cs`:
+
+- `Domain` và `Contracts` **tuyệt đối sạch**: cấm tham chiếu EF Core, Npgsql, ASP.NET Core hay bất kỳ module nào khác.
+
+- `Application` và `Infrastructure` của Module A **chỉ được phép** tham chiếu vào `<ModuleB>.Contracts` — cấm đụng trực tiếp vào `Domain`, `Application`, `Infrastructure` hay `API` của Module B.
+
+- `*.API` **bị cấm** tham chiếu `Infrastructure`, `EF Core` và các module khác (nhưng vẫn có thể dùng `Application`, `Contracts` và `Domain` **của chính module mình**).
+
+- Mọi phương thức `public` trên tất cả kiểu được export trong `Contracts` và `Application` (bao gồm cả `class` và `interface`) **bị cấm** làm rò rỉ `DbContext` hay `DbTransaction` ra tham số trực tiếp.
+
+## 3. Bản đồ API Endpoints
+
+Toàn bộ API được xây dựng bằng **ASP.NET Core Minimal APIs**. Các route nghiệp vụ được lắp ráp tại Composition Root (`apps/Program.cs`), còn trong prototype, các route mô phỏng ngân hàng được đăng ký ở host `Pumo.XePay` riêng (`apps/xepay/Program.cs`):
+
+| Host                       | Module / Nhóm      | Base Route                      | Chức năng chính                                                                                                                                      |
+| -------------------------- | ------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`Pumo.Api`** (`:3001`)   | **Identity**       | `/api/v1/identity/*`            | Đăng ký + OTP, đăng nhập/đăng xuất, đổi mật khẩu, cập nhật hồ sơ.                                                                                    |
+| **`Pumo.Api`** (`:3001`)   | **Moderation**     | `/api/v1/mod/*`                 | Danh sách tài khoản, lịch sử kiểm duyệt, khóa/mở khóa tài khoản.                                                                                     |
+| **`Pumo.Api`** (`:3001`)   | **Ledger**         | `/api/v1/ledger/*`              | Quản lý ví nguồn (tạo, lưu trữ, khôi phục, hủy liên kết), ví mục đích, giao dịch, chuyển khoản nội bộ, báo cáo.                                      |
+| **`Pumo.Api`** (`:3001`)   | **Ledger (XePay)** | `/api/v1/xepay/*`               | Liên kết tài khoản ngân hàng XePay, đồng bộ giao dịch thủ công, nhận webhook (`/webhook`). _(Xem điều kiện bật bên dưới)_                            |
+| **`Pumo.Api`** (`:3001`)   | **Planning**       | `/api/v1/planning/*`            | Kế hoạch ngân sách, xử lý kỳ ngân sách, phân bổ tiền, mục tiêu tiết kiệm & chi tiêu từ mục tiêu.                                                     |
+| **`Pumo.Api`** (`:3001`)   | **Recurring**      | `/api/v1/recurring/*`           | Tạo/sửa lịch định kỳ, sinh kỳ phát sinh, bỏ qua hoặc xác nhận + ghi sổ giao dịch.                                                                    |
+| **`Pumo.Api`** (`:3001`)   | **Notifications**  | `/api/v1/notifications/*`       | Đọc thông báo, đánh dấu đã đọc, bật/tắt nhận email theo loại, xem trạng thái gửi email.                                                              |
+| **`Pumo.Api`** (`:3001`)   | **Pumi**           | `/api/v1/pumi/*`                | Tạo nháp từ văn bản (`POST /drafts/text`), xem hạn mức ngày, xác nhận nháp (`PUT /drafts/{id}/confirmation`), hủy nháp (`POST /drafts/{id}/cancel`). |
+| **`Pumo.XePay`** (`:3002`) | **XePay Host**     | `/gateway/*`, `/institutions/*` | Mở tài khoản ngân hàng giả lập, nạp/rút/chuyển tiền giả lập, xem lịch sử và bắn lại webhook.                                                         |
+
+> **Điều kiện bật route XePay trên `Pumo.Api`:** Endpoint nhận webhook (`POST /api/v1/xepay/webhook`) chỉ được đăng ký khi chạy ở môi trường `Development` và có đủ `ConnectionStrings__Pumo` + `XePay__WebhookKey`. Các route quản lý tài khoản, liên kết và đồng bộ (`/api/v1/xepay/accounts`, `/links`, `/links/{walletId}/sync`) còn yêu cầu thêm `Identity__SigningKey`. AppHost của scaffold để trống khóa XePay mặc định.
+
+## 4. Giao tiếp và transaction xuyên module
+
+Các luồng nghiệp vụ dưới đây dùng prototype làm tham chiếu triển khai. Scaffold giữ các hợp đồng và hạ tầng transaction.
+
+Đây là phần cốt lõi giúp 6 module tách biệt hoàn toàn về code và dùng **6 schema riêng trong cùng database `pumo`** vẫn phối hợp nhịp nhàng như một hệ thống thống nhất. Toàn bộ hạ tầng dùng chung này nằm trong `apps/building-blocks/`.
+
+### 4.1. Giao tiếp ĐỒNG BỘ giữa các Module (Direct Facade qua `.Contracts`)
+
+Khi Module A **cần dữ liệu ngay lập tức** hoặc **cần thực thi một hành động bắt buộc thành công ngay trong luồng hiện tại** ở Module B, nó gọi qua interface đặt trong `<ModuleB>.Contracts`:
+
+- **Đọc dữ liệu (Query Facades):**
+
+  - `ILedgerQueryFacade`: Cho phép `Planning` lấy tổng số dư đã xác nhận (`GetConfirmedBalanceAsync`) hoặc tổng chi tiêu theo từng ví mục đích trong kỳ (`GetPeriodSnapshotAsync`) để tính ngân sách còn lại.
+
+  - `IPlanningQueryFacade`: Kiểm tra mục tiêu tiết kiệm có đang hoạt động không (`IsGoalActiveAsync`).
+
+  - `IRecurringQueryFacade`: Kiểm tra một giao dịch có đang gắn với kỳ định kỳ nào không (`HasLinkedOccurrenceAsync`).
+
+  - `IIdentityDirectory`: Cho phép `Notifications` tra cứu email của user (`FindEmailAsync`) để gửi mail mà không cần truy vấn vào schema của `Identity`.
+
+- **Ghi dữ liệu (Command Facades):**
+
+  - `ILedgerCommandFacade`: Cho phép `Recurring` (khi xác nhận kỳ định kỳ) hoặc `Pumi` (khi xác nhận bản nháp) gọi `RecordManualEntryInTransactionAsync` để ghi thẳng giao dịch vào `Ledger`.
+
+  - `IPlanningCommandFacade`: Cho phép ghi nhận khoản chi trích từ mục tiêu tiết kiệm (`ApplyGoalExpenseInTransactionAsync`).
+
+  - `INotificationPublisher`: Cho phép bất kỳ module nào tạo mới hoặc đóng (resolve) thông báo cho user ngay trong transaction hiện tại.
+
+### 4.2. Giao tiếp qua Sự kiện trong cùng tiến trình (`InProcessIntegrationEventBus`)
+
+Khi một thay đổi ở Module A kéo theo nhiều hệ quả phụ ở các module khác (mà Module A không cần biết ai đang lắng nghe), Module A chỉ cần gọi `_eventBus.Publish(new SomeEvent(...))`.
+
+_(Lưu ý: Hệ thống **không dùng Message Queue ngoài** và **không cần Outbox** ở tầng này vì mọi Event đều được xếp vào `Queue` trong RAM và chạy ngay **trong cùng 1 Database Transaction** trước khi commit — nếu có lỗi sẽ rollback toàn bộ)._
+
+Bảng toàn bộ **Integration Events** hiện có trong hệ thống:
+
+| Integration Event            | Module phát (Publish) | Module nghe (Handle)                                                                  | Hệ quả xử lý                                                                                                                                |
+| ---------------------------- | --------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FinancialStateChangedEvent` | `Ledger`, `Planning`  | `Planning` (`FinancialNotificationEventHandler`)                                      | Đánh giá lại tình trạng ngân sách (sắp hết, vượt mức, thiếu tiền phân bổ) và gọi `INotificationPublisher` để phát/đóng thông báo tương ứng. |
+| `PurposeWalletPausedEvent`   | `Ledger`              | `Planning` (`ReclaimAllocationOnPurposePausedHandler`)                                | Khi ví mục đích bị tạm dừng, thu hồi lại phần ngân sách chưa tiêu của ví đó trong kỳ hiện tại.                                              |
+| `SourceWalletArchivedEvent`  | `Ledger`              | `Planning` (`RebalanceOnSourceArchive`) & `Recurring` (`ClearArchivedScheduleSource`) | Cân bằng lại ngân sách nếu ví nguồn bị lưu trữ có mang theo số dư; gỡ liên kết ví nguồn đó khỏi các lịch định kỳ.                           |
+| `LedgerEntryRemovedEvent`    | `Ledger`              | `Recurring` (`UnlinkOccurrenceOnEntryRemovedHandler`)                                 | Khi giao dịch bị xóa mềm, tự động gỡ liên kết ở kỳ định kỳ (`Occurrence`) tương ứng để user có thể xác nhận lại.                            |
+
+_(Cơ chế chống trùng lặp bằng `HashSet` theo từng lượt giúp gom nhiều event giống nhau chạy 1 lần, đồng thời hỗ trợ event dây chuyền)._
+
+### 4.3. Cơ chế Transaction xuyên Module (`ScopedDatabaseSession` + `PostgresUnitOfWork`)
+
+**Bài toán đặt ra:** 6 module có **6 `DbContext` riêng biệt** và **6 schema riêng** trong cùng database `pumo` (mỗi module tự quản lý bảng `__EFMigrationsHistory` của mình). Làm sao để khi `Recurring` ghi 1 giao dịch sang `Ledger`, rồi `Ledger` phát event để `Planning` nhận và gọi tiếp sang `Notifications` qua `INotificationPublisher`, **tất cả cùng thành công hoặc cùng Rollback nếu có lỗi ở bước cuối?**
+
+Pumo giải quyết bằng bộ 3 trong `Pumo.BuildingBlocks.Infrastructure`:
+
+1. **`ScopedDatabaseSession` (1 DI Scope = 1 kết nối DB duy nhất):** Trong mỗi DI scope (ví dụ một HTTP request hoặc một lượt chạy của Background Worker), toàn bộ các `DbContext` (đều kế thừa `ModuleDbContext`) không tự mở connection riêng mà dùng chung đúng **1 `DbConnection`** được giữ trong `ScopedDatabaseSession`.
+
+2. **Tự động tham gia Transaction (`Track` & `UseTransaction`):** Ngay khi một `ModuleDbContext` được khởi tạo trong scope, nó tự đăng ký với `ScopedDatabaseSession`. Các `DbContext` tạo **trước `BEGIN`** sẽ được gắn transaction khi `PostgresUnitOfWork` mở transaction; các `DbContext` tạo **sau `BEGIN`** cũng được gắn ngay vào transaction hiện hành tại thời điểm đăng ký.
+
+3. **Tuần tự hóa truy cập đồng thời (Advisory Lock):** Trước khi thay đổi số dư hoặc ngân sách, UseCase gọi `AcquireOwnerLockAsync(userId)`. Bên dưới, PostgreSQL thực thi `SELECT pg_advisory_xact_lock(hashtextextended(@key, @ns))` — tuần tự hóa các thao tác cùng lấy chung một khóa theo `userId` cho tới khi transaction kết thúc.
+
+4. **Commit nguyên tử (Pre-commit Event Dispatch):**
+
+```mermaid
+sequenceDiagram
+    participant EP as LedgerEndpoints
+    participant UC as LedgerUseCases
+    participant UoW as PostgresUnitOfWork
+    participant DB as ScopedDatabaseSession (PostgreSQL)
+    participant Bus as InProcessIntegrationEventBus
+    participant Plan as Planning (EventHandler)
+
+    EP->>UC: Ghi nhận giao dịch chi tiêu
+    UC->>UoW: ExecuteInTransactionAsync(...)
+    UoW->>DB: BeginTransactionAsync() (Gắn cho mọi DbContext trong DI scope)
+    UC->>UoW: AcquireOwnerLockAsync(userId)
+    UoW->>DB: pg_advisory_xact_lock(userId)
+    UC->>DB: Lưu Entry vào schema Ledger (SaveChangesAsync)
+    UC->>Bus: Publish(FinancialStateChangedEvent)
+    Note over Bus: Event nằm trong Queue, chưa chạy ngay
+    UC-->>UoW: Hoàn tất logic chính
+    UoW->>Bus: DispatchPendingAsync() (TRƯỚC KHI COMMIT)
+    Bus->>Plan: HandleAsync(FinancialStateChangedEvent)
+    Plan->>DB: Tính lại ngân sách & gọi INotificationPublisher (cùng Transaction!)
+    UoW->>DB: CommitAsync() (Nhả Advisory Lock)
+    Note over UoW,DB: Nếu bất kỳ bước nào lỗi -> Clear Queue & Rollback toàn bộ!
+```
+
+### 4.4. Giao tiếp giữa `Pumo.Api` và `Pumo.XePay` (Signed Webhook)
+
+Khi có biến động số dư phát sinh trên ngân hàng giả lập `Pumo.XePay` (`POST /institutions/operations`):
+
+1. `SimulatedBank` lưu giao dịch vào DB `xepay` (bảng `movements` với `sent_at = NULL`) để làm hàng đợi giao hàng (tư duy Outbox).
+
+2. `WebhookDispatcher` (`BackgroundService`) lấy các biến động đến lượt gửi để xử lý liên tục (khi chưa có biến động đến lượt, nó chờ **1 giây** rồi kiểm tra lại). Với mỗi biến động, dispatcher serialize thành JSON, rồi dùng khóa **`XePay:WebhookKey`** (được `apphost.cs` sinh và cấp giống nhau cho cả 2 service) để ký **HMAC-SHA256** gắn vào header `X-XePay-Signature`.
+
+3. `WebhookDispatcher` gửi `POST http://127.0.0.1:3001/api/v1/xepay/webhook`.
+
+4. Endpoint `ReceiveWebhookAsync` trong `LedgerEndpoints.cs` xác thực chữ ký HMAC (sai chữ ký trả về `401`), gọi `BankSynchronization.ApplyMovementAsync(...)` để xử lý biến động (ghi giao dịch vào `Ledger` ở trạng thái chưa phân loại và phát sự kiện cập nhật số dư + thông báo), rồi trả về **`HTTP 204 No Content`**. Lưu ý: `204` xác nhận request đã được xử lý thành công, **kể cả khi `Ledger` bỏ qua biến động** vì chưa có ví liên kết, biến động đã nhập trước đó, hoặc xảy ra trước hay đúng mốc liên kết.
+
+5. `WebhookDispatcher` kiểm tra HTTP Status Code trả về: nếu là `2xx` (`204`), `SimulatedBank` cập nhật `sent_at = now()` để chốt đơn; nếu lỗi mạng hoặc nhận `4xx`/`5xx`, nó hẹn `next_attempt_at = now() + 5s` để tự động retry cho tới khi thành công.
+
+### 4.5. Giao tiếp giữa Pumo và AI (Module `Pumi` — Hiện tại & Dự kiến)
+
+Khi người dùng nhập một câu mô tả giao dịch bằng văn bản vào trợ lý `Pumi` (`POST /api/v1/pumi/drafts/text`):
+
+1. `PumiEndpoints` nhận `RecognizeTextRequest` và đẩy qua `DraftWorkflow` rồi đến `DraftService`. Service kiểm tra hạn mức sử dụng trong ngày (`15 lượt/ngày` mỗi user) và chống gửi trùng theo `RequestId`.
+
+2. `DraftService` gọi qua cổng trừu tượng **`IPumiTextRecognizer.RecognizeAsync(text)`** (Strategy/Adapter Pattern) để bóc tách ra số tiền (`AmountVnd`) và loại giao dịch (`IsExpense`).
+
+   - **Hiện tại (Prototype):** Backend chỉ nhận **văn bản**. `IPumiTextRecognizer` được cài đặt bằng bộ phân tích **Heuristic / NLP cục bộ** chạy ngay trong tiến trình `Pumo.Api` (tính năng nhận diện ảnh hóa đơn mẫu ở UI hiện chỉ chạy trong chế độ sandbox phía Frontend).
+
+   - **Dự kiến (Tích hợp AI thật):** Để nâng cấp nhận diện văn bản bằng LLM (như Gemini/OpenAI), chỉ cần viết một Adapter mới implement `IPumiTextRecognizer` và đổi dòng đăng ký DI trong `Pumi.Infrastructure`. Riêng tính năng **OCR ảnh hóa đơn thật** sẽ cần bổ sung thêm endpoint/luồng upload ảnh mới ở Backend (kèm dịch vụ lưu trữ hoặc truyền ảnh sang model đa phương thức).
+
+3. Kết quả nhận diện được lưu thành bản nháp (`Draft`) trong schema `Pumi` và trả về để người dùng rà soát, chỉnh sửa trước khi chốt.
+
+4. Khi người dùng bấm xác nhận (`PUT /api/v1/pumi/drafts/{id}/confirmation`), `DraftWorkflow` mở `PostgresUnitOfWork` và gọi đồng bộ sang `ILedgerCommandFacade` (ghi giao dịch thật vào `Ledger`) + `IPlanningCommandFacade` (nếu gắn mục tiêu tiết kiệm), rồi đánh dấu bản nháp đã hoàn tất trong cùng 1 Transaction. Nếu không dùng nữa, user hủy nháp qua `POST /api/v1/pumi/drafts/{id}/cancel`.
+
+### 4.6. Cơ chế Thông báo & Gửi Email ngầm (Module `Notifications` — Outbox + Worker)
+
+Module `Notifications` sở hữu schema `notifications` riêng với 3 bảng (`notifications`, `notification_preferences`, `email_deliveries`), hỗ trợ 11 loại cảnh báo (`upcoming`, `due`, `overdue`, `budget-near`, `budget-exceeded`, `allocation-shortfall`, `funds-shortfall`, `sync-error`, `unclassified`, `password-changed`, `new-device`).
+
+**Email trong môi trường dev.** Mailpit nhận SMTP tại `127.0.0.1:1025`, không yêu cầu tài khoản hay TLS. Mở [hộp thư thử](http://127.0.0.1:8025) để xem thư. `SmtpEmailSender` đã sẵn sàng nhưng `EmailDeliveryProcessor.ProcessNextAsync` còn TODO và `EmailDeliveryWorker` chưa được đăng ký. Gửi OTP qua email là luồng riêng của Identity, hiện chưa triển khai.
+
+**Luồng thông báo trong prototype để tham chiếu khi triển khai worker:**
+
+1. **Phát & chống trùng lặp (Trong cùng Transaction):** Các module khác (`Planning`, `Ledger`, `Recurring`, `Identity`) gọi `INotificationPublisher.PublishAsync(...)`. Hệ thống dùng unique index `(UserId, DeduplicationKey)` để tránh spam cùng một cảnh báo. Nếu user đã bật nhận email cho loại thông báo đó, một bản ghi `pending` được ghi thẳng vào bảng `email_deliveries` (mô hình **Outbox**).
+
+2. **Tự đóng thông báo:** Khi nguyên nhân cảnh báo được giải quyết (ví dụ user đã phân loại hết giao dịch), `ResolveAsync(...)` tự động đặt `ConditionActive = false` và chuyển các email chưa gửi sang trạng thái `cancelled`.
+
+3. **Gửi Email ngầm (`EmailDeliveryWorker`):** Một `BackgroundService` chạy định kỳ mỗi **10 giây** (tối đa 20 email/lượt). `EmailDeliveryProcessor` dùng `FOR UPDATE SKIP LOCKED` kèm cơ chế khóa tạm (**Lease 2 phút**) trong PostgreSQL để hạn chế việc hai worker cùng nhận một bản ghi trong thời hạn khóa, sau đó gửi mail qua `SmtpEmailSender`. Nếu gửi thất bại, hệ thống thực hiện **tối đa 8 lượt gửi tính cả lần đầu** theo cơ chế exponential backoff.
+
+4. **Quét tổng hợp định kỳ (`UnclassifiedDigestWorker`):** Một `BackgroundService` khác chạy mỗi **1 phút**, nhưng chỉ bắt đầu xét từ **09:00 UTC+7** và dùng khóa theo ngày để gộp thông báo nhắc các giao dịch chưa phân loại.
+
+5. **Cập nhật lên Frontend:** Phía `apps/web` (`WorkspaceProvider.tsx`) gọi `GET /api/v1/notifications` bằng **HTTP Polling mỗi 15 giây** và tự làm mới khi người dùng quay lại tab trình duyệt (`window.focus`).
+
+## 5. Vòng đời một HTTP Request trong `Pumo.Api`
+
+Mọi request từ Frontend đi vào `apps/Program.cs` đều đi qua một Middleware Pipeline cố định:
+
+1. **Global Exception Boundary (`UsePumoExceptionHandling`):** Bọc ngoài cùng. Tự động chuyển đổi exception thành phản hồi chuẩn:
+
+   - `FluentValidation.ValidationException` → **HTTP 422** chuẩn RFC 9457 `ValidationProblemDetails` (thông báo lỗi tiếng Việt).
+
+   - `DomainRuleException` (lỗi vi phạm quy tắc nghiệp vụ từ bất kỳ module nào) → **HTTP 422** `ProblemDetails`.
+
+   - Lỗi hệ thống không mong muốn khác → **HTTP 500** (`{ "error": "Internal server error" }`).
+
+2. **CORS (`PumoClients`):** Cho phép Web (`localhost:5173`, `4173`), mạng LAN nội bộ khi dev (`192.168.*`, `10.*`), và app Mobile Capacitor (`capacitor://localhost`, `ionic://localhost`).
+
+3. **Authentication & Authorization:** Xác thực JWT Bearer token. Tại các Endpoint, danh tính người dùng và phiên đăng nhập được trích xuất an toàn qua `RequestOwner.GetId(principal)` (claim `sub`) và `RequestOwner.GetSessionId(principal)` (claim `sid`).
+
+4. **Minimal API Endpoint (`*Endpoints.cs`):** Nhận request, gọi UseCase trong `*.Application`, trả về JSON DTO từ `*.Contracts`.
+
+## 6. Kiến trúc Frontend (`apps/web`) — Ports & Adapters + Đa nền tảng
+
+Frontend tổ chức luồng dữ liệu chính đi qua `WorkspaceProvider` theo mô hình **Ports & Adapters (Hexagonal Architecture)**:
+
+```text
+UI Components (src/features/*)
+       │
+       ├──► (Luồng chính) WorkspaceProvider (src/app/WorkspaceProvider.tsx)
+       │          │
+       │          ▼
+       │    WorkspaceGateway [PORT] (src/app/ports/workspace-gateway.ts)
+       │          ├──► HttpWorkspaceGateway [ADAPTER]  ──► Gọi Pumo.Api + workspace-assembler.ts
+       │          └──► LocalSandboxGateway  [ADAPTER]  ──► Chạy dữ liệu local/demo (không cần Backend)
+       │
+       └──► (Luồng riêng) PumiPage.tsx ──► Kiểm tra apiMode & gọi trực tiếp adapter HTTP (pumi-api.ts)
+```
+
+- **Gom dữ liệu đa module (`adapters/http/`):** Mỗi module Backend có một API client riêng (`identity-api.ts`, `ledger-api.ts`, `planning-api.ts`, `recurring-api.ts`, `notifications-api.ts`, `pumi-api.ts`). Trong đó, hồ sơ `Identity` được tải trước và truyền vào; `workspace-assembler.ts` gom dữ liệu sổ từ 4 module **`Ledger`, `Planning`, `Recurring` và `Notifications`** về thành trạng thái làm việc thống nhất cho UI. Nháp `Pumi` đi theo luồng riêng (màn hình `PumiPage.tsx` tự kiểm tra `apiMode` để gọi `pumi-api.ts` hoặc xử lý sandbox).
+
+- **Chế độ Sandbox (`adapters/sandbox/`):** Cho phép chạy thử toàn bộ ứng dụng và test logic tài chính trên trình duyệt mà không cần bật Backend/PostgreSQL.
+
+- **Đóng gói Mobile (Capacitor):** Thư mục `android/`, `ios/` và lớp `src/app/platform/` (`native-bridge.ts`, `runtime.ts`, `session-storage.ts`) bọc ứng dụng web thành app di động native.
+
+## 7. Cấu trúc Thư mục & Lộ trình Đọc Code Nhanh
+
+```text
+Pumo/
+├── Pumo.slnx                        # Solution .NET tổng hợp toàn bộ Backend
+├── apphost.cs                       # .NET Aspire AppHost điều phối API, web, Postgres và Mailpit
+├── apps/
+│   ├── Program.cs & Pumo.Api.csproj # Entry point & Composition Root của Core Backend
+│   ├── building-blocks/             # Hạ tầng lõi (UnitOfWork, EventBus, DbSession, RequestOwner)
+│   ├── shared/Pumo.Shared/          # Shared Kernel (AccountRoleNames, BusinessCalendar, InputRules)
+│   ├── modules/                     # 6 Module nghiệp vụ (Identity, Ledger, Planning, Recurring, Notifications, Pumi)
+│   └── web/                         # Frontend React + Vite + Capacitor (Web / PWA / Android / iOS)
+└── tests/
+    └── api/              # Bộ test kiến trúc (ArchitectureFitnessTests) & integration tests
+```
+
+**Lộ trình đọc code từ trên xuống dưới (cho người mới):**
+
+1. **`apphost.cs` & `apps/Program.cs`** — Hiểu cách toàn hệ thống được lắp ráp và khởi chạy.
+
+2. **`apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/`** — Đọc `ScopedDatabaseSession.cs`, `PostgresUnitOfWork.cs`, `InProcessIntegrationEventBus.cs` để nắm cơ chế transaction theo DI scope và event bus.
+
+3. **`tests/api/ArchitectureFitnessTests.cs`** — Xem các luật kiến trúc đang được bảo vệ tự động.
+
+4. **Đọc trọn 1 module nhỏ (`Notifications` hoặc `Pumi`)** theo chiều: `Endpoints -> UseCases -> Entities -> Infrastructure`.
+
+5. **Đọc cặp module lõi `Ledger` & `Planning`** — Xem cách Facade, Integration Events và các Background Worker tương tác thực tế.
+
+6. **[XePay trên nhánh prototype](https://github.com/KimHuu2486/Pumo/tree/0218245/apps/xepay)** — Xem cách mô phỏng ngân hàng và cơ chế ký HMAC webhook.
+
+## 8. Cấu hình Môi trường & Cách chạy Hệ thống
+
+Chạy `pnpm install --frozen-lockfile` rồi `pnpm dev` tại thư mục gốc. Mở [web sandbox](http://127.0.0.1:5173/Pumo/), [Scalar](http://127.0.0.1:3001/scalar/v1) hoặc [Mailpit](http://127.0.0.1:8025). Các cổng và biến ghi đè được mô tả trong [README của scaffold](../../README.md).
+
+Để thử SMTP ngoài, đặt `Notifications__Email__Host` và các thông số nhà cung cấp trong shell hoặc user-secrets của `apps/Pumo.Api.csproj`. Project đã có `UserSecretsId`. Khi có Host, AppHost bỏ qua Mailpit. Ví dụ cấu hình nằm trong [hướng dẫn SMTP](../../README.md#thử-smtp-thật).
+
+### Lệnh Build & Kiểm thử
+
+```bash
+# Build cả Backend (.NET) và Frontend (Vite)
+pnpm build
+
+# Chạy bộ test kiến trúc & nghiệp vụ Backend (.NET)
+dotnet test Pumo.slnx
+
+# Chạy bộ test Frontend (Vitest)
+pnpm test
+```
+
+## 9. Các thành phần còn thiếu cho Production (Sẽ gắn thêm sau)
+
+Các phương án sau thuộc lộ trình phát triển sau khi nhóm hoàn thiện và kiểm thử nghiệp vụ trên scaffold.
+
+- **Tích hợp dịch vụ ngoài thật (Thay thế mô phỏng):**
+
+  - **AI & OCR thật cho `Pumi`:** Cắm Adapter LLM (Gemini/OpenAI) sau `IPumiTextRecognizer` cho luồng văn bản, đồng thời xây dựng thêm luồng nhận ảnh + OCR thật (kèm Object Storage như S3/R2) để thay thế phần ảnh hóa đơn mẫu ở sandbox.
+
+  - **Cổng Open Banking / Aggregator thật:** Thay thế `Pumo.XePay` bằng kết nối ngân hàng thực tế (Casso, Sepay, hoặc Open Banking API) với cơ chế quản lý OAuth token và đối soát giao dịch định kỳ.
+
+  - **Realtime Push & Mobile Push Notification:** Bổ sung SignalR / SSE để thay thế cơ chế Polling 15 giây trên Web, và tích hợp FCM (Android) / APNs (iOS) vào shell Capacitor cho thông báo đẩy khi đóng app.
+
+  - **Email vận hành:** Nhóm dự kiến chọn Brevo hoặc Resend để gửi thư thật. Nếu dùng SMTP, giữ `SmtpEmailSender` và đổi cấu hình. Nếu dùng API của nhà cung cấp, triển khai adapter cho `IEmailSender`. Mailpit tiếp tục phục vụ kiểm thử local.
+
+- **Bảo mật & Chống tải (Hardening):**
+
+  - **Rate Limiting & Anti-Bruteforce:** Gắn ASP.NET Core Rate Limiter (kết hợp Redis) cho các endpoint nhạy cảm như đăng nhập, gửi OTP, webhook và gọi AI `Pumi`.
+
+  - **Refresh Token Rotation & OAuth thật:** Hoàn thiện luồng đăng nhập Google OAuth thật (hiện Frontend đang có dialog xác nhận mô phỏng) và cơ chế xoay vòng Refresh Token.
+
+- **Giám sát & Vận hành (Observability):**
+
+  - Tích hợp **OpenTelemetry** (Traces, Metrics, Structured Logs) và **Serilog** để theo dõi lỗi xuyên suốt từ `apps/web` → `Pumo.Api` → `PostgreSQL` / AI / Bank API.
+
+## 10. Lộ trình tiến hóa kiến trúc khi Scale hệ thống
+
+Nhờ kiến trúc Modular Monolith và ranh giới `.Contracts` đã được khóa chặt từ đầu, Pumo có thể nâng cấp dần mà không cần đập đi xây lại:
+
+1. **Nâng cấp hệ thống Job Scheduler (Hangfire / Quartz.NET):**
+
+   - Trong prototype, các tác vụ định kỳ chạy qua các `BackgroundService` dựng sẵn trong từng module (`RecurringWorker`, `BudgetPlanWorker`, `ArchiveExpiryWorker`, `EmailDeliveryWorker`, `UnclassifiedDigestWorker`). Khi cần scale nhiều instance, quản lý cron phức tạp hoặc cần giao diện dashboard theo dõi/retry job trực quan, có thể nâng cấp lên Hangfire hoặc Quartz.NET.
+
+2. **Tách dần Module nặng sang Microservice + Transactional Outbox:**
+
+   - Khi lượng người dùng tăng mạnh hoặc cần scale riêng các tác vụ nặng (như `Pumi` xử lý AI/OCR hoặc `Notifications` gửi hàng loạt email/push), có thể nhấc nguyên thư mục `apps/modules/<Module>` ra thành service độc lập.
+
+   - Lúc đó, thay `InProcessIntegrationEventBus` bằng **Transactional Outbox Pattern + Message Broker (RabbitMQ / Kafka)**, và thay các lời gọi Facade nội bộ sang **gRPC / HTTP Client**. Phần lớn luật nghiệp vụ trong `*.Domain` vẫn giữ nguyên, nhưng các luồng ghi xuyên module đang dựa vào một PostgreSQL transaction dùng chung (như `Recurring` ghi giao dịch sang `Ledger` rồi xác nhận kỳ) sẽ cần thiết kế lại cách phối hợp (ví dụ Saga / bù trừ) và xử lý lỗi một phần.
+
+3. **Tối ưu đọc dữ liệu (Caching & Read Replicas):**
+
+   - Gắn **Redis** cache cho các truy vấn đọc nhiều ít đổi (hồ sơ user, danh sách ví, báo cáo tổng hợp theo tháng) và tách riêng Read/Write nếu dữ liệu giao dịch trong `Ledger` phình lớn.

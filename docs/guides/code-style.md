@@ -1,6 +1,6 @@
 # Code style
 
-Dùng TypeScript cho frontend và C# cho API. Tách logic nghiệp vụ khỏi endpoint ASP.NET Core và React component. Kiểm tra dữ liệu đầu vào tại API. Giữ schema dùng ở phía web trong `packages/shared` và kiểm thử cấu trúc phản hồi từ backend. Không đưa database credentials hoặc AI secrets vào frontend.
+Dùng TypeScript cho frontend và C# cho API. Tách logic nghiệp vụ khỏi endpoint ASP.NET Core và React component. Kiểm tra dữ liệu đầu vào tại API. Giữ schema Zod phía web trong `apps/web/src/app/models/` và kiểm thử cấu trúc phản hồi từ backend. Không đưa database credentials hoặc AI secrets vào frontend.
 
 Mỗi file code tự viết có header mô tả trách nhiệm. Mỗi hàm/phương thức, component, hook và hàm test có JSDoc, Python docstring hoặc XML documentation của C# ghi tác dụng, mọi input, output (`void`/`None` nếu phù hợp) và ngoại lệ đáng chú ý. Ví dụ mô tả contract: “Tính số dư sau giao dịch; nhận số dư và số tiền; trả số dư mới; từ chối số tiền không hợp lệ”.
 

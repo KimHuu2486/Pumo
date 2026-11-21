@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Pumo.Planning</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../building-blocks/Pumo.BuildingBlocks.Abstractions/Pumo.BuildingBlocks.Abstractions.csproj" />
+    <ProjectReference Include="../../../shared/Pumo.Shared/Pumo.Shared.csproj" />
+    <ProjectReference Include="../Planning.Domain/Planning.Domain.csproj" />
+    <ProjectReference Include="../Planning.Contracts/Planning.Contracts.csproj" />
+    <ProjectReference Include="../../Ledger/Ledger.Contracts/Ledger.Contracts.csproj" />
+    <ProjectReference Include="../../Notifications/Notifications.Contracts/Notifications.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,246 @@
+// Purpose: Implement EF Core persistence, PBKDF2 password hashing, directory facade and DI registration for Identity.
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pumo.BuildingBlocks.Infrastructure;
+
+namespace Pumo.Identity;
+
+/// <summary>EF Core DbContext owning the 'identity' PostgreSQL schema.</summary>
+public sealed class IdentityDbContext(
+    DbContextOptions<IdentityDbContext> options,
+    ScopedDatabaseSession? session = null) : ModuleDbContext(options, session)
+{
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<Session> Sessions => Set<Session>();
+    public DbSet<Otp> Challenges => Set<Otp>();
+    public DbSet<KnownDevice> KnownDevices => Set<KnownDevice>();
+    public DbSet<ModAction> ModActions => Set<ModAction>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.HasDefaultSchema("identity");
+        model.Entity<KnownDevice>().ToTable("known_devices").HasIndex(x => new { x.AccountId, x.DeviceHash }).IsUnique();
+        model.Entity<KnownDevice>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
+        model.Entity<KnownDevice>().Property(x => x.DeviceHash).HasMaxLength(64);
+        model.Entity<Account>().ToTable("accounts").HasIndex(x => x.Email).IsUnique();
+        model.Entity<Account>().Property(x => x.Role)
+            .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
+        model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
+        model.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
+        model.Entity<ModAction>().ToTable("mod_actions");
+        model.Entity<ModAction>().HasIndex(x => x.CreatedAt);
+    }
+}
+
+/// <summary>ASP.NET Identity v3-compatible PBKDF2-HMAC-SHA512 password hasher with zero web framework dependency.</summary>
+public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
+{
+    private const byte FormatMarker = 0x01;
+    private const uint PrfHmacSha512 = 2;
+    private const int IterationCount = 100_000;
+    private const int SaltSize = 16;
+    private const int SubkeySize = 32;
+
+    public string Hash(string scope, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        Span<byte> salt = stackalloc byte[SaltSize];
+        RandomNumberGenerator.Fill(salt);
+        Span<byte> subkey = stackalloc byte[SubkeySize];
+        Rfc2898DeriveBytes.Pbkdf2(secret, salt, subkey, IterationCount, HashAlgorithmName.SHA512);
+
+        Span<byte> output = stackalloc byte[13 + SaltSize + SubkeySize];
+        output[0] = FormatMarker;
+        BinaryPrimitives.WriteUInt32BigEndian(output.Slice(1, 4), PrfHmacSha512);
+        BinaryPrimitives.WriteInt32BigEndian(output.Slice(5, 4), IterationCount);
+        BinaryPrimitives.WriteInt32BigEndian(output.Slice(9, 4), SaltSize);
+        salt.CopyTo(output.Slice(13, SaltSize));
+        subkey.CopyTo(output.Slice(13 + SaltSize, SubkeySize));
+        return Convert.ToBase64String(output);
+    }
+
+    public bool Verify(string scope, string hashedSecret, string candidate)
+    {
+        if (string.IsNullOrEmpty(hashedSecret) || candidate is null)
+        {
+            return false;
+        }
+
+        byte[] decoded;
+        try
+        {
+            decoded = Convert.FromBase64String(hashedSecret);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        if (decoded.Length < 13 || decoded[0] != FormatMarker)
+        {
+            return false;
+        }
+
+        var prf = BinaryPrimitives.ReadUInt32BigEndian(decoded.AsSpan(1, 4));
+        var iterations = BinaryPrimitives.ReadInt32BigEndian(decoded.AsSpan(5, 4));
+        var saltLength = BinaryPrimitives.ReadInt32BigEndian(decoded.AsSpan(9, 4));
+        if (iterations <= 0 || saltLength < 16 || decoded.Length <= 13 + saltLength)
+        {
+            return false;
+        }
+
+        var algorithm = prf switch
+        {
+            1 => HashAlgorithmName.SHA256,
+            2 => HashAlgorithmName.SHA512,
+            _ => default
+        };
+        if (algorithm.Name is null)
+        {
+            return false;
+        }
+
+        var subkeyLength = decoded.Length - 13 - saltLength;
+        var salt = decoded.AsSpan(13, saltLength);
+        var expectedSubkey = decoded.AsSpan(13 + saltLength, subkeyLength);
+        var actualSubkey = Rfc2898DeriveBytes.Pbkdf2(candidate, salt, iterations, algorithm, subkeyLength);
+        return CryptographicOperations.FixedTimeEquals(actualSubkey, expectedSubkey);
+    }
+}
+
+/// <summary>EF Core implementation of IIdentityStore.</summary>
+internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
+{
+    public Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct) =>
+        db.Accounts.SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct) =>
+        db.Accounts.SingleOrDefaultAsync(x => x.Email == email, ct);
+
+    public Task<string?> FindEmailByIdAsync(Guid id, bool userRoleOnly, CancellationToken ct) =>
+        db.Accounts
+            .Where(x => x.Id == id && (!userRoleOnly || x.Role == AccountRole.User))
+            .Select(x => (string?)x.Email)
+            .SingleOrDefaultAsync(ct);
+
+    public Task<bool> EmailExistsAsync(string email, CancellationToken ct) =>
+        db.Accounts.AnyAsync(x => x.Email == email, ct);
+
+    public Task AddAccountAsync(Account account, CancellationToken ct)
+    {
+        db.Accounts.Add(account);
+        return Task.CompletedTask;
+    }
+
+    public Task<int> CountChallengesSinceAsync(string email, DateTimeOffset since, CancellationToken ct) =>
+        db.Challenges.CountAsync(x => x.Email == email && x.CreatedAt > since, ct);
+
+    public Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct) =>
+        db.Challenges
+            .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Consumed, true), ct);
+
+    public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
+        db.Challenges
+            .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
+            .OrderByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+    public Task AddChallengeAsync(Otp challenge, CancellationToken ct)
+    {
+        db.Challenges.Add(challenge);
+        return Task.CompletedTask;
+    }
+
+    public Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct) =>
+        db.KnownDevices.SingleOrDefaultAsync(x => x.AccountId == accountId && x.DeviceHash == deviceHash, ct);
+
+    public Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct) =>
+        db.KnownDevices.AnyAsync(x => x.AccountId == accountId, ct);
+
+    public Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct)
+    {
+        db.KnownDevices.Add(device);
+        return Task.CompletedTask;
+    }
+
+    public Task AddSessionAsync(Session session, CancellationToken ct)
+    {
+        db.Sessions.Add(session);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> IsSessionActiveAsync(
+        Guid accountId,
+        Guid sessionId,
+        AccountRole expectedRole,
+        DateTimeOffset now,
+        CancellationToken ct) =>
+        (from session in db.Sessions
+         join account in db.Accounts on session.AccountId equals account.Id
+         where session.Id == sessionId &&
+               account.Id == accountId &&
+               !account.Locked &&
+               account.Role == expectedRole &&
+               session.RevokedAt == null &&
+               session.ExpiresAt > now
+         select session.Id).AnyAsync(ct);
+
+    public Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct) =>
+        db.Sessions
+            .Where(x => x.AccountId == accountId && x.RevokedAt == null && (sessionId == null || x.Id == sessionId))
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, revokedAt), ct);
+
+    public Task<List<AccountSummary>> SearchUsersAsync(string normalizedQuery, CancellationToken ct) =>
+        db.Accounts.AsNoTracking()
+            .Where(x => x.Role == AccountRole.User &&
+                        (x.Email.Contains(normalizedQuery) || x.Name.ToLower().Contains(normalizedQuery)))
+            .OrderBy(x => x.Email)
+            .Take(100)
+            .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked))
+            .ToListAsync(ct);
+
+    public Task AddModActionAsync(ModAction action, CancellationToken ct)
+    {
+        db.ModActions.Add(action);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
+        db.ModActions.AsNoTracking()
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(100)
+            .Select(x => new ModerationEntry(x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt))
+            .ToListAsync(ct);
+
+    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
+/// <summary>Cross-module directory adapter exposing account email lookups via Identity.Contracts.</summary>
+public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDirectory
+{
+    public Task<string?> FindEmailAsync(Guid userId, CancellationToken ct = default) =>
+        db.Accounts.AsNoTracking()
+            .Where(x => x.Id == userId)
+            .Select(x => (string?)x.Email)
+            .SingleOrDefaultAsync(ct);
+}
+
+/// <summary>DI registration entry point for the Identity bounded context.</summary>
+public static class IdentityModule
+{
+    public static IServiceCollection AddIdentityModule(this IServiceCollection services)
+    {
+        services.AddModuleDbContext<IdentityDbContext>("identity");
+        services.AddScoped<IIdentityStore, EfIdentityStore>();
+        services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
+        services.AddScoped<SessionService>();
+        services.AddScoped<VerificationService>();
+        services.AddScoped<AccountService>();
+        services.AddScoped<ModerationService>();
+        services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
+        return services;
+    }
+}
