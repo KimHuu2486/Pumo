@@ -41,18 +41,20 @@ def export_pdfs(root: Path, key: str, *, stems: tuple[str, ...] = ("report", "ai
             validate_sources(root, entry.get(category, {}))
             expected.update(entry.get(category, {}))
     validate_history_refs(root, key, state, stems)
-    teacher = template_config(root, key).get("pdfRenderer") == "weasyprint"
-    helper = local_path(root, "scripts/docs/print-weasy.py" if teacher else "scripts/docs/print-pdf.mjs")
-    stylesheet = local_path(root, "scripts/docs/templates/template0.css" if teacher else "scripts/docs/templates/report.css")
-    for source in (helper, stylesheet):
+    use_weasyprint = template_config(root, key).get("pdfRenderer") == "weasyprint"
+    helper = local_path(root, "scripts/docs/print-weasy.py" if use_weasyprint else "scripts/docs/print-pdf.mjs")
+    render_sources = [helper]
+    if not use_weasyprint:
+        render_sources.append(local_path(root, "scripts/docs/templates/report.css"))
+    for source in render_sources:
         if not source.is_file():
             raise ValueError(f"Thiếu nguồn xuất PDF: {source.relative_to(root)}")
         expected[source.relative_to(root).as_posix()] = digest(source)
     validate_sources(root, expected)
     node = shutil.which("node")
-    if not teacher and not node:
+    if not use_weasyprint and not node:
         raise ValueError("PDF Chromium cần Node đã cài; không tự cài công cụ")
-    if teacher:
+    if use_weasyprint:
         candidates = [root / ".tools/reporting-venv/bin/python", Path(__file__).resolve().parents[1] / ".tools/reporting-venv/bin/python"]
         python = next((path for path in candidates if path.is_file()), None)
         if python is None:
@@ -80,10 +82,11 @@ def export_pdfs(root: Path, key: str, *, stems: tuple[str, ...] = ("report", "ai
             (folder / pdf.name).replace(pdf)
             entry = state[stem]
             entry["artifacts"][pdf.relative_to(root).as_posix()] = digest(pdf)
-            for source in (helper, stylesheet):
+            for source in render_sources:
                 relative = source.relative_to(root).as_posix()
                 entry["sources"][relative] = expected[relative]
-            entry.setdefault("details", {})["pdfRenderer"] = "WeasyPrint 70.0 Letter from recorded HTML" if teacher else "Chromium A4 from recorded HTML"
+            renderer = "WeasyPrint 70.0" if use_weasyprint else "Chromium A4"
+            entry.setdefault("details", {})["pdfRenderer"] = f"{renderer} from recorded HTML"
         write_output(root, state_path, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
     print("Đã xuất " + ", ".join(f"{stem}.pdf" for stem in stems) + " từ HTML hiện tại.")
 

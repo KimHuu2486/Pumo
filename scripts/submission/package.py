@@ -295,7 +295,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--template", choices=tuple(SECTIONS), default="template0")
     parser.add_argument("--draft", action="store_true")
-    parser.add_argument("--pdf", action="store_true", help="In 3 PDF A4 từ HTML bằng Chromium đã cài trước khi đóng gói")
+    parser.add_argument("--pdf", action="store_true", help="In 3 PDF từ HTML bằng công cụ đã cấu hình cho template trước khi đóng gói")
     args = parser.parse_args()
     try:
         root = args.root.resolve()

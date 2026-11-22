@@ -65,10 +65,12 @@
     "template2": {
       "directory": "docs/template2-design",
       "title": "Software Design",
-      "startRef": null,
-      "endRef": null,
+      "startRef": "5665c796e86032b5e45a382255cb2ee4dfebe44f",
+      "endRef": "07419f78a636fdc091498f8a44e91e2dbf6dba0f",
       "fromRoot": false,
-      "reviewConfirmed": false
+      "reviewConfirmed": false,
+      "presentation": "teacher",
+      "pdfRenderer": "weasyprint"
     },
     "template3": {
       "directory": "docs/template3-testing",
