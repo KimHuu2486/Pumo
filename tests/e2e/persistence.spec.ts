@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   login,
   fillExpense,
+  quickAddButton,
   saveExpense,
   readLedger,
   requestReset,
@@ -147,7 +148,7 @@ async function loginFailure({ page }: { page: Page }): Promise<void> {
   });
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(
-    page.getByRole('heading', { name: 'Báo cáo', exact: true }),
+    page.getByRole('heading', { name: 'Báo cáo thu chi', exact: true }),
   ).toBeVisible();
 }
 test('does not authenticate before the session marker is saved', loginFailure);
@@ -242,7 +243,7 @@ async function staleTab({ page }: { page: Page }): Promise<void> {
   await page
     .getByRole('button', { name: 'Tải lại dữ liệu', exact: true })
     .click();
-  await expect(page.locator('.header-quick-add')).toBeVisible();
+  await expect(quickAddButton(page)).toBeVisible();
   await fillExpense(page, '20000');
   await saveExpense(page);
   expect((await readLedger(page)).transactions).toHaveLength(

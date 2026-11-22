@@ -244,11 +244,15 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
       icon: string | null;
     } {
       const style = getComputedStyle(element);
+      const iconElement = element.querySelector('.wallet-icon-pill img.icon');
       return {
         background: style.backgroundColor,
         color: style.color,
         border: style.borderTopColor,
-        icon: element.querySelector('.wallet-icon-pill svg')?.innerHTML ?? null,
+        icon:
+          iconElement?.getAttribute('src') ??
+          element.querySelector('.wallet-icon-pill svg')?.innerHTML ??
+          null,
       };
     }
   });

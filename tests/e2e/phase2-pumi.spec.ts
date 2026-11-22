@@ -1,6 +1,6 @@
 /** Purpose: Exercise deterministic Pumi integration boundaries and verify that drafts never bypass the shared ledger. */
 import { test, expect, type Page } from '@playwright/test';
-import { login, readOwnerLedger } from './prototype-helpers';
+import { login, pinDemoClock, readOwnerLedger } from './prototype-helpers';
 
 /** Send an editable supported request. @param page Current page. @param text Supported request. @returns Completion after a visible response. */
 async function ask(page: Page, text: string): Promise<void> {
@@ -11,6 +11,7 @@ async function ask(page: Page, text: string): Promise<void> {
 
 /** Query, compare and hand off a suggestion without implicitly changing money. @param context Isolated browser. @returns Verified actual answers. */
 async function queries({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/pumi');
   const before = await readOwnerLedger(page);
   await ask(page, 'Ví Tiền mặt còn bao nhiêu?');
@@ -71,11 +72,11 @@ async function receipts({ page }: { page: Page }): Promise<void> {
     .click();
   expect((await readOwnerLedger(page)).transactions).toHaveLength(24);
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
-  await page.getByRole('button', { name: 'Chụp', exact: true }).click();
+  await page.getByRole('button', { name: 'Dùng ảnh mẫu', exact: true }).click();
   await page.getByRole('button', { name: 'Xem lại', exact: true }).click();
   await page.getByRole('button', { name: 'Chụp lại', exact: true }).click();
   await expect(page.locator('.capture-frame')).toBeVisible();
-  await page.getByRole('button', { name: 'Chụp', exact: true }).click();
+  await page.getByRole('button', { name: 'Dùng ảnh mẫu', exact: true }).click();
   await page.getByRole('button', { name: 'Xem lại', exact: true }).click();
   await page.getByRole('button', { name: 'Dùng ảnh', exact: true }).click();
   await page

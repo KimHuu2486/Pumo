@@ -7,6 +7,7 @@ import {
   confirmPreview,
   login,
   pinDemoClock,
+  quickAddButton,
   readOwnerLedger,
 } from './prototype-helpers';
 
@@ -105,7 +106,7 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   });
   expect(created.transactions).toEqual(initial.transactions);
   expect(created.manualUsage).toEqual(initial.manualUsage);
-  await page.locator('.header-quick-add').click();
+  await quickAddButton(page).click();
   await page.getByLabel('Số tiền', { exact: true }).fill('30000');
   await page.getByLabel('Ví nguồn', { exact: true }).selectOption(source.id);
   await page

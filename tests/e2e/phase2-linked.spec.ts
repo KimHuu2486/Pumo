@@ -253,7 +253,16 @@ async function syncFailure({ page }: { page: Page }): Promise<void> {
     .click();
   await expect(page.getByRole('alert')).toContainText('Chưa thể đồng bộ');
   const failed = await readOwnerLedger(page);
-  expect(failed.sources).toEqual(before.sources);
+  expect(failed.sources).toEqual(
+    before.sources.map(
+      /** Mark only the failed linked source as awaiting reconciliation while preserving its balance. @param source Source wallet. @returns Expected source snapshot. */ (
+        source,
+      ) =>
+        source.linkedAccountId === 'bank-a'
+          ? { ...source, awaitingReconciliation: true }
+          : source,
+    ),
+  );
   expect(failed.transactions).toEqual(before.transactions);
   expect(
     failed.notifications.some(
@@ -269,6 +278,13 @@ async function syncFailure({ page }: { page: Page }): Promise<void> {
   await sync(page, 'Ngân hàng A');
   const retried = await readOwnerLedger(page);
   expect(retried.transactions).toHaveLength(before.transactions.length + 1);
+  expect(
+    retried.sources.find(
+      /** Locate the retried linked bank account. @param source Source wallet. @returns Match flag. */ (
+        source,
+      ) => source.linkedAccountId === 'bank-a',
+    )?.awaitingReconciliation,
+  ).toBe(false);
   expect(
     retried.notifications
       .filter(

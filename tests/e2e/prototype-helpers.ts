@@ -177,10 +177,18 @@ export async function allocate(page: Page, amount = '200000'): Promise<void> {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
+/** Locate the visible quick-add transaction trigger for the active desktop or mobile viewport. @param page Browser page. @returns Active quick-add button locator. */
+export function quickAddButton(page: Page): Locator {
+  const width = page.viewportSize()?.width ?? 1280;
+  return page.locator(
+    width <= 767 ? '.mobile-bottom-fab' : '.header-quick-add',
+  );
+}
+
 /** Open and fill a quick expense draft from the shell header. @param page Browser page. @param amount Raw VND amount. @returns Filled draft without saving. */
 export async function fillExpense(page: Page, amount = '50000'): Promise<void> {
   await page.goto('./#/overview');
-  await page.locator('.header-quick-add').click();
+  await quickAddButton(page).click();
   await page.getByLabel('Số tiền', { exact: true }).fill(amount);
   await page
     .getByLabel('Mục đích chi', { exact: true })

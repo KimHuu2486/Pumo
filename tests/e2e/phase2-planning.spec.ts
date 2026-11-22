@@ -52,6 +52,7 @@ async function recurringInputs({ page }: { page: Page }): Promise<void> {
   await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
   await internet.getByRole('button', { name: 'Xử lý kỳ', exact: true }).click();
   await page
+    .getByRole('dialog')
     .getByRole('button', { name: 'Ghi giao dịch mới', exact: true })
     .click();
   await page.getByLabel('Số tiền', { exact: true }).fill('12000');
@@ -154,6 +155,7 @@ test(
 
 /** Classify a synced payment and confirm an occurrence together. @param context Browser fixture. @returns Verified imported transaction and linked balance invariants. */
 async function linkedRecurring({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/wallets/sources');
   await page
     .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })

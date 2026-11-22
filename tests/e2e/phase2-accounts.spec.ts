@@ -87,6 +87,7 @@ async function moderation({ page }: { page: Page }): Promise<void> {
     .getByRole('button', { name: 'Đóng', exact: true })
     .first()
     .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Khóa tài khoản', exact: true })
     .click();
