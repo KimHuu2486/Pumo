@@ -38,8 +38,17 @@ namespace Pumo.Pumi.Migrations
                     b.Property<bool>("Cancelled")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool?>("IsExpense")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Merchant")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("ReceiptDate")
+                        .HasColumnType("date");
 
                     b.Property<Guid>("RequestId")
                         .HasColumnType("uuid");

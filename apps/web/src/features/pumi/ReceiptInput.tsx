@@ -2,10 +2,12 @@
 import { useEffect, useRef, useState, type JSX, type ChangeEvent } from 'react';
 import mealImage from '../../assets/receipts/meal-sample.png';
 import bookImage from '../../assets/receipts/book-sample.png';
+import { apiMode } from '../../app/data/api-client';
 interface Props {
   onRecognize: (
     sample: 'meal' | 'book' | 'unknown',
     fingerprint: string,
+    file: File,
   ) => Promise<void>;
   onCancel: () => void;
 }
@@ -15,6 +17,7 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
   const [hash, setHash] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef<File | null>(null);
   const previewRef = useRef('');
   const generationRef = useRef(0);
   useEffect(
@@ -32,16 +35,25 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
     const generation = ++generationRef.current;
     setError('');
     setHash('');
+    fileRef.current = null;
     if (previewRef.current) {
       URL.revokeObjectURL(previewRef.current);
       previewRef.current = '';
       setUrl('');
     }
     if (
-      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-      file.size > 2 * 1024 * 1024
+      !(
+        apiMode
+          ? ['image/jpeg', 'image/png']
+          : ['image/jpeg', 'image/png', 'image/webp']
+      ).includes(file.type) ||
+      file.size > (apiMode ? 5 : 2) * 1024 * 1024
     ) {
-      setError('Chọn ảnh JPG, PNG hoặc WebP tối đa 2 MB.');
+      setError(
+        apiMode
+          ? 'Chọn JPEG hoặc PNG tối đa 5 MB.'
+          : 'Chọn ảnh JPG, PNG hoặc WebP tối đa 2 MB.',
+      );
       event.target.value = '';
       return;
     }
@@ -58,6 +70,7 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
         .join('');
       previewRef.current = URL.createObjectURL(file);
       setUrl(previewRef.current);
+      fileRef.current = file;
       setHash(fingerprint);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Chưa đọc được ảnh');
@@ -65,7 +78,7 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
   }
   /** Match content identity independently from the upload name. @returns Completion. */
   async function recognize(): Promise<void> {
-    if (!hash) return;
+    if (!hash || !fileRef.current) return;
     setBusy(true);
     setError('');
     try {
@@ -78,6 +91,7 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
             ? 'book'
             : 'unknown',
         hash,
+        fileRef.current,
       );
     } catch (error) {
       setError(
@@ -89,10 +103,15 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
   }
   return (
     <div className="phase2-card">
-      <h2>Nhận diện mẫu từ ảnh hóa đơn</h2>
+      <h2>
+        {apiMode
+          ? 'Nhận diện hóa đơn với Gemini'
+          : 'Nhận diện mẫu từ ảnh hóa đơn'}
+      </h2>
       <p>
-        Tải JPG, PNG hoặc WebP tối đa 2 MB. Ảnh chỉ được giữ trong phiên đang
-        mở.
+        {apiMode
+          ? 'Chọn JPEG hoặc PNG tối đa 5 MB. Bấm nhận diện để gửi ảnh đến Gemini.'
+          : 'Tải JPG, PNG hoặc WebP tối đa 2 MB. Ảnh chỉ được giữ trong phiên đang mở.'}
       </p>
       <div className="phase2-actions">
         <a className="text-button" href={mealImage} download="meal-sample.png">
@@ -106,7 +125,9 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
       <input
         id="receipt-upload"
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={
+          apiMode ? 'image/jpeg,image/png' : 'image/jpeg,image/png,image/webp'
+        }
         onChange={
           /** Read a selected image. @param event Input event. @returns No value. */ (
             event,
@@ -135,7 +156,7 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
             }
           }
         >
-          Nhận diện mẫu
+          {apiMode ? 'Nhận diện hóa đơn' : 'Nhận diện mẫu'}
         </button>
       </div>
       {error && (

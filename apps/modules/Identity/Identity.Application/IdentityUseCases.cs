@@ -18,6 +18,7 @@ public interface IPasswordHasherPort
 /// <summary>Persistence port for Identity aggregates, sessions, OTP challenges and moderation logs.</summary>
 public interface IIdentityStore
 {
+    Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct);
     Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct);
     Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct);
     Task<string?> FindEmailByIdAsync(Guid id, bool userRoleOnly, CancellationToken ct);
@@ -64,6 +65,17 @@ public sealed class SessionService(
     =>
         throw new NotImplementedException("TODO: Pumo.Identity.SessionService.LoginAsync");
 
+    /// <summary>Authenticates or provisions a User account via a verified Google ID token.</summary>
+    public Task<SessionSummary?> LoginGoogleAsync(
+        string subject,
+        string email,
+        string? displayName,
+        bool authoritativeEmail,
+        string deviceId,
+        CancellationToken ct = default)
+    =>
+        throw new NotImplementedException("TODO: Pumo.Identity.SessionService.LoginGoogleAsync");
+
     /// <summary>Checks whether a signed JWT refers to an active, unlocked session matching the role.</summary>
     public async Task<bool> IsActiveAsync(Guid accountId, Guid sessionId, string role, CancellationToken ct = default)
     {
@@ -97,7 +109,8 @@ public sealed class VerificationService(
         string? name,
         string? password,
         bool reset,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<VerificationCode, CancellationToken, Task>? deliver = null)
     =>
         throw new NotImplementedException("TODO: Pumo.Identity.VerificationService.RequestCodeAsync");
 

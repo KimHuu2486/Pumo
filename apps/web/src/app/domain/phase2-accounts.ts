@@ -27,6 +27,7 @@ export type AccountCommand =
     }
   | {
       type: 'account.google';
+      credential?: string;
       email: string;
       outcome: 'confirm' | 'cancel' | 'fail';
     }

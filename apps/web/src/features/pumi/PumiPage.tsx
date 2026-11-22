@@ -5,6 +5,7 @@ import {
   confirmPumiDraft,
   fetchPumiDailyUsage,
   recognizePumiTextDraft,
+  recognizeReceipt,
 } from '../../app/adapters/http/pumi-api';
 import { apiMode, screenDate } from '../../app/data/api-client';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
@@ -167,6 +168,7 @@ export function PumiPage({
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const receiptRequest = useRef<{ key: string; id: string } | null>(null);
   const chat = useRef<HTMLElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -252,8 +254,6 @@ export function PumiPage({
     update(turn.id, { status: 'pending', error: undefined });
     try {
       if (apiMode) {
-        if (turn.kind === 'receipt')
-          throw new Error('Nhận diện hóa đơn chưa được kết nối.');
         const directAnswer = resolveLiveApiQuery(ledger, turn.text, prepared);
         if (directAnswer) {
           update(turn.id, { result: directAnswer, status: 'ready' });
@@ -351,11 +351,93 @@ export function PumiPage({
       'text',
     );
   }
-  /** Recognize known content while leaving image lifecycle with the upload component. @param sample Catalog identity. @param fingerprint Content hash. @returns Completion. */
+  /** Recognize receipt content via Gemini API in API mode or sample catalog in sandbox mode.
+   * @param sample Catalog identity.
+   * @param fingerprint Content hash.
+   * @param file Receipt image blob to submit in API mode.
+   * @returns Completion.
+   */
   async function receipt(
     sample: 'meal' | 'book' | 'unknown',
     fingerprint: string,
+    file: Blob,
   ): Promise<void> {
+    if (apiMode) {
+      if (pending.current) return;
+      pending.current = true;
+      setBusy(true);
+      try {
+        const digest = await crypto.subtle.digest(
+          'SHA-256',
+          await file.arrayBuffer(),
+        );
+        const key = Array.from(
+          new Uint8Array(digest),
+          /** Formats one hash byte as two hex characters. @param b Byte value. @returns Two-character hex string. */ (
+            b,
+          ) => b.toString(16).padStart(2, '0'),
+        ).join('');
+        if (receiptRequest.current?.key !== key) {
+          receiptRequest.current = { key, id: crypto.randomUUID() };
+        }
+        const id = receiptRequest.current.id;
+        const draft = await recognizeReceipt(token, id, file);
+        const { sourceId, purposeId } = inferDraftTargets(
+          ledger,
+          draft.merchant ?? '',
+        );
+        const missing = [
+          !draft.amountVnd && 'số tiền',
+          !draft.receiptDate && 'ngày',
+          draft.isExpense == null && 'loại thu/chi',
+          !draft.merchant && 'nơi bán',
+        ].filter(Boolean);
+        const result: PumiResult = {
+          kind: 'draft',
+          message: missing.length
+            ? `Chưa đọc được ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi ghi sổ.`
+            : 'Kiểm tra số tiền, ngày, loại giao dịch và nơi bán trước khi ghi sổ.',
+          draft: {
+            type: draft.isExpense === false ? 'recordIncome' : 'recordExpense',
+            amount: draft.amountVnd ?? 0,
+            sourceId,
+            purposeId,
+            date: draft.receiptDate ?? screenDate(''),
+            note: draft.merchant ?? '',
+            origin: 'pumi',
+          },
+        };
+        setTurns(
+          /** Appends the recognized receipt turn to the conversation. @param current Retained messages. @returns Updated messages. */ (
+            current,
+          ) => [
+            ...current,
+            {
+              id,
+              operationId: crypto.randomUUID(),
+              text: 'Ảnh hóa đơn',
+              result,
+              remoteDraftId: draft.id,
+              status: 'ready',
+              fingerprint: key,
+              kind: 'receipt',
+            },
+          ],
+        );
+        receiptRequest.current = null;
+        setMode('text');
+        void fetchPumiDailyUsage(token)
+          .then(setRemoteUsage)
+          .catch(
+            /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
+              undefined,
+          );
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+      return;
+    }
     await append(
       'Ảnh hóa đơn',
       prepareReceiptDraft(ledger, sample),
@@ -613,9 +695,10 @@ export function PumiPage({
                 setMode('receipt')
             }
             onUse={
-              /** Prepare the reviewed mock receipt. @param sample Known receipt. @returns Completion. */ (
+              /** Prepare the reviewed receipt image. @param sample Known receipt. @param file Captured receipt blob. @returns Completion. */ (
                 sample,
-              ) => receipt(sample, `capture:${sample}`)
+                file,
+              ) => receipt(sample, `capture:${sample}`, file)
             }
           />
         )}

@@ -53,11 +53,31 @@ public sealed class LocalHeuristicTextRecognizer : IPumiTextRecognizer
 /// <summary>DI registration entry point for the Pumi bounded context.</summary>
 public static class PumiModule
 {
-    public static IServiceCollection AddPumiModule(this IServiceCollection services)
+    public static IServiceCollection AddPumiModule(this IServiceCollection services, string? geminiKey = null, string? model = null)
     {
         services.AddModuleDbContext<PumiDbContext>("pumi");
         services.AddScoped<IDraftStore, EfDraftStore>();
-        services.AddSingleton<IPumiTextRecognizer, LocalHeuristicTextRecognizer>();
+        if (string.IsNullOrWhiteSpace(geminiKey))
+        {
+            services.AddSingleton<IPumiTextRecognizer, LocalHeuristicTextRecognizer>();
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                throw new InvalidOperationException("Cần cấu hình Pumi:GeminiModel khi bật Gemini.");
+            }
+
+            services.AddHttpClient<GeminiRecognizer>(client =>
+            {
+                client.BaseAddress = new Uri($"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");
+                client.DefaultRequestHeaders.Add("x-goog-api-key", geminiKey);
+                client.Timeout = TimeSpan.FromSeconds(20);
+            });
+            services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
+            services.AddScoped<IReceiptRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
+        }
+
         services.AddScoped<DraftService>();
         services.AddScoped<DraftWorkflow>();
         return services;
