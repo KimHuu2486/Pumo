@@ -345,7 +345,11 @@ export function WalletManager({
           transactions: [],
           version: 0,
         });
-        setNotice('Đã đồng bộ biến động mới từ XePay.');
+        setNotice(
+          source.provider === 'sepay'
+            ? 'Đã đồng bộ biến động mới từ SePay.'
+            : 'Đã đồng bộ biến động mới từ XePay.',
+        );
       } catch (failure) {
         setError(failureMessage(failure));
       } finally {
@@ -522,7 +526,11 @@ export function WalletManager({
                   void syncSource(source)
               }
             >
-              {apiMode ? 'Đồng bộ XePay' : 'Đồng bộ mô phỏng'}
+              {apiMode
+                ? source.provider === 'sepay'
+                  ? 'Đồng bộ SePay'
+                  : 'Đồng bộ XePay'
+                : 'Đồng bộ mô phỏng'}
             </button>
           )}
           {source.mode === 'linked' && source.linkedAccountId && (
@@ -1746,7 +1754,54 @@ function CustomizeForm({
   );
 }
 
-/** Renders the link form component.
+interface SePayStatusDto {
+  oAuthEnabled: boolean;
+  xePayEnabled: boolean;
+  connected: boolean;
+  connectedAt: string | null;
+  webhookRegistered: boolean;
+}
+
+interface LinkAccountOption {
+  id: string;
+  name: string;
+  balance: number;
+  sourceType: 'bank' | 'ewallet';
+}
+
+/** Maps a bank provider account snapshot into a wallet link option.
+ * @param provider Provider identifier (`sepay` or `xepay`).
+ * @param row Raw account snapshot from the API.
+ * @returns Normalized link account option.
+ */
+function mapProviderAccount(
+  provider: 'sepay' | 'xepay',
+  row: { id: string; name: string; balanceVnd: number },
+): LinkAccountOption {
+  return {
+    id: row.id,
+    name: row.name,
+    balance: row.balanceVnd,
+    sourceType:
+      provider === 'xepay' &&
+      ['nono', 'zolapay', 'shopipay'].includes(row.id.split('-')[0] ?? '')
+        ? 'ewallet'
+        : 'bank',
+  };
+}
+
+/** Computes the SePay OAuth 2.0 popup callback URI for the active web origin.
+ * @returns Absolute callback URL pointing to `sepay-callback.html`.
+ */
+function getSePayRedirectUri(): string {
+  const baseUrl = import.meta.env.BASE_URL || '/';
+  return new URL(
+    'sepay-callback.html',
+    new URL(baseUrl, window.location.origin),
+  ).toString();
+}
+
+/** Renders the link form component supporting multi-user SePay OAuth 2.0 and XePay demo accounts.
  * @returns Rendered interface.
  */
 function LinkForm({
@@ -1756,77 +1811,373 @@ function LinkForm({
   onClose,
 }: WorkflowProps & { wallet?: Wallet }): JSX.Element {
   const { token } = useWorkspace();
-  const [accounts, setAccounts] = useState(apiMode ? [] : catalog);
+  const [provider, setProvider] = useState<'sepay' | 'xepay'>(
+    apiMode ? 'sepay' : 'xepay',
+  );
+  const [sePayStatus, setSePayStatus] = useState<SePayStatusDto | null>(null);
+  const [accounts, setAccounts] = useState<LinkAccountOption[]>(
+    apiMode ? [] : catalog,
+  );
   const [accountId, setAccountId] = useState(apiMode ? '' : 'bank-a');
   const [name, setName] = useState(wallet?.name ?? '');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(apiMode);
+  const [authorizing, setAuthorizing] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [opening, setOpening] = useState(false);
   const [institution, setInstitution] = useState('techcumbank');
+  const oauthCleanupRef = useRef<(() => void) | null>(null);
+  const sourcesRef = useRef(ledger.sources);
 
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Keeps the latest source wallet list accessible inside async OAuth callbacks. @returns No value. */ () => {
+      sourcesRef.current = ledger.sources;
+    },
+    [ledger.sources],
+  );
+
+  useEffect(
+    /** Cleans up any active OAuth popup listener when the dialog unmounts. @returns Cleanup callback. */ () => {
+      return /** Releases popup listener and timer. @returns No value. */ () => {
+        oauthCleanupRef.current?.();
+        oauthCleanupRef.current = null;
+      };
+    },
+    [],
+  );
+
+  /** Finds the first unlinked account identifier in the provided list.
+   * @param options Candidate provider accounts.
+   * @returns Account identifier or empty string.
+   */
+  function pickFirstUnlinked(options: LinkAccountOption[]): string {
+    return (
+      options.find(
+        /** Checks whether the provider account is not yet linked. @param item Candidate account. @returns Whether unlinked. */ (
+          item,
+        ) =>
+          !sourcesRef.current.some(
+            /** Matches active source wallets linked to the account. @param source Existing source wallet. @returns Whether linked. */ (
+              source,
+            ) =>
+              source.linkedAccountId === item.id && source.status !== 'deleted',
+          ),
+      )?.id ?? ''
+    );
+  }
+
+  /** Loads unlinked accounts from the selected banking provider.
+   * @param targetProvider Provider identifier (`sepay` or `xepay`).
+   * @returns Mapped account options.
+   */
+  async function fetchProviderAccounts(
+    targetProvider: 'sepay' | 'xepay',
+  ): Promise<LinkAccountOption[]> {
+    const rows = await api<{ id: string; name: string; balanceVnd: number }[]>(
+      `/api/v1/${targetProvider}/accounts`,
+      token,
+    );
+    return rows.map(
+      /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
+        row,
+      ) => mapProviderAccount(targetProvider, row),
+    );
+  }
+
+  useEffect(
+    /** Synchronizes SePay status and initial provider accounts on mount. @returns Cleanup callback when needed. */ () => {
       if (!apiMode) return;
-      const controller = new AbortController();
-      void api<{ id: string; name: string; balanceVnd: number }[]>(
-        '/api/v1/xepay/accounts',
-        token,
-      )
+      let cancelled = false;
+      void api<SePayStatusDto>('/api/v1/sepay/status', token)
         .then(
-          /** Handles the resolved result. @param rows Records returned by the query. @returns Value for the next step. */ (
-            rows,
+          /** Selects the initial provider and loads available accounts. @param status SePay status snapshot. @returns Promise resolving after loading accounts. */ async (
+            status,
           ) => {
-            if (controller.signal.aborted) return;
-            const options = rows.map(
-              /** Transforms one element for the caller. @param row Current record in the list. @returns Transformed element. */ (
-                row,
-              ) => ({
-                id: row.id,
-                name: row.name,
-                balance: row.balanceVnd,
-                sourceType: ['nono', 'zolapay', 'shopipay'].includes(
-                  row.id.split('-')[0] ?? '',
-                )
-                  ? ('ewallet' as const)
-                  : ('bank' as const),
-              }),
-            );
-            setAccounts(options);
-            setAccountId(
-              options.find(
-                /** Matches the record being looked up.
-                 * @param item Current item in the collection.
-                 * @returns Whether the record matches.
-                 */
-                (item) =>
-                  !ledger.sources.some(
-                    /** Checks whether this entry meets the condition.
-                     * @param source Source wallet.
-                     * @returns Whether the entry matches.
-                     */
-                    (source) => source.linkedAccountId === item.id,
-                  ),
-              )?.id ?? '',
-            );
+            if (cancelled) return;
+            setSePayStatus(status);
+            const initialProvider: 'sepay' | 'xepay' =
+              status.oAuthEnabled || !status.xePayEnabled ? 'sepay' : 'xepay';
+            setProvider(initialProvider);
+            if (initialProvider === 'xepay' || status.connected) {
+              const rows = await api<
+                { id: string; name: string; balanceVnd: number }[]
+              >(`/api/v1/${initialProvider}/accounts`, token);
+              if (cancelled) return;
+              const options = rows.map(
+                /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
+                  row,
+                ) => mapProviderAccount(initialProvider, row),
+              );
+              setAccounts(options);
+              setAccountId(
+                options.find(
+                  /** Checks whether the account is not yet linked. @param item Candidate account. @returns Whether unlinked. */ (
+                    item,
+                  ) =>
+                    !sourcesRef.current.some(
+                      /** Checks active wallets for an existing link. @param source Existing source wallet. @returns Whether linked. */ (
+                        source,
+                      ) =>
+                        source.linkedAccountId === item.id &&
+                        source.status !== 'deleted',
+                    ),
+                )?.id ?? '',
+              );
+            }
           },
         )
         .catch(
-          /** Handles a rejected asynchronous operation. @param failure Error raised by the operation. @returns Recovery result, if any. */ (
+          /** Handles a rejected status or account fetch. @param failure Error raised by the API call. @returns No value. */ (
             failure: unknown,
           ) => {
-            if (!controller.signal.aborted) setError(failureMessage(failure));
+            if (!cancelled) setError(failureMessage(failure));
           },
         )
         .finally(
-          /** Runs the callback for the current operation. @returns No value. */ () => {
-            if (!controller.signal.aborted) setLoading(false);
+          /** Clears initial loading indicator. @returns No value. */ () => {
+            if (!cancelled) setLoading(false);
           },
         );
-      return /** Runs the callback for the current operation. @returns No value. */ () =>
-        controller.abort();
+      return /** Cancels state updates after unmount. @returns No value. */ () => {
+        cancelled = true;
+      };
     },
-    [token, ledger.sources],
+    [token],
   );
+
+  /** Switches between SePay and XePay providers and loads accounts if ready.
+   * @param next Target provider.
+   * @returns Promise that settles when the switch finishes.
+   */
+  async function switchProvider(next: 'sepay' | 'xepay'): Promise<void> {
+    if (next === provider || authorizing || disconnecting) return;
+    setProvider(next);
+    setError('');
+    setAccounts([]);
+    setAccountId('');
+    if (!apiMode) return;
+    if (next === 'sepay' && !sePayStatus?.connected) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const options = await fetchProviderAccounts(next);
+      setAccounts(options);
+      setAccountId(pickFirstUnlinked(options));
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /** Refreshes the connected user's SePay bank account list.
+   * @returns Promise that settles when refresh finishes.
+   */
+  async function refreshSePayAccounts(): Promise<void> {
+    if (loading || authorizing) return;
+    setLoading(true);
+    setError('');
+    try {
+      const options = await fetchProviderAccounts('sepay');
+      setAccounts(options);
+      setAccountId(pickFirstUnlinked(options));
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /** Launches the per-user SePay OAuth 2.0 popup and completes the authorization exchange.
+   * @returns Promise that settles when authorization succeeds or fails.
+   */
+  async function connectSePay(): Promise<void> {
+    if (authorizing) return;
+    setError('');
+    const redirectUri = getSePayRedirectUri();
+    const width = 560;
+    const height = 720;
+    const left = Math.max(
+      0,
+      Math.round(window.screenX + (window.outerWidth - width) / 2),
+    );
+    const top = Math.max(
+      0,
+      Math.round(window.screenY + (window.outerHeight - height) / 2),
+    );
+    const popup = window.open(
+      'about:blank',
+      'pumo-sepay-oauth',
+      `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener=no`,
+    );
+    if (!popup) {
+      setError(
+        'Trình duyệt đang chặn cửa sổ popup. Hãy cho phép popup cho trang này rồi thử lại.',
+      );
+      return;
+    }
+
+    setAuthorizing(true);
+    try {
+      const started = await api<{ authorizeUrl: string; state: string }>(
+        '/api/v1/sepay/oauth/start',
+        token,
+        'POST',
+        { redirectUri },
+      );
+      popup.location.href = started.authorizeUrl;
+
+      await new Promise<void>(
+        /** Waits for the popup callback message or manual window closure. @param resolve Success resolver. @param reject Failure rejector. @returns No value. */ (
+          resolve,
+          reject,
+        ) => {
+          let settled = false;
+          /** Removes the OAuth window listener and closure poll timer. @returns No value. */
+          const cleanup = (): void => {
+            window.removeEventListener('message', onMessage);
+            window.clearInterval(pollTimer);
+            oauthCleanupRef.current = null;
+          };
+          /** Settles the OAuth promise exactly once. @param err Optional error. @returns No value. */
+          const finish = (err?: Error): void => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (err) reject(err);
+            else resolve();
+          };
+          /** Handles the `postMessage` callback sent by `sepay-callback.html`. @param event Window message event. @returns No value. */
+          const onMessage = (event: MessageEvent): void => {
+            if (event.origin !== window.location.origin) return;
+            const payload = event.data as {
+              type?: string;
+              code?: string;
+              state?: string;
+              error?: string;
+              errorDescription?: string;
+            } | null;
+            if (!payload || payload.type !== 'pumo-sepay-oauth') return;
+            try {
+              popup.close();
+            } catch {
+              // ignore cross-window close restriction
+            }
+            if (payload.error) {
+              finish(
+                new Error(
+                  payload.errorDescription ||
+                    `SePay từ chối cấp quyền (${payload.error}).`,
+                ),
+              );
+              return;
+            }
+            if (!payload.code || !payload.state) {
+              finish(new Error('Không nhận được mã xác thực OAuth từ SePay.'));
+              return;
+            }
+            void api<SePayStatusDto>(
+              '/api/v1/sepay/oauth/complete',
+              token,
+              'POST',
+              {
+                code: payload.code,
+                state: payload.state,
+                redirectUri,
+              },
+            )
+              .then(
+                /** Updates status and fetches the newly authorized user's bank accounts. @param status Updated SePay status. @returns Promise resolving after loading accounts. */ async (
+                  status,
+                ) => {
+                  setSePayStatus(status);
+                  const options = await fetchProviderAccounts('sepay');
+                  setAccounts(options);
+                  setAccountId(pickFirstUnlinked(options));
+                  finish();
+                },
+              )
+              .catch(
+                /** Rejects the OAuth promise when completion fails. @param failure Error from API. @returns No value. */ (
+                  failure: unknown,
+                ) => {
+                  finish(
+                    failure instanceof Error
+                      ? failure
+                      : new Error(failureMessage(failure)),
+                  );
+                },
+              );
+          };
+          const pollTimer = window.setInterval(
+            /** Checks whether the user closed the popup before finishing OAuth. @returns No value. */ () => {
+              if (popup.closed) {
+                finish(
+                  new Error(
+                    'Cửa sổ đăng nhập SePay đã đóng trước khi hoàn tất cấp quyền.',
+                  ),
+                );
+              }
+            },
+            400,
+          );
+
+          oauthCleanupRef.current =
+            /** Aborts the OAuth flow if the dialog unmounts. @returns No value. */ () => {
+              cleanup();
+              try {
+                if (!popup.closed) popup.close();
+              } catch {
+                // ignore
+              }
+            };
+          window.addEventListener('message', onMessage);
+        },
+      );
+    } catch (failure) {
+      try {
+        if (!popup.closed) popup.close();
+      } catch {
+        // ignore
+      }
+      setError(failureMessage(failure));
+    } finally {
+      setAuthorizing(false);
+    }
+  }
+
+  /** Disconnects the current user's stored SePay OAuth 2.0 connection.
+   * @returns Promise that settles when disconnect finishes.
+   */
+  async function disconnectSePay(): Promise<void> {
+    if (disconnecting || authorizing) return;
+    setDisconnecting(true);
+    setError('');
+    try {
+      await api('/api/v1/sepay/connection', token, 'DELETE');
+      setSePayStatus(
+        /** Clears connection flags while keeping capability flags. @param current Current SePay status. @returns Updated status. */ (
+          current,
+        ) =>
+          current
+            ? {
+                ...current,
+                connected: false,
+                connectedAt: null,
+                webhookRegistered: false,
+              }
+            : current,
+      );
+      setAccounts([]);
+      setAccountId('');
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setDisconnecting(false);
+    }
+  }
 
   const account = accounts.find(
     /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
@@ -1834,7 +2185,7 @@ function LinkForm({
     ) => item.id === accountId,
   );
 
-  /** Opens account.
+  /** Opens a new simulated XePay demo account.
    * @returns Promise that settles when the operation finishes.
    */
   async function openAccount(): Promise<void> {
@@ -1860,19 +2211,9 @@ function LinkForm({
         },
       );
       setAccounts(
-        /** Runs the callback for the current operation. @param current Workspace snapshot before the operation. @returns Result of the operation. */ (
+        /** Appends the newly opened XePay account option. @param current Existing options. @returns Updated options. */ (
           current,
-        ) => [
-          ...current,
-          {
-            id: row.id,
-            name: row.name,
-            balance: row.balanceVnd,
-            sourceType: ['nono', 'zolapay', 'shopipay'].includes(institution)
-              ? 'ewallet'
-              : 'bank',
-          },
-        ],
+        ) => [...current, mapProviderAccount('xepay', row)],
       );
       setAccountId(row.id);
     } catch (failure) {
@@ -1909,6 +2250,7 @@ function LinkForm({
         linkedAccountId: account.id,
         balance: account.balance,
         sourceType: account.sourceType,
+        provider: apiMode ? provider : undefined,
         operationId: crypto.randomUUID(),
       });
     } catch (failure) {
@@ -1916,11 +2258,11 @@ function LinkForm({
     }
   }
 
-  /** Handles account option for the current view.
-   * @param item Current item in the collection.
-   * @returns Rendered interface.
+  /** Renders one option element for a linkable bank account.
+   * @param item Candidate account option.
+   * @returns Rendered option element.
    */
-  function accountOption(item: (typeof catalog)[number]): JSX.Element {
+  function accountOption(item: LinkAccountOption): JSX.Element {
     const linked = ledger.sources.some(
       /** Checks whether this entry meets the condition.
        * @param source Source wallet.
@@ -1937,41 +2279,176 @@ function LinkForm({
     );
   }
 
+  const showProviderSwitch = Boolean(apiMode && sePayStatus?.xePayEnabled);
+  const showSePayConnect =
+    apiMode && provider === 'sepay' && !sePayStatus?.connected;
+
   return (
     <form className="phase2-form" onSubmit={submit}>
-      <p className="caption">
-        {apiMode
-          ? 'Tài khoản mẫu đồng bộ qua cổng giả lập XePay.'
-          : 'MÔ PHỎNG CỤC BỘ · Dùng tài khoản mẫu xác định.'}
-      </p>
-      <div className="phase2-fields">
-        <Field label="Tên hiển thị ví" id="link-name">
-          <input
-            id="link-name"
-            name="name"
-            maxLength={80}
-            value={name}
-            onChange={change}
-            placeholder={account?.name}
-          />
-        </Field>
-        <Field label="Tài khoản mẫu" id="link-account">
-          <select
-            id="link-account"
-            name="accountId"
-            value={accountId}
-            onChange={change}
+      {showProviderSwitch && (
+        <div
+          className="dialog-actions"
+          style={{ justifyContent: 'flex-start' }}
+        >
+          <button
+            type="button"
+            className={
+              provider === 'sepay'
+                ? 'primary compact-button'
+                : 'secondary compact-button'
+            }
+            disabled={authorizing || disconnecting}
+            onClick={
+              /** Switches to the SePay provider tab. @returns No value. */ () =>
+                void switchProvider('sepay')
+            }
           >
-            {!account && (
-              <option value="">
-                {loading ? 'Đang tải…' : 'Chọn tài khoản'}
-              </option>
-            )}
-            {accounts.map(accountOption)}
-          </select>
-        </Field>
-      </div>
-      {apiMode && (
+            SePay · Ngân hàng thật
+          </button>
+          <button
+            type="button"
+            className={
+              provider === 'xepay'
+                ? 'primary compact-button'
+                : 'secondary compact-button'
+            }
+            disabled={authorizing || disconnecting}
+            onClick={
+              /** Switches to the XePay provider tab. @returns No value. */ () =>
+                void switchProvider('xepay')
+            }
+          >
+            XePay · Tài khoản mẫu
+          </button>
+        </div>
+      )}
+
+      <p className="caption">
+        {!apiMode
+          ? 'MÔ PHỎNG CỤC BỘ · Dùng tài khoản mẫu xác định.'
+          : provider === 'sepay'
+            ? 'Kết nối trực tiếp tài khoản SePay cá nhân của bạn qua OAuth 2.0 để đồng bộ biến động ngân hàng thật.'
+            : 'Tài khoản mẫu đồng bộ qua cổng giả lập XePay.'}
+      </p>
+
+      {apiMode && provider === 'sepay' && (
+        <div className="link-simulator-box">
+          {loading && !sePayStatus ? (
+            <p className="caption">Đang kiểm tra trạng thái kết nối SePay…</p>
+          ) : !sePayStatus?.oAuthEnabled ? (
+            <p className="caption">
+              Máy chủ chưa cấu hình <code>SePay:ClientId</code> và{' '}
+              <code>SePay:ClientSecret</code>. Hãy tạo OAuth App trên{' '}
+              <code>my.sepay.vn</code> và nạp vào cấu hình API.
+            </p>
+          ) : !sePayStatus.connected ? (
+            <>
+              <p className="caption">
+                Bấm nút bên dưới để mở popup đăng nhập SePay của riêng bạn và
+                cấp quyền đọc tài khoản / giao dịch cho Pumo.
+              </p>
+              <button
+                type="button"
+                className="primary"
+                disabled={authorizing}
+                onClick={
+                  /** Starts the SePay OAuth popup flow. @returns No value. */ () =>
+                    void connectSePay()
+                }
+              >
+                {authorizing
+                  ? 'Đang chờ xác nhận từ SePay…'
+                  : 'Kết nối tài khoản SePay'}
+              </button>
+            </>
+          ) : (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '8px',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                width: '100%',
+              }}
+            >
+              <span className="caption">
+                Đã kết nối tài khoản SePay của bạn
+                {sePayStatus.webhookRegistered
+                  ? ' · Đã bật đồng bộ realtime'
+                  : ' · Đồng bộ thủ công'}
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="secondary compact-button"
+                  disabled={loading || disconnecting}
+                  onClick={
+                    /** Refreshes the user's SePay account list. @returns No value. */ () =>
+                      void refreshSePayAccounts()
+                  }
+                >
+                  {loading ? 'Đang tải…' : 'Làm mới'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary compact-button"
+                  disabled={loading || disconnecting}
+                  onClick={
+                    /** Disconnects the user's SePay OAuth connection. @returns No value. */ () =>
+                      void disconnectSePay()
+                  }
+                >
+                  {disconnecting ? 'Đang ngắt…' : 'Ngắt SePay'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!showSePayConnect && (
+        <div className="phase2-fields">
+          <Field label="Tên hiển thị ví" id="link-name">
+            <input
+              id="link-name"
+              name="name"
+              maxLength={80}
+              value={name}
+              onChange={change}
+              placeholder={account?.name}
+            />
+          </Field>
+          <Field
+            label={
+              apiMode && provider === 'sepay'
+                ? 'Tài khoản ngân hàng SePay'
+                : 'Tài khoản mẫu'
+            }
+            id="link-account"
+          >
+            <select
+              id="link-account"
+              name="accountId"
+              value={accountId}
+              onChange={change}
+            >
+              {!account && (
+                <option value="">
+                  {loading
+                    ? 'Đang tải…'
+                    : apiMode && provider === 'sepay'
+                      ? 'Chưa có tài khoản khả dụng trên SePay'
+                      : 'Chọn tài khoản'}
+                </option>
+              )}
+              {accounts.map(accountOption)}
+            </select>
+          </Field>
+        </div>
+      )}
+
+      {apiMode && provider === 'xepay' && (
         <div className="link-simulator-box">
           <Field label="Mở thêm tài khoản mẫu mới" id="link-institution">
             <select
@@ -2024,7 +2501,7 @@ function LinkForm({
         <button
           type="submit"
           className="primary"
-          disabled={!account || opening}
+          disabled={!account || opening || authorizing || disconnecting}
         >
           Xem trước liên kết
         </button>

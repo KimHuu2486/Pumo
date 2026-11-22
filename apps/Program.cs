@@ -42,6 +42,15 @@ builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 var connectionString = builder.Configuration.GetConnectionString("Pumo");
 var identityKey = builder.Configuration["Identity:SigningKey"];
 var xePayKey = builder.Configuration["XePay:WebhookKey"];
+var xePayBaseUrl = builder.Configuration["XePay:BaseUrl"];
+var sePayClientId = builder.Configuration["SePay:ClientId"];
+var sePayClientSecret = builder.Configuration["SePay:ClientSecret"];
+var sePayOAuthBaseUrl = builder.Configuration["SePay:OAuthBaseUrl"];
+var sePayApiBaseUrl = builder.Configuration["SePay:ApiBaseUrl"];
+var sePayPublicWebhookBaseUrl = builder.Configuration["SePay:PublicWebhookBaseUrl"];
+var sePayTokenKey = builder.Configuration["SePay:TokenEncryptionKey"];
+var sePayConfigured = !string.IsNullOrWhiteSpace(sePayClientId) && !string.IsNullOrWhiteSpace(sePayClientSecret);
+var xePayEnabled = !string.IsNullOrWhiteSpace(xePayKey) && builder.Environment.IsDevelopment();
 var configuredOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
     .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 var allowedOrigins = new HashSet<string>(
@@ -88,7 +97,19 @@ builder.Services.AddCors(options =>
 
 if (!string.IsNullOrWhiteSpace(xePayKey))
 {
-    builder.Services.AddXePayGateway();
+    builder.Services.AddXePayGateway(xePayBaseUrl);
+}
+
+if (sePayConfigured)
+{
+    var sePayOptions = new SePayOAuthOptions(
+        ClientId: sePayClientId!.Trim(),
+        ClientSecret: sePayClientSecret!.Trim(),
+        OAuthBaseUrl: string.IsNullOrWhiteSpace(sePayOAuthBaseUrl) ? "https://my.sepay.vn/" : sePayOAuthBaseUrl.Trim(),
+        ApiBaseUrl: string.IsNullOrWhiteSpace(sePayApiBaseUrl) ? "https://my.sepay.vn/api/v1/" : sePayApiBaseUrl.Trim());
+    builder.Services.AddSePayOAuth(
+        sePayOptions,
+        string.IsNullOrWhiteSpace(sePayTokenKey) ? sePayClientSecret!.Trim() : sePayTokenKey.Trim());
 }
 
 if (!string.IsNullOrWhiteSpace(connectionString))
@@ -110,7 +131,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+if (!string.IsNullOrWhiteSpace(connectionString) && app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
@@ -146,19 +167,26 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
                     $"Mã xác minh để {purpose} Pumo là {issued.Code}. Mã có hiệu lực trong 5 phút.",
                     timeout.Token);
             }
-            catch (Exception error) when (error is System.Net.Mail.SmtpException or InvalidOperationException or SocketException or IOException ||
+            catch (Exception error) when (error is HttpRequestException or InvalidOperationException or SocketException or IOException ||
                                           (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
+                app.Logger.LogWarning(error, "Unable to send OTP email.");
                 throw new OtpDeliveryException(error);
             }
         },
         app.Configuration["Identity:GoogleClientId"]);
     app.MapNotificationsEndpoints();
     app.MapLedgerEndpoints();
+    app.MapSePayEndpoints(xePayEnabled, identityKey, sePayPublicWebhookBaseUrl);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();
     app.MapPumiEndpoints();
     app.MapModerationEndpoints();
+}
+
+if (!string.IsNullOrWhiteSpace(connectionString))
+{
+    app.MapSePayWebhook();
 }
 
 if (app.Environment.IsDevelopment())

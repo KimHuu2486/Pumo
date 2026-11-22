@@ -1,0 +1,17 @@
+.git
+.github
+.vscode
+node_modules
+apps/web
+apps/xepay
+tests
+test-results
+build
+scripts
+**/bin
+**/obj
+*.user
+*.log
+.env
+.env.*
+!.env.example

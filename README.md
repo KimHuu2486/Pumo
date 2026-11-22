@@ -24,7 +24,7 @@ pnpm build
 pnpm dev
 ```
 
-Aspire khởi động PostgreSQL 18, API, web và mặc định cả Mailpit. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/), [kiểm tra API](http://127.0.0.1:3001/health) hoặc [xem hộp thư Mailpit](http://127.0.0.1:8025). API gửi thư thử tới SMTP `127.0.0.1:1025` với địa chỉ gửi `no-reply@pumo.local`, không dùng TLS hoặc tài khoản.
+Aspire khởi động PostgreSQL 18 (hoặc dùng PostgreSQL cloud nếu có `ConnectionStrings__Pumo`), API và web. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/) hoặc [kiểm tra API](http://127.0.0.1:3001/health). Gửi email OTP và thông báo sử dụng **Brevo HTTPS API** (cổng 443) khi cấu hình `Notifications__Email__ApiKey` và `Notifications__Email__From`.
 
 Có thể chạy riêng từng thành phần từ thư mục gốc:
 
@@ -56,41 +56,39 @@ pnpm dev
 
 Aspire tự truyền `ConnectionStrings__Pumo`, `Identity__SigningKey`, `ASPNETCORE_ENVIRONMENT=Development`, `Database__MigrateOnStartup=true`, `HOST` và `PORT` cho API. Nó cũng truyền `PUMO_API_TARGET` cho Vite. Mỗi module có một migration khởi tạo trong `*.Infrastructure/Migrations`. AppHost dùng volume `pumo-main-postgres18` cho lịch sử migration của sườn.
 
-### Thử SMTP thật
+### Cấu hình email Brevo HTTPS và cơ sở dữ liệu Cloud
 
-Khi có cấu hình SMTP Host trong shell hoặc user-secrets của API, `pnpm dev` bỏ qua Mailpit. Ví dụ lưu cấu hình Gmail trên máy phát triển:
+Email OTP và thông báo sử dụng **Brevo HTTPS Transactional Email API** (cổng 443, tương thích với mọi cloud host chặn cổng SMTP). Lưu cấu hình trên máy phát triển qua `user-secrets`:
 
 ```powershell
-dotnet user-secrets set "Notifications:Email:Host" "smtp.gmail.com" --project apps/Pumo.Api.csproj
-dotnet user-secrets set "Notifications:Email:Port" "587" --project apps/Pumo.Api.csproj
-dotnet user-secrets set "Notifications:Email:EnableSsl" "true" --project apps/Pumo.Api.csproj
-dotnet user-secrets set "Notifications:Email:From" "your-account@gmail.com" --project apps/Pumo.Api.csproj
-dotnet user-secrets set "Notifications:Email:Username" "your-account@gmail.com" --project apps/Pumo.Api.csproj
-dotnet user-secrets set "Notifications:Email:Password" "<Gmail App Password>" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:ApiKey" "xkeysib-<Brevo API Key>" --project apps/Pumo.Api.csproj
+dotnet user-secrets set "Notifications:Email:From" "no-reply@your-domain.example" --project apps/Pumo.Api.csproj
 ```
 
-Cũng có thể đặt sáu biến `Notifications__Email__*` trong shell theo [.env.example](.env.example). Biến shell được ưu tiên. Để quay về Mailpit, bỏ biến Host trong shell và chạy `dotnet user-secrets remove "Notifications:Email:Host" --project apps/Pumo.Api.csproj` nếu đã lưu Host, rồi khởi động lại.
+Khi dùng PostgreSQL cloud (ví dụ Supabase), có thể đặt `ConnectionStrings:Pumo` dạng key-value hoặc URI `postgresql://...` trong shell hoặc `user-secrets`; lúc đó [AppHost](apphost.cs) tự bỏ qua container PostgreSQL cục bộ.
 
-Worker gửi thư của scaffold đang tắt. Sau khi triển khai luồng tạo bản ghi gửi và `EmailDeliveryProcessor.ProcessNextAsync`, đăng ký `EmailDeliveryWorker`, bật API mode, bật nhận email cho một loại thông báo rồi tạo sự kiện tương ứng. Kiểm tra thư tại [hộp thư Mailpit](http://127.0.0.1:8025).
+Worker gửi thư của scaffold đang tắt. Sau khi triển khai luồng tạo bản ghi gửi và `EmailDeliveryProcessor.ProcessNextAsync`, đăng ký `EmailDeliveryWorker`, bật API mode, bật nhận email cho một loại thông báo rồi tạo sự kiện tương ứng.
 
 ### Khi chạy từng thành phần riêng
 
-| Biến                                                                                        | Thành phần đọc  | Khi nào cần đặt                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                           | API             | Đặt cả hai để đăng ký các route nghiệp vụ khi chạy API với PostgreSQL riêng. `/health` có thể chạy với cấu hình mặc định.                                          |
-| `ASPNETCORE_ENVIRONMENT`, `Database__MigrateOnStartup`                                      | API             | Dùng `Development` và `true` nếu muốn áp dụng migration lúc khởi động trên database của bản sườn.                                                                  |
-| `HOST`, `PORT`                                                                              | API             | Đổi địa chỉ lắng nghe, mặc định `127.0.0.1:3001`.                                                                                                                  |
-| `Cors__AllowedOrigins`                                                                      | API             | Thêm origin cho frontend gọi API trực tiếp. Tách các origin bằng dấu `,` hoặc `;`.                                                                                 |
-| `XePay__WebhookKey`                                                                         | API             | Dùng khi tích hợp dịch vụ XePay trong Development.                                                                                                                 |
-| `Notifications__Email__Host`, `__Port`, `__EnableSsl`, `__Username`, `__Password`, `__From` | API             | Cấu hình SMTP (ví dụ Brevo). Mọi tên trong nhóm đều có tiền tố `Notifications__Email__`, ví dụ `Notifications__Email__Password`.                                   |
-| `Identity__GoogleClientId`                                                                  | API             | Tùy chọn. OAuth 2.0 Web Client ID để bật đăng nhập bằng Google (`GET /api/v1/identity/google/config` và `POST /api/v1/identity/google`).                           |
-| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                      | API             | Tùy chọn. Khóa Gemini API và tên model (ví dụ `gemini-2.5-flash`) để bật nhận diện văn bản bằng Gemini và OCR ảnh hóa đơn (`POST /api/v1/pumi/drafts/receipt`).    |
-| `VITE_PUMO_API_MODE`                                                                        | Frontend        | Khi chạy Vite riêng, đặt trong shell hoặc `apps/web/.env.local`. Khi chạy Aspire hoặc build mobile, đặt trong shell vì tiến trình khởi chạy cấp biến này cho Vite. |
-| `VITE_PUMO_API_BASE_URL`                                                                    | Frontend        | Đặt trong shell hoặc `apps/web/.env.local` khi client cần gọi API trực tiếp, chẳng hạn trên thiết bị thật. Để trống khi dùng web qua proxy Vite.                   |
-| `PUMO_API_TARGET`                                                                           | Vite dev server | Đặt trong shell khi Vite cần proxy tới địa chỉ khác mặc định `http://127.0.0.1:3001`. Aspire tự cấp khi chạy chung.                                                |
-| `CAPACITOR_BUILD`                                                                           | Vite            | `pnpm --filter @pumo/web build:mobile` tự bật biến này để build gói Capacitor. Script mobile mặc định bật API mode, có thể đổi qua shell.                          |
+| Biến                                                                    | Thành phần đọc  | Khi nào cần đặt                                                                                                                                                              |
+| ----------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                       | API             | Đặt cả hai để đăng ký các route nghiệp vụ khi chạy API với PostgreSQL riêng (hỗ trợ cả chuỗi key-value và URI `postgresql://...`). `/health` chạy mặc định.                  |
+| `ASPNETCORE_ENVIRONMENT`, `Database__MigrateOnStartup`                  | API             | Đặt `Database__MigrateOnStartup=true` nếu muốn tự động áp dụng EF Core migration lúc khởi động.                                                                              |
+| `HOST`, `PORT`                                                          | API             | Đổi địa chỉ lắng nghe, mặc định `127.0.0.1:3001` (Dockerfile dùng `0.0.0.0:8080`).                                                                                           |
+| `Cors__AllowedOrigins`                                                  | API             | Thêm origin cho frontend gọi API trực tiếp (ví dụ domain Cloudflare Pages/Vercel). Tách các origin bằng dấu `,` hoặc `;`.                                                    |
+| `XePay__WebhookKey`, `XePay__BaseUrl`                                   | API             | Dùng khi tích hợp dịch vụ giả lập XePay trong Development.                                                                                                                   |
+| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl` | API             | Tùy chọn. Bật kết nối ngân hàng thật đa người dùng qua SePay OAuth 2.0 (`/api/v1/sepay/*`) và đăng ký webhook riêng cho từng user (có thể thêm `SePay__TokenEncryptionKey`). |
+| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`     | API             | Cấu hình gửi email qua Brevo HTTPS API (`https://api.brevo.com/v3/smtp/email`). Mọi tên trong nhóm đều có tiền tố `Notifications__Email__`.                                  |
+| `Identity__GoogleClientId`                                              | API             | Tùy chọn. OAuth 2.0 Web Client ID để bật đăng nhập bằng Google (`GET /api/v1/identity/google/config` và `POST /api/v1/identity/google`).                                     |
+| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                  | API             | Tùy chọn. Khóa Gemini API và tên model (ví dụ `gemini-2.5-flash`) để bật nhận diện văn bản bằng Gemini và OCR ảnh hóa đơn (`POST /api/v1/pumi/drafts/receipt`).              |
+| `VITE_PUMO_API_MODE`                                                    | Frontend        | Khi chạy Vite riêng, đặt trong shell hoặc `apps/web/.env.local`. Khi chạy Aspire hoặc build mobile, đặt trong shell vì tiến trình khởi chạy cấp biến này cho Vite.           |
+| `VITE_PUMO_API_BASE_URL`                                                | Frontend        | Đặt trong shell hoặc `apps/web/.env.local` khi client cần gọi API trực tiếp (ví dụ Staging/Production hoặc thiết bị thật). Để trống khi dùng proxy Vite.                     |
+| `VITE_BASE_PATH`                                                        | Frontend        | Tùy chọn ghi đè `base` của Vite (mặc định `/Pumo/` cho GitHub Pages/local, đặt `/` khi deploy lên root domain như Cloudflare Pages/Vercel).                                  |
+| `PUMO_API_TARGET`                                                       | Vite dev server | Đặt trong shell khi Vite cần proxy tới địa chỉ khác mặc định `http://127.0.0.1:3001`. Aspire tự cấp khi chạy chung.                                                          |
+| `CAPACITOR_BUILD`                                                       | Vite            | `pnpm --filter @pumo/web build:mobile` tự bật biến này để build gói Capacitor. Script mobile mặc định bật API mode, có thể đổi qua shell.                                    |
 
-Các biến `VITE_` được đưa vào bundle phía client. Giữ khóa JWT, chuỗi kết nối có mật khẩu, khóa webhook và mật khẩu SMTP ở phía backend. `CI` thuộc cấu hình chạy test. Playwright dùng biến này để quyết định có tái sử dụng dev server đang chạy hay không.
+Các biến `VITE_` được đưa vào bundle phía client. Giữ khóa JWT, chuỗi kết nối có mật khẩu, khóa webhook, `SePay__ClientSecret` và `Notifications__Email__ApiKey` ở phía backend. `CI` thuộc cấu hình chạy test. Playwright dùng biến này để quyết định có tái sử dụng dev server đang chạy hay không.
 
 ## Tích hợp từng module
 

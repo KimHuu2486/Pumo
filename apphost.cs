@@ -3,7 +3,7 @@
 #:package Aspire.Hosting.JavaScript@17.0.0
 #:package Aspire.Hosting.PostgreSQL@17.0.0
 
-// Purpose: Start the Pumo API, PostgreSQL, local SMTP and Vite for development.
+// Purpose: Start the Pumo API, PostgreSQL (local or external) and Vite for development.
 using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 
@@ -13,10 +13,19 @@ var builder = DistributedApplication.CreateBuilder(new DistributedApplicationOpt
     AllowUnsecuredTransport = true
 });
 
-var postgres = builder.AddPostgres("postgres")
-    .WithImageTag("18")
-    .WithDataVolume("pumo-main-postgres18");
-var pumo = postgres.AddDatabase("pumo");
+// Use the API's development secrets to detect an external hosted PostgreSQL database (e.g. Supabase).
+using var apiSecrets = new ConfigurationManager();
+apiSecrets.AddUserSecrets("pumo-api-development");
+var externalPumoDb = Environment.GetEnvironmentVariable("ConnectionStrings__Pumo") ?? apiSecrets["ConnectionStrings:Pumo"];
+
+IResourceBuilder<PostgresDatabaseResource>? localPumoDb = null;
+if (string.IsNullOrWhiteSpace(externalPumoDb))
+{
+    var postgres = builder.AddPostgres("postgres")
+        .WithImageTag("18")
+        .WithDataVolume("pumo-main-postgres18");
+    localPumoDb = postgres.AddDatabase("pumo");
+}
 
 var signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
@@ -26,50 +35,41 @@ var bindHost = bindLan ? "0.0.0.0" : "127.0.0.1";
 var api = builder.AddDotnetProject("api", "./apps/Pumo.Api.csproj")
     .WithHttpEndpoint(port: 3001, targetPort: 3001, isProxied: false)
     .WithHttpHealthCheck("/health")
-    .WithReference(pumo)
-    .WaitFor(pumo)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
     .WithEnvironment("HOST", bindHost)
     .WithEnvironment("PORT", "3001")
     .WithEnvironment("Database__MigrateOnStartup", "true")
     .WithEnvironment("Identity__SigningKey", signingKey);
 
-foreach (var setting in new[] { "Identity__GoogleClientId", "Pumi__GeminiKey", "Pumi__GeminiModel" })
+if (localPumoDb is not null)
+{
+    api.WithReference(localPumoDb).WaitFor(localPumoDb);
+}
+else if (Environment.GetEnvironmentVariable("ConnectionStrings__Pumo") is { Length: > 0 } envPumoDb)
+{
+    api.WithEnvironment("ConnectionStrings__Pumo", envPumoDb);
+}
+
+foreach (var setting in new[]
+{
+    "Identity__GoogleClientId",
+    "Pumi__GeminiKey",
+    "Pumi__GeminiModel",
+    "SePay__ClientId",
+    "SePay__ClientSecret",
+    "SePay__PublicWebhookBaseUrl",
+    "SePay__OAuthBaseUrl",
+    "SePay__ApiBaseUrl",
+    "SePay__TokenEncryptionKey",
+    "Notifications__Email__ApiKey",
+    "Notifications__Email__From",
+    "Notifications__Email__FromName",
+    "Notifications__Email__BaseUrl"
+})
 {
     if (Environment.GetEnvironmentVariable(setting) is { Length: > 0 } value)
     {
         api.WithEnvironment(setting, value);
-    }
-}
-
-// Use the API's development secrets to select the transport. The API reads its own credentials.
-using var apiSecrets = new ConfigurationManager();
-apiSecrets.AddUserSecrets("pumo-api-development");
-var smtpHost = Environment.GetEnvironmentVariable("Notifications__Email__Host") ?? apiSecrets["Notifications:Email:Host"];
-if (string.IsNullOrWhiteSpace(smtpHost))
-{
-    var mailpit = builder.AddContainer("mailpit", "axllent/mailpit")
-        .WithHttpEndpoint(port: 8025, targetPort: 8025, isProxied: false)
-        .WithEndpoint(port: 1025, targetPort: 1025, scheme: "tcp", name: "smtp", isProxied: false)
-        .WithHttpHealthCheck("/readyz");
-
-    api.WaitFor(mailpit)
-        .WithEnvironment("Notifications__Email__Host", "127.0.0.1")
-        .WithEnvironment("Notifications__Email__Port", "1025")
-        .WithEnvironment("Notifications__Email__EnableSsl", "false")
-        .WithEnvironment("Notifications__Email__From", "no-reply@pumo.local")
-        .WithEnvironment("Notifications__Email__Username", "")
-        .WithEnvironment("Notifications__Email__Password", "");
-}
-else
-{
-    foreach (var setting in new[] { "Host", "Port", "EnableSsl", "From", "Username", "Password" })
-    {
-        var key = $"Notifications__Email__{setting}";
-        if (Environment.GetEnvironmentVariable(key) is string value)
-        {
-            api.WithEnvironment(key, value);
-        }
     }
 }
 

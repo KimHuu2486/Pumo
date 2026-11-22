@@ -6,6 +6,7 @@ import type { LedgerState } from '../../models/index';
 
 const LEDGER_BASE = '/api/v1/ledger';
 const XEPAY_BASE = '/api/v1/xepay';
+const SEPAY_BASE = '/api/v1/sepay';
 
 export interface ApiSourceWalletDto {
   id: string;
@@ -291,7 +292,8 @@ export async function sendLedgerCommand(
           item,
         ) => item.id === command.id,
       );
-      await send(`${XEPAY_BASE}/links`, {
+      const base = command.provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE;
+      await send(`${base}/links`, {
         accountId: command.linkedAccountId,
         name: command.name,
         existingWalletId: source?.id,
@@ -302,9 +304,16 @@ export async function sendLedgerCommand(
       });
       return true;
     }
-    case 'receiveSyncBatch':
-      await send(`${XEPAY_BASE}/links/${command.sourceId}/sync`, undefined);
+    case 'receiveSyncBatch': {
+      const source = state.sources.find(
+        /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+          item,
+        ) => item.id === command.sourceId,
+      );
+      const base = source?.provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE;
+      await send(`${base}/links/${command.sourceId}/sync`, undefined);
       return true;
+    }
     case 'classifyTransaction':
       if (command.goalId) {
         return false;

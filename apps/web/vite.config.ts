@@ -6,7 +6,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
-const basePath = isCapacitorBuild ? './' : '/Pumo/';
+const basePath =
+  process.env.VITE_BASE_PATH ?? (isCapacitorBuild ? './' : '/Pumo/');
 
 export default defineConfig({
   base: basePath,
@@ -33,7 +34,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /sepay-callback\.html$/],
       },
     }),
     {

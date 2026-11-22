@@ -1,4 +1,5 @@
-// Purpose: Expose HTTP Minimal API endpoints for wallets, transactions, internal transfers and XePay banking sync.
+// Purpose: Expose HTTP Minimal API endpoints for wallets, transactions, internal transfers, XePay and multi-user SePay OAuth 2.0 banking sync.
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,16 +44,18 @@ public static class LedgerEndpoints
             wallets.ArchiveAsync(RequestOwner.GetId(principal), id, ct));
 
         routes.MapPost("/source-wallets/{id:guid}/restore", async (ClaimsPrincipal principal, Guid id, RestoreRequest request,
-            WalletService wallets, BankSynchronization bank, IServiceProvider services, CancellationToken ct) =>
+            WalletService wallets, BankSynchronization bank, SePayConnectionService sePayConnections, IServiceProvider services, CancellationToken ct) =>
         {
             var owner = RequestOwner.GetId(principal);
             var wallet = await wallets.RestoreAsync(owner, id, request.Name, ct);
             if (wallet.ProviderAccountId is not null && wallet.Provider is not null)
             {
-                var gateway = services.GetService(typeof(IBankGateway)) as IBankGateway;
+                IBankGateway? gateway = string.Equals(wallet.Provider, SePayConnectionService.Provider, StringComparison.OrdinalIgnoreCase)
+                    ? (sePayConnections.IsConfigured ? sePayConnections.CreateUserGateway(owner) : null)
+                    : services.GetService(typeof(IBankGateway)) as IBankGateway;
                 try
                 {
-                    if (gateway is null) throw new HttpRequestException("XePay chưa được cấu hình.");
+                    if (gateway is null) throw new HttpRequestException("Cổng ngân hàng chưa được cấu hình.");
                     wallet = await bank.SynchronizeAsync(owner, id, wallet.Provider, gateway, ct);
                 }
                 catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
@@ -255,6 +258,486 @@ public static class XePayEndpoints
     }
 }
 
+/// <summary>HTTP endpoints for per-user SePay OAuth 2.0 connection, bank account sync and per-user webhooks.</summary>
+public static class SePayEndpoints
+{
+    private const string Provider = SePayConnectionService.Provider;
+    private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+    private static readonly string[] DateTimeFormats =
+    [
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd'T'HH:mm:ss",
+        "yyyy-MM-dd HH:mm:ss.fff",
+        "yyyy-MM-dd'T'HH:mm:ss.fff"
+    ];
+
+    public static void MapSePayEndpoints(
+        this IEndpointRouteBuilder app,
+        bool xePayEnabled,
+        string stateSigningKey,
+        string? publicWebhookBaseUrl)
+    {
+        var signingKeyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.sepay.oauth.state.v1:{stateSigningKey}"));
+        var routes = app.MapGroup("/api/v1/sepay")
+            .WithTags("SePay")
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+
+        routes.AddEndpointFilter(async (context, next) =>
+        {
+            try
+            {
+                return await next(context);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Problem("SePay chưa phản hồi.", statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        routes.MapGet("/status", (ClaimsPrincipal principal, SePayConnectionService connections, CancellationToken ct) =>
+            connections.GetStatusAsync(RequestOwner.GetId(principal), xePayEnabled, ct));
+
+        routes.MapPost("/oauth/start", (
+            ClaimsPrincipal principal,
+            StartSePayOAuthRequest request,
+            SePayConnectionService connections,
+            TimeProvider clock) =>
+        {
+            if (!connections.IsConfigured)
+            {
+                return Results.Problem(
+                    "Máy chủ chưa cấu hình SePay OAuth 2.0 (cần SePay:ClientId và SePay:ClientSecret).",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var redirectUri = ValidateRedirectUri(request.RedirectUri);
+            var ownerId = RequestOwner.GetId(principal);
+            var state = BuildState(ownerId, redirectUri, signingKeyBytes, clock.GetUtcNow());
+            var authorizeUrl = connections.BuildAuthorizeUrl(redirectUri, state);
+            return TypedResults.Ok(new StartSePayOAuthResponse(authorizeUrl, state));
+        });
+
+        routes.MapPost("/oauth/complete", async (
+            ClaimsPrincipal principal,
+            CompleteSePayOAuthRequest request,
+            SePayConnectionService connections,
+            TimeProvider clock,
+            CancellationToken ct) =>
+        {
+            if (!connections.IsConfigured)
+            {
+                return Results.Problem(
+                    "Máy chủ chưa cấu hình SePay OAuth 2.0 (cần SePay:ClientId và SePay:ClientSecret).",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var redirectUri = ValidateRedirectUri(request.RedirectUri);
+            var ownerId = RequestOwner.GetId(principal);
+            if (!VerifyState(request.State, ownerId, redirectUri, signingKeyBytes, clock.GetUtcNow()))
+            {
+                throw new LedgerRuleException("Phiên xác thực SePay không hợp lệ hoặc đã hết hạn. Vui lòng thử kết nối lại.");
+            }
+
+            try
+            {
+                var status = await connections.CompleteOAuthAsync(
+                    ownerId,
+                    request.Code,
+                    redirectUri,
+                    publicWebhookBaseUrl,
+                    xePayEnabled,
+                    ct);
+                return TypedResults.Ok(status);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return Results.Problem("SePay phản hồi quá chậm. Vui lòng thử lại.", statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        routes.MapDelete("/connection", async (ClaimsPrincipal principal, SePayConnectionService connections, CancellationToken ct) =>
+        {
+            await connections.DisconnectAsync(RequestOwner.GetId(principal), ct);
+            return TypedResults.NoContent();
+        });
+
+        routes.MapGet("/accounts", async (
+            ClaimsPrincipal principal,
+            SePayConnectionService connections,
+            BankSynchronization bank,
+            CancellationToken ct) =>
+        {
+            if (!connections.IsConfigured)
+            {
+                return Results.Problem(
+                    "Máy chủ chưa cấu hình SePay OAuth 2.0.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var ownerId = RequestOwner.GetId(principal);
+            var linked = await bank.LinkedAccountIdsAsync(Provider, ct);
+            var gateway = connections.CreateUserGateway(ownerId);
+            var accounts = await gateway.ListAccountsAsync(ct);
+            return TypedResults.Ok(accounts.Where(account => !linked.Contains(account.Id)).ToArray());
+        });
+
+        routes.MapPost("/links", async (
+            ClaimsPrincipal principal,
+            LinkXePayRequest request,
+            SePayConnectionService connections,
+            BankSynchronization bank,
+            CancellationToken ct) =>
+        {
+            if (!connections.IsConfigured)
+            {
+                return Results.Problem(
+                    "Máy chủ chưa cấu hình SePay OAuth 2.0.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var ownerId = RequestOwner.GetId(principal);
+            var gateway = connections.CreateUserGateway(ownerId);
+            var account = await gateway.ReadAccountAsync(request.AccountId, ct);
+            if (request.ExpectedProviderBalanceVnd is long expected && account.BalanceVnd != expected)
+            {
+                throw new LedgerRuleException("Số dư SePay đã thay đổi. Mở lại liên kết để xác nhận số dư mới.");
+            }
+
+            return TypedResults.Ok(await bank.LinkAsync(
+                ownerId, Provider, account, ct,
+                request.ExistingWalletId, request.Name, request.ExpectedManualBalanceVnd));
+        });
+
+        routes.MapPost("/links/{walletId:guid}/sync", async (
+            ClaimsPrincipal principal,
+            Guid walletId,
+            SePayConnectionService connections,
+            BankSynchronization bank,
+            CancellationToken ct) =>
+        {
+            if (!connections.IsConfigured)
+            {
+                return Results.Problem(
+                    "Máy chủ chưa cấu hình SePay OAuth 2.0.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var ownerId = RequestOwner.GetId(principal);
+            var gateway = connections.CreateUserGateway(ownerId);
+            try
+            {
+                return TypedResults.Ok(await bank.SynchronizeAsync(ownerId, walletId, Provider, gateway, ct));
+            }
+            catch (Exception error) when (error is HttpRequestException ||
+                                          (error is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                await bank.NotifySyncFailureAsync(ownerId, walletId, ct);
+                return Results.Problem("Chưa đồng bộ được SePay. Vui lòng thử lại.", statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+    }
+
+    public static void MapSePayWebhook(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/sepay/webhook/{userId:guid}", (
+                Guid userId,
+                HttpRequest request,
+                SePayConnectionService connections,
+                BankSynchronization bank,
+                CancellationToken ct) =>
+                ReceiveWebhookAsync(userId, request, connections, bank, ct))
+            .WithTags("SePay")
+            .WithMetadata(new RequestSizeLimitAttribute(32_768));
+    }
+
+    private static async Task<IResult> ReceiveWebhookAsync(
+        Guid userId,
+        HttpRequest request,
+        SePayConnectionService connections,
+        BankSynchronization bank,
+        CancellationToken ct)
+    {
+        if (!TryExtractApiKey(request, out var suppliedKey) ||
+            !await connections.VerifyWebhookSecretAsync(userId, suppliedKey, ct))
+        {
+            return Results.Unauthorized();
+        }
+
+        JsonDocument? doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest();
+        }
+
+        using (doc)
+        {
+            if (!TryParseWebhookMovement(doc.RootElement, out var movement))
+            {
+                return Results.BadRequest();
+            }
+
+            await bank.ApplyMovementAsync(Provider, movement, ct, expectedOwnerId: userId);
+            return Results.Ok(new { success = true });
+        }
+    }
+
+    private static bool TryExtractApiKey(HttpRequest request, out string apiKey)
+    {
+        apiKey = "";
+        if (!request.Headers.TryGetValue("Authorization", out var headers) || headers.Count != 1)
+        {
+            return false;
+        }
+
+        var raw = headers[0]?.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        const string prefix = "Apikey ";
+        if (!raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        apiKey = raw[prefix.Length..].Trim();
+        return !string.IsNullOrWhiteSpace(apiKey);
+    }
+
+    private static bool TryParseWebhookMovement(JsonElement root, out BankMovement movement)
+    {
+        movement = default!;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var rawId = ReadId(root, "id");
+        var accountNumber = ReadString(root, "accountNumber") ?? ReadString(root, "account_number");
+        var transferType = ReadString(root, "transferType") ?? ReadString(root, "transfer_type");
+        var transferAmount = ReadVnd(root, "transferAmount");
+        if (transferAmount <= 0)
+        {
+            transferAmount = ReadVnd(root, "transfer_amount");
+        }
+
+        if (string.IsNullOrWhiteSpace(rawId) ||
+            string.IsNullOrWhiteSpace(accountNumber) ||
+            transferAmount <= 0)
+        {
+            return false;
+        }
+
+        bool isExpense;
+        if (string.Equals(transferType, "out", StringComparison.OrdinalIgnoreCase))
+        {
+            isExpense = true;
+        }
+        else if (string.Equals(transferType, "in", StringComparison.OrdinalIgnoreCase))
+        {
+            isExpense = false;
+        }
+        else
+        {
+            return false;
+        }
+
+        var rawDate = ReadString(root, "transactionDate") ?? ReadString(root, "transaction_date");
+        if (!TryParseVietnamTimestamp(rawDate, out var occurredAt))
+        {
+            return false;
+        }
+
+        var accumulated = Math.Max(0, ReadVnd(root, "accumulated"));
+        var rawNote = ReadString(root, "content")
+            ?? ReadString(root, "transaction_content")
+            ?? ReadString(root, "description");
+        var note = string.IsNullOrWhiteSpace(rawNote)
+            ? null
+            : (rawNote.Length <= 200 ? rawNote : rawNote[..200]);
+
+        movement = new BankMovement(
+            $"sepay:{rawId}",
+            accountNumber.Trim(),
+            transferAmount,
+            isExpense,
+            accumulated,
+            occurredAt,
+            note);
+        return true;
+    }
+
+    private static string ValidateRedirectUri(string? redirectUri)
+    {
+        if (string.IsNullOrWhiteSpace(redirectUri) ||
+            !Uri.TryCreate(redirectUri.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new LedgerRuleException("Redirect URI SePay không hợp lệ.");
+        }
+
+        return uri.AbsoluteUri;
+    }
+
+    private static string BuildState(Guid ownerId, string redirectUri, byte[] signingKey, DateTimeOffset now)
+    {
+        var expiresUnix = now.Add(StateLifetime).ToUnixTimeSeconds();
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
+        var redirectHash = Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(redirectUri)));
+        var payload = $"{ownerId:N}|{expiresUnix}|{nonce}|{redirectHash}";
+        var encodedPayload = Base64UrlEncode(Encoding.UTF8.GetBytes(payload));
+        var signature = Base64UrlEncode(HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(encodedPayload)));
+        return $"{encodedPayload}.{signature}";
+    }
+
+    private static bool VerifyState(string? state, Guid expectedOwnerId, string expectedRedirectUri, byte[] signingKey, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(state))
+        {
+            return false;
+        }
+
+        var dot = state.IndexOf('.');
+        if (dot <= 0 || dot >= state.Length - 1)
+        {
+            return false;
+        }
+
+        var encodedPayload = state[..dot];
+        var suppliedSignature = state[(dot + 1)..];
+        var expectedSignature = Base64UrlEncode(HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(encodedPayload)));
+        var expectedSigBytes = Encoding.ASCII.GetBytes(expectedSignature);
+        var suppliedSigBytes = Encoding.ASCII.GetBytes(suppliedSignature);
+        if (expectedSigBytes.Length != suppliedSigBytes.Length ||
+            !CryptographicOperations.FixedTimeEquals(expectedSigBytes, suppliedSigBytes))
+        {
+            return false;
+        }
+
+        string payload;
+        try
+        {
+            payload = Encoding.UTF8.GetString(Base64UrlDecode(encodedPayload));
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        var parts = payload.Split('|');
+        if (parts.Length != 4 ||
+            !Guid.TryParseExact(parts[0], "N", out var ownerId) ||
+            ownerId != expectedOwnerId ||
+            !long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var expiresUnix) ||
+            now.ToUnixTimeSeconds() > expiresUnix)
+        {
+            return false;
+        }
+
+        var expectedRedirectHash = Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(expectedRedirectUri)));
+        return string.Equals(parts[3], expectedRedirectHash, StringComparison.Ordinal);
+    }
+
+    private static string Base64UrlEncode(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static byte[] Base64UrlDecode(string input)
+    {
+        var padded = input.Replace('-', '+').Replace('_', '/');
+        padded = (padded.Length % 4) switch
+        {
+            2 => padded + "==",
+            3 => padded + "=",
+            _ => padded
+        };
+        return Convert.FromBase64String(padded);
+    }
+
+    private static bool TryParseVietnamTimestamp(string? raw, out DateTimeOffset timestamp)
+    {
+        timestamp = default;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (DateTimeOffset.TryParse(
+                trimmed,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces,
+                out var explicitOffset) &&
+            (trimmed.EndsWith('Z') || trimmed.Contains('+', StringComparison.Ordinal) ||
+             (trimmed.Length > 19 && trimmed[19..].Contains('-', StringComparison.Ordinal))))
+        {
+            timestamp = explicitOffset;
+            return true;
+        }
+
+        if (DateTime.TryParseExact(trimmed, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        {
+            timestamp = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), VietnamOffset);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string? ReadString(JsonElement obj, string propertyName) =>
+        obj.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()?.Trim()
+            : null;
+
+    private static string? ReadId(JsonElement obj, string propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out var prop))
+        {
+            return null;
+        }
+
+        return prop.ValueKind switch
+        {
+            JsonValueKind.String => prop.GetString()?.Trim(),
+            JsonValueKind.Number => prop.GetRawText(),
+            _ => null
+        };
+    }
+
+    private static long ReadVnd(JsonElement obj, string propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out var prop))
+        {
+            return 0;
+        }
+
+        if (prop.ValueKind == JsonValueKind.Number)
+        {
+            if (prop.TryGetInt64(out var integer))
+            {
+                return integer;
+            }
+
+            if (prop.TryGetDecimal(out var dec))
+            {
+                return (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
+            }
+        }
+        else if (prop.ValueKind == JsonValueKind.String &&
+                 decimal.TryParse(prop.GetString()?.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
+        }
+
+        return 0;
+    }
+}
+
 internal sealed record RestoreRequest(string? Name);
 internal sealed record UnlinkRequest(string AccountId, long BalanceVnd);
 internal sealed record CreateSourceWalletRequest(string Name, long OpeningBalanceVnd, string? SourceType, string? Color, string? Icon);
@@ -270,3 +753,6 @@ internal sealed record CreateManualTransferRequest(Guid RequestId, Guid FromWall
 internal sealed record TransferResult(Guid TransferId);
 internal sealed record CreateXePayAccountRequest(string Institution, string Name, long OpeningBalanceVnd);
 internal sealed record LinkXePayRequest(string AccountId, Guid? ExistingWalletId, string? Name, long? ExpectedManualBalanceVnd, long? ExpectedProviderBalanceVnd);
+internal sealed record StartSePayOAuthRequest(string RedirectUri);
+internal sealed record StartSePayOAuthResponse(string AuthorizeUrl, string State);
+internal sealed record CompleteSePayOAuthRequest(string Code, string State, string RedirectUri);

@@ -328,3 +328,18 @@ public sealed class LedgerEntry
         IsClassified = true;
     }
 }
+
+/// <summary>Per-user OAuth 2.0 connection storing encrypted provider tokens and an isolated webhook secret.</summary>
+public sealed class BankConnection
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string Provider { get; set; } = "";
+    public string ProtectedAccessToken { get; set; } = "";
+    public string? ProtectedRefreshToken { get; set; }
+    public DateTimeOffset AccessTokenExpiresAt { get; set; }
+    public string WebhookSecret { get; set; } = "";
+    public string? RemoteWebhookId { get; set; }
+    public DateTimeOffset ConnectedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

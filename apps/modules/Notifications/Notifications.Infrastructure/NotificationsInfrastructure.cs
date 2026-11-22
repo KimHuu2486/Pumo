@@ -1,7 +1,7 @@
-// Purpose: Implement EF Core persistence, SMTP email adapter, background workers and DI wiring for Notifications.
-using System.Net;
+// Purpose: Implement EF Core persistence, Brevo HTTPS email adapter, background workers and DI wiring for Notifications.
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Mail;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -232,37 +232,56 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
             """, ct);
 }
 
-/// <summary>SMTP email transport adapter.</summary>
-public sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
+/// <summary>Brevo HTTPS transactional email adapter (port 443, compatible with cloud hosts that block outbound SMTP).</summary>
+public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<EmailOptions> options) : IEmailSender
 {
+    internal const string HttpClientName = "BrevoEmail";
+
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(options.Value.Host) &&
+        !string.IsNullOrWhiteSpace(options.Value.ApiKey) &&
         MailAddress.TryCreate(options.Value.From, out _) &&
-        options.Value.Port is > 0 and <= 65535;
+        Uri.TryCreate(options.Value.BaseUrl, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     public async Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct)
     {
         if (!IsConfigured)
         {
-            throw new InvalidOperationException("SMTP is not configured.");
+            throw new InvalidOperationException("Brevo HTTPS email is not configured (requires Notifications:Email:ApiKey and Notifications:Email:From).");
         }
 
         var config = options.Value;
-        using var client = new SmtpClient(config.Host, config.Port) { EnableSsl = config.EnableSsl };
-        if (!string.IsNullOrWhiteSpace(config.Username))
+        using var request = new HttpRequestMessage(HttpMethod.Post, config.BaseUrl.Trim())
         {
-            client.Credentials = new NetworkCredential(config.Username, config.Password);
-        }
-
-        using var mail = new MailMessage(config.From!, recipient, subject, message)
-        {
-            SubjectEncoding = Encoding.UTF8,
-            BodyEncoding = Encoding.UTF8
+            Content = JsonContent.Create(new
+            {
+                sender = new
+                {
+                    name = string.IsNullOrWhiteSpace(config.FromName) ? "Pumo" : config.FromName.Trim(),
+                    email = config.From!.Trim()
+                },
+                to = new[] { new { email = recipient.Trim() } },
+                subject,
+                textContent = message,
+                headers = new Dictionary<string, string>
+                {
+                    ["X-Pumo-Delivery-Id"] = deliveryId.ToString()
+                }
+            })
         };
-        mail.Headers.Add("X-Pumo-Delivery-Id", deliveryId.ToString());
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.Add("api-key", config.ApiKey!.Trim());
+
+        var client = httpClients.CreateClient(HttpClientName);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await client.SendMailAsync(mail, timeout.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var response = await client.SendAsync(request, timeout.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(timeout.Token);
+            var snippet = body.Length <= 300 ? body : body[..300];
+            throw new HttpRequestException($"Brevo email API failed with HTTP {(int)response.StatusCode}: {snippet}");
+        }
     }
 }
 
@@ -327,7 +346,11 @@ public static class NotificationsModule
         services.AddScoped<INotificationPublisher>(sp => sp.GetRequiredService<NotificationService>());
         services.AddScoped<EmailDeliveryProcessor>();
         services.Configure<EmailOptions>(configuration.GetSection("Notifications:Email"));
-        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddHttpClient(BrevoEmailSender.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddSingleton<IEmailSender, BrevoEmailSender>();
         // TODO: Register EmailDeliveryWorker when its use case is implemented.
         services.AddScoped<UnclassifiedDigestProcessor>();
         // TODO: Register UnclassifiedDigestWorker when its use case is implemented.

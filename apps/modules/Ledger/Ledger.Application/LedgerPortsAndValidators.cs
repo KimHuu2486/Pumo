@@ -18,9 +18,42 @@ public interface IBankSimulatorGateway
     Task<LinkedAccount> OpenAccountAsync(Guid ownerId, string institution, string name, long openingBalanceVnd, CancellationToken ct);
 }
 
+/// <summary>OAuth 2.0 token bundle issued by an external Open Banking provider.</summary>
+public sealed record OAuthTokenSet(string AccessToken, string? RefreshToken, DateTimeOffset ExpiresAt);
+
+/// <summary>Public status projection of a user's SePay OAuth 2.0 connection.</summary>
+public sealed record SePayConnectionStatus(
+    bool OAuthEnabled,
+    bool XePayEnabled,
+    bool Connected,
+    DateTimeOffset? ConnectedAt,
+    bool WebhookRegistered);
+
+/// <summary>Symmetric authenticated-encryption port for storing OAuth tokens safely at rest.</summary>
+public interface ITokenProtector
+{
+    string Protect(string plaintext);
+    string Unprotect(string protectedText);
+}
+
+/// <summary>HTTP client port encapsulating SePay OAuth 2.0 authorization, token refresh, account/transaction queries and webhook setup.</summary>
+public interface ISePayOAuthClient
+{
+    string BuildAuthorizeUrl(string redirectUri, string state);
+    Task<OAuthTokenSet> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct);
+    Task<OAuthTokenSet> RefreshTokenAsync(string refreshToken, CancellationToken ct);
+    Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(string accessToken, CancellationToken ct);
+    Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct);
+    Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct);
+}
+
 /// <summary>Persistence port for source wallets, purpose wallets, ledger entries and financial aggregations.</summary>
 public interface ILedgerStore
 {
+    Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct);
+    Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct);
+    Task RemoveBankConnectionAsync(BankConnection connection, CancellationToken ct);
+
     Task<SourceWallet?> FindLifecycleWalletAsync(Guid owner, Guid id, CancellationToken ct);
     Task<bool> HasSourceHistoryAsync(Guid owner, Guid id, CancellationToken ct);
     Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct);

@@ -26,20 +26,20 @@ Có thể tra schema đang chạy tại [OpenAPI JSON](http://127.0.0.1:3001/ope
 
 Gửi `Authorization: Bearer <accessToken>` cho các API được bảo vệ. JWT có `sub` (mã tài khoản), `sid` (mã phiên) và `role` (`User` hoặc `Mod`). API lấy chủ sở hữu từ phiên đã xác thực. Frontend gọi profile để khôi phục người dùng từ token đã lưu.
 
-| Mã                          | Ý nghĩa đối với client                                                                                                                    |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `200 OK`                    | Trả JSON theo kiểu ở cột phản hồi. Một số endpoint có thể trả `null`.                                                                     |
-| `201 Created`               | Tạo thành công và trả JSON. Các endpoint tạo của Pumo có thể không gửi header `Location`.                                                 |
-| `204 No Content`            | Thành công với body rỗng. `api-client.ts` trả `undefined` mà không gọi `response.json()`.                                                 |
-| `400 Bad Request`           | Ví dụ JSON sai, query không bind được hoặc webhook có JSON không hợp lệ. Body có thể rỗng.                                                |
-| `401 Unauthorized`          | Thiếu token, token hết hạn, phiên bị thu hồi hoặc không hợp lệ. Cũng dùng cho đăng nhập thất bại và webhook sai chữ ký. Body có thể rỗng. |
-| `403 Forbidden`             | Phiên hợp lệ nhưng thiếu vai trò được yêu cầu, chẳng hạn `User` gọi endpoint kiểm duyệt. Body có thể rỗng.                                |
-| `404 Not Found`             | Ví dụ URL không khớp route hoặc nhóm endpoint chưa được đăng ký. Lỗi “không tìm thấy” do use case chủ động ném thường là `422`.           |
-| `422`                       | FluentValidation trả `ValidationProblemDetails` có `detail` và `errors`. Vi phạm nghiệp vụ trả `ProblemDetails` có `detail`.              |
-| `501 Not Implemented`       | Use case còn TODO trả Problem Details. Trong Development, trường `detail` cho biết hàm cần triển khai.                                    |
-| `502 Bad Gateway`           | Lời gọi dịch vụ ngoài (XePay hoặc Gemini) gặp lỗi mạng, HTTP lỗi hoặc quá thời gian chờ. Trả `ProblemDetails` có thông báo thử lại.       |
-| `503 Service Unavailable`   | Tính năng phụ thuộc cấu hình ngoài chưa sẵn sàng hoặc tạm lỗi (chưa cấu hình SMTP/Brevo gửi OTP, Google Client ID hoặc Gemini OCR).       |
-| `500 Internal Server Error` | Bộ xử lý lỗi chung ghi JSON `{"error":"Internal server error"}`.                                                                          |
+| Mã                          | Ý nghĩa đối với client                                                                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200 OK`                    | Trả JSON theo kiểu ở cột phản hồi. Một số endpoint có thể trả `null`.                                                                                 |
+| `201 Created`               | Tạo thành công và trả JSON. Các endpoint tạo của Pumo có thể không gửi header `Location`.                                                             |
+| `204 No Content`            | Thành công với body rỗng. `api-client.ts` trả `undefined` mà không gọi `response.json()`.                                                             |
+| `400 Bad Request`           | Ví dụ JSON sai, query không bind được hoặc webhook có JSON không hợp lệ. Body có thể rỗng.                                                            |
+| `401 Unauthorized`          | Thiếu token, token hết hạn, phiên bị thu hồi hoặc không hợp lệ. Cũng dùng cho đăng nhập thất bại và webhook sai chữ ký. Body có thể rỗng.             |
+| `403 Forbidden`             | Phiên hợp lệ nhưng thiếu vai trò được yêu cầu, chẳng hạn `User` gọi endpoint kiểm duyệt. Body có thể rỗng.                                            |
+| `404 Not Found`             | Ví dụ URL không khớp route hoặc nhóm endpoint chưa được đăng ký. Lỗi “không tìm thấy” do use case chủ động ném thường là `422`.                       |
+| `422`                       | FluentValidation trả `ValidationProblemDetails` có `detail` và `errors`. Vi phạm nghiệp vụ trả `ProblemDetails` có `detail`.                          |
+| `501 Not Implemented`       | Use case còn TODO trả Problem Details. Trong Development, trường `detail` cho biết hàm cần triển khai.                                                |
+| `502 Bad Gateway`           | Lời gọi dịch vụ ngoài (XePay hoặc Gemini) gặp lỗi mạng, HTTP lỗi hoặc quá thời gian chờ. Trả `ProblemDetails` có thông báo thử lại.                   |
+| `503 Service Unavailable`   | Tính năng phụ thuộc cấu hình ngoài chưa sẵn sàng hoặc tạm lỗi (chưa cấu hình Brevo HTTPS gửi OTP, Google Client ID, Gemini OCR hoặc SePay OAuth 2.0). |
+| `500 Internal Server Error` | Bộ xử lý lỗi chung ghi JSON `{"error":"Internal server error"}`.                                                                                      |
 
 Frontend đọc `detail` nếu có. Khi phản hồi rỗng hoặc không có `detail`, frontend dùng thông báo dự phòng theo HTTP status. Ví dụ validation `422` có thể có `errors: {"amountVnd":["…"]}`. Lỗi nghiệp vụ “Số dư sau giao dịch không hợp lệ” có thể chỉ có `detail` cùng các trường chuẩn của Problem Details. [Xử lý lỗi ở API](../../apps/building-blocks/Pumo.BuildingBlocks.Web/RequestOwner.cs) · [HTTP client](../../apps/web/src/app/data/api-client.ts)
 
@@ -55,9 +55,9 @@ Frontend đọc `detail` nếu có. Khi phản hồi rỗng hoặc không có `d
 | Method và path                                 | Quyền        | Body hoặc query                                                              | Phản hồi                                                                                                                                           |
 | ---------------------------------------------- | ------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/v1/identity/google/config`           | Công khai    | —                                                                            | `200 {clientId: string?}`. `null` nếu máy chủ chưa cấu hình `Identity:GoogleClientId`.                                                             |
-| `POST /api/v1/identity/registration/request`   | Công khai    | `email`, `name`, `password`                                                  | `204` khi gửi mã OTP qua SMTP thành công, hoặc `503` khi SMTP chưa cấu hình / gửi lỗi.                                                             |
+| `POST /api/v1/identity/registration/request`   | Công khai    | `email`, `name`, `password`                                                  | `204` khi gửi mã OTP qua Brevo HTTPS thành công, hoặc `503` khi chưa cấu hình / gửi lỗi.                                                           |
 | `POST /api/v1/identity/registration/confirm`   | Công khai    | `email`, `code`                                                              | `200 AccountSummary`                                                                                                                               |
-| `POST /api/v1/identity/password/reset/request` | Công khai    | `email`                                                                      | `204` (kể cả khi email không tồn tại để tránh lộ tài khoản), hoặc `503` khi SMTP chưa cấu hình / gửi lỗi.                                          |
+| `POST /api/v1/identity/password/reset/request` | Công khai    | `email`                                                                      | `204` (kể cả khi email không tồn tại để tránh lộ tài khoản), hoặc `503` khi chưa cấu hình / gửi lỗi.                                               |
 | `POST /api/v1/identity/password/reset/confirm` | Công khai    | `email`, `code`, `newPassword`                                               | `200 AccountSummary`                                                                                                                               |
 | `POST /api/v1/identity/login`                  | Công khai    | `email`, `password`, `moderator` tùy chọn, mặc định `false`                  | `200 {accessToken, expiresAt}` hoặc `401`.                                                                                                         |
 | `POST /api/v1/identity/google`                 | Công khai    | `credential` (Google ID token)                                               | `200 {accessToken, expiresAt}`, `401` (token không hợp lệ / tài khoản bị khóa), `422` (email non-Gmail chưa liên kết), hoặc `503` (chưa cấu hình). |
@@ -74,7 +74,7 @@ Frontend đọc `detail` nếu có. Khi phản hồi rỗng hoặc không có `d
 | `AccountSummary`  | `id: UUID`, `email: string`, `name: string`, `role: "User" hoặc "Mod"`, `locked: boolean`, `google: boolean`, `hasPassword: boolean` |
 | `ModerationEntry` | `modId: UUID`, `userId: UUID`, `locked: boolean`, `reason: string`, `createdAt: Timestamp`                                           |
 
-OTP được gửi trực tiếp qua `IEmailSender` (Brevo SMTP hoặc Mailpit fallback trong Development) và **không** trả mã trong HTTP response. OTP là chuỗi sáu chữ số, có thể bắt đầu bằng số 0. Giữ dưới dạng chuỗi khi gửi xác nhận. Nó có hiệu lực 5 phút và giới hạn 3 yêu cầu mỗi email trong 15 phút. Đăng nhập Google xác thực Google ID token bằng `Identity:GoogleClientId`, tự liên kết hoặc tạo tài khoản `User` cho email `@gmail.com`, `@googlemail.com` hoặc Google Workspace (`hd`); tài khoản chỉ đăng nhập Google có `hasPassword: false` cho đến khi đặt mật khẩu qua luồng quên mật khẩu OTP. Tùy chọn `moderator: true` chọn cổng đăng nhập điều hành. Login trả token và thời điểm hết hạn, sau đó frontend lấy riêng hồ sơ. Máy chủ dùng cookie `pumo-device` để nhận diện thiết bị trong các lần đăng nhập tiếp theo. [IdentityEndpoints.cs](../../apps/modules/Identity/Identity.API/IdentityEndpoints.cs) · [identity-api.ts](../../apps/web/src/app/adapters/http/identity-api.ts)
+OTP được gửi trực tiếp qua `IEmailSender` (`BrevoEmailSender` qua Brevo HTTPS API cổng 443) và **không** trả mã trong HTTP response. OTP là chuỗi sáu chữ số, có thể bắt đầu bằng số 0. Giữ dưới dạng chuỗi khi gửi xác nhận. Nó có hiệu lực 5 phút và giới hạn 3 yêu cầu mỗi email trong 15 phút. Đăng nhập Google xác thực Google ID token bằng `Identity:GoogleClientId`, tự liên kết hoặc tạo tài khoản `User` cho email `@gmail.com`, `@googlemail.com` hoặc Google Workspace (`hd`); tài khoản chỉ đăng nhập Google có `hasPassword: false` cho đến khi đặt mật khẩu qua luồng quên mật khẩu OTP. Tùy chọn `moderator: true` chọn cổng đăng nhập điều hành. Login trả token và thời điểm hết hạn, sau đó frontend lấy riêng hồ sơ. Máy chủ dùng cookie `pumo-device` để nhận diện thiết bị trong các lần đăng nhập tiếp theo. [IdentityEndpoints.cs](../../apps/modules/Identity/Identity.API/IdentityEndpoints.cs) · [identity-api.ts](../../apps/web/src/app/adapters/http/identity-api.ts)
 
 ## 3. Ledger
 
@@ -183,9 +183,11 @@ Tất cả đường dẫn trong phần này yêu cầu vai trò `User`.
 
 [PlanningEndpoints.cs](../../apps/modules/Planning/Planning.API/PlanningEndpoints.cs) · [PlanningContracts.cs](../../apps/modules/Planning/Planning.Contracts/PlanningContracts.cs) · [planning-api.ts](../../apps/web/src/app/adapters/http/planning-api.ts)
 
-## 5. XePay
+## 5. XePay & SePay OAuth 2.0
 
-Các route dưới đây thuộc **Pumo.Api**, thường ở cổng 3001. Web dùng các route quản lý để giao tiếp với Pumo. AppHost của scaffold chưa cấp khóa webhook hoặc chạy simulator. Ở prototype, dịch vụ mô phỏng **Pumo.XePay** chạy riêng, thường ở cổng 3002, và gọi webhook ngược lại. Webhook được đăng ký trong Development khi có `ConnectionStrings__Pumo` và `XePay__WebhookKey`. Các route quản lý còn cần `Identity__SigningKey`.
+Các route dưới đây thuộc **Pumo.Api**, thường ở cổng 3001. Web dùng các route quản lý để giao tiếp với Pumo. AppHost của scaffold chưa cấp khóa webhook hoặc chạy simulator. Ở prototype, dịch vụ mô phỏng **Pumo.XePay** chạy riêng, thường ở cổng 3002, và gọi webhook ngược lại. Webhook XePay được đăng ký trong Development khi có `ConnectionStrings__Pumo` và `XePay__WebhookKey`. Các route quản lý còn cần `Identity__SigningKey`.
+
+### 5.1. XePay (giả lập Development)
 
 | Method và path                             | Quyền        | Body                                                                                                                                           | Phản hồi                                                                                                                         |
 | ------------------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -203,6 +205,23 @@ Các route dưới đây thuộc **Pumo.Api**, thường ở cổng 3001. Web d�
 Khi liên kết ví thủ công có sẵn, gửi `existingWalletId` và `expectedManualBalanceVnd` để xác nhận số dư hiện tại của ví. Khi có `expectedProviderBalanceVnd`, API so nó với số dư XePay vừa đọc. Nếu một số dư đã thay đổi, frontend cần lấy lại dữ liệu và cho người dùng xác nhận lại.
 
 XePay ký nội dung JSON UTF-8 bằng HMAC-SHA256, chuyển sang chuỗi hex viết hoa dài 64 ký tự và gửi đúng một header `X-XePay-Signature`. `204` bao gồm cả biến động đã nhập, biến động trước hoặc đúng mốc liên kết và trường hợp không tìm được ví liên kết đang hoạt động. Lần đồng bộ chủ động đọc biến động và ảnh chụp số dư rồi đối soát. Biến động mới có thể vẫn chờ người dùng phân loại. [XePay endpoints phía Pumo](../../apps/modules/Ledger/Ledger.API/LedgerEndpoints.cs) · [WebhookDispatcher.cs](https://github.com/KimHuu2486/Pumo/blob/0218245a9576b8e763c5f3cfd7d52437c44b970d/apps/xepay/WebhookDispatcher.cs)
+
+### 5.2. SePay OAuth 2.0 (ngân hàng thật đa người dùng)
+
+Mỗi người dùng Pumo tự đăng nhập tài khoản SePay cá nhân của mình qua cửa sổ popup OAuth 2.0 (`apps/web/public/sepay-callback.html`). Token `access_token` và `refresh_token` được mã hóa AES-256-GCM và lưu cô lập theo `(UserId, Provider)` tại bảng `ledger.bank_connections`. Khi server cấu hình `SePay:ClientId` và `SePay:ClientSecret`, luồng OAuth hoạt động; khi chưa cấu hình, các route khởi tạo/đọc trả `503`.
+
+| Method và path                             | Quyền                   | Body                                                                                                                                           | Phản hồi                                                                                                                                       |
+| ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/sepay/status`                 | `User`                  | —                                                                                                                                              | `200 SePayConnectionStatus` (`oAuthEnabled`, `xePayEnabled`, `connected`, `connectedAt`, `webhookRegistered`).                                 |
+| `POST /api/v1/sepay/oauth/start`           | `User`                  | `redirectUri: string` (`http`/`https`)                                                                                                         | `200 {authorizeUrl, state}` (`state` ký HMAC-SHA256 gắn `userId` + `redirectUri`, hiệu lực 10 phút), hoặc `503` nếu chưa cấu hình SePay OAuth. |
+| `POST /api/v1/sepay/oauth/complete`        | `User`                  | `code: string`, `state: string`, `redirectUri: string`                                                                                         | `200 SePayConnectionStatus`, `422` nếu `state` sai/hết hạn/khác user, `502` nếu SePay lỗi, `503` nếu chưa cấu hình.                            |
+| `DELETE /api/v1/sepay/connection`          | `User`                  | —                                                                                                                                              | `204`. Ngắt kết nối OAuth SePay của người dùng hiện tại.                                                                                       |
+| `GET /api/v1/sepay/accounts`               | `User`                  | —                                                                                                                                              | `200 LinkedAccount[]`. Danh sách tài khoản ngân hàng thật trên SePay của user chưa được liên kết.                                              |
+| `POST /api/v1/sepay/links`                 | `User`                  | `accountId: string`, tùy chọn `existingWalletId: UUID?`, `name: string?`, `expectedManualBalanceVnd: VND?`, `expectedProviderBalanceVnd: VND?` | `200 WalletSummary` với `provider = "sepay"`.                                                                                                  |
+| `POST /api/v1/sepay/links/{walletId}/sync` | `User`                  | —                                                                                                                                              | `200 WalletSummary` hoặc `502` khi SePay không phản hồi.                                                                                       |
+| `POST /api/v1/sepay/webhook/{userId}`      | `Authorization: Apikey` | Payload JSON giao dịch SePay (`id`, `accountNumber`, `transferType`, `transferAmount`, `accumulated`, `transactionDate`, `content`)            | `200 {"success":true}` (cô lập đúng ví của `{userId}`), `401` nếu thiếu/sai API key riêng của user, `400` nếu JSON không hợp lệ.               |
+
+[SePay endpoints phía Pumo](../../apps/modules/Ledger/Ledger.API/LedgerEndpoints.cs) · [SePayOAuthClient.cs](../../apps/modules/Ledger/Ledger.Infrastructure/SePayOAuthClient.cs) · [sepay-callback.html](../../apps/web/public/sepay-callback.html)
 
 ## 6. Recurring
 
@@ -232,7 +251,7 @@ Lịch chi có thể để trống đích gợi ý hoặc chọn một trong hai
 
 ## 7. Notifications
 
-Trong dev, Mailpit nhận thư thử khi có lời gọi SMTP. Worker gửi thư của scaffold đang tắt cho đến khi triển khai processor. Nhà cung cấp thư thật dự kiến là Brevo hoặc Resend. Xem [luồng gửi email](architecture-guide.md).
+Email thông báo gửi qua Brevo HTTPS API (`Notifications__Email__ApiKey`, `Notifications__Email__From`). Worker gửi thư của scaffold đang tắt cho đến khi triển khai processor. Xem [luồng gửi email](architecture-guide.md).
 
 Nhóm API chính yêu cầu phiên hợp lệ. Nhóm tương thích cũ thuộc Recurring yêu cầu vai trò `User`.
 

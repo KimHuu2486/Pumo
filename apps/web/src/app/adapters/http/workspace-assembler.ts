@@ -137,6 +137,7 @@ export async function loadAssembledLedger(
       balanceConfirmedAt: source.balanceConfirmedAt
         ? formatLocalTime(source.balanceConfirmedAt)
         : undefined,
+      provider: source.provider ?? undefined,
       linkedAccountId: source.providerAccountId ?? undefined,
       syncBatchIds: [],
     }),

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kết nối SePay · Pumo</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family:
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+        background: #f6f8f7;
+        color: #163026;
+      }
+      main {
+        max-width: 420px;
+        padding: 24px;
+        border-radius: 16px;
+        background: #ffffff;
+        box-shadow: 0 12px 32px rgba(22, 48, 38, 0.08);
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #466055;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">Đang hoàn tất kết nối SePay…</h1>
+      <p id="message">Cửa sổ này sẽ tự đóng sau khi gửi xác nhận về Pumo.</p>
+    </main>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var code = params.get('code') || '';
+        var state = params.get('state') || '';
+        var error = params.get('error') || '';
+        var errorDescription = params.get('error_description') || '';
+
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(
+            {
+              type: 'pumo-sepay-oauth',
+              code: code,
+              state: state,
+              error: error,
+              errorDescription: errorDescription,
+            },
+            window.location.origin,
+          );
+          window.close();
+          document.getElementById('title').textContent =
+            'Đã gửi xác nhận về Pumo';
+          document.getElementById('message').textContent =
+            'Bạn có thể đóng cửa sổ này và quay lại ứng dụng Pumo.';
+          return;
+        }
+
+        document.getElementById('title').textContent =
+          'Không tìm thấy cửa sổ Pumo';
+        document.getElementById('message').textContent = error
+          ? 'SePay trả về lỗi: ' + (errorDescription || error)
+          : 'Vui lòng đóng trang này và mở lại mục Liên kết ngân hàng từ Pumo.';
+      })();
+    </script>
+  </body>
+</html>

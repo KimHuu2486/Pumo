@@ -267,7 +267,7 @@ public sealed class BankSynchronization(
     =>
         throw new NotImplementedException("TODO: Pumo.Ledger.BankSynchronization.SynchronizeAsync");
 
-    public Task ApplyMovementAsync(string provider, BankMovement movement, CancellationToken ct = default)
+    public Task ApplyMovementAsync(string provider, BankMovement movement, CancellationToken ct = default, Guid? expectedOwnerId = null)
     =>
         throw new NotImplementedException("TODO: Pumo.Ledger.BankSynchronization.ApplyMovementAsync");
 
