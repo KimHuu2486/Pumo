@@ -1,7 +1,6 @@
 /** Purpose: Prepare editable Pumi drafts and answer supported samples from shared finance selectors. */
 import { dateSchema, type LedgerState } from '../models/index';
-import { screenDate } from '../data/api-client';
-import { MIN_REPORT_DATE } from './dates';
+import { addCalendarDays, getScenarioDate, MIN_REPORT_DATE } from './dates';
 import {
   getLedgerBudget,
   getLedgerReport,
@@ -92,7 +91,7 @@ export function prepareTextDraft(
         sourceId,
         purposeId: expense ? purposes[0]!.id : undefined,
         goalId: undefined,
-        date: '2026-11-11',
+        date: getScenarioDate(),
         note: expense ? 'Ăn trưa' : goal ? 'Chi mục tiêu' : 'Thu nhập',
         origin: 'pumi',
       },
@@ -143,7 +142,10 @@ export function prepareReceiptDraft(
     draft: {
       type: 'recordExpense',
       amount: sample === 'meal' ? 50000 : 120000,
-      date: sample === 'meal' ? '2026-11-11' : '2026-11-10',
+      date:
+        sample === 'meal'
+          ? getScenarioDate()
+          : addCalendarDays(getScenarioDate(), -1),
       sourceId,
       purposeId: purpose?.id,
       note: sample === 'meal' ? 'Quán cơm' : 'Sách',
@@ -231,7 +233,7 @@ export function comparePumi(
   second: { from: string; to: string },
   purposeId?: string,
 ): string {
-  const maxDate = screenDate('2026-11-11');
+  const maxDate = getScenarioDate();
   for (const range of [first, second])
     if (
       !dateSchema.safeParse(range.from).success ||

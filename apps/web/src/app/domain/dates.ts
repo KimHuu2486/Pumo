@@ -1,15 +1,20 @@
 /** Purpose: Validate calendar ranges and format local dates without UTC shifts. */
 import {
   dateSchema,
-  PROTOTYPE_DEMO_NOW,
   type FinancialSnapshot as PrototypeState,
 } from '../models/index';
 import { apiMode, screenDate } from '../data/api-client';
 export const MIN_REPORT_DATE = apiMode ? '1900-01-01' : '2026-10-01';
 export const MAX_REPORT_DATE = '2026-11-30';
-/** Select the canonical day for new operations and default views. @returns Scenario date. */
+/** Select the canonical day in Vietnam time (UTC+7) for new operations and default views. @returns Current business date in YYYY-MM-DD format. */
 export function getScenarioDate(): string {
-  return screenDate(PROTOTYPE_DEMO_NOW.slice(0, 10));
+  return screenDate();
+}
+/** Compute the global upper bound for report ranges while keeping legacy November month-end fixtures reachable. @returns Inclusive upper bound date. */
+function getGlobalMaxReportDate(): string {
+  const scenarioDate = getScenarioDate();
+  if (apiMode) return scenarioDate;
+  return scenarioDate > MAX_REPORT_DATE ? scenarioDate : MAX_REPORT_DATE;
 }
 /** Keep historical month-end records reachable in report and history pickers. @param state Persisted snapshot. @returns Latest selectable date. */
 export function getLatestReportDate(state: PrototypeState): string {
@@ -37,14 +42,14 @@ export function startOfCalendarWeek(date: string): string {
 export function startOfCalendarMonth(date: string): string {
   return `${date.slice(0, 7)}-01`;
 }
-/** Validate a report range within global and contextual boundaries. @param from First date. @param to Last date. @param maximum Latest date permitted by the active view; defaults to the global November boundary. @returns Nothing, throwing on invalid range. */
+/** Validate a report range within global and contextual boundaries. @param from First date. @param to Last date. @param maximum Latest date permitted by the active view; defaults to the global upper boundary. @returns Nothing, throwing on invalid range. */
 export function validateRange(
   from: string,
   to: string,
-  maximum: string = apiMode ? getScenarioDate() : MAX_REPORT_DATE,
+  maximum: string = getGlobalMaxReportDate(),
 ): void {
-  const lastDate =
-    apiMode || maximum < MAX_REPORT_DATE ? maximum : MAX_REPORT_DATE;
+  const globalMax = getGlobalMaxReportDate();
+  const lastDate = apiMode || maximum < globalMax ? maximum : globalMax;
   if (
     !dateSchema.safeParse(from).success ||
     !dateSchema.safeParse(to).success ||

@@ -1,5 +1,4 @@
 /** Purpose: Edit history filters without changing applied results until valid. Input: current filter and fixture choices. Output: confirmed filter. */
-import { screenDate } from '../../app/data/api-client';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import type {
@@ -9,6 +8,7 @@ import type {
 import { validateRange } from '../../app/domain/prototype-selectors';
 import {
   getLatestReportDate,
+  getScenarioDate,
   MIN_REPORT_DATE,
   startOfCalendarMonth,
   startOfCalendarWeek,
@@ -49,7 +49,7 @@ export function TransactionFilters({
   }
   /** Choose a calendar preset while keeping the actual day-level range editable. @param event Preset button. @returns Nothing. */
   function preset(event: React.MouseEvent<HTMLButtonElement>): void {
-    const today = screenDate('2026-11-11');
+    const today = getScenarioDate();
     const kind = event.currentTarget.dataset.period;
     setDraft({
       ...draft,

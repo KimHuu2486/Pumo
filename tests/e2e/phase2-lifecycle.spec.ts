@@ -6,6 +6,7 @@ import {
   chooseCardAction,
   confirmPreview,
   login,
+  pinDemoClock,
   readOwnerLedger,
 } from './prototype-helpers';
 
@@ -22,6 +23,7 @@ function balance(state: LedgerState, id: string): number {
 
 /** Create, edit, pause, customize, archive and restore wallets, then edit/delete a real expense. @param context Browser fixture. @returns Lifecycle and monetary evidence. */
 async function wallets({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/wallets/sources');
   const initial = await readOwnerLedger(page);
   await page
@@ -184,6 +186,7 @@ test(
 
 /** Manage an expected schedule without creating actual payments. @param context Browser fixture. @returns Schedule lifecycle evidence. */
 async function schedules({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/recurring');
   const initial = await readOwnerLedger(page);
   await page

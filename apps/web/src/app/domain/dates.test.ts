@@ -1,11 +1,24 @@
 /** Purpose: Verify calendar validation and inclusive demo date limits. */
-import { it, expect } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   addCalendarDays,
   startOfCalendarMonth,
   startOfCalendarWeek,
   validateRange,
 } from './dates';
+
+beforeEach(
+  /** Pin the scenario clock to the canonical demo date for historical boundary checks. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each date validation test. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 /** Verify invalid ranges throw. @returns Nothing. */
 function verifyDates() {
   for (const [from, to] of [

@@ -8,6 +8,7 @@ import {
   type Notification,
 } from '../models/index';
 import { applyFinance, type FinanceCommand } from './phase2-finance';
+import { getScenarioDate } from './dates';
 import { getLedgerBudget, getLedgerSummary } from './phase2-selectors';
 export const PLANNING_TODAY = '2026-11-11';
 export type RecurringCommand = {
@@ -134,7 +135,7 @@ export function reconcileOccurrenceLinks(ledger: LedgerState): LedgerState {
 /** Add deduplicated due and budget notifications from current state. @param ledger Current ledger. @param asOf Financial date. @returns Ledger with unique notification facts. */
 export function refreshPlanningNotifications(
   ledger: LedgerState,
-  asOf = PLANNING_TODAY,
+  asOf = getScenarioDate(),
 ): LedgerState {
   const notifications = [...ledger.notifications];
   /** Add an unread fact only once. @param fact New fact. @returns No value. */
@@ -329,7 +330,7 @@ function executeRecurring(
           type: 'sync-error',
           title: 'Chưa đồng bộ được nguồn',
           message: command.message.slice(0, 200),
-          createdOn: PLANNING_TODAY,
+          createdOn: getScenarioDate(),
           read: false,
           referenceId: command.sourceId,
           conditionActive: true,
@@ -340,9 +341,10 @@ function executeRecurring(
   if (command.type === 'recordPumiUsage') {
     if (!command.requestId.trim() || !command.fingerprint.trim())
       throw new Error('Yêu cầu Pumi không hợp lệ');
-    const date = command.date ?? PLANNING_TODAY;
-    if (date !== PLANNING_TODAY)
-      throw new Error('Lượt Pumi phải tính theo ngày kịch bản hiện tại');
+    const today = getScenarioDate();
+    const date = command.date ?? today;
+    if (date !== today)
+      throw new Error('Lượt Pumi phải tính theo ngày hiện tại');
     const existing = ledger.pumiUsage.find(
       /** Find retry. @param item Usage receipt. @returns Match flag. */ (
         item,
@@ -430,13 +432,14 @@ function executeRecurring(
         item,
       ) => item.id === schedule.id,
     );
+    const today = getScenarioDate();
     const occurrences = ledger.occurrences.filter(
       /** Preserve processed and already due snapshots. @param item Occurrence. @returns Retain flag. */ (
         item,
       ) =>
         item.scheduleId !== schedule.id ||
         item.status !== 'pending' ||
-        item.dueDate <= PLANNING_TODAY,
+        item.dueDate <= today,
     );
     return applyRecurring(
       {
@@ -454,7 +457,7 @@ function executeRecurring(
     );
   }
   if (command.type === 'processDueOccurrences') {
-    const asOf = command.asOf ?? PLANNING_TODAY;
+    const asOf = command.asOf ?? getScenarioDate();
     dateSchema.parse(asOf);
     const horizon = nextDueDate(asOf, 'day', 7);
     const occurrences = [...ledger.occurrences];
@@ -514,9 +517,10 @@ function executeRecurring(
         : command.type === 'deleteSchedule'
           ? 'deleted'
           : 'active';
+    const today = getScenarioDate();
     let next = selected.startDate;
     if (status === 'active')
-      while (next <= PLANNING_TODAY)
+      while (next <= today)
         next = nextDueDate(
           next,
           selected.unit,
@@ -543,7 +547,7 @@ function executeRecurring(
         ) =>
           item.scheduleId !== selected.id ||
           item.status !== 'pending' ||
-          item.dueDate <= PLANNING_TODAY,
+          item.dueDate <= today,
       ),
     };
     return status === 'active'
@@ -715,7 +719,7 @@ export function seedPlanning(ledger: LedgerState): LedgerState {
   ];
   return applyRecurring(
     { ...ledger, schedules },
-    { type: 'processDueOccurrences' },
+    { type: 'processDueOccurrences', asOf: PLANNING_TODAY },
   );
 }
 

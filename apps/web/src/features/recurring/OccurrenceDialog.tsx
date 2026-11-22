@@ -3,7 +3,8 @@ import { useState, type JSX } from 'react';
 import type { LedgerState, Occurrence } from '../../app/models/index';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import { Modal } from '../../components/Modal';
-import { apiMode, screenDate } from '../../app/data/api-client';
+import { apiMode } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
 import {
   TransactionEditor,
   type TransactionDraft,
@@ -181,7 +182,7 @@ export function OccurrenceDialog({
                   occurrence.targetType === 'goal'
                     ? occurrence.targetId
                     : undefined,
-                date: screenDate('2026-11-11'),
+                date: getScenarioDate(),
                 note: occurrence.name,
               }}
               onClose={onClose}

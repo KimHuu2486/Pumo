@@ -1,5 +1,5 @@
 /** Purpose: Verify persistence atomicity, retries and command invariants. */
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDemoFixture } from './demo-fixture';
 import {
   LocalPrototypeRepository,
@@ -645,77 +645,83 @@ it(
 
 /** Verify later legacy records survive reads and current-day commands until explicit reset. @returns Completion. */
 async function verifyMonthEndPreservation() {
-  const legacy = createLegacyState();
-  legacy.demoNow = '2026-11-30T18:00:00+07:00';
-  legacy.transactions.at(-1)!.occurredAt = '2026-11-25T18:00:00+07:00';
-  legacy.allocations.at(-1)!.createdAt = '2026-11-26T18:00:00+07:00';
-  const original = JSON.stringify(legacy, null, 2);
-  let raw = original;
-  let writes = 0;
-  const repo = new LocalPrototypeRepository({ getItem, setItem, removeItem });
-  /** Read historical bytes. @returns Snapshot. */
-  function getItem() {
-    return raw;
-  }
-  /** Write a complete successful command. @param key Storage key. @param value Serialized state. @returns Nothing. */
-  function setItem(key: string, value: string) {
-    expect(key).toBe(STATE_KEY);
-    raw = value;
-    writes += 1;
-  }
-  /** Reject storage clearing. @returns Never succeeds. */
-  function removeItem() {
-    throw new Error('must not remove');
-  }
-  expect(await repo.loadState()).toEqual(legacy);
-  expect(raw).toBe(original);
-  expect(writes).toBe(0);
-  expect(
-    await repo.recordExpense({
-      operationId: 'legacy-expense',
-      expectedRevision: 0,
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  try {
+    const legacy = createLegacyState();
+    legacy.demoNow = '2026-11-30T18:00:00+07:00';
+    legacy.transactions.at(-1)!.occurredAt = '2026-11-25T18:00:00+07:00';
+    legacy.allocations.at(-1)!.createdAt = '2026-11-26T18:00:00+07:00';
+    const original = JSON.stringify(legacy, null, 2);
+    let raw = original;
+    let writes = 0;
+    const repo = new LocalPrototypeRepository({ getItem, setItem, removeItem });
+    /** Read historical bytes. @returns Snapshot. */
+    function getItem() {
+      return raw;
+    }
+    /** Write a complete successful command. @param key Storage key. @param value Serialized state. @returns Nothing. */
+    function setItem(key: string, value: string) {
+      expect(key).toBe(STATE_KEY);
+      raw = value;
+      writes += 1;
+    }
+    /** Reject storage clearing. @returns Never succeeds. */
+    function removeItem() {
+      throw new Error('must not remove');
+    }
+    expect(await repo.loadState()).toEqual(legacy);
+    expect(raw).toBe(original);
+    expect(writes).toBe(0);
+    expect(
+      await repo.recordExpense({
+        operationId: 'legacy-expense',
+        expectedRevision: 0,
+        amount: 1000,
+        sourceId: 'source-bank',
+        purposeId: 'purpose-food',
+        date: '2026-11-25',
+        note: 'Đã lưu',
+      }),
+    ).toEqual(legacy);
+    expect(raw).toBe(original);
+    expect(writes).toBe(0);
+    const input = {
+      operationId: 'current-expense',
+      expectedRevision: 2,
       amount: 1000,
       sourceId: 'source-bank',
       purposeId: 'purpose-food',
-      date: '2026-11-25',
-      note: 'Đã lưu',
-    }),
-  ).toEqual(legacy);
-  expect(raw).toBe(original);
-  expect(writes).toBe(0);
-  const input = {
-    operationId: 'current-expense',
-    expectedRevision: 2,
-    amount: 1000,
-    sourceId: 'source-bank',
-    purposeId: 'purpose-food',
-    date: '2026-11-12',
-    note: '',
-  };
-  await expect(repo.recordExpense(input)).rejects.toMatchObject({
-    code: 'validation',
-  });
-  expect(raw).toBe(original);
-  const saved = await repo.recordExpense({ ...input, date: '2026-11-11' });
-  expect(saved.demoNow).toBe('2026-11-30T18:00:00+07:00');
-  expect(saved.fixtureId).toBe('pumo-november-2026');
-  expect(saved.transactions.slice(0, 6)).toEqual(legacy.transactions);
-  expect(saved.allocations).toEqual(legacy.allocations);
-  const allocated = await repo.allocateBudget({
-    operationId: 'current-allocation',
-    expectedRevision: 3,
-    amount: 1,
-    purposeId: 'purpose-food',
-  });
-  expect(allocated.allocations.at(-1)?.createdAt).toBe(
-    '2026-11-11T18:00:00+07:00',
-  );
-  expect(allocated.allocations.slice(0, -1)).toEqual(legacy.allocations);
-  const fresh = await repo.resetDemo();
-  expect(fresh.fixtureId).toBe('pumo-november-2026-daily');
-  expect(fresh.revision).toBe(0);
-  expect(fresh.transactions).toHaveLength(24);
-  expect(writes).toBe(3);
+      date: '2026-11-12',
+      note: '',
+    };
+    await expect(repo.recordExpense(input)).rejects.toMatchObject({
+      code: 'validation',
+    });
+    expect(raw).toBe(original);
+    const saved = await repo.recordExpense({ ...input, date: '2026-11-11' });
+    expect(saved.demoNow).toBe('2026-11-30T18:00:00+07:00');
+    expect(saved.fixtureId).toBe('pumo-november-2026');
+    expect(saved.transactions.slice(0, 6)).toEqual(legacy.transactions);
+    expect(saved.allocations).toEqual(legacy.allocations);
+    const allocated = await repo.allocateBudget({
+      operationId: 'current-allocation',
+      expectedRevision: 3,
+      amount: 1,
+      purposeId: 'purpose-food',
+    });
+    expect(allocated.allocations.at(-1)?.createdAt).toBe(
+      '2026-11-11T18:00:00+07:00',
+    );
+    expect(allocated.allocations.slice(0, -1)).toEqual(legacy.allocations);
+    const fresh = await repo.resetDemo();
+    expect(fresh.fixtureId).toBe('pumo-november-2026-daily');
+    expect(fresh.revision).toBe(0);
+    expect(fresh.transactions).toHaveLength(24);
+    expect(writes).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
 }
 it(
   'preserves month-end legacy history without load writes and limits new operations to the scenario day',

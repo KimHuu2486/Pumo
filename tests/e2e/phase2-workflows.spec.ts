@@ -9,11 +9,13 @@ import {
   chooseCardAction,
   confirmPreview,
   login,
+  pinDemoClock,
   readOwnerLedger,
 } from './prototype-helpers';
 
 /** Preserve manual quota and money across income and transfer through shared ledger views. @param context Isolated browser page. @returns Observed financial state. */
 async function transactions({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/wallets/transactions');
   await page.getByRole('button', { name: '+ Ghi thu', exact: true }).click();
   await page.getByLabel('Số tiền', { exact: true }).fill('300000');

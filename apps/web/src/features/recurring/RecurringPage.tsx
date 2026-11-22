@@ -1,7 +1,6 @@
 /** Purpose: Manage expected schedules and handle due occurrences separately from actual payments. */
 import { useState, type JSX } from 'react';
-import { screenDate } from '../../app/data/api-client';
-import { addCalendarDays } from '../../app/domain/dates';
+import { addCalendarDays, getScenarioDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState, Occurrence, Schedule } from '../../app/models/index';
@@ -73,7 +72,7 @@ export function RecurringPage({
     (item) => item.status !== 'deleted',
   );
 
-  const today = screenDate('2026-11-11');
+  const today = getScenarioDate();
   const upcomingCutoff = addCalendarDays(today, 7);
 
   const rows = ledger.occurrences

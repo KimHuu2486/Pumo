@@ -86,10 +86,25 @@ export function businessTimestamp(timestamp: number): string {
   return new Date(timestamp + 7 * 3600000).toISOString().replace('Z', '+07:00');
 }
 
-/** Returns the prototype date or the current business date when connected to the API.
- * @param demoDate Date used by the sandbox fixture.
- * @returns Computed text.
+/** Returns the current calendar date in Vietnam business time (UTC+7).
+ * @returns Calendar date in YYYY-MM-DD format.
  */
-export function screenDate(demoDate: string): string {
-  return apiMode ? businessNow().slice(0, 10) : demoDate;
+export function businessDate(): string {
+  return businessNow().slice(0, 10);
+}
+
+/** Returns the current wall-clock time in Vietnam business time (UTC+7).
+ * @returns Time in HH:MM format.
+ */
+export function businessTime(): string {
+  return businessNow().slice(11, 16);
+}
+
+/** Returns the current Vietnam (UTC+7) business date shared across Sandbox and API mode.
+ * @param _demoDate Deprecated fixture fallback retained for signature compatibility.
+ * @returns Current calendar date in YYYY-MM-DD format.
+ */
+export function screenDate(_demoDate?: string): string {
+  void _demoDate;
+  return businessDate();
 }

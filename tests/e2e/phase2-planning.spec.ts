@@ -5,11 +5,13 @@ import {
   chooseCardAction,
   confirmPreview,
   login,
+  pinDemoClock,
   readOwnerLedger,
 } from './prototype-helpers';
 
 /** Link an actual transaction, undo only the link, then record a different actual payment. @param context Browser fixture. @returns Verified recurring lifecycle. */
 async function recurringInputs({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/recurring');
   const original = await readOwnerLedger(page);
   const internet = cardByHeading(page, 'Internet');

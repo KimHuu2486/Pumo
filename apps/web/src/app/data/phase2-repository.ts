@@ -9,6 +9,7 @@ import {
   type LocalAccount,
 } from '../models/index';
 import { STATE_KEY, type PrototypeStorage } from './local-prototype-repository';
+import { businessTimestamp } from './api-client';
 import { catchUpLinkedSources } from './simulated-integrations';
 import { createTestScenario, type TestScenario } from './phase2-test-fixtures';
 import { createPhase2Fixture } from './phase2-fixture';
@@ -157,11 +158,14 @@ export class LocalPhase2Repository {
       for (const account of next.identities.accounts)
         if (account.role === 'user') {
           if (!next.ledgers[account.id])
-            next.ledgers[account.id] = createEmptyLedger({
-              id: account.id,
-              name: account.name,
-              email: account.email,
-            });
+            next.ledgers[account.id] = createEmptyLedger(
+              {
+                id: account.id,
+                name: account.name,
+                email: account.email,
+              },
+              businessTimestamp(this.clock()),
+            );
           const ledger = next.ledgers[account.id];
           if (ledger)
             ledger.profile = {
@@ -264,11 +268,14 @@ export class LocalPhase2Repository {
               name: account.name,
               email: account.email,
             })
-          : createEmptyLedger({
-              id: account.id,
-              name: account.name,
-              email: account.email,
-            });
+          : createEmptyLedger(
+              {
+                id: account.id,
+                name: account.name,
+                email: account.email,
+              },
+              businessTimestamp(this.clock()),
+            );
       next.revision += 1;
       return this.persist(next);
     }

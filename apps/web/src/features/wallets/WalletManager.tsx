@@ -5,8 +5,9 @@ import {
   api,
   apiMode,
   businessNow,
-  screenDate,
+  businessTime,
 } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import {
   applyFinance,
@@ -18,6 +19,7 @@ import {
   getLedgerSourceBalance,
   getLedgerSummary,
   getManualUsage,
+  getWalletRestoreDaysRemaining,
 } from '../../app/domain/phase2-selectors';
 import type {
   LedgerPurpose,
@@ -417,7 +419,7 @@ export function WalletManager({
               : `${batchId}-movement`,
           type: income ? 'income' : 'expense',
           amount,
-          occurredAt: '2026-11-11T18:00:00+07:00',
+          occurredAt: businessNow(),
           note: income
             ? 'Nhận chuyển khoản mẫu sau liên kết'
             : activeScenario === 'small-expense'
@@ -725,15 +727,7 @@ export function WalletManager({
    * @returns Rendered interface.
    */
   function archivedCard(wallet: Wallet): JSX.Element {
-    const days = wallet.expiresAt
-      ? Math.max(
-          0,
-          Math.ceil(
-            (Date.parse(wallet.expiresAt) - Date.parse(ledger.demoNow)) /
-              86400000,
-          ),
-        )
-      : 0;
+    const days = getWalletRestoreDaysRemaining(ledger, wallet);
     const recoverable = wallet.status === 'archived' && days > 0;
     return (
       <article className="card phase2-wallet wallet-card-clean" key={wallet.id}>
@@ -848,7 +842,7 @@ export function WalletManager({
 
   const sandboxQuotaBadge = apiMode ? null : (
     <span className="phase2-badge header-quota-badge">
-      {getManualUsage(ledger, screenDate('2026-11-11'))}/200 thao tác hôm nay
+      {getManualUsage(ledger, getScenarioDate())}/200 thao tác hôm nay
     </span>
   );
 
@@ -2102,8 +2096,8 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
     from: eligible[0]?.id ?? '',
     to: eligible[1]?.id ?? '',
     amount: '',
-    date: screenDate('2026-11-11'),
-    time: apiMode ? businessNow().slice(11, 16) : '18:00',
+    date: getScenarioDate(),
+    time: businessTime(),
     note: '',
   });
   const [error, setError] = useState('');
@@ -2194,7 +2188,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
             id="transfer-date"
             name="date"
             type="date"
-            max={screenDate('2026-11-11')}
+            max={getScenarioDate()}
             value={draft.date}
             onChange={change}
           />
@@ -2451,7 +2445,7 @@ function EditTransactionForm({
             id="edit-date"
             name="date"
             type="date"
-            max={screenDate('2026-11-11')}
+            max={getScenarioDate()}
             value={draft.date}
             onChange={change}
           />

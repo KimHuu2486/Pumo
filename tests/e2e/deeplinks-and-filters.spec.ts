@@ -1,6 +1,6 @@
 /** Purpose: Verify deep-links from Overview and Notifications as well as dynamic filter presets. */
 import { test, expect, type Page } from '@playwright/test';
-import { login } from './prototype-helpers';
+import { login, pinDemoClock } from './prototype-helpers';
 
 /** Verify Overview receipt CTA opens Pumi directly in receipt upload mode. @param context Browser fixture. @returns Verified receipt deep-link. */
 async function receiptDeepLink({ page }: { page: Page }): Promise<void> {
@@ -37,6 +37,7 @@ test(
 
 /** Verify dynamic calendar presets in TransactionFilters and RecurringPage. @param context Browser fixture. @returns Verified preset date bounds. */
 async function calendarPresets({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
   await login(page, '/wallets/transactions');
   await page.getByRole('button', { name: 'Lọc', exact: true }).click();
   await page.getByRole('button', { name: 'Tuần này', exact: true }).click();

@@ -8,8 +8,9 @@ import {
   getLedgerSummary,
 } from '../../app/domain/phase2-selectors';
 import { parseMoney, formatMoney } from '../../app/domain/money';
+import { getScenarioDate } from '../../app/domain/dates';
 import { Field } from '../../components/FormField';
-import { apiMode, businessNow, screenDate } from '../../app/data/api-client';
+import { apiMode, businessTime } from '../../app/data/api-client';
 export type TransactionDraft = Extract<
   FinanceCommand,
   { type: 'recordExpense' | 'recordIncome' }
@@ -38,8 +39,8 @@ export function TransactionEditor({
       : initial?.purposeId
         ? `purpose:${initial.purposeId}`
         : '',
-    date: initial?.date ?? screenDate('2026-11-11'),
-    time: apiMode ? businessNow().slice(11, 16) : '18:00',
+    date: initial?.date ?? getScenarioDate(),
+    time: initial?.time ?? businessTime(),
     note: initial?.note ?? '',
   });
   const [error, setError] = useState('');
@@ -75,8 +76,8 @@ export function TransactionEditor({
       const amount = parseMoney(draft.amount);
       if (!draft.sourceId || (draft.kind === 'expense' && !draft.target))
         throw new Error('Chọn nguồn tiền và mục đích hoặc mục tiêu.');
-      const today = screenDate('2026-11-11');
-      const latestTime = apiMode ? businessNow().slice(11, 16) : '18:00';
+      const today = getScenarioDate();
+      const latestTime = businessTime();
       if (
         !draft.date ||
         draft.date > today ||
@@ -198,7 +199,7 @@ export function TransactionEditor({
             id="tx-date"
             name="date"
             type="date"
-            max={screenDate('2026-11-11')}
+            max={getScenarioDate()}
             value={draft.date}
             onChange={change}
           />

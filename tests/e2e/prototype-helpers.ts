@@ -10,6 +10,14 @@ import type {
   LedgerTransaction,
 } from '../../apps/web/src/app/models/index';
 
+/** Pin the browser clock to the canonical demo timestamp for tests that assert 11/11 as today. @param page Isolated browser page. @param iso ISO timestamp with explicit offset. @returns Completed clock installation. */
+export async function pinDemoClock(
+  page: Page,
+  iso = '2026-11-11T18:00:00+07:00',
+): Promise<void> {
+  await page.clock.install({ time: new Date(iso) });
+}
+
 /** Sign in through the visible demo form. @param page Isolated browser page. @param destination Internal hash route. @returns Completed login. */
 export async function login(
   page: Page,

@@ -6,7 +6,8 @@ import {
   fetchPumiDailyUsage,
   recognizePumiTextDraft,
 } from '../../app/adapters/http/pumi-api';
-import { apiMode, screenDate } from '../../app/data/api-client';
+import { apiMode } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
 import { useWorkspace } from '../../app/use-workspace';
 import { useEffect, useRef, useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState } from '../../app/models/index';
@@ -149,7 +150,7 @@ export function PumiPage({
     : ledger.pumiUsage.filter(
         /** Count accepted requests today. @param item Usage receipt. @returns Date match. */ (
           item,
-        ) => item.date === screenDate('2026-11-11'),
+        ) => item.date === getScenarioDate(),
       ).length;
   useEffect(
     /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
@@ -237,7 +238,7 @@ export function PumiPage({
           draft: {
             type: isExpense ? 'recordExpense' : 'recordIncome',
             amount: draft.amountVnd ?? 0,
-            date: screenDate('2026-11-11'),
+            date: getScenarioDate(),
             sourceId: inferred.sourceId,
             purposeId: isExpense ? inferred.purposeId : undefined,
             note: turn.text.slice(0, 200),
