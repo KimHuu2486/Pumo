@@ -1,6 +1,7 @@
 /** Purpose: Render additive budget allocation for any active expense purpose with live before/after preview. */
 import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
+import { apiMode } from '../../app/data/api-client';
 import { formatDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import { getBudget, getSummary } from '../../app/domain/prototype-selectors';
@@ -87,12 +88,15 @@ export function AllocationDialog({
     }
     try {
       const value = parseMoney(amountText);
-      if (summary.shortfall > 0) {
-        return `Đang thiếu ${formatMoney(summary.shortfall)}, chưa thể phân bổ thêm`;
+      if (!apiMode) {
+        if (summary.shortfall > 0) {
+          return `Đang thiếu ${formatMoney(summary.shortfall)}, chưa thể phân bổ thêm`;
+        }
+        return value > summary.unallocated
+          ? `Chỉ còn ${formatMoney(summary.unallocated)} chưa phân bổ`
+          : '';
       }
-      return value > summary.unallocated
-        ? `Chỉ còn ${formatMoney(summary.unallocated)} chưa phân bổ`
-        : '';
+      return '';
     } catch (caught) {
       return errorMessage(caught);
     }
@@ -265,6 +269,13 @@ export function AllocationDialog({
               </tr>
             </tbody>
           </table>
+          {apiMode &&
+            (summary.shortfall > 0 || amount > summary.unallocated) && (
+              <p className="warning">
+                Số liệu hiển thị cho thấy phần chưa phân bổ hiện không đủ. Máy
+                chủ sẽ kiểm tra số dư thực tế khi xác nhận.
+              </p>
+            )}
         </div>
 
         {failure && (

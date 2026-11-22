@@ -11,6 +11,7 @@ export const ROUTES = [
   '/recover',
   '/recover-password',
   '/account',
+  '/settings',
   '/wallets/manage',
   '/wallets/purposes',
   '/wallets/archived',

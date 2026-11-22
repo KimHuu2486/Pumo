@@ -1,11 +1,12 @@
 /** Purpose: Authenticate local Users or Mods and confirm simulated Google identities. Input: session callback and destination. Output: login page. */
 import { useRef, useState } from 'react';
 import type { ChangeEvent, FocusEvent, FormEvent, JSX } from 'react';
+import { apiMode } from '../../app/data/api-client';
 import { errorMessage } from '../../app/workspace-context';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { Field } from '../../components/FormField';
-import logo from '../../assets/pumo-logo.svg';
+import { BrandLogo } from '../../components/BrandLogo';
 import pumi from '../../assets/pumi-login.png';
 interface LoginProps {
   dispatch: AccountDispatch;
@@ -79,7 +80,7 @@ export function Phase2LoginPage({
   }
   return (
     <main className="login-page">
-      <img className="login-logo" src={logo} alt="Pumo" />
+      <BrandLogo className="login-logo" width={148} height={44} />
       <div className="login-layout">
         <section className="login-welcome">
           <h1>
@@ -134,7 +135,12 @@ export function Phase2LoginPage({
                 <button
                   type="button"
                   className="secondary login-google"
-                  disabled={pending}
+                  disabled={pending || apiMode}
+                  title={
+                    apiMode
+                      ? 'Đăng nhập Google đang chờ cấu hình phía máy chủ'
+                      : undefined
+                  }
                   onClick={
                     /** Open the bounded provider confirmation. @returns Nothing. */ () =>
                       setGoogleOpen(true)
@@ -157,7 +163,7 @@ export function Phase2LoginPage({
           </form>
         </section>
       </div>
-      {googleOpen && (
+      {!apiMode && googleOpen && (
         <GoogleConfirmationDialog
           pending={pending}
           onClose={

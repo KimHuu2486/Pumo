@@ -92,7 +92,6 @@ export function ReportsPage({
     <div className="reports-page phase2-page">
       <PageHeader
         title="Báo cáo thu chi"
-        subtitle={`Phân tích dòng tiền từ ${formatDate(from)} đến ${formatDate(to)}`}
         actions={
           <button
             type="button"

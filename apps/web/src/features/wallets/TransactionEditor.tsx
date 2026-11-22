@@ -31,7 +31,7 @@ export function TransactionEditor({
   const defaultSource = available.find(lastSource) ?? available[0];
   const [draft, setDraft] = useState({
     kind: initial?.type === 'recordIncome' ? 'income' : 'expense',
-    amount: initial?.amount?.toString() ?? '',
+    amount: initial?.amount ? initial.amount.toString() : '',
     sourceId: initial?.sourceId ?? defaultSource?.id ?? '',
     target: initial?.goalId
       ? `goal:${initial.goalId}`

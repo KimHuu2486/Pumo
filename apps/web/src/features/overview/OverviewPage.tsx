@@ -134,7 +134,6 @@ export function OverviewPage({
     <div className="overview-page">
       <PageHeader
         title="Tổng quan"
-        subtitle={`Kỳ ngân sách ${formatDate(state.period.start)} – ${formatDate(state.period.end)}`}
         actions={
           <>
             <button
@@ -168,7 +167,13 @@ export function OverviewPage({
       <div className="overview-top">
         <section className="card budget-summary budget-summary--hero">
           <div className="card-header-inline">
-            <h2>Ngân sách còn lại</h2>
+            <div className="budget-hero-title">
+              <h2>Ngân sách còn lại</h2>
+              <span className="caption budget-hero-period">
+                Kỳ {formatDate(state.period.start)} –{' '}
+                {formatDate(state.period.end)}
+              </span>
+            </div>
             <a className="subtle-link" href="#/budgets">
               Kế hoạch →
             </a>

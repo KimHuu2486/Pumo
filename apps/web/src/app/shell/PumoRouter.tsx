@@ -38,6 +38,12 @@ const AccountPage = lazy(
     default: (await import('../../features/auth/AccountPage')).AccountPage,
   }),
 );
+const SettingsPage = lazy(
+  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
+    default: (await import('../../features/settings/SettingsPage'))
+      .SettingsPage,
+  }),
+);
 const ModShell = lazy(
   /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
     default: (await import('../../features/mod/ModShell')).ModShell,
@@ -97,6 +103,7 @@ function pageTitleForPath(path: string): string {
   if (path === '/pumi') return 'Trợ lý Pumi | Pumo';
   if (path === '/notifications') return 'Thông báo | Pumo';
   if (path === '/account') return 'Tài khoản | Pumo';
+  if (path === '/settings') return 'Cài đặt | Pumo';
   if (path.startsWith('/mod')) return 'Mod Portal | Pumo';
   if (path === '/register') return 'Đăng ký tài khoản | Pumo';
   if (path === '/recover' || path === '/recover-password')
@@ -654,6 +661,7 @@ function GuardedRouteView({
               ? 'history'
               : 'budgets'
         }
+        initialPurposeId={query.get('purposeId') ?? undefined}
         onQuickAllocate={openAllocation}
       />
     );
@@ -675,6 +683,8 @@ function GuardedRouteView({
         }
       />
     );
+  } else if (path === '/settings') {
+    page = <SettingsPage />;
   } else if (path.startsWith('/recurring')) {
     page = (
       <RecurringPage
@@ -698,6 +708,7 @@ function GuardedRouteView({
         ledger={ledger}
         dispatchFinance={executeFinance}
         dispatchRecurring={dispatchRecurring}
+        query={query}
         onOpenBudget={handleOpenBudgetSuggestion}
         onOpenManual={openExpense}
       />

@@ -1,5 +1,7 @@
 /** Purpose: Prepare editable Pumi drafts and answer supported samples from shared finance selectors. */
 import { dateSchema, type LedgerState } from '../models/index';
+import { screenDate } from '../data/api-client';
+import { MIN_REPORT_DATE } from './dates';
 import {
   getLedgerBudget,
   getLedgerReport,
@@ -229,13 +231,14 @@ export function comparePumi(
   second: { from: string; to: string },
   purposeId?: string,
 ): string {
+  const maxDate = screenDate('2026-11-11');
   for (const range of [first, second])
     if (
       !dateSchema.safeParse(range.from).success ||
       !dateSchema.safeParse(range.to).success ||
       range.from > range.to ||
-      range.to > '2026-11-11' ||
-      range.from < '2026-10-01'
+      range.to > maxDate ||
+      range.from < MIN_REPORT_DATE
     )
       throw new Error('Khoảng ngày không hợp lệ hoặc vượt ngày kịch bản');
   if (

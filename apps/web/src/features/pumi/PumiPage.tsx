@@ -7,7 +7,6 @@ import {
   recognizePumiTextDraft,
 } from '../../app/adapters/http/pumi-api';
 import { apiMode, screenDate } from '../../app/data/api-client';
-import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import { useWorkspace } from '../../app/use-workspace';
 import { useEffect, useRef, useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState } from '../../app/models/index';
@@ -30,13 +29,19 @@ interface Props {
   ledger: LedgerState;
   dispatchFinance: (command: FinanceCommand) => Promise<void>;
   dispatchRecurring: (command: RecurringCommand) => Promise<void>;
+  query?: URLSearchParams;
   onOpenBudget?: (suggestion: { purposeId: string; amount: number }) => void;
   onOpenManual?: () => void;
 }
-const suggestions = [
+const sandboxSuggestions = [
   'Hôm nay chi 50.000 tiền mặt ăn trưa',
   'Ví Tiền mặt còn bao nhiêu?',
   'Gợi ý ngân sách Ăn uống',
+];
+const apiSuggestions = [
+  'Hôm nay chi 50.000 tiền mặt ăn trưa',
+  'Thu 300.000 tiền mặt hoàn tiền',
+  'Chi 120.000 ngân hàng mua sách',
 ];
 
 /** Handles normalize prompt for the current view.
@@ -45,59 +50,6 @@ const suggestions = [
  */
 function normalizePrompt(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
-}
-
-/** Resolves live api query.
- * @param ledger Current ledger snapshot.
- * @param rawText Original text entered by the user.
- * @param prepared Prepared used by this operation.
- * @returns Result of type `PumiResult | null`.
- */
-function resolveLiveApiQuery(
-  ledger: LedgerState,
-  rawText: string,
-  prepared: PumiResult,
-): PumiResult | null {
-  if (prepared.kind === 'answer' || prepared.kind === 'compare') {
-    return prepared;
-  }
-  const clean = normalizePrompt(rawText).replace(/\?+$/, '');
-  const match = /^ví (.+?) còn bao nhiêu$/.exec(clean);
-  if (!match) {
-    return null;
-  }
-  const target = match[1]!.trim();
-  const activeSources = ledger.sources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) => item.status === 'active',
-  );
-  const exact = activeSources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) => normalizePrompt(item.name) === target,
-  );
-  const resolved =
-    exact.length > 0
-      ? exact
-      : activeSources.filter(
-          /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
-            item,
-          ) => normalizePrompt(item.name).includes(target),
-        );
-  if (resolved.length === 1) {
-    const wallet = resolved[0]!;
-    const balance = getLedgerSourceBalance(ledger, wallet.id);
-    return {
-      kind: 'answer',
-      message: `Ví ${wallet.name} hiện có ${balance.toLocaleString('vi-VN')} ₫.`,
-    };
-  }
-  return null;
 }
 
 /** Infers draft targets.
@@ -156,6 +108,7 @@ export function PumiPage({
   ledger,
   dispatchFinance,
   dispatchRecurring,
+  query,
   onOpenBudget,
   onOpenManual,
 }: Props): JSX.Element {
@@ -163,7 +116,23 @@ export function PumiPage({
   const [remoteUsage, setRemoteUsage] = useState(0);
   const { turns, setTurns } = usePumiChat();
   const [text, setText] = useState('');
-  const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>('text');
+  const requestedAction = query?.get('action');
+  const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>(
+    /** Resolves initial composer mode from route query. @returns Composer mode. */ () => {
+      if (apiMode) return 'text';
+      if (requestedAction === 'receipt') return 'receipt';
+      if (requestedAction === 'capture') return 'capture';
+      return 'text';
+    },
+  );
+  const [attachmentNotice, setAttachmentNotice] = useState(
+    /** Builds initial notice when OCR deep link is opened in API mode. @returns Notice text. */ () =>
+      apiMode &&
+      (requestedAction === 'receipt' || requestedAction === 'capture')
+        ? 'Nhận diện ảnh hóa đơn đang chờ endpoint OCR phía máy chủ. Bạn có thể nhập mô tả giao dịch hoặc ghi thủ công.'
+        : '',
+  );
+  const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -253,35 +222,28 @@ export function PumiPage({
     try {
       if (apiMode) {
         if (turn.kind === 'receipt')
-          throw new Error('Nhận diện hóa đơn chưa được kết nối.');
-        const directAnswer = resolveLiveApiQuery(ledger, turn.text, prepared);
-        if (directAnswer) {
-          update(turn.id, { result: directAnswer, status: 'ready' });
-          setMode('text');
-          return;
-        }
+          throw new Error(
+            'Nhận diện ảnh hóa đơn đang chờ endpoint OCR phía máy chủ.',
+          );
         const draft = await recognizePumiTextDraft(token, turn.id, turn.text);
         const inferred = inferDraftTargets(ledger, turn.text);
-        const result: PumiResult =
-          draft.amountVnd && draft.isExpense !== null
-            ? {
-                kind: 'draft',
-                message: 'Kiểm tra giao dịch trước khi ghi sổ.',
-                draft: {
-                  type: draft.isExpense ? 'recordExpense' : 'recordIncome',
-                  amount: draft.amountVnd,
-                  date: screenDate('2026-11-11'),
-                  sourceId: inferred.sourceId,
-                  purposeId: draft.isExpense ? inferred.purposeId : undefined,
-                  note: turn.text.slice(0, 200),
-                  origin: 'pumi',
-                },
-              }
-            : {
-                kind: 'clarify',
-                message:
-                  'Thử nhập loại giao dịch và số tiền, ví dụ “chi 45 nghìn ăn phở”.',
-              };
+        const isExpense = draft.isExpense !== false;
+        const complete = Boolean(draft.amountVnd && draft.isExpense !== null);
+        const result: PumiResult = {
+          kind: 'draft',
+          message: complete
+            ? 'Kiểm tra giao dịch trước khi ghi sổ.'
+            : 'Pumi chưa nhận đủ loại giao dịch hoặc số tiền. Hãy mở biểu mẫu để bổ sung rồi xác nhận, hoặc hủy nháp.',
+          draft: {
+            type: isExpense ? 'recordExpense' : 'recordIncome',
+            amount: draft.amountVnd ?? 0,
+            date: screenDate('2026-11-11'),
+            sourceId: inferred.sourceId,
+            purposeId: isExpense ? inferred.purposeId : undefined,
+            note: turn.text.slice(0, 200),
+            origin: 'pumi',
+          },
+        };
         update(turn.id, { result, status: 'ready', remoteDraftId: draft.id });
         void fetchPumiDailyUsage(token)
           .then(setRemoteUsage)
@@ -490,7 +452,9 @@ export function PumiPage({
                         <div className="pumi-draft">
                           <h2>Giao dịch nháp</h2>
                           <p>
-                            {turn.result.draft.amount.toLocaleString('vi-VN')} ₫
+                            {turn.result.draft.amount > 0
+                              ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
+                              : 'Chưa xác định số tiền'}{' '}
                             · {turn.result.draft.note} ·{' '}
                             {turn.result.draft.date}
                           </p>
@@ -594,7 +558,12 @@ export function PumiPage({
         )}
       </div>
       <div className="pumi-composer">
-        {mode === 'receipt' && (
+        {attachmentNotice && (
+          <p role="status" className="caption">
+            {attachmentNotice}
+          </p>
+        )}
+        {!apiMode && mode === 'receipt' && (
           <ReceiptInput
             onCancel={
               /** Release attachment component and its object URL. @returns Nothing. */ () =>
@@ -603,7 +572,7 @@ export function PumiPage({
             onRecognize={receipt}
           />
         )}
-        {mode === 'capture' && (
+        {!apiMode && mode === 'capture' && (
           <CapturePreview
             onCancel={
               /** Leave mock capture. @returns Nothing. */ () => setMode('text')
@@ -626,23 +595,34 @@ export function PumiPage({
           <textarea
             id="pumi-text"
             rows={2}
-            maxLength={300}
+            maxLength={500}
             value={text}
             onChange={
               /** Edit the current message. @param event Input event. @returns Nothing. */ (
                 event,
-              ) => setText(event.target.value)
+              ) => {
+                setText(event.target.value);
+                if (attachmentNotice) setAttachmentNotice('');
+              }
             }
-            placeholder="Ví Tiền mặt còn bao nhiêu?"
+            placeholder={
+              apiMode
+                ? 'Hôm nay chi 50.000 tiền mặt ăn trưa'
+                : 'Ví Tiền mặt còn bao nhiêu?'
+            }
           />
           <div className="pumi-composer-actions">
             <button
               type="button"
               className="pumi-attachment-button"
               aria-label="Tải ảnh hóa đơn"
-              title="Tải ảnh hóa đơn"
-              aria-pressed={mode === 'receipt'}
-              disabled={busy}
+              title={
+                apiMode
+                  ? 'Nhận diện ảnh hóa đơn đang chờ endpoint phía máy chủ'
+                  : 'Tải ảnh hóa đơn'
+              }
+              aria-pressed={!apiMode && mode === 'receipt'}
+              disabled={busy || apiMode}
               onClick={
                 /** Attach a local image. @returns Nothing. */ () =>
                   setMode(mode === 'receipt' ? 'text' : 'receipt')
@@ -654,9 +634,13 @@ export function PumiPage({
               type="button"
               className="pumi-attachment-button"
               aria-label="Chụp hóa đơn"
-              title="Chụp hóa đơn"
-              aria-pressed={mode === 'capture'}
-              disabled={busy}
+              title={
+                apiMode
+                  ? 'Nhận diện ảnh hóa đơn đang chờ endpoint phía máy chủ'
+                  : 'Chụp hóa đơn'
+              }
+              aria-pressed={!apiMode && mode === 'capture'}
+              disabled={busy || apiMode}
               onClick={
                 /** Open clearly marked simulated capture. @returns Nothing. */ () =>
                   setMode(mode === 'capture' ? 'text' : 'capture')

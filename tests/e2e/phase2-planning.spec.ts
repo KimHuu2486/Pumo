@@ -1,0 +1,218 @@
+/** Purpose: Verify planning commands through real user inputs without injecting ledger state. */
+import { expect, test, type Page } from '@playwright/test';
+import {
+  cardByHeading,
+  chooseCardAction,
+  confirmPreview,
+  login,
+  readOwnerLedger,
+} from './prototype-helpers';
+
+/** Link an actual transaction, undo only the link, then record a different actual payment. @param context Browser fixture. @returns Verified recurring lifecycle. */
+async function recurringInputs({ page }: { page: Page }): Promise<void> {
+  await login(page, '/recurring');
+  const original = await readOwnerLedger(page);
+  const internet = cardByHeading(page, 'Internet');
+  await internet.getByRole('button', { name: 'Xử lý kỳ', exact: true }).click();
+  const occurrence = original.occurrences.find(
+    /** Find Internet expectation. @param item Occurrence. @returns Match flag. */ (
+      item,
+    ) => item.name === 'Internet',
+  )!;
+  const actual = original.transactions.find(
+    /** Find an existing compatible payment. @param item Transaction. @returns Match flag. */ (
+      item,
+    ) =>
+      item.type === occurrence.kind &&
+      item.purposeId === occurrence.targetId &&
+      !item.internal,
+  )!;
+  await page
+    .getByLabel('Giao dịch thực tế', { exact: true })
+    .selectOption(actual.id);
+  await page
+    .getByRole('button', { name: 'Xác nhận giao dịch', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await readOwnerLedger(page)).transactions).toEqual(
+    original.transactions,
+  );
+  await page.getByRole('tab', { name: 'Lịch sử kỳ', exact: true }).click();
+  await internet.getByRole('button', { name: 'Chi tiết', exact: true }).click();
+  await page.getByRole('button', { name: 'Hủy xác nhận', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Xác nhận gỡ liên kết', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await readOwnerLedger(page)).transactions).toEqual(
+    original.transactions,
+  );
+  await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
+  await internet.getByRole('button', { name: 'Xử lý kỳ', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Ghi giao dịch mới', exact: true })
+    .click();
+  await page.getByLabel('Số tiền', { exact: true }).fill('12000');
+  await page
+    .getByRole('button', { name: 'Lưu giao dịch', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saved = await readOwnerLedger(page);
+  expect(saved.transactions).toHaveLength(original.transactions.length + 1);
+  expect(saved.transactions.at(-1)).toMatchObject({
+    amount: 12000,
+    purposeId: occurrence.targetId,
+  });
+  expect(saved.manualUsage['2026-11-11']).toBe(1);
+  await page.reload();
+  expect(
+    (await readOwnerLedger(page)).occurrences.find(
+      /** Find persisted linked occurrence. @param item Occurrence. @returns Match flag. */ (
+        item,
+      ) => item.id === occurrence.id,
+    ),
+  ).toMatchObject({
+    status: 'confirmed',
+    transactionId: saved.transactions.at(-1)!.id,
+  });
+}
+test(
+  'U403 U406 existing and new actual payments preserve money when unconfirmed',
+  recurringInputs,
+);
+
+/** Reopen a saved plan after a target closes and a new goal appears. @param context Browser fixture. @returns Verified active target reconciliation. */
+async function planTargets({ page }: { page: Page }): Promise<void> {
+  await login(page, '/budgets');
+  await page.getByRole('button', { name: 'Thao tác kỳ' }).click();
+  await page
+    .getByRole('button', { name: 'Thiết lập kế hoạch tự động', exact: true })
+    .click();
+  await page
+    .getByLabel('Số tiền cấp Quỹ dự phòng', { exact: true })
+    .fill('150000');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('./#/goals');
+  await chooseCardAction(
+    cardByHeading(page, 'Quỹ dự phòng'),
+    'Tùy chọn mục tiêu Quỹ dự phòng',
+    'Đánh dấu hoàn thành',
+  );
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page
+    .getByRole('button', { name: '+ Tạo mục tiêu', exact: true })
+    .click();
+  await page.getByLabel('Tên mục tiêu', { exact: true }).fill('Kỳ nghỉ');
+  await page.getByLabel('Số tiền mục tiêu', { exact: true }).fill('500000');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('./#/budgets');
+  await page.getByRole('button', { name: 'Thao tác kỳ' }).click();
+  await page
+    .getByRole('button', { name: 'Thiết lập kế hoạch tự động', exact: true })
+    .click();
+  await expect(
+    page.getByLabel('Số tiền cấp Quỹ dự phòng', { exact: true }),
+  ).toHaveCount(0);
+  await page.getByLabel('Số tiền cấp Kỳ nghỉ', { exact: true }).fill('100000');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saved = await readOwnerLedger(page);
+  expect(
+    saved.budgetPlan!.items.some(
+      /** Check the closed goal is omitted. @param item Plan target. @returns Match flag. */ (
+        item,
+      ) => item.targetId === 'goal-reserve',
+    ),
+  ).toBe(false);
+  expect(saved.budgetPlan!.items.at(-1)).toMatchObject({
+    targetType: 'goal',
+    amount: 100000,
+  });
+  expect(saved.transactions).toHaveLength(24);
+}
+test(
+  'U301 U305 saved plans reconcile closed and newly created targets',
+  planTargets,
+);
+
+/** Classify a synced payment and confirm an occurrence together. @param context Browser fixture. @returns Verified imported transaction and linked balance invariants. */
+async function linkedRecurring({ page }: { page: Page }): Promise<void> {
+  await login(page, '/wallets/sources');
+  await page
+    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
+    .click();
+  await page
+    .getByLabel('Tên hiển thị ví', { exact: true })
+    .fill('Ngân hàng định kỳ');
+  await page
+    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
+    .click();
+  await confirmPreview(page);
+  await page.goto('./?demoTools=1#/wallets/sources');
+  await page
+    .getByLabel('Kịch bản đồng bộ mô phỏng cục bộ', { exact: true })
+    .selectOption('expense');
+  await cardByHeading(page, 'Ngân hàng định kỳ')
+    .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
+    .click();
+  await confirmPreview(page);
+  const before = await readOwnerLedger(page);
+  const pending = before.transactions.find(
+    /** Locate the imported debit. @param item Transaction. @returns Match flag. */ (
+      item,
+    ) => item.classification === 'pending',
+  )!;
+  expect(pending).toBeDefined();
+  await page.goto('./#/recurring');
+  await cardByHeading(page, 'Internet')
+    .getByRole('button', { name: 'Xử lý kỳ', exact: true })
+    .click();
+  await page
+    .getByLabel('Giao dịch thực tế', { exact: true })
+    .selectOption(pending.id);
+  await page
+    .getByRole('button', { name: 'Xác nhận giao dịch', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saved = await readOwnerLedger(page);
+  expect(saved.transactions).toHaveLength(before.transactions.length);
+  expect(saved.sources).toEqual(before.sources);
+  expect(saved.manualUsage).toEqual(before.manualUsage);
+  expect(
+    saved.transactions.find(
+      /** Locate the classified actual. @param item Transaction. @returns Match flag. */ (
+        item,
+      ) => item.id === pending.id,
+    ),
+  ).toMatchObject({
+    amount: pending.amount,
+    classification: 'confirmed',
+    purposeId: 'purpose-home',
+  });
+  expect(
+    saved.occurrences.find(
+      /** Locate the confirmed Internet occurrence. @param item Occurrence. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Internet',
+    ),
+  ).toMatchObject({ status: 'confirmed', transactionId: pending.id });
+}
+test(
+  'U404 linked classification and occurrence confirmation keep imported balance and amount',
+  linkedRecurring,
+);

@@ -4,7 +4,7 @@ import type { JSX, ReactNode } from 'react';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import type { LocalAccount } from '../../app/models/index';
 import avatar from '../../assets/avatar.png';
-import logo from '../../assets/pumo-logo.svg';
+import { BrandLogo } from '../../components/BrandLogo';
 import { Icon } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 
@@ -119,7 +119,7 @@ export function ModShell({
             className="brand"
             aria-label="Pumo · Mod Portal"
           >
-            <img src={logo} alt="Pumo" width={140} height={44} />
+            <BrandLogo className="brand-logo" width={140} height={44} />
           </a>
           <span className="mod-portal-pill">Mod Portal</span>
         </div>

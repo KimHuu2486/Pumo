@@ -206,27 +206,44 @@ export async function loadAssembledLedger(
           ) => grant.id,
         ),
       );
-      const manual = bundle.allocations
-        .filter(
-          /** Filters entries for this view. @param row Current record in the list. @returns Whether to keep the entry. */ (
-            row,
-          ) => !automaticIds.has(row.requestId),
-        )
-        .map(
-          /** Transforms one element for the caller. @param row Current record in the list. @returns Transformed element. */ (
-            row,
-          ) => ({
+      const manualRows = bundle.allocations.filter(
+        /** Filters entries for this view. @param row Current record in the list. @returns Whether to keep the entry. */ (
+          row,
+        ) => !automaticIds.has(row.requestId),
+      );
+      const signsByRequest = new Map<
+        string,
+        { negative: boolean; positive: boolean }
+      >();
+      for (const row of manualRows) {
+        const entry = signsByRequest.get(row.requestId) ?? {
+          negative: false,
+          positive: false,
+        };
+        if (row.amountVnd < 0) entry.negative = true;
+        if (row.amountVnd > 0) entry.positive = true;
+        signsByRequest.set(row.requestId, entry);
+      }
+      const manual = manualRows.map(
+        /** Transforms one element for the caller. @param row Current record in the list. @returns Transformed element. */ (
+          row,
+        ) => {
+          const signs = signsByRequest.get(row.requestId);
+          const isTransfer = Boolean(signs?.negative && signs?.positive);
+          return {
             id: `${row.requestId}:${row.purposeId}`,
             purposeId: row.purposeId,
             amount: row.amountVnd,
-            kind:
-              row.amountVnd < 0
+            kind: isTransfer
+              ? ('transfer' as const)
+              : row.amountVnd < 0
                 ? ('reclaim' as const)
                 : ('supplement' as const),
             periodId: bundle.periodId,
             createdAt: formatLocalTime(row.createdAt),
-          }),
-        );
+          };
+        },
+      );
 
       const automatic = bundle.automaticGrants.map(
         /** Transforms one element for the caller. @param grant Automatic allocation returned by Planning. @returns Transformed element. */ (

@@ -243,12 +243,28 @@ export function CashflowChart({
           >
             <defs>
               <linearGradient id={`${id}-income`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#39B96B" stopOpacity=".17" />
-                <stop offset="100%" stopColor="#D9FAD1" stopOpacity=".08" />
+                <stop
+                  offset="0%"
+                  stopColor="var(--chart-income-fill-start)"
+                  stopOpacity=".17"
+                />
+                <stop
+                  offset="100%"
+                  stopColor="var(--chart-income-fill-end)"
+                  stopOpacity=".08"
+                />
               </linearGradient>
               <linearGradient id={`${id}-expense`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#A4EC54" stopOpacity=".27" />
-                <stop offset="100%" stopColor="#DDFBBD" stopOpacity=".15" />
+                <stop
+                  offset="0%"
+                  stopColor="var(--chart-expense-fill-start)"
+                  stopOpacity=".27"
+                />
+                <stop
+                  offset="100%"
+                  stopColor="var(--chart-expense-fill-end)"
+                  stopOpacity=".15"
+                />
               </linearGradient>
             </defs>
             {Array.from(
@@ -263,7 +279,7 @@ export function CashflowChart({
                     x2={right}
                     y1={y(index * step)}
                     y2={y(index * step)}
-                    stroke="#EAEDEA"
+                    stroke="var(--chart-grid)"
                   />
                   <text x={left - 10} y={y(index * step) + 5} textAnchor="end">
                     {new Intl.NumberFormat('vi-VN', {
@@ -290,7 +306,7 @@ export function CashflowChart({
                   data-points={report.intervals.length}
                   d={incomePath}
                   fill="none"
-                  stroke="#005D3F"
+                  stroke="var(--chart-income)"
                   strokeWidth="3"
                   strokeLinejoin="round"
                 />
@@ -299,7 +315,7 @@ export function CashflowChart({
                   data-points={report.intervals.length}
                   d={expensePath}
                   fill="none"
-                  stroke="#67D518"
+                  stroke="var(--chart-expense)"
                   strokeWidth="3"
                   strokeLinejoin="round"
                 />
@@ -310,7 +326,7 @@ export function CashflowChart({
                     x2={x(activeIndex)}
                     y1={top}
                     y2={bottom}
-                    stroke="#8FA399"
+                    stroke="var(--chart-crosshair)"
                     strokeDasharray="3 4"
                   />
                 )}
@@ -323,8 +339,8 @@ export function CashflowChart({
                         cx={x(index)}
                         cy={y(report.intervals[index]?.cumulativeIncome ?? 0)}
                         r="5"
-                        fill="#005D3F"
-                        stroke="white"
+                        fill="var(--chart-income)"
+                        stroke="var(--surface-card)"
                         strokeWidth="2"
                       />
                       <rect
@@ -334,8 +350,8 @@ export function CashflowChart({
                         }
                         width="10"
                         height="10"
-                        fill="#67D518"
-                        stroke="white"
+                        fill="var(--chart-expense)"
+                        stroke="var(--surface-card)"
                         strokeWidth="2"
                       />
                     </g>

@@ -230,12 +230,13 @@ export async function sendPlanningCommand(
       if (!active) {
         throw new Error('Không tìm thấy kỳ ngân sách.');
       }
+      const cycle = state.budgetPlan?.cadence === 'week' ? 'weekly' : 'monthly';
       const id = active.processed
         ? active.id
         : (
             await api<ApiPeriodDto>(`${PLANNING_BASE}/periods`, token, 'POST', {
               startOn: active.start,
-              cycle: 'monthly',
+              cycle,
             })
           ).id;
 

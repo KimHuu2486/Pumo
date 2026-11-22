@@ -3,8 +3,8 @@ import { useState } from 'react';
 import type { JSX, ReactNode } from 'react';
 import type { FinancialSnapshot as PrototypeState } from '../app/models/index';
 import avatar from '../assets/avatar.png';
-import logo from '../assets/pumo-logo.svg';
 import { ActionPopover } from './ActionPopover';
+import { BrandLogo } from './BrandLogo';
 import { Icon, Unavailable } from './Button';
 import { InstallAppButton } from './InstallAppButton';
 import { Modal } from './Modal';
@@ -182,7 +182,7 @@ export function AppShell({
             ☰
           </button>
           <a href="#/overview" className="brand" aria-label="Pumo · Tổng quan">
-            <img src={logo} alt="Pumo" width={140} height={44} />
+            <BrandLogo className="brand-logo" width={140} height={44} />
           </a>
         </div>
 
@@ -256,13 +256,22 @@ export function AppShell({
                   <div className="popover-action-list">
                     {phase2 && (
                       <a
-                        className="popover-action-item"
+                        className={`popover-action-item${path === '/account' ? ' is-current' : ''}`}
                         href="#/account"
+                        aria-current={path === '/account' ? 'page' : undefined}
                         onClick={closeMenu}
                       >
                         Hồ sơ & bảo mật
                       </a>
                     )}
+                    <a
+                      className={`popover-action-item${path === '/settings' ? ' is-current' : ''}`}
+                      href="#/settings"
+                      aria-current={path === '/settings' ? 'page' : undefined}
+                      onClick={closeMenu}
+                    >
+                      Cài đặt
+                    </a>
                     <InstallAppButton onAfterTrigger={closeMenu} />
                     {testTools && (
                       <button

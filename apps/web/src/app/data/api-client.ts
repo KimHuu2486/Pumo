@@ -32,14 +32,31 @@ export async function api<T = void>(
           null,
       )) as {
       detail?: string;
+      title?: string;
+      errors?: Record<string, string[]>;
     } | null;
-    throw new ApiError(
-      response.status,
-      problem?.detail ??
-        (response.status === 401
-          ? 'Phiên đăng nhập không hợp lệ.'
-          : `Yêu cầu thất bại (${response.status}).`),
-    );
+    const validationMessage = problem?.errors
+      ? Object.values(problem.errors)
+          .flat()
+          .find(
+            /** Picks the first non-empty validation detail. @param item Validation message candidate. @returns Whether the message is usable. */ (
+              item,
+            ) => Boolean(item),
+          )
+      : undefined;
+    const fallback =
+      response.status === 401
+        ? 'Phiên đăng nhập không hợp lệ.'
+        : response.status === 501
+          ? 'Chức năng này đang chờ máy chủ triển khai (HTTP 501).'
+          : `Yêu cầu thất bại (${response.status}).`;
+    const message =
+      response.status === 501
+        ? problem?.detail && !/not implemented/i.test(problem.detail)
+          ? problem.detail
+          : fallback
+        : (problem?.detail ?? validationMessage ?? problem?.title ?? fallback);
+    throw new ApiError(response.status, message);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }

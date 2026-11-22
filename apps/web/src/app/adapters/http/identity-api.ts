@@ -87,18 +87,23 @@ export function requestOtpChallenge(
   email: string,
   password?: string,
 ): Promise<ApiOtpCodeResponse | null> {
-  const endpoint = password
-    ? '/registration/request'
-    : '/password/reset/request';
+  if (password !== undefined) {
+    return api<ApiOtpCodeResponse | null>(
+      `${IDENTITY_BASE}/registration/request`,
+      '',
+      'POST',
+      {
+        email,
+        password,
+        name: email.split('@')[0]?.slice(0, 80),
+      },
+    );
+  }
   return api<ApiOtpCodeResponse | null>(
-    `${IDENTITY_BASE}${endpoint}`,
+    `${IDENTITY_BASE}/password/reset/request`,
     '',
     'POST',
-    {
-      email,
-      password,
-      name: email.split('@')[0]?.slice(0, 80),
-    },
+    { email },
   );
 }
 
@@ -113,14 +118,16 @@ export function confirmOtpChallenge(
   code: string,
   newPassword?: string,
 ): Promise<unknown> {
-  const endpoint =
-    newPassword !== undefined
-      ? '/password/reset/confirm'
-      : '/registration/confirm';
-  return api(`${IDENTITY_BASE}${endpoint}`, '', 'POST', {
+  if (newPassword !== undefined) {
+    return api(`${IDENTITY_BASE}/password/reset/confirm`, '', 'POST', {
+      email,
+      code,
+      newPassword,
+    });
+  }
+  return api(`${IDENTITY_BASE}/registration/confirm`, '', 'POST', {
     email,
     code,
-    newPassword: newPassword ?? null,
   });
 }
 

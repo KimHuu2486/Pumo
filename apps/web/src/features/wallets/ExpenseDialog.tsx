@@ -204,7 +204,11 @@ export function ExpenseDialog({
       )
     ) {
       result.sourceId = 'Vui lòng chọn ví nguồn';
-    } else if ((kind === 'expense' || kind === 'transfer') && value > balance) {
+    } else if (
+      !apiMode &&
+      (kind === 'expense' || kind === 'transfer') &&
+      value > balance
+    ) {
       result.amount = `Số dư có thể dùng là ${formatMoney(balance)}`;
     }
 
@@ -631,6 +635,14 @@ export function ExpenseDialog({
               {formatMoney(nextBalance)}
             </strong>
           </div>
+          {apiMode &&
+            (kind === 'expense' || kind === 'transfer') &&
+            amount > balance && (
+              <p className="warning">
+                Số tiền đang vượt số dư hiển thị ({formatMoney(balance)}). Máy
+                chủ sẽ kiểm tra số dư thực tế khi lưu.
+              </p>
+            )}
           {budget && amount > budget.remaining && (
             <p className="warning">
               Khoản chi vượt ngân sách còn lại{' '}

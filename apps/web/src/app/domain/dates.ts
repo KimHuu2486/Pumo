@@ -21,6 +21,22 @@ export function getLatestReportDate(state: PrototypeState): string {
 export function formatDate(date: string): string {
   return date.slice(0, 10).split('-').reverse().join('/');
 }
+/** Shift an ISO calendar date by whole days without local timezone drift. @param date Base date in YYYY-MM-DD format. @param days Number of days to add (positive or negative). @returns Shifted date in YYYY-MM-DD format. */
+export function addCalendarDays(date: string, days: number): string {
+  const shifted = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + days);
+  return shifted.toISOString().slice(0, 10);
+}
+/** Return the Monday starting the calendar week that contains the given date. @param date Reference date in YYYY-MM-DD format. @returns Monday of that week in YYYY-MM-DD format. */
+export function startOfCalendarWeek(date: string): string {
+  const parsed = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  const offset = (parsed.getUTCDay() + 6) % 7;
+  return addCalendarDays(date, -offset);
+}
+/** Return the first day of the calendar month that contains the given date. @param date Reference date in YYYY-MM-DD format. @returns First day of the month in YYYY-MM-DD format. */
+export function startOfCalendarMonth(date: string): string {
+  return `${date.slice(0, 7)}-01`;
+}
 /** Validate a report range within global and contextual boundaries. @param from First date. @param to Last date. @param maximum Latest date permitted by the active view; defaults to the global November boundary. @returns Nothing, throwing on invalid range. */
 export function validateRange(
   from: string,

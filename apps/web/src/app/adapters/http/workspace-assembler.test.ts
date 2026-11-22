@@ -122,6 +122,24 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
                     amountVnd: 500_000,
                     createdAt: '2026-11-05T00:00:00Z',
                   },
+                  {
+                    requestId: 'req-reclaim-3',
+                    purposeId: 'pur-food',
+                    amountVnd: -100_000,
+                    createdAt: '2026-11-06T00:00:00Z',
+                  },
+                  {
+                    requestId: 'req-transfer-4',
+                    purposeId: 'pur-food',
+                    amountVnd: -200_000,
+                    createdAt: '2026-11-07T00:00:00Z',
+                  },
+                  {
+                    requestId: 'req-transfer-4',
+                    purposeId: 'pur-travel',
+                    amountVnd: 200_000,
+                    createdAt: '2026-11-07T00:00:00Z',
+                  },
                 ],
                 automaticGrants: [],
               },
@@ -155,13 +173,13 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
       ),
     ).toBe(false);
     expect(ledger.sources[0]?.openingBalance).toBe(1_550_000);
-    expect(ledger.allocations).toHaveLength(2);
+    expect(ledger.allocations).toHaveLength(5);
     expect(
       ledger.allocations.map(
         /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
           item,
         ) => item.kind,
       ),
-    ).toEqual(['auto', 'supplement']);
+    ).toEqual(['auto', 'supplement', 'reclaim', 'transfer', 'transfer']);
   });
 });

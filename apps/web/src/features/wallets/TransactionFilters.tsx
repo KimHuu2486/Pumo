@@ -7,7 +7,12 @@ import type {
   TransactionFilter,
 } from '../../app/models/index';
 import { validateRange } from '../../app/domain/prototype-selectors';
-import { getLatestReportDate, MIN_REPORT_DATE } from '../../app/domain/dates';
+import {
+  getLatestReportDate,
+  MIN_REPORT_DATE,
+  startOfCalendarMonth,
+  startOfCalendarWeek,
+} from '../../app/domain/dates';
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
@@ -49,7 +54,11 @@ export function TransactionFilters({
     setDraft({
       ...draft,
       from:
-        kind === 'day' ? today : kind === 'week' ? '2026-11-09' : '2026-11-01',
+        kind === 'day'
+          ? today
+          : kind === 'week'
+            ? startOfCalendarWeek(today)
+            : startOfCalendarMonth(today),
       to: today,
     });
     setError('');
