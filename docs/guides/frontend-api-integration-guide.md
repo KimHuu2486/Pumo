@@ -104,5 +104,3 @@ Các tính năng sau chưa có route chính thức trong [Hợp đồng dữ li�
 - Nhật ký hoạt động và cảnh báo hành vi trên Mod Portal (`U109`, `U110`).
 - Tải ảnh / chụp hóa đơn OCR của Pumi (`U501`, `U506`).
 - Truy vấn số dư, báo cáo, so sánh kỳ và gợi ý ngân sách qua Pumi (`U503`–`U505`).
-
-Chi tiết hợp đồng và phương án kiểm thử đầy đủ nằm trong [SPEC hoàn thiện Frontend API Mode](../plans/frontend-api-spec.md) và [PLAN triển khai](../plans/frontend-api-plan.md).
