@@ -34,6 +34,14 @@ var api = builder.AddDotnetProject("api", "./apps/Pumo.Api.csproj")
     .WithEnvironment("Database__MigrateOnStartup", "true")
     .WithEnvironment("Identity__SigningKey", signingKey);
 
+foreach (var setting in new[] { "Identity__GoogleClientId", "Pumi__GeminiKey", "Pumi__GeminiModel" })
+{
+    if (Environment.GetEnvironmentVariable(setting) is { Length: > 0 } value)
+    {
+        api.WithEnvironment(setting, value);
+    }
+}
+
 // Use the API's development secrets to select the transport. The API reads its own credentials.
 using var apiSecrets = new ConfigurationManager();
 apiSecrets.AddUserSecrets("pumo-api-development");

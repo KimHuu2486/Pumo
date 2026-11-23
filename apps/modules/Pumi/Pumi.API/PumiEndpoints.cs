@@ -23,12 +23,59 @@ public static class PumiEndpoints
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
             drafts.CountTodayAsync(RequestOwner.GetId(principal), ct));
 
-        routes.MapPost("/drafts/text", async (
+        var recognition = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
+        {
+            try
+            {
+                return await next(context);
+            }
+            catch (Exception error) when (error is HttpRequestException ||
+                                          (error is OperationCanceledException && !context.HttpContext.RequestAborted.IsCancellationRequested))
+            {
+                return Results.Problem(
+                    detail: "Dịch vụ nhận diện Gemini tạm thời không sẵn sàng. Vui lòng thử lại.",
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
+        recognition.MapPost("/drafts/text", async (
             ClaimsPrincipal principal,
             RecognizeTextRequest request,
             DraftWorkflow workflow,
             CancellationToken ct) =>
             TypedResults.Ok(await workflow.RecognizeAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct)));
+
+        recognition.MapPost("/drafts/receipt", async (
+            ClaimsPrincipal principal,
+            ReceiptRequest request,
+            DraftWorkflow workflow,
+            IServiceProvider services,
+            CancellationToken ct) =>
+        {
+            if (request.Image is not { Length: > 0 and <= 5242880 } ||
+                !(request.MimeType switch
+                {
+                    "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+                    "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
+                    _ => false
+                }))
+            {
+                return Results.BadRequest(new { detail = "Chọn ảnh PNG hoặc JPEG tối đa 5 MB." });
+            }
+
+            if (services.GetService(typeof(IReceiptRecognizer)) is not IReceiptRecognizer receipts)
+            {
+                return Results.Problem("Chưa cấu hình Gemini để nhận diện hóa đơn.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            return Results.Ok(await workflow.RecognizeReceiptAsync(
+                RequestOwner.GetId(principal),
+                request.RequestId,
+                request.MimeType,
+                request.Image,
+                receipts,
+                ct));
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(7100000));
 
         routes.MapPost("/drafts/{id:guid}/cancel", async (
             ClaimsPrincipal principal,
@@ -52,6 +99,7 @@ public static class PumiEndpoints
     }
 }
 
+internal sealed record ReceiptRequest(Guid RequestId, string MimeType, byte[] Image);
 internal sealed record RecognizeTextRequest(Guid RequestId, string Text);
 internal sealed record ConfirmDraftRequest(
     Guid SourceWalletId,

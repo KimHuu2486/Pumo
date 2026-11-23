@@ -122,18 +122,14 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
 
   it('sends clean OTP payloads without extra fields for registration and password reset', /** Verifies identity-api OTP request and confirmation contracts. @returns Promise that settles when assertions finish. */ async () => {
     const calls = mockFetch(
-      /** Returns empty JSON 200 for OTP requests. @returns Mock HTTP response. */ () =>
-        new Response(
-          JSON.stringify({ email: 'a@example.com', code: '123456' }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        ),
+      /** Returns an empty OTP response. @returns Mock HTTP response. */ () =>
+        new Response(null, { status: 204 }),
     );
 
-    await requestOtpChallenge('a@example.com', 'Secret!2026');
-    await requestOtpChallenge('a@example.com');
+    await expect(
+      requestOtpChallenge('a@example.com', 'Secret!2026'),
+    ).resolves.toBeUndefined();
+    await expect(requestOtpChallenge('a@example.com')).resolves.toBeUndefined();
     await confirmOtpChallenge('a@example.com', '123456');
     await confirmOtpChallenge('a@example.com', '123456', 'Next!2026');
 

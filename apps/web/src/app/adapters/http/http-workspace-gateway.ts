@@ -26,6 +26,7 @@ import {
   fetchModerationDirectory,
   fetchProfile,
   loginWithEmail,
+  loginWithGoogle,
   logoutSession,
   requestOtpChallenge,
   setModerationAccountLock,
@@ -279,12 +280,19 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
       try {
         switch (command.type) {
+          case 'account.google':
           case 'account.login': {
-            const login = await loginWithEmail(
-              command.email,
-              command.password,
-              command.portal === 'mod',
-            );
+            if (command.type === 'account.google' && !command.credential) {
+              throw new Error('Thiếu thông tin xác thực Google.');
+            }
+            const login =
+              command.type === 'account.google'
+                ? await loginWithGoogle(command.credential!)
+                : await loginWithEmail(
+                    command.email,
+                    command.password,
+                    command.portal === 'mod',
+                  );
             await writeSessionToken(login.accessToken);
             let snapshot: WorkspaceSnapshot;
             try {
@@ -339,16 +347,16 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               throw new Error('Yêu cầu mã xác thực mới.');
             }
             const password = 'password' in target ? target.password : undefined;
-            const otp = await requestOtpChallenge(target.email, password);
+            await requestOtpChallenge(target.email, password);
             pendingChallenge = { email: target.email, password };
             return {
               snapshot: current,
               result: {
                 identities: currentIdentities,
                 challengeId: target.email,
-                message: otp
-                  ? `Mã OTP thử nghiệm ${otp.code}`
-                  : 'Kiểm tra mã xác thực của bạn.',
+                message: password
+                  ? 'Kiểm tra email để lấy mã xác minh đăng ký.'
+                  : 'Nếu tài khoản tồn tại, bạn sẽ nhận được mã đặt lại mật khẩu qua email.',
               },
             };
           }
@@ -469,14 +477,6 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               );
             }
           }
-          case 'account.google':
-            return {
-              snapshot: current,
-              result: {
-                identities: currentIdentities,
-                error: 'Đăng nhập Google đang chờ cấu hình.',
-              },
-            };
           case 'account.resolveAlert':
             return {
               snapshot: current,

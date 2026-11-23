@@ -33,6 +33,9 @@ namespace Pumo.Identity.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("GoogleSubject")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Locked")
                         .HasColumnType("boolean");
 
@@ -51,6 +54,9 @@ namespace Pumo.Identity.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("GoogleSubject")
                         .IsUnique();
 
                     b.ToTable("accounts", "identity");

@@ -460,6 +460,8 @@ export function toAccountSummary(account) {
     name: account.name,
     role: account.role,
     locked: account.locked,
+    google: false,
+    hasPassword: Boolean(account.password),
   };
 }
 

@@ -1,9 +1,10 @@
-/** Purpose: Handle Pumi AI text draft HTTP endpoints with deterministic Vietnamese parsing and UTC+7 daily quota enforcement. */
+/** Purpose: Handle Pumi text and receipt draft endpoints with deterministic fixtures and UTC+7 daily quota enforcement. */
 import crypto from 'node:crypto';
 import { requireAuth } from '../auth.mjs';
 import {
   domainError,
   isUuid,
+  MockHttpError,
   readJsonBody,
   sendJson,
   sendNoContent,
@@ -12,6 +13,11 @@ import {
 import { recordManualOrGoalEntry } from '../mutations.mjs';
 
 const DAILY_QUOTA = 15;
+const RECEIPT_TTL_MS = 24 * 60 * 60 * 1000;
+const RECEIPT_IMAGE_HEADERS = {
+  'image/jpeg': Buffer.from([255, 216, 255]),
+  'image/png': Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+};
 const AMOUNT_WITH_UNIT =
   /(?<![\d.,])(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<unit>nghìn|ngàn|triệu|k|tr|vnd|đ)(?!\p{L})/iu;
 const GROUPED_VND_DIGITS = /^\d{1,3}(?:\.\d{3})+$/;
@@ -75,9 +81,38 @@ function toDraftSummary(draft) {
     id: draft.id,
     amountVnd: draft.amountVnd,
     isExpense: draft.isExpense,
+    receiptDate: draft.receiptDate ?? null,
+    merchant: draft.merchant ?? null,
+    expiresAt: draft.expiresAt ?? null,
     cancelled: draft.cancelled,
     transactionId: draft.transactionId,
   };
+}
+
+/** Validates a receipt upload and hashes its bytes for idempotency.
+ * @param body Receipt request body.
+ * @returns SHA-256 hash of the image.
+ */
+function receiptImageHash({ mimeType, image }) {
+  const signature = Object.hasOwn(RECEIPT_IMAGE_HEADERS, mimeType)
+    ? RECEIPT_IMAGE_HEADERS[mimeType]
+    : undefined;
+  const maxBytes = 5 * 1024 * 1024;
+  const bytes =
+    typeof image === 'string' &&
+    image.length <= Math.ceil(maxBytes / 3) * 4 &&
+    image.length % 4 === 0 &&
+    /^[A-Za-z0-9+/]+={0,2}$/.test(image)
+      ? Buffer.from(image, 'base64')
+      : Buffer.alloc(0);
+  if (
+    !signature ||
+    bytes.length > maxBytes ||
+    !bytes.subarray(0, signature.length).equals(signature)
+  ) {
+    throw new MockHttpError(400, 'Chọn ảnh PNG hoặc JPEG tối đa 5 MB.');
+  }
+  return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
 /** Routes Pumi bounded-context HTTP endpoints.
@@ -106,19 +141,26 @@ export async function handlePumiRoutes(store, req, res, url) {
     return true;
   }
 
-  if (method === 'POST' && pathname === '/api/v1/pumi/drafts/text') {
+  const isReceipt = pathname === '/api/v1/pumi/drafts/receipt';
+  if (
+    method === 'POST' &&
+    (isReceipt || pathname === '/api/v1/pumi/drafts/text')
+  ) {
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const body = await readJsonBody(req);
     if (!isUuid(body.requestId)) {
       throw validationError('requestId', 'Mã yêu cầu không hợp lệ.');
     }
-    const trimmed = typeof body.text === 'string' ? body.text.trim() : '';
-    if (!trimmed) {
-      throw validationError('text', 'Vui lòng nhập mô tả giao dịch.');
-    }
-    if (trimmed.length > 500) {
-      throw validationError('text', 'Nội dung yêu cầu tối đa 500 ký tự.');
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const imageHash = isReceipt ? receiptImageHash(body) : undefined;
+    if (!isReceipt) {
+      if (!text) {
+        throw validationError('text', 'Vui lòng nhập mô tả giao dịch.');
+      }
+      if (text.length > 500) {
+        throw validationError('text', 'Nội dung yêu cầu tối đa 500 ký tự.');
+      }
     }
 
     const existing = user.pumiDrafts.find(
@@ -129,7 +171,10 @@ export async function handlePumiRoutes(store, req, res, url) {
       (item) => item.requestId === body.requestId,
     );
     if (existing) {
-      if (existing.text !== trimmed) {
+      if (
+        existing.imageHash !== imageHash ||
+        (!isReceipt && existing.text !== text)
+      ) {
         throw domainError('Mã yêu cầu đã được sử dụng với nội dung khác.');
       }
       sendJson(res, 200, toDraftSummary(existing));
@@ -161,13 +206,20 @@ export async function handlePumiRoutes(store, req, res, url) {
       throw domainError('Bạn đã dùng hết 15 lượt trợ lý Pumi hôm nay.');
     }
 
-    const parsed = parsePumiVietnameseText(trimmed);
+    const recognized = isReceipt
+      ? {
+          imageHash,
+          amountVnd: 45_000,
+          isExpense: null,
+          receiptDate: today,
+          merchant: 'Hóa đơn mẫu',
+          expiresAt: new Date(store.nowMs() + RECEIPT_TTL_MS).toISOString(),
+        }
+      : { text, ...parsePumiVietnameseText(text) };
     const draft = {
       id: crypto.randomUUID(),
       requestId: body.requestId,
-      text: trimmed,
-      amountVnd: parsed.amountVnd,
-      isExpense: parsed.isExpense,
+      ...recognized,
       businessDate: today,
       cancelled: false,
       transactionId: null,
@@ -220,6 +272,9 @@ export async function handlePumiRoutes(store, req, res, url) {
       if (draft.transactionId) {
         sendJson(res, 200, toDraftSummary(draft));
         return true;
+      }
+      if (draft.expiresAt && Date.parse(draft.expiresAt) <= store.nowMs()) {
+        throw domainError('Bản nháp hóa đơn đã hết hạn.');
       }
       const body = await readJsonBody(req);
       const { entry } = recordManualOrGoalEntry(store, auth.userId, body);

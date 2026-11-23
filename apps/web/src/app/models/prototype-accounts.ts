@@ -17,6 +17,7 @@ export const localAccountSchema = z
     status: z.enum(['active', 'locked']),
     password: passwordVerifierSchema.nullable(),
     google: z.boolean(),
+    hasPassword: z.boolean().optional(),
     sessionGeneration: z.number().int().nonnegative(),
     avatar: z.string().optional(),
     phone: z.string().max(20).optional(),

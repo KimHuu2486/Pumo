@@ -114,6 +114,15 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   const { pathname } = url;
   const method = req.method.toUpperCase();
 
+  if (method === 'GET' && pathname === '/api/v1/identity/google/config') {
+    sendJson(res, 200, { clientId: null });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/identity/google') {
+    throw new MockHttpError(503, 'Mock HTTP chưa cấu hình đăng nhập Google.');
+  }
+
   if (
     method === 'POST' &&
     pathname === '/api/v1/identity/registration/request'
@@ -144,7 +153,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       attempts: 0,
       used: false,
     });
-    sendJson(res, 200, { email, code });
+    sendNoContent(res);
     return true;
   }
 
@@ -181,7 +190,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     enforceOtpRateLimit(store, email, 'reset');
     const account = findAccountByEmail(store, email);
     if (!account) {
-      sendJson(res, 200, null);
+      sendNoContent(res);
       return true;
     }
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
@@ -195,7 +204,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       attempts: 0,
       used: false,
     });
-    sendJson(res, 200, { email, code });
+    sendNoContent(res);
     return true;
   }
 

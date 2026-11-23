@@ -4,6 +4,7 @@ import type { ChangeEvent, FocusEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { errorMessage } from '../../app/workspace-context';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
+import { GoogleLoginButton } from './GoogleLoginButton';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { Field } from '../../components/FormField';
 import { BrandLogo } from '../../components/BrandLogo';
@@ -131,16 +132,40 @@ export function Phase2LoginPage({
               <button className="primary" type="submit" disabled={pending}>
                 {pending ? 'Đang đăng nhập…' : 'Đăng nhập'}
               </button>
-              {portal === 'user' && (
+              {portal === 'user' && apiMode && (
+                <GoogleLoginButton
+                  onCredential={
+                    /** Submit a verified Google credential to the API gateway. @param credential Google ID token. @returns Completion of Google sign-in. */ async (
+                      credential,
+                    ) => {
+                      if (busy.current) return;
+                      busy.current = true;
+                      setPending(true);
+                      setFailure('');
+                      try {
+                        const result = await dispatch({
+                          type: 'account.google',
+                          email: '',
+                          outcome: 'confirm',
+                          credential,
+                        });
+                        if (result.error) setFailure(result.error);
+                        if (result.session) onAuthenticated?.();
+                      } catch (cause) {
+                        setFailure(errorMessage(cause));
+                      } finally {
+                        busy.current = false;
+                        setPending(false);
+                      }
+                    }
+                  }
+                />
+              )}
+              {portal === 'user' && !apiMode && (
                 <button
                   type="button"
                   className="secondary login-google"
-                  disabled={pending || apiMode}
-                  title={
-                    apiMode
-                      ? 'Đăng nhập Google đang chờ cấu hình phía máy chủ'
-                      : undefined
-                  }
+                  disabled={pending}
                   onClick={
                     /** Open the bounded provider confirmation. @returns Nothing. */ () =>
                       setGoogleOpen(true)

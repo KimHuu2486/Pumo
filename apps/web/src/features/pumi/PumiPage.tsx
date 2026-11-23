@@ -5,6 +5,7 @@ import {
   confirmPumiDraft,
   fetchPumiDailyUsage,
   recognizePumiTextDraft,
+  recognizeReceipt,
 } from '../../app/adapters/http/pumi-api';
 import { apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
@@ -120,23 +121,16 @@ export function PumiPage({
   const requestedAction = query?.get('action');
   const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>(
     /** Resolves initial composer mode from route query. @returns Composer mode. */ () => {
-      if (apiMode) return 'text';
       if (requestedAction === 'receipt') return 'receipt';
       if (requestedAction === 'capture') return 'capture';
       return 'text';
     },
   );
-  const [attachmentNotice, setAttachmentNotice] = useState(
-    /** Builds initial notice when OCR deep link is opened in API mode. @returns Notice text. */ () =>
-      apiMode &&
-      (requestedAction === 'receipt' || requestedAction === 'capture')
-        ? 'Nhận diện ảnh hóa đơn đang chờ endpoint OCR phía máy chủ. Bạn có thể nhập mô tả giao dịch hoặc ghi thủ công.'
-        : '',
-  );
   const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const receiptRequest = useRef<{ key: string; id: string } | null>(null);
   const chat = useRef<HTMLElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -223,9 +217,7 @@ export function PumiPage({
     try {
       if (apiMode) {
         if (turn.kind === 'receipt')
-          throw new Error(
-            'Nhận diện ảnh hóa đơn đang chờ endpoint OCR phía máy chủ.',
-          );
+          throw new Error('Chọn lại ảnh hóa đơn để thử nhận diện.');
         const draft = await recognizePumiTextDraft(token, turn.id, turn.text);
         const inferred = inferDraftTargets(ledger, turn.text);
         const draftType =
@@ -320,11 +312,99 @@ export function PumiPage({
       'text',
     );
   }
-  /** Recognize known content while leaving image lifecycle with the upload component. @param sample Catalog identity. @param fingerprint Content hash. @returns Completion. */
+  /** Recognize receipt content via Gemini API in API mode or sample catalog in sandbox mode.
+   * @param sample Catalog identity.
+   * @param fingerprint Content hash.
+   * @param file Receipt image blob to submit in API mode.
+   * @returns Completion.
+   */
   async function receipt(
     sample: 'meal' | 'book' | 'unknown',
     fingerprint: string,
+    file: Blob,
   ): Promise<void> {
+    if (apiMode) {
+      if (pending.current) return;
+      pending.current = true;
+      setBusy(true);
+      try {
+        const digest = await crypto.subtle.digest(
+          'SHA-256',
+          await file.arrayBuffer(),
+        );
+        const key = Array.from(
+          new Uint8Array(digest),
+          /** Formats one hash byte as two hex characters. @param b Byte value. @returns Two-character hex string. */ (
+            b,
+          ) => b.toString(16).padStart(2, '0'),
+        ).join('');
+        if (receiptRequest.current?.key !== key) {
+          receiptRequest.current = { key, id: crypto.randomUUID() };
+        }
+        const id = receiptRequest.current.id;
+        const draft = await recognizeReceipt(token, id, file);
+        const { sourceId, purposeId } = inferDraftTargets(
+          ledger,
+          draft.merchant ?? '',
+        );
+        const draftType =
+          draft.isExpense === null
+            ? undefined
+            : draft.isExpense
+              ? 'recordExpense'
+              : 'recordIncome';
+        const missing = [
+          !draft.amountVnd && 'số tiền',
+          !draft.receiptDate && 'ngày',
+          draft.isExpense == null && 'loại thu/chi',
+          !draft.merchant && 'nơi bán',
+        ].filter(Boolean);
+        const result: PumiResult = {
+          kind: 'draft',
+          message: missing.length
+            ? `Chưa đọc được ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi ghi sổ.`
+            : 'Kiểm tra số tiền, ngày, loại giao dịch và nơi bán trước khi ghi sổ.',
+          draft: {
+            ...(draftType ? { type: draftType } : {}),
+            amount: draft.amountVnd ?? 0,
+            sourceId,
+            purposeId: draftType === 'recordExpense' ? purposeId : undefined,
+            date: draft.receiptDate ?? getScenarioDate(),
+            note: draft.merchant ?? '',
+            origin: 'pumi',
+          },
+        };
+        setTurns(
+          /** Appends the recognized receipt turn to the conversation. @param current Retained messages. @returns Updated messages. */ (
+            current,
+          ) => [
+            ...current,
+            {
+              id,
+              operationId: crypto.randomUUID(),
+              text: 'Ảnh hóa đơn',
+              result,
+              remoteDraftId: draft.id,
+              status: 'ready',
+              fingerprint: key,
+              kind: 'receipt',
+            },
+          ],
+        );
+        receiptRequest.current = null;
+        setMode('text');
+        void fetchPumiDailyUsage(token)
+          .then(setRemoteUsage)
+          .catch(
+            /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
+              undefined,
+          );
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+      return;
+    }
     await append(
       'Ảnh hóa đơn',
       prepareReceiptDraft(ledger, sample),
@@ -579,12 +659,7 @@ export function PumiPage({
         )}
       </div>
       <div className="pumi-composer">
-        {attachmentNotice && (
-          <p role="status" className="caption">
-            {attachmentNotice}
-          </p>
-        )}
-        {!apiMode && mode === 'receipt' && (
+        {mode === 'receipt' && (
           <ReceiptInput
             onCancel={
               /** Release attachment component and its object URL. @returns Nothing. */ () =>
@@ -593,7 +668,7 @@ export function PumiPage({
             onRecognize={receipt}
           />
         )}
-        {!apiMode && mode === 'capture' && (
+        {mode === 'capture' && (
           <CapturePreview
             onCancel={
               /** Leave mock capture. @returns Nothing. */ () => setMode('text')
@@ -603,9 +678,10 @@ export function PumiPage({
                 setMode('receipt')
             }
             onUse={
-              /** Prepare the reviewed mock receipt. @param sample Known receipt. @returns Completion. */ (
+              /** Prepare the reviewed receipt image. @param sample Known receipt. @param file Captured receipt blob. @returns Completion. */ (
                 sample,
-              ) => receipt(sample, `capture:${sample}`)
+                file,
+              ) => receipt(sample, `capture:${sample}`, file)
             }
           />
         )}
@@ -621,10 +697,7 @@ export function PumiPage({
             onChange={
               /** Edit the current message. @param event Input event. @returns Nothing. */ (
                 event,
-              ) => {
-                setText(event.target.value);
-                if (attachmentNotice) setAttachmentNotice('');
-              }
+              ) => setText(event.target.value)
             }
             placeholder={
               apiMode
@@ -637,13 +710,9 @@ export function PumiPage({
               type="button"
               className="pumi-attachment-button"
               aria-label="Tải ảnh hóa đơn"
-              title={
-                apiMode
-                  ? 'Nhận diện ảnh hóa đơn đang chờ endpoint phía máy chủ'
-                  : 'Tải ảnh hóa đơn'
-              }
-              aria-pressed={!apiMode && mode === 'receipt'}
-              disabled={busy || apiMode}
+              title="Tải ảnh hóa đơn"
+              aria-pressed={mode === 'receipt'}
+              disabled={busy}
               onClick={
                 /** Attach a local image. @returns Nothing. */ () =>
                   setMode(mode === 'receipt' ? 'text' : 'receipt')
@@ -655,13 +724,9 @@ export function PumiPage({
               type="button"
               className="pumi-attachment-button"
               aria-label="Chụp hóa đơn"
-              title={
-                apiMode
-                  ? 'Nhận diện ảnh hóa đơn đang chờ endpoint phía máy chủ'
-                  : 'Chụp hóa đơn'
-              }
-              aria-pressed={!apiMode && mode === 'capture'}
-              disabled={busy || apiMode}
+              title="Chụp hóa đơn"
+              aria-pressed={mode === 'capture'}
+              disabled={busy}
               onClick={
                 /** Open clearly marked simulated capture. @returns Nothing. */ () =>
                   setMode(mode === 'capture' ? 'text' : 'capture')

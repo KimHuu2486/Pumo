@@ -13,6 +13,13 @@ export interface MockApiServerInstance {
   port: number;
   baseUrl: string;
   webhookKey: string;
+  store: {
+    otpChallenges: readonly {
+      email: string;
+      purpose: 'register' | 'reset';
+      code: string;
+    }[];
+  };
   close(): Promise<void>;
 }
 

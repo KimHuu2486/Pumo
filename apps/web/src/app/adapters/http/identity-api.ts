@@ -11,16 +11,13 @@ export interface ApiProfileDto {
   name: string;
   role: 'User' | 'Mod';
   locked: boolean;
+  google?: boolean;
+  hasPassword?: boolean;
 }
 
 export interface ApiLoginResponse {
   accessToken: string;
   expiresAt: string;
-}
-
-export interface ApiOtpCodeResponse {
-  email: string;
-  code: string;
 }
 
 interface ApiModHistoryDto {
@@ -43,7 +40,8 @@ export function mapApiProfile(dto: ApiProfileDto): LocalAccount {
     role: dto.role === 'Mod' ? 'mod' : 'user',
     status: dto.locked ? 'locked' : 'active',
     password: null,
-    google: false,
+    hasPassword: dto.hasPassword ?? true,
+    google: dto.google ?? false,
     sessionGeneration: 0,
     currency: 'VND',
     locale: 'vi',
@@ -78,33 +76,35 @@ export function loginWithEmail(
   });
 }
 
+/** Exchanges a Google-issued ID token for a Pumo session.
+ * @param credential Google ID token returned by Google Identity Services.
+ * @returns Result of type `Promise<ApiLoginResponse>`.
+ */
+export function loginWithGoogle(credential: string): Promise<ApiLoginResponse> {
+  return api<ApiLoginResponse>(`${IDENTITY_BASE}/google`, '', 'POST', {
+    credential,
+  });
+}
+
 /** Requests a registration or password recovery OTP challenge.
  * @param email Email address used for the request.
  * @param password Password used for authentication.
- * @returns Result of type `Promise<ApiOtpCodeResponse | null>`.
+ * @returns Promise that settles when the OTP email request is accepted.
  */
 export function requestOtpChallenge(
   email: string,
   password?: string,
-): Promise<ApiOtpCodeResponse | null> {
+): Promise<void> {
   if (password !== undefined) {
-    return api<ApiOtpCodeResponse | null>(
-      `${IDENTITY_BASE}/registration/request`,
-      '',
-      'POST',
-      {
-        email,
-        password,
-        name: email.split('@')[0]?.slice(0, 80),
-      },
-    );
+    return api<void>(`${IDENTITY_BASE}/registration/request`, '', 'POST', {
+      email,
+      password,
+      name: email.split('@')[0]?.slice(0, 80),
+    });
   }
-  return api<ApiOtpCodeResponse | null>(
-    `${IDENTITY_BASE}/password/reset/request`,
-    '',
-    'POST',
-    { email },
-  );
+  return api<void>(`${IDENTITY_BASE}/password/reset/request`, '', 'POST', {
+    email,
+  });
 }
 
 /** Confirms an OTP challenge for registration or password reset.

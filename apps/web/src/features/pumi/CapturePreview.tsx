@@ -6,7 +6,7 @@ import { isNativeMobile } from '../../app/platform/runtime';
 import mealImage from '../../assets/receipts/meal-sample.png';
 
 interface Props {
-  onUse: (sample: 'meal') => Promise<void>;
+  onUse: (sample: 'meal', image: Blob) => Promise<void>;
   onUpload: () => void;
   onCancel: () => void;
 }
@@ -33,7 +33,9 @@ export function CapturePreview({
     setBusy(true);
     setError('');
     try {
-      await onUse('meal');
+      const response = await fetch(capturedPhoto ?? mealImage);
+      if (!response.ok) throw new Error('Không đọc được ảnh.');
+      await onUse('meal', await response.blob());
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : 'Chưa nhận diện được mẫu',
@@ -96,6 +98,8 @@ export function CapturePreview({
           : 'Chụp hóa đơn · Thiết bị & Mẫu'}
       </h2>
       <p>
+        {import.meta.env.VITE_PUMO_API_MODE === 'true' &&
+          'Bấm Dùng ảnh để gửi ảnh đến Gemini. '}
         {isNativeMobile
           ? 'Mở camera điện thoại để chụp trực tiếp hóa đơn.'
           : 'Mở camera điện thoại hoặc chụp thử bằng hóa đơn mẫu.'}

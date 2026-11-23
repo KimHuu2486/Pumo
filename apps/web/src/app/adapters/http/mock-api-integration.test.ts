@@ -26,7 +26,10 @@ import {
   fetchPumiDraft,
   recognizePumiTextDraft,
 } from './pumi-api';
-import { createMockApiServer } from '../../../../../../scripts/mock-api/server.mjs';
+import {
+  createMockApiServer,
+  type MockApiServerInstance,
+} from '../../../../../../scripts/mock-api/server.mjs';
 import { SEED_IDS } from '../../../../../../scripts/mock-api/state.mjs';
 
 /** Signs a UTF-8 webhook payload with HMAC-SHA256 uppercase hex matching XePay WebhookDispatcher.
@@ -55,12 +58,6 @@ async function signXePayPayload(
     )
     .join('')
     .toUpperCase();
-}
-
-interface MockServerHandle {
-  baseUrl: string;
-  webhookKey: string;
-  close: () => Promise<void>;
 }
 
 /** Creates an in-memory Storage shim for Node Vitest environment.
@@ -97,7 +94,7 @@ function createMemoryStorage(): Storage {
 
 describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration', /** Groups real-HTTP contract tests against the mock server over localhost TCP. @returns No value. */ () => {
   const nativeFetch = globalThis.fetch.bind(globalThis);
-  let server: MockServerHandle;
+  let server: MockApiServerInstance;
 
   /** Calls a /__mock/* control endpoint on the running mock server.
    * @param path Control route path.
@@ -255,14 +252,21 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       },
       guest,
     );
-    const otpMatch = reg.result.message?.match(/(\d{6})/);
-    expect(otpMatch?.[1]).toBeTruthy();
+    expect(reg.result.message).toBe(
+      'Kiểm tra email để lấy mã xác minh đăng ký.',
+    );
+    const otp = server.store.otpChallenges.at(-1);
+    expect(otp).toMatchObject({
+      email: 'newuser@example.com',
+      purpose: 'register',
+    });
+    expect(otp?.code).toMatch(/^\d{6}$/);
 
     const verified = await gateway.dispatchAccount(
       {
         type: 'account.verifyRegistration',
         challengeId: 'newuser@example.com',
-        code: otpMatch![1]!,
+        code: otp!.code,
       },
       guest,
     );

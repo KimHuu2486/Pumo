@@ -258,24 +258,24 @@ export function AccountPage({
           items={[
             {
               label: 'Phương thức đăng nhập',
-              value:
-                apiMode || account.password
-                  ? account.google
-                    ? 'Email/mật khẩu và Google'
-                    : 'Email/mật khẩu'
-                  : account.google
-                    ? 'Google'
-                    : 'Chưa thiết lập',
+              value: (apiMode ? account.hasPassword : account.password)
+                ? account.google
+                  ? 'Email/mật khẩu và Google'
+                  : 'Email/mật khẩu'
+                : account.google
+                  ? 'Google'
+                  : 'Chưa thiết lập',
             },
             {
               label: 'Trạng thái mật khẩu',
-              value:
-                apiMode || account.password ? 'Đã thiết lập' : 'Chưa thiết lập',
+              value: (apiMode ? account.hasPassword : account.password)
+                ? 'Đã thiết lập'
+                : 'Chưa thiết lập',
             },
           ]}
         />
         <Actions className="security-actions">
-          {apiMode || account.password ? (
+          {(apiMode ? account.hasPassword : account.password) ? (
             <button
               className="secondary"
               onClick={

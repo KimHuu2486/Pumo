@@ -7,4 +7,7 @@ public sealed record DraftSummary(
     long? AmountVnd,
     bool? IsExpense,
     bool Cancelled,
-    Guid? TransactionId);
+    Guid? TransactionId,
+    DateOnly? ReceiptDate = null,
+    string? Merchant = null,
+    DateTimeOffset? ExpiresAt = null);

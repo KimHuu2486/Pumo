@@ -179,6 +179,33 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     expect(saved).toMatchObject({ amountVnd: 55_000, isExpense: false });
   });
 
+  test('Receipt OCR opens a draft with no preselected Thu/Chi', /** Checks incomplete OCR through the upload and confirmation UI. @param fixtures Playwright page fixture. @returns Completion of the assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi?action=receipt');
+    await page
+      .getByLabel('Chọn ảnh hóa đơn')
+      .setInputFiles('apps/web/src/assets/receipts/meal-sample.png');
+    await page.getByRole('button', { name: 'Nhận diện hóa đơn' }).click();
+    await expect(page.locator('.pumi-draft')).toContainText(
+      'Chưa xác định loại Thu/Chi',
+    );
+    await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Loại giao dịch')).toHaveValue('');
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Vui lòng chọn loại giao dịch Thu hoặc Chi',
+    );
+    await dialog.getByLabel('Loại giao dịch').selectOption('income');
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+  });
+
   test('AC-07 + AC-08: confirms Pumi draft and enforces Mod lock/unlock revocation across isolated browser contexts', /** Verifies Pumi draft confirmation in User context and real Mod lock/unlock revoking User session in a separate Mod context. @param fixtures Playwright page and browser fixtures. @returns Promise settling after assertions. */ async ({
     page,
     browser,

@@ -7,6 +7,9 @@ export interface ApiPumiDraftDto {
   id: string;
   amountVnd: number | null;
   isExpense: boolean | null;
+  receiptDate?: string | null;
+  merchant?: string | null;
+  expiresAt?: string | null;
   cancelled: boolean;
   transactionId: string | null;
 }
@@ -46,6 +49,45 @@ export function fetchPumiDraft(
   draftId: string,
 ): Promise<ApiPumiDraftDto> {
   return api<ApiPumiDraftDto>(`${PUMI_BASE}/drafts/${draftId}`, token);
+}
+
+/** Submits a single reviewed image to the authenticated receipt OCR endpoint.
+ * @param token Session token for the authenticated request.
+ * @param requestId Client-generated ID used to deduplicate the operation.
+ * @param file JPEG or PNG receipt image blob.
+ * @returns Result of type `Promise<ApiPumiDraftDto>`.
+ */
+export async function recognizeReceipt(
+  token: string,
+  requestId: string,
+  file: Blob,
+): Promise<ApiPumiDraftDto> {
+  if (
+    !['image/jpeg', 'image/png'].includes(file.type) ||
+    file.size > 5 * 1024 * 1024
+  ) {
+    throw new Error('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
+  }
+  const image = await new Promise<string>(
+    /** Reads the selected receipt blob into base64. @param resolve Resolves with base64 image payload. @param reject Rejects on file read error. @returns No value. */ (
+      resolve,
+      reject,
+    ) => {
+      const reader = new FileReader();
+      reader.onload =
+        /** Resolves the base64 payload once reading succeeds. @returns No value. */ () =>
+          resolve(String(reader.result).split(',')[1] ?? '');
+      reader.onerror =
+        /** Rejects the promise when reading the blob fails. @returns No value. */ () =>
+          reject(new Error('Không đọc được ảnh.'));
+      reader.readAsDataURL(file);
+    },
+  );
+  return api<ApiPumiDraftDto>(`${PUMI_BASE}/drafts/receipt`, token, 'POST', {
+    requestId,
+    mimeType: file.type,
+    image,
+  });
 }
 
 /** Cancels an unconfirmed Pumi transaction draft.

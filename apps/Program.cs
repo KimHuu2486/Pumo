@@ -99,7 +99,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddLedgerModule();
     builder.Services.AddRecurringModule();
     builder.Services.AddPlanningModule();
-    builder.Services.AddPumiModule();
+    builder.Services.AddPumiModule(builder.Configuration["Pumi:GeminiKey"], builder.Configuration["Pumi:GeminiModel"]);
     builder.Services.AddIdentityModule();
 
     if (!string.IsNullOrWhiteSpace(identityKey))
@@ -129,7 +129,30 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
 {
     app.UseAuthentication();
     app.UseAuthorization();
-    app.MapLocalIdentityEndpoints(exposeDebugOtp: app.Environment.IsDevelopment());
+    var emailSender = app.Services.GetRequiredService<IEmailSender>();
+    app.MapLocalIdentityEndpoints(
+        () => emailSender.IsConfigured,
+        async (issued, reset, ct) =>
+        {
+            var purpose = reset ? "đặt lại mật khẩu" : "đăng ký tài khoản";
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            try
+            {
+                await emailSender.SendAsync(
+                    Guid.NewGuid(),
+                    issued.Email,
+                    $"Pumo – Mã {purpose}",
+                    $"Mã xác minh để {purpose} Pumo là {issued.Code}. Mã có hiệu lực trong 5 phút.",
+                    timeout.Token);
+            }
+            catch (Exception error) when (error is System.Net.Mail.SmtpException or InvalidOperationException or SocketException or IOException ||
+                                          (error is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                throw new OtpDeliveryException(error);
+            }
+        },
+        app.Configuration["Identity:GoogleClientId"]);
     app.MapNotificationsEndpoints();
     app.MapLedgerEndpoints();
     app.MapRecurringEndpoints();

@@ -13,6 +13,15 @@ public interface IPumiTextRecognizer
     Task<(long? AmountVnd, bool? IsExpense)> RecognizeAsync(string text, CancellationToken ct = default);
 }
 
+/// <summary>Extracted fields returned by a receipt OCR recognizer.</summary>
+public sealed record ReceiptRecognition(long? AmountVnd, bool? IsExpense, DateOnly? Date, string? Merchant);
+
+/// <summary>Pluggable Adapter port for receipt image OCR extraction.</summary>
+public interface IReceiptRecognizer
+{
+    Task<ReceiptRecognition> RecognizeReceiptAsync(string mime, byte[] bytes, CancellationToken ct);
+}
+
 /// <summary>Persistence port for Pumi transaction drafts and daily usage counts.</summary>
 public interface IDraftStore
 {
@@ -79,6 +88,15 @@ public sealed class DraftWorkflow(
 {
     public Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string text, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.RecognizeAsync");
+
+    public Task<DraftSummary> RecognizeReceiptAsync(
+        Guid userId,
+        Guid requestId,
+        string mime,
+        byte[] bytes,
+        IReceiptRecognizer receipts,
+        CancellationToken ct = default) =>
+        throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.RecognizeReceiptAsync");
 
     public Task CancelAsync(Guid userId, Guid draftId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.CancelAsync");

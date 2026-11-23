@@ -43,6 +43,7 @@ public sealed class Account
     public Guid Id { get; set; }
     public string Email { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? GoogleSubject { get; set; }
     public string PasswordHash { get; set; } = "";
     public AccountRole Role { get; private set; } = AccountRole.User;
     public bool Locked { get; private set; }

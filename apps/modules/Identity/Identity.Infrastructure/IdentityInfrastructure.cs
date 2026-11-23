@@ -25,6 +25,7 @@ public sealed class IdentityDbContext(
         model.Entity<KnownDevice>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
         model.Entity<KnownDevice>().Property(x => x.DeviceHash).HasMaxLength(64);
         model.Entity<Account>().ToTable("accounts").HasIndex(x => x.Email).IsUnique();
+        model.Entity<Account>().HasIndex(x => x.GoogleSubject).IsUnique();
         model.Entity<Account>().Property(x => x.Role)
             .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
         model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
@@ -116,6 +117,9 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct) =>
         db.Accounts.SingleOrDefaultAsync(x => x.Id == id, ct);
 
+    public Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct) =>
+        db.Accounts.SingleOrDefaultAsync(x => x.GoogleSubject == subject, ct);
+
     public Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct) =>
         db.Accounts.SingleOrDefaultAsync(x => x.Email == email, ct);
 
@@ -199,7 +203,14 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
                         (x.Email.Contains(normalizedQuery) || x.Name.ToLower().Contains(normalizedQuery)))
             .OrderBy(x => x.Email)
             .Take(100)
-            .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked))
+            .Select(x => new AccountSummary(
+                x.Id,
+                x.Email,
+                x.Name,
+                AccountRoleCodes.Format(x.Role),
+                x.Locked,
+                x.GoogleSubject != null,
+                x.PasswordHash != ""))
             .ToListAsync(ct);
 
     public Task AddModActionAsync(ModAction action, CancellationToken ct)

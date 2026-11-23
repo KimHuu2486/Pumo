@@ -2,6 +2,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Google.Apis.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -113,23 +114,87 @@ public static class IdentityAuthentication
 /// <summary>HTTP endpoints for account verification, session authentication, profile and moderation.</summary>
 public static class IdentityEndpoints
 {
-    public static void MapLocalIdentityEndpoints(this IEndpointRouteBuilder app, bool exposeDebugOtp = true)
+    private static string ReadDeviceId(HttpContext context) =>
+        Guid.TryParseExact(context.Request.Cookies["pumo-device"], "N", out var id)
+            ? id.ToString("N")
+            : Guid.NewGuid().ToString("N");
+
+    private sealed record GoogleLoginRequest(string Credential);
+
+    private static IResult FinishLogin(HttpContext context, string deviceId, SessionSummary? session, SymmetricSecurityKey key)
+    {
+        if (session is not null)
+        {
+            context.Response.Cookies.Append("pumo-device", deviceId, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = context.Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                MaxAge = TimeSpan.FromDays(365),
+                Path = "/"
+            });
+        }
+
+        return session is null
+            ? Results.Unauthorized()
+            : Results.Ok(new TokenResponse(IdentityAuthentication.Sign(session, key), session.ExpiresAt));
+    }
+
+    public static void MapLocalIdentityEndpoints(
+        this IEndpointRouteBuilder app,
+        Func<bool> isOtpEmailReady,
+        Func<VerificationCode, bool, CancellationToken, Task> sendOtp,
+        string? googleClientId = null)
     {
         var routes = app.MapGroup("/api/v1/identity").WithTags("Tài khoản");
-
-        routes.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, CancellationToken ct) =>
+        var otpRequests = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
-            var issued = await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct);
-            return exposeDebugOtp ? issued : null;
+            if (!isOtpEmailReady())
+            {
+                return Results.Problem(
+                    "Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            try
+            {
+                return await next(context);
+            }
+            catch (OtpDeliveryException)
+            {
+                return Results.Problem(
+                    "Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        });
+
+        routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
+
+        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, CancellationToken ct) =>
+        {
+            await verification.RequestCodeAsync(
+                request.Email,
+                request.Name,
+                request.Password,
+                false,
+                ct,
+                (issued, token) => sendOtp(issued, false, token));
+            return Results.NoContent();
         });
 
         routes.MapPost("/registration/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
             verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct));
 
-        routes.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
         {
-            var issued = await verification.RequestCodeAsync(request.Email, null, null, true, ct);
-            return exposeDebugOtp ? issued : null;
+            await verification.RequestCodeAsync(
+                request.Email,
+                null,
+                null,
+                true,
+                ct,
+                (issued, token) => sendOtp(issued, true, token));
+            return Results.NoContent();
         });
 
         routes.MapPost("/password/reset/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
@@ -142,28 +207,58 @@ public static class IdentityEndpoints
             HttpContext context,
             CancellationToken ct) =>
         {
-            var deviceId = context.Request.Cookies["pumo-device"];
-            if (!Guid.TryParseExact(deviceId, "N", out _))
-            {
-                deviceId = Guid.NewGuid().ToString("N");
-            }
-
+            var deviceId = ReadDeviceId(context);
             var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId);
-            if (session is not null)
+            return FinishLogin(context, deviceId, session, key);
+        }).Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
+
+        routes.MapPost("/google", async (
+            GoogleLoginRequest request,
+            SessionService sessions,
+            SymmetricSecurityKey key,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(googleClientId))
             {
-                context.Response.Cookies.Append("pumo-device", deviceId, new CookieOptions
-                {
-                    HttpOnly = true,
-                    Secure = context.Request.IsHttps,
-                    SameSite = SameSiteMode.Lax,
-                    MaxAge = TimeSpan.FromDays(365),
-                    Path = "/"
-                });
+                return Results.Problem("Đăng nhập Google chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            return session is null
-                ? Results.Unauthorized()
-                : Results.Ok(new TokenResponse(IdentityAuthentication.Sign(session, key), session.ExpiresAt));
+            if (string.IsNullOrWhiteSpace(request.Credential) || request.Credential.Length > 16384)
+            {
+                return Results.Unauthorized();
+            }
+
+            GoogleJsonWebSignature.Payload identity;
+            try
+            {
+                identity = await GoogleJsonWebSignature.ValidateAsync(
+                    request.Credential,
+                    new GoogleJsonWebSignature.ValidationSettings { Audience = [googleClientId] });
+            }
+            catch (InvalidJwtException)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!identity.EmailVerified || string.IsNullOrWhiteSpace(identity.Subject) || string.IsNullOrWhiteSpace(identity.Email))
+            {
+                return Results.Unauthorized();
+            }
+
+            var authoritative =
+                identity.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase) ||
+                identity.Email.EndsWith("@googlemail.com", StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrWhiteSpace(identity.HostedDomain);
+            var deviceId = ReadDeviceId(context);
+            var session = await sessions.LoginGoogleAsync(
+                identity.Subject,
+                identity.Email,
+                identity.Name,
+                authoritative,
+                deviceId,
+                ct);
+            return FinishLogin(context, deviceId, session, key);
         }).Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
         routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
@@ -212,6 +307,9 @@ public static class IdentityEndpoints
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 }
+
+/// <summary>Exception thrown when outbound OTP email delivery fails.</summary>
+public sealed class OtpDeliveryException(Exception cause) : Exception("OTP email delivery failed.", cause);
 
 internal sealed record RegisterAccountRequest(string Email, string Name, string Password);
 internal sealed record ConfirmOtpRequest(string Email, string Code, string? NewPassword);

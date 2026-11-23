@@ -59,6 +59,8 @@ Các route `/__mock/*` nằm ngoài `/api/v1/*`, không đi qua Vite proxy và c
 
 Khi chạy kiểm thử trình duyệt dùng chung một tiến trình mock, chạy tuần tự với **1 worker** (`workers: 1`, `fullyParallel: false`) và gọi `POST /__mock/reset` trước mỗi kịch bản.
 
+Các yêu cầu OTP trả `204` với body rỗng. Test tích hợp đọc mã mẫu từ bộ nhớ của tiến trình mock. Mock báo Google chưa cấu hình và trả dữ liệu hóa đơn mẫu để kiểm tra bước sửa nháp trước khi ghi sổ.
+
 ## 3. Chuyển proxy sang ASP.NET Core và Supabase
 
 Không cần sửa mã nguồn frontend khi chuyển từ mock sang ASP.NET thật:
@@ -97,10 +99,10 @@ Trước khi người dùng vào được màn hình Tổng quan trên ASP.NET t
 
 ## 4. Phạm vi còn chờ chốt hợp đồng backend
 
+Đăng nhập Google (`U102`), OTP qua SMTP và nhận diện ảnh hóa đơn (`U501`, `U506`) dùng các endpoint trong [Hợp đồng dữ liệu](api-contract-guide.md). Kiểm thử với backend cần cấu hình các dịch vụ tương ứng.
+
 Các tính năng sau chưa có route chính thức trong [Hợp đồng dữ liệu](api-contract-guide.md) nên chưa được mở trong API mode:
 
-- Đăng nhập Google OAuth (`U102`).
 - Tải lên / gỡ ảnh đại diện hồ sơ (`U106`).
 - Nhật ký hoạt động và cảnh báo hành vi trên Mod Portal (`U109`, `U110`).
-- Tải ảnh / chụp hóa đơn OCR của Pumi (`U501`, `U506`).
 - Truy vấn số dư, báo cáo, so sánh kỳ và gợi ý ngân sách qua Pumi (`U503`–`U505`).

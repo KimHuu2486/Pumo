@@ -18,6 +18,9 @@ public sealed class Draft
     public long? AmountVnd { get; set; }
     public bool? IsExpense { get; set; }
     public DateOnly BusinessDate { get; set; }
+    public DateOnly? ReceiptDate { get; set; }
+    public string? Merchant { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
     public bool Cancelled { get; private set; }
     public Guid? TransactionId { get; private set; }
 
