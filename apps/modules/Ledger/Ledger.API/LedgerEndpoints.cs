@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Shared;
 
@@ -289,8 +290,12 @@ public static class SePayEndpoints
             {
                 return await next(context);
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException error)
             {
+                var logger = context.HttpContext.RequestServices
+                    .GetService(typeof(ILoggerFactory)) as ILoggerFactory;
+                logger?.CreateLogger("Pumo.Ledger.SePay")
+                    .LogWarning(error, "SePay upstream HTTP failure on {Path}: {Message}", context.HttpContext.Request.Path, error.Message);
                 return Results.Problem("SePay chưa phản hồi.", statusCode: StatusCodes.Status502BadGateway);
             }
         });

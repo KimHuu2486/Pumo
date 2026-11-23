@@ -25,6 +25,17 @@ import type {
   LedgerState,
   LedgerTransaction,
 } from '../../app/models/index';
+import {
+  clearPendingSePayOAuthResult,
+  consumePendingSePayOAuthResult,
+  getSePayRedirectUri,
+  hasPendingSePayOAuthResult,
+  parseSePayOAuthPayload,
+  SEPAY_OAUTH_CHANNEL,
+  SEPAY_OAUTH_STORAGE_KEY,
+  shouldUseSameTabSePayOAuth,
+  type SePayOAuthCallbackPayload,
+} from '../../app/platform/sepay-oauth';
 import { useWorkspace } from '../../app/use-workspace';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
@@ -101,7 +112,10 @@ export function WalletManager({
   const { reload } = useWorkspace();
   const testTools =
     new URLSearchParams(location.search).get('demoTools') === '1';
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(
+    /** Opens the link dialog immediately when a SePay OAuth redirect callback is pending. @returns Initial dialog state. */ () =>
+      apiMode && hasPendingSePayOAuthResult() ? { kind: 'link' } : null,
+  );
   const [review, setReview] = useState<FinanceCommand | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -1790,15 +1804,44 @@ function mapProviderAccount(
   };
 }
 
-/** Computes the SePay OAuth 2.0 popup callback URI for the active web origin.
- * @returns Absolute callback URL pointing to `sepay-callback.html`.
+let inFlightSePayComplete: Promise<SePayStatusDto> | null = null;
+
+/** Completes one SePay OAuth authorization code exchange while deduplicating concurrent StrictMode invocations.
+ * @param token Active bearer JWT token.
+ * @param code Authorization code returned by SePay.
+ * @param state Signed OAuth state token.
+ * @param redirectUri Registered OAuth redirect URI.
+ * @returns Promise resolving to the updated SePay connection status.
  */
-function getSePayRedirectUri(): string {
-  const baseUrl = import.meta.env.BASE_URL || '/';
-  return new URL(
-    'sepay-callback.html',
-    new URL(baseUrl, window.location.origin),
-  ).toString();
+function completeSePayOAuthOnce(
+  token: string,
+  code: string,
+  state: string,
+  redirectUri: string,
+): Promise<SePayStatusDto> {
+  if (inFlightSePayComplete) {
+    return inFlightSePayComplete;
+  }
+  const request = api<SePayStatusDto>(
+    '/api/v1/sepay/oauth/complete',
+    token,
+    'POST',
+    { code, state, redirectUri },
+  );
+  inFlightSePayComplete = request;
+  void request.finally(
+    /** Schedules cleanup of the deduplication slot after settlement. @returns No value. */ () => {
+      window.setTimeout(
+        /** Clears the completed OAuth promise reference. @returns No value. */ () => {
+          if (inFlightSePayComplete === request) {
+            inFlightSePayComplete = null;
+          }
+        },
+        3000,
+      );
+    },
+  );
+  return request;
 }
 
 /** Renders the link form component supporting multi-user SePay OAuth 2.0 and XePay demo accounts.
@@ -1885,59 +1928,103 @@ function LinkForm({
   }
 
   useEffect(
-    /** Synchronizes SePay status and initial provider accounts on mount. @returns Cleanup callback when needed. */ () => {
+    /** Synchronizes SePay status, completes any pending redirect OAuth callback and loads initial provider accounts. @returns Cleanup callback when needed. */ () => {
       if (!apiMode) return;
       let cancelled = false;
-      void api<SePayStatusDto>('/api/v1/sepay/status', token)
-        .then(
-          /** Selects the initial provider and loads available accounts. @param status SePay status snapshot. @returns Promise resolving after loading accounts. */ async (
-            status,
-          ) => {
-            if (cancelled) return;
-            setSePayStatus(status);
-            const initialProvider: 'sepay' | 'xepay' =
-              status.oAuthEnabled || !status.xePayEnabled ? 'sepay' : 'xepay';
-            setProvider(initialProvider);
-            if (initialProvider === 'xepay' || status.connected) {
-              const rows = await api<
-                { id: string; name: string; balanceVnd: number }[]
-              >(`/api/v1/${initialProvider}/accounts`, token);
-              if (cancelled) return;
-              const options = rows.map(
-                /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
-                  row,
-                ) => mapProviderAccount(initialProvider, row),
+
+      /** Loads SePay status, consumes pending OAuth callbacks and fetches provider accounts.
+       * @returns Promise settling once initial loading finishes.
+       */
+      async function loadInitial(): Promise<void> {
+        try {
+          const pendingResult = consumePendingSePayOAuthResult();
+          let status: SePayStatusDto;
+          if (pendingResult) {
+            setProvider('sepay');
+            if (pendingResult.error) {
+              setError(
+                pendingResult.errorDescription ||
+                  `SePay từ chối cấp quyền (${pendingResult.error}).`,
               );
-              setAccounts(options);
-              setAccountId(
-                options.find(
-                  /** Checks whether the account is not yet linked. @param item Candidate account. @returns Whether unlinked. */ (
-                    item,
-                  ) =>
-                    !sourcesRef.current.some(
-                      /** Checks active wallets for an existing link. @param source Existing source wallet. @returns Whether linked. */ (
-                        source,
-                      ) =>
-                        source.linkedAccountId === item.id &&
-                        source.status !== 'deleted',
-                    ),
-                )?.id ?? '',
-              );
+              status = await api<SePayStatusDto>('/api/v1/sepay/status', token);
+            } else if (pendingResult.code && pendingResult.state) {
+              setAuthorizing(true);
+              try {
+                status = await completeSePayOAuthOnce(
+                  token,
+                  pendingResult.code,
+                  pendingResult.state,
+                  getSePayRedirectUri(),
+                );
+              } finally {
+                if (!cancelled) setAuthorizing(false);
+              }
+            } else {
+              setError('Không nhận được mã xác thực OAuth từ SePay.');
+              status = await api<SePayStatusDto>('/api/v1/sepay/status', token);
             }
-          },
-        )
-        .catch(
-          /** Handles a rejected status or account fetch. @param failure Error raised by the API call. @returns No value. */ (
-            failure: unknown,
-          ) => {
-            if (!cancelled) setError(failureMessage(failure));
-          },
-        )
-        .finally(
-          /** Clears initial loading indicator. @returns No value. */ () => {
-            if (!cancelled) setLoading(false);
-          },
-        );
+          } else if (inFlightSePayComplete) {
+            setProvider('sepay');
+            setAuthorizing(true);
+            try {
+              status = await inFlightSePayComplete;
+            } finally {
+              if (!cancelled) setAuthorizing(false);
+            }
+          } else {
+            status = await api<SePayStatusDto>('/api/v1/sepay/status', token);
+          }
+
+          if (cancelled) return;
+          setSePayStatus(status);
+          const initialProvider: 'sepay' | 'xepay' =
+            status.oAuthEnabled || !status.xePayEnabled ? 'sepay' : 'xepay';
+          setProvider(initialProvider);
+          if (initialProvider === 'xepay' || status.connected) {
+            const rows = await api<
+              { id: string; name: string; balanceVnd: number }[]
+            >(`/api/v1/${initialProvider}/accounts`, token);
+            if (cancelled) return;
+            const options = rows.map(
+              /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
+                row,
+              ) => mapProviderAccount(initialProvider, row),
+            );
+            setAccounts(options);
+            setAccountId(
+              options.find(
+                /** Checks whether the account is not yet linked. @param item Candidate account. @returns Whether unlinked. */ (
+                  item,
+                ) =>
+                  !sourcesRef.current.some(
+                    /** Checks active wallets for an existing link. @param source Existing source wallet. @returns Whether linked. */ (
+                      source,
+                    ) =>
+                      source.linkedAccountId === item.id &&
+                      source.status !== 'deleted',
+                  ),
+              )?.id ?? '',
+            );
+          }
+        } catch (failure: unknown) {
+          if (!cancelled) {
+            setError(failureMessage(failure));
+            try {
+              const fallbackStatus = await api<SePayStatusDto>(
+                '/api/v1/sepay/status',
+                token,
+              );
+              if (!cancelled) setSePayStatus(fallbackStatus);
+            } catch {
+              // ignore secondary status fetch error
+            }
+          }
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      }
+
+      void loadInitial();
       return /** Cancels state updates after unmount. @returns No value. */ () => {
         cancelled = true;
       };
@@ -1990,33 +2077,34 @@ function LinkForm({
     }
   }
 
-  /** Launches the per-user SePay OAuth 2.0 popup and completes the authorization exchange.
+  /** Launches the per-user SePay OAuth 2.0 flow (same-tab redirect on mobile/PWA, multi-channel popup on desktop).
    * @returns Promise that settles when authorization succeeds or fails.
    */
   async function connectSePay(): Promise<void> {
     if (authorizing) return;
     setError('');
+    clearPendingSePayOAuthResult();
+
     const redirectUri = getSePayRedirectUri();
-    const width = 560;
-    const height = 720;
-    const left = Math.max(
-      0,
-      Math.round(window.screenX + (window.outerWidth - width) / 2),
-    );
-    const top = Math.max(
-      0,
-      Math.round(window.screenY + (window.outerHeight - height) / 2),
-    );
-    const popup = window.open(
-      'about:blank',
-      'pumo-sepay-oauth',
-      `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener=no`,
-    );
-    if (!popup) {
-      setError(
-        'Trình duyệt đang chặn cửa sổ popup. Hãy cho phép popup cho trang này rồi thử lại.',
+    const useSameTab = shouldUseSameTabSePayOAuth();
+    let popup: Window | null = null;
+
+    if (!useSameTab) {
+      const width = 560;
+      const height = 720;
+      const left = Math.max(
+        0,
+        Math.round(window.screenX + (window.outerWidth - width) / 2),
       );
-      return;
+      const top = Math.max(
+        0,
+        Math.round(window.screenY + (window.outerHeight - height) / 2),
+      );
+      popup = window.open(
+        'about:blank',
+        'pumo-sepay-oauth',
+        `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener=no`,
+      );
     }
 
     setAuthorizing(true);
@@ -2027,20 +2115,39 @@ function LinkForm({
         'POST',
         { redirectUri },
       );
+
+      if (!popup) {
+        window.location.assign(started.authorizeUrl);
+        return;
+      }
+
       popup.location.href = started.authorizeUrl;
 
       await new Promise<void>(
-        /** Waits for the popup callback message or manual window closure. @param resolve Success resolver. @param reject Failure rejector. @returns No value. */ (
+        /** Waits for the callback payload across postMessage, localStorage, BroadcastChannel and focus events. @param resolve Success resolver. @param reject Failure rejector. @returns No value. */ (
           resolve,
           reject,
         ) => {
           let settled = false;
-          /** Removes the OAuth window listener and closure poll timer. @returns No value. */
+          let processing = false;
+          const channel =
+            typeof BroadcastChannel !== 'undefined'
+              ? new BroadcastChannel(SEPAY_OAUTH_CHANNEL)
+              : null;
+
+          /** Removes all OAuth window/storage/channel listeners. @returns No value. */
           const cleanup = (): void => {
-            window.removeEventListener('message', onMessage);
-            window.clearInterval(pollTimer);
+            window.removeEventListener('message', onWindowMessage);
+            window.removeEventListener('storage', onStorage);
+            window.removeEventListener('focus', checkStoredResult);
+            document.removeEventListener('visibilitychange', checkStoredResult);
+            if (channel) {
+              channel.onmessage = null;
+              channel.close();
+            }
             oauthCleanupRef.current = null;
           };
+
           /** Settles the OAuth promise exactly once. @param err Optional error. @returns No value. */
           const finish = (err?: Error): void => {
             if (settled) return;
@@ -2049,19 +2156,23 @@ function LinkForm({
             if (err) reject(err);
             else resolve();
           };
-          /** Handles the `postMessage` callback sent by `sepay-callback.html`. @param event Window message event. @returns No value. */
-          const onMessage = (event: MessageEvent): void => {
-            if (event.origin !== window.location.origin) return;
-            const payload = event.data as {
-              type?: string;
-              code?: string;
-              state?: string;
-              error?: string;
-              errorDescription?: string;
-            } | null;
-            if (!payload || payload.type !== 'pumo-sepay-oauth') return;
+
+          /** Consumes one valid SePay callback payload and completes token exchange. @param payload Callback payload. @returns No value. */
+          const handlePayload = (
+            payload: SePayOAuthCallbackPayload | null,
+          ): void => {
+            if (
+              settled ||
+              processing ||
+              !payload ||
+              payload.type !== 'pumo-sepay-oauth'
+            ) {
+              return;
+            }
+            processing = true;
+            clearPendingSePayOAuthResult();
             try {
-              popup.close();
+              if (popup && !popup.closed) popup.close();
             } catch {
               // ignore cross-window close restriction
             }
@@ -2078,15 +2189,11 @@ function LinkForm({
               finish(new Error('Không nhận được mã xác thực OAuth từ SePay.'));
               return;
             }
-            void api<SePayStatusDto>(
-              '/api/v1/sepay/oauth/complete',
+            void completeSePayOAuthOnce(
               token,
-              'POST',
-              {
-                code: payload.code,
-                state: payload.state,
-                redirectUri,
-              },
+              payload.code,
+              payload.state,
+              redirectUri,
             )
               .then(
                 /** Updates status and fetches the newly authorized user's bank accounts. @param status Updated SePay status. @returns Promise resolving after loading accounts. */ async (
@@ -2111,34 +2218,53 @@ function LinkForm({
                 },
               );
           };
-          const pollTimer = window.setInterval(
-            /** Checks whether the user closed the popup before finishing OAuth. @returns No value. */ () => {
-              if (popup.closed) {
-                finish(
-                  new Error(
-                    'Cửa sổ đăng nhập SePay đã đóng trước khi hoàn tất cấp quyền.',
-                  ),
-                );
-              }
-            },
-            400,
-          );
+
+          /** Handles `postMessage` callbacks from `sepay-callback.html`. @param event Window message event. @returns No value. */
+          const onWindowMessage = (event: MessageEvent): void => {
+            if (event.origin !== window.location.origin) return;
+            handlePayload(event.data as SePayOAuthCallbackPayload | null);
+          };
+
+          /** Handles cross-tab `localStorage` callback writes under COOP isolation. @param event Storage event. @returns No value. */
+          const onStorage = (event: StorageEvent): void => {
+            if (event.key !== SEPAY_OAUTH_STORAGE_KEY) return;
+            handlePayload(parseSePayOAuthPayload(event.newValue));
+          };
+
+          /** Checks `localStorage` when the user switches back to the Pumo tab. @returns No value. */
+          const checkStoredResult = (): void => {
+            const stored = consumePendingSePayOAuthResult();
+            if (stored) handlePayload(stored);
+          };
+
+          if (channel) {
+            channel.onmessage =
+              /** Receives callback payloads via BroadcastChannel. @param event Broadcast message event. @returns No value. */ (
+                event: MessageEvent,
+              ): void => {
+                handlePayload(event.data as SePayOAuthCallbackPayload | null);
+              };
+          }
 
           oauthCleanupRef.current =
-            /** Aborts the OAuth flow if the dialog unmounts. @returns No value. */ () => {
-              cleanup();
+            /** Aborts the OAuth flow when the user cancels or the dialog unmounts. @returns No value. */ () => {
               try {
-                if (!popup.closed) popup.close();
+                if (popup && !popup.closed) popup.close();
               } catch {
                 // ignore
               }
+              finish();
             };
-          window.addEventListener('message', onMessage);
+
+          window.addEventListener('message', onWindowMessage);
+          window.addEventListener('storage', onStorage);
+          window.addEventListener('focus', checkStoredResult);
+          document.addEventListener('visibilitychange', checkStoredResult);
         },
       );
     } catch (failure) {
       try {
-        if (!popup.closed) popup.close();
+        if (popup && !popup.closed) popup.close();
       } catch {
         // ignore
       }
@@ -2347,19 +2473,40 @@ function LinkForm({
                 Bấm nút bên dưới để mở popup đăng nhập SePay của riêng bạn và
                 cấp quyền đọc tài khoản / giao dịch cho Pumo.
               </p>
-              <button
-                type="button"
-                className="primary"
-                disabled={authorizing}
-                onClick={
-                  /** Starts the SePay OAuth popup flow. @returns No value. */ () =>
-                    void connectSePay()
-                }
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  alignItems: 'center',
+                }}
               >
-                {authorizing
-                  ? 'Đang chờ xác nhận từ SePay…'
-                  : 'Kết nối tài khoản SePay'}
-              </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={authorizing}
+                  onClick={
+                    /** Starts the SePay OAuth authorization flow. @returns No value. */ () =>
+                      void connectSePay()
+                  }
+                >
+                  {authorizing
+                    ? 'Đang chờ xác nhận từ SePay…'
+                    : 'Kết nối tài khoản SePay'}
+                </button>
+                {authorizing && (
+                  <button
+                    type="button"
+                    className="secondary compact-button"
+                    onClick={
+                      /** Cancels the active SePay OAuth popup wait. @returns No value. */ () =>
+                        oauthCleanupRef.current?.()
+                    }
+                  >
+                    Hủy
+                  </button>
+                )}
+              </div>
             </>
           ) : (
             <div

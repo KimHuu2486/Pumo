@@ -135,7 +135,7 @@ public sealed class SePayOAuthClient(
 
     public async Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(string accessToken, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/bank-accounts?per_page=100");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/bank-accounts?limit=100");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
@@ -159,7 +159,7 @@ public sealed class SePayOAuthClient(
     public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct)
     {
         var encoded = Uri.EscapeDataString(accountNumber.Trim());
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/transactions?account_number={encoded}&per_page=100");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/transactions?account_number={encoded}&limit=100");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
@@ -249,7 +249,8 @@ public sealed class SePayOAuthClient(
         using var response = await http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"SePay OAuth token endpoint failed with HTTP {(int)response.StatusCode}.");
+            var excerpt = await ReadErrorExcerptAsync(response, ct);
+            throw new HttpRequestException($"SePay OAuth token endpoint failed with HTTP {(int)response.StatusCode}{excerpt}");
         }
 
         using var doc = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct)
@@ -506,5 +507,23 @@ public sealed class SePayOAuthClient(
         }
 
         return 0;
+    }
+
+    private static async Task<string> ReadErrorExcerptAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var body = (await response.Content.ReadAsStringAsync(ct)).Trim();
+            if (string.IsNullOrEmpty(body))
+            {
+                return ".";
+            }
+
+            return $": {(body.Length > 300 ? body[..300] : body)}";
+        }
+        catch
+        {
+            return ".";
+        }
     }
 }
