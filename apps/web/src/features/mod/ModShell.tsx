@@ -1,6 +1,7 @@
 /** Purpose: Reuse the shared header, sidebar and slide-in drawer shell for the Moderator Portal. */
 import { useState } from 'react';
 import type { JSX, ReactNode } from 'react';
+import { apiMode } from '../../app/data/api-client';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import type { LocalAccount } from '../../app/models/index';
 import avatar from '../../assets/avatar.png';
@@ -67,24 +68,28 @@ export function ModShell({
           <Icon name="wallet" />
           <span>Tài khoản</span>
         </a>
-        <a
-          href="#/mod/activity"
-          onClick={close}
-          className={path === '/mod/activity' ? 'active' : ''}
-          aria-current={path === '/mod/activity' ? 'page' : undefined}
-        >
-          <Icon name="calendar" />
-          <span>Nhật ký</span>
-        </a>
-        <a
-          href="#/mod/alerts"
-          onClick={close}
-          className={path === '/mod/alerts' ? 'active' : ''}
-          aria-current={path === '/mod/alerts' ? 'page' : undefined}
-        >
-          <Icon name="bell" />
-          <span>Cảnh báo</span>
-        </a>
+        {!apiMode && (
+          <>
+            <a
+              href="#/mod/activity"
+              onClick={close}
+              className={path === '/mod/activity' ? 'active' : ''}
+              aria-current={path === '/mod/activity' ? 'page' : undefined}
+            >
+              <Icon name="calendar" />
+              <span>Nhật ký</span>
+            </a>
+            <a
+              href="#/mod/alerts"
+              onClick={close}
+              className={path === '/mod/alerts' ? 'active' : ''}
+              aria-current={path === '/mod/alerts' ? 'page' : undefined}
+            >
+              <Icon name="bell" />
+              <span>Cảnh báo</span>
+            </a>
+          </>
+        )}
         <a
           href="#/mod/actions"
           onClick={close}

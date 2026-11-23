@@ -1,5 +1,6 @@
 /** Purpose: Assemble persisted bounded-context API responses into the unified LedgerState view model without N+1 queries. */
 import { businessNow, businessTimestamp } from '../../data/api-client';
+import { addCalendarDays, startOfCalendarWeek } from '../../domain/dates';
 import {
   createEmptyLedger,
   type LedgerState,
@@ -281,6 +282,15 @@ export async function loadAssembledLedger(
     }),
   );
 
+  const fallbackPeriod =
+    state.budgetPlan?.cadence === 'week'
+      ? {
+          ...state.period,
+          start: startOfCalendarWeek(today),
+          end: addCalendarDays(startOfCalendarWeek(today), 6),
+        }
+      : state.period;
+
   state.period =
     mappedPeriods.find(
       /** Matches the record being looked up.
@@ -288,7 +298,7 @@ export async function loadAssembledLedger(
        * @returns Whether the record matches.
        */
       (period) => period.start <= today && today <= period.end,
-    ) ?? state.period;
+    ) ?? fallbackPeriod;
   state.periods = mappedPeriods.some(
     /** Checks whether this entry meets the condition. @param period Budget period. @returns Whether the entry matches. */ (
       period,

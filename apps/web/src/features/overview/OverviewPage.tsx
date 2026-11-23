@@ -381,7 +381,16 @@ export function OverviewPage({
               {state.transactions.length > 0 ? (
                 <div className="recent-tx-list">
                   {[...state.transactions]
-                    .reverse()
+                    .sort(
+                      /** Orders transactions newest-first across both API and sandbox snapshots.
+                       * @param left First transaction.
+                       * @param right Second transaction.
+                       * @returns Sort comparator value.
+                       */
+                      (left, right) =>
+                        right.occurredAt.localeCompare(left.occurredAt) ||
+                        right.sequence - left.sequence,
+                    )
                     .slice(0, 4)
                     .map(
                       /** Transforms one element for the caller. @param tx Ledger transaction. @returns Transformed element. */ (

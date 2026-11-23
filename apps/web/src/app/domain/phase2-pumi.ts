@@ -8,7 +8,7 @@ import {
   getLedgerSummary,
 } from './phase2-selectors';
 export interface PumiDraftInput {
-  type: 'recordExpense' | 'recordIncome';
+  type?: 'recordExpense' | 'recordIncome';
   amount: number;
   sourceId: string;
   purposeId?: string;

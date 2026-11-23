@@ -1,16 +1,26 @@
 /** Purpose: Verify HTTP error normalization and bounded-context adapter payloads against the frontend-backend contract. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError } from '../../data/api-client';
+import { api, ApiError, PostWriteRefreshError } from '../../data/api-client';
 import { createEmptyLedger, type LocalAccount } from '../../models/index';
 import { confirmOtpChallenge, requestOtpChallenge } from './identity-api';
-import { sendLedgerCommand } from './ledger-api';
+import {
+  createXePayAccount,
+  fetchXePayAccounts,
+  sendLedgerCommand,
+} from './ledger-api';
+import {
+  fetchNotificationPreferences,
+  updateNotificationPreference,
+} from './notifications-api';
 import { sendPlanningCommand } from './planning-api';
 import {
   cancelPumiDraft,
   confirmPumiDraft,
   fetchPumiDailyUsage,
+  fetchPumiDraft,
   recognizePumiTextDraft,
 } from './pumi-api';
+import { sendRecurringCommand } from './recurring-api';
 
 const TEST_ACCOUNT: LocalAccount = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -315,5 +325,130 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
       'PUT /api/v1/pumi/drafts/draft-1/confirmation',
       'POST /api/v1/pumi/drafts/draft-1/cancel',
     ]);
+  });
+
+  it('normalizes 403 Forbidden fallback, empty 200 bodies, XePay accounts, Pumi draft fetch and notification preferences', /** Verifies 403 fallback, empty 200 parsing and remaining module adapter endpoints. @returns Promise that settles when assertions finish. */ async () => {
+    const calls = mockFetch(
+      /** Returns scripted responses by path. @param url Request URL. @param init Fetch options. @returns Mock HTTP response. */ (
+        url,
+        init,
+      ) => {
+        if (url === '/api/v1/forbidden') {
+          return new Response('', { status: 403 });
+        }
+        if (url === '/api/v1/empty-ok') {
+          return new Response('', { status: 200 });
+        }
+        if (url === '/api/v1/xepay/accounts' && init?.method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              id: 'techcumbank-u1-1234',
+              name: 'Techcumbank Mẫu',
+              balanceVnd: 0,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url === '/api/v1/xepay/accounts') {
+          return new Response(
+            JSON.stringify([
+              { id: 'techcumbank-001', name: 'TCB', balanceVnd: 2_500_000 },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url === '/api/v1/pumi/drafts/draft-42') {
+          return new Response(
+            JSON.stringify({
+              id: 'draft-42',
+              amountVnd: 45_000,
+              isExpense: true,
+              cancelled: false,
+              transactionId: null,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url === '/api/v1/notifications/preferences') {
+          return new Response(
+            JSON.stringify([{ kind: 'due', emailEnabled: false }]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(null, { status: 204 });
+      },
+    );
+
+    await expect(api('/api/v1/forbidden', 'jwt')).rejects.toMatchObject({
+      status: 403,
+      message: 'Bạn không có quyền thực hiện thao tác này.',
+    });
+    expect(await api('/api/v1/empty-ok', 'jwt')).toBeUndefined();
+    expect(await fetchXePayAccounts('jwt')).toHaveLength(1);
+    const created = await createXePayAccount('jwt', {
+      institution: 'techcumbank',
+      name: 'Techcumbank Mẫu',
+      openingBalanceVnd: 0,
+    });
+    expect(created.id).toBe('techcumbank-u1-1234');
+    expect((await fetchPumiDraft('jwt', 'draft-42')).amountVnd).toBe(45_000);
+    expect(await fetchNotificationPreferences('jwt')).toEqual([
+      { kind: 'due', emailEnabled: false },
+    ]);
+    await updateNotificationPreference('jwt', 'due', true);
+
+    expect(calls.at(-1)).toEqual({
+      url: '/api/v1/notifications/preferences/due',
+      method: 'PUT',
+      body: { emailEnabled: true },
+    });
+  });
+
+  it('surfaces PostWriteRefreshError when schedule save succeeds but occurrence generation fails', /** Verifies partial-success handling in recurring-api saveSchedule. @returns Promise that settles when assertions finish. */ async () => {
+    mockFetch(
+      /** Returns 201 for schedule creation and 500 for occurrence generation. @param url Request URL. @returns Mock HTTP response. */ (
+        url,
+      ) => {
+        if (url.endsWith('/schedules')) {
+          return new Response(JSON.stringify({ id: 'sched-1' }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({ error: 'Internal server error' }),
+          {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
+      },
+    );
+    const ledger = createEmptyLedger(TEST_ACCOUNT, '2026-11-11T10:00:00+07:00');
+
+    await expect(
+      sendRecurringCommand('jwt', ledger, {
+        type: 'saveSchedule',
+        schedule: {
+          id: 'sched-new',
+          name: 'Tiền điện',
+          kind: 'expense',
+          amount: 400_000,
+          sourceId: '',
+          targetType: 'none',
+          startDate: '2026-11-11',
+          nextDueDate: '2026-11-11',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      }),
+    ).rejects.toMatchObject({
+      recoveryAction: 'generate-occurrences',
+    });
+    expect(
+      new PostWriteRefreshError('msg', undefined, 'generate-occurrences')
+        .recoveryAction,
+    ).toBe('generate-occurrences');
   });
 });

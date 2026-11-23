@@ -2,11 +2,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FormEvent, JSX } from 'react';
 import {
-  api,
-  apiMode,
-  businessNow,
-  businessTime,
-} from '../../app/data/api-client';
+  createXePayAccount,
+  fetchXePayAccounts,
+} from '../../app/adapters/http/ledger-api';
+import { apiMode, businessNow, businessTime } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import {
@@ -1337,10 +1336,13 @@ function ImpactPreview({
         ? 'Tạo đối ứng thủ công, cập nhật số dư ví đó và loại cả hai phía khỏi báo cáo thu chi.'
         : 'Ghép hai giao dịch đã có và loại cả hai phía khỏi báo cáo thu chi.';
   if (command.type === 'linkSource')
-    explanation =
-      'MÔ PHỎNG CỤC BỘ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.';
+    explanation = apiMode
+      ? 'Liên kết với tài khoản XePay: thay số dư hiện tại bằng số dư xác nhận từ XePay, không tạo thu nhập. Lịch sử thủ công cũ được giữ và chỉ đọc.'
+      : 'MÔ PHỎNG CỤC BỘ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.';
   if (command.type === 'receiveSyncBatch')
-    explanation = `MÔ PHỎNG CỤC BỘ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
+    explanation = apiMode
+      ? 'Đồng bộ biến động và số dư mới nhất từ XePay.'
+      : `MÔ PHỎNG CỤC BỘ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
   if (command.type === 'classifyTransaction')
     explanation =
       'Giữ nguyên số dư nguồn đồng bộ; phân loại đúng kỳ của ngày giao dịch.';
@@ -1501,6 +1503,7 @@ function WalletForm({
   });
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const operationIdRef = useRef<string>(crypto.randomUUID());
 
   /** Handles change for the current view.
    * @param event Event dispatched by the current control.
@@ -1509,6 +1512,7 @@ function WalletForm({
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
+    operationIdRef.current = crypto.randomUUID();
     setDraft({ ...draft, [event.target.name]: event.target.value });
     setError('');
   }
@@ -1529,7 +1533,7 @@ function WalletForm({
     if (pending) return;
     setError('');
     try {
-      const operationId = crypto.randomUUID();
+      const operationId = operationIdRef.current;
       let command: FinanceCommand;
       if (kind === 'source')
         command = wallet
@@ -1816,10 +1820,7 @@ function LinkForm({
     /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
       if (!apiMode) return;
       const controller = new AbortController();
-      void api<{ id: string; name: string; balanceVnd: number }[]>(
-        '/api/v1/xepay/accounts',
-        token,
-      )
+      void fetchXePayAccounts(token)
         .then(
           /** Handles the resolved result. @param rows Records returned by the query. @returns Value for the next step. */ (
             rows,
@@ -1897,16 +1898,11 @@ function LinkForm({
         techcumbank: 'Techcumbank',
         mdbank: 'Mdbank',
       }[institution]!;
-      const row = await api<{ id: string; name: string; balanceVnd: number }>(
-        '/api/v1/xepay/accounts',
-        token,
-        'POST',
-        {
-          institution,
-          name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
-          openingBalanceVnd: 0,
-        },
-      );
+      const row = await createXePayAccount(token, {
+        institution,
+        name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
+        openingBalanceVnd: 0,
+      });
       setAccounts(
         /** Runs the callback for the current operation. @param current Workspace snapshot before the operation. @returns Result of the operation. */ (
           current,
@@ -2101,6 +2097,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
     note: '',
   });
   const [error, setError] = useState('');
+  const operationIdRef = useRef<string>(crypto.randomUUID());
 
   /** Handles change for the current view.
    * @param event Event dispatched by the current control.
@@ -2109,6 +2106,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
+    operationIdRef.current = crypto.randomUUID();
     setDraft({ ...draft, [event.target.name]: event.target.value });
     setError('');
   }
@@ -2128,7 +2126,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
         date: draft.date,
         time: draft.time,
         note: draft.note,
-        operationId: crypto.randomUUID(),
+        operationId: operationIdRef.current,
       });
     } catch (failure) {
       setError(failureMessage(failure));

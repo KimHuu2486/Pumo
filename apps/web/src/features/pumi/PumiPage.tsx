@@ -113,7 +113,7 @@ export function PumiPage({
   onOpenBudget,
   onOpenManual,
 }: Props): JSX.Element {
-  const { token, reload } = useWorkspace();
+  const { token, refreshAfterWrite } = useWorkspace();
   const [remoteUsage, setRemoteUsage] = useState(0);
   const { turns, setTurns } = usePumiChat();
   const [text, setText] = useState('');
@@ -228,19 +228,25 @@ export function PumiPage({
           );
         const draft = await recognizePumiTextDraft(token, turn.id, turn.text);
         const inferred = inferDraftTargets(ledger, turn.text);
-        const isExpense = draft.isExpense !== false;
-        const complete = Boolean(draft.amountVnd && draft.isExpense !== null);
+        const draftType =
+          draft.isExpense === true
+            ? ('recordExpense' as const)
+            : draft.isExpense === false
+              ? ('recordIncome' as const)
+              : undefined;
+        const complete = Boolean(draft.amountVnd && draftType);
         const result: PumiResult = {
           kind: 'draft',
           message: complete
             ? 'Kiểm tra giao dịch trước khi ghi sổ.'
             : 'Pumi chưa nhận đủ loại giao dịch hoặc số tiền. Hãy mở biểu mẫu để bổ sung rồi xác nhận, hoặc hủy nháp.',
           draft: {
-            type: isExpense ? 'recordExpense' : 'recordIncome',
+            ...(draftType ? { type: draftType } : {}),
             amount: draft.amountVnd ?? 0,
             date: getScenarioDate(),
             sourceId: inferred.sourceId,
-            purposeId: isExpense ? inferred.purposeId : undefined,
+            purposeId:
+              draftType === 'recordExpense' ? inferred.purposeId : undefined,
             note: turn.text.slice(0, 200),
             origin: 'pumi',
           },
@@ -344,7 +350,18 @@ export function PumiPage({
         note: command.note,
         occurredAt: resolveOccurredAt(command.date, command.time),
       });
-      await reload();
+      update(turn.id, {
+        status: 'saved',
+        ...(turn.result?.kind === 'draft'
+          ? {
+              result: { ...turn.result, draft: { ...command, origin: 'pumi' } },
+            }
+          : {}),
+      });
+      setEditing(undefined);
+      setMode('text');
+      await refreshAfterWrite();
+      return;
     } else await dispatchFinance({ ...command, operationId: turn.operationId });
     update(turn.id, {
       status: 'saved',
@@ -453,6 +470,9 @@ export function PumiPage({
                         <div className="pumi-draft">
                           <h2>Giao dịch nháp</h2>
                           <p>
+                            {!turn.result.draft.type
+                              ? 'Chưa xác định loại Thu/Chi · '
+                              : ''}
                             {turn.result.draft.amount > 0
                               ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
                               : 'Chưa xác định số tiền'}{' '}

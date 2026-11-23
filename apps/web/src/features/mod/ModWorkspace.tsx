@@ -366,38 +366,47 @@ export function ModWorkspace({
       {view === 'actions' && (
         <div className="phase2-list">
           {data.actions.length ? (
-            [...data.actions].reverse().map(
-              /** Render immutable moderation action. @param action Safe action. @returns Action summary. */ (
-                action,
-              ) => (
-                <article className="phase2-card" key={action.id}>
-                  <h2>
-                    {action.type === 'lock'
-                      ? 'Khóa tài khoản'
-                      : action.type === 'unlock'
-                        ? 'Mở khóa tài khoản'
-                        : 'Bỏ qua cảnh báo'}
-                  </h2>
-                  <p>
-                    {data.users.find(
-                      /** Resolve target name. @param user Public user. @returns Match flag. */ (
-                        user,
-                      ) => user.id === action.targetId,
-                    )?.name ?? action.targetId}{' '}
-                    · {time(action.at)}
-                  </p>
-                  <button
-                    className="secondary"
-                    onClick={
-                      /** Open audit detail. @returns No value. */ () =>
-                        setSelectedAction(action)
-                    }
-                  >
-                    Xem chi tiết
-                  </button>
-                </article>
-              ),
-            )
+            [...data.actions]
+              .sort(
+                /** Orders moderation actions newest-first across both API and sandbox snapshots.
+                 * @param left First moderation action.
+                 * @param right Second moderation action.
+                 * @returns Comparator value.
+                 */
+                (left, right) => Date.parse(right.at) - Date.parse(left.at),
+              )
+              .map(
+                /** Render immutable moderation action. @param action Safe action. @returns Action summary. */ (
+                  action,
+                ) => (
+                  <article className="phase2-card" key={action.id}>
+                    <h2>
+                      {action.type === 'lock'
+                        ? 'Khóa tài khoản'
+                        : action.type === 'unlock'
+                          ? 'Mở khóa tài khoản'
+                          : 'Bỏ qua cảnh báo'}
+                    </h2>
+                    <p>
+                      {data.users.find(
+                        /** Resolve target name. @param user Public user. @returns Match flag. */ (
+                          user,
+                        ) => user.id === action.targetId,
+                      )?.name ?? action.targetId}{' '}
+                      · {time(action.at)}
+                    </p>
+                    <button
+                      className="secondary"
+                      onClick={
+                        /** Open audit detail. @returns No value. */ () =>
+                          setSelectedAction(action)
+                      }
+                    >
+                      Xem chi tiết
+                    </button>
+                  </article>
+                ),
+              )
           ) : (
             <p>Chưa có thao tác Mod.</p>
           )}

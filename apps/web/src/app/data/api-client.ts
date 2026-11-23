@@ -47,9 +47,11 @@ export async function api<T = void>(
     const fallback =
       response.status === 401
         ? 'Phiên đăng nhập không hợp lệ.'
-        : response.status === 501
-          ? 'Chức năng này đang chờ máy chủ triển khai (HTTP 501).'
-          : `Yêu cầu thất bại (${response.status}).`;
+        : response.status === 403
+          ? 'Bạn không có quyền thực hiện thao tác này.'
+          : response.status === 501
+            ? 'Chức năng này đang chờ máy chủ triển khai (HTTP 501).'
+            : `Yêu cầu thất bại (${response.status}).`;
     const message =
       response.status === 501
         ? problem?.detail && !/not implemented/i.test(problem.detail)
@@ -58,14 +60,55 @@ export async function api<T = void>(
         : (problem?.detail ?? validationMessage ?? problem?.title ?? fallback);
     throw new ApiError(response.status, message);
   }
-  return (response.status === 204 ? undefined : await response.json()) as T;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export class ApiError extends Error {
-  /** Records the HTTP status and the API error message. */
+  /** Records the HTTP status and the API error message.
+   * @param status HTTP status code returned by the server.
+   * @param message User-facing error message.
+   */
   constructor(
     public readonly status: number,
     message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Raised when POST /identity/login succeeded and stored a token, but loading profile/workspace data failed. */
+export class PostLoginHydrateError extends Error {
+  /** Records the saved session token and detail message for post-login recovery.
+   * @param token Valid JWT access token issued by login.
+   * @param message Vietnamese recovery message.
+   * @param cause Underlying error from the read request.
+   */
+  constructor(
+    public readonly token: string,
+    message: string,
+    public readonly cause?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+export type PostWriteRecoveryAction = 'generate-occurrences';
+
+/** Raised when a write endpoint succeeded, but the subsequent read refresh or follow-up step failed. */
+export class PostWriteRefreshError extends Error {
+  /** Records the partial-success guidance message, underlying error and optional recovery action.
+   * @param message Vietnamese partial-success message.
+   * @param cause Underlying error from the refresh or follow-up request.
+   * @param recoveryAction Optional follow-up operation to retry before reloading workspace state.
+   */
+  constructor(
+    message: string,
+    public readonly cause?: unknown,
+    public readonly recoveryAction?: PostWriteRecoveryAction,
   ) {
     super(message);
   }
