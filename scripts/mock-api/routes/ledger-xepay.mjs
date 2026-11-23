@@ -1162,6 +1162,19 @@ export async function handleLedgerAndXePayRoutes(
     return true;
   }
 
+  // --- SePay OAuth Status (disabled in local XePay mock server) ---
+  if (method === 'GET' && pathname === '/api/v1/sepay/status') {
+    requireAuth(store, req, 'User');
+    sendJson(res, 200, {
+      oAuthEnabled: false,
+      xePayEnabled: true,
+      connected: false,
+      connectedAt: null,
+      webhookRegistered: false,
+    });
+    return true;
+  }
+
   // --- XePay Management ---
   if (method === 'GET' && pathname === '/api/v1/xepay/accounts') {
     const auth = requireAuth(store, req, 'User');

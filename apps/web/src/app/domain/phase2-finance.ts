@@ -148,7 +148,9 @@ export type FinanceCommand = Identity &
         name: string;
         linkedAccountId: string;
         balance: number;
+        initialBalance?: number;
         sourceType?: 'bank' | 'ewallet';
+        provider?: 'sepay' | 'xepay';
       }
     | {
         type: 'receiveSyncBatch';
@@ -1428,7 +1430,7 @@ function linkSource(
   if (
     !Number.isSafeInteger(command.balance) ||
     command.balance < 0 ||
-    command.balance > 999999999
+    (!apiMode && command.balance > 999999999)
   )
     fail('validation', 'Số dư liên kết không hợp lệ');
   if (!command.linkedAccountId.trim())
@@ -1458,6 +1460,7 @@ function linkSource(
   }
   const now = currentBusinessNow(state);
   source.mode = 'linked';
+  if (command.provider) source.provider = command.provider;
   source.linkedAccountId = command.linkedAccountId;
   source.linkedBalance = command.balance;
   source.linkedAt = now;

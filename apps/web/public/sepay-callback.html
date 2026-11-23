@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kết nối SePay · Pumo</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family:
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+        background: #f6f8f7;
+        color: #163026;
+      }
+      main {
+        max-width: 420px;
+        padding: 24px;
+        border-radius: 16px;
+        background: #ffffff;
+        box-shadow: 0 12px 32px rgba(22, 48, 38, 0.08);
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #466055;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">Đang hoàn tất kết nối SePay…</h1>
+      <p id="message">Đang chuyển xác nhận về ứng dụng Pumo.</p>
+    </main>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var payload = {
+          type: 'pumo-sepay-oauth',
+          code: params.get('code') || '',
+          state: params.get('state') || '',
+          error: params.get('error') || '',
+          errorDescription: params.get('error_description') || '',
+          ts: Date.now(),
+        };
+
+        try {
+          window.localStorage.setItem(
+            'pumo:sepay-oauth-result',
+            JSON.stringify(payload),
+          );
+        } catch (e) {
+          // ignore storage quota / private mode error
+        }
+
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            var ch = new BroadcastChannel('pumo-sepay-oauth');
+            ch.postMessage(payload);
+            ch.close();
+          }
+        } catch (e) {
+          // ignore BroadcastChannel error
+        }
+
+        var notifiedOpener = false;
+        if (window.opener && !window.opener.closed) {
+          try {
+            window.opener.postMessage(payload, window.location.origin);
+            notifiedOpener = true;
+          } catch (e) {
+            // ignore cross-origin postMessage restriction
+          }
+        }
+
+        if (notifiedOpener) {
+          window.close();
+          document.getElementById('title').textContent =
+            'Đã gửi xác nhận về Pumo';
+          document.getElementById('message').textContent =
+            'Bạn có thể đóng cửa sổ này và quay lại ứng dụng Pumo.';
+          window.setTimeout(function () {
+            if (!window.closed) {
+              window.location.replace(
+                new URL('./#/wallets/sources', window.location.href).toString(),
+              );
+            }
+          }, 800);
+          return;
+        }
+
+        // Mobile same-tab flow or COOP-isolated browser tab: return straight to Wallets
+        window.location.replace(
+          new URL('./#/wallets/sources', window.location.href).toString(),
+        );
+      })();
+    </script>
+  </body>
+</html>

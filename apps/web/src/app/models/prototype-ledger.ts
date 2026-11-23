@@ -40,6 +40,7 @@ export const ledgerSourceSchema = z.object({
   linkedBalance: nonnegative.optional(),
   awaitingReconciliation: z.boolean().optional(),
   balanceConfirmedAt: timestamp.optional(),
+  provider: z.string().optional(),
   linkedAccountId: id.optional(),
   linkedAt: timestamp.optional(),
   excludeBalanceUntil: timestamp.optional(),

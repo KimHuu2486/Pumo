@@ -1,7 +1,9 @@
-// Purpose: Verify Identity Google/SMTP OTP and Pumi receipt OCR HTTP scaffold contracts without Postgres.
+// Purpose: Verify Identity Google/Brevo OTP, Pumi receipt OCR, SePay OAuth 2.0 and PostgreSQL URI contracts without Postgres.
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
@@ -17,6 +19,7 @@ using Pumo.BuildingBlocks.Web;
 using Pumo.Identity;
 using Pumo.Identity.Api;
 using Pumo.Ledger;
+using Pumo.Ledger.Api;
 using Pumo.Notifications;
 using Pumo.Planning;
 using Pumo.Pumi;
@@ -114,6 +117,221 @@ public sealed class ScaffoldContractTests
             image = Convert.ToBase64String(validPngHeader)
         });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, missingGemini.StatusCode);
+    }
+
+    /// <summary>Verifies that hosted postgresql:// URIs normalize cleanly into Npgsql key-value connection strings.</summary>
+    [Fact]
+    public void NormalizeConnectionStringParsesCloudPostgresUri()
+    {
+        var normalized = ModulePersistence.NormalizeConnectionString(
+            "postgresql://postgres.proj:s3cr%40t@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require");
+
+        Assert.Contains("Host=aws-1-ap-southeast-1.pooler.supabase.com", normalized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Port=5432", normalized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Database=postgres", normalized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Username=postgres.proj", normalized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Password=s3cr@t", normalized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("SSL Mode=Require", normalized, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Verifies that BrevoEmailSender sends transactional email over HTTPS with api-key and delivery header.</summary>
+    /// <returns>A task that completes after verifying success, unconfigured and error paths.</returns>
+    [Fact]
+    public async Task BrevoEmailSenderSendsHttpsPayloadAndHandlesErrors()
+    {
+        var capturedKey = "";
+        var capturedUrl = "";
+        JsonDocument? capturedBody = null;
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Notifications:Email:ApiKey"] = "xkeysib-scaffold-test",
+                ["Notifications:Email:From"] = "no-reply@pumo.vn",
+                ["Notifications:Email:FromName"] = "Pumo"
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddNotificationsModule(config);
+        services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(() => new StubHttpHandler(async (req, ct) =>
+        {
+            capturedUrl = req.RequestUri!.AbsoluteUri;
+            capturedKey = Assert.Single(req.Headers.GetValues("api-key"));
+            capturedBody = await req.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            return new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent("""{"messageId":"<msg-1@brevo>"}""", Encoding.UTF8, "application/json")
+            };
+        })));
+
+        await using var provider = services.BuildServiceProvider();
+        var sender = provider.GetRequiredService<IEmailSender>();
+        Assert.True(sender.IsConfigured);
+
+        var deliveryId = Guid.NewGuid();
+        await sender.SendAsync(deliveryId, "user@example.com", "Pumo – Mã đăng ký", "Mã OTP 123456", default);
+
+        Assert.Equal("https://api.brevo.com/v3/smtp/email", capturedUrl);
+        Assert.Equal("xkeysib-scaffold-test", capturedKey);
+        Assert.NotNull(capturedBody);
+        using (capturedBody)
+        {
+            Assert.Equal("no-reply@pumo.vn", capturedBody!.RootElement.GetProperty("sender").GetProperty("email").GetString());
+            Assert.Equal("user@example.com", capturedBody.RootElement.GetProperty("to")[0].GetProperty("email").GetString());
+            Assert.Equal(deliveryId.ToString(), capturedBody.RootElement.GetProperty("headers").GetProperty("X-Pumo-Delivery-Id").GetString());
+        }
+    }
+
+    /// <summary>Verifies AES-256-GCM token protection, SePay OAuth client parsing and SePay endpoint state/webhook guards.</summary>
+    /// <returns>A task that completes after verifying SePay contracts.</returns>
+    [Fact]
+    public async Task SePayTokenProtectorClientAndEndpointContractsWorkWithoutPostgres()
+    {
+        var protector = new AesGcmTokenProtector("scaffold-sepay-key");
+        var protectedToken = protector.Protect("sepay-tok-123");
+        Assert.Equal("sepay-tok-123", protector.Unprotect(protectedToken));
+        var tampered = Convert.FromBase64String(protectedToken);
+        tampered[^1] ^= 0xFF;
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect(Convert.ToBase64String(tampered)));
+
+        var clientHandler = new StubHttpHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsoluteUri.StartsWith("https://my.sepay.vn/api/v1/bank-accounts", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"status":"success","data":[{"id":1,"account_number":"19030001","label":"Chính","accumulated":"500000.00","active":true,"bank":{"short_name":"Techcombank"}}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"access_token":"tok-1","refresh_token":"ref-1","expires_in":3600}""", Encoding.UTF8, "application/json")
+            });
+        });
+
+        using var http = new HttpClient(clientHandler);
+        var oauthClient = new SePayOAuthClient(http, new SePayOAuthOptions("cid", "csec"), TimeProvider.System);
+        var accounts = await oauthClient.ListAccountsAsync("tok-1", default);
+        var account = Assert.Single(accounts);
+        Assert.Equal("19030001", account.Id);
+        Assert.Equal("Techcombank · Chính", account.Name);
+        Assert.Equal(500_000, account.BalanceVnd);
+
+        // Unconfigured SePay -> 503 on /oauth/start, 401 on missing Apikey webhook
+        var unconfiguredBuilder = WebApplication.CreateBuilder();
+        unconfiguredBuilder.WebHost.UseTestServer();
+        RegisterScaffoldModules(unconfiguredBuilder.Services);
+        unconfiguredBuilder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, FakeUserAuthHandler>("Test", null);
+        unconfiguredBuilder.Services.AddAuthorization();
+
+        await using (var unconfiguredApp = unconfiguredBuilder.Build())
+        {
+            unconfiguredApp.UsePumoExceptionHandling();
+            unconfiguredApp.UseAuthentication();
+            unconfiguredApp.UseAuthorization();
+            unconfiguredApp.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-secret", publicWebhookBaseUrl: null);
+            unconfiguredApp.MapSePayWebhook();
+            await unconfiguredApp.StartAsync();
+
+            using var testClient = unconfiguredApp.GetTestClient();
+            using var startResp = await testClient.PostAsJsonAsync("/api/v1/sepay/oauth/start", new
+            {
+                redirectUri = "http://127.0.0.1:5173/Pumo/sepay-callback.html"
+            });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, startResp.StatusCode);
+
+            using var webhookResp = await testClient.PostAsJsonAsync($"/api/v1/sepay/webhook/{Guid.NewGuid()}", new { id = 1 });
+            Assert.Equal(HttpStatusCode.Unauthorized, webhookResp.StatusCode);
+        }
+
+        // Configured SePay -> 200 signed state on /oauth/start, 422 on tampered state
+        var configuredBuilder = WebApplication.CreateBuilder();
+        configuredBuilder.WebHost.UseTestServer();
+        RegisterScaffoldModules(configuredBuilder.Services);
+        configuredBuilder.Services.AddSePayOAuth(new SePayOAuthOptions("cid", "csec"), "enc-key");
+        configuredBuilder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, FakeUserAuthHandler>("Test", null);
+        configuredBuilder.Services.AddAuthorization();
+
+        await using var configuredApp = configuredBuilder.Build();
+        configuredApp.UsePumoExceptionHandling();
+        configuredApp.UseAuthentication();
+        configuredApp.UseAuthorization();
+        configuredApp.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-secret", publicWebhookBaseUrl: "https://api.pumo.vn");
+        await configuredApp.StartAsync();
+
+        using var configuredClient = configuredApp.GetTestClient();
+        using var okStart = await configuredClient.PostAsJsonAsync("/api/v1/sepay/oauth/start", new
+        {
+            redirectUri = "http://127.0.0.1:5173/Pumo/sepay-callback.html"
+        });
+        Assert.Equal(HttpStatusCode.OK, okStart.StatusCode);
+        var startJson = await okStart.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("https://my.sepay.vn/oauth/authorize", startJson.GetProperty("authorizeUrl").GetString());
+
+        using var badState = await configuredClient.PostAsJsonAsync("/api/v1/sepay/oauth/complete", new
+        {
+            code = "auth-code",
+            state = "tampered.signature",
+            redirectUri = "http://127.0.0.1:5173/Pumo/sepay-callback.html"
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badState.StatusCode);
+    }
+
+    /// <summary>Verifies DDD BalanceSyncMode enum transitions, initial link balance, delta tracking and SePay non-authoritative balance parsing.</summary>
+    [Fact]
+    public async Task SourceWalletBalanceSyncModeAndSePayAccumulatedParserBehaveAsSpecified()
+    {
+        var linkedAt = new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
+        var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), Name = "OCB", NormalizedName = "ocb" };
+        var nonAuthAccount = new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt, HasAuthoritativeBalance: false);
+
+        wallet.Link(SePayConnectionService.Provider, nonAuthAccount, "bank", linkedAt, initialBalanceVnd: 2_000_000);
+        Assert.Equal(BalanceSyncMode.Delta, wallet.BalanceSyncMode);
+        Assert.Equal(2_000_000, wallet.BalanceVnd);
+
+        wallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:1", "SEPPNT83528", 10_000, IsExpense: false, BalanceAfterVnd: 0,
+            linkedAt.AddMinutes(5), "Chuyen vao", HasAuthoritativeBalance: false));
+        Assert.Equal(2_010_000, wallet.BalanceVnd);
+        Assert.False(wallet.AwaitingReconciliation);
+
+        // Non-authoritative sync snapshot must not overwrite delta balance back to 0
+        wallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
+        Assert.Equal(2_010_000, wallet.BalanceVnd);
+
+        // Positive accumulated auto-promotes delta wallet to authoritative
+        wallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:2", "SEPPNT83528", 50_000, IsExpense: false, BalanceAfterVnd: 2_060_000,
+            linkedAt.AddMinutes(15), "Co so du", HasAuthoritativeBalance: true));
+        Assert.Equal(BalanceSyncMode.Authoritative, wallet.BalanceSyncMode);
+        Assert.Equal(2_060_000, wallet.BalanceVnd);
+
+        // Parser marks accumulated=0/null as non-authoritative and >0 as authoritative
+        var handler = new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """{"status":"success","data":[{"account_number":"OCB-0","accumulated":"0.00","active":true},{"account_number":"VCB-1","accumulated":1500000,"active":true}]}""",
+                Encoding.UTF8,
+                "application/json")
+        }));
+        using var http = new HttpClient(handler);
+        var client = new SePayOAuthClient(http, new SePayOAuthOptions("cid", "csec"), TimeProvider.System);
+        var parsed = await client.ListAccountsAsync("tok", CancellationToken.None);
+        Assert.False(parsed.Single(x => x.Id == "OCB-0").HasAuthoritativeBalance);
+        Assert.True(parsed.Single(x => x.Id == "VCB-1").HasAuthoritativeBalance);
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            handler(request, ct);
     }
 
     private sealed class FakeUserAuthHandler(

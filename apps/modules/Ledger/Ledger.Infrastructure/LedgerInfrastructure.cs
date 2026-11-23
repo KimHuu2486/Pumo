@@ -17,6 +17,7 @@ public sealed class LedgerDbContext(
     public DbSet<SourceWallet> SourceWallets => Set<SourceWallet>();
     public DbSet<PurposeWallet> PurposeWallets => Set<PurposeWallet>();
     public DbSet<LedgerEntry> Entries => Set<LedgerEntry>();
+    public DbSet<BankConnection> BankConnections => Set<BankConnection>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -25,6 +26,9 @@ public sealed class LedgerDbContext(
         var source = model.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
+        source.Property(x => x.BalanceSyncMode)
+            .HasConversion(mode => BalanceSyncModeCodes.Format(mode), code => BalanceSyncModeCodes.Parse(code))
+            .HasDefaultValue(BalanceSyncMode.Authoritative);
         source.HasAlternateKey(x => new { x.UserId, x.Id });
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
         source.HasIndex(x => new { x.Provider, x.ProviderAccountId }).IsUnique();
@@ -49,6 +53,11 @@ public sealed class LedgerDbContext(
             .HasPrincipalKey(x => new { x.UserId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         entry.HasOne<PurposeWallet>().WithMany().HasForeignKey(x => new { x.UserId, x.PurposeWalletId })
             .HasPrincipalKey(x => new { x.UserId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
+        var connection = model.Entity<BankConnection>();
+        connection.ToTable("bank_connections");
+        connection.HasIndex(x => new { x.UserId, x.Provider }).IsUnique();
+        connection.HasIndex(x => new { x.Provider, x.WebhookSecret }).IsUnique();
     }
 }
 
@@ -56,6 +65,21 @@ public sealed class LedgerDbContext(
 internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : ILedgerStore
 {
     private IQueryable<SourceWallet> ActiveSources => db.SourceWallets.Where(x => x.ArchivedAt == null && x.DeletedAt == null);
+
+    public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
+        db.BankConnections.SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
+
+    public Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct)
+    {
+        db.BankConnections.Add(connection);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveBankConnectionAsync(BankConnection connection, CancellationToken ct)
+    {
+        db.BankConnections.Remove(connection);
+        return Task.CompletedTask;
+    }
 
     public Task<SourceWallet?> FindLifecycleWalletAsync(Guid owner, Guid id, CancellationToken ct) =>
         db.SourceWallets.SingleOrDefaultAsync(x => x.Id == id && x.UserId == owner, ct);
@@ -72,7 +96,8 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.DeletedAt, x => x.ArchivedAt!.Value.AddDays(30))
                 .SetProperty(x => x.Name, "Ví đã xóa")
                 .SetProperty(x => x.Provider, (string?)null)
-                .SetProperty(x => x.ProviderAccountId, (string?)null), ct);
+                .SetProperty(x => x.ProviderAccountId, (string?)null)
+                .SetProperty(x => x.BalanceSyncMode, BalanceSyncMode.Authoritative), ct);
 
     public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>
         ActiveSources.Where(x => x.UserId == userId && (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow())).SumAsync(x => x.BalanceVnd, ct);
@@ -179,7 +204,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .OrderBy(x => x.Name)
             .Select(x => new WalletSummary(
                 x.Id, x.Name, x.BalanceVnd, x.Provider, x.AwaitingReconciliation,
-                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil))
+                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil, BalanceSyncModeCodes.Format(x.BalanceSyncMode)))
             .ToListAsync(ct);
 
     public Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct) =>
@@ -328,26 +353,43 @@ public static class LedgerModule
     {
         services.AddModuleDbContext<LedgerDbContext>("ledger");
         services.AddScoped<ILedgerStore, EfLedgerStore>();
-        // TODO: Register ArchiveExpiryWorker when its use case is implemented.
+        services.AddHostedService<ArchiveExpiryWorker>();
         services.AddScoped<WalletService>();
         services.AddScoped<LedgerService>();
         services.AddScoped<ILedgerQueryFacade>(sp => sp.GetRequiredService<LedgerService>());
         services.AddScoped<ILedgerCommandFacade>(sp => sp.GetRequiredService<LedgerService>());
         services.AddScoped<LedgerReports>();
         services.AddScoped<BankSynchronization>();
+        services.AddScoped<SePayConnectionService>();
         services.AddScoped<LedgerTransfers>();
         return services;
     }
 
-    public static IServiceCollection AddXePayGateway(this IServiceCollection services)
+    public static IServiceCollection AddXePayGateway(this IServiceCollection services, string? baseUrl = null)
     {
+        var resolvedBase = string.IsNullOrWhiteSpace(baseUrl) ? "http://127.0.0.1:3002" : baseUrl.Trim();
         services.AddHttpClient<XePayGateway>(client =>
         {
-            client.BaseAddress = new Uri("http://127.0.0.1:3002");
+            client.BaseAddress = new Uri(resolvedBase);
             client.Timeout = TimeSpan.FromSeconds(5);
         });
         services.AddTransient<IBankGateway>(sp => sp.GetRequiredService<XePayGateway>());
         services.AddTransient<IBankSimulatorGateway>(sp => sp.GetRequiredService<XePayGateway>());
+        return services;
+    }
+
+    public static IServiceCollection AddSePayOAuth(
+        this IServiceCollection services,
+        SePayOAuthOptions options,
+        string tokenEncryptionKey)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<ITokenProtector>(_ => new AesGcmTokenProtector(tokenEncryptionKey));
+        services.AddHttpClient<SePayOAuthClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddTransient<ISePayOAuthClient>(sp => sp.GetRequiredService<SePayOAuthClient>());
         return services;
     }
 }

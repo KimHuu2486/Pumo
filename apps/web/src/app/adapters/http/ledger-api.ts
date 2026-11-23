@@ -6,6 +6,7 @@ import type { LedgerState } from '../../models/index';
 
 const LEDGER_BASE = '/api/v1/ledger';
 const XEPAY_BASE = '/api/v1/xepay';
+const SEPAY_BASE = '/api/v1/sepay';
 
 export interface ApiSourceWalletDto {
   id: string;
@@ -50,6 +51,15 @@ export interface ApiXePayAccountDto {
   name: string;
   balanceVnd: number;
   asOf?: string;
+  hasAuthoritativeBalance?: boolean;
+}
+
+export interface ApiSePayStatusDto {
+  oAuthEnabled: boolean;
+  xePayEnabled: boolean;
+  connected: boolean;
+  connectedAt: string | null;
+  webhookRegistered: boolean;
 }
 
 /** Fetches available unlinked XePay accounts visible to the authenticated user.
@@ -60,6 +70,71 @@ export function fetchXePayAccounts(
   token: string,
 ): Promise<ApiXePayAccountDto[]> {
   return api<ApiXePayAccountDto[]>(`${XEPAY_BASE}/accounts`, token);
+}
+
+/** Fetches the current user's SePay OAuth 2.0 connection status and provider capability flags.
+ * @param token Session token for the authenticated request.
+ * @returns Current SePay connection status snapshot.
+ */
+export function fetchSePayStatus(token: string): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(`${SEPAY_BASE}/status`, token);
+}
+
+/** Starts a per-user SePay OAuth 2.0 authorization flow.
+ * @param token Session token for the authenticated request.
+ * @param redirectUri Registered OAuth callback URL.
+ * @returns Authorize URL and signed state token.
+ */
+export function startSePayOAuth(
+  token: string,
+  redirectUri: string,
+): Promise<{ authorizeUrl: string; state: string }> {
+  return api<{ authorizeUrl: string; state: string }>(
+    `${SEPAY_BASE}/oauth/start`,
+    token,
+    'POST',
+    { redirectUri },
+  );
+}
+
+/** Completes a SePay OAuth 2.0 authorization code exchange for the current user.
+ * @param token Session token for the authenticated request.
+ * @param payload Code, signed state and registered redirect URI.
+ * @returns Updated SePay connection status snapshot.
+ */
+export function completeSePayOAuth(
+  token: string,
+  payload: { code: string; state: string; redirectUri: string },
+): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(
+    `${SEPAY_BASE}/oauth/complete`,
+    token,
+    'POST',
+    payload,
+  );
+}
+
+/** Disconnects the current user's SePay OAuth 2.0 connection.
+ * @param token Session token for the authenticated request.
+ * @returns Promise settling once disconnected.
+ */
+export function disconnectSePayConnection(token: string): Promise<void> {
+  return api<void>(`${SEPAY_BASE}/connection`, token, 'DELETE');
+}
+
+/** Fetches available unlinked bank accounts for the selected provider (`sepay` or `xepay`).
+ * @param token Session token for the authenticated request.
+ * @param provider Provider identifier.
+ * @returns List of linkable provider accounts.
+ */
+export function fetchProviderBankAccounts(
+  token: string,
+  provider: 'sepay' | 'xepay',
+): Promise<ApiXePayAccountDto[]> {
+  return api<ApiXePayAccountDto[]>(
+    `${provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE}/accounts`,
+    token,
+  );
 }
 
 /** Creates a simulated XePay account ready to link with a source wallet.
@@ -329,20 +404,30 @@ export async function sendLedgerCommand(
           item,
         ) => item.id === command.id,
       );
-      await send(`${XEPAY_BASE}/links`, {
+      const base = command.provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE;
+      await send(`${base}/links`, {
         accountId: command.linkedAccountId,
         name: command.name,
         existingWalletId: source?.id,
         expectedManualBalanceVnd: source
           ? getLedgerSourceBalance(state, source.id)
           : undefined,
-        expectedProviderBalanceVnd: command.balance,
+        expectedProviderBalanceVnd:
+          command.initialBalance === undefined ? command.balance : undefined,
+        initialBalanceVnd: command.initialBalance,
       });
       return true;
     }
-    case 'receiveSyncBatch':
-      await send(`${XEPAY_BASE}/links/${command.sourceId}/sync`, undefined);
+    case 'receiveSyncBatch': {
+      const source = state.sources.find(
+        /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+          item,
+        ) => item.id === command.sourceId,
+      );
+      const base = source?.provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE;
+      await send(`${base}/links/${command.sourceId}/sync`, undefined);
       return true;
+    }
     case 'classifyTransaction':
       if (command.goalId) {
         return false;

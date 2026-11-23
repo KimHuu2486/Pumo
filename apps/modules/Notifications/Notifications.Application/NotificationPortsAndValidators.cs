@@ -4,22 +4,20 @@ using Pumo.Shared.Validation;
 
 namespace Pumo.Notifications;
 
-/// <summary>Outbound SMTP/email transport port.</summary>
+/// <summary>Outbound HTTPS email transport port.</summary>
 public interface IEmailSender
 {
     bool IsConfigured { get; }
     Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct);
 }
 
-/// <summary>Configuration options for outbound SMTP email delivery.</summary>
+/// <summary>Configuration options for outbound Brevo HTTPS transactional email delivery.</summary>
 public sealed class EmailOptions
 {
-    public string? Host { get; set; }
-    public int Port { get; set; } = 587;
-    public bool EnableSsl { get; set; } = true;
-    public string? Username { get; set; }
-    public string? Password { get; set; }
+    public string? ApiKey { get; set; }
     public string? From { get; set; }
+    public string FromName { get; set; } = "Pumo";
+    public string BaseUrl { get; set; } = "https://api.brevo.com/v3/smtp/email";
 }
 
 /// <summary>Snapshot of a claimed email delivery together with its notification and preference state.</summary>
