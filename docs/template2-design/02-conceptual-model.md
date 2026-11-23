@@ -2,15 +2,15 @@
 
 Mô hình quan niệm (Conceptual Data Model) của hệ thống **Pumo** biểu diễn các thực thể ngữ nghĩa, thuộc tính chính, mối quan hệ và bản số ở mức nghiệp vụ, độc lập với chi tiết cài đặt cơ sở dữ liệu vật lý. Mô hình được xây dựng theo ký pháp **Chen (Entity–Relationship)**, bao phủ toàn bộ 5 Epic của hệ thống dựa trên 6 phân hệ nghiệp vụ: _Tài khoản & Kiểm duyệt (Identity)_, _Ví kép & Sổ cái (Ledger)_, _Ngân sách & Mục tiêu (Planning)_, _Thu chi định kỳ (Recurring)_, _Thông báo (Notifications)_ và _Trợ lý nhập liệu thông minh (Pumi)_.
 
-## Sơ đồ mô hình quan niệm tổng thể (Chuẩn Chen)
+## Sơ đồ mô hình quan niệm tổng thể
 
-![Sơ đồ mô hình quan niệm hệ thống Pumo theo chuẩn Chen](assets/conceptual-model-chen.png)
+![Sơ đồ mô hình quan niệm hệ thống Pumo](assets/conceptual-model-chen.png)
 
 [Sơ đồ dạng SVG](assets/conceptual-model-chen.svg)
 
 **Quy ước ký pháp Chen sử dụng trong sơ đồ:**
 
-- **Hình chữ nhật nét đơn:** Thực thể mạnh (_Strong Entity_); hai thực thể nền đen (**Tài khoản**, **Giao dịch**) là hai trục trung tâm liên kết hầu hết các nghiệp vụ của hệ thống.
+- **Hình chữ nhật nét đơn:** Thực thể mạnh (_Strong Entity_); hai thực thể nền đậm (**Tài khoản**, **Giao dịch**) là hai trục trung tâm liên kết hầu hết các nghiệp vụ của hệ thống.
 - **Hình chữ nhật nét đôi:** Thực thể yếu (_Weak Entity_), tồn tại phụ thuộc vào thực thể chủ.
 - **Hình thoi nét đơn / nét đôi:** Mối quan hệ thông thường và mối quan hệ định danh (_Identifying Relationship_) của thực thể yếu.
 - **Hình bầu dục:** Thuộc tính chính; gạch chân nét liền là **khóa chính**, gạch chân nét đứt là **khóa bộ phận** (_Partial Key_).
@@ -29,7 +29,7 @@ Mô hình quan niệm (Conceptual Data Model) của hệ thống **Pumo** biểu
 | **Nhật ký kiểm duyệt** (_ModAction_) | Mạnh | <u>Mã kiểm duyệt</u>, Hành động (khóa/mở khóa), Lý do, Thời điểm        | Lưu lịch sử bất biến mọi quyết định khóa hoặc mở khóa tài khoản người dùng của kiểm duyệt viên.                   |
 | **Thiết bị đã biết** (_KnownDevice_) | Yếu  | <u>Dấu vân tay</u> (bộ phận), Lần thấy cuối                             | Ghi nhận trình duyệt/thiết bị đã từng đăng nhập của tài khoản để phát hiện và cảnh báo đăng nhập từ thiết bị mới. |
 
-_Ghi chú phạm vi:_ Các đối tượng hỗ trợ vòng đời xác thực ngắn hạn như **Phiên đăng nhập** (_Session_: mã phiên, thời điểm hết hạn, thời điểm thu hồi) và **Mã xác thực OTP** (_Otp_: email, mục đích đăng ký/khôi phục mật khẩu, số lần thử, trạng thái tiêu thụ) được chuẩn hóa chi tiết tại mục _Thiết kế dữ liệu_.
+_Ghi chú phạm vi:_ Tài khoản hỗ trợ đăng nhập bằng mật khẩu hoặc Google OAuth 2.0 (`GoogleSubject`). Các đối tượng hỗ trợ vòng đời xác thực ngắn hạn như **Phiên đăng nhập** (_Session_: mã phiên, thời điểm hết hạn, thời điểm thu hồi) và **Mã xác thực OTP** (_Otp_: email, mục đích đăng ký/khôi phục mật khẩu, số lần thử, trạng thái tiêu thụ) được chuẩn hóa chi tiết tại mục _Thiết kế dữ liệu_.
 
 ### Epic 2 — Ví kép, Sổ cái giao dịch & Đồng bộ ngân hàng
 
@@ -38,6 +38,8 @@ _Ghi chú phạm vi:_ Các đối tượng hỗ trợ vòng đời xác thực n
 | **Ví nguồn** (_SourceWallet_)     | Mạnh | <u>Mã ví nguồn</u>, Tên ví, Loại nguồn (tiền mặt/ngân hàng/ví điện tử), Số dư (VND), Nhà cung cấp liên kết, Cần đối soát | Đại diện cho nơi lưu trữ tiền thực tế (ví thủ công hoặc tài khoản ngân hàng liên kết qua cổng thanh toán).              |
 | **Ví mục đích** (_PurposeWallet_) | Mạnh | <u>Mã ví MĐ</u>, Tên ví, Đang hoạt động                                                                                  | Đại diện cho danh mục/quỹ chi tiêu ảo dùng để phân loại khoản chi và cấp hạn mức ngân sách (không giữ tiền vật lý).     |
 | **Giao dịch** (_LedgerEntry_)     | Mạnh | <u>Mã GD</u>, Số tiền (VND), Loại thu/chi, Thời điểm phát sinh, Đã phân loại                                             | Ghi nhận mọi biến động thu, chi hoặc một vế của chuyển khoản nội bộ trên ví nguồn (từ nhập tay hoặc đồng bộ ngân hàng). |
+
+_Ghi chú phạm vi:_ Thông tin ủy quyền kỹ thuật với cổng ngân hàng thực tế SePay Open Banking — **Kết nối ngân hàng** (_BankConnection_: cặp token OAuth 2.0 mã hóa AES-256-GCM, thời điểm hết hạn và khóa `webhookApiKey` riêng theo từng tài khoản) — được chuẩn hóa chi tiết tại mục _Thiết kế dữ liệu_ (`ledger.bank_connections`).
 
 ### Epic 3 — Kế hoạch ngân sách & Mục tiêu tiết kiệm
 
@@ -63,9 +65,9 @@ _Ghi chú mở rộng:_ Khi đầu kỳ ngân sách chạy cấp tự động, h
 
 ### Epic 5 — Trợ lý nhập liệu thông minh Pumi
 
-| Thực thể                    | Loại | Thuộc tính chính                                                                   | Ý nghĩa nghiệp vụ                                                                                                                                |
-| --------------------------- | ---- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Bản nháp Pumi** (_Draft_) | Mạnh | <u>Mã nháp</u>, Văn bản đầu vào, Số tiền gợi ý (VND), Loại gợi ý (thu/chi), Đã hủy | Lưu kết quả nhận diện giao dịch từ văn bản tiếng Việt tự nhiên theo cơ chế người dùng kiểm duyệt (_human-in-the-loop_) trước khi ghi vào sổ cái. |
+| Thực thể                    | Loại | Thuộc tính chính                                                                                 | Ý nghĩa nghiệp vụ                                                                                                                                                                  |
+| --------------------------- | ---- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bản nháp Pumi** (_Draft_) | Mạnh | <u>Mã nháp</u>, Văn bản đầu vào / ảnh hóa đơn, Số tiền gợi ý (VND), Loại gợi ý (thu/chi), Đã hủy | Lưu kết quả nhận diện giao dịch từ văn bản tiếng Việt tự nhiên hoặc ảnh hóa đơn (OCR qua Gemini) theo cơ chế người dùng kiểm duyệt (_human-in-the-loop_) trước khi ghi vào sổ cái. |
 
 ---
 
