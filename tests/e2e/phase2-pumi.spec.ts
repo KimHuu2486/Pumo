@@ -103,3 +103,23 @@ test(
   'U501 U506 receipt upload and simulated capture share an editable confirmation draft',
   receipts,
 );
+
+test('U506 camera permission denial falls back cleanly to receipt upload', /** Verifies camera denial fallback opens the upload flow cleanly. @param args Playwright test fixtures. @returns Promise settling when assertions pass. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/pumi');
+  await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
+  await page
+    .getByRole('button', {
+      name: 'Mô phỏng từ chối / không camera',
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole('alert')).toContainText('Camera không khả dụng');
+  await page
+    .getByRole('button', { name: 'Chuyển sang tải ảnh', exact: true })
+    .click();
+  await expect(page.locator('.capture-frame')).toHaveCount(0);
+  expect((await readOwnerLedger(page)).transactions).toHaveLength(24);
+});

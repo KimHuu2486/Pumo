@@ -1,22 +1,93 @@
-/** Purpose: Render editable per-turn comparison without replacing earlier conversation results. */
-import { useId, type JSX } from 'react';
+/** Purpose: Render editable per-turn comparison supporting both backend API mode and local sandbox mode. */
+import { useId, useState, type JSX } from 'react';
+import { comparePumiAssistant } from '../../app/adapters/http/pumi-api';
+import { apiMode } from '../../app/data/api-client';
 import type { LedgerState } from '../../app/models/index';
 import type { PumiComparisonState } from './pumi-chat-context';
 import { comparePumi, type PumiResult } from '../../app/domain/phase2-pumi';
-/** Compare edited ranges using current owner ledger. @param props Current ledger and supported comparison. @returns Comparison controls. */
+
+/** Compare edited ranges using the backend Pumi endpoint in API mode or shared selectors in sandbox mode.
+ * @param props Current ledger, comparison range state, change handler and optional auth token/usage callback.
+ * @returns Comparison controls.
+ */
 export function PumiComparison({
   ledger,
   result,
   state,
   onChange,
+  token = '',
+  onUsageUpdate,
 }: {
   ledger: LedgerState;
   result: Extract<PumiResult, { kind: 'compare' }>;
   state: PumiComparisonState;
   onChange: (patch: Partial<PumiComparisonState>) => void;
+  token?: string;
+  onUsageUpdate?: (count: number) => void;
 }): JSX.Element {
   const prefix = useId();
+  const [busy, setBusy] = useState(false);
   const { first, second, comparisonPurpose, comparison, error } = state;
+
+  /** Executes the two-period comparison on backend (API mode) or local selectors (sandbox mode).
+   * @returns Promise that settles after updating comparison output.
+   */
+  async function runComparison(): Promise<void> {
+    if (busy) return;
+    if (apiMode) {
+      const requestId = state.requestId ?? crypto.randomUUID();
+      if (!state.requestId) {
+        onChange({ requestId });
+      }
+      setBusy(true);
+      try {
+        const response = await comparePumiAssistant(token, requestId, {
+          firstFrom: first.from,
+          firstTo: first.to,
+          secondFrom: second.from,
+          secondTo: second.to,
+          purposeWalletId: comparisonPurpose || null,
+        });
+        onUsageUpdate?.(response.usageToday);
+        onChange({
+          requestId,
+          comparison: response.message,
+          error: '',
+        });
+      } catch (caught) {
+        onChange({
+          requestId,
+          error:
+            caught instanceof Error
+              ? caught.message
+              : 'Chưa so sánh được hai khoảng ngày.',
+          comparison: '',
+        });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    try {
+      onChange({
+        comparison: comparePumi(
+          ledger,
+          first,
+          second,
+          comparisonPurpose || undefined,
+        ),
+        error: '',
+      });
+    } catch (caught) {
+      onChange({
+        error:
+          caught instanceof Error ? caught.message : 'Khoảng ngày không hợp lệ',
+        comparison: '',
+      });
+    }
+  }
+
   return (
     <div>
       {error && <p role="alert">{error}</p>}
@@ -37,6 +108,7 @@ export function PumiComparison({
                       first: { ...first, from: event.target.value },
                       comparison: '',
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -53,6 +125,7 @@ export function PumiComparison({
                       first: { ...first, to: event.target.value },
                       comparison: '',
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -71,6 +144,7 @@ export function PumiComparison({
                       second: { ...second, from: event.target.value },
                       comparison: '',
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -87,6 +161,7 @@ export function PumiComparison({
                       second: { ...second, to: event.target.value },
                       comparison: '',
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -106,6 +181,7 @@ export function PumiComparison({
                   comparisonPurpose: event.target.value,
                   comparison: '',
                   error: '',
+                  requestId: crypto.randomUUID(),
                 });
               }
             }
@@ -129,31 +205,14 @@ export function PumiComparison({
           </select>
           <button
             className="button-primary"
+            disabled={busy}
             onClick={
-              /** Recalculate edited ranges from current ledger. @returns No value. */ () => {
-                try {
-                  onChange({
-                    comparison: comparePumi(
-                      ledger,
-                      first,
-                      second,
-                      comparisonPurpose || undefined,
-                    ),
-                    error: '',
-                  });
-                } catch (error) {
-                  onChange({
-                    error:
-                      error instanceof Error
-                        ? error.message
-                        : 'Khoảng ngày không hợp lệ',
-                    comparison: '',
-                  });
-                }
+              /** Recalculate edited ranges from backend or current ledger. @returns No value. */ () => {
+                void runComparison();
               }
             }
           >
-            So sánh
+            {busy ? 'Đang so sánh…' : 'So sánh'}
           </button>
           {comparison && <p>{comparison}</p>}
         </>

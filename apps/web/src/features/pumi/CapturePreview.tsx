@@ -1,5 +1,5 @@
-/** Purpose: Support native Capacitor camera, mobile browser camera capture, and simulated sample fallback for Pumi receipts. */
-import { useRef, useState } from 'react';
+/** Purpose: Support browser MediaDevices camera permission, live capture, review, retake, cancellation and upload fallback for U506. */
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, JSX } from 'react';
 import { captureNativeCameraPhoto } from '../../app/platform/native-bridge';
 import { isNativeMobile } from '../../app/platform/runtime';
@@ -11,7 +11,10 @@ interface Props {
   onCancel: () => void;
 }
 
-/** Render receipt capture supporting native camera on mobile and sample preview on desktop.
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** Render receipt capture supporting camera permission, live preview, review, retake, cancellation and upload fallback.
+ * @param props Capture completion, upload fallback and cancel callbacks.
  * @returns Rendered interface.
  */
 export function CapturePreview({
@@ -19,34 +22,96 @@ export function CapturePreview({
   onUpload,
   onCancel,
 }: Props): JSX.Element {
-  const [stage, setStage] = useState<'ready' | 'captured' | 'review'>('ready');
+  const [stage, setStage] = useState<'ready' | 'live' | 'captured' | 'review'>(
+    'ready',
+  );
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const mobileCameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const objectUrlRef = useRef('');
 
-  /** Handles accept for the current view.
-   * @returns Promise that settles when the operation finishes.
+  /** Stops any active MediaStream tracks and clears the video element.
+   * @returns No value.
+   */
+  function stopCamera(): void {
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        track.stop();
+      }
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }
+
+  /** Releases any in-memory object URL for a captured photo.
+   * @returns No value.
+   */
+  function revokePreviewUrl(): void {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = '';
+    }
+  }
+
+  useEffect(
+    /** Releases camera streams and temporary preview URLs on unmount. @returns Cleanup function. */ () =>
+      /** Stops camera hardware and revokes temporary image memory. @returns No value. */ () => {
+        stopCamera();
+        revokePreviewUrl();
+      },
+    [],
+  );
+
+  useEffect(
+    /** Binds the active MediaStream to the live video element when entering live stage. @returns No value. */ () => {
+      if (stage === 'live' && videoRef.current && streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+      }
+    },
+    [stage],
+  );
+
+  /** Submits the reviewed captured image (or sample image) to U501 recognition.
+   * @returns Promise that settles when recognition submission finishes.
    */
   async function accept(): Promise<void> {
     setBusy(true);
     setError('');
     try {
-      const response = await fetch(capturedPhoto ?? mealImage);
-      if (!response.ok) throw new Error('Không đọc được ảnh.');
-      await onUse('meal', await response.blob());
+      stopCamera();
+      let blob = capturedBlob;
+      if (!blob) {
+        const response = await fetch(capturedPhoto ?? mealImage);
+        if (!response.ok) throw new Error('Không đọc được ảnh.');
+        blob = await response.blob();
+      }
+      if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) {
+        throw new Error(
+          'Ảnh chụp vượt quá 5 MB. Vui lòng chụp lại hoặc tải ảnh khác.',
+        );
+      }
+      await onUse('meal', blob);
+      revokePreviewUrl();
+      setCapturedBlob(null);
+      setCapturedPhoto(null);
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : 'Chưa nhận diện được mẫu',
+        caught instanceof Error ? caught.message : 'Chưa nhận diện được ảnh',
       );
     } finally {
       setBusy(false);
     }
   }
 
-  /** Opens device camera.
-   * @returns Promise that settles when the operation finishes.
+  /** Requests camera permission only after user action and starts live preview or native camera.
+   * @returns Promise that settles when the camera opens or fails cleanly.
    */
   async function openDeviceCamera(): Promise<void> {
     setError('');
@@ -54,20 +119,91 @@ export function CapturePreview({
       try {
         const dataUrl = await captureNativeCameraPhoto();
         if (dataUrl) {
+          revokePreviewUrl();
+          setCapturedBlob(null);
           setCapturedPhoto(dataUrl);
           setStage('review');
         }
       } catch {
+        setUnavailable(true);
         setError('Đã hủy hoặc chưa cấp quyền camera trên thiết bị.');
       }
       return;
     }
 
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        streamRef.current = stream;
+        setStage('live');
+        return;
+      } catch (caught) {
+        stopCamera();
+        setUnavailable(true);
+        const message =
+          caught instanceof Error && caught.name === 'NotAllowedError'
+            ? 'Bạn đã từ chối quyền truy cập camera. Hãy chuyển sang tải ảnh hoặc thử lại.'
+            : 'Camera không khả dụng hoặc gặp sự cố khi mở. Bạn có thể chuyển sang tải ảnh.';
+        setError(message);
+        return;
+      }
+    }
+
     mobileCameraInputRef.current?.click();
   }
 
-  /** Handles browser camera file.
-   * @param event Event dispatched by the current control.
+  /** Captures one still frame from the active live camera video into a JPEG blob and closes the camera.
+   * @returns No value.
+   */
+  function captureFromLiveVideo(): void {
+    const video = videoRef.current;
+    if (!video) {
+      setUnavailable(true);
+      setError('Không thể chụp từ luồng camera. Hãy chuyển sang tải ảnh.');
+      stopCamera();
+      return;
+    }
+
+    const width = video.videoWidth || 1280;
+    const height = video.videoHeight || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      stopCamera();
+      setError('Không xử lý được khung hình camera.');
+      return;
+    }
+
+    ctx.drawImage(video, 0, 0, width, height);
+    canvas.toBlob(
+      /** Handles encoded JPEG blob from the captured canvas frame. @param blob Encoded image blob or null. @returns No value. */ (
+        blob,
+      ) => {
+        stopCamera();
+        if (!blob || blob.size === 0 || blob.size > MAX_IMAGE_BYTES) {
+          setError('Không tạo được ảnh hóa đơn hợp lệ (tối đa 5 MB).');
+          setStage('ready');
+          return;
+        }
+        revokePreviewUrl();
+        const url = URL.createObjectURL(blob);
+        objectUrlRef.current = url;
+        setCapturedBlob(blob);
+        setCapturedPhoto(url);
+        setStage('review');
+      },
+      'image/jpeg',
+      0.9,
+    );
+  }
+
+  /** Handles image file captured via mobile browser file input fallback.
+   * @param event File input change event.
    * @returns No value.
    */
   function handleBrowserCameraFile(event: ChangeEvent<HTMLInputElement>): void {
@@ -75,19 +211,43 @@ export function CapturePreview({
     if (!file) {
       return;
     }
-    const reader = new FileReader();
-    reader.onload =
-      /** Runs the callback for the current operation. @returns No value. */ () => {
-        if (typeof reader.result === 'string') {
-          setCapturedPhoto(reader.result);
-          setStage('review');
-          setError('');
-        }
-      };
-    reader.onerror =
-      /** Runs the callback for the current operation. @returns No value. */ () =>
-        setError('Không đọc được ảnh từ camera.');
-    reader.readAsDataURL(file);
+    if (
+      !['image/jpeg', 'image/png'].includes(file.type) ||
+      file.size > MAX_IMAGE_BYTES
+    ) {
+      setError('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
+      return;
+    }
+    revokePreviewUrl();
+    const url = URL.createObjectURL(file);
+    objectUrlRef.current = url;
+    setCapturedBlob(file);
+    setCapturedPhoto(url);
+    setStage('review');
+    setError('');
+  }
+
+  /** Discards current capture and returns to the ready capture state.
+   * @returns No value.
+   */
+  function retake(): void {
+    stopCamera();
+    revokePreviewUrl();
+    setCapturedBlob(null);
+    setCapturedPhoto(null);
+    setError('');
+    setStage('ready');
+  }
+
+  /** Closes camera, clears temporary captured image and exits capture flow.
+   * @returns No value.
+   */
+  function cancelCapture(): void {
+    stopCamera();
+    revokePreviewUrl();
+    setCapturedBlob(null);
+    setCapturedPhoto(null);
+    onCancel();
   }
 
   return (
@@ -95,20 +255,20 @@ export function CapturePreview({
       <h2>
         {isNativeMobile
           ? 'Chụp hóa đơn từ Camera'
-          : 'Chụp hóa đơn · Thiết bị & Mẫu'}
+          : 'Chụp hóa đơn · Camera & Mẫu'}
       </h2>
       <p>
         {import.meta.env.VITE_PUMO_API_MODE === 'true' &&
           'Bấm Dùng ảnh để gửi ảnh đến Gemini. '}
         {isNativeMobile
           ? 'Mở camera điện thoại để chụp trực tiếp hóa đơn.'
-          : 'Mở camera điện thoại hoặc chụp thử bằng hóa đơn mẫu.'}
+          : 'Cấp quyền camera để chụp trực tiếp, xem lại rồi mới gửi nhận diện.'}
       </p>
 
       <input
         ref={mobileCameraInputRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png"
         capture="environment"
         className="sr-only"
         tabIndex={-1}
@@ -118,10 +278,26 @@ export function CapturePreview({
 
       {unavailable ? (
         <div>
-          <p>Camera không khả dụng hoặc bị từ chối quyền truy cập.</p>
-          <button type="button" className="button-primary" onClick={onUpload}>
-            Chuyển sang tải ảnh
-          </button>
+          <p role="alert">
+            Camera không khả dụng hoặc bị từ chối quyền truy cập.
+          </p>
+          <div className="phase2-actions">
+            <button type="button" className="button-primary" onClick={onUpload}>
+              Chuyển sang tải ảnh
+            </button>
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={
+                /** Resets unavailable flag so user can retry camera permission. @returns No value. */ () => {
+                  setUnavailable(false);
+                  setError('');
+                }
+              }
+            >
+              Thử mở lại camera
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -129,6 +305,15 @@ export function CapturePreview({
             <div className="capture-frame">
               Đặt hóa đơn gọn trong khung chụp
             </div>
+          ) : stage === 'live' ? (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="receipt-preview"
+              aria-label="Xem trước từ camera"
+            />
           ) : (
             <img
               className="receipt-preview"
@@ -147,17 +332,19 @@ export function CapturePreview({
                   type="button"
                   className="button-primary"
                   onClick={
-                    /** Handles activation of this control. @returns No value. */ () =>
+                    /** Requests camera access and opens preview. @returns No value. */ () =>
                       void openDeviceCamera()
                   }
                 >
-                  📷 Mở camera điện thoại
+                  📷 Mở camera
                 </button>
                 <button
                   type="button"
                   className="button-secondary"
                   onClick={
-                    /** Handles activation of this control. @returns No value. */ () => {
+                    /** Selects sample receipt in sandbox/desktop flow. @returns No value. */ () => {
+                      revokePreviewUrl();
+                      setCapturedBlob(null);
                       setCapturedPhoto(null);
                       setStage('captured');
                     }
@@ -167,12 +354,21 @@ export function CapturePreview({
                 </button>
               </>
             )}
+            {stage === 'live' && (
+              <button
+                type="button"
+                className="button-primary"
+                onClick={captureFromLiveVideo}
+              >
+                Chụp ảnh
+              </button>
+            )}
             {stage === 'captured' && (
               <button
                 type="button"
                 className="button-primary"
                 onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
+                  /** Transitions to review stage before submitting. @returns No value. */ () =>
                     setStage('review')
                 }
               >
@@ -183,12 +379,7 @@ export function CapturePreview({
               <button
                 type="button"
                 className="button-secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () => {
-                    setCapturedPhoto(null);
-                    setStage('ready');
-                  }
-                }
+                onClick={retake}
               >
                 Chụp lại
               </button>
@@ -199,7 +390,7 @@ export function CapturePreview({
                 className="button-primary"
                 disabled={busy}
                 onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
+                  /** Submits the reviewed captured image for U501 OCR. @returns No value. */ () =>
                     void accept()
                 }
               >
@@ -211,8 +402,10 @@ export function CapturePreview({
                 type="button"
                 className="text-button"
                 onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    setUnavailable(true)
+                  /** Simulates camera denial or unavailability to verify fallback. @returns No value. */ () => {
+                    stopCamera();
+                    setUnavailable(true);
+                  }
                 }
               >
                 Mô phỏng từ chối / không camera
@@ -221,7 +414,11 @@ export function CapturePreview({
           </div>
         </>
       )}
-      <button type="button" className="button-secondary" onClick={onCancel}>
+      <button
+        type="button"
+        className="button-secondary"
+        onClick={cancelCapture}
+      >
         Hủy
       </button>
       {error && (

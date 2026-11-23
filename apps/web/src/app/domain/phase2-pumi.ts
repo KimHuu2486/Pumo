@@ -7,6 +7,13 @@ import {
   getLedgerSourceBalance,
   getLedgerSummary,
 } from './phase2-selectors';
+export interface PumiNamedChoice {
+  id: string;
+  name: string;
+  kind: string;
+  balanceOrRemainingVnd?: number | null;
+  isUncertain?: boolean | null;
+}
 export interface PumiDraftInput {
   type?: 'recordExpense' | 'recordIncome';
   amount: number;
@@ -16,15 +23,31 @@ export interface PumiDraftInput {
   date: string;
   note: string;
   origin: 'pumi';
+  expiresAt?: string | null;
+  missingFields?: string[];
+  candidateSources?: PumiNamedChoice[];
+  candidatePurposes?: PumiNamedChoice[];
+  candidateGoals?: PumiNamedChoice[];
 }
 export type PumiResult =
   | { kind: 'draft'; draft: PumiDraftInput; message: string }
-  | { kind: 'clarify'; message: string }
+  | {
+      kind: 'clarify';
+      message: string;
+      candidateWallets?: PumiNamedChoice[];
+      candidatePurposes?: PumiNamedChoice[];
+      candidateGoals?: PumiNamedChoice[];
+    }
   | {
       kind: 'answer';
       message: string;
       canAllocate?: boolean;
-      allocation?: { purposeId: string; amount: number };
+      allocation?: {
+        purposeId: string;
+        amount: number;
+        actionKind?: 'allocate' | 'transfer';
+        fromPurposeId?: string;
+      };
     }
   | {
       kind: 'compare';

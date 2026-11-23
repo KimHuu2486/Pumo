@@ -282,6 +282,24 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd)))
             .ToListAsync(ct);
 
+    public Task<List<SpendingGroup>> AggregateScopedReportAsync(
+        Guid userId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset untilUtc,
+        Guid? sourceWalletId,
+        Guid? purposeWalletId,
+        CancellationToken ct) =>
+        db.Entries.AsNoTracking()
+            .Where(x => x.UserId == userId &&
+                        x.TransferId == null &&
+                        x.OccurredAt >= fromUtc &&
+                        x.OccurredAt < untilUtc &&
+                        (!sourceWalletId.HasValue || x.SourceWalletId == sourceWalletId.Value) &&
+                        (!purposeWalletId.HasValue || x.PurposeWalletId == purposeWalletId.Value))
+            .GroupBy(x => new { x.PurposeWalletId, x.GoalId, x.IsExpense })
+            .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd)))
+            .ToListAsync(ct);
+
     public Task AddEntryAsync(LedgerEntry entry, CancellationToken ct)
     {
         db.Entries.Add(entry);

@@ -65,6 +65,7 @@ export function createEmptyUserBucket() {
     notificationPreferences: preferences,
     emailDeliveries: [],
     pumiDrafts: [],
+    pumiInteractions: [],
     idempotency: new Map(),
     dailyManualCounts: new Map(),
   };

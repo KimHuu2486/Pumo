@@ -13,10 +13,7 @@ public interface IPumiTextRecognizer
     Task<(long? AmountVnd, bool? IsExpense)> RecognizeAsync(string text, CancellationToken ct = default);
 }
 
-/// <summary>Extracted fields returned by a receipt OCR recognizer.</summary>
 public sealed record ReceiptRecognition(long? AmountVnd, bool? IsExpense, DateOnly? Date, string? Merchant);
-
-/// <summary>Pluggable Adapter port for receipt image OCR extraction.</summary>
 public interface IReceiptRecognizer
 {
     Task<ReceiptRecognition> RecognizeReceiptAsync(string mime, byte[] bytes, CancellationToken ct);
@@ -29,6 +26,15 @@ public interface IDraftStore
     Task<Draft?> FindDraftByRequestAsync(Guid userId, Guid requestId, CancellationToken ct);
     Task<int> CountDraftsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct);
     Task AddDraftAsync(Draft draft, CancellationToken ct);
+    Task SaveChangesAsync(CancellationToken ct);
+}
+
+/// <summary>Persistence port for non-draft Pumi assistant responses (clarify, Q&amp;A, compare, budget suggestions).</summary>
+public interface IPumiInteractionStore
+{
+    Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct);
+    Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct);
+    Task AddAsync(PumiInteraction interaction, CancellationToken ct);
     Task SaveChangesAsync(CancellationToken ct);
 }
 
@@ -49,33 +55,187 @@ internal sealed class RecognizeTextInputValidator : AbstractValidator<RecognizeT
 public sealed class DraftService(
     IDraftStore store,
     IPumiTextRecognizer recognizer,
-    TimeProvider clock)
+    TimeProvider clock,
+    IPumiInteractionStore? interactions = null)
 {
-    private const int DailyQuota = 15;
+    internal const int DailyQuota = 15;
 
-    public Task<DraftSummary> ReadAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.ReadAsync");
+    public async Task<DraftSummary> ReadAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        Describe(await FindAsync(userId, id, ct));
 
-    public Task<int> CountTodayAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.CountTodayAsync");
+    public async Task<int> CountTodayAsync(Guid userId, CancellationToken ct = default)
+    {
+        var today = BusinessCalendar.Today(clock);
+        var draftCount = await store.CountDraftsOnDateAsync(userId, today, ct);
+        var interactionCount = interactions is null ? 0 : await interactions.CountOnDateAsync(userId, today, ct);
+        return draftCount + interactionCount;
+    }
 
-    public Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string input, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.RecognizeAsync");
+    public async Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string input, CancellationToken ct = default)
+    {
+        var text = ValidateInput(requestId, input);
+        if (await CheckBeforeRecognizeAsync(userId, requestId, text, isReceipt: false, ct) is { } existing)
+        {
+            return existing;
+        }
 
-    public Task<DraftSummary> ConfirmAsync(Guid userId, Guid id, Guid transactionId, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.ConfirmAsync");
+        var extracted = await ExtractAsync(text, null, null, null, ct);
+        return await PersistRecognizedAsync(userId, requestId, text, isReceipt: false, extracted, ct);
+    }
 
-    public Task CancelAsync(Guid userId, Guid id, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.CancelAsync");
+    internal static string ValidateInput(Guid requestId, string input)
+    {
+        new RecognizeTextInputValidator().ValidateAndThrow(new RecognizeTextInput(requestId, input));
+        return input.Trim();
+    }
 
-    private Task<Draft> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.FindAsync");
+    internal async Task<DraftSummary?> CheckBeforeRecognizeAsync(
+        Guid userId,
+        Guid requestId,
+        string text,
+        bool isReceipt,
+        CancellationToken ct)
+    {
+        var previous = await store.FindDraftByRequestAsync(userId, requestId, ct);
+        if (previous is not null)
+        {
+            if (previous.Text != text || previous.ExpiresAt.HasValue != isReceipt)
+            {
+                throw new DraftRuleException("Mã yêu cầu đã được dùng với nội dung khác.");
+            }
 
-    private static DraftSummary Describe(Draft draft) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftService.Describe");
+            return Describe(previous);
+        }
+
+        if (interactions is not null && await interactions.FindByRequestAsync(userId, requestId, ct) is not null)
+        {
+            throw new DraftRuleException("Mã yêu cầu đã được dùng với nội dung khác.");
+        }
+
+        if (await CountTodayAsync(userId, ct) >= DailyQuota)
+        {
+            throw new DraftRuleException("Đã hết lượt Pumi hôm nay.");
+        }
+
+        return null;
+    }
+
+    internal async Task<ReceiptRecognition> ExtractAsync(
+        string text,
+        IReceiptRecognizer? receipts,
+        string? mime,
+        byte[]? bytes,
+        CancellationToken ct)
+    {
+        if (receipts is not null)
+        {
+            return await receipts.RecognizeReceiptAsync(mime!, bytes!, ct);
+        }
+
+        var (amountVnd, isExpense) = await recognizer.RecognizeAsync(text, ct);
+        return new ReceiptRecognition(amountVnd, isExpense, null, null);
+    }
+
+    internal async Task<DraftSummary> PersistRecognizedAsync(
+        Guid userId,
+        Guid requestId,
+        string text,
+        bool isReceipt,
+        ReceiptRecognition extracted,
+        CancellationToken ct,
+        string? note = null,
+        DateOnly? occurredDate = null,
+        Guid? sourceWalletId = null,
+        Guid? purposeWalletId = null,
+        Guid? goalId = null,
+        IReadOnlyList<string>? missingFields = null,
+        IReadOnlyList<PumiNamedOption>? candidateSourceWallets = null,
+        IReadOnlyList<PumiNamedOption>? candidatePurposeWallets = null,
+        IReadOnlyList<PumiNamedOption>? candidateGoals = null)
+    {
+        if (await CheckBeforeRecognizeAsync(userId, requestId, text, isReceipt, ct) is { } existing)
+        {
+            return existing;
+        }
+
+        var date = BusinessCalendar.Today(clock);
+        var draft = new Draft
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            RequestId = requestId,
+            Text = text,
+            Merchant = extracted.Merchant,
+            ReceiptDate = extracted.Date,
+            ExpiresAt = isReceipt ? clock.GetUtcNow().AddHours(24) : null,
+            AmountVnd = extracted.AmountVnd,
+            BusinessDate = date,
+            IsExpense = extracted.IsExpense,
+            Note = note,
+            OccurredDate = occurredDate,
+            SourceWalletId = sourceWalletId,
+            PurposeWalletId = purposeWalletId,
+            GoalId = goalId
+        };
+
+        await store.AddDraftAsync(draft, ct);
+        await store.SaveChangesAsync(ct);
+        return Describe(draft, missingFields, candidateSourceWallets, candidatePurposeWallets, candidateGoals);
+    }
+
+    public async Task EnsureConfirmableAsync(Guid userId, Guid id, CancellationToken ct = default)
+    {
+        var draft = await FindAsync(userId, id, ct);
+        if (!draft.TransactionId.HasValue)
+        {
+            draft.EnsureConfirmable(clock.GetUtcNow());
+        }
+    }
+
+    public async Task<DraftSummary> ConfirmAsync(Guid userId, Guid id, Guid transactionId, CancellationToken ct = default)
+    {
+        var draft = await FindAsync(userId, id, ct);
+        draft.EnsureConfirmable(clock.GetUtcNow());
+        draft.Confirm(transactionId);
+        await store.SaveChangesAsync(ct);
+        return Describe(draft);
+    }
+
+    public async Task CancelAsync(Guid userId, Guid id, CancellationToken ct = default)
+    {
+        var draft = await FindAsync(userId, id, ct);
+        draft.Cancel();
+        await store.SaveChangesAsync(ct);
+    }
+
+    private async Task<Draft> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
+        await store.FindDraftAsync(userId, id, ct)
+        ?? throw new DraftRuleException("Không tìm thấy bản nháp.");
+
+    internal static DraftSummary Describe(
+        Draft draft,
+        IReadOnlyList<string>? missingFields = null,
+        IReadOnlyList<PumiNamedOption>? candidateSourceWallets = null,
+        IReadOnlyList<PumiNamedOption>? candidatePurposeWallets = null,
+        IReadOnlyList<PumiNamedOption>? candidateGoals = null) =>
+        new(
+            draft.Id,
+            draft.AmountVnd,
+            draft.IsExpense,
+            draft.Cancelled,
+            draft.TransactionId,
+            draft.ReceiptDate,
+            draft.Merchant,
+            draft.ExpiresAt,
+            draft.Note,
+            draft.OccurredDate,
+            draft.SourceWalletId,
+            draft.PurposeWalletId,
+            draft.GoalId,
+            missingFields,
+            candidateSourceWallets,
+            candidatePurposeWallets,
+            candidateGoals);
 }
 
 /// <summary>Application workflow coordinating Pumi draft recognition and ledger/goal confirmation via Contracts.</summary>
@@ -86,20 +246,49 @@ public sealed class DraftWorkflow(
     ILedgerCommandFacade ledgerCommands,
     IPlanningCommandFacade planningCommands)
 {
-    public Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string text, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.RecognizeAsync");
+    public Task<DraftSummary> RecognizeReceiptAsync(Guid userId, Guid requestId, string mime, byte[] bytes, IReceiptRecognizer receipts, CancellationToken ct)
+    {
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        return RecognizeAsync(userId, requestId, fingerprint, ct, receipts, mime, bytes);
+    }
 
-    public Task<DraftSummary> RecognizeReceiptAsync(
-        Guid userId,
-        Guid requestId,
-        string mime,
-        byte[] bytes,
-        IReceiptRecognizer receipts,
-        CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.RecognizeReceiptAsync");
+    public async Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string text, CancellationToken ct = default,
+        IReceiptRecognizer? receipts = null, string? mime = null, byte[]? bytes = null)
+    {
+        var trimmed = DraftService.ValidateInput(requestId, text);
+        var isReceipt = receipts is not null;
+
+        if (!await ledgerQueries.HasManualWalletAsync(userId, ct))
+        {
+            throw new DraftRuleException("Cần tạo ví nguồn thủ công trước khi nhận diện giao dịch.");
+        }
+
+        if (await drafts.CheckBeforeRecognizeAsync(userId, requestId, trimmed, isReceipt, ct) is { } existing)
+        {
+            return existing;
+        }
+
+        // Execute external AI/NLP recognition outside PostgreSQL transactions and advisory locks.
+        var extracted = await drafts.ExtractAsync(trimmed, receipts, mime, bytes, ct);
+
+        return await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            if (!await ledgerQueries.HasManualWalletAsync(userId, token))
+            {
+                throw new DraftRuleException("Cần tạo ví nguồn thủ công trước khi nhận diện giao dịch.");
+            }
+
+            return await drafts.PersistRecognizedAsync(userId, requestId, trimmed, isReceipt, extracted, token);
+        }, ct: ct);
+    }
 
     public Task CancelAsync(Guid userId, Guid draftId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.CancelAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await drafts.CancelAsync(userId, draftId, token);
+        }, ct: ct);
 
     public Task<DraftSummary> ConfirmAsync(
         Guid userId,
@@ -112,5 +301,32 @@ public sealed class DraftWorkflow(
         DateTimeOffset occurredAt,
         string? note,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Pumi.DraftWorkflow.ConfirmAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var current = await drafts.ReadAsync(userId, draftId, token);
+            if (current.Cancelled)
+            {
+                throw new DraftRuleException("Bản nháp đã hủy.");
+            }
+
+            if (current.TransactionId.HasValue)
+            {
+                return current;
+            }
+
+            await drafts.EnsureConfirmableAsync(userId, draftId, token);
+
+            var entry = await ledgerCommands.RecordManualEntryInTransactionAsync(
+                new RecordManualEntryCommand(
+                    userId, draftId, sourceWalletId, purposeWalletId, isExpense, amountVnd, occurredAt, note, goalId),
+                token);
+
+            if (goalId is Guid selectedGoalId)
+            {
+                await planningCommands.ApplyGoalExpenseInTransactionAsync(userId, selectedGoalId, entry.Id, entry.AmountVnd, token);
+            }
+
+            return await drafts.ConfirmAsync(userId, draftId, entry.Id, token);
+        }, ct: ct);
 }

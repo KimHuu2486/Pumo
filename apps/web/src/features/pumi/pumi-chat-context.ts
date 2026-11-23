@@ -7,6 +7,7 @@ export interface PumiComparisonState {
   comparisonPurpose: string;
   comparison: string;
   error: string;
+  requestId?: string;
 }
 export interface PumiTurn {
   remoteDraftId?: string;

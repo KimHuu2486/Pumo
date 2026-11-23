@@ -1,0 +1,282 @@
+// Purpose: Verify Gemini HTTP adapters for receipt OCR, multiple/unreadable receipt rejection, minimal-data prompting and 502 error handling without consuming quota.
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Pumo.BuildingBlocks;
+using Pumo.BuildingBlocks.Web;
+using Pumo.Ledger;
+using Pumo.Planning;
+using Pumo.Pumi;
+using Pumo.Pumi.Api;
+using Xunit;
+
+namespace Pumo.Api.Tests;
+
+public sealed class GeminiAdapterTests
+{
+    private sealed class StubGemini(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            handler(request, ct);
+    }
+
+    [Fact]
+    public async Task ReceiptUsesConfiguredModelWithSchemaAndMapsGeminiOutput()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddPumiModule("test-key", "test-model");
+        services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(() => new StubGemini(async (request, ct) =>
+        {
+            Assert.Equal("https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent", request.RequestUri!.AbsoluteUri);
+            Assert.Equal("test-key", Assert.Single(request.Headers.GetValues("x-goog-api-key")));
+            using var json = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            var image = json!.RootElement.GetProperty("contents")[0].GetProperty("parts")[0].GetProperty("inline_data");
+            Assert.Equal("image/png", image.GetProperty("mime_type").GetString());
+            Assert.Equal("AQI=", image.GetProperty("data").GetString());
+            Assert.True(json.RootElement.GetProperty("generationConfig").TryGetProperty("responseSchema", out _));
+            const string text = """{"amountVnd":12000,"isExpense":true,"date":"2026-11-22","merchant":"Cafe"}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text } } } } } }),
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        })));
+
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var receipts = scope.ServiceProvider.GetRequiredService<IReceiptRecognizer>();
+        var result = await receipts.RecognizeReceiptAsync("image/png", [1, 2], default);
+        Assert.Equal(new ReceiptRecognition(12000, true, new DateOnly(2026, 11, 22), "Cafe"), result);
+    }
+
+    [Theory]
+    [InlineData("""{"amountVnd":null,"isExpense":null,"date":null,"merchant":null,"multipleReceipts":true,"unreadable":false}""", "nhiều hóa đơn")]
+    [InlineData("""{"amountVnd":null,"isExpense":null,"date":null,"merchant":null,"multipleReceipts":false,"unreadable":true}""", "Không đọc được")]
+    public async Task ReceiptRejectsMultipleOrUnreadableReceiptsWithoutSavingDraft(string geminiJson, string expectedSubstring)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddPumiModule("test-key", "test-model");
+        services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(() => new StubGemini((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = geminiJson } } } } } }),
+                    Encoding.UTF8,
+                    "application/json")
+            }))));
+
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var receipts = scope.ServiceProvider.GetRequiredService<IReceiptRecognizer>();
+        var error = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            receipts.RecognizeReceiptAsync("image/png", [137, 80, 78, 71, 13, 10, 26, 10], default));
+        Assert.Contains(expectedSubstring, error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AssistantSendsMinimalNonPiiPayloadToGeminiAndMaps502OnUpstreamFailure()
+    {
+        var capturedBodies = new List<string>();
+        var callCount = 0;
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton(TimeProvider.System);
+        var draftStore = new InMemoryDraftStore();
+        var interactionStore = new InMemoryInteractionStore();
+        var uow = new RecordingUnitOfWork();
+
+        builder.Services.AddPumiModule("test-key", "gemini-2.5-flash");
+        builder.Services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IDraftStore>(draftStore));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IPumiInteractionStore>(interactionStore));
+        builder.Services.AddSingleton<ILedgerQueryFacade>(new MinimalLedgerStub());
+        builder.Services.AddSingleton<ILedgerCommandFacade>(new NoopLedgerCommands());
+        builder.Services.AddSingleton<IPlanningQueryFacade>(new MinimalPlanningStub());
+        builder.Services.AddSingleton<IPlanningCommandFacade>(new NoopPlanningCommands());
+        builder.Services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => new StubGemini(async (req, ct) =>
+        {
+            callCount++;
+            var bodyText = await req.Content!.ReadAsStringAsync(ct);
+            capturedBodies.Add(bodyText);
+            Assert.False(uow.InTransaction);
+
+            if (callCount == 1)
+            {
+                // First request fails with 429 -> must map to 502 and consume 0 quota
+                return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            }
+
+            if (callCount == 2)
+            {
+                const string intentJson = """{"intent":"balance","sourceWalletHint":"Tiền mặt"}""";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = intentJson } } } } } }),
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = "Ví Tiền mặt hiện có 500.000 ₫." } } } } } }),
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        })));
+
+        builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapPumiEndpoints();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+
+        using var failedResp = await client.PostAsJsonAsync("/api/v1/pumi/assistant/query", new
+        {
+            requestId = Guid.NewGuid(),
+            text = "Ví Tiền mặt còn bao nhiêu?"
+        });
+        Assert.Equal(HttpStatusCode.BadGateway, failedResp.StatusCode);
+        Assert.Equal(0, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+
+        using var okResp = await client.PostAsJsonAsync("/api/v1/pumi/assistant/query", new
+        {
+            requestId = Guid.NewGuid(),
+            text = "Ví Tiền mặt còn bao nhiêu?"
+        });
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        Assert.Equal(1, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+
+        Assert.Equal(3, capturedBodies.Count);
+        foreach (var body in capturedBodies)
+        {
+            Assert.DoesNotContain("kimhuu@example.com", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Trần Kim Hữu", body, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private sealed class RecordingUnitOfWork : IUnitOfWork
+    {
+        public bool InTransaction { get; private set; }
+        public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, System.Data.IsolationLevel isolationLevel = System.Data.IsolationLevel.ReadCommitted, CancellationToken ct = default) =>
+            ExecuteInTransactionAsync(async token => { await operation(token); return true; }, isolationLevel, ct);
+        public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> operation, System.Data.IsolationLevel isolationLevel = System.Data.IsolationLevel.ReadCommitted, CancellationToken ct = default)
+        {
+            InTransaction = true;
+            try { return await operation(ct); }
+            finally { InTransaction = false; }
+        }
+        public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = 0, CancellationToken ct = default) => Task.CompletedTask;
+        public Task AcquireKeyLockAsync(string key, int namespaceId, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class InMemoryDraftStore : IDraftStore
+    {
+        public List<Draft> Items { get; } = [];
+        public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct) =>
+            Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
+        public Task<Draft?> FindDraftByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+        public Task<int> CountDraftsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+            Task.FromResult(Items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task AddDraftAsync(Draft draft, CancellationToken ct) { Items.Add(draft); return Task.CompletedTask; }
+        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class InMemoryInteractionStore : IPumiInteractionStore
+    {
+        public List<PumiInteraction> Items { get; } = [];
+        public Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+        public Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+            Task.FromResult(Items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task AddAsync(PumiInteraction interaction, CancellationToken ct) { Items.Add(interaction); return Task.CompletedTask; }
+        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class MinimalLedgerStub : ILedgerQueryFacade
+    {
+        private readonly Guid _walletId = Guid.NewGuid();
+        public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<WalletSummary>>([new WalletSummary(_walletId, "Tiền mặt", 500_000, null, false)]);
+        public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
+        public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, Guid? sourceWalletId = null, Guid? purposeWalletId = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<SpendingGroup>>([]);
+        public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(500_000L);
+        public Task<Dictionary<Guid, long>> GetPurposeSpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) => Task.FromResult(new Dictionary<Guid, long>());
+        public Task<LedgerPeriodSnapshot> GetPeriodSnapshotAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<Guid>>([]);
+        public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) => Task.FromResult(true);
+        public Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) => throw new NotImplementedException();
+    }
+
+    private sealed class MinimalPlanningStub : IPlanningQueryFacade
+    {
+        public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GoalSummary>>([]);
+        public Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult(new PlanningBudgetOverview(null, null, null, []));
+    }
+
+    private sealed class NoopLedgerCommands : ILedgerCommandFacade
+    {
+        public Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand command, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task AdjustManualGoalExpenseInTransactionAsync(Guid userId, Guid entryId, Guid goalId, long amountVnd, bool remove, CancellationToken ct = default, Guid? sourceWalletId = null, DateTimeOffset? occurredAt = null, string? note = null) => throw new NotImplementedException();
+        public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class NoopPlanningCommands : IPlanningCommandFacade
+    {
+        public Task<GoalExpenseSummary> ApplyGoalExpenseInTransactionAsync(Guid userId, Guid goalId, Guid transactionId, long amountVnd, CancellationToken ct = default) => throw new NotImplementedException();
+    }
+
+    private sealed class TestUserAuthHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        private static readonly Guid FixedUserId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var identity = new ClaimsIdentity(
+                [
+                    new Claim("sub", FixedUserId.ToString()),
+                    new Claim("sid", Guid.NewGuid().ToString()),
+                    new Claim("role", "User")
+                ],
+                "Test",
+                "sub",
+                "role");
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), "Test")));
+        }
+    }
+}

@@ -301,4 +301,86 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       await modContext.close();
     }
   });
+
+  test('Pumi U501-U506 assistant queries, compare, budget U302 handoff, camera denial fallback and 15/15 quota enforcement in API mode', /** Verifies U501-U506 API-mode workflows end to end against mock HTTP backend. @param args Playwright fixtures. @returns Promise settling after all Pumi E2E assertions pass. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+
+    // U502 clarify when unclear (missing amount)
+    await page.getByLabel('Yêu cầu của bạn').fill('mua một cái gì đó');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Nhập giao dịch thủ công' }),
+    ).toBeVisible();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    // U503 balance query with grounded wallet name & timestamp
+    await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByText(/Tiền mặt.*₫/)).toBeVisible();
+    await expect(page.getByText('2/15 lượt hôm nay')).toBeVisible();
+
+    // U504 same-scope two-period comparison
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('So sánh chi 01-05/11 và 06-11/11');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByLabel('Mục đích so sánh')).toBeVisible();
+    await expect(page.getByText('3/15 lượt hôm nay')).toBeVisible();
+
+    // U506 camera denial -> fallback to upload button cleanly
+    await page
+      .getByRole('button', { name: 'Chụp hóa đơn', exact: true })
+      .click();
+    await page
+      .getByRole('button', {
+        name: 'Mô phỏng từ chối / không camera',
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Camera không khả dụng',
+    );
+    await page
+      .getByRole('button', { name: 'Chuyển sang tải ảnh', exact: true })
+      .click();
+    await expect(page.locator('input[type="file"]')).toBeAttached();
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+
+    // U505 budget adjustment suggestion -> handoff to U302 allocation dialog
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Gợi ý ngân sách cho Ăn uống');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    const openBudgetButton = page.getByRole('button', {
+      name: 'Mở Phân bổ để kiểm tra',
+    });
+    await expect(openBudgetButton).toBeVisible();
+    await openBudgetButton.click();
+    await expect(page).toHaveURL(/#\/budgets\?/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+
+    // Shared 15/15 daily quota enforcement via seeded pumi-limit scenario
+    await resetMockAndClock(page, 'pumi-limit');
+    await page.evaluate(
+      /** Clears cached session token before signing into the pumi-limit scenario. @returns No value. */ () => {
+        localStorage.clear();
+        sessionStorage.clear();
+      },
+    );
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+    await expect(page.getByText('14/15 lượt hôm nay')).toBeVisible();
+    await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByText('15/15 lượt hôm nay')).toBeVisible();
+    await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByRole('alert')).toContainText('15 lượt');
+  });
 });

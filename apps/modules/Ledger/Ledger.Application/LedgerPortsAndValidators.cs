@@ -93,6 +93,13 @@ public interface ILedgerStore
     Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct);
     Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct);
     Task<List<SpendingGroup>> AggregateReportAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct);
+    Task<List<SpendingGroup>> AggregateScopedReportAsync(
+        Guid userId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset untilUtc,
+        Guid? sourceWalletId,
+        Guid? purposeWalletId,
+        CancellationToken ct);
     Task AddEntryAsync(LedgerEntry entry, CancellationToken ct);
     Task AddEntriesAsync(IEnumerable<LedgerEntry> entries, CancellationToken ct);
 

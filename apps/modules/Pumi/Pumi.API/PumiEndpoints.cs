@@ -45,6 +45,29 @@ public static class PumiEndpoints
             CancellationToken ct) =>
             TypedResults.Ok(await workflow.RecognizeAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct)));
 
+        recognition.MapPost("/assistant/query", async (
+            ClaimsPrincipal principal,
+            RecognizeTextRequest request,
+            PumiAssistantService assistant,
+            CancellationToken ct) =>
+            TypedResults.Ok(await assistant.QueryAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct)));
+
+        recognition.MapPost("/assistant/compare", async (
+            ClaimsPrincipal principal,
+            CompareAssistantRequest request,
+            PumiAssistantService assistant,
+            CancellationToken ct) =>
+            TypedResults.Ok(await assistant.CompareAsync(
+                RequestOwner.GetId(principal),
+                request.RequestId,
+                request.FirstFrom,
+                request.FirstTo,
+                request.SecondFrom,
+                request.SecondTo,
+                request.SourceWalletId,
+                request.PurposeWalletId,
+                ct)));
+
         recognition.MapPost("/drafts/receipt", async (
             ClaimsPrincipal principal,
             ReceiptRequest request,
@@ -101,6 +124,14 @@ public static class PumiEndpoints
 
 internal sealed record ReceiptRequest(Guid RequestId, string MimeType, byte[] Image);
 internal sealed record RecognizeTextRequest(Guid RequestId, string Text);
+internal sealed record CompareAssistantRequest(
+    Guid RequestId,
+    DateOnly FirstFrom,
+    DateOnly FirstTo,
+    DateOnly SecondFrom,
+    DateOnly SecondTo,
+    Guid? SourceWalletId = null,
+    Guid? PurposeWalletId = null);
 internal sealed record ConfirmDraftRequest(
     Guid SourceWalletId,
     Guid? PurposeWalletId,

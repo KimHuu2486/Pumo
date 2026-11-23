@@ -13,109 +13,237 @@ namespace Pumo.Planning;
 /// <summary>Application service managing budget plans, periods and manual/automatic allocations.</summary>
 public sealed class PlanningService(IPlanningStore store, TimeProvider clock, ILedgerCommandFacade ledger) : IWalletBudgetCalendar
 {
-    public Task<DateTimeOffset?> CurrentPeriodEndAsync(Guid owner, CancellationToken ct)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.CurrentPeriodEndAsync");
+    public async Task<DateTimeOffset?> CurrentPeriodEndAsync(Guid owner, CancellationToken ct)
+    {
+        var today = BusinessCalendar.Today(clock);
+        var periods = await ListPeriodsAsync(owner, ct);
+        var current = periods.FirstOrDefault(p => p.StartOn <= today && today < p.EndOnExclusive);
+        var boundary = current?.EndOnExclusive ?? periods.Where(p => p.StartOn > today).Min(p => (DateOnly?)p.StartOn);
+        return boundary is null ? null : new DateTimeOffset(boundary.Value.ToDateTime(TimeOnly.MinValue), BusinessCalendar.Offset).ToUniversalTime();
+    }
 
-    public Task<BudgetPlan?> GetPlanAsync(Guid userId, DateOnly? asOf, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.GetPlanAsync");
+    public async Task<BudgetPlan?> GetPlanAsync(Guid userId, DateOnly? asOf, CancellationToken ct = default)
+    {
+        var plan = await store.FindLatestPlanAsync(userId, asOf, ct);
+        return plan is null
+            ? null
+            : new BudgetPlan(plan.EffectiveFrom, plan.Cadence, JsonSerializer.Deserialize<BudgetPlanRule[]>(plan.ItemsJson) ?? []);
+    }
 
     public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ListPlanOwnersAsync");
+        store.ListPlanOwnersAsync(today, ct);
 
-    public Task SavePlanAsync(Guid userId, BudgetPlan plan, DateOnly today, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.SavePlanAsync");
+    public async Task SavePlanAsync(Guid userId, BudgetPlan plan, DateOnly today, CancellationToken ct = default)
+    {
+        new BudgetPlanInputValidator(today).ValidateAndThrow(plan);
+        if (await store.HasOverlappingActivePeriodAsync(userId, today, plan.EffectiveFrom, ct))
+        {
+            throw new PlanningRuleException("Kế hoạch mới có hiệu lực từ kỳ tiếp theo.");
+        }
 
-    public Task<List<AutomaticGrantSummary>> AutomaticHistoryAsync(Guid userId, Guid periodId, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.AutomaticHistoryAsync");
+        await store.UpsertFuturePlanVersionAsync(
+            userId, today, plan.EffectiveFrom, plan.Cadence, JsonSerializer.Serialize(plan.Items), ct);
+        await store.SaveChangesAsync(ct);
+    }
 
-    public Task RecordAutomaticGrantAsync(
+    public async Task<List<AutomaticGrantSummary>> AutomaticHistoryAsync(Guid userId, Guid periodId, CancellationToken ct = default)
+    {
+        await ReadPeriodAsync(userId, periodId, ct);
+        return await store.ListAutomaticGrantsAsync(periodId, ct);
+    }
+
+    public async Task RecordAutomaticGrantAsync(
         Guid periodId,
         Guid requestId,
         BudgetPlanRule rule,
         long planned,
         long granted,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.RecordAutomaticGrantAsync");
+    {
+        await store.AddAutomaticGrantAsync(new AutomaticGrant
+        {
+            Id = requestId,
+            PeriodId = periodId,
+            TargetId = rule.TargetId,
+            TargetType = rule.TargetType,
+            PlannedVnd = planned,
+            GrantedVnd = granted,
+            CreatedAt = clock.GetUtcNow()
+        }, ct);
+        await store.SaveChangesAsync(ct);
+    }
 
     public Task<PeriodSummary> CreatePeriodAsync(Guid userId, DateOnly start, string cycle, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.CreatePeriodAsync");
+        CreatePeriodAsync(userId, start, PeriodEnd(start, cycle), ct);
 
     public static DateOnly PeriodEnd(DateOnly start, string cycle)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.PeriodEnd");
+    {
+        new BudgetPeriodInputValidator().ValidateAndThrow(new BudgetPeriodInput(start, cycle));
+        return cycle == "weekly" ? start.AddDays(7) : start.AddMonths(1);
+    }
 
-    public Task<PeriodSummary> CreatePeriodAsync(Guid userId, DateOnly start, DateOnly end, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.CreatePeriodAsync");
+    public async Task<PeriodSummary> CreatePeriodAsync(Guid userId, DateOnly start, DateOnly end, CancellationToken ct = default)
+    {
+        var period = new BudgetPeriod(Guid.NewGuid(), userId, start, end);
+        if (await store.HasOverlappingPeriodAsync(userId, start, end, ct))
+        {
+            throw new PlanningRuleException("Khoảng ngày trùng với kỳ ngân sách đã có.");
+        }
+
+        await store.AddPeriodAsync(period, ct);
+        if (end > BusinessCalendar.Today(clock))
+            await ledger.ResumeUnreconciledBalancesFromAsync(userId,
+                new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), BusinessCalendar.Offset).ToUniversalTime(), ct);
+        await store.SaveChangesAsync(ct);
+        return new PeriodSummary(period.Id, start, end);
+    }
 
     public Task<List<PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ListPeriodsAsync");
+        store.ListPeriodsAsync(userId, ct);
 
-    public Task<PeriodSummary> ReadPeriodAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ReadPeriodAsync");
+    public async Task<PeriodSummary> ReadPeriodAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        await store.FindPeriodAsync(userId, id, ct)
+        ?? throw new PlanningRuleException("Không tìm thấy kỳ ngân sách.");
 
-    public Task<List<AllocationSummary>> HistoryAsync(Guid userId, Guid id, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.HistoryAsync");
+    public async Task<List<AllocationSummary>> HistoryAsync(Guid userId, Guid id, CancellationToken ct = default)
+    {
+        await ReadPeriodAsync(userId, id, ct);
+        return await store.ListAllocationsAsync(id, ct);
+    }
 
     /// <summary>Returns allocations and automatic grants across all periods of an owner in one batch query.</summary>
     public Task<List<PeriodAllocationsBundle>> ListPeriodBundlesAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ListPeriodBundlesAsync");
+        store.ListPeriodBundlesAsync(userId, ct);
 
-    public Task<BudgetSummary> SummarizeAsync(
+    public async Task<BudgetSummary> SummarizeAsync(
         PeriodSummary period,
         long balance,
         long reserved,
         IReadOnlyDictionary<Guid, long> spent,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.SummarizeAsync");
+    {
+        var allocations = await store.SumPeriodAllocationsAsync(period.Id, ct);
+        var lines = allocations.Keys.Union(spent.Keys).Order().Select(id =>
+        {
+            var allocated = allocations.GetValueOrDefault(id);
+            var used = spent.GetValueOrDefault(id);
+            return new BudgetLine(id, allocated, used, Math.Max(0, allocated - used));
+        }).ToArray();
 
-    public Task ChangeAllocationAsync(
+        var difference = balance - lines.Sum(x => x.RemainingVnd) - reserved;
+        return new BudgetSummary(
+            period.Id,
+            period.StartOn,
+            period.EndOnExclusive,
+            balance,
+            Math.Max(0, difference),
+            Math.Max(0, -difference),
+            lines);
+    }
+
+    public async Task ChangeAllocationAsync(
         BudgetSummary budget,
         Guid requestId,
         Guid? from,
         Guid? to,
         long amount,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningService.ChangeAllocationAsync");
+    {
+        new AllocationInputValidator().ValidateAndThrow(new AllocationInput(requestId, from, to, amount));
+        var previous = await store.FindAllocationsByRequestAsync(budget.PeriodId, requestId, ct);
+        if (previous.Count > 0)
+        {
+            if (previous.Count != (from.HasValue && to.HasValue ? 2 : 1) ||
+                previous.Any(x => !(x.PurposeId == from && x.AmountVnd == -amount) && !(x.PurposeId == to && x.AmountVnd == amount)))
+            {
+                throw new PlanningRuleException("Mã yêu cầu đã được dùng với dữ liệu khác.");
+            }
+
+            return;
+        }
+
+        var today = BusinessCalendar.Today(clock);
+        if (today < budget.StartOn || today >= budget.EndOnExclusive)
+        {
+            throw new PlanningRuleException("Chỉ được phân bổ trong kỳ đang mở.");
+        }
+
+        var available = from is Guid source
+            ? budget.Lines.SingleOrDefault(x => x.PurposeId == source)?.RemainingVnd ?? 0
+            : budget.AvailableVnd;
+
+        if (amount > available)
+        {
+            throw new PlanningRuleException("Không đủ tiền có thể phân bổ hoặc điều chuyển.");
+        }
+
+        var now = clock.GetUtcNow();
+        var entries = new List<AllocationEntry>(2);
+        if (from is Guid fromId)
+        {
+            entries.Add(new AllocationEntry
+            {
+                Id = Guid.NewGuid(),
+                PeriodId = budget.PeriodId,
+                RequestId = requestId,
+                PurposeId = fromId,
+                AmountVnd = -amount,
+                CreatedAt = now
+            });
+        }
+
+        if (to is Guid toId)
+        {
+            entries.Add(new AllocationEntry
+            {
+                Id = Guid.NewGuid(),
+                PeriodId = budget.PeriodId,
+                RequestId = requestId,
+                PurposeId = toId,
+                AmountVnd = amount,
+                CreatedAt = now
+            });
+        }
+
+        await store.AddAllocationsAsync(entries, ct);
+        await store.SaveChangesAsync(ct);
+    }
 }
 
-/// <summary>Application service managing savings goals and implementing Planning cross-module facades.</summary>
+/// <summary>Application service managing savings goals and implementing Planning cross-module command facade.</summary>
 public sealed class GoalService(
     IPlanningStore store,
     TimeProvider clock,
-    IIntegrationEventPublisher events) : IPlanningQueryFacade, IPlanningCommandFacade
+    IIntegrationEventPublisher events) : IPlanningCommandFacade
 {
     public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.IsGoalActiveAsync");
+        store.IsGoalActiveAsync(userId, goalId, ct);
 
     public Task<GoalSummary?> FindActiveSummaryAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.FindActiveSummaryAsync");
+        store.FindActiveGoalSummaryAsync(userId, id, ct);
 
     public Task<List<GoalSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.ListAsync");
+        store.ListGoalsAsync(userId, ct);
 
     public Task<long> ReservedAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.ReservedAsync");
+        store.SumReservedGoalsAsync(userId, ct);
 
-    public Task<GoalSummary> CreateAsync(
+    public async Task<GoalSummary> CreateAsync(
         Guid userId,
         string name,
         long target,
         CancellationToken ct = default,
         string? color = null,
         string? icon = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.CreateAsync");
+    {
+        new GoalInputValidator(create: true).ValidateAndThrow(new GoalInput(name, target, color, icon));
+        var goal = new Goal(Guid.NewGuid(), userId, name, target, color, icon);
+        await store.AddGoalAsync(goal, ct);
+        await store.SaveChangesAsync(ct);
+        return Describe(goal);
+    }
 
-    public Task<GoalSummary> UpdateAsync(
+    public async Task<GoalSummary> UpdateAsync(
         Guid userId,
         Guid id,
         string? name,
@@ -123,46 +251,168 @@ public sealed class GoalService(
         CancellationToken ct = default,
         string? color = null,
         string? icon = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.UpdateAsync");
+    {
+        var goal = await FindAsync(userId, id, ct);
+        new GoalInputValidator(create: false).ValidateAndThrow(new GoalInput(name, target, color, icon));
+        goal.UpdateDetails(name, target, color, icon);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return Describe(goal);
+    }
 
-    public Task<GoalSummary> ChangeSavingsAsync(
+    public async Task<GoalSummary> ChangeSavingsAsync(
         Guid userId,
         Guid id,
         Guid requestId,
         long amount,
         long available,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.ChangeSavingsAsync");
+    {
+        new SavingsInputValidator().ValidateAndThrow(new SavingsInput(requestId, amount));
+        var goal = await FindAsync(userId, id, ct);
+        var previous = await store.FindGoalMovementByRequestAsync(id, requestId, ct);
+        if (previous is not null)
+        {
+            if (previous.AmountVnd != amount)
+            {
+                throw new PlanningRuleException("Mã yêu cầu đã được dùng với dữ liệu khác.");
+            }
 
-    public Task<GoalExpenseSummary> ApplyGoalExpenseInTransactionAsync(
+            return Describe(goal);
+        }
+
+        if (amount > available)
+        {
+            throw new PlanningRuleException("Số tiền có thể dùng không đủ.");
+        }
+
+        goal.ChangeSavings(amount);
+        await store.AddGoalMovementAsync(new GoalMovement
+        {
+            Id = Guid.NewGuid(),
+            GoalId = id,
+            RequestId = requestId,
+            AmountVnd = amount,
+            CreatedAt = clock.GetUtcNow()
+        }, ct);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return Describe(goal);
+    }
+
+    public async Task<GoalExpenseSummary> ApplyGoalExpenseInTransactionAsync(
         Guid userId,
         Guid goalId,
         Guid transactionId,
         long amountVnd,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.ApplyGoalExpenseInTransactionAsync");
+    {
+        var goal = await FindAsync(userId, goalId, ct);
+        var existing = await store.FindGoalExpenseByTransactionAsync(transactionId, ct);
+        if (existing is not null)
+        {
+            if (existing.GoalId != goalId || existing.AmountVnd != amountVnd)
+            {
+                throw new PlanningRuleException("Giao dịch đã gắn với dữ liệu mục tiêu khác.");
+            }
 
-    public Task<GoalExpenseSummary> AdjustExpenseAsync(
+            return new GoalExpenseSummary(transactionId, goalId, existing.FromSavedVnd, existing.TopupVnd);
+        }
+
+        InputRules.PositiveAmount.ValidateAndThrow(amountVnd);
+        var expense = goal.RecordExpense(transactionId, amountVnd);
+        await store.AddGoalExpenseAsync(expense, ct);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return new GoalExpenseSummary(transactionId, goalId, expense.FromSavedVnd, expense.TopupVnd);
+    }
+
+    public async Task<GoalExpenseSummary> AdjustExpenseAsync(
         Guid userId,
         Guid id,
         Guid transactionId,
         long amount,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.AdjustExpenseAsync");
+    {
+        var goal = await FindAsync(userId, id, ct);
+        var expense = await store.FindGoalExpenseAsync(id, transactionId, ct)
+            ?? throw new PlanningRuleException("Không tìm thấy khoản chi mục tiêu.");
+        goal.AdjustExpense(expense, amount);
+        if (amount == 0)
+        {
+            await store.RemoveGoalExpenseAsync(expense, ct);
+        }
 
-    public Task<GoalSummary> CloseAsync(Guid userId, Guid id, bool completed, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.CloseAsync");
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return new GoalExpenseSummary(transactionId, id, expense.FromSavedVnd, expense.TopupVnd);
+    }
 
-    private Task<Goal> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.FindAsync");
+    public async Task<GoalSummary> CloseAsync(Guid userId, Guid id, bool completed, CancellationToken ct = default)
+    {
+        var goal = await FindAsync(userId, id, ct);
+        var released = goal.Close(completed);
+        if (released is null)
+        {
+            return Describe(goal);
+        }
+
+        if (released.Value > 0)
+        {
+            await store.AddGoalMovementAsync(new GoalMovement
+            {
+                Id = Guid.NewGuid(),
+                GoalId = id,
+                RequestId = Guid.NewGuid(),
+                AmountVnd = -released.Value,
+                CreatedAt = clock.GetUtcNow()
+            }, ct);
+        }
+
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return Describe(goal);
+    }
+
+    private async Task<Goal> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
+        await store.FindGoalAsync(userId, id, ct)
+        ?? throw new PlanningRuleException("Không tìm thấy mục tiêu.");
 
     private static GoalSummary Describe(Goal goal) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.GoalService.Describe");
+        new(goal.Id, goal.Name, goal.TargetVnd, goal.SavedVnd, goal.SpentVnd, GoalStatusCodes.Format(goal.Status), goal.Color, goal.Icon);
+}
+
+/// <summary>Read-only Planning query facade exposing goal and current budget summaries across bounded contexts.</summary>
+public sealed class PlanningQueryFacade(
+    PlanningService planning,
+    GoalService goals,
+    ILedgerQueryFacade ledgerQueries,
+    TimeProvider clock) : IPlanningQueryFacade
+{
+    public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) =>
+        goals.IsGoalActiveAsync(userId, goalId, ct);
+
+    public async Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default) =>
+        await goals.ListAsync(userId, ct);
+
+    public async Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default)
+    {
+        var today = BusinessCalendar.Today(clock);
+        var periods = await planning.ListPeriodsAsync(userId, ct);
+        var openPeriod = periods.FirstOrDefault(p => p.StartOn <= today && today < p.EndOnExclusive);
+        var plan = await planning.GetPlanAsync(userId, today, ct);
+        var goalList = await goals.ListAsync(userId, ct);
+        if (openPeriod is null)
+        {
+            return new PlanningBudgetOverview(null, null, plan, goalList);
+        }
+
+        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
+        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
+        var reserved = goalList.Where(g => g.Status == GoalStatusCodes.Format(GoalStatus.Active)).Sum(g => g.SavedVnd);
+        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        return new PlanningBudgetOverview(openPeriod, budget, plan, goalList);
+    }
 }
 
 /// <summary>Processes start-of-period automatic grants ordered by priority.</summary>
@@ -195,12 +445,20 @@ public sealed class PlanningWorkflow(
     public Task<BudgetPlan> SavePlanAsync(Guid ownerId, BudgetPlan plan, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.SavePlanAsync");
 
-    public Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.CreatePeriodAsync");
+    public async Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default) =>
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            var created = await planning.CreatePeriodAsync(ownerId, startOn, cycle, token);
+            events.Publish(new FinancialStateChangedEvent(ownerId));
+            return created;
+        }, ct: ct);
 
     public Task<BudgetSummary> ReadBudgetAsync(Guid ownerId, Guid periodId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.ReadBudgetAsync");
+        unitOfWork.ExecuteInTransactionAsync(
+            token => SummarizePeriodAsync(ownerId, periodId, token),
+            IsolationLevel.RepeatableRead,
+            ct);
 
     public Task<BudgetSummary> ChangeAllocationAsync(
         Guid ownerId,
@@ -210,7 +468,19 @@ public sealed class PlanningWorkflow(
         Guid? toPurposeId,
         long amountVnd,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.ChangeAllocationAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            if (toPurposeId is Guid destination && !await ledgerQueries.IsPurposeActiveAsync(ownerId, destination, token))
+            {
+                throw new PlanningRuleException("Chọn ví mục đích đang hoạt động.");
+            }
+
+            var budget = await SummarizePeriodAsync(ownerId, periodId, token);
+            await planning.ChangeAllocationAsync(budget, requestId, fromPurposeId, toPurposeId, amountVnd, token);
+            events.Publish(new FinancialStateChangedEvent(ownerId));
+            return await SummarizePeriodAsync(ownerId, periodId, token);
+        }, ct: ct);
 
     public Task<GoalSummary> UpdateGoalAsync(
         Guid ownerId,
@@ -239,7 +509,14 @@ public sealed class PlanningWorkflow(
         DateTimeOffset occurredAt,
         string? note,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.RecordGoalExpenseAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            var entry = await ledgerCommands.RecordManualEntryInTransactionAsync(
+                new RecordManualEntryCommand(ownerId, requestId, sourceWalletId, null, true, amountVnd, occurredAt, note, goalId),
+                token);
+            return await goals.ApplyGoalExpenseInTransactionAsync(ownerId, goalId, entry.Id, entry.AmountVnd, token);
+        }, ct: ct);
 
     public Task<GoalSummary> CloseGoalAsync(Guid ownerId, Guid goalId, bool completed, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.CloseGoalAsync");
@@ -261,9 +538,14 @@ public sealed class PlanningWorkflow(
     public Task RemoveGoalExpenseAsync(Guid ownerId, Guid goalId, Guid entryId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.RemoveGoalExpenseAsync");
 
-    private Task<BudgetSummary> SummarizePeriodAsync(Guid userId, Guid periodId, CancellationToken ct)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.SummarizePeriodAsync");
+    private async Task<BudgetSummary> SummarizePeriodAsync(Guid userId, Guid periodId, CancellationToken ct)
+    {
+        var period = await planning.ReadPeriodAsync(userId, periodId, ct);
+        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
+        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, period.StartOn, period.EndOnExclusive, ct);
+        var reserved = await goals.ReservedAsync(userId, ct);
+        return await planning.SummarizeAsync(period, balance, reserved, spending, ct);
+    }
 }
 
 /// <summary>
@@ -276,9 +558,80 @@ public sealed class FinancialNotificationEventHandler(
     INotificationPublisher notifications,
     TimeProvider clock) : IIntegrationEventHandler<FinancialStateChangedEvent>
 {
-    public Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.FinancialNotificationEventHandler.HandleAsync");
+    public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
+    {
+        var userId = integrationEvent.UserId;
+        if (await ledgerQueries.CountUnclassifiedEntriesAsync(userId, ct) == 0)
+        {
+            await TryNotifyAsync(() => notifications.ResolveAsync(userId, "unclassified", userId, ct));
+        }
+
+        var today = BusinessCalendar.Today(clock);
+        var periods = await planning.ListPeriodsAsync(userId, ct);
+        var reserved = await goals.ReservedAsync(userId, ct);
+
+        foreach (var period in periods.Where(x => x.StartOn <= today))
+        {
+            var snapshot = await ledgerQueries.GetPeriodSnapshotAsync(userId, period.StartOn, period.EndOnExclusive, ct);
+            var budget = await planning.SummarizeAsync(period, snapshot.ConfirmedBalanceVnd, reserved, snapshot.PurposeSpending, ct);
+
+            foreach (var item in budget.Lines)
+            {
+                var name = snapshot.PurposeNames.GetValueOrDefault(item.PurposeId, "Ví mục đích");
+                var near = item.AllocatedVnd > 0 &&
+                           (decimal)item.SpentVnd / item.AllocatedVnd >= 0.8m &&
+                           item.SpentVnd < item.AllocatedVnd;
+                var exceeded = item.SpentVnd > 0 && item.SpentVnd >= item.AllocatedVnd;
+
+                await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(
+                    userId,
+                    NotificationKinds.BudgetNear,
+                    $"budget:{period.Id}:{item.PurposeId}:near",
+                    "Ngân sách gần hết",
+                    $"{name}: đã dùng {item.SpentVnd:N0} đ / {item.AllocatedVnd:N0} đ.",
+                    "purpose",
+                    item.PurposeId,
+                    near), ct));
+
+                await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(
+                    userId,
+                    NotificationKinds.BudgetExceeded,
+                    $"budget:{period.Id}:{item.PurposeId}:exceeded",
+                    "Ngân sách đã hết hoặc vượt hạn mức",
+                    $"{name}: đã dùng {item.SpentVnd:N0} đ / {item.AllocatedVnd:N0} đ.",
+                    "purpose",
+                    item.PurposeId,
+                    exceeded), ct));
+            }
+
+            if (today >= period.EndOnExclusive)
+            {
+                continue;
+            }
+
+            await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(
+                userId,
+                NotificationKinds.FundsShortfall,
+                $"funds:{period.Id}",
+                "Số dư không đủ bảo đảm tiền đã dành",
+                $"Kế hoạch hiện tại thiếu {budget.ShortfallVnd:N0} đ. Mở Ngân sách để điều chỉnh.",
+                "budget-period",
+                period.Id,
+                budget.ShortfallVnd > 0), ct));
+        }
+    }
+
+    private static async Task TryNotifyAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (NotImplementedException)
+        {
+            // Notifications module may still be scaffolded on main; do not abort Ledger/Pumi commits for unimplemented notification handlers.
+        }
+    }
 }
 
 /// <summary>
