@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1352" height="1910" viewBox="0 0 1352 1910" xmlns:c2pa="http://c2pa.org/manifest">
+<svg xmlns="http://www.w3.org/2000/svg" width="1352" height="1910" viewBox="0 0 1352 1910">
 <rect width="1352" height="1910" fill="#FFFFFF"/>
 <text x="24.0" y="30.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="17" font-weight="700" fill="#0F172A" text-anchor="start">Sơ đồ dữ liệu tổng thể Pumo — PostgreSQL 18, cơ sở dữ liệu pumo (6 schema, 22 bảng)</text>
 <text x="24.0" y="52.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#0F172A" text-anchor="start">Khóa chính chủ yếu kiểu uuid; tiền VND kiểu bigint; thời điểm kiểu timestamptz. Dấu ? sau tên cột: cột cho phép Null.</text>
@@ -202,9 +202,9 @@
 <line x1="52" y1="1518" x2="404" y2="1518" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
 <text x="90.0" y="1531.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">EmailEnabled</text>
 <text x="248.0" y="1531.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
-<rect x="472" y="74" width="408" height="1143" rx="6" fill="none" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="6 4"/>
+<rect x="472" y="74" width="408" height="1162" rx="6" fill="none" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="6 4"/>
 <text x="500.0" y="92.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0C4A6E" text-anchor="start">schema ledger — Epic 2</text>
-<rect x="500" y="106" width="352" height="349" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
+<rect x="500" y="106" width="352" height="368" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
 <rect x="500" y="106" width="352" height="26" fill="#0C4A6E"/>
 <text x="510.0" y="123.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">source_wallets</text>
 <text x="508.0" y="145.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
@@ -244,170 +244,173 @@
 <text x="538.0" y="354.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AwaitingReconciliation</text>
 <text x="696.0" y="354.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <line x1="500" y1="360" x2="852" y2="360" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ExcludeBalanceUntil ?</text>
-<text x="696.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<text x="538.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">BalanceSyncMode</text>
+<text x="696.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="379" x2="852" y2="379" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="392.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ArchivedAt ?</text>
+<text x="538.0" y="392.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ExcludeBalanceUntil ?</text>
 <text x="696.0" y="392.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="398" x2="852" y2="398" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="411.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">DeletedAt ?</text>
+<text x="538.0" y="411.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ArchivedAt ?</text>
 <text x="696.0" y="411.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="417" x2="852" y2="417" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Color</text>
-<text x="696.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">DeletedAt ?</text>
+<text x="696.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="436" x2="852" y2="436" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="449.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Icon</text>
+<text x="538.0" y="449.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Color</text>
 <text x="696.0" y="449.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
-<rect x="500" y="471" width="352" height="311" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
-<rect x="500" y="471" width="352" height="26" fill="#0C4A6E"/>
-<text x="510.0" y="488.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">transactions</text>
-<text x="508.0" y="510.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
-<text x="538.0" y="510.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
-<text x="696.0" y="510.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
-<line x1="500" y1="516" x2="852" y2="516" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="529.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
+<line x1="500" y1="455" x2="852" y2="455" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
+<text x="538.0" y="468.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Icon</text>
+<text x="696.0" y="468.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<rect x="500" y="490" width="352" height="311" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
+<rect x="500" y="490" width="352" height="26" fill="#0C4A6E"/>
+<text x="510.0" y="507.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">transactions</text>
+<text x="508.0" y="529.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
+<text x="538.0" y="529.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
 <text x="696.0" y="529.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="535" x2="852" y2="535" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="508.0" y="548.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">FK</text>
-<text x="538.0" y="548.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">SourceWalletId</text>
+<text x="538.0" y="548.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
 <text x="696.0" y="548.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="554" x2="852" y2="554" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
 <text x="508.0" y="567.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">FK</text>
-<text x="538.0" y="567.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">PurposeWalletId ?</text>
+<text x="538.0" y="567.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">SourceWalletId</text>
 <text x="696.0" y="567.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="573" x2="852" y2="573" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="586.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AmountVnd</text>
-<text x="696.0" y="586.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">bigint</text>
+<text x="508.0" y="586.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">FK</text>
+<text x="538.0" y="586.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">PurposeWalletId ?</text>
+<text x="696.0" y="586.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="592" x2="852" y2="592" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="605.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsExpense</text>
-<text x="696.0" y="605.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<text x="538.0" y="605.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AmountVnd</text>
+<text x="696.0" y="605.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">bigint</text>
 <line x1="500" y1="611" x2="852" y2="611" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="624.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">OccurredAt</text>
-<text x="696.0" y="624.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<text x="538.0" y="624.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsExpense</text>
+<text x="696.0" y="624.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <line x1="500" y1="630" x2="852" y2="630" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="643.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">CreatedAt</text>
+<text x="538.0" y="643.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">OccurredAt</text>
 <text x="696.0" y="643.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="649" x2="852" y2="649" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="662.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Note ?</text>
-<text x="696.0" y="662.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="662.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">CreatedAt</text>
+<text x="696.0" y="662.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="668" x2="852" y2="668" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="681.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ProviderEventId ?</text>
+<text x="538.0" y="681.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Note ?</text>
 <text x="696.0" y="681.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="687" x2="852" y2="687" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="700.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">RequestId ?</text>
-<text x="696.0" y="700.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
+<text x="538.0" y="700.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ProviderEventId ?</text>
+<text x="696.0" y="700.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="706" x2="852" y2="706" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="719.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">TransferId ?</text>
+<text x="538.0" y="719.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">RequestId ?</text>
 <text x="696.0" y="719.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="725" x2="852" y2="725" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="738.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsClassified</text>
-<text x="696.0" y="738.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<text x="538.0" y="738.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">TransferId ?</text>
+<text x="696.0" y="738.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="744" x2="852" y2="744" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="757.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">GoalId ?</text>
-<text x="696.0" y="757.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
-<text x="846.0" y="757.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="400" fill="#0C4A6E" text-anchor="end" font-style="italic">⇢ planning.goals</text>
+<text x="538.0" y="757.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsClassified</text>
+<text x="696.0" y="757.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <line x1="500" y1="763" x2="852" y2="763" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="776.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsDeleted</text>
-<text x="696.0" y="776.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
-<rect x="500" y="798" width="352" height="159" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
-<rect x="500" y="798" width="352" height="26" fill="#0C4A6E"/>
-<text x="510.0" y="815.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">purpose_wallets</text>
-<text x="508.0" y="837.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
-<text x="538.0" y="837.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
-<text x="696.0" y="837.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
-<line x1="500" y1="843" x2="852" y2="843" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="856.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
+<text x="538.0" y="776.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">GoalId ?</text>
+<text x="696.0" y="776.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
+<text x="846.0" y="776.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="400" fill="#0C4A6E" text-anchor="end" font-style="italic">⇢ planning.goals</text>
+<line x1="500" y1="782" x2="852" y2="782" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
+<text x="538.0" y="795.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsDeleted</text>
+<text x="696.0" y="795.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<rect x="500" y="817" width="352" height="159" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
+<rect x="500" y="817" width="352" height="26" fill="#0C4A6E"/>
+<text x="510.0" y="834.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">purpose_wallets</text>
+<text x="508.0" y="856.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
+<text x="538.0" y="856.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
 <text x="696.0" y="856.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="862" x2="852" y2="862" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="875.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Name</text>
-<text x="696.0" y="875.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="875.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
+<text x="696.0" y="875.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="881" x2="852" y2="881" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="894.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">NormalizedName</text>
+<text x="538.0" y="894.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Name</text>
 <text x="696.0" y="894.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="900" x2="852" y2="900" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="913.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsActive</text>
-<text x="696.0" y="913.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<text x="538.0" y="913.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">NormalizedName</text>
+<text x="696.0" y="913.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="919" x2="852" y2="919" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="932.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Color</text>
-<text x="696.0" y="932.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="932.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsActive</text>
+<text x="696.0" y="932.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <line x1="500" y1="938" x2="852" y2="938" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="951.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Icon</text>
+<text x="538.0" y="951.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Color</text>
 <text x="696.0" y="951.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
-<rect x="500" y="973" width="352" height="216" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
-<rect x="500" y="973" width="352" height="26" fill="#0C4A6E"/>
-<text x="510.0" y="990.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">bank_connections</text>
-<text x="508.0" y="1012.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
-<text x="538.0" y="1012.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
-<text x="696.0" y="1012.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
-<line x1="500" y1="1018" x2="852" y2="1018" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1031.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
+<line x1="500" y1="957" x2="852" y2="957" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
+<text x="538.0" y="970.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Icon</text>
+<text x="696.0" y="970.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<rect x="500" y="992" width="352" height="216" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
+<rect x="500" y="992" width="352" height="26" fill="#0C4A6E"/>
+<text x="510.0" y="1009.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">bank_connections</text>
+<text x="508.0" y="1031.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
+<text x="538.0" y="1031.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
 <text x="696.0" y="1031.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="1037" x2="852" y2="1037" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1050.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Provider</text>
-<text x="696.0" y="1050.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="1050.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
+<text x="696.0" y="1050.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="1056" x2="852" y2="1056" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1069.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ProtectedAccessToken</text>
+<text x="538.0" y="1069.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Provider</text>
 <text x="696.0" y="1069.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1075" x2="852" y2="1075" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1088.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ProtectedRefreshToken ?</text>
+<text x="538.0" y="1088.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ProtectedAccessToken</text>
 <text x="696.0" y="1088.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1094" x2="852" y2="1094" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1107.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AccessTokenExpiresAt</text>
-<text x="696.0" y="1107.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<text x="538.0" y="1107.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ProtectedRefreshToken ?</text>
+<text x="696.0" y="1107.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1113" x2="852" y2="1113" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1126.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">WebhookSecret</text>
-<text x="696.0" y="1126.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="1126.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AccessTokenExpiresAt</text>
+<text x="696.0" y="1126.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="1132" x2="852" y2="1132" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1145.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">RemoteWebhookId ?</text>
+<text x="538.0" y="1145.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">WebhookSecret</text>
 <text x="696.0" y="1145.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1151" x2="852" y2="1151" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1164.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ConnectedAt</text>
-<text x="696.0" y="1164.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<text x="538.0" y="1164.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">RemoteWebhookId ?</text>
+<text x="696.0" y="1164.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1170" x2="852" y2="1170" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1183.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UpdatedAt</text>
+<text x="538.0" y="1183.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ConnectedAt</text>
 <text x="696.0" y="1183.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
-<rect x="472" y="1239" width="408" height="314" rx="6" fill="none" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="6 4"/>
-<text x="500.0" y="1257.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0C4A6E" text-anchor="start">schema pumi — Epic 5</text>
-<rect x="500" y="1271" width="352" height="254" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
-<rect x="500" y="1271" width="352" height="26" fill="#0C4A6E"/>
-<text x="510.0" y="1288.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">drafts</text>
-<text x="508.0" y="1310.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
-<text x="538.0" y="1310.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
-<text x="696.0" y="1310.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
-<line x1="500" y1="1316" x2="852" y2="1316" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1329.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
+<line x1="500" y1="1189" x2="852" y2="1189" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
+<text x="538.0" y="1202.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UpdatedAt</text>
+<text x="696.0" y="1202.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<rect x="472" y="1258" width="408" height="314" rx="6" fill="none" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="500.0" y="1276.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0C4A6E" text-anchor="start">schema pumi — Epic 5</text>
+<rect x="500" y="1290" width="352" height="254" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
+<rect x="500" y="1290" width="352" height="26" fill="#0C4A6E"/>
+<text x="510.0" y="1307.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">drafts</text>
+<text x="508.0" y="1329.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
+<text x="538.0" y="1329.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Id</text>
 <text x="696.0" y="1329.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="1335" x2="852" y2="1335" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1348.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">RequestId</text>
+<text x="538.0" y="1348.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">UserId</text>
 <text x="696.0" y="1348.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="1354" x2="852" y2="1354" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1367.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Text</text>
-<text x="696.0" y="1367.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="1367.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">RequestId</text>
+<text x="696.0" y="1367.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
 <line x1="500" y1="1373" x2="852" y2="1373" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1386.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AmountVnd ?</text>
-<text x="696.0" y="1386.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">bigint</text>
+<text x="538.0" y="1386.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Text</text>
+<text x="696.0" y="1386.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1392" x2="852" y2="1392" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1405.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsExpense ?</text>
-<text x="696.0" y="1405.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<text x="538.0" y="1405.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AmountVnd ?</text>
+<text x="696.0" y="1405.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">bigint</text>
 <line x1="500" y1="1411" x2="852" y2="1411" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1424.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">BusinessDate</text>
-<text x="696.0" y="1424.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">date</text>
+<text x="538.0" y="1424.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">IsExpense ?</text>
+<text x="696.0" y="1424.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <line x1="500" y1="1430" x2="852" y2="1430" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1443.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ReceiptDate ?</text>
+<text x="538.0" y="1443.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">BusinessDate</text>
 <text x="696.0" y="1443.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">date</text>
 <line x1="500" y1="1449" x2="852" y2="1449" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1462.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Merchant ?</text>
-<text x="696.0" y="1462.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="1462.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ReceiptDate ?</text>
+<text x="696.0" y="1462.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">date</text>
 <line x1="500" y1="1468" x2="852" y2="1468" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1481.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ExpiresAt ?</text>
-<text x="696.0" y="1481.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<text x="538.0" y="1481.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Merchant ?</text>
+<text x="696.0" y="1481.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="1487" x2="852" y2="1487" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1500.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Cancelled</text>
-<text x="696.0" y="1500.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<text x="538.0" y="1500.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ExpiresAt ?</text>
+<text x="696.0" y="1500.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="1506" x2="852" y2="1506" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="1519.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">TransactionId ?</text>
-<text x="696.0" y="1519.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
-<text x="846.0" y="1519.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="400" fill="#0C4A6E" text-anchor="end" font-style="italic">⇢ ledger.transactions</text>
+<text x="538.0" y="1519.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Cancelled</text>
+<text x="696.0" y="1519.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
+<line x1="500" y1="1525" x2="852" y2="1525" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
+<text x="538.0" y="1538.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">TransactionId ?</text>
+<text x="696.0" y="1538.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">uuid</text>
+<text x="846.0" y="1538.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="400" fill="#0C4A6E" text-anchor="end" font-style="italic">⇢ ledger.transactions</text>
 <rect x="920" y="74" width="408" height="1079" rx="6" fill="none" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="6 4"/>
 <text x="948.0" y="92.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0C4A6E" text-anchor="start">schema planning — Epic 3</text>
 <rect x="948" y="106" width="352" height="102" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
@@ -657,16 +660,16 @@
 <line x1="43" y1="448.5" x2="43" y2="458.5" stroke="#0F172A" stroke-width="1.2"/>
 <line x1="49" y1="136.5" x2="49" y2="146.5" stroke="#0F172A" stroke-width="1.2"/>
 <line x1="46" y1="136.5" x2="46" y2="146.5" stroke="#0F172A" stroke-width="1.2"/>
-<path d="M500 544.5 H488 V141.5 H500" fill="none" stroke="#0F172A" stroke-width="1.2"/>
-<path d="M493 544.5 L500 539.5 M493 544.5 L500 549.5" stroke="#0F172A" stroke-width="1.2" fill="none"/>
-<line x1="491" y1="539.5" x2="491" y2="549.5" stroke="#0F172A" stroke-width="1.2"/>
+<path d="M500 563.5 H488 V141.5 H500" fill="none" stroke="#0F172A" stroke-width="1.2"/>
+<path d="M493 563.5 L500 558.5 M493 563.5 L500 568.5" stroke="#0F172A" stroke-width="1.2" fill="none"/>
+<line x1="491" y1="558.5" x2="491" y2="568.5" stroke="#0F172A" stroke-width="1.2"/>
 <line x1="497" y1="136.5" x2="497" y2="146.5" stroke="#0F172A" stroke-width="1.2"/>
 <line x1="494" y1="136.5" x2="494" y2="146.5" stroke="#0F172A" stroke-width="1.2"/>
-<path d="M500 563.5 H484 V833.5 H500" fill="none" stroke="#0F172A" stroke-width="1.2"/>
-<path d="M493 563.5 L500 558.5 M493 563.5 L500 568.5" stroke="#0F172A" stroke-width="1.2" fill="none"/>
-<circle cx="490.5" cy="563.5" r="2.4" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.1"/>
-<line x1="497" y1="828.5" x2="497" y2="838.5" stroke="#0F172A" stroke-width="1.2"/>
-<line x1="494" y1="828.5" x2="494" y2="838.5" stroke="#0F172A" stroke-width="1.2"/>
+<path d="M500 582.5 H484 V852.5 H500" fill="none" stroke="#0F172A" stroke-width="1.2"/>
+<path d="M493 582.5 L500 577.5 M493 582.5 L500 587.5" stroke="#0F172A" stroke-width="1.2" fill="none"/>
+<circle cx="490.5" cy="582.5" r="2.4" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.1"/>
+<line x1="497" y1="847.5" x2="497" y2="857.5" stroke="#0F172A" stroke-width="1.2"/>
+<line x1="494" y1="847.5" x2="494" y2="857.5" stroke="#0F172A" stroke-width="1.2"/>
 <path d="M948 396.5 H936 V259.5 H948" fill="none" stroke="#0F172A" stroke-width="1.2"/>
 <path d="M941 396.5 L948 391.5 M941 396.5 L948 401.5" stroke="#0F172A" stroke-width="1.2" fill="none"/>
 <line x1="939" y1="391.5" x2="939" y2="401.5" stroke="#0F172A" stroke-width="1.2"/>
@@ -707,4 +710,4 @@
 <text x="106.0" y="1854.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Khóa ngoại thật trong cùng schema: bảng cha 1 — bảng con N (vòng tròn ở đầu con: khóa ngoại cho phép Null)</text>
 <text x="36.0" y="1876.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0C4A6E" text-anchor="start" font-style="italic">⇢ schema.bảng: tham chiếu logic giữa các module, không tạo khóa ngoại.</text>
 <text x="506.0" y="1876.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Mọi cột UserId tham chiếu logic identity.accounts.Id.</text>
-<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTpmZmMyMGMwNC1mYjQ3LTQ5ZTktYTU2MC0wNzI2YTllZDFlNzEAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaG5bAtpeCNMhKrRCpAfwpZUAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo1YjczZmNiYi05NWI5LTRlMDQtYTIxNy1kYWVmY2QwMzUyZDdscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoXdB2qD6IPjq+z5vXHWFY5gAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggvAIcW8PJ9qTzkT5i5yv1NJURnNJP2c0j+j9KOKS08WCkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaEX8OUvv0t3bKGpPWoIVuOQAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRKAAAAAAAAAAAAAGRoYXNoWCA6umT1nsHcmAmPhG2XOYopMOtmhMPsZEFnga1Skq5yHmRuYW1lbmp1bWJmIG1hbmlmZXN0amV4Y2x1c2lvbnOBomVzdGFydBoAAX8RZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmZmYzIwYzA0LWZiNDctNDllOS1hNTYwLTA3MjZhOWVkMWU3MS9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmViYmViZWFiLTQ3MTktNDRmYi04NWRhLWU0OTU0ZWRjYWMyMnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCC8Ahxbw8n2pPORPmLnK/U0lRGc0k/ZzSP6P0o4pLTxYKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggZfYwCXKCK6y3emZ+IGbTH90NpfFhyN0Z5mds0TL3pcGiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgg6l5ZLevi3Y12Z8YUgStC145tfmltCw8wSHTFniHh6eF0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQLVSyZJfDxczMPt/UbgP21IeheII7MrgwfqdVHb6nO9ARGYq9VkEDZQvxvOFG23csCoXCU5LWjC7nI+Lnk2Cj4U=</c2pa:manifest></metadata></svg>
+</svg>
