@@ -199,7 +199,7 @@ public static class RecurringModule
         services.AddScoped<OccurrenceWorkflow>();
         services.AddScoped<IIntegrationEventHandler<SourceWalletArchivedEvent>, ClearArchivedScheduleSource>();
         services.AddScoped<IIntegrationEventHandler<LedgerEntryRemovedEvent>, UnlinkOccurrenceOnEntryRemovedHandler>();
-        // TODO: Register RecurringWorker when its use case is implemented.
+        services.AddHostedService<RecurringWorker>();
         return services;
     }
 }

@@ -351,9 +351,9 @@ public static class NotificationsModule
             client.Timeout = TimeSpan.FromSeconds(15);
         });
         services.AddSingleton<IEmailSender, BrevoEmailSender>();
-        // TODO: Register EmailDeliveryWorker when its use case is implemented.
+        services.AddHostedService<EmailDeliveryWorker>();
         services.AddScoped<UnclassifiedDigestProcessor>();
-        // TODO: Register UnclassifiedDigestWorker when its use case is implemented.
+        services.AddHostedService<UnclassifiedDigestWorker>();
         return services;
     }
 }

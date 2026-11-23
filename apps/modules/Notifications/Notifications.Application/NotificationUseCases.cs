@@ -19,38 +19,58 @@ public sealed class NotificationService(
 
     /// <summary>Returns caller-owned notifications with bounded pagination.</summary>
     public Task<List<NotificationSummary>> ListAsync(Guid owner, int limit, int offset, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.ListAsync");
+        store.ListAsync(owner, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct);
 
     /// <summary>Marks one or all caller-owned notifications read and returns the updated row count.</summary>
     public Task<int> MarkReadAsync(Guid owner, Guid? id, CancellationToken ct = default, string? targetType = null) =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.MarkReadAsync");
+        store.MarkReadAsync(owner, id, targetType, clock.GetUtcNow(), ct);
 
     /// <summary>Returns each supported notification kind and its effective email preference for the owner.</summary>
-    public Task<IReadOnlyList<NotificationPreferenceSummary>> PreferencesAsync(Guid owner, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.PreferencesAsync");
+    public async Task<IReadOnlyList<NotificationPreferenceSummary>> PreferencesAsync(Guid owner, CancellationToken ct = default)
+    {
+        var saved = await store.GetSavedPreferencesAsync(owner, ct);
+        return NotificationKinds.All
+            .Select(kind => new NotificationPreferenceSummary(kind, saved.GetValueOrDefault(kind)))
+            .ToArray();
+    }
 
     /// <summary>Updates the owner email preference and cancels queued deliveries when disabled.</summary>
     public Task SetPreferenceAsync(Guid owner, string kind, bool enabled, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.SetPreferenceAsync");
+    {
+        new NotificationKindValidator().ValidateAndThrow(kind);
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, NotificationLockNamespace, token);
+            await store.UpsertPreferenceAsync(owner, kind, enabled, token);
+        }, ct: ct);
+    }
 
     /// <inheritdoc />
     public Task PublishAsync(NotificationRequest request, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.PublishAsync");
+    {
+        new NotificationInputValidator().ValidateAndThrow(request);
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(request.UserId, NotificationLockNamespace, token);
+            await store.UpsertDeduplicatedNotificationAsync(request, clock.GetUtcNow(), token);
+        }, ct: ct);
+    }
 
     /// <inheritdoc />
     public Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.ResolveAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, NotificationLockNamespace, token);
+            await store.ResolveByTargetAsync(userId, targetType, targetId, token);
+        }, ct: ct);
 
     /// <summary>Returns recent email-delivery statuses owned by the caller.</summary>
     public Task<List<EmailDeliverySummary>> DeliveriesAsync(Guid owner, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.NotificationService.DeliveriesAsync");
+        store.ListDeliveriesAsync(owner, ct);
 }
 
 /// <summary>
-/// Claims one due outbound email delivery using a durable lease, then dispatches SMTP outside the DB transaction.
+/// Claims one due outbound email delivery using a durable lease, then dispatches email via IEmailSender outside the DB transaction.
 /// </summary>
 public sealed class EmailDeliveryProcessor(
     IUnitOfWork unitOfWork,
@@ -60,9 +80,60 @@ public sealed class EmailDeliveryProcessor(
     TimeProvider clock)
 {
     /// <summary>Leases and attempts one due email delivery, applying exponential backoff on transient failures.</summary>
-    public Task<bool> ProcessNextAsync(CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.EmailDeliveryProcessor.ProcessNextAsync");
+    public async Task<bool> ProcessNextAsync(CancellationToken ct = default)
+    {
+        if (!sender.IsConfigured)
+        {
+            return false;
+        }
+
+        var now = clock.GetUtcNow();
+        var leaseToken = Guid.NewGuid();
+        var claimedId = await unitOfWork.ExecuteInTransactionAsync(
+            token => store.ClaimNextDueDeliveryAsync(leaseToken, now, now.AddMinutes(2), token),
+            ct: ct);
+
+        if (claimedId is not Guid deliveryId)
+        {
+            return false;
+        }
+
+        var claimed = await store.GetClaimedDeliveryContextAsync(deliveryId, ct);
+        EmailDeliveryStatus status;
+        string? failure = null;
+
+        try
+        {
+            var email = await recipients.FindEmailAsync(claimed.UserId, ct);
+            if (!claimed.EmailEnabled || !claimed.ConditionActive || string.IsNullOrWhiteSpace(email))
+            {
+                status = EmailDeliveryStatus.Cancelled;
+            }
+            else
+            {
+                await sender.SendAsync(deliveryId, email, claimed.Title, claimed.Message, ct);
+                status = EmailDeliveryStatus.Sent;
+            }
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            status = claimed.Attempts >= 8 ? EmailDeliveryStatus.Failed : EmailDeliveryStatus.Pending;
+            failure = error.GetType().Name;
+        }
+
+        var completedAt = clock.GetUtcNow();
+        var retryAt = completedAt.AddSeconds(Math.Min(3600, 30 * Math.Pow(2, claimed.Attempts - 1)));
+        await store.CompleteDeliveryAttemptAsync(
+            deliveryId,
+            leaseToken,
+            status,
+            status == EmailDeliveryStatus.Sent ? completedAt : null,
+            retryAt,
+            failure,
+            ct);
+
+        return true;
+    }
 }
 
 /// <summary>
@@ -75,7 +146,37 @@ public sealed class UnclassifiedDigestProcessor(
     TimeProvider clock)
 {
     /// <summary>Evaluates unclassified bank movements across all wallet owners.</summary>
-    public Task ProcessAsync(CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Notifications.UnclassifiedDigestProcessor.ProcessAsync");
+    public async Task ProcessAsync(CancellationToken ct = default)
+    {
+        var local = clock.GetUtcNow().ToOffset(BusinessCalendar.Offset);
+        if (local.Hour < 9)
+        {
+            return;
+        }
+
+        var owners = await ledgerQueries.ListWalletOwnersAsync(ct);
+        foreach (var owner in owners)
+        {
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
+                var count = await ledgerQueries.CountUnclassifiedEntriesAsync(owner, token);
+                if (count == 0)
+                {
+                    await notifications.ResolveAsync(owner, "unclassified", owner, token);
+                }
+                else
+                {
+                    await notifications.PublishAsync(new NotificationRequest(
+                        owner,
+                        NotificationKinds.Unclassified,
+                        $"unclassified:{local:yyyy-MM-dd}",
+                        "Có giao dịch chờ phân loại",
+                        $"Bạn có {count} giao dịch ngân hàng chưa phân loại. Mở hàng chờ để kiểm tra.",
+                        "unclassified",
+                        owner), token);
+                }
+            }, ct: ct);
+        }
+    }
 }
