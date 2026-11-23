@@ -1,5 +1,6 @@
 /** Purpose: Edit an expected schedule without recording any payment. */
-import { apiMode, screenDate } from '../../app/data/api-client';
+import { apiMode, PostWriteRefreshError } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
 import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
@@ -31,8 +32,8 @@ export function ScheduleDialog({
         )?.id ?? '',
       targetType: apiMode ? 'none' : 'purpose',
       targetId: '',
-      startDate: screenDate('2026-11-11'),
-      nextDueDate: screenDate('2026-11-11'),
+      startDate: getScenarioDate(),
+      nextDueDate: getScenarioDate(),
       unit: 'month',
       interval: 1,
       status: 'active',
@@ -53,6 +54,10 @@ export function ScheduleDialog({
       });
       onClose();
     } catch (error) {
+      if (error instanceof PostWriteRefreshError) {
+        onClose();
+        return;
+      }
       setError(error instanceof Error ? error.message : 'Chưa lưu được lịch');
     } finally {
       setBusy(false);

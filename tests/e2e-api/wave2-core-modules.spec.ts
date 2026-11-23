@@ -1,0 +1,304 @@
+/** Purpose: Verify Wave 2 API-mode write/read persistence, partial-success recovery, recurring generation retry, ambiguous Pumi drafts and isolated User/Mod lock enforcement via Vite proxy. */
+import { expect, test } from '@playwright/test';
+import {
+  DEFAULT_FIXED_NOW,
+  readMockState,
+  resetMockAndClock,
+  setMockFaults,
+  signInViaUi,
+} from './helpers';
+
+const SEEDED_USER_ID = '11111111-1111-4111-8111-111111111111';
+
+test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2 browser integration specs. @returns No value. */ () => {
+  test('AC-03 + Partial Success: records expense when read refresh fails 500, shows stale banner and recovers single entry', /** Verifies write-200 + read-500 stale banner and single persisted record. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+
+    await setMockFaults({
+      method: 'GET',
+      path: '/api/v1/planning/goals',
+      status: 500,
+      remaining: 1,
+    });
+
+    await page.getByRole('button', { name: 'Ghi giao dịch' }).click();
+    await page.getByLabel('Số tiền').fill('75000');
+    await page
+      .getByLabel('Mục đích chi')
+      .selectOption('purpose:b1000000-0000-4000-8000-000000000001');
+    await page.getByLabel('Ghi chú (tùy chọn)').fill('Phở bò partial success');
+    await page.getByRole('button', { name: 'Lưu khoản chi' }).click();
+
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+      'máy chủ ghi nhận',
+    );
+    await page.getByRole('button', { name: 'Hủy' }).click();
+    await expect(page.locator('.stale-banner')).toBeVisible();
+    await page.getByRole('button', { name: 'Tải lại dữ liệu' }).click();
+    await expect(page.locator('.stale-banner')).toHaveCount(0);
+
+    await page.goto('#/wallets/transactions');
+    await expect(page.getByText('Phở bò partial success')).toHaveCount(1);
+  });
+
+  test('AC-05 Partial Success: retries occurrence generation after schedule save without duplicating schedule', /** Verifies schedule save 201 + /occurrences/generate 500 recovery retries generation then reloads without duplicating the schedule. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/recurring');
+
+    await setMockFaults({
+      method: 'POST',
+      path: '/api/v1/recurring/occurrences/generate',
+      status: 500,
+      remaining: 1,
+    });
+
+    await page.getByRole('button', { name: '+ Tạo lịch định kỳ' }).click();
+    await page.getByLabel('Tên lịch').fill('Tiền nước chung cư');
+    await page.getByLabel('Số tiền dự kiến').fill('180000');
+    await page.getByLabel('Ngày đến hạn đầu tiên').fill('2026-11-23');
+    await page.getByRole('button', { name: 'Lưu lịch' }).click();
+
+    // Schedule is persisted, modal closes and stale banner offers occurrence regeneration + reload
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.stale-banner')).toBeVisible();
+    const beforeRetry = await readMockState();
+    const userBefore = beforeRetry.users[SEEDED_USER_ID];
+    expect(
+      userBefore?.schedules.filter(
+        /** Matches newly saved water bill schedule. @param item Schedule row. @returns Match flag. */ (
+          item,
+        ) => item.name === 'Tiền nước chung cư',
+      ),
+    ).toHaveLength(1);
+    expect(
+      userBefore?.occurrences.filter(
+        /** Matches water bill occurrences before retry. @param item Occurrence row. @returns Match flag. */ (
+          item,
+        ) => item.name === 'Tiền nước chung cư',
+      ),
+    ).toHaveLength(0);
+
+    await page
+      .getByRole('button', { name: 'Sinh lại kỳ và tải lại dữ liệu' })
+      .click();
+    await expect(page.locator('.stale-banner')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Tiền nước chung cư' }),
+    ).toBeVisible();
+
+    const afterRetry = await readMockState();
+    const userAfter = afterRetry.users[SEEDED_USER_ID];
+    expect(
+      userAfter?.schedules.filter(
+        /** Matches water bill schedule after retry. @param item Schedule row. @returns Match flag. */ (
+          item,
+        ) => item.name === 'Tiền nước chung cư',
+      ),
+    ).toHaveLength(1);
+    expect(
+      userAfter?.occurrences.filter(
+        /** Matches generated water bill occurrence after retry. @param item Occurrence row. @returns Match flag. */ (
+          item,
+        ) => item.name === 'Tiền nước chung cư',
+      ),
+    ).toHaveLength(1);
+    expect(
+      afterRetry.requestLog.filter(
+        /** Counts POST schedule calls to confirm no duplicate creation. @param row Log row. @returns Match flag. */ (
+          row,
+        ) =>
+          row.method === 'POST' && row.path === '/api/v1/recurring/schedules',
+      ),
+    ).toHaveLength(1);
+    expect(
+      afterRetry.requestLog.filter(
+        /** Counts POST occurrence generation calls (1 failed + 1 retried). @param row Log row. @returns Match flag. */ (
+          row,
+        ) =>
+          row.method === 'POST' &&
+          row.path === '/api/v1/recurring/occurrences/generate',
+      ),
+    ).toHaveLength(2);
+
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Tiền nước chung cư' }),
+    ).toBeVisible();
+  });
+
+  test('AC-07 Missing Type: Pumi draft with isExpense=null leaves type blank and requires explicit Thu/Chi selection', /** Verifies ambiguous Pumi draft does not default to Chi and requires user selection before confirmation. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+
+    await page.getByLabel('Yêu cầu của bạn').fill('55k tiền mặt');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.locator('.pumi-draft')).toContainText(
+      'Chưa xác định loại Thu/Chi',
+    );
+    await expect(page.locator('.pumi-draft')).toContainText('55.000 ₫');
+
+    await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Loại giao dịch')).toHaveValue('');
+
+    // Submitting without selecting Thu or Chi must fail validation and keep the draft uncommitted
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Vui lòng chọn loại giao dịch Thu hoặc Chi',
+    );
+    await expect(dialog).toBeVisible();
+
+    // Selecting Thu (income) allows confirmation and persists as income
+    await dialog.getByLabel('Loại giao dịch').selectOption('income');
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    const state = await readMockState();
+    const saved = state.users[SEEDED_USER_ID]?.entries.find(
+      /** Finds the confirmed 55k entry. @param entry Ledger entry. @returns Match flag. */ (
+        entry,
+      ) => entry.note === '55k tiền mặt',
+    );
+    expect(saved).toMatchObject({ amountVnd: 55_000, isExpense: false });
+  });
+
+  test('Receipt OCR opens a draft with no preselected Thu/Chi', /** Checks incomplete OCR through the upload and confirmation UI. @param fixtures Playwright page fixture. @returns Completion of the assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi?action=receipt');
+    await page
+      .getByLabel('Chọn ảnh hóa đơn')
+      .setInputFiles('apps/web/src/assets/receipts/meal-sample.png');
+    await page.getByRole('button', { name: 'Nhận diện hóa đơn' }).click();
+    await expect(page.locator('.pumi-draft')).toContainText(
+      'Chưa xác định loại Thu/Chi',
+    );
+    await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Loại giao dịch')).toHaveValue('');
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Vui lòng chọn loại giao dịch Thu hoặc Chi',
+    );
+    await dialog.getByLabel('Loại giao dịch').selectOption('income');
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+  });
+
+  test('AC-07 + AC-08: confirms Pumi draft and enforces Mod lock/unlock revocation across isolated browser contexts', /** Verifies Pumi draft confirmation in User context and real Mod lock/unlock revoking User session in a separate Mod context. @param fixtures Playwright page and browser fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+    browser,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Chi ăn trưa bún chả 55k tiền mặt');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Kiểm tra và xác nhận' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+    await page.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    // Open a clean isolated browser context for Mod Portal (no shared localStorage/sessionStorage)
+    const modContext = await browser.newContext();
+    try {
+      const modPage = await modContext.newPage();
+      await modPage.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
+      await signInViaUi(modPage, 'mod@example.com', 'PumoMod!2026', 'mod');
+      await expect(modPage).toHaveURL(/#\/mod\/users/);
+      await expect(modPage.getByRole('link', { name: 'Nhật ký' })).toHaveCount(
+        0,
+      );
+      await expect(modPage.getByRole('link', { name: 'Cảnh báo' })).toHaveCount(
+        0,
+      );
+
+      // Lock Trần Kim Hữu with explicit reason
+      const userCard = modPage
+        .locator('article.phase2-card')
+        .filter({ hasText: 'kimhuu@example.com' });
+      await userCard.getByRole('button', { name: 'Khóa tài khoản' }).click();
+      await modPage
+        .getByLabel('Lý do')
+        .fill('Kiểm tra khóa tài khoản qua API E2E');
+      await modPage.getByRole('button', { name: 'Xem lại' }).click();
+      await modPage
+        .getByRole('button', { name: 'Xác nhận khóa tài khoản' })
+        .click();
+      await expect(userCard).toContainText('Đã khóa');
+
+      // Verify action appears newest-first in #/mod/actions after reload
+      await modPage.goto('#/mod/actions');
+      await modPage.reload();
+      await modPage
+        .locator('article.phase2-card')
+        .first()
+        .getByRole('button', { name: 'Xem chi tiết' })
+        .click();
+      await expect(modPage.getByRole('dialog')).toContainText(
+        'Kiểm tra khóa tài khoản qua API E2E',
+      );
+      await modPage
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Đóng' })
+        .click();
+
+      // User context session must be revoked (401 -> redirected to #/login) and blocked from signing back in
+      await page.reload();
+      await expect(page).toHaveURL(/#\/login/);
+      await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+      await expect(page.getByRole('alert')).toContainText('khóa');
+
+      // Unlocking the user in Mod context allows User to sign in again
+      await modPage.goto('#/mod/users');
+      const lockedCard = modPage
+        .locator('article.phase2-card')
+        .filter({ hasText: 'kimhuu@example.com' });
+      await lockedCard
+        .getByRole('button', { name: 'Mở khóa tài khoản' })
+        .click();
+      await modPage.getByLabel('Lý do').fill('Mở khóa sau kiểm thử E2E');
+      await modPage.getByRole('button', { name: 'Xem lại' }).click();
+      await modPage
+        .getByRole('button', { name: 'Xác nhận mở khóa tài khoản' })
+        .click();
+      await expect(lockedCard).toContainText('Đang hoạt động');
+
+      await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+      await expect(page).toHaveURL(/#\/overview/);
+    } finally {
+      await modContext.close();
+    }
+  });
+});

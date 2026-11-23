@@ -1,6 +1,6 @@
 /** Purpose: Manage expected schedules and handle due occurrences separately from actual payments. */
 import { useState, type JSX } from 'react';
-import { screenDate } from '../../app/data/api-client';
+import { addCalendarDays, getScenarioDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState, Occurrence, Schedule } from '../../app/models/index';
@@ -72,6 +72,9 @@ export function RecurringPage({
     (item) => item.status !== 'deleted',
   );
 
+  const today = getScenarioDate();
+  const upcomingCutoff = addCalendarDays(today, 7);
+
   const rows = ledger.occurrences
     .filter(
       /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
@@ -81,13 +84,11 @@ export function RecurringPage({
           ? item.status !== 'pending'
           : item.status === 'pending' &&
             (filter === 'all' ||
-              (filter === 'overdue' &&
-                item.dueDate < screenDate('2026-11-11')) ||
-              (filter === 'today' &&
-                item.dueDate === screenDate('2026-11-11')) ||
+              (filter === 'overdue' && item.dueDate < today) ||
+              (filter === 'today' && item.dueDate === today) ||
               (filter === 'upcoming' &&
-                item.dueDate > screenDate('2026-11-11') &&
-                item.dueDate <= '2026-11-18')),
+                item.dueDate > today &&
+                item.dueDate <= upcomingCutoff)),
     )
     .sort(
       /** Compares entries for display order. @param a A used by this operation. @param b B used by this operation. @returns Comparison result. */ (
@@ -100,7 +101,6 @@ export function RecurringPage({
     <section className="phase2-page">
       <PageHeader
         title="Lịch định kỳ"
-        subtitle="Theo dõi các khoản thu chi lặp lại và đối chiếu với giao dịch thực tế"
         actions={
           <button
             type="button"
@@ -274,15 +274,15 @@ export function RecurringPage({
                   <div>
                     <div className="recurring-title-row">
                       <span
-                        className={`phase2-badge phase2-badge--${item.status !== 'pending' ? 'closed' : item.dueDate < screenDate('2026-11-11') ? 'overdue' : item.dueDate === screenDate('2026-11-11') ? 'today' : 'upcoming'}`}
+                        className={`phase2-badge phase2-badge--${item.status !== 'pending' ? 'closed' : item.dueDate < today ? 'overdue' : item.dueDate === today ? 'today' : 'upcoming'}`}
                       >
                         {item.status === 'confirmed'
                           ? 'Đã hoàn thành'
                           : item.status === 'skipped'
                             ? 'Đã bỏ qua'
-                            : item.dueDate < screenDate('2026-11-11')
+                            : item.dueDate < today
                               ? 'Quá hạn'
-                              : item.dueDate === screenDate('2026-11-11')
+                              : item.dueDate === today
                                 ? 'Hôm nay'
                                 : 'Sắp đến hạn'}
                       </span>

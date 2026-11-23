@@ -45,6 +45,44 @@ export interface ApiLedgerEntryDto {
   goalId: string | null;
 }
 
+export interface ApiXePayAccountDto {
+  id: string;
+  name: string;
+  balanceVnd: number;
+  asOf?: string;
+}
+
+/** Fetches available unlinked XePay accounts visible to the authenticated user.
+ * @param token Session token for the authenticated request.
+ * @returns List of linkable XePay accounts.
+ */
+export function fetchXePayAccounts(
+  token: string,
+): Promise<ApiXePayAccountDto[]> {
+  return api<ApiXePayAccountDto[]>(`${XEPAY_BASE}/accounts`, token);
+}
+
+/** Creates a simulated XePay account ready to link with a source wallet.
+ * @param token Session token for the authenticated request.
+ * @param payload New XePay account fields.
+ * @returns Created XePay account snapshot.
+ */
+export function createXePayAccount(
+  token: string,
+  payload: {
+    institution: string;
+    name: string;
+    openingBalanceVnd: number;
+  },
+): Promise<ApiXePayAccountDto> {
+  return api<ApiXePayAccountDto>(
+    `${XEPAY_BASE}/accounts`,
+    token,
+    'POST',
+    payload,
+  );
+}
+
 /** Resolves a transaction timestamp without defaulting today's entries into the future before noon.
  * @param date Business date in YYYY-MM-DD format.
  * @param time Local time of day.

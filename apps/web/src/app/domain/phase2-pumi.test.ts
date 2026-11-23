@@ -1,8 +1,21 @@
 /** Purpose: Verify exact local Pumi samples and content-based receipt matching. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLedger } from '../models/prototype-ledger';
 import { createDemoFixture } from '../data/demo-fixture';
 import { prepareTextDraft, prepareReceiptDraft } from './phase2-pumi';
+
+beforeEach(
+  /** Pin the test clock to 2026-11-11 18:00 +07:00 for deterministic Pumi sample assertions. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each Pumi test case. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 /** Register Pumi contracts. @returns No value. */
 describe('Pumi preparation', /** Pumi preparation. @returns Callback outcome or nothing. */ () => {
   /** Never invent a transaction for unsupported text. @returns No value. */

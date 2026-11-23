@@ -1,10 +1,11 @@
 /** Purpose: Reuse the shared header, sidebar and slide-in drawer shell for the Moderator Portal. */
 import { useState } from 'react';
 import type { JSX, ReactNode } from 'react';
+import { apiMode } from '../../app/data/api-client';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import type { LocalAccount } from '../../app/models/index';
 import avatar from '../../assets/avatar.png';
-import logo from '../../assets/pumo-logo.svg';
+import { BrandLogo } from '../../components/BrandLogo';
 import { Icon } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 
@@ -67,24 +68,28 @@ export function ModShell({
           <Icon name="wallet" />
           <span>Tài khoản</span>
         </a>
-        <a
-          href="#/mod/activity"
-          onClick={close}
-          className={path === '/mod/activity' ? 'active' : ''}
-          aria-current={path === '/mod/activity' ? 'page' : undefined}
-        >
-          <Icon name="calendar" />
-          <span>Nhật ký</span>
-        </a>
-        <a
-          href="#/mod/alerts"
-          onClick={close}
-          className={path === '/mod/alerts' ? 'active' : ''}
-          aria-current={path === '/mod/alerts' ? 'page' : undefined}
-        >
-          <Icon name="bell" />
-          <span>Cảnh báo</span>
-        </a>
+        {!apiMode && (
+          <>
+            <a
+              href="#/mod/activity"
+              onClick={close}
+              className={path === '/mod/activity' ? 'active' : ''}
+              aria-current={path === '/mod/activity' ? 'page' : undefined}
+            >
+              <Icon name="calendar" />
+              <span>Nhật ký</span>
+            </a>
+            <a
+              href="#/mod/alerts"
+              onClick={close}
+              className={path === '/mod/alerts' ? 'active' : ''}
+              aria-current={path === '/mod/alerts' ? 'page' : undefined}
+            >
+              <Icon name="bell" />
+              <span>Cảnh báo</span>
+            </a>
+          </>
+        )}
         <a
           href="#/mod/actions"
           onClick={close}
@@ -119,7 +124,7 @@ export function ModShell({
             className="brand"
             aria-label="Pumo · Mod Portal"
           >
-            <img src={logo} alt="Pumo" width={140} height={44} />
+            <BrandLogo className="brand-logo" width={140} height={44} />
           </a>
           <span className="mod-portal-pill">Mod Portal</span>
         </div>

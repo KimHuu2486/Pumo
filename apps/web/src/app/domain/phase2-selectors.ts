@@ -1,6 +1,8 @@
 /** Purpose: Derive all phase two balances, budgets, goals, quota and report values from ledger records. */
 import type { LedgerState, LedgerTransaction } from '../models/index';
 import type { TransactionFilter } from '../models/index';
+import { apiMode, businessNow } from '../data/api-client';
+import { getScenarioDate } from './dates';
 /** Derive source balance with linked snapshots as authority. @param state Ledger. @param id Source ID. @returns Balance. */
 export function getLedgerSourceBalance(state: LedgerState, id: string): number {
   for (const source of state.sources)
@@ -70,7 +72,8 @@ export function getLedgerSummary(state: LedgerState) {
       source.active &&
       source.status === 'active' &&
       (!source.excludeBalanceUntil ||
-        Date.parse(source.excludeBalanceUntil) <= Date.parse(state.demoNow))
+        Date.parse(source.excludeBalanceUntil) <=
+          Date.parse(apiMode ? state.demoNow : businessNow()))
     )
       assets += getLedgerSourceBalance(state, source.id);
   for (const purpose of state.purposes)
@@ -221,8 +224,26 @@ export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
   };
 }
 /** Read known post-upgrade manual usage without deriving unknown legacy creation times. @param state Ledger. @param day Execution date. @returns Known successful operations. */
-export function getManualUsage(state: LedgerState, day = '2026-11-11'): number {
+export function getManualUsage(
+  state: LedgerState,
+  day = getScenarioDate(),
+): number {
   return state.manualUsage[day] ?? 0;
+}
+/** Compute remaining whole days to restore an archived wallet against the active UTC+7 clock. @param state Ledger snapshot. @param wallet Archived source or purpose wallet. @returns Non-negative days left before expiration. */
+export function getWalletRestoreDaysRemaining(
+  state: LedgerState,
+  wallet: Pick<
+    LedgerState['sources'][number] | LedgerState['purposes'][number],
+    'status' | 'expiresAt'
+  >,
+): number {
+  if (wallet.status !== 'archived' || !wallet.expiresAt) return 0;
+  const now = apiMode ? state.demoNow : businessNow();
+  return Math.max(
+    0,
+    Math.ceil((Date.parse(wallet.expiresAt) - Date.parse(now)) / 86400000),
+  );
 }
 /** Derive goal progress and missing funds. @param state Ledger. @returns Goal views. */
 export function getLedgerGoals(state: LedgerState) {

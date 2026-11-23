@@ -68,6 +68,7 @@ export function GoogleLoginButton({
   const container = useRef<HTMLDivElement>(null);
   const callback = useRef(onCredential);
   const [failure, setFailure] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(
     /** Keeps the latest credential callback ref in sync. @returns No value. */ () => {
       callback.current = onCredential;
@@ -84,8 +85,10 @@ export function GoogleLoginButton({
           ) => {
             const { clientId } = config;
             if (!active) return;
-            if (!clientId)
-              throw new Error('Quản trị viên chưa bật đăng nhập bằng Google.');
+            if (!clientId) {
+              setUnavailable(true);
+              return;
+            }
             const identity = await loadIdentity();
             if (!active || !container.current) return;
             identity.initialize({
@@ -121,6 +124,9 @@ export function GoogleLoginButton({
   return (
     <div>
       <div ref={container} />
+      {unavailable && (
+        <p role="status">Quản trị viên chưa bật đăng nhập bằng Google.</p>
+      )}
       {failure && <p role="alert">{failure}</p>}
     </div>
   );

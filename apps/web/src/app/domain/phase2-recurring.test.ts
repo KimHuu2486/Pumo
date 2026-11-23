@@ -1,6 +1,19 @@
 /** Purpose: Exercise recurrence anchoring and finance-free lifecycle boundaries. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextDueDate } from './phase2-recurring';
+
+beforeEach(
+  /** Pin the test clock to 2026-11-11 18:00 +07:00 for deterministic recurring lifecycle assertions. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each recurring test case. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 
 describe('recurring calendar', /** Register anchoring cases. @returns No value. */ () => {
   it('clamps February then returns to the anchored month end', /** Verify calendar dates rather than payment dates. @returns No value. */ () => {

@@ -1,5 +1,4 @@
 /** Purpose: Edit history filters without changing applied results until valid. Input: current filter and fixture choices. Output: confirmed filter. */
-import { screenDate } from '../../app/data/api-client';
 import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import type {
@@ -7,7 +6,13 @@ import type {
   TransactionFilter,
 } from '../../app/models/index';
 import { validateRange } from '../../app/domain/prototype-selectors';
-import { getLatestReportDate, MIN_REPORT_DATE } from '../../app/domain/dates';
+import {
+  getLatestReportDate,
+  getScenarioDate,
+  MIN_REPORT_DATE,
+  startOfCalendarMonth,
+  startOfCalendarWeek,
+} from '../../app/domain/dates';
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
@@ -44,12 +49,16 @@ export function TransactionFilters({
   }
   /** Choose a calendar preset while keeping the actual day-level range editable. @param event Preset button. @returns Nothing. */
   function preset(event: React.MouseEvent<HTMLButtonElement>): void {
-    const today = screenDate('2026-11-11');
+    const today = getScenarioDate();
     const kind = event.currentTarget.dataset.period;
     setDraft({
       ...draft,
       from:
-        kind === 'day' ? today : kind === 'week' ? '2026-11-09' : '2026-11-01',
+        kind === 'day'
+          ? today
+          : kind === 'week'
+            ? startOfCalendarWeek(today)
+            : startOfCalendarMonth(today),
       to: today,
     });
     setError('');

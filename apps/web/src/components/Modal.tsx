@@ -21,6 +21,7 @@ export function Modal({
   variant = 'center',
 }: ModalProps): JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const dismissedRef = useRef(false);
   const titleId = useId();
   const handleDismiss = useEffectEvent(onClose);
 
@@ -31,6 +32,7 @@ export function Modal({
         return;
       }
 
+      dismissedRef.current = false;
       if (!dialog.open && typeof dialog.showModal === 'function') {
         dialog.showModal();
       }
@@ -39,9 +41,10 @@ export function Modal({
        * @returns No value.
        */
       function handleNativeClose(): void {
-        if (!dialog || dialog.open) {
+        if (!dialog || dialog.open || dismissedRef.current) {
           return;
         }
+        dismissedRef.current = true;
         dialog.returnValue = '';
         handleDismiss();
       }
@@ -99,12 +102,16 @@ export function Modal({
    * @returns No value.
    */
   function requestClose(): void {
+    if (dismissedRef.current) {
+      return;
+    }
+    dismissedRef.current = true;
     const dialog = dialogRef.current;
     if (dialog?.open && typeof dialog.close === 'function') {
+      dialog.returnValue = '';
       dialog.close();
-    } else {
-      onClose();
     }
+    onClose();
   }
 
   const classes = [

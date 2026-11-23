@@ -1,5 +1,5 @@
 /** Purpose: Encapsulate Recurring bounded-context HTTP API calls. */
-import { api } from '../../data/api-client';
+import { ApiError, PostWriteRefreshError, api } from '../../data/api-client';
 import type { RecurringCommand } from '../../domain/phase2-recurring';
 import type { LedgerState } from '../../models/index';
 import { buildTransactionPayload } from './ledger-api';
@@ -49,6 +49,14 @@ export function fetchSchedules(token: string): Promise<ApiScheduleDto[]> {
  */
 export function fetchOccurrences(token: string): Promise<ApiOccurrenceDto[]> {
   return api<ApiOccurrenceDto[]>(`${RECURRING_BASE}/occurrences`, token);
+}
+
+/** Triggers server-side generation of due and upcoming recurring occurrences.
+ * @param token Session token for the authenticated request.
+ * @returns Promise that settles when occurrence generation finishes.
+ */
+export function generateRecurringOccurrences(token: string): Promise<void> {
+  return api(`${RECURRING_BASE}/occurrences/generate`, token, 'POST');
 }
 
 /** Dispatches Recurring-owned schedule and occurrence commands.
@@ -101,7 +109,18 @@ export async function sendRecurringCommand(
         },
         existing ? 'PUT' : 'POST',
       );
-      await send('/occurrences/generate');
+      try {
+        await generateRecurringOccurrences(token);
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          throw failure;
+        }
+        throw new PostWriteRefreshError(
+          'Lịch định kỳ đã được máy chủ ghi nhận, nhưng chưa sinh được kỳ phát sinh mới. Bấm "Sinh lại kỳ và tải lại dữ liệu" để thử lại mà không tạo trùng lịch.',
+          failure,
+          'generate-occurrences',
+        );
+      }
       return true;
     }
     case 'pauseSchedule':

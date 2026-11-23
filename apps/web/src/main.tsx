@@ -3,8 +3,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { initializeNativeMobileShell } from './app/platform/native-bridge';
+import { initializeUiPreferences } from './app/platform/ui-preferences';
 import './styles.css';
 
+initializeUiPreferences();
 initializeNativeMobileShell();
 
 const container = document.getElementById('root');

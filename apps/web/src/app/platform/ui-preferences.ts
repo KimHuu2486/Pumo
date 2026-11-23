@@ -1,0 +1,377 @@
+/** Purpose: Persist, resolve and synchronize device-local theme and reduced-motion preferences across the web app. */
+import { useSyncExternalStore } from 'react';
+
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type ResolvedTheme = 'light' | 'dark';
+
+export interface UiPreferences {
+  theme: ThemePreference;
+  reducedMotion: boolean;
+}
+
+export interface UiPreferencesSnapshot extends UiPreferences {
+  resolvedTheme: ResolvedTheme;
+  systemReducedMotion: boolean;
+  effectiveReducedMotion: boolean;
+}
+
+export const UI_PREFERENCES_STORAGE_KEY = 'pumo.ui.preferences.v1';
+export const LIGHT_THEME_COLOR = '#00583b';
+export const DARK_THEME_COLOR = '#0c1310';
+
+const DEFAULT_PREFERENCES: UiPreferences = {
+  theme: 'system',
+  reducedMotion: false,
+};
+
+const listeners = new Set<() => void>();
+let initialized = false;
+let currentPreferences: UiPreferences = DEFAULT_PREFERENCES;
+let cachedSnapshot: UiPreferencesSnapshot | null = null;
+let colorSchemeQuery: MediaQueryList | null = null;
+let reducedMotionQuery: MediaQueryList | null = null;
+
+/** Checks whether a candidate value is a supported theme preference.
+ * @param value Candidate value read from storage.
+ * @returns Whether the value is a valid theme preference.
+ */
+function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'system' || value === 'light' || value === 'dark';
+}
+
+/** Reads whether the operating system currently prefers a dark color scheme.
+ * @returns True when the OS prefers dark colors.
+ */
+export function getSystemPrefersDark(): boolean {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return false;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+/** Reads whether the operating system currently requests reduced motion.
+ * @returns True when the OS requests reduced motion.
+ */
+export function getSystemPrefersReducedMotion(): boolean {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Resolves a theme preference against the current system dark-mode flag.
+ * @param preference Selected theme preference.
+ * @param systemDark Whether the operating system prefers dark colors.
+ * @returns Concrete light or dark theme token.
+ */
+export function resolveTheme(
+  preference: ThemePreference,
+  systemDark: boolean,
+): ResolvedTheme {
+  if (preference === 'dark') {
+    return 'dark';
+  }
+  if (preference === 'light') {
+    return 'light';
+  }
+  return systemDark ? 'dark' : 'light';
+}
+
+/** Parses stored UI preferences safely without throwing on malformed payloads.
+ * @param raw Serialized localStorage string.
+ * @returns Validated UI preferences with safe defaults.
+ */
+export function parseUiPreferences(raw: string | null): UiPreferences {
+  if (!raw) {
+    return { ...DEFAULT_PREFERENCES };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return { ...DEFAULT_PREFERENCES };
+    }
+    const candidate = parsed as Record<string, unknown>;
+    return {
+      theme: isThemePreference(candidate.theme) ? candidate.theme : 'system',
+      reducedMotion: candidate.reducedMotion === true,
+    };
+  } catch {
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+/** Reads UI preferences from device storage.
+ * @returns Stored or default UI preferences.
+ */
+export function readUiPreferences(): UiPreferences {
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_PREFERENCES };
+  }
+  try {
+    return parseUiPreferences(
+      window.localStorage.getItem(UI_PREFERENCES_STORAGE_KEY),
+    );
+  } catch {
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+/** Writes UI preferences to device storage safely.
+ * @param preferences Preferences to persist locally.
+ * @returns No value.
+ */
+function persistUiPreferences(preferences: UiPreferences): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      UI_PREFERENCES_STORAGE_KEY,
+      JSON.stringify(preferences),
+    );
+  } catch {
+    // Ignore storage quota or private-mode access errors.
+  }
+}
+
+/** Builds a memoized snapshot for React subscribers when state or media queries change.
+ * @returns Current synchronized UI preferences snapshot.
+ */
+function computeSnapshot(): UiPreferencesSnapshot {
+  const resolvedTheme = resolveTheme(
+    currentPreferences.theme,
+    getSystemPrefersDark(),
+  );
+  const systemReducedMotion = getSystemPrefersReducedMotion();
+  const effectiveReducedMotion =
+    currentPreferences.reducedMotion || systemReducedMotion;
+  if (
+    cachedSnapshot &&
+    cachedSnapshot.theme === currentPreferences.theme &&
+    cachedSnapshot.reducedMotion === currentPreferences.reducedMotion &&
+    cachedSnapshot.resolvedTheme === resolvedTheme &&
+    cachedSnapshot.systemReducedMotion === systemReducedMotion &&
+    cachedSnapshot.effectiveReducedMotion === effectiveReducedMotion
+  ) {
+    return cachedSnapshot;
+  }
+  cachedSnapshot = {
+    theme: currentPreferences.theme,
+    reducedMotion: currentPreferences.reducedMotion,
+    resolvedTheme,
+    systemReducedMotion,
+    effectiveReducedMotion,
+  };
+  return cachedSnapshot;
+}
+
+/** Applies the resolved theme and motion attributes to the document root and theme-color meta tag.
+ * @param preferences Preferences to apply to the document.
+ * @returns Applied resolved theme.
+ */
+export function applyUiPreferences(preferences: UiPreferences): ResolvedTheme {
+  const resolvedTheme = resolveTheme(preferences.theme, getSystemPrefersDark());
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    root.dataset.theme = resolvedTheme;
+    root.dataset.themePreference = preferences.theme;
+    root.dataset.reducedMotion = preferences.reducedMotion ? 'true' : 'false';
+    root.style.colorScheme = resolvedTheme;
+
+    const themeColorMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute(
+        'content',
+        resolvedTheme === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR,
+      );
+    }
+  }
+  return resolvedTheme;
+}
+
+/** Broadcasts preference or system-media updates to all subscribed components.
+ * @returns No value.
+ */
+function notifyListeners(): void {
+  cachedSnapshot = null;
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+/** Re-applies preferences when operating system color-scheme or reduced-motion media queries change.
+ * @returns No value.
+ */
+function handleMediaChange(): void {
+  applyUiPreferences(currentPreferences);
+  notifyListeners();
+}
+
+/** Re-synchronizes preferences when another browser tab writes to localStorage.
+ * @param event Storage mutation event from another tab.
+ * @returns No value.
+ */
+function handleStorageChange(event: StorageEvent): void {
+  if (event.key !== null && event.key !== UI_PREFERENCES_STORAGE_KEY) {
+    return;
+  }
+  currentPreferences = readUiPreferences();
+  applyUiPreferences(currentPreferences);
+  notifyListeners();
+}
+
+/** Attaches media query listeners cleanly across modern and legacy MediaQueryList implementations.
+ * @param mediaQuery Media query list to observe.
+ * @param listener Callback invoked when the media query match changes.
+ * @returns No value.
+ */
+function observeMediaQuery(
+  mediaQuery: MediaQueryList,
+  listener: () => void,
+): void {
+  if (typeof mediaQuery.addEventListener === 'function') {
+    mediaQuery.addEventListener('change', listener);
+  } else if (typeof mediaQuery.addListener === 'function') {
+    mediaQuery.addListener(listener);
+  }
+}
+
+/** Detaches media query listeners cleanly during teardown or test resets.
+ * @param mediaQuery Media query list to stop observing.
+ * @param listener Registered callback to remove.
+ * @returns No value.
+ */
+function unobserveMediaQuery(
+  mediaQuery: MediaQueryList,
+  listener: () => void,
+): void {
+  if (typeof mediaQuery.removeEventListener === 'function') {
+    mediaQuery.removeEventListener('change', listener);
+  } else if (typeof mediaQuery.removeListener === 'function') {
+    mediaQuery.removeListener(listener);
+  }
+}
+
+/** Initializes device UI preferences and attaches live OS media and storage listeners once.
+ * @returns Initialized UI preferences snapshot.
+ */
+export function initializeUiPreferences(): UiPreferencesSnapshot {
+  currentPreferences = readUiPreferences();
+  applyUiPreferences(currentPreferences);
+  if (!initialized && typeof window !== 'undefined') {
+    initialized = true;
+    if (typeof window.matchMedia === 'function') {
+      colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      reducedMotionQuery = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+      );
+      observeMediaQuery(colorSchemeQuery, handleMediaChange);
+      observeMediaQuery(reducedMotionQuery, handleMediaChange);
+    }
+    window.addEventListener('storage', handleStorageChange);
+  }
+  return computeSnapshot();
+}
+
+/** Updates the stored theme preference, applies it immediately and notifies subscribers.
+ * @param theme Next theme preference.
+ * @returns No value.
+ */
+export function setThemePreference(theme: ThemePreference): void {
+  currentPreferences = { ...currentPreferences, theme };
+  persistUiPreferences(currentPreferences);
+  applyUiPreferences(currentPreferences);
+  notifyListeners();
+}
+
+/** Updates the stored reduced-motion preference, applies it immediately and notifies subscribers.
+ * @param reducedMotion Whether in-app reduced motion should be forced on.
+ * @returns No value.
+ */
+export function setReducedMotionPreference(reducedMotion: boolean): void {
+  currentPreferences = { ...currentPreferences, reducedMotion };
+  persistUiPreferences(currentPreferences);
+  applyUiPreferences(currentPreferences);
+  notifyListeners();
+}
+
+/** Reports whether reduced motion is active via either the app toggle or the OS preference.
+ * @returns True when animations and smooth scrolling should be suppressed.
+ */
+export function isReducedMotionActive(): boolean {
+  if (typeof document !== 'undefined') {
+    if (document.documentElement.dataset.reducedMotion === 'true') {
+      return true;
+    }
+  }
+  return currentPreferences.reducedMotion || getSystemPrefersReducedMotion();
+}
+
+/** Returns the appropriate scroll behavior for deep-links and programmatic scrolling.
+ * @returns `'auto'` when reduced motion is active, otherwise `'smooth'`.
+ */
+export function preferredScrollBehavior(): ScrollBehavior {
+  return isReducedMotionActive() ? 'auto' : 'smooth';
+}
+
+/** Subscribes a listener to preference or OS theme/motion updates.
+ * @param listener Callback invoked on change.
+ * @returns Cleanup unsubscribe function.
+ */
+function subscribeUiPreferences(listener: () => void): () => void {
+  if (!initialized) {
+    initializeUiPreferences();
+  }
+  listeners.add(listener);
+  return /** Removes the listener from active subscribers. @returns No value. */ () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Exposes reactive theme and reduced-motion preferences with setters for UI controls.
+ * @returns Current snapshot and preference mutation handlers.
+ */
+export function useUiPreferences(): UiPreferencesSnapshot & {
+  setTheme: (theme: ThemePreference) => void;
+  setReducedMotion: (reducedMotion: boolean) => void;
+} {
+  const snapshot = useSyncExternalStore(
+    subscribeUiPreferences,
+    computeSnapshot,
+    computeSnapshot,
+  );
+  return {
+    ...snapshot,
+    setTheme: setThemePreference,
+    setReducedMotion: setReducedMotionPreference,
+  };
+}
+
+/** Resets internal preference listeners for isolated unit tests.
+ * @returns No value.
+ */
+export function resetUiPreferencesForTests(): void {
+  if (colorSchemeQuery) {
+    unobserveMediaQuery(colorSchemeQuery, handleMediaChange);
+    colorSchemeQuery = null;
+  }
+  if (reducedMotionQuery) {
+    unobserveMediaQuery(reducedMotionQuery, handleMediaChange);
+    reducedMotionQuery = null;
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('storage', handleStorageChange);
+  }
+  initialized = false;
+  currentPreferences = { ...DEFAULT_PREFERENCES };
+  cachedSnapshot = null;
+  listeners.clear();
+}

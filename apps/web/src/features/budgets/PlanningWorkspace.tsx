@@ -1,8 +1,8 @@
 /** Purpose: Unify budget monitoring, allocation operations, savings goals and period plan configuration in one cohesive workspace. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
-import { formatDate } from '../../app/domain/dates';
+import { addCalendarDays, formatDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import {
   applyFinance,
@@ -13,6 +13,7 @@ import {
   getLedgerSummary,
 } from '../../app/domain/phase2-selectors';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
+import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import type { BudgetPlan, LedgerState } from '../../app/models/index';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
@@ -30,6 +31,7 @@ interface PlanningProps {
   ledger: LedgerState;
   dispatch: (command: FinanceCommand) => Promise<void>;
   section?: 'budgets' | 'goals' | 'history';
+  initialPurposeId?: string;
   onQuickAllocate?: (purposeId?: string) => void;
 }
 
@@ -72,6 +74,7 @@ export function PlanningWorkspace({
   ledger,
   dispatch,
   section = 'budgets',
+  initialPurposeId,
   onQuickAllocate,
 }: PlanningProps): JSX.Element {
   const [mode, setMode] = useState<PlanningMode>(null);
@@ -81,7 +84,7 @@ export function PlanningWorkspace({
     amount: '',
     target: '',
     source: '',
-    date: '2026-12-01',
+    date: addCalendarDays(ledger.period.end, 1),
     cadence: 'month',
     color: '#00583b',
     icon: 'target',
@@ -100,10 +103,36 @@ export function PlanningWorkspace({
   )
     ? selectedPeriodId
     : ledger.period.id;
-  const [purposeId, setPurposeId] = useState('');
+  const viewedPeriod =
+    ledger.periods.find(
+      /** Matches the currently selected budget period.
+       * @param period Budget period.
+       * @returns Whether the period matches.
+       */
+      (period) => period.id === periodId,
+    ) ?? ledger.period;
+  const viewedPeriodStatus = viewedPeriod.closed
+    ? { label: 'Kỳ đã đóng', tone: 'phase2-badge--closed' }
+    : viewedPeriod.processed
+      ? { label: 'Đã cấp đầu kỳ', tone: '' }
+      : { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' };
+  const [purposeId, setPurposeId] = useState(initialPurposeId ?? '');
+  const focusedPurposeRef = useRef<HTMLElement | null>(null);
   const [operationId, setOperationId] = useState(
     /** Runs the callback for the current operation. @returns Result of the operation. */ () =>
       crypto.randomUUID(),
+  );
+
+  useEffect(
+    /** Scrolls a deep-linked purpose budget row into view. @returns No value. */ () => {
+      if (section === 'budgets' && initialPurposeId) {
+        focusedPurposeRef.current?.scrollIntoView({
+          block: 'center',
+          behavior: preferredScrollBehavior(),
+        });
+      }
+    },
+    [section, initialPurposeId],
   );
 
   const summary = getLedgerSummary(ledger);
@@ -414,15 +443,17 @@ export function PlanningWorkspace({
   let preview: ReturnType<typeof getLedgerSummary> | null = null;
   let previewError = '';
   if (mode) {
-    try {
-      preview = getLedgerSummary(
-        apiMode && mode === 'process-period'
-          ? ledger
-          : applyFinance(ledger, command()),
-      );
-    } catch (failure) {
-      previewError =
-        failure instanceof Error ? failure.message : 'Kiểm tra lại dữ liệu';
+    if (apiMode && mode === 'process-period') {
+      preview = summary;
+    } else {
+      try {
+        preview = getLedgerSummary(applyFinance(ledger, command()));
+      } catch (failure) {
+        if (!apiMode) {
+          previewError =
+            failure instanceof Error ? failure.message : 'Kiểm tra lại dữ liệu';
+        }
+      }
     }
   }
 
@@ -457,7 +488,6 @@ export function PlanningWorkspace({
     <section className={`phase2-workspace phase2-workspace--${section}`}>
       <PageHeader
         title="Kế hoạch"
-        subtitle={`Kỳ hiện tại: ${formatDate(ledger.period.start)} – ${formatDate(ledger.period.end)} · ${ledger.period.processed ? 'Đã cấp đầu kỳ' : 'Chờ xử lý đầu kỳ'}`}
         actions={
           section === 'budgets' ? (
             <>
@@ -590,18 +620,34 @@ export function PlanningWorkspace({
             <p>
               Đang thiếu {formatMoney(summary.shortfall)} để bảo đảm toàn bộ
               ngân sách chưa chi và quỹ mục tiêu.
+              {apiMode
+                ? ' Hãy thu hồi ngân sách dư hoặc rút từ mục tiêu để cân đối lại.'
+                : ''}
             </p>
           </div>
-          <button
-            type="button"
-            className="primary"
-            onClick={
-              /** Handles activation of this control. @returns No value. */ () =>
-                openMode('rebalance')
-            }
-          >
-            Xem phương án cấp lại
-          </button>
+          {apiMode ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  openMode('reclaim')
+              }
+            >
+              Thu hồi về chưa phân bổ
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  openMode('rebalance')
+              }
+            >
+              Xem phương án cấp lại
+            </button>
+          )}
         </div>
       )}
 
@@ -626,13 +672,13 @@ export function PlanningWorkspace({
 
           <section className="card budget-list">
             <div className="budget-list-heading">
-              <div>
-                <h2>Ngân sách theo mục đích</h2>
-                <p className="caption">
-                  Theo dõi hạn mức, chi tiêu thực tế và phần còn lại trong kỳ
-                </p>
-              </div>
+              <h2>Ngân sách theo mục đích</h2>
               <div className="budget-period-select">
+                <span
+                  className={`phase2-badge ${viewedPeriodStatus.tone}`.trim()}
+                >
+                  {viewedPeriodStatus.label}
+                </span>
                 <label htmlFor="budget-period-choice" className="sr-only">
                   Kỳ ngân sách
                 </label>
@@ -677,9 +723,11 @@ export function PlanningWorkspace({
                             : 'Chưa cấp';
                   const isCurrentPeriod = periodId === ledger.period.id;
 
+                  const isFocused = purpose.id === initialPurposeId;
                   return (
                     <article
-                      className={`budget-row ${budget.status}`}
+                      ref={isFocused ? focusedPurposeRef : undefined}
+                      className={`budget-row ${budget.status}${isFocused ? ' is-focused-target' : ''}`}
                       key={purpose.id}
                     >
                       <div className="budget-purpose-icon">
@@ -1030,6 +1078,12 @@ export function PlanningWorkspace({
                   <strong>{formatMoney(preview.unallocated)}</strong>
                 </p>
               </div>
+            )}
+            {apiMode && !preview && mode !== 'process-period' && (
+              <p className="caption">
+                Máy chủ sẽ kiểm tra điều kiện và cập nhật số liệu chính thức khi
+                bạn xác nhận.
+              </p>
             )}
             {previewError && <p className="caption">{previewError}</p>}
             {error && (

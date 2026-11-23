@@ -1,8 +1,21 @@
 /** Purpose: Preserve the actual creation timestamps of both manual transfer legs and linked counterparts. */
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPhase2Ledger } from '../data/phase2-fixture';
 import { applyFinance } from './phase2-finance';
 import { getLedgerSummary } from './phase2-selectors';
+
+beforeEach(
+  /** Pin the test clock to 2026-11-11 18:00 +07:00 for execution-day quota checks. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each transfer timestamp check. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 /** Keep a user-entered nondefault time on both manual legs without changing quota semantics. @returns Nothing. */
 function manualTime(): void {
   const state = createPhase2Ledger();

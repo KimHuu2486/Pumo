@@ -39,6 +39,18 @@ export function recognizePumiTextDraft(
   });
 }
 
+/** Fetches a persisted Pumi transaction draft by ID.
+ * @param token Session token for the authenticated request.
+ * @param draftId Pumi draft ID.
+ * @returns Draft summary DTO.
+ */
+export function fetchPumiDraft(
+  token: string,
+  draftId: string,
+): Promise<ApiPumiDraftDto> {
+  return api<ApiPumiDraftDto>(`${PUMI_BASE}/drafts/${draftId}`, token);
+}
+
 /** Submits a single reviewed image to the authenticated receipt OCR endpoint.
  * @param token Session token for the authenticated request.
  * @param requestId Client-generated ID used to deduplicate the operation.

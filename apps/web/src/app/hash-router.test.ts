@@ -24,7 +24,8 @@ function parseFilters(): void {
 function allowlist(): void {
   expect(isRoute('/overview')).toBe(true);
   expect(isRoute('/reports')).toBe(true);
+  expect(isRoute('/settings')).toBe(true);
   expect(isRoute('https://example.com')).toBe(false);
   expect(isRoute('//example.com')).toBe(false);
-  expect(isRoute('/settings')).toBe(false);
+  expect(isRoute('/unknown-route')).toBe(false);
 }
