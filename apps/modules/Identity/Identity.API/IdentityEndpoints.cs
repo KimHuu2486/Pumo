@@ -116,8 +116,7 @@ public static class IdentityEndpoints
 {
     private static string ReadDeviceId(HttpContext context) =>
         Guid.TryParseExact(context.Request.Cookies["pumo-device"], "N", out var id)
-            ? id.ToString("N")
-            : Guid.NewGuid().ToString("N");
+            ? id.ToString("N") : Guid.NewGuid().ToString("N");
 
     private sealed record GoogleLoginRequest(string Credential);
 
@@ -151,33 +150,22 @@ public static class IdentityEndpoints
         {
             if (!isOtpEmailReady())
             {
-                return Results.Problem(
-                    "Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
+                return Results.Problem("Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            try
-            {
-                return await next(context);
-            }
+            try { return await next(context); }
             catch (OtpDeliveryException)
             {
-                return Results.Problem(
-                    "Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
+                return Results.Problem("Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         });
-
         routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
 
         otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, CancellationToken ct) =>
         {
-            await verification.RequestCodeAsync(
-                request.Email,
-                request.Name,
-                request.Password,
-                false,
-                ct,
+            await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,
                 (issued, token) => sendOtp(issued, false, token));
             return Results.NoContent();
         });
@@ -187,12 +175,7 @@ public static class IdentityEndpoints
 
         otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
         {
-            await verification.RequestCodeAsync(
-                request.Email,
-                null,
-                null,
-                true,
-                ct,
+            await verification.RequestCodeAsync(request.Email, null, null, true, ct,
                 (issued, token) => sendOtp(issued, true, token));
             return Results.NoContent();
         });
@@ -212,52 +195,28 @@ public static class IdentityEndpoints
             return FinishLogin(context, deviceId, session, key);
         }).Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
-        routes.MapPost("/google", async (
-            GoogleLoginRequest request,
-            SessionService sessions,
-            SymmetricSecurityKey key,
-            HttpContext context,
-            CancellationToken ct) =>
+        routes.MapPost("/google", async (GoogleLoginRequest request, SessionService sessions,
+            SymmetricSecurityKey key, HttpContext context, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(googleClientId))
-            {
-                return Results.Problem("Đăng nhập Google chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
-            }
-
+                return Results.Problem("Đăng nhập Google chưa được cấu hình.", statusCode: 503);
             if (string.IsNullOrWhiteSpace(request.Credential) || request.Credential.Length > 16384)
-            {
                 return Results.Unauthorized();
-            }
-
             GoogleJsonWebSignature.Payload identity;
             try
             {
-                identity = await GoogleJsonWebSignature.ValidateAsync(
-                    request.Credential,
+                identity = await GoogleJsonWebSignature.ValidateAsync(request.Credential,
                     new GoogleJsonWebSignature.ValidationSettings { Audience = [googleClientId] });
             }
-            catch (InvalidJwtException)
-            {
-                return Results.Unauthorized();
-            }
-
+            catch (InvalidJwtException) { return Results.Unauthorized(); }
             if (!identity.EmailVerified || string.IsNullOrWhiteSpace(identity.Subject) || string.IsNullOrWhiteSpace(identity.Email))
-            {
                 return Results.Unauthorized();
-            }
-
-            var authoritative =
-                identity.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase) ||
+            var authoritative = identity.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase) ||
                 identity.Email.EndsWith("@googlemail.com", StringComparison.OrdinalIgnoreCase) ||
                 !string.IsNullOrWhiteSpace(identity.HostedDomain);
             var deviceId = ReadDeviceId(context);
-            var session = await sessions.LoginGoogleAsync(
-                identity.Subject,
-                identity.Email,
-                identity.Name,
-                authoritative,
-                deviceId,
-                ct);
+            var session = await sessions.LoginGoogleAsync(identity.Subject, identity.Email, identity.Name,
+                authoritative, deviceId, ct);
             return FinishLogin(context, deviceId, session, key);
         }).Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
@@ -308,10 +267,9 @@ public static class IdentityEndpoints
     }
 }
 
-/// <summary>Exception thrown when outbound OTP email delivery fails.</summary>
+internal sealed record RegisterAccountRequest(string Email, string Name, string Password);
 public sealed class OtpDeliveryException(Exception cause) : Exception("OTP email delivery failed.", cause);
 
-internal sealed record RegisterAccountRequest(string Email, string Name, string Password);
 internal sealed record ConfirmOtpRequest(string Email, string Code, string? NewPassword);
 internal sealed record RequestResetRequest(string Email);
 internal sealed record LoginAccountRequest(string Email, string Password, bool Moderator = false);

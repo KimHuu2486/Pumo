@@ -142,7 +142,19 @@ if (!string.IsNullOrWhiteSpace(connectionString) && app.Configuration.GetValue<b
     await scope.ServiceProvider.GetRequiredService<PumiDbContext>().Database.MigrateAsync();
 }
 
-// TODO (Identity): Enable moderator bootstrap after implementing its write use case.
+var bootstrapModEmail = app.Configuration["Mod:BootstrapEmail"];
+var bootstrapModPassword = app.Configuration["Mod:BootstrapPassword"];
+if (!string.IsNullOrWhiteSpace(connectionString) &&
+    !string.IsNullOrWhiteSpace(bootstrapModEmail) &&
+    !string.IsNullOrWhiteSpace(bootstrapModPassword))
+{
+    await using var seedScope = app.Services.CreateAsyncScope();
+    var bootstrapModName = app.Configuration["Mod:BootstrapName"] ?? "Quản trị viên Pumo";
+    await seedScope.ServiceProvider
+        .GetRequiredService<ModerationService>()
+        .EnsureBootstrapModeratorAsync(bootstrapModEmail, bootstrapModPassword, bootstrapModName);
+}
+
 app.UsePumoExceptionHandling();
 app.UseCors("PumoClients");
 
