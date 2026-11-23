@@ -1,4 +1,5 @@
 /** Purpose: Define the persistence-agnostic Workspace Gateway port unifying HTTP API and local sandbox adapters. */
+import type { PostWriteRecoveryAction } from '../data/api-client';
 import type { AccountCommand, AccountResult } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
 import type { RecurringCommand } from '../domain/phase2-recurring';
@@ -41,6 +42,15 @@ export interface IWorkspaceGateway {
 
   /** Polls latest notifications without reloading the full financial state. */
   pollNotifications?(token: string): Promise<LedgerState['notifications']>;
+
+  /** Clears the active persisted session token without calling logout API. */
+  clearSession?(): Promise<WorkspaceSnapshot>;
+
+  /** Retries a failed post-write follow-up operation (such as occurrence generation) and reloads workspace data. */
+  retryPendingRecovery?(
+    action: PostWriteRecoveryAction,
+    token: string,
+  ): Promise<WorkspaceSnapshot>;
 
   /** Upgrades a legacy v1 local ledger snapshot when running in sandbox mode. */
   upgradeLegacy?(migrationRaw: string): Promise<WorkspaceSnapshot>;

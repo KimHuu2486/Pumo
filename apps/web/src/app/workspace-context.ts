@@ -10,6 +10,7 @@ import type {
 import type { AccountCommand, AccountResult } from './domain/phase2-accounts';
 import type { FinanceCommand } from './domain/phase2-finance';
 import type { RecurringCommand } from './domain/phase2-recurring';
+import type { PostWriteRecoveryAction } from './data/api-client';
 import type { TestScenario } from './data/phase2-test-fixtures';
 
 /** Shared workspace state and typed command dispatchers exposed to feature views. */
@@ -20,9 +21,14 @@ export interface WorkspaceContextValue {
   token: string;
   loading: boolean;
   error: string;
+  errorPhase: '' | 'post-login' | 'reload';
   stale: boolean;
+  staleMessage: string;
+  pendingRecovery: PostWriteRecoveryAction | null;
   migrationRaw: string | null;
   reload: () => Promise<void>;
+  refreshAfterWrite: () => Promise<void>;
+  clearSession: () => Promise<void>;
   upgrade: () => Promise<void>;
   dispatchAccount: (command: AccountCommand) => Promise<AccountResult>;
   dispatchFinance: (command: FinanceCommand) => Promise<LedgerState>;

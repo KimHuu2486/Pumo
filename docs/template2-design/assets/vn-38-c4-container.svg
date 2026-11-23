@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="810" viewBox="0 0 1320 810">
+  <defs>
+</defs>
+  <rect width="1320" height="810" fill="#FFFFFF" />
+  <text x="660" y="40" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="24" font-weight="800" fill="#0F172A">C4 CONTAINER - CÁC KHỐI TRIỂN KHAI CỦA PUMO</text>
+  <text x="660" y="64" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14" font-weight="600" fill="#475569">Cloudflare Pages, Render (.NET 10 Docker), Supabase PostgreSQL</text>
+
+  <!-- System Boundary -->
+  <rect x="34" y="88" width="760" height="630" rx="14" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.4" stroke-dasharray="9 5" />
+  <rect x="52" y="100" width="230" height="30" rx="6" fill="#0C4A6E" />
+  <text x="167" y="120" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13.5" font-weight="800" fill="#FFFFFF">RANH GIỚI HỆ THỐNG PUMO</text>
+
+  <!-- Client Containers (White card, solid Emerald border) -->
+  <g>
+  <rect x="68" y="154" width="326" height="94" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" />
+  <line x1="68" y1="188" x2="394" y2="188" stroke="#0C4A6E" stroke-width="1.6" />
+  <text x="231" y="176" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Web / PWA (Cloudflare Pages)</text>
+  <text x="231" y="223" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">React 19, TypeScript, Vite 8, OAuth Popup</text>
+</g>
+  <g>
+  <rect x="434" y="154" width="326" height="94" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" />
+  <line x1="434" y1="188" x2="760" y2="188" stroke="#0C4A6E" stroke-width="1.6" />
+  <text x="597" y="176" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Ứng dụng di động (Capacitor)</text>
+  <text x="597" y="223" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Android / iOS dùng chung mã React</text>
+</g>
+
+  <path d="M 231 248 V 292 H 360 V 332" fill="none" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="360.0,334.0 354.8,323.0 365.2,323.0" fill="#0C4A6E" />
+  <path d="M 597 248 V 292 H 468 V 332" fill="none" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="468.0,334.0 462.8,323.0 473.2,323.0" fill="#0C4A6E" />
+  <g>
+  <rect x="260.1" y="280" width="307.8" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="414" y="295" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Gọi REST API qua HTTPS / JSON + JWT Bearer</text>
+</g>
+
+  <!-- Core API Container (Solid Emerald) -->
+  <rect x="114" y="336" width="600" height="136" rx="14" fill="#0C4A6E" />
+  <text x="414" y="378" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="800" fill="#FFFFFF">Pumo.Api (Render Docker, .NET 10)</text>
+  <text x="414" y="408" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14" font-weight="600" fill="#E0F2FE">ASP.NET Core Minimal APIs - Modular Monolith (6 Module)</text>
+  <text x="414" y="436" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#FFFFFF">Xác thực JWT, AES-256-GCM Token, Tác vụ nền, Auto Migration</text>
+
+  <line x1="414.0" y1="472.0" x2="414.0" y2="547.0" stroke="#0C4A6E" stroke-width="2.6" /><polygon points="414.0,556.0 408.8,545.0 419.2,545.0" fill="#0C4A6E" />
+  <g>
+  <rect x="256.65" y="502" width="314.7" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="414" y="517" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Đọc, ghi qua EF Core / Npgsql (SSL Require)</text>
+</g>
+
+  <!-- PostgreSQL Container -->
+  <path d="M 154 576 C 154 556 674 556 674 576 V 672 C 674 692 154 692 154 672 Z" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.5" />
+  <ellipse cx="414" cy="576" rx="260" ry="18" fill="#0C4A6E" />
+  <text x="414" y="581" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#FFFFFF">PostgreSQL 18 / Supabase (pumo)</text>
+  <text x="414" y="632" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">1 cơ sở dữ liệu, 6 schema, 22 bảng</text>
+  <text x="414" y="658" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">identity, ledger (gồm bank_connections), planning, recurring, notifications, pumi</text>
+
+  <!-- External Systems Column (Dashed Emerald) -->
+  <text x="1135" y="114" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="16" font-weight="800" fill="#0C4A6E">HỆ THỐNG BÊN NGOÀI</text>
+
+  <g>
+  <rect x="985" y="140" width="300" height="96" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="985" y1="174" x2="1285" y2="174" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="1135" y="162" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Google OAuth 2.0</text>
+  <text x="1135" y="210" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Xác thực Google ID Token</text>
+</g>
+  <g>
+  <rect x="985" y="272" width="300" height="96" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="985" y1="306" x2="1285" y2="306" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="1135" y="294" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Google Gemini API</text>
+  <text x="1135" y="342" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Nhận diện văn bản &amp; OCR hóa đơn</text>
+</g>
+  <g>
+  <rect x="985" y="404" width="300" height="108" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="985" y1="438" x2="1285" y2="438" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="1135" y="426" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">SePay Open Banking</text>
+  <text x="1135" y="480" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">OAuth 2.0 đa user, API &amp; Webhook</text>
+</g>
+  <g>
+  <rect x="985" y="560" width="300" height="96" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="985" y1="594" x2="1285" y2="594" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="1135" y="582" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Brevo Email API</text>
+  <text x="1135" y="630" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Gửi OTP &amp; thông báo (HTTPS 443)</text>
+</g>
+
+  <path d="M 714 358 H 824 V 188 H 979" fill="none" stroke="#0C4A6E" stroke-width="2.4" /><polygon points="981.0,188.0 970.0,193.2 970.0,182.8" fill="#0C4A6E" />
+  <g>
+  <rect x="818" y="158" width="156" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="896" y="173" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">OAuth 2.0 / ID Token</text>
+</g>
+
+  <path d="M 714 386 H 848 V 320 H 979" fill="none" stroke="#0C4A6E" stroke-width="2.4" /><polygon points="981.0,320.0 970.0,325.2 970.0,314.8" fill="#0C4A6E" />
+  <g>
+  <rect x="843.8" y="290" width="128.4" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="908" y="305" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Gemini HTTPS API</text>
+</g>
+
+  <line x1="714.0" y1="426.0" x2="972.0" y2="426.0" stroke="#0C4A6E" stroke-width="2.4" /><polygon points="981.0,426.0 970.0,431.2 970.0,420.8" fill="#0C4A6E" />
+  <g>
+  <rect x="775.45" y="397" width="149.1" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="850" y="412" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">OAuth 2.0 &amp; Đồng bộ</text>
+</g>
+
+  <line x1="985.0" y1="458.0" x2="727.0" y2="458.0" stroke="#0C4A6E" stroke-width="2.4" stroke-dasharray="6 3" /><polygon points="718.0,458.0 729.0,452.8 729.0,463.2" fill="#0C4A6E" />
+  <g>
+  <rect x="765.1" y="466" width="169.8" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="850" y="481" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Webhook (Apikey riêng)</text>
+</g>
+
+  <path d="M 696 472 V 608 H 979" fill="none" stroke="#0C4A6E" stroke-width="2.4" /><polygon points="981.0,608.0 970.0,613.2 970.0,602.8" fill="#0C4A6E" />
+  <g>
+  <rect x="763.3" y="596" width="197.4" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="862" y="611" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">HTTPS 443 - Brevo REST API</text>
+</g>
+
+  <g>
+  <rect x="34" y="744" width="1252" height="44" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.4" />
+  <rect x="84.3" y="758" width="18" height="16" rx="4" fill="#0C4A6E" />
+  <text x="110.3" y="771" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Khối máy chủ &amp; CSDL lõi</text>
+<rect x="320.5" y="758" width="18" height="16" rx="4" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" />
+  <text x="346.5" y="771" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Ứng dụng Client (Pages / Mobile)</text>
+<rect x="623.3" y="758" width="18" height="16" rx="4" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="4 2" />
+  <text x="649.3" y="771" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Hệ thống bên ngoài</text>
+<line x1="822.5" y1="766" x2="842.5" y2="766" stroke="#0C4A6E" stroke-width="2.6" />
+  <text x="848.5" y="771" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Luồng gọi trực tiếp</text>
+<line x1="1029.1" y1="766" x2="1049.1" y2="766" stroke="#0C4A6E" stroke-width="2.6" stroke-dasharray="5 3" />
+  <text x="1055.1" y="771" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Webhook đẩy về Pumo</text>
+</g>
+</svg>

@@ -2,11 +2,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FormEvent, JSX } from 'react';
 import {
-  api,
-  apiMode,
-  businessNow,
-  screenDate,
-} from '../../app/data/api-client';
+  completeSePayOAuth,
+  createXePayAccount,
+  disconnectSePayConnection,
+  fetchProviderBankAccounts,
+  fetchSePayStatus,
+  startSePayOAuth,
+  type ApiSePayStatusDto,
+  type ApiXePayAccountDto,
+} from '../../app/adapters/http/ledger-api';
+import { apiMode, businessNow, businessTime } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import {
   applyFinance,
@@ -18,6 +24,7 @@ import {
   getLedgerSourceBalance,
   getLedgerSummary,
   getManualUsage,
+  getWalletRestoreDaysRemaining,
 } from '../../app/domain/phase2-selectors';
 import type {
   LedgerPurpose,
@@ -37,6 +44,7 @@ import {
   type SePayOAuthCallbackPayload,
 } from '../../app/platform/sepay-oauth';
 import { useWorkspace } from '../../app/use-workspace';
+import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
@@ -84,18 +92,21 @@ const catalog = [
     name: 'Ngân hàng A',
     balance: 500000,
     sourceType: 'bank' as const,
+    hasAuthoritativeBalance: true,
   },
   {
     id: 'bank-b',
     name: 'Ngân hàng B',
     balance: 300000,
     sourceType: 'bank' as const,
+    hasAuthoritativeBalance: true,
   },
   {
     id: 'ewallet',
     name: 'Ví điện tử',
     balance: 250000,
     sourceType: 'ewallet' as const,
+    hasAuthoritativeBalance: true,
   },
 ];
 
@@ -125,6 +136,8 @@ export function WalletManager({
 
   const goalId =
     query?.get('action') === 'expense' ? (query.get('goalId') ?? '') : '';
+  const focusedSourceId = query?.get('sourceId') ?? '';
+  const focusedSourceRef = useRef<HTMLElement | null>(null);
   const routeKey =
     transactionIdFromQuery(query) || (goalId ? `goal:${goalId}` : '');
   const transactionId = query?.get('transactionId') ?? '';
@@ -184,6 +197,18 @@ export function WalletManager({
     [section, reload],
   );
 
+  useEffect(
+    /** Scrolls a deep-linked source wallet card into view. @returns No value. */ () => {
+      if (section === 'sources' && focusedSourceId) {
+        focusedSourceRef.current?.scrollIntoView({
+          block: 'center',
+          behavior: preferredScrollBehavior(),
+        });
+      }
+    },
+    [section, focusedSourceId],
+  );
+
   const reviewWarningId = useId();
   let candidate: LedgerState | undefined;
   let reviewError = '';
@@ -191,7 +216,9 @@ export function WalletManager({
     try {
       candidate = applyFinance(ledger, review);
     } catch (failure) {
-      reviewError = failureMessage(failure);
+      if (!apiMode) {
+        reviewError = failureMessage(failure);
+      }
     }
   }
   const pausedPurpose =
@@ -252,7 +279,9 @@ export function WalletManager({
    * @returns Promise that settles when the operation finishes.
    */
   async function preview(command: FinanceCommand): Promise<void> {
-    applyFinance(ledger, command);
+    if (!apiMode) {
+      applyFinance(ledger, command);
+    }
     setReview(command);
     setError('');
   }
@@ -416,7 +445,7 @@ export function WalletManager({
               : `${batchId}-movement`,
           type: income ? 'income' : 'expense',
           amount,
-          occurredAt: '2026-11-11T18:00:00+07:00',
+          occurredAt: businessNow(),
           note: income
             ? 'Nhận chuyển khoản mẫu sau liên kết'
             : activeScenario === 'small-expense'
@@ -435,9 +464,11 @@ export function WalletManager({
    */
   function sourceCard(source: LedgerSource): JSX.Element {
     const balance = getLedgerSourceBalance(ledger, source.id);
+    const isFocused = source.id === focusedSourceId;
     return (
       <article
-        className="card phase2-wallet wallet-card-clean"
+        ref={isFocused ? focusedSourceRef : undefined}
+        className={`card phase2-wallet wallet-card-clean${isFocused ? ' is-focused-target' : ''}`}
         style={{ '--wallet-color': source.color } as CSSProperties}
         key={source.id}
       >
@@ -659,19 +690,23 @@ export function WalletManager({
                   >
                     {purpose.active ? 'Tạm ngưng sử dụng' : 'Kích hoạt lại'}
                   </button>
-                  <hr className="popover-divider" />
-                  <button
-                    type="button"
-                    className="popover-action-item popover-action-danger"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () => {
-                        closeMenu();
-                        triggerLifecycle(purpose.id, 'archive');
-                      }
-                    }
-                  >
-                    Lưu trữ / Xóa ví
-                  </button>
+                  {!apiMode && (
+                    <>
+                      <hr className="popover-divider" />
+                      <button
+                        type="button"
+                        className="popover-action-item popover-action-danger"
+                        onClick={
+                          /** Handles activation of this control. @returns No value. */ () => {
+                            closeMenu();
+                            triggerLifecycle(purpose.id, 'archive');
+                          }
+                        }
+                      >
+                        Lưu trữ / Xóa ví
+                      </button>
+                    </>
+                  )}
                 </div>
               )
             }
@@ -722,15 +757,7 @@ export function WalletManager({
    * @returns Rendered interface.
    */
   function archivedCard(wallet: Wallet): JSX.Element {
-    const days = wallet.expiresAt
-      ? Math.max(
-          0,
-          Math.ceil(
-            (Date.parse(wallet.expiresAt) - Date.parse(ledger.demoNow)) /
-              86400000,
-          ),
-        )
-      : 0;
+    const days = getWalletRestoreDaysRemaining(ledger, wallet);
     const recoverable = wallet.status === 'archived' && days > 0;
     return (
       <article className="card phase2-wallet wallet-card-clean" key={wallet.id}>
@@ -837,19 +864,26 @@ export function WalletManager({
         mutable =
           source.status === 'active' &&
           source.mode === 'manual' &&
-          selectedTransaction.origin !== 'sync';
+          selectedTransaction.origin !== 'sync' &&
+          !(apiMode && selectedTransaction.internal);
       }
     }
   }
+
+  const sandboxQuotaBadge = apiMode ? null : (
+    <span className="phase2-badge header-quota-badge">
+      {getManualUsage(ledger, getScenarioDate())}/200 thao tác hôm nay
+    </span>
+  );
 
   return (
     <div className="phase2-workspace">
       <PageHeader
         title="Ví & Giao dịch"
-        subtitle={`Nguồn tiền thực tế, ví mục đích & lịch sử thu chi · ${getManualUsage(ledger)}/200 thao tác hôm nay`}
         actions={
           section === 'sources' ? (
             <>
+              {sandboxQuotaBadge}
               <button
                 type="button"
                 className="secondary"
@@ -882,18 +916,22 @@ export function WalletManager({
               </button>
             </>
           ) : section === 'purposes' ? (
-            <button
-              type="button"
-              className="primary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  openDialog('purpose')
-              }
-            >
-              + Tạo ví mục đích
-            </button>
+            <>
+              {sandboxQuotaBadge}
+              <button
+                type="button"
+                className="primary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('purpose')
+                }
+              >
+                + Tạo ví mục đích
+              </button>
+            </>
           ) : section === 'transactions' ? (
             <>
+              {sandboxQuotaBadge}
               <button
                 type="button"
                 className="secondary"
@@ -915,7 +953,9 @@ export function WalletManager({
                 Chuyển giữa ví
               </button>
             </>
-          ) : undefined
+          ) : (
+            sandboxQuotaBadge
+          )
         }
       />
 
@@ -1159,8 +1199,9 @@ export function WalletManager({
               ) : (
                 <div className="phase2-list">
                   <p className="muted">
-                    Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép
-                    xem.
+                    {apiMode && selectedTransaction.internal
+                      ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
+                      : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
                   </p>
                   <p>
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong> ·{' '}
@@ -1245,7 +1286,7 @@ export function WalletManager({
                     /** Handles activation of this control. @returns No value. */ () =>
                       void confirm()
                   }
-                  disabled={pending || !candidate}
+                  disabled={pending || (!apiMode && !candidate)}
                 >
                   {pending
                     ? 'Đang lưu…'
@@ -1326,10 +1367,15 @@ function ImpactPreview({
         ? 'Tạo đối ứng thủ công, cập nhật số dư ví đó và loại cả hai phía khỏi báo cáo thu chi.'
         : 'Ghép hai giao dịch đã có và loại cả hai phía khỏi báo cáo thu chi.';
   if (command.type === 'linkSource')
-    explanation =
-      'MÔ PHỎNG CỤC BỘ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.';
+    explanation = !apiMode
+      ? 'MÔ PHỎNG CỤC BỘ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.'
+      : command.initialBalance !== undefined
+        ? `Liên kết SePay với số dư khởi tạo ${formatMoney(command.initialBalance)} (chỉ thiết lập một lần lúc liên kết). Các giao dịch mới sau thời điểm này sẽ tự cộng/trừ vào số dư ví.`
+        : 'Liên kết tài khoản ngân hàng: thay số dư hiện tại bằng số dư xác nhận từ ngân hàng, không tạo thu nhập. Lịch sử thủ công cũ được giữ và chỉ đọc.';
   if (command.type === 'receiveSyncBatch')
-    explanation = `MÔ PHỎNG CỤC BỘ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
+    explanation = apiMode
+      ? 'Đồng bộ biến động và số dư mới nhất từ XePay.'
+      : `MÔ PHỎNG CỤC BỘ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
   if (command.type === 'classifyTransaction')
     explanation =
       'Giữ nguyên số dư nguồn đồng bộ; phân loại đúng kỳ của ngày giao dịch.';
@@ -1377,22 +1423,31 @@ function ImpactPreview({
         </p>
       )}
       <p className="muted">{explanation}</p>
-      <p>
-        Tài sản: {formatMoney(original.assets)} →{' '}
-        <strong>{formatMoney(next.assets)}</strong>
-      </p>
-      <p>
-        Tiền đã dành: {formatMoney(original.reserved)} →{' '}
-        <strong>{formatMoney(next.reserved)}</strong>
-      </p>
-      <p>
-        Chưa phân bổ: {formatMoney(original.unallocated)} →{' '}
-        <strong>{formatMoney(next.unallocated)}</strong>
-      </p>
-      {next.shortfall > 0 && (
-        <p className="warning">
-          Thiếu hụt sau thay đổi: {formatMoney(next.shortfall)}
+      {apiMode && !after ? (
+        <p className="caption">
+          Ảnh hưởng chính thức sẽ được máy chủ tính toán và xác nhận khi bạn
+          lưu.
         </p>
+      ) : (
+        <>
+          <p>
+            Tài sản: {formatMoney(original.assets)} →{' '}
+            <strong>{formatMoney(next.assets)}</strong>
+          </p>
+          <p>
+            Tiền đã dành: {formatMoney(original.reserved)} →{' '}
+            <strong>{formatMoney(next.reserved)}</strong>
+          </p>
+          <p>
+            Chưa phân bổ: {formatMoney(original.unallocated)} →{' '}
+            <strong>{formatMoney(next.unallocated)}</strong>
+          </p>
+          {next.shortfall > 0 && (
+            <p className="warning">
+              Thiếu hụt sau thay đổi: {formatMoney(next.shortfall)}
+            </p>
+          )}
+        </>
       )}
       {before.sources.map(balanceRow)}
       {before.purposes.map(budgetRow)}
@@ -1481,6 +1536,7 @@ function WalletForm({
   });
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const operationIdRef = useRef<string>(crypto.randomUUID());
 
   /** Handles change for the current view.
    * @param event Event dispatched by the current control.
@@ -1489,6 +1545,7 @@ function WalletForm({
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
+    operationIdRef.current = crypto.randomUUID();
     setDraft({ ...draft, [event.target.name]: event.target.value });
     setError('');
   }
@@ -1509,7 +1566,7 @@ function WalletForm({
     if (pending) return;
     setError('');
     try {
-      const operationId = crypto.randomUUID();
+      const operationId = operationIdRef.current;
       let command: FinanceCommand;
       if (kind === 'source')
         command = wallet
@@ -1549,7 +1606,13 @@ function WalletForm({
               name: draft.name,
               kind: draft.purposeType as 'income' | 'expense',
             };
-      applyFinance(ledger, command);
+      if (apiMode) {
+        if (!draft.name.trim()) {
+          throw new Error('Vui lòng nhập tên ví.');
+        }
+      } else {
+        applyFinance(ledger, command);
+      }
       setPending(true);
       await onSave(command);
     } catch (failure) {
@@ -1768,19 +1831,12 @@ function CustomizeForm({
   );
 }
 
-interface SePayStatusDto {
-  oAuthEnabled: boolean;
-  xePayEnabled: boolean;
-  connected: boolean;
-  connectedAt: string | null;
-  webhookRegistered: boolean;
-}
-
 interface LinkAccountOption {
   id: string;
   name: string;
   balance: number;
   sourceType: 'bank' | 'ewallet';
+  hasAuthoritativeBalance: boolean;
 }
 
 /** Maps a bank provider account snapshot into a wallet link option.
@@ -1790,7 +1846,7 @@ interface LinkAccountOption {
  */
 function mapProviderAccount(
   provider: 'sepay' | 'xepay',
-  row: { id: string; name: string; balanceVnd: number },
+  row: ApiXePayAccountDto,
 ): LinkAccountOption {
   return {
     id: row.id,
@@ -1801,10 +1857,26 @@ function mapProviderAccount(
       ['nono', 'zolapay', 'shopipay'].includes(row.id.split('-')[0] ?? '')
         ? 'ewallet'
         : 'bank',
+    hasAuthoritativeBalance: row.hasAuthoritativeBalance ?? true,
   };
 }
 
-let inFlightSePayComplete: Promise<SePayStatusDto> | null = null;
+/** Parses a non-negative whole-VND initial balance entered during wallet link initialization.
+ * @param raw Raw text entered by the user.
+ * @returns Non-negative integer VND or null when invalid.
+ */
+function parseInitialLinkBalance(raw: string): number | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (!/^(?:\d+|[1-9]\d{0,2}(?:[.,]\d{3})+)$/.test(cleaned)) return null;
+  const value = Number(cleaned.replaceAll('.', '').replaceAll(',', ''));
+  if (!Number.isSafeInteger(value) || value < 0 || value > 999_999_999_999) {
+    return null;
+  }
+  return value;
+}
+
+let inFlightSePayComplete: Promise<ApiSePayStatusDto> | null = null;
 
 /** Completes one SePay OAuth authorization code exchange while deduplicating concurrent StrictMode invocations.
  * @param token Active bearer JWT token.
@@ -1818,16 +1890,11 @@ function completeSePayOAuthOnce(
   code: string,
   state: string,
   redirectUri: string,
-): Promise<SePayStatusDto> {
+): Promise<ApiSePayStatusDto> {
   if (inFlightSePayComplete) {
     return inFlightSePayComplete;
   }
-  const request = api<SePayStatusDto>(
-    '/api/v1/sepay/oauth/complete',
-    token,
-    'POST',
-    { code, state, redirectUri },
-  );
+  const request = completeSePayOAuth(token, { code, state, redirectUri });
   inFlightSePayComplete = request;
   void request.finally(
     /** Schedules cleanup of the deduplication slot after settlement. @returns No value. */ () => {
@@ -1857,12 +1924,18 @@ function LinkForm({
   const [provider, setProvider] = useState<'sepay' | 'xepay'>(
     apiMode ? 'sepay' : 'xepay',
   );
-  const [sePayStatus, setSePayStatus] = useState<SePayStatusDto | null>(null);
+  const [sePayStatus, setSePayStatus] = useState<ApiSePayStatusDto | null>(
+    null,
+  );
   const [accounts, setAccounts] = useState<LinkAccountOption[]>(
     apiMode ? [] : catalog,
   );
   const [accountId, setAccountId] = useState(apiMode ? '' : 'bank-a');
   const [name, setName] = useState(wallet?.name ?? '');
+  const [initialBalance, setInitialBalance] = useState(
+    /** Seeds initial balance with the existing manual wallet balance when upgrading a manual source. @returns Initial balance text. */ () =>
+      wallet ? String(getLedgerSourceBalance(ledger, wallet.id)) : '0',
+  );
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(apiMode);
   const [authorizing, setAuthorizing] = useState(false);
@@ -1916,10 +1989,7 @@ function LinkForm({
   async function fetchProviderAccounts(
     targetProvider: 'sepay' | 'xepay',
   ): Promise<LinkAccountOption[]> {
-    const rows = await api<{ id: string; name: string; balanceVnd: number }[]>(
-      `/api/v1/${targetProvider}/accounts`,
-      token,
-    );
+    const rows = await fetchProviderBankAccounts(token, targetProvider);
     return rows.map(
       /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
         row,
@@ -1938,7 +2008,7 @@ function LinkForm({
       async function loadInitial(): Promise<void> {
         try {
           const pendingResult = consumePendingSePayOAuthResult();
-          let status: SePayStatusDto;
+          let status: ApiSePayStatusDto;
           if (pendingResult) {
             setProvider('sepay');
             if (pendingResult.error) {
@@ -1946,7 +2016,7 @@ function LinkForm({
                 pendingResult.errorDescription ||
                   `SePay từ chối cấp quyền (${pendingResult.error}).`,
               );
-              status = await api<SePayStatusDto>('/api/v1/sepay/status', token);
+              status = await fetchSePayStatus(token);
             } else if (pendingResult.code && pendingResult.state) {
               setAuthorizing(true);
               try {
@@ -1961,7 +2031,7 @@ function LinkForm({
               }
             } else {
               setError('Không nhận được mã xác thực OAuth từ SePay.');
-              status = await api<SePayStatusDto>('/api/v1/sepay/status', token);
+              status = await fetchSePayStatus(token);
             }
           } else if (inFlightSePayComplete) {
             setProvider('sepay');
@@ -1972,7 +2042,7 @@ function LinkForm({
               if (!cancelled) setAuthorizing(false);
             }
           } else {
-            status = await api<SePayStatusDto>('/api/v1/sepay/status', token);
+            status = await fetchSePayStatus(token);
           }
 
           if (cancelled) return;
@@ -1981,9 +2051,10 @@ function LinkForm({
             status.oAuthEnabled || !status.xePayEnabled ? 'sepay' : 'xepay';
           setProvider(initialProvider);
           if (initialProvider === 'xepay' || status.connected) {
-            const rows = await api<
-              { id: string; name: string; balanceVnd: number }[]
-            >(`/api/v1/${initialProvider}/accounts`, token);
+            const rows = await fetchProviderBankAccounts(
+              token,
+              initialProvider,
+            );
             if (cancelled) return;
             const options = rows.map(
               /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
@@ -2010,10 +2081,7 @@ function LinkForm({
           if (!cancelled) {
             setError(failureMessage(failure));
             try {
-              const fallbackStatus = await api<SePayStatusDto>(
-                '/api/v1/sepay/status',
-                token,
-              );
+              const fallbackStatus = await fetchSePayStatus(token);
               if (!cancelled) setSePayStatus(fallbackStatus);
             } catch {
               // ignore secondary status fetch error
@@ -2109,12 +2177,7 @@ function LinkForm({
 
     setAuthorizing(true);
     try {
-      const started = await api<{ authorizeUrl: string; state: string }>(
-        '/api/v1/sepay/oauth/start',
-        token,
-        'POST',
-        { redirectUri },
-      );
+      const started = await startSePayOAuth(token, redirectUri);
 
       if (!popup) {
         window.location.assign(started.authorizeUrl);
@@ -2282,7 +2345,7 @@ function LinkForm({
     setDisconnecting(true);
     setError('');
     try {
-      await api('/api/v1/sepay/connection', token, 'DELETE');
+      await disconnectSePayConnection(token);
       setSePayStatus(
         /** Clears connection flags while keeping capability flags. @param current Current SePay status. @returns Updated status. */ (
           current,
@@ -2326,16 +2389,11 @@ function LinkForm({
         techcumbank: 'Techcumbank',
         mdbank: 'Mdbank',
       }[institution]!;
-      const row = await api<{ id: string; name: string; balanceVnd: number }>(
-        '/api/v1/xepay/accounts',
-        token,
-        'POST',
-        {
-          institution,
-          name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
-          openingBalanceVnd: 0,
-        },
-      );
+      const row = await createXePayAccount(token, {
+        institution,
+        name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
+        openingBalanceVnd: 0,
+      });
       setAccounts(
         /** Appends the newly opened XePay account option. @param current Existing options. @returns Updated options. */ (
           current,
@@ -2357,9 +2415,21 @@ function LinkForm({
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
     if (event.target.name === 'name') setName(event.target.value);
+    else if (event.target.name === 'initialBalance')
+      setInitialBalance(event.target.value);
     else setAccountId(event.target.value);
     setError('');
   }
+
+  const parsedInitialBalance = parseInitialLinkBalance(initialBalance);
+  const needsInitialBalance = Boolean(
+    account && !account.hasAuthoritativeBalance,
+  );
+  const effectiveBalance = account
+    ? account.hasAuthoritativeBalance
+      ? account.balance
+      : parsedInitialBalance
+    : null;
 
   /** Handles submit for the current view.
    * @param event Event dispatched by the current control.
@@ -2368,13 +2438,20 @@ function LinkForm({
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!account) return;
+    if (effectiveBalance === null) {
+      setError('Nhập số dư ban đầu hợp lệ (số nguyên không âm theo VND).');
+      return;
+    }
     try {
       await onSave({
         type: 'linkSource',
         id: wallet?.id ?? crypto.randomUUID(),
         name: name.trim() || account.name,
         linkedAccountId: account.id,
-        balance: account.balance,
+        balance: effectiveBalance,
+        initialBalance: account.hasAuthoritativeBalance
+          ? undefined
+          : effectiveBalance,
         sourceType: account.sourceType,
         provider: apiMode ? provider : undefined,
         operationId: crypto.randomUUID(),
@@ -2399,7 +2476,10 @@ function LinkForm({
     );
     return (
       <option key={item.id} value={item.id} disabled={linked}>
-        {item.name} · {formatMoney(item.balance)}
+        {item.name} ·{' '}
+        {item.hasAuthoritativeBalance
+          ? formatMoney(item.balance)
+          : 'Nhập số dư ban đầu'}
         {linked ? ' · Đã liên kết' : ''}
       </option>
     );
@@ -2592,6 +2672,18 @@ function LinkForm({
               {accounts.map(accountOption)}
             </select>
           </Field>
+          {needsInitialBalance && (
+            <Field label="Số dư ban đầu (VND)" id="link-initial-balance">
+              <input
+                id="link-initial-balance"
+                name="initialBalance"
+                inputMode="numeric"
+                value={initialBalance}
+                onChange={change}
+                placeholder="0"
+              />
+            </Field>
+          )}
         </div>
       )}
 
@@ -2629,8 +2721,23 @@ function LinkForm({
       )}
       {account && (
         <p className="expense-preview">
-          Số dư đồng bộ ban đầu: <strong>{formatMoney(account.balance)}</strong>
-          .{' '}
+          {account.hasAuthoritativeBalance ? (
+            <>
+              Số dư đồng bộ ban đầu:{' '}
+              <strong>{formatMoney(account.balance)}</strong>.{' '}
+            </>
+          ) : (
+            <>
+              Tài khoản này chưa đồng bộ số dư từ ngân hàng. Số dư khởi tạo:{' '}
+              <strong>
+                {effectiveBalance !== null
+                  ? formatMoney(effectiveBalance)
+                  : 'Chưa hợp lệ'}
+              </strong>{' '}
+              (chỉ nhập một lần lúc liên kết; các giao dịch mới sẽ tự cộng/trừ
+              vào số dư này).{' '}
+            </>
+          )}
           {wallet
             ? `Thay số dư ${formatMoney(getLedgerSourceBalance(ledger, wallet.id))} của ví hiện tại; lịch sử thủ công cũ vẫn giữ nhưng chỉ đọc.`
             : 'Tạo ví nguồn liên kết mới.'}
@@ -2648,7 +2755,13 @@ function LinkForm({
         <button
           type="submit"
           className="primary"
-          disabled={!account || opening || authorizing || disconnecting}
+          disabled={
+            !account ||
+            effectiveBalance === null ||
+            opening ||
+            authorizing ||
+            disconnecting
+          }
         >
           Xem trước liên kết
         </button>
@@ -2672,11 +2785,12 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
     from: eligible[0]?.id ?? '',
     to: eligible[1]?.id ?? '',
     amount: '',
-    date: screenDate('2026-11-11'),
-    time: apiMode ? businessNow().slice(11, 16) : '18:00',
+    date: getScenarioDate(),
+    time: businessTime(),
     note: '',
   });
   const [error, setError] = useState('');
+  const operationIdRef = useRef<string>(crypto.randomUUID());
 
   /** Handles change for the current view.
    * @param event Event dispatched by the current control.
@@ -2685,6 +2799,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
+    operationIdRef.current = crypto.randomUUID();
     setDraft({ ...draft, [event.target.name]: event.target.value });
     setError('');
   }
@@ -2704,7 +2819,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
         date: draft.date,
         time: draft.time,
         note: draft.note,
-        operationId: crypto.randomUUID(),
+        operationId: operationIdRef.current,
       });
     } catch (failure) {
       setError(failureMessage(failure));
@@ -2764,7 +2879,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
             id="transfer-date"
             name="date"
             type="date"
-            max={screenDate('2026-11-11')}
+            max={getScenarioDate()}
             value={draft.date}
             onChange={change}
           />
@@ -2912,7 +3027,7 @@ function EditTransactionForm({
                 id="edit-kind"
                 name="kind"
                 value={draft.kind}
-                disabled={closed}
+                disabled={closed || apiMode}
                 onChange={change}
               >
                 <option value="expense">Chi tiêu</option>
@@ -2961,37 +3076,39 @@ function EditTransactionForm({
             <span>₫</span>
           </div>
         </Field>
-        {!transaction.internal && (
+        {!transaction.internal && (!apiMode || draft.kind === 'expense') && (
           <Field label="Mục đích hoặc mục tiêu" id="edit-target">
             <select
               id="edit-target"
               name="target"
               value={draft.target}
-              disabled={closed}
+              disabled={closed || (apiMode && Boolean(transaction.goalId))}
               onChange={change}
             >
               <option value="">Không chọn</option>
-              {ledger.purposes
-                .filter(
-                  /** Filters entries for this view.
-                   * @param purpose Purpose wallet.
-                   * @returns Whether to keep the entry.
-                   */
-                  (purpose) =>
-                    purpose.kind === draft.kind &&
-                    ((purpose.active && purpose.status === 'active') ||
-                      purpose.id === transaction.purposeId),
-                )
-                .map(
-                  /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                    purpose,
-                  ) => (
-                    <option key={purpose.id} value={`purpose:${purpose.id}`}>
-                      {purpose.name}
-                    </option>
-                  ),
-                )}
+              {(!apiMode || !transaction.goalId) &&
+                ledger.purposes
+                  .filter(
+                    /** Filters entries for this view.
+                     * @param purpose Purpose wallet.
+                     * @returns Whether to keep the entry.
+                     */
+                    (purpose) =>
+                      purpose.kind === draft.kind &&
+                      ((purpose.active && purpose.status === 'active') ||
+                        purpose.id === transaction.purposeId),
+                  )
+                  .map(
+                    /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
+                      purpose,
+                    ) => (
+                      <option key={purpose.id} value={`purpose:${purpose.id}`}>
+                        {purpose.name}
+                      </option>
+                    ),
+                  )}
               {draft.kind === 'expense' &&
+                (!apiMode || Boolean(transaction.goalId)) &&
                 ledger.goals
                   .filter(
                     /** Filters entries for this view.
@@ -3019,7 +3136,7 @@ function EditTransactionForm({
             id="edit-date"
             name="date"
             type="date"
-            max={screenDate('2026-11-11')}
+            max={getScenarioDate()}
             value={draft.date}
             onChange={change}
           />

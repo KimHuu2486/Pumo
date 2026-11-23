@@ -1,6 +1,24 @@
 /** Purpose: Verify calendar validation and inclusive demo date limits. */
-import { it, expect } from 'vitest';
-import { validateRange } from './dates';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  addCalendarDays,
+  startOfCalendarMonth,
+  startOfCalendarWeek,
+  validateRange,
+} from './dates';
+
+beforeEach(
+  /** Pin the scenario clock to the canonical demo date for historical boundary checks. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each date validation test. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 /** Verify invalid ranges throw. @returns Nothing. */
 function verifyDates() {
   for (const [from, to] of [
@@ -68,4 +86,20 @@ function verifyHistoricalMaximum(): void {
 it(
   'preserves legacy and default month-end ranges without exceeding the global window',
   verifyHistoricalMaximum,
+);
+
+/** Verify UTC-safe calendar arithmetic for filter presets and recurring cutoffs. @returns Nothing. */
+function verifyCalendarHelpers(): void {
+  expect(addCalendarDays('2026-11-11', 7)).toBe('2026-11-18');
+  expect(addCalendarDays('2026-11-30', 1)).toBe('2026-12-01');
+  expect(addCalendarDays('2026-03-01', -1)).toBe('2026-02-28');
+  expect(startOfCalendarWeek('2026-11-11')).toBe('2026-11-09');
+  expect(startOfCalendarWeek('2026-11-15')).toBe('2026-11-09');
+  expect(startOfCalendarWeek('2026-11-09')).toBe('2026-11-09');
+  expect(startOfCalendarMonth('2026-11-11')).toBe('2026-11-01');
+  expect(startOfCalendarMonth('2027-01-31')).toBe('2027-01-01');
+}
+it(
+  'computes calendar day shifts, Monday week starts and month starts without timezone drift',
+  verifyCalendarHelpers,
 );

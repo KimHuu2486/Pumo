@@ -8,8 +8,9 @@ import {
   getLedgerSummary,
 } from '../../app/domain/phase2-selectors';
 import { parseMoney, formatMoney } from '../../app/domain/money';
+import { getScenarioDate } from '../../app/domain/dates';
 import { Field } from '../../components/FormField';
-import { apiMode, businessNow, screenDate } from '../../app/data/api-client';
+import { apiMode, businessTime } from '../../app/data/api-client';
 export type TransactionDraft = Extract<
   FinanceCommand,
   { type: 'recordExpense' | 'recordIncome' }
@@ -30,16 +31,23 @@ export function TransactionEditor({
   const available = ledger.sources.filter(manualSource);
   const defaultSource = available.find(lastSource) ?? available[0];
   const [draft, setDraft] = useState({
-    kind: initial?.type === 'recordIncome' ? 'income' : 'expense',
-    amount: initial?.amount?.toString() ?? '',
+    kind:
+      initial?.type === 'recordIncome'
+        ? 'income'
+        : initial?.type === 'recordExpense'
+          ? 'expense'
+          : initial?.origin === 'pumi'
+            ? ''
+            : 'expense',
+    amount: initial?.amount ? initial.amount.toString() : '',
     sourceId: initial?.sourceId ?? defaultSource?.id ?? '',
     target: initial?.goalId
       ? `goal:${initial.goalId}`
       : initial?.purposeId
         ? `purpose:${initial.purposeId}`
         : '',
-    date: initial?.date ?? screenDate('2026-11-11'),
-    time: apiMode ? businessNow().slice(11, 16) : '18:00',
+    date: initial?.date ?? getScenarioDate(),
+    time: initial?.time ?? businessTime(),
     note: initial?.note ?? '',
   });
   const [error, setError] = useState('');
@@ -72,11 +80,13 @@ export function TransactionEditor({
     if (pending) return;
     setError('');
     try {
+      if (draft.kind !== 'expense' && draft.kind !== 'income')
+        throw new Error('Vui lòng chọn loại giao dịch Thu hoặc Chi.');
       const amount = parseMoney(draft.amount);
       if (!draft.sourceId || (draft.kind === 'expense' && !draft.target))
         throw new Error('Chọn nguồn tiền và mục đích hoặc mục tiêu.');
-      const today = screenDate('2026-11-11');
-      const latestTime = apiMode ? businessNow().slice(11, 16) : '18:00';
+      const today = getScenarioDate();
+      const latestTime = businessTime();
       if (
         !draft.date ||
         draft.date > today ||
@@ -147,6 +157,7 @@ export function TransactionEditor({
       <div className="phase2-fields">
         <Field label="Loại giao dịch" id="tx-kind">
           <select id="tx-kind" name="kind" value={draft.kind} onChange={change}>
+            {!initial?.type && <option value="">Chọn loại Thu hoặc Chi</option>}
             <option value="expense">Chi</option>
             <option value="income">Thu</option>
           </select>
@@ -171,7 +182,7 @@ export function TransactionEditor({
             {available.map(sourceOption)}
           </select>
         </Field>
-        {(!apiMode || draft.kind === 'expense') && (
+        {draft.kind !== '' && (!apiMode || draft.kind === 'expense') && (
           <Field
             label={
               draft.kind === 'expense'
@@ -198,7 +209,7 @@ export function TransactionEditor({
             id="tx-date"
             name="date"
             type="date"
-            max={screenDate('2026-11-11')}
+            max={getScenarioDate()}
             value={draft.date}
             onChange={change}
           />
@@ -230,9 +241,11 @@ export function TransactionEditor({
         <div>
           <span>Số dư dự kiến</span>
           <strong>
-            {formatMoney(
-              balance + (draft.kind === 'income' ? amount : -amount),
-            )}
+            {draft.kind === ''
+              ? '—'
+              : formatMoney(
+                  balance + (draft.kind === 'income' ? amount : -amount),
+                )}
           </strong>
         </div>
       </div>

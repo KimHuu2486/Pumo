@@ -1,5 +1,5 @@
 /** Purpose: Verify monthly fixture balances and inclusive daily ledger reports. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoFixture } from '../data/demo-fixture';
 import {
   getScenarioDate,
@@ -11,6 +11,19 @@ import {
   getSourceBalance,
 } from './prototype-selectors';
 import { parseMoney } from './money';
+
+beforeEach(
+  /** Pin the test clock to 2026-11-11 18:00 +07:00 for canonical eleven-day fixture assertions. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each selector test case. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 /** Verify real daily ledger entries derive every approved balance and budget. @returns Nothing. */
 function verifyFixture() {
   const state = createDemoFixture();

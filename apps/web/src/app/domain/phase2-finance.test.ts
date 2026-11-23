@@ -1,5 +1,5 @@
 /** Purpose: Verify atomic finance commands, preserved fixture totals and lifecycle rules. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoFixture } from '../data/demo-fixture';
 import { createPhase2Ledger } from '../data/phase2-fixture';
 import { createLedger } from '../models/prototype-ledger';
@@ -10,6 +10,19 @@ import {
   getLedgerReport,
   getLedgerSourceBalance,
 } from './phase2-selectors';
+
+beforeEach(
+  /** Pin the test clock to 2026-11-11 18:00 +07:00 for deterministic fixture assertions. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each finance test case. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 /** Run finance contract checks. @returns Nothing. */
 describe('phase two finance', /** phase two finance. @returns Callback outcome or nothing. */ () => {
   /** Preserve money across paired transfers and retry after deletion. @returns Nothing. */

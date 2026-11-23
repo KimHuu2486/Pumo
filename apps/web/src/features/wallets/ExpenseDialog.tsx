@@ -1,7 +1,7 @@
 /** Purpose: Render unified quick transaction recording (Expense, Income and Internal Transfer) with live balance preview. */
 import { useRef, useState } from 'react';
 import type { ChangeEvent, FocusEvent, FormEvent, JSX } from 'react';
-import { apiMode, businessNow, screenDate } from '../../app/data/api-client';
+import { apiMode, businessTime } from '../../app/data/api-client';
 import { formatDate, getScenarioDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import {
@@ -61,7 +61,7 @@ function dateError(
   ) {
     return 'Ngày không hợp lệ';
   }
-  const maxAllowed = fullLedger ? screenDate('2026-11-11') : getScenarioDate();
+  const maxAllowed = getScenarioDate();
   if (!fullLedger && (date < state.period.start || date > state.period.end)) {
     return `Ngày phải thuộc kỳ ${formatDate(state.period.start)}–${formatDate(state.period.end)}`;
   }
@@ -128,8 +128,8 @@ export function ExpenseDialog({
     sourceId: rememberedSource,
     toSourceId: secondSource,
     target: initialGoalId ? `goal:${initialGoalId}` : '',
-    date: isLedger ? screenDate('2026-11-11') : getScenarioDate(),
-    time: apiMode ? businessNow().slice(11, 16) : '18:00',
+    date: getScenarioDate(),
+    time: businessTime(),
     note: '',
   });
   const [errors, setErrors] = useState<Errors>({});
@@ -204,7 +204,11 @@ export function ExpenseDialog({
       )
     ) {
       result.sourceId = 'Vui lòng chọn ví nguồn';
-    } else if ((kind === 'expense' || kind === 'transfer') && value > balance) {
+    } else if (
+      !apiMode &&
+      (kind === 'expense' || kind === 'transfer') &&
+      value > balance
+    ) {
       result.amount = `Số dư có thể dùng là ${formatMoney(balance)}`;
     }
 
@@ -323,6 +327,8 @@ export function ExpenseDialog({
           `Đã ghi khoản chi · Số dư mới ${formatMoney(getSourceBalance(next, draft.sourceId))}`,
         );
       } else if (kind === 'transfer') {
+        const submitTime =
+          draft.date === getScenarioDate() ? businessTime() : '18:00';
         await dispatchFinance({
           type: 'transferSources',
           operationId,
@@ -330,11 +336,13 @@ export function ExpenseDialog({
           toSourceId: draft.toSourceId,
           amount: parsedAmount,
           date: draft.date,
-          time: draft.time,
+          time: submitTime,
           note: draft.note.trim(),
         });
         onSuccess(`Đã chuyển ${formatMoney(parsedAmount)} giữa hai ví nguồn`);
       } else if (kind === 'income') {
+        const submitTime =
+          draft.date === getScenarioDate() ? businessTime() : '18:00';
         await dispatchFinance({
           type: 'recordIncome',
           operationId,
@@ -342,12 +350,14 @@ export function ExpenseDialog({
           sourceId: draft.sourceId,
           purposeId: targetPurposeId || undefined,
           date: draft.date,
-          time: draft.time,
+          time: submitTime,
           note: draft.note.trim(),
           origin: 'manual',
         });
         onSuccess(`Đã ghi khoản thu ${formatMoney(parsedAmount)}`);
       } else {
+        const submitTime =
+          draft.date === getScenarioDate() ? businessTime() : '18:00';
         await dispatchFinance({
           type: 'recordExpense',
           operationId,
@@ -355,7 +365,7 @@ export function ExpenseDialog({
           sourceId: draft.sourceId,
           goalId: draft.target.slice(5),
           date: draft.date,
-          time: draft.time,
+          time: submitTime,
           note: draft.note.trim(),
           origin: 'manual',
         });
@@ -588,7 +598,7 @@ export function ExpenseDialog({
               onChange={change}
               onBlur={blur}
               min={!isLedger ? state.period.start : undefined}
-              max={isLedger ? screenDate('2026-11-11') : getScenarioDate()}
+              max={getScenarioDate()}
               aria-invalid={!!errors.date}
               aria-describedby={errors.date ? 'date-error' : undefined}
             />
@@ -631,6 +641,14 @@ export function ExpenseDialog({
               {formatMoney(nextBalance)}
             </strong>
           </div>
+          {apiMode &&
+            (kind === 'expense' || kind === 'transfer') &&
+            amount > balance && (
+              <p className="warning">
+                Số tiền đang vượt số dư hiển thị ({formatMoney(balance)}). Máy
+                chủ sẽ kiểm tra số dư thực tế khi lưu.
+              </p>
+            )}
           {budget && amount > budget.remaining && (
             <p className="warning">
               Khoản chi vượt ngân sách còn lại{' '}

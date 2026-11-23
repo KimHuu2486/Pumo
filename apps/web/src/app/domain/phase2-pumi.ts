@@ -1,5 +1,6 @@
 /** Purpose: Prepare editable Pumi drafts and answer supported samples from shared finance selectors. */
 import { dateSchema, type LedgerState } from '../models/index';
+import { addCalendarDays, getScenarioDate, MIN_REPORT_DATE } from './dates';
 import {
   getLedgerBudget,
   getLedgerReport,
@@ -7,7 +8,7 @@ import {
   getLedgerSummary,
 } from './phase2-selectors';
 export interface PumiDraftInput {
-  type: 'recordExpense' | 'recordIncome';
+  type?: 'recordExpense' | 'recordIncome';
   amount: number;
   sourceId: string;
   purposeId?: string;
@@ -90,7 +91,7 @@ export function prepareTextDraft(
         sourceId,
         purposeId: expense ? purposes[0]!.id : undefined,
         goalId: undefined,
-        date: '2026-11-11',
+        date: getScenarioDate(),
         note: expense ? 'Ăn trưa' : goal ? 'Chi mục tiêu' : 'Thu nhập',
         origin: 'pumi',
       },
@@ -141,7 +142,10 @@ export function prepareReceiptDraft(
     draft: {
       type: 'recordExpense',
       amount: sample === 'meal' ? 50000 : 120000,
-      date: sample === 'meal' ? '2026-11-11' : '2026-11-10',
+      date:
+        sample === 'meal'
+          ? getScenarioDate()
+          : addCalendarDays(getScenarioDate(), -1),
       sourceId,
       purposeId: purpose?.id,
       note: sample === 'meal' ? 'Quán cơm' : 'Sách',
@@ -229,13 +233,14 @@ export function comparePumi(
   second: { from: string; to: string },
   purposeId?: string,
 ): string {
+  const maxDate = getScenarioDate();
   for (const range of [first, second])
     if (
       !dateSchema.safeParse(range.from).success ||
       !dateSchema.safeParse(range.to).success ||
       range.from > range.to ||
-      range.to > '2026-11-11' ||
-      range.from < '2026-10-01'
+      range.to > maxDate ||
+      range.from < MIN_REPORT_DATE
     )
       throw new Error('Khoảng ngày không hợp lệ hoặc vượt ngày kịch bản');
   if (

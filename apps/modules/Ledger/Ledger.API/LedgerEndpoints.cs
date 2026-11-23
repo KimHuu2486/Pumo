@@ -293,7 +293,7 @@ public static class SePayEndpoints
             catch (HttpRequestException error)
             {
                 var logger = context.HttpContext.RequestServices
-                    .GetService(typeof(ILoggerFactory)) as ILoggerFactory;
+                    .GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory)) as Microsoft.Extensions.Logging.ILoggerFactory;
                 logger?.CreateLogger("Pumo.Ledger.SePay")
                     .LogWarning(error, "SePay upstream HTTP failure on {Path}: {Message}", context.HttpContext.Request.Path, error.Message);
                 return Results.Problem("SePay chưa phản hồi.", statusCode: StatusCodes.Status502BadGateway);
@@ -404,14 +404,17 @@ public static class SePayEndpoints
             var ownerId = RequestOwner.GetId(principal);
             var gateway = connections.CreateUserGateway(ownerId);
             var account = await gateway.ReadAccountAsync(request.AccountId, ct);
-            if (request.ExpectedProviderBalanceVnd is long expected && account.BalanceVnd != expected)
+            if (account.HasAuthoritativeBalance &&
+                request.ExpectedProviderBalanceVnd is long expected &&
+                account.BalanceVnd != expected)
             {
                 throw new LedgerRuleException("Số dư SePay đã thay đổi. Mở lại liên kết để xác nhận số dư mới.");
             }
 
             return TypedResults.Ok(await bank.LinkAsync(
                 ownerId, Provider, account, ct,
-                request.ExistingWalletId, request.Name, request.ExpectedManualBalanceVnd));
+                request.ExistingWalletId, request.Name, request.ExpectedManualBalanceVnd,
+                account.HasAuthoritativeBalance ? null : request.InitialBalanceVnd));
         });
 
         routes.MapPost("/links/{walletId:guid}/sync", async (
@@ -559,7 +562,9 @@ public static class SePayEndpoints
             return false;
         }
 
-        var accumulated = Math.Max(0, ReadVnd(root, "accumulated"));
+        var hasBalanceField = TryReadNullableVnd(root, "accumulated", out var rawAccumulated);
+        var accumulated = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
+        var hasAuthoritativeBalance = hasBalanceField && (accumulated > 0 || isExpense);
         var rawNote = ReadString(root, "content")
             ?? ReadString(root, "transaction_content")
             ?? ReadString(root, "description");
@@ -574,7 +579,8 @@ public static class SePayEndpoints
             isExpense,
             accumulated,
             occurredAt,
-            note);
+            note,
+            hasAuthoritativeBalance);
         return true;
     }
 
@@ -714,32 +720,43 @@ public static class SePayEndpoints
         };
     }
 
-    private static long ReadVnd(JsonElement obj, string propertyName)
+    private static long ReadVnd(JsonElement obj, string propertyName) =>
+        TryReadNullableVnd(obj, propertyName, out var value) ? value : 0;
+
+    private static bool TryReadNullableVnd(JsonElement obj, string propertyName, out long value)
     {
-        if (!obj.TryGetProperty(propertyName, out var prop))
+        value = 0;
+        if (!obj.TryGetProperty(propertyName, out var prop) || prop.ValueKind == JsonValueKind.Null)
         {
-            return 0;
+            return false;
         }
 
         if (prop.ValueKind == JsonValueKind.Number)
         {
             if (prop.TryGetInt64(out var integer))
             {
-                return integer;
+                value = integer;
+                return true;
             }
 
             if (prop.TryGetDecimal(out var dec))
             {
-                return (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
+                value = (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
+                return true;
             }
         }
-        else if (prop.ValueKind == JsonValueKind.String &&
-                 decimal.TryParse(prop.GetString()?.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+        else if (prop.ValueKind == JsonValueKind.String)
         {
-            return (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
+            var text = prop.GetString()?.Trim();
+            if (!string.IsNullOrEmpty(text) &&
+                decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+            {
+                value = (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
+                return true;
+            }
         }
 
-        return 0;
+        return false;
     }
 }
 
@@ -757,7 +774,7 @@ internal sealed record CreateCounterpartRequest(Guid LinkedEntryId, Guid ManualW
 internal sealed record CreateManualTransferRequest(Guid RequestId, Guid FromWalletId, Guid ToWalletId, long AmountVnd, DateTimeOffset OccurredAt, string? Note);
 internal sealed record TransferResult(Guid TransferId);
 internal sealed record CreateXePayAccountRequest(string Institution, string Name, long OpeningBalanceVnd);
-internal sealed record LinkXePayRequest(string AccountId, Guid? ExistingWalletId, string? Name, long? ExpectedManualBalanceVnd, long? ExpectedProviderBalanceVnd);
+internal sealed record LinkXePayRequest(string AccountId, Guid? ExistingWalletId, string? Name, long? ExpectedManualBalanceVnd, long? ExpectedProviderBalanceVnd, long? InitialBalanceVnd = null);
 internal sealed record StartSePayOAuthRequest(string RedirectUri);
 internal sealed record StartSePayOAuthResponse(string AuthorizeUrl, string State);
 internal sealed record CompleteSePayOAuthRequest(string Code, string State, string RedirectUri);

@@ -46,6 +46,118 @@ export interface ApiLedgerEntryDto {
   goalId: string | null;
 }
 
+export interface ApiXePayAccountDto {
+  id: string;
+  name: string;
+  balanceVnd: number;
+  asOf?: string;
+  hasAuthoritativeBalance?: boolean;
+}
+
+export interface ApiSePayStatusDto {
+  oAuthEnabled: boolean;
+  xePayEnabled: boolean;
+  connected: boolean;
+  connectedAt: string | null;
+  webhookRegistered: boolean;
+}
+
+/** Fetches available unlinked XePay accounts visible to the authenticated user.
+ * @param token Session token for the authenticated request.
+ * @returns List of linkable XePay accounts.
+ */
+export function fetchXePayAccounts(
+  token: string,
+): Promise<ApiXePayAccountDto[]> {
+  return api<ApiXePayAccountDto[]>(`${XEPAY_BASE}/accounts`, token);
+}
+
+/** Fetches the current user's SePay OAuth 2.0 connection status and provider capability flags.
+ * @param token Session token for the authenticated request.
+ * @returns Current SePay connection status snapshot.
+ */
+export function fetchSePayStatus(token: string): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(`${SEPAY_BASE}/status`, token);
+}
+
+/** Starts a per-user SePay OAuth 2.0 authorization flow.
+ * @param token Session token for the authenticated request.
+ * @param redirectUri Registered OAuth callback URL.
+ * @returns Authorize URL and signed state token.
+ */
+export function startSePayOAuth(
+  token: string,
+  redirectUri: string,
+): Promise<{ authorizeUrl: string; state: string }> {
+  return api<{ authorizeUrl: string; state: string }>(
+    `${SEPAY_BASE}/oauth/start`,
+    token,
+    'POST',
+    { redirectUri },
+  );
+}
+
+/** Completes a SePay OAuth 2.0 authorization code exchange for the current user.
+ * @param token Session token for the authenticated request.
+ * @param payload Code, signed state and registered redirect URI.
+ * @returns Updated SePay connection status snapshot.
+ */
+export function completeSePayOAuth(
+  token: string,
+  payload: { code: string; state: string; redirectUri: string },
+): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(
+    `${SEPAY_BASE}/oauth/complete`,
+    token,
+    'POST',
+    payload,
+  );
+}
+
+/** Disconnects the current user's SePay OAuth 2.0 connection.
+ * @param token Session token for the authenticated request.
+ * @returns Promise settling once disconnected.
+ */
+export function disconnectSePayConnection(token: string): Promise<void> {
+  return api<void>(`${SEPAY_BASE}/connection`, token, 'DELETE');
+}
+
+/** Fetches available unlinked bank accounts for the selected provider (`sepay` or `xepay`).
+ * @param token Session token for the authenticated request.
+ * @param provider Provider identifier.
+ * @returns List of linkable provider accounts.
+ */
+export function fetchProviderBankAccounts(
+  token: string,
+  provider: 'sepay' | 'xepay',
+): Promise<ApiXePayAccountDto[]> {
+  return api<ApiXePayAccountDto[]>(
+    `${provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE}/accounts`,
+    token,
+  );
+}
+
+/** Creates a simulated XePay account ready to link with a source wallet.
+ * @param token Session token for the authenticated request.
+ * @param payload New XePay account fields.
+ * @returns Created XePay account snapshot.
+ */
+export function createXePayAccount(
+  token: string,
+  payload: {
+    institution: string;
+    name: string;
+    openingBalanceVnd: number;
+  },
+): Promise<ApiXePayAccountDto> {
+  return api<ApiXePayAccountDto>(
+    `${XEPAY_BASE}/accounts`,
+    token,
+    'POST',
+    payload,
+  );
+}
+
 /** Resolves a transaction timestamp without defaulting today's entries into the future before noon.
  * @param date Business date in YYYY-MM-DD format.
  * @param time Local time of day.
@@ -300,7 +412,9 @@ export async function sendLedgerCommand(
         expectedManualBalanceVnd: source
           ? getLedgerSourceBalance(state, source.id)
           : undefined,
-        expectedProviderBalanceVnd: command.balance,
+        expectedProviderBalanceVnd:
+          command.initialBalance === undefined ? command.balance : undefined,
+        initialBalanceVnd: command.initialBalance,
       });
       return true;
     }

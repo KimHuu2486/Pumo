@@ -1,6 +1,6 @@
 /** Purpose: Apply named finance operations atomically to an owner ledger without storage or UI dependencies. */
-import { dateSchema, moneySchema, PROTOTYPE_DEMO_NOW } from '../models/index';
-import { apiMode } from '../data/api-client';
+import { dateSchema, moneySchema } from '../models/index';
+import { apiMode, businessNow } from '../data/api-client';
 import {
   ledgerStateSchema,
   getFinanceFingerprint,
@@ -148,6 +148,7 @@ export type FinanceCommand = Identity &
         name: string;
         linkedAccountId: string;
         balance: number;
+        initialBalance?: number;
         sourceType?: 'bank' | 'ewallet';
         provider?: 'sepay' | 'xepay';
       }
@@ -312,7 +313,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       const net =
         getLedgerSourceBalance(state, source.id) - source.openingBalance;
       source.openingBalance = command.balance - net;
-      source.unlinkedAt = state.demoNow;
+      source.unlinkedAt = currentBusinessNow(state);
       delete source.linkedAt;
       delete source.linkedAccountId;
       delete source.linkedBalance;
@@ -327,8 +328,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
         if (
           wallet.status === 'archived' &&
           wallet.expiresAt &&
-          Date.parse(wallet.expiresAt) <=
-            Date.parse(apiMode ? state.demoNow : PROTOTYPE_DEMO_NOW)
+          Date.parse(wallet.expiresAt) <= Date.parse(currentBusinessNow(state))
         ) {
           wallet.status = 'deleted';
           wallet.active = false;
@@ -638,21 +638,30 @@ function checkWalletCap(state: LedgerState): void {
     if (wallet.status !== 'deleted') count++;
   if (count >= 100) fail('quota', 'Đã đạt giới hạn 100 ví');
 }
-/** Validate supported nonfuture calendar date. @param state Ledger. @param date Calendar date. @returns Nothing. */
+/** Resolve the authoritative Vietnam (UTC+7) timestamp for sandbox or API ledger execution. @param state Ledger snapshot. @returns ISO timestamp with +07:00 offset. */
+function currentBusinessNow(state: LedgerState): string {
+  return apiMode ? state.demoNow : businessNow();
+}
+/** Validate supported nonfuture calendar date and run due period rollover when entering a new period. @param state Ledger. @param date Calendar date. @returns Nothing. */
 function transactionDate(state: LedgerState, date: string): void {
   if (
     !dateSchema.safeParse(date).success ||
-    date > (apiMode ? state.demoNow : PROTOTYPE_DEMO_NOW).slice(0, 10)
+    date > currentBusinessNow(state).slice(0, 10)
   )
     fail('validation', 'Ngày giao dịch không hợp lệ');
   if (apiMode) return;
   for (const period of state.periods)
     if (period.start <= date && period.end >= date) return;
+  if (date > state.period.end) {
+    processDuePeriods(state);
+    for (const period of state.periods)
+      if (period.start <= date && period.end >= date) return;
+  }
   fail('validation', 'Ngày chưa có kỳ ngân sách');
 }
 /** Charge successful new manual operation by execution day. @param state Candidate ledger. @returns Nothing. */
 function chargeQuota(state: LedgerState): void {
-  const day = PROTOTYPE_DEMO_NOW.slice(0, 10);
+  const day = currentBusinessNow(state).slice(0, 10);
   const used = getManualUsage(state, day);
   if (used >= 200) fail('quota', 'Đã đạt 200 giao dịch thủ công trong ngày');
   state.manualUsage[day] = used + 1;
@@ -706,7 +715,7 @@ function record(
     purposeId: input.purposeId ?? '',
     ...(input.goalId ? { goalId: input.goalId } : {}),
     occurredAt,
-    createdAt: PROTOTYPE_DEMO_NOW,
+    createdAt: currentBusinessNow(state),
     note: input.note.trim(),
     sequence: sequence + 1,
     internal: false,
@@ -792,7 +801,7 @@ function appendTransferLeg(
     amount: value,
     purposeId: '',
     occurredAt,
-    createdAt: PROTOTYPE_DEMO_NOW,
+    createdAt: currentBusinessNow(state),
     note,
     sequence: sequence + 1,
     internal: true,
@@ -883,6 +892,14 @@ function updateTransaction(
       'read-only',
       'Không đổi số tiền, loại hoặc đích của chi thuộc mục tiêu đã đóng',
     );
+  const nextOccurredAt =
+    command.date !== undefined || command.time !== undefined
+      ? transactionTimestamp(
+          state,
+          command.date ?? tx.occurredAt.slice(0, 10),
+          command.time ?? tx.occurredAt.slice(11, 16),
+        )
+      : undefined;
   if (!closed && targetChange) undoGoalSpend(state, tx);
   if (command.amount !== undefined) {
     amount(command.amount);
@@ -893,12 +910,7 @@ function updateTransaction(
     tx.sourceId = command.sourceId;
   }
   if (command.transactionType !== undefined) tx.type = command.transactionType;
-  if (command.date !== undefined || command.time !== undefined)
-    tx.occurredAt = transactionTimestamp(
-      state,
-      command.date ?? tx.occurredAt.slice(0, 10),
-      command.time ?? tx.occurredAt.slice(11, 16),
-    );
+  if (nextOccurredAt !== undefined) tx.occurredAt = nextOccurredAt;
   if (command.note !== undefined) {
     if (command.note.trim().length > 200)
       fail('validation', 'Ghi chú tối đa 200 ký tự');
@@ -1113,7 +1125,7 @@ function allocation(
     amount: value,
     kind,
     periodId: state.period.id,
-    createdAt: PROTOTYPE_DEMO_NOW,
+    createdAt: currentBusinessNow(state),
   });
 }
 /** Determine target priority from the approved plan or entity ordering. @param state Ledger. @param id Target. @returns Priority, smaller first. */
@@ -1209,7 +1221,7 @@ function archiveWallet(state: LedgerState, id: string): void {
   wallet.status = immediate ? 'deleted' : 'archived';
   wallet.active = false;
   if (!immediate) {
-    wallet.archivedAt = apiMode ? state.demoNow : PROTOTYPE_DEMO_NOW;
+    wallet.archivedAt = currentBusinessNow(state);
     wallet.expiresAt = new Date(
       Date.parse(wallet.archivedAt) + 30 * 86400000,
     ).toISOString();
@@ -1225,11 +1237,12 @@ function archiveWallet(state: LedgerState, id: string): void {
   if (isSource) {
     if (!immediate && getLedgerSourceBalance(state, id) !== 0)
       rebalance(state, true);
+    const today = currentBusinessNow(state).slice(0, 10);
     for (const occurrence of state.occurrences) {
       if (
         occurrence.sourceId === id &&
         occurrence.status === 'pending' &&
-        occurrence.dueDate >= state.demoNow.slice(0, 10)
+        occurrence.dueDate >= today
       )
         occurrence.sourceId = '';
     }
@@ -1251,8 +1264,7 @@ function restoreWallet(state: LedgerState, id: string, name?: string): void {
   if (
     wallet.status !== 'archived' ||
     !wallet.expiresAt ||
-    Date.parse(wallet.expiresAt) <=
-      Date.parse(apiMode ? state.demoNow : PROTOTYPE_DEMO_NOW)
+    Date.parse(wallet.expiresAt) <= Date.parse(currentBusinessNow(state))
   )
     fail('read-only', 'Ví không còn trong hạn khôi phục');
   if ('mode' in wallet) {
@@ -1338,7 +1350,7 @@ function followingPeriod(state: LedgerState): LedgerState['period'] {
 }
 /** Mark due periods once and allocate each priority before the next target. @param state Candidate. @returns Nothing. */
 function processDuePeriods(state: LedgerState): void {
-  const today = PROTOTYPE_DEMO_NOW.slice(0, 10);
+  const today = currentBusinessNow(state).slice(0, 10);
   while (state.period.start <= today) {
     if (!state.period.processed) {
       allocatePeriod(state);
@@ -1396,7 +1408,7 @@ function allocatePeriod(state: LedgerState): void {
           amount: 0,
           kind: 'auto',
           periodId: state.period.id,
-          createdAt: PROTOTYPE_DEMO_NOW,
+          createdAt: currentBusinessNow(state),
         });
     } else {
       findGoal(state, item.targetId).held += value;
@@ -1446,12 +1458,13 @@ function linkSource(
     });
     source = findSource(state, command.id);
   }
+  const now = currentBusinessNow(state);
   source.mode = 'linked';
   if (command.provider) source.provider = command.provider;
   source.linkedAccountId = command.linkedAccountId;
   source.linkedBalance = command.balance;
-  source.linkedAt = state.demoNow;
-  source.balanceConfirmedAt = state.demoNow;
+  source.linkedAt = now;
+  source.balanceConfirmedAt = now;
   source.syncVersion = 0;
   source.sourceType = command.sourceType ?? 'bank';
   if (state.lastSourceId === source.id) {
@@ -1479,7 +1492,7 @@ function receiveSyncBatch(
       ) {
         source.awaitingReconciliation = false;
         delete source.excludeBalanceUntil;
-        source.balanceConfirmedAt = state.demoNow;
+        source.balanceConfirmedAt = currentBusinessNow(state);
       }
       return;
     }
@@ -1492,6 +1505,7 @@ function receiveSyncBatch(
     command.version <= (source.syncVersion ?? 0)
   )
     fail('validation', 'Lô đồng bộ cũ hoặc không hợp lệ');
+  const now = currentBusinessNow(state);
   let sequence = 0;
   for (const tx of state.transactions)
     sequence = Math.max(sequence, tx.sequence);
@@ -1501,7 +1515,7 @@ function receiveSyncBatch(
     if (
       !external.externalId ||
       !Number.isFinite(Date.parse(external.occurredAt)) ||
-      external.occurredAt > PROTOTYPE_DEMO_NOW ||
+      Date.parse(external.occurredAt) > Date.parse(now) ||
       (source.linkedAt &&
         Date.parse(external.occurredAt) < Date.parse(source.linkedAt)) ||
       external.note.length > 200
@@ -1532,7 +1546,7 @@ function receiveSyncBatch(
       sourceId: source.id,
       purposeId: '',
       occurredAt: external.occurredAt,
-      createdAt: PROTOTYPE_DEMO_NOW,
+      createdAt: now,
       note: external.note,
       sequence,
       internal: false,
@@ -1544,7 +1558,7 @@ function receiveSyncBatch(
   source.linkedBalance = command.balance;
   source.awaitingReconciliation = false;
   delete source.excludeBalanceUntil;
-  source.balanceConfirmedAt = state.demoNow;
+  source.balanceConfirmedAt = now;
   source.syncVersion = command.version;
   source.syncBatchIds.push(command.batchId);
 }
@@ -1683,20 +1697,20 @@ function pairLinked(
 }
 export { getLedgerBudget } from './phase2-selectors';
 
-/** Validate explicit local transaction time against the scenario clock. @param state Ledger. @param date Date. @param time Local hours and minutes. @returns Valid timestamp. */
+/** Validate explicit local transaction time against the current UTC+7 clock. @param state Ledger. @param date Date. @param time Optional local hours and minutes. @returns Valid timestamp. */
 function transactionTimestamp(
   state: LedgerState,
   date: string,
-  time = '18:00',
+  time?: string,
 ): string {
   transactionDate(state, date);
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+  const now = currentBusinessNow(state);
+  const resolvedTime =
+    time ?? (date === now.slice(0, 10) ? now.slice(11, 16) : '18:00');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(resolvedTime))
     fail('validation', 'Giờ giao dịch không hợp lệ');
-  const timestamp = `${date}T${time}:00+07:00`;
-  if (
-    Date.parse(timestamp) >
-    Date.parse(apiMode ? state.demoNow : PROTOTYPE_DEMO_NOW)
-  )
+  const timestamp = `${date}T${resolvedTime}:00+07:00`;
+  if (Date.parse(timestamp) > Date.parse(now))
     fail('validation', 'Giờ giao dịch không được sau hiện tại');
   return timestamp;
 }
@@ -1718,7 +1732,7 @@ function goalAllocation(
     amount: value,
     kind,
     periodId: state.period.id,
-    createdAt: PROTOTYPE_DEMO_NOW,
+    createdAt: currentBusinessNow(state),
     ...(operationId ? { operationId } : {}),
     ...(planned !== undefined
       ? {

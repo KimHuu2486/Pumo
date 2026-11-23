@@ -121,23 +121,21 @@ export function NotificationsPage({
     <section className="phase2-page">
       <PageHeader
         title="Thông báo"
-        subtitle={
-          unreadCount > 0
-            ? `Bạn có ${unreadCount} thông báo chưa đọc`
-            : 'Mọi thông báo đều đã được xem'
-        }
         actions={
           unreadCount > 0 ? (
-            <button
-              type="button"
-              className="secondary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  void run({ type: 'markAllNotificationsRead' })
-              }
-            >
-              Đánh dấu tất cả đã đọc
-            </button>
+            <>
+              <span className="phase2-badge">{unreadCount} chưa đọc</span>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    void run({ type: 'markAllNotificationsRead' })
+                }
+              >
+                Đánh dấu tất cả đã đọc
+              </button>
+            </>
           ) : undefined
         }
       />

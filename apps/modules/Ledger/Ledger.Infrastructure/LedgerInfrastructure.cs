@@ -26,6 +26,9 @@ public sealed class LedgerDbContext(
         var source = model.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
+        source.Property(x => x.BalanceSyncMode)
+            .HasConversion(mode => BalanceSyncModeCodes.Format(mode), code => BalanceSyncModeCodes.Parse(code))
+            .HasDefaultValue(BalanceSyncMode.Authoritative);
         source.HasAlternateKey(x => new { x.UserId, x.Id });
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
         source.HasIndex(x => new { x.Provider, x.ProviderAccountId }).IsUnique();
@@ -93,7 +96,8 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.DeletedAt, x => x.ArchivedAt!.Value.AddDays(30))
                 .SetProperty(x => x.Name, "Ví đã xóa")
                 .SetProperty(x => x.Provider, (string?)null)
-                .SetProperty(x => x.ProviderAccountId, (string?)null), ct);
+                .SetProperty(x => x.ProviderAccountId, (string?)null)
+                .SetProperty(x => x.BalanceSyncMode, BalanceSyncMode.Authoritative), ct);
 
     public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>
         ActiveSources.Where(x => x.UserId == userId && (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow())).SumAsync(x => x.BalanceVnd, ct);
@@ -200,7 +204,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .OrderBy(x => x.Name)
             .Select(x => new WalletSummary(
                 x.Id, x.Name, x.BalanceVnd, x.Provider, x.AwaitingReconciliation,
-                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil))
+                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil, BalanceSyncModeCodes.Format(x.BalanceSyncMode)))
             .ToListAsync(ct);
 
     public Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct) =>
@@ -349,7 +353,7 @@ public static class LedgerModule
     {
         services.AddModuleDbContext<LedgerDbContext>("ledger");
         services.AddScoped<ILedgerStore, EfLedgerStore>();
-        // TODO: Register ArchiveExpiryWorker when its use case is implemented.
+        services.AddHostedService<ArchiveExpiryWorker>();
         services.AddScoped<WalletService>();
         services.AddScoped<LedgerService>();
         services.AddScoped<ILedgerQueryFacade>(sp => sp.GetRequiredService<LedgerService>());

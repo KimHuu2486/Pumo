@@ -38,6 +38,12 @@ const AccountPage = lazy(
     default: (await import('../../features/auth/AccountPage')).AccountPage,
   }),
 );
+const SettingsPage = lazy(
+  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
+    default: (await import('../../features/settings/SettingsPage'))
+      .SettingsPage,
+  }),
+);
 const ModShell = lazy(
   /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
     default: (await import('../../features/mod/ModShell')).ModShell,
@@ -97,6 +103,7 @@ function pageTitleForPath(path: string): string {
   if (path === '/pumi') return 'Trợ lý Pumi | Pumo';
   if (path === '/notifications') return 'Thông báo | Pumo';
   if (path === '/account') return 'Tài khoản | Pumo';
+  if (path === '/settings') return 'Cài đặt | Pumo';
   if (path.startsWith('/mod')) return 'Mod Portal | Pumo';
   if (path === '/register') return 'Đăng ký tài khoản | Pumo';
   if (path === '/recover' || path === '/recover-password')
@@ -156,6 +163,15 @@ export function PumoApplication(): JSX.Element {
     }
   }
 
+  /** Clears the local API session and returns to the appropriate login route.
+   * @returns Promise settling after session cleanup and navigation.
+   */
+  async function clearApiSessionAndReturn(): Promise<void> {
+    const modPortal = location.hash.startsWith('#/mod');
+    await workspace.clearSession();
+    navigate(modPortal ? '/mod-portal' : '/login', undefined, true);
+  }
+
   if (workspace.loading) {
     return (
       <main className="status-page">
@@ -166,25 +182,55 @@ export function PumoApplication(): JSX.Element {
   }
 
   if (workspace.error) {
+    const isPostLoginFailure = apiMode && workspace.errorPhase === 'post-login';
     return (
       <main className="status-page">
-        <h1>Chưa thể tải dữ liệu</h1>
+        <h1>
+          {isPostLoginFailure
+            ? 'Đã xác thực phiên nhưng chưa tải được dữ liệu'
+            : 'Chưa thể tải dữ liệu'}
+        </h1>
         <p role="alert">{workspace.error}</p>
+        {apiMode && (
+          <p className="muted">
+            {isPostLoginFailure
+              ? 'Phiên đăng nhập của bạn đã được lưu. Bấm "Thử lại" để chỉ tải lại dữ liệu mà không cần gửi lại yêu cầu đăng nhập.'
+              : 'Bấm "Thử lại" để tải lại dữ liệu bằng phiên hiện có, hoặc xóa phiên cục bộ để quay về trang đăng nhập.'}
+          </p>
+        )}
         <div>
-          <button className="primary" onClick={workspace.reload}>
-            Thử lại
-          </button>
           <button
-            className="secondary"
+            className="primary"
             onClick={
-              /** Handles activation of this control. @returns No value. */ () =>
-                setRecoverOpen(true)
+              /** Retries loading workspace data using the saved session. @returns No value. */ () =>
+                void workspace.reload()
             }
           >
-            Khôi phục dữ liệu
+            Thử lại
           </button>
+          {apiMode ? (
+            <button
+              className="secondary"
+              onClick={
+                /** Clears local session token and navigates to login. @returns No value. */ () =>
+                  void clearApiSessionAndReturn()
+              }
+            >
+              Xóa phiên và về đăng nhập
+            </button>
+          ) : (
+            <button
+              className="secondary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  setRecoverOpen(true)
+              }
+            >
+              Khôi phục dữ liệu
+            </button>
+          )}
         </div>
-        {recoverOpen && (
+        {!apiMode && recoverOpen && (
           <Modal
             title="Khôi phục dữ liệu?"
             onClose={
@@ -298,6 +344,8 @@ function GuardedRouteView({
     state,
     token,
     stale,
+    staleMessage,
+    pendingRecovery,
     reload,
     reset,
     dispatchAccount,
@@ -580,6 +628,24 @@ function GuardedRouteView({
         fallback={<main className="status-page">Đang mở Mod Portal…</main>}
       >
         <ModShell account={account} path={path} dispatch={dispatchAccount}>
+          {stale && (
+            <p role="alert" className="warning stale-banner">
+              <span>
+                {staleMessage ||
+                  'Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.'}
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Reloads moderation data from server. @returns No value. */ () =>
+                    void reload()
+                }
+              >
+                Tải lại dữ liệu
+              </button>
+            </p>
+          )}
           <Suspense
             fallback={<p className="feature-loading">Đang mở trang…</p>}
           >
@@ -654,6 +720,7 @@ function GuardedRouteView({
               ? 'history'
               : 'budgets'
         }
+        initialPurposeId={query.get('purposeId') ?? undefined}
         onQuickAllocate={openAllocation}
       />
     );
@@ -675,6 +742,8 @@ function GuardedRouteView({
         }
       />
     );
+  } else if (path === '/settings') {
+    page = <SettingsPage />;
   } else if (path.startsWith('/recurring')) {
     page = (
       <RecurringPage
@@ -698,6 +767,7 @@ function GuardedRouteView({
         ledger={ledger}
         dispatchFinance={executeFinance}
         dispatchRecurring={dispatchRecurring}
+        query={query}
         onOpenBudget={handleOpenBudgetSuggestion}
         onOpenManual={openExpense}
       />
@@ -720,10 +790,20 @@ function GuardedRouteView({
       {stale && (
         <p role="alert" className="warning stale-banner">
           <span>
-            Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.
+            {staleMessage ||
+              'Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.'}
           </span>
-          <button type="button" className="secondary" onClick={reload}>
-            Tải lại dữ liệu
+          <button
+            type="button"
+            className="secondary"
+            onClick={
+              /** Retries any pending post-write recovery step and reloads workspace data from server. @returns No value. */ () =>
+                void reload()
+            }
+          >
+            {pendingRecovery === 'generate-occurrences'
+              ? 'Sinh lại kỳ và tải lại dữ liệu'
+              : 'Tải lại dữ liệu'}
           </button>
         </p>
       )}

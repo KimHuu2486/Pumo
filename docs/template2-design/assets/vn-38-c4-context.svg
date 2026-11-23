@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740">
+  <defs>
+</defs>
+  <rect width="1280" height="740" fill="#FFFFFF" />
+  <text x="640" y="52" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="24" font-weight="800" fill="#0F172A">C4 CONTEXT - NGỮ CẢNH HỆ THỐNG PUMO</text>
+
+  <g>
+  <rect x="140" y="96" width="330" height="74" rx="14" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.4" />
+  <rect x="140" y="96" width="64" height="74" rx="12" fill="#0C4A6E" />
+  <circle cx="172" cy="124" r="10" fill="none" stroke="#FFFFFF" stroke-width="2.4" />
+  <path d="M 157 152 C 157 140 187 140 187 152" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
+  <text x="222" y="128" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="17" font-weight="800" fill="#0F172A">Người dùng cá nhân</text>
+  <text x="222" y="150" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0C4A6E">Tác nhân - Web / PWA / Mobile</text>
+</g>
+  <g>
+  <rect x="810" y="96" width="330" height="74" rx="14" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.4" />
+  <rect x="810" y="96" width="64" height="74" rx="12" fill="#0C4A6E" />
+  <circle cx="842" cy="124" r="10" fill="none" stroke="#FFFFFF" stroke-width="2.4" />
+  <path d="M 827 152 C 827 140 857 140 857 152" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
+  <text x="892" y="128" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="17" font-weight="800" fill="#0F172A">Kiểm duyệt viên (Mod)</text>
+  <text x="892" y="150" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0C4A6E">Tác nhân - Mod Portal</text>
+</g>
+
+  <path d="M 305 170 V 225 H 555 V 274" fill="none" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="555.0,276.0 549.8,265.0 560.2,265.0" fill="#0C4A6E" />
+  <g>
+  <rect x="276.45" y="213" width="287.1" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="420" y="228" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Quản lý ví, ngân sách &amp; duyệt nháp Pumi</text>
+</g>
+
+  <path d="M 975 170 V 225 H 725 V 274" fill="none" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="725.0,276.0 719.8,265.0 730.2,265.0" fill="#0C4A6E" />
+  <g>
+  <rect x="757.85" y="213" width="204.3" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="860" y="228" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Tra cứu &amp; khóa/mở tài khoản</text>
+</g>
+
+  <!-- Center Pumo System (Solid Emerald) -->
+  <rect x="440" y="278" width="400" height="128" rx="14" fill="#0C4A6E" />
+  <text x="640" y="324" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="800" fill="#FFFFFF">PUMO</text>
+  <text x="640" y="354" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="600" fill="#E0F2FE">Hệ thống phần mềm cốt lõi</text>
+  <text x="640" y="380" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13.5" font-weight="500" fill="#FFFFFF">Quản lý tài chính cá nhân &amp; trợ lý AI Pumi</text>
+
+  <!-- External Systems (White + Dashed Emerald border) -->
+  <g>
+  <rect x="40" y="296" width="260" height="92" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="40" y1="330" x2="300" y2="330" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="170" y="318" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Google OAuth 2.0</text>
+  <text x="170" y="364" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Dịch vụ định danh (ID Token)</text>
+</g>
+  <line x1="440.0" y1="342.0" x2="311.0" y2="342.0" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="302.0,342.0 313.0,336.8 313.0,347.2" fill="#0C4A6E" />
+  <g>
+  <rect x="311.25" y="314" width="121.5" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="372" y="329" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Xác thực Google</text>
+</g>
+
+  <g>
+  <rect x="980" y="296" width="260" height="92" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="980" y1="330" x2="1240" y2="330" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="1110" y="318" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">SePay Open Banking</text>
+  <text x="1110" y="364" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">OAuth 2.0 &amp; Webhook ngân hàng</text>
+</g>
+  <line x1="840.0" y1="324.0" x2="969.0" y2="324.0" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="978.0,324.0 967.0,329.2 967.0,318.8" fill="#0C4A6E" />
+  <g>
+  <rect x="849.25" y="296" width="121.5" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="910" y="311" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">OAuth &amp; Đồng bộ</text>
+</g>
+  <line x1="980.0" y1="362.0" x2="851.0" y2="362.0" stroke="#0C4A6E" stroke-width="2.5" stroke-dasharray="6 3" /><polygon points="842.0,362.0 853.0,356.8 853.0,367.2" fill="#0C4A6E" />
+  <g>
+  <rect x="842.35" y="366" width="135.3" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="910" y="381" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Webhook biến động</text>
+</g>
+
+  <g>
+  <rect x="150" y="526" width="330" height="92" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="150" y1="560" x2="480" y2="560" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="315" y="548" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Google Gemini API</text>
+  <text x="315" y="594" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Dịch vụ AI nhận diện văn bản &amp; OCR hóa đơn</text>
+</g>
+  <path d="M 540 406 V 466 H 315 V 522" fill="none" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="315.0,524.0 309.8,513.0 320.2,513.0" fill="#0C4A6E" />
+  <g>
+  <rect x="293.7" y="454" width="252.60000000000002" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="420" y="469" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Gửi ảnh hóa đơn / câu nhập (HTTPS)</text>
+</g>
+
+  <g>
+  <rect x="800" y="526" width="330" height="92" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="7 4" />
+  <line x1="800" y1="560" x2="1130" y2="560" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="5 3" />
+  <text x="965" y="548" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#0C4A6E">Brevo Email API</text>
+  <text x="965" y="594" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="500" fill="#475569">Dịch vụ gửi email giao dịch (HTTPS 443)</text>
+</g>
+  <path d="M 740 406 V 466 H 965 V 522" fill="none" stroke="#0C4A6E" stroke-width="2.5" /><polygon points="965.0,524.0 959.8,513.0 970.2,513.0" fill="#0C4A6E" />
+  <g>
+  <rect x="733.7" y="454" width="252.60000000000002" height="22" rx="6" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2" />
+  <text x="860" y="469" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="700" fill="#082F49">Gửi mã OTP &amp; thông báo (HTTPS 443)</text>
+</g>
+
+  <g>
+  <rect x="40" y="666" width="1200" height="44" rx="10" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.4" />
+  <rect x="145.7" y="680" width="18" height="16" rx="4" fill="#0C4A6E" />
+  <text x="171.7" y="693" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Hệ thống lõi Pumo</text>
+<rect x="337.5" y="680" width="18" height="16" rx="4" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" />
+  <text x="363.5" y="693" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Tác nhân sử dụng</text>
+<rect x="521.9" y="680" width="18" height="16" rx="4" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.2" stroke-dasharray="4 2" />
+  <text x="547.9" y="693" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Hệ thống bên ngoài</text>
+<line x1="721.1" y1="688" x2="741.1" y2="688" stroke="#0C4A6E" stroke-width="2.6" />
+  <text x="747.1" y="693" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Luồng gọi trực tiếp</text>
+<line x1="927.7" y1="688" x2="947.7" y2="688" stroke="#0C4A6E" stroke-width="2.6" stroke-dasharray="5 3" />
+  <text x="953.7" y="693" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Webhook đẩy về Pumo</text>
+</g>
+</svg>

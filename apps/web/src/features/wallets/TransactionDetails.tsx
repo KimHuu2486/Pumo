@@ -1,5 +1,6 @@
 /** Purpose: Show a read-only saved transaction without edit/delete actions. Input: persisted transaction and entities. Output: detail dialog. */
 import type { JSX } from 'react';
+import { apiMode } from '../../app/data/api-client';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { formatMoney } from '../../app/domain/money';
 import { formatDate } from '../../app/domain/prototype-selectors';
@@ -38,7 +39,8 @@ export function TransactionDetails({
     source.mode === 'manual' &&
     source.active &&
     'origin' in transaction &&
-    transaction.origin !== 'sync';
+    transaction.origin !== 'sync' &&
+    !(apiMode && 'internal' in transaction && transaction.internal);
   return (
     <Modal title="Chi tiết giao dịch" onClose={onClose}>
       <p className="detail-amount">

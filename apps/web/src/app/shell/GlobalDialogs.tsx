@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { ChangeEvent, JSX, MouseEvent } from 'react';
 import { Modal } from '../../components/Modal';
+import { apiMode } from '../data/api-client';
 import type { TestScenario } from '../data/phase2-test-fixtures';
 
 interface LogoutScopeDialogProps {
@@ -58,7 +59,7 @@ export function LogoutScopeDialog({
           disabled={pending}
           onClick={handleScopeClick}
         >
-          Mọi phiên cục bộ
+          {apiMode ? 'Mọi thiết bị' : 'Mọi phiên cục bộ'}
         </button>
         <button
           className="primary"

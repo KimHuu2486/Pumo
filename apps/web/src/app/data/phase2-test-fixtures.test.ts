@@ -1,5 +1,5 @@
 /** Purpose: Verify opt-in period scenarios against the approved financial examples. */
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPhase2Ledger } from './phase2-fixture';
 import { createTestScenario } from './phase2-test-fixtures';
 import { applyFinance } from '../domain/phase2-finance';
@@ -8,6 +8,19 @@ import {
   getLedgerReport,
   getLedgerSummary,
 } from '../domain/phase2-selectors';
+
+beforeEach(
+  /** Pin the test clock to the fixture baseline day for deterministic rollover checks. @returns No value. */ () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+  },
+);
+
+afterEach(
+  /** Restore real timers after each scenario check. @returns No value. */ () => {
+    vi.useRealTimers();
+  },
+);
 
 it('allocates the first period once and retains missing amounts after later income', /** Verify priority shortfalls and immutable history. @returns Nothing. */ () => {
   const initial = createTestScenario(

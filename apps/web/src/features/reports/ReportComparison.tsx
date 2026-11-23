@@ -3,13 +3,14 @@ import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import type { FinancialSnapshot } from '../../app/models/index';
 import {
+  getDefaultReportRange,
   getReport,
   validateRange,
   getLatestReportDate,
 } from '../../app/domain/prototype-selectors';
+import { MIN_REPORT_DATE } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { Field } from '../../components/FormField';
-import { apiMode } from '../../app/data/api-client';
 /** Compute comparisons only after valid user confirmation. @param props Shared ledger and active range. @returns Comparison form and derived totals. */
 export function ReportComparison({
   state,
@@ -22,8 +23,8 @@ export function ReportComparison({
 }): JSX.Element {
   const [draft, setDraft] = useState(
     /** Runs the callback for the current operation. @returns Result of the operation. */ () => ({
-      from: apiMode ? state.period.start : '2026-11-01',
-      to: apiMode ? getLatestReportDate(state) : '2026-11-05',
+      from: state.period.start,
+      to: getDefaultReportRange(state).to,
     }),
   );
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
@@ -63,6 +64,8 @@ export function ReportComparison({
               id="compare-from"
               type="date"
               name="from"
+              min={MIN_REPORT_DATE}
+              max={getLatestReportDate(state)}
               value={draft.from}
               onChange={change}
             />
@@ -72,6 +75,8 @@ export function ReportComparison({
               id="compare-to"
               type="date"
               name="to"
+              min={MIN_REPORT_DATE}
+              max={getLatestReportDate(state)}
               value={draft.to}
               onChange={change}
             />

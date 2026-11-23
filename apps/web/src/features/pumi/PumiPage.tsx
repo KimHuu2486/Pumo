@@ -7,8 +7,8 @@ import {
   recognizePumiTextDraft,
   recognizeReceipt,
 } from '../../app/adapters/http/pumi-api';
-import { apiMode, screenDate } from '../../app/data/api-client';
-import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
+import { apiMode } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
 import { useWorkspace } from '../../app/use-workspace';
 import { useEffect, useRef, useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState } from '../../app/models/index';
@@ -31,13 +31,19 @@ interface Props {
   ledger: LedgerState;
   dispatchFinance: (command: FinanceCommand) => Promise<void>;
   dispatchRecurring: (command: RecurringCommand) => Promise<void>;
+  query?: URLSearchParams;
   onOpenBudget?: (suggestion: { purposeId: string; amount: number }) => void;
   onOpenManual?: () => void;
 }
-const suggestions = [
+const sandboxSuggestions = [
   'Hôm nay chi 50.000 tiền mặt ăn trưa',
   'Ví Tiền mặt còn bao nhiêu?',
   'Gợi ý ngân sách Ăn uống',
+];
+const apiSuggestions = [
+  'Hôm nay chi 50.000 tiền mặt ăn trưa',
+  'Thu 300.000 tiền mặt hoàn tiền',
+  'Chi 120.000 ngân hàng mua sách',
 ];
 
 /** Handles normalize prompt for the current view.
@@ -46,59 +52,6 @@ const suggestions = [
  */
 function normalizePrompt(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
-}
-
-/** Resolves live api query.
- * @param ledger Current ledger snapshot.
- * @param rawText Original text entered by the user.
- * @param prepared Prepared used by this operation.
- * @returns Result of type `PumiResult | null`.
- */
-function resolveLiveApiQuery(
-  ledger: LedgerState,
-  rawText: string,
-  prepared: PumiResult,
-): PumiResult | null {
-  if (prepared.kind === 'answer' || prepared.kind === 'compare') {
-    return prepared;
-  }
-  const clean = normalizePrompt(rawText).replace(/\?+$/, '');
-  const match = /^ví (.+?) còn bao nhiêu$/.exec(clean);
-  if (!match) {
-    return null;
-  }
-  const target = match[1]!.trim();
-  const activeSources = ledger.sources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) => item.status === 'active',
-  );
-  const exact = activeSources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) => normalizePrompt(item.name) === target,
-  );
-  const resolved =
-    exact.length > 0
-      ? exact
-      : activeSources.filter(
-          /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
-            item,
-          ) => normalizePrompt(item.name).includes(target),
-        );
-  if (resolved.length === 1) {
-    const wallet = resolved[0]!;
-    const balance = getLedgerSourceBalance(ledger, wallet.id);
-    return {
-      kind: 'answer',
-      message: `Ví ${wallet.name} hiện có ${balance.toLocaleString('vi-VN')} ₫.`,
-    };
-  }
-  return null;
 }
 
 /** Infers draft targets.
@@ -157,14 +110,23 @@ export function PumiPage({
   ledger,
   dispatchFinance,
   dispatchRecurring,
+  query,
   onOpenBudget,
   onOpenManual,
 }: Props): JSX.Element {
-  const { token, reload } = useWorkspace();
+  const { token, refreshAfterWrite } = useWorkspace();
   const [remoteUsage, setRemoteUsage] = useState(0);
   const { turns, setTurns } = usePumiChat();
   const [text, setText] = useState('');
-  const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>('text');
+  const requestedAction = query?.get('action');
+  const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>(
+    /** Resolves initial composer mode from route query. @returns Composer mode. */ () => {
+      if (requestedAction === 'receipt') return 'receipt';
+      if (requestedAction === 'capture') return 'capture';
+      return 'text';
+    },
+  );
+  const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -182,7 +144,7 @@ export function PumiPage({
     : ledger.pumiUsage.filter(
         /** Count accepted requests today. @param item Usage receipt. @returns Date match. */ (
           item,
-        ) => item.date === screenDate('2026-11-11'),
+        ) => item.date === getScenarioDate(),
       ).length;
   useEffect(
     /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
@@ -254,34 +216,33 @@ export function PumiPage({
     update(turn.id, { status: 'pending', error: undefined });
     try {
       if (apiMode) {
-        const directAnswer = resolveLiveApiQuery(ledger, turn.text, prepared);
-        if (directAnswer) {
-          update(turn.id, { result: directAnswer, status: 'ready' });
-          setMode('text');
-          return;
-        }
+        if (turn.kind === 'receipt')
+          throw new Error('Chọn lại ảnh hóa đơn để thử nhận diện.');
         const draft = await recognizePumiTextDraft(token, turn.id, turn.text);
         const inferred = inferDraftTargets(ledger, turn.text);
-        const result: PumiResult =
-          draft.amountVnd && draft.isExpense !== null
-            ? {
-                kind: 'draft',
-                message: 'Kiểm tra giao dịch trước khi ghi sổ.',
-                draft: {
-                  type: draft.isExpense ? 'recordExpense' : 'recordIncome',
-                  amount: draft.amountVnd,
-                  date: screenDate('2026-11-11'),
-                  sourceId: inferred.sourceId,
-                  purposeId: draft.isExpense ? inferred.purposeId : undefined,
-                  note: turn.text.slice(0, 200),
-                  origin: 'pumi',
-                },
-              }
-            : {
-                kind: 'clarify',
-                message:
-                  'Thử nhập loại giao dịch và số tiền, ví dụ “chi 45 nghìn ăn phở”.',
-              };
+        const draftType =
+          draft.isExpense === true
+            ? ('recordExpense' as const)
+            : draft.isExpense === false
+              ? ('recordIncome' as const)
+              : undefined;
+        const complete = Boolean(draft.amountVnd && draftType);
+        const result: PumiResult = {
+          kind: 'draft',
+          message: complete
+            ? 'Kiểm tra giao dịch trước khi ghi sổ.'
+            : 'Pumi chưa nhận đủ loại giao dịch hoặc số tiền. Hãy mở biểu mẫu để bổ sung rồi xác nhận, hoặc hủy nháp.',
+          draft: {
+            ...(draftType ? { type: draftType } : {}),
+            amount: draft.amountVnd ?? 0,
+            date: getScenarioDate(),
+            sourceId: inferred.sourceId,
+            purposeId:
+              draftType === 'recordExpense' ? inferred.purposeId : undefined,
+            note: turn.text.slice(0, 200),
+            origin: 'pumi',
+          },
+        };
         update(turn.id, { result, status: 'ready', remoteDraftId: draft.id });
         void fetchPumiDailyUsage(token)
           .then(setRemoteUsage)
@@ -386,6 +347,12 @@ export function PumiPage({
           ledger,
           draft.merchant ?? '',
         );
+        const draftType =
+          draft.isExpense === null
+            ? undefined
+            : draft.isExpense
+              ? 'recordExpense'
+              : 'recordIncome';
         const missing = [
           !draft.amountVnd && 'số tiền',
           !draft.receiptDate && 'ngày',
@@ -398,11 +365,11 @@ export function PumiPage({
             ? `Chưa đọc được ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi ghi sổ.`
             : 'Kiểm tra số tiền, ngày, loại giao dịch và nơi bán trước khi ghi sổ.',
           draft: {
-            type: draft.isExpense === false ? 'recordIncome' : 'recordExpense',
+            ...(draftType ? { type: draftType } : {}),
             amount: draft.amountVnd ?? 0,
             sourceId,
-            purposeId,
-            date: draft.receiptDate ?? screenDate(''),
+            purposeId: draftType === 'recordExpense' ? purposeId : undefined,
+            date: draft.receiptDate ?? getScenarioDate(),
             note: draft.merchant ?? '',
             origin: 'pumi',
           },
@@ -463,7 +430,18 @@ export function PumiPage({
         note: command.note,
         occurredAt: resolveOccurredAt(command.date, command.time),
       });
-      await reload();
+      update(turn.id, {
+        status: 'saved',
+        ...(turn.result?.kind === 'draft'
+          ? {
+              result: { ...turn.result, draft: { ...command, origin: 'pumi' } },
+            }
+          : {}),
+      });
+      setEditing(undefined);
+      setMode('text');
+      await refreshAfterWrite();
+      return;
     } else await dispatchFinance({ ...command, operationId: turn.operationId });
     update(turn.id, {
       status: 'saved',
@@ -572,7 +550,12 @@ export function PumiPage({
                         <div className="pumi-draft">
                           <h2>Giao dịch nháp</h2>
                           <p>
-                            {turn.result.draft.amount.toLocaleString('vi-VN')} ₫
+                            {!turn.result.draft.type
+                              ? 'Chưa xác định loại Thu/Chi · '
+                              : ''}
+                            {turn.result.draft.amount > 0
+                              ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
+                              : 'Chưa xác định số tiền'}{' '}
                             · {turn.result.draft.note} ·{' '}
                             {turn.result.draft.date}
                           </p>
@@ -709,14 +692,18 @@ export function PumiPage({
           <textarea
             id="pumi-text"
             rows={2}
-            maxLength={300}
+            maxLength={500}
             value={text}
             onChange={
               /** Edit the current message. @param event Input event. @returns Nothing. */ (
                 event,
               ) => setText(event.target.value)
             }
-            placeholder="Ví Tiền mặt còn bao nhiêu?"
+            placeholder={
+              apiMode
+                ? 'Hôm nay chi 50.000 tiền mặt ăn trưa'
+                : 'Ví Tiền mặt còn bao nhiêu?'
+            }
           />
           <div className="pumi-composer-actions">
             <button

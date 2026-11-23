@@ -1,0 +1,781 @@
+/** Purpose: Run end-to-end real-HTTP integration tests wiring frontend HTTP adapters and gateway directly to the local Node.js mock API server. */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import {
+  ApiError,
+  PostLoginHydrateError,
+  PostWriteRefreshError,
+} from '../../data/api-client';
+import { createHttpWorkspaceGateway } from './http-workspace-gateway';
+import { createXePayAccount, fetchXePayAccounts } from './ledger-api';
+import {
+  fetchNotificationPreferences,
+  updateNotificationPreference,
+} from './notifications-api';
+import {
+  cancelPumiDraft,
+  confirmPumiDraft,
+  fetchPumiDailyUsage,
+  fetchPumiDraft,
+  recognizePumiTextDraft,
+} from './pumi-api';
+import {
+  createMockApiServer,
+  type MockApiServerInstance,
+} from '../../../../../../scripts/mock-api/server.mjs';
+import { SEED_IDS } from '../../../../../../scripts/mock-api/state.mjs';
+
+/** Signs a UTF-8 webhook payload with HMAC-SHA256 uppercase hex matching XePay WebhookDispatcher.
+ * @param secret Shared HMAC secret key.
+ * @param payload Raw UTF-8 JSON body.
+ * @returns 64-character uppercase hexadecimal signature.
+ */
+async function signXePayPayload(
+  secret: string,
+  payload: string,
+): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
+  return Array.from(new Uint8Array(digest))
+    .map(
+      /** Converts one byte to a 2-digit uppercase hex string. @param byte Byte value. @returns Hex octet. */ (
+        byte,
+      ) => byte.toString(16).padStart(2, '0'),
+    )
+    .join('')
+    .toUpperCase();
+}
+
+/** Creates an in-memory Storage shim for Node Vitest environment.
+ * @returns Map-backed Storage implementation.
+ */
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    /** Clears all stored keys. @returns No value. */
+    clear() {
+      data.clear();
+    },
+    /** Reads a stored key. @param key Storage key. @returns Stored value or null. */
+    getItem(key: string) {
+      return data.get(key) ?? null;
+    },
+    /** Reads a key name by index. @param index Zero-based key position. @returns Key name or null. */
+    key(index: number) {
+      return [...data.keys()][index] ?? null;
+    },
+    /** Removes a stored key. @param key Storage key. @returns No value. */
+    removeItem(key: string) {
+      data.delete(key);
+    },
+    /** Saves a key-value pair. @param key Storage key. @param value String value. @returns No value. */
+    setItem(key: string, value: string) {
+      data.set(key, value);
+    },
+  };
+}
+
+describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration', /** Groups real-HTTP contract tests against the mock server over localhost TCP. @returns No value. */ () => {
+  const nativeFetch = globalThis.fetch.bind(globalThis);
+  let server: MockApiServerInstance;
+
+  /** Calls a /__mock/* control endpoint on the running mock server.
+   * @param path Control route path.
+   * @param method HTTP verb.
+   * @param body Optional JSON request payload.
+   * @returns Parsed JSON response body.
+   */
+  async function mockControl<T = unknown>(
+    path: string,
+    method = 'POST',
+    body?: unknown,
+  ): Promise<T> {
+    const response = await nativeFetch(`${server.baseUrl}${path}`, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    expect(response.ok).toBe(true);
+    return (await response.json()) as T;
+  }
+
+  beforeAll(
+    /** Starts an isolated ephemeral-port mock HTTP server and routes relative /api/* fetch calls to it. @returns Promise settling when server listens. */ async () => {
+      server = await createMockApiServer({
+        host: '127.0.0.1',
+        port: 0,
+        scenario: 'seeded',
+        now: '2026-11-23T10:00:00+07:00',
+        quiet: true,
+      });
+      vi.stubGlobal(
+        'fetch',
+        /** Proxies relative /api/* paths to the live local mock HTTP server just like Vite proxy. @param input Target URL. @param init Request options. @returns Real HTTP Response. */ (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ) => {
+          const url = String(input);
+          const resolved = url.startsWith('/')
+            ? `${server.baseUrl}${url}`
+            : url;
+          return nativeFetch(resolved, init);
+        },
+      );
+    },
+  );
+
+  beforeEach(
+    /** Resets mock state, localStorage and sessionStorage before each integration test. @returns Promise settling after reset. */ async () => {
+      vi.stubGlobal('localStorage', createMemoryStorage());
+      vi.stubGlobal('sessionStorage', createMemoryStorage());
+      await mockControl('/__mock/reset', 'POST', {
+        scenario: 'seeded',
+        now: '2026-11-23T10:00:00+07:00',
+      });
+    },
+  );
+
+  afterAll(
+    /** Shuts down the ephemeral mock server and restores global fetch. @returns Promise settling when server closes. */ async () => {
+      vi.restoreAllMocks();
+      await server.close();
+    },
+  );
+
+  it('completes Wave 1: login, profile, 10 dashboard GETs, reload persistence, empty scenario and post-login retry isolation', /** Verifies AC-01, empty state, and post-login retry without duplicate POST /login. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    expect(guest.account).toBeNull();
+
+    // 1. Login seeded user
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    expect(login.result.error).toBeUndefined();
+    expect(login.snapshot.account?.name).toBe('Trần Kim Hữu');
+    expect(login.snapshot.ledger?.sources).toHaveLength(2);
+    expect(login.snapshot.ledger?.transactions).toHaveLength(5);
+    expect(login.snapshot.ledger?.transactions[0]?.note).toBe(
+      'Cà phê sáng mới nhất',
+    );
+
+    // 2. Reload from saved token
+    const reloaded = await gateway.load();
+    expect(reloaded.account?.id).toBe(SEED_IDS.userId);
+    expect(reloaded.ledger?.transactions).toHaveLength(5);
+
+    // 3. Post-login hydrate fault -> retry load() never re-sends POST /identity/login
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'seeded',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    await mockControl('/__mock/faults', 'POST', {
+      method: 'GET',
+      path: '/api/v1/planning/goals',
+      status: 500,
+      remaining: 1,
+    });
+    await expect(
+      gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        guest,
+      ),
+    ).rejects.toThrow(PostLoginHydrateError);
+
+    const recovered = await gateway.load();
+    expect(recovered.account?.email).toBe('kimhuu@example.com');
+    const mockState = await mockControl<{
+      requestLog: { method: string; path: string }[];
+    }>('/__mock/state', 'GET');
+    expect(
+      mockState.requestLog.filter(
+        /** Counts POST login requests recorded by the mock server. @param row Log row. @returns Match flag. */ (
+          row,
+        ) => row.method === 'POST' && row.path === '/api/v1/identity/login',
+      ),
+    ).toHaveLength(1);
+
+    // 4. Empty account renders zeroed collections cleanly
+    await gateway.clearSession?.();
+    const emptyLogin = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    expect(emptyLogin.snapshot.ledger?.sources).toHaveLength(0);
+    expect(emptyLogin.snapshot.ledger?.transactions).toHaveLength(0);
+    expect(emptyLogin.snapshot.ledger?.goals).toHaveLength(0);
+    expect(emptyLogin.snapshot.ledger?.notifications).toHaveLength(0);
+  });
+
+  it('completes Identity registration OTP, profile update, password change revocation and Mod lock/unlock with 403 guard', /** Verifies AC-02, AC-08, 401 session revocation and 403 cross-role rejection. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+
+    const reg = await gateway.dispatchAccount(
+      {
+        type: 'account.register',
+        email: 'newuser@example.com',
+        password: 'NewUser!2026',
+      },
+      guest,
+    );
+    expect(reg.result.message).toBe(
+      'Kiểm tra email để lấy mã xác minh đăng ký.',
+    );
+    const otp = server.store.otpChallenges.at(-1);
+    expect(otp).toMatchObject({
+      email: 'newuser@example.com',
+      purpose: 'register',
+    });
+    expect(otp?.code).toMatch(/^\d{6}$/);
+
+    const verified = await gateway.dispatchAccount(
+      {
+        type: 'account.verifyRegistration',
+        challengeId: 'newuser@example.com',
+        code: otp!.code,
+      },
+      guest,
+    );
+    expect(verified.result.error).toBeUndefined();
+
+    const signedIn = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'newuser@example.com',
+        password: 'NewUser!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const userToken = signedIn.snapshot.token;
+    expect(signedIn.snapshot.account?.email).toBe('newuser@example.com');
+
+    // User calling /mod/accounts receives 403 Forbidden
+    const forbidden = await nativeFetch(
+      `${server.baseUrl}/api/v1/mod/accounts`,
+      {
+        headers: { Authorization: `Bearer ${userToken}` },
+      },
+    );
+    expect(forbidden.status).toBe(403);
+
+    // Profile rename persists across reload
+    const renamed = await gateway.dispatchAccount(
+      { type: 'account.updateProfile', name: 'Nguyễn Minh An' },
+      signedIn.snapshot,
+    );
+    expect(renamed.snapshot.account?.name).toBe('Nguyễn Minh An');
+    expect((await gateway.load()).account?.name).toBe('Nguyễn Minh An');
+
+    // Mod logs in, locks the new user, revoking their active token
+    const modGateway = createHttpWorkspaceGateway();
+    const modLogin = await modGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+    expect(modLogin.snapshot.account?.role).toBe('mod');
+
+    const locked = await modGateway.dispatchAccount(
+      {
+        type: 'account.setStatus',
+        targetId: signedIn.snapshot.account!.id,
+        status: 'locked',
+        reason: 'Kiểm tra khóa tài khoản',
+      },
+      modLogin.snapshot,
+    );
+    expect(locked.result.error).toBeUndefined();
+    expect(locked.snapshot.state?.identities.modActions[0]?.reason).toBe(
+      'Kiểm tra khóa tài khoản',
+    );
+
+    // Locked user token is immediately rejected with 401
+    const revokedProfile = await nativeFetch(
+      `${server.baseUrl}/api/v1/identity/profile`,
+      { headers: { Authorization: `Bearer ${userToken}` } },
+    );
+    expect(revokedProfile.status).toBe(401);
+
+    // Unlock allows login again
+    await modGateway.dispatchAccount(
+      {
+        type: 'account.setStatus',
+        targetId: signedIn.snapshot.account!.id,
+        status: 'active',
+        reason: 'Mở khóa sau xác minh',
+      },
+      locked.snapshot,
+    );
+    const unlockedLogin = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'newuser@example.com',
+        password: 'NewUser!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    expect(unlockedLogin.snapshot.account?.status).toBe('active');
+  });
+
+  it('completes Ledger, Planning, Recurring, Notifications, XePay, Pumi and Partial-Success flows with reload persistence', /** Verifies AC-03 through AC-07, HMAC webhook, idempotency and write-200 + read-500 recovery. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    let current = login.snapshot;
+    const token = current.token;
+
+    // --- Ledger: expense + idempotency + partial-success write 200 / read 500 ---
+    const reqId = crypto.randomUUID();
+    await mockControl('/__mock/faults', 'POST', {
+      method: 'GET',
+      path: '/api/v1/planning/goals',
+      status: 500,
+      remaining: 1,
+    });
+    await expect(
+      gateway.dispatchFinance(
+        {
+          type: 'recordExpense',
+          operationId: reqId,
+          sourceId: SEED_IDS.walletCash,
+          purposeId: SEED_IDS.purposeFood,
+          amount: 150_000,
+          date: '2026-11-23',
+          time: '09:30',
+          note: 'Bữa sáng kiểm chứng partial success',
+        },
+        current,
+      ),
+    ).rejects.toThrow(PostWriteRefreshError);
+
+    // Reloading shows the single committed entry; retrying the same requestId does not duplicate it
+    current = await gateway.load();
+    const matchingEntries = current.ledger!.transactions.filter(
+      /** Matches the recorded breakfast note. @param tx Transaction record. @returns Match flag. */ (
+        tx,
+      ) => tx.note === 'Bữa sáng kiểm chứng partial success',
+    );
+    expect(matchingEntries).toHaveLength(1);
+
+    // Same requestId + same payload replays idempotently without creating a 2nd row
+    current = await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        operationId: reqId,
+        sourceId: SEED_IDS.walletCash,
+        purposeId: SEED_IDS.purposeFood,
+        amount: 150_000,
+        date: '2026-11-23',
+        time: '09:30',
+        note: 'Bữa sáng kiểm chứng partial success',
+      },
+      current,
+    );
+    expect(
+      current.ledger!.transactions.filter(
+        /** Matches the breakfast entry note. @param tx Transaction record. @returns Match flag. */ (
+          tx,
+        ) => tx.note === 'Bữa sáng kiểm chứng partial success',
+      ),
+    ).toHaveLength(1);
+
+    // Overspending balance returns 422 ApiError
+    await expect(
+      gateway.dispatchFinance(
+        {
+          type: 'recordExpense',
+          operationId: crypto.randomUUID(),
+          sourceId: SEED_IDS.walletCash,
+          purposeId: SEED_IDS.purposeFood,
+          amount: 99_000_000,
+          date: '2026-11-23',
+          time: '09:40',
+          note: 'Vượt số dư',
+        },
+        current,
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Transfer between manual wallets preserves total balance
+    current = await gateway.dispatchFinance(
+      {
+        type: 'transferSources',
+        operationId: crypto.randomUUID(),
+        fromSourceId: SEED_IDS.walletBank,
+        toSourceId: SEED_IDS.walletCash,
+        amount: 500_000,
+        date: '2026-11-23',
+        time: '09:45',
+        note: 'Rút tiền mặt',
+      },
+      current,
+    );
+    expect(
+      current.ledger!.transactions.filter(
+        /** Counts transfer legs. @param tx Ledger transaction. @returns Internal flag. */ (
+          tx,
+        ) => tx.internal,
+      ),
+    ).toHaveLength(2);
+
+    // --- Planning: allocate + goal fund + goal expense + close ---
+    current = await gateway.dispatchFinance(
+      {
+        type: 'allocateBudget',
+        operationId: crypto.randomUUID(),
+        purposeId: SEED_IDS.purposeFood,
+        amount: 300_000,
+      },
+      current,
+    );
+    current = await gateway.dispatchFinance(
+      {
+        type: 'fundGoal',
+        operationId: crypto.randomUUID(),
+        goalId: SEED_IDS.goalReserve,
+        amount: 200_000,
+      },
+      current,
+    );
+    const goalAfterFund = current.ledger!.goals.find(
+      /** Finds seeded reserve goal. @param g Goal item. @returns Match flag. */ (
+        g,
+      ) => g.id === SEED_IDS.goalReserve,
+    );
+    expect(goalAfterFund?.held).toBe(1_700_000);
+
+    current = await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        operationId: crypto.randomUUID(),
+        sourceId: SEED_IDS.walletBank,
+        goalId: SEED_IDS.goalReserve,
+        amount: 400_000,
+        date: '2026-11-23',
+        time: '09:50',
+        note: 'Chi từ quỹ dự phòng',
+      },
+      current,
+    );
+    const goalAfterSpend = current.ledger!.goals.find(
+      /** Finds seeded reserve goal. @param g Goal item. @returns Match flag. */ (
+        g,
+      ) => g.id === SEED_IDS.goalReserve,
+    );
+    expect(goalAfterSpend?.held).toBe(1_300_000);
+    expect(goalAfterSpend?.used).toBe(400_000);
+
+    // --- Recurring: record-and-confirm + unconfirm keeps ledger entry ---
+    current = await gateway.dispatchRecurring(
+      {
+        type: 'recordOccurrence',
+        occurrenceId: SEED_IDS.occurrenceRent,
+        transaction: {
+          type: 'recordExpense',
+          operationId: crypto.randomUUID(),
+          sourceId: SEED_IDS.walletBank,
+          purposeId: SEED_IDS.purposeHome,
+          amount: 220_000,
+          date: '2026-11-23',
+          time: '09:52',
+          note: 'Đóng tiền mạng',
+        },
+      },
+      current,
+    );
+    const confirmedOcc = current.ledger!.occurrences.find(
+      /** Finds rent occurrence. @param o Occurrence item. @returns Match flag. */ (
+        o,
+      ) => o.id === SEED_IDS.occurrenceRent,
+    );
+    expect(confirmedOcc?.status).toBe('confirmed');
+    const linkedTxId = confirmedOcc?.transactionId;
+    expect(linkedTxId).toBeTruthy();
+
+    current = await gateway.dispatchRecurring(
+      { type: 'unconfirmOccurrence', occurrenceId: SEED_IDS.occurrenceRent },
+      current,
+    );
+    expect(
+      current.ledger!.occurrences.find(
+        /** Finds rent occurrence. @param o Occurrence item. @returns Match flag. */ (
+          o,
+        ) => o.id === SEED_IDS.occurrenceRent,
+      )?.status,
+    ).toBe('pending');
+    expect(
+      current.ledger!.transactions.some(
+        /** Checks ledger entry survived unconfirm. @param tx Transaction record. @returns Match flag. */ (
+          tx,
+        ) => tx.id === linkedTxId,
+      ),
+    ).toBe(true);
+
+    // --- Notifications: preferences + mark read ---
+    await updateNotificationPreference(token, 'due', true);
+    const prefs = await fetchNotificationPreferences(token);
+    expect(
+      prefs.find(
+        /** Finds 'due' email preference. @param p Preference item. @returns Match flag. */ (
+          p,
+        ) => p.kind === 'due',
+      )?.emailEnabled,
+    ).toBe(true);
+    current = await gateway.dispatchRecurring(
+      { type: 'markAllNotificationsRead' },
+      current,
+    );
+    expect(
+      current.ledger!.notifications.every(
+        /** Verifies all notifications marked read. @param n Notification item. @returns Read flag. */ (
+          n,
+        ) => n.read,
+      ),
+    ).toBe(true);
+
+    // --- XePay: list/create accounts, link, signed HMAC webhook + invalid signature 401, classify, unlink ---
+    const available = await fetchXePayAccounts(token);
+    expect(available.length).toBeGreaterThanOrEqual(3);
+    const createdXePay = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'Techcumbank Test',
+      openingBalanceVnd: 1_000_000,
+    });
+    current = await gateway.dispatchFinance(
+      {
+        type: 'linkSource',
+        id: crypto.randomUUID(),
+        name: 'Ví liên kết TCB',
+        linkedAccountId: createdXePay.id,
+        balance: createdXePay.balanceVnd,
+        sourceType: 'bank',
+      },
+      current,
+    );
+    const linkedWallet = current.ledger!.sources.find(
+      /** Finds newly linked XePay source wallet. @param s Source wallet. @returns Match flag. */ (
+        s,
+      ) => s.linkedAccountId === createdXePay.id,
+    );
+    expect(linkedWallet?.mode).toBe('linked');
+
+    // Invalid webhook signature returns 401
+    const badWebhook = await nativeFetch(
+      `${server.baseUrl}/api/v1/xepay/webhook`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': '0'.repeat(64),
+        },
+        body: JSON.stringify({ id: 'evt-bad' }),
+      },
+    );
+    expect(badWebhook.status).toBe(401);
+
+    // Valid signed webhook creates unclassified pending entry
+    const movement = {
+      id: 'evt-valid-001',
+      accountId: createdXePay.id,
+      amountVnd: 100_000,
+      isExpense: true,
+      balanceAfterVnd: 900_000,
+      occurredAt: '2026-11-23T10:05:00+07:00',
+      note: 'Quẹt thẻ siêu thị',
+    };
+    const rawMovement = JSON.stringify(movement);
+    const sig = await signXePayPayload(server.webhookKey, rawMovement);
+    const okWebhook = await nativeFetch(
+      `${server.baseUrl}/api/v1/xepay/webhook`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': sig,
+        },
+        body: rawMovement,
+      },
+    );
+    expect(okWebhook.status).toBe(204);
+
+    current = await gateway.load();
+    const pendingTx = current.ledger!.transactions.find(
+      /** Finds newly pushed pending XePay entry. @param tx Transaction record. @returns Match flag. */ (
+        tx,
+      ) => tx.externalId === 'evt-valid-001',
+    );
+    expect(pendingTx?.classification).toBe('pending');
+
+    current = await gateway.dispatchFinance(
+      {
+        type: 'classifyTransaction',
+        transactionId: pendingTx!.id,
+        purposeId: SEED_IDS.purposeFood,
+      },
+      current,
+    );
+    expect(
+      current.ledger!.transactions.find(
+        /** Finds classified XePay entry. @param tx Transaction record. @returns Match flag. */ (
+          tx,
+        ) => tx.id === pendingTx!.id,
+      )?.classification,
+    ).toBe('confirmed');
+
+    // Sync 502 fault sets awaitingReconciliation + sync-error notification; subsequent sync recovers
+    await mockControl('/__mock/faults', 'POST', {
+      method: 'POST',
+      path: `/api/v1/xepay/links/${linkedWallet!.id}/sync`,
+      status: 502,
+      remaining: 1,
+    });
+    await expect(
+      gateway.dispatchFinance(
+        {
+          type: 'receiveSyncBatch',
+          sourceId: linkedWallet!.id,
+          batchId: '',
+          balance: 900_000,
+          transactions: [],
+          version: 0,
+        },
+        current,
+      ),
+    ).rejects.toMatchObject({ status: 502 });
+
+    current = await gateway.load();
+    expect(
+      current.ledger!.sources.find(
+        /** Finds linked wallet after 502 sync fault. @param s Source wallet. @returns Match flag. */ (
+          s,
+        ) => s.id === linkedWallet!.id,
+      )?.awaitingReconciliation,
+    ).toBe(true);
+
+    // Successful sync clears awaitingReconciliation so unlink succeeds
+    current = await gateway.dispatchFinance(
+      {
+        type: 'receiveSyncBatch',
+        sourceId: linkedWallet!.id,
+        batchId: '',
+        balance: 900_000,
+        transactions: [],
+        version: 0,
+      },
+      current,
+    );
+    current = await gateway.dispatchFinance(
+      {
+        type: 'unlinkSource',
+        walletId: linkedWallet!.id,
+        accountId: createdXePay.id,
+        balance: 900_000,
+      },
+      current,
+    );
+    expect(
+      current.ledger!.sources.find(
+        /** Finds unlinked wallet. @param s Source wallet. @returns Match flag. */ (
+          s,
+        ) => s.id === linkedWallet!.id,
+      )?.mode,
+    ).toBe('manual');
+
+    // --- Pumi: recognize text -> fetch draft -> confirm -> cancel second draft -> verify daily usage ---
+    expect(await fetchPumiDailyUsage(token)).toBe(0);
+    const draft1 = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Chi ăn trưa cơm tấm 45k',
+    );
+    expect(draft1.amountVnd).toBe(45_000);
+    expect(draft1.isExpense).toBe(true);
+    expect((await fetchPumiDraft(token, draft1.id)).id).toBe(draft1.id);
+
+    const confirmedDraft = await confirmPumiDraft(token, draft1.id, {
+      sourceWalletId: SEED_IDS.walletCash,
+      purposeWalletId: SEED_IDS.purposeFood,
+      goalId: null,
+      isExpense: true,
+      amountVnd: 45_000,
+      occurredAt: '2026-11-23T09:55:00+07:00',
+      note: 'Ăn trưa cơm tấm qua Pumi',
+    });
+    expect(confirmedDraft.transactionId).toBeTruthy();
+
+    const draft2 = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Mua sách 80k',
+    );
+    await cancelPumiDraft(token, draft2.id);
+    expect(await fetchPumiDailyUsage(token)).toBe(2);
+
+    // Reload verifies Pumi confirmed transaction is persisted in ledger
+    const finalSnapshot = await gateway.load();
+    expect(
+      finalSnapshot.ledger!.transactions.some(
+        /** Matches Pumi confirmed transaction ID. @param tx Transaction record. @returns Match flag. */ (
+          tx,
+        ) => tx.id === confirmedDraft.transactionId,
+      ),
+    ).toBe(true);
+
+    // Verify 501 fault formatting end-to-end
+    await mockControl('/__mock/faults', 'POST', {
+      method: 'GET',
+      path: '/api/v1/pumi/usage/today',
+      status: 501,
+      detail: 'The method or operation is not implemented.',
+      remaining: 1,
+    });
+    await expect(fetchPumiDailyUsage(token)).rejects.toThrow(ApiError);
+  });
+});

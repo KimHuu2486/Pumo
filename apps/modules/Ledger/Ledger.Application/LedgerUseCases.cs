@@ -260,7 +260,8 @@ public sealed class BankSynchronization(
         CancellationToken ct = default,
         Guid? existingWalletId = null,
         string? displayName = null,
-        long? expectedBalance = null) =>
+        long? expectedBalance = null,
+        long? initialBalanceVnd = null) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.BankSynchronization.LinkAsync");
 
     public Task<WalletSummary> SynchronizeAsync(Guid owner, Guid walletId, string provider, IBankGateway gateway, CancellationToken ct)

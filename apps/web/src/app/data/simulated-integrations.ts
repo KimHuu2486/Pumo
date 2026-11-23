@@ -1,5 +1,6 @@
 /** Purpose: Return one deterministic local banking catch-up batch without network access or a backend simulator. */
 import type { LedgerState } from '../models/index';
+import { businessNow } from './api-client';
 import { applyFinance } from '../domain/phase2-finance';
 import { applyRecurring } from '../domain/phase2-recurring';
 /** Receive the documented sample batch once for each supported active linked source. @param ledger Current owner ledger. @param onlySource Optional source restored in this operation. @returns Candidate with accepted batches or explicit sync error notifications. */
@@ -42,7 +43,7 @@ export function catchUpLinkedSources(
             externalId: `mock-${external}-expense-20261111`,
             type: 'expense',
             amount: 120000,
-            occurredAt: '2026-11-11T18:00:00+07:00',
+            occurredAt: businessNow(),
             note: 'Chi tiêu sau liên kết',
           },
         ],

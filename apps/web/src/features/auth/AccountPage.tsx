@@ -226,7 +226,6 @@ export function AccountPage({
               />
               <div>
                 <h2>{account.name}</h2>
-                <p className="caption">Hồ sơ cá nhân</p>
               </div>{' '}
               <button
                 className="secondary"
@@ -353,8 +352,10 @@ export function AccountPage({
               />
             </Field>
             <p>
-              Ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.
-              Sau khi lưu, mọi phiên cục bộ sẽ bị thu hồi.
+              Ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.{' '}
+              {apiMode
+                ? 'Sau khi lưu, mọi thiết bị sẽ bị đăng xuất.'
+                : 'Sau khi lưu, mọi phiên cục bộ sẽ bị thu hồi.'}
             </p>
             <Field id="confirm-password" label="Nhập lại mật khẩu mới">
               <input

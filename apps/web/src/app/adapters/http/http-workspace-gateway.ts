@@ -1,5 +1,10 @@
 /** Purpose: Implement IWorkspaceGateway against the authenticated Pumo .NET Modular Monolith REST API. */
-import { ApiError } from '../../data/api-client';
+import {
+  ApiError,
+  PostLoginHydrateError,
+  type PostWriteRecoveryAction,
+  PostWriteRefreshError,
+} from '../../data/api-client';
 import type {
   AccountCommand,
   AccountResult,
@@ -31,7 +36,10 @@ import {
 import { sendLedgerCommand } from './ledger-api';
 import { fetchNotifications, markNotificationsRead } from './notifications-api';
 import { sendPlanningCommand } from './planning-api';
-import { sendRecurringCommand } from './recurring-api';
+import {
+  generateRecurringOccurrences,
+  sendRecurringCommand,
+} from './recurring-api';
 import { loadAssembledLedger } from './workspace-assembler';
 import {
   readSessionToken,
@@ -43,17 +51,64 @@ interface PendingOtpChallenge {
   password?: string;
 }
 
+const POST_WRITE_REFRESH_MESSAGE =
+  'Thao tác đã được máy chủ ghi nhận, nhưng chưa tải lại được dữ liệu mới. Bấm "Tải lại dữ liệu" để đồng bộ.';
+
+/** Extracts the ISO expiration timestamp from a JWT access token when available.
+ * @param token Raw bearer JWT string.
+ * @returns ISO expiration string or undefined if not decodable.
+ */
+function readJwtExpiresAt(token: string): string | undefined {
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) {
+    return undefined;
+  }
+  try {
+    const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const mod = padded.length % 4;
+    const normalized = mod ? padded + '='.repeat(4 - mod) : padded;
+    const decoded = atob(normalized);
+    const claims = JSON.parse(decoded) as { exp?: unknown };
+    if (typeof claims.exp === 'number' && Number.isFinite(claims.exp)) {
+      return new Date(claims.exp * 1000).toISOString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Builds phase2 envelope.
  * @param account Account returned by Identity.
  * @param ledger Current ledger snapshot.
  * @param directory Moderator directory and action history.
+ * @param token Active session token.
+ * @param expiresAt Optional ISO session expiration timestamp.
  * @returns Result of the operation.
  */
 function buildPhase2Envelope(
   account: LocalAccount | null,
   ledger: LedgerState | null,
   directory: { accounts: LocalAccount[]; actions: ModAction[] },
+  token = '',
+  expiresAt?: string,
 ): Phase2State {
+  const resolvedExpiresAt =
+    expiresAt ?? (token ? readJwtExpiresAt(token) : undefined);
+  const sessions =
+    account && token && resolvedExpiresAt
+      ? [
+          {
+            id: account.id,
+            token,
+            accountId: account.id,
+            generation: 0,
+            createdAt: new Date().toISOString(),
+            expiresAt: resolvedExpiresAt,
+          },
+        ]
+      : [];
+
   const identities: AccountResult['identities'] = {
     accounts:
       account?.role === 'mod'
@@ -61,7 +116,7 @@ function buildPhase2Envelope(
         : account
           ? [account]
           : [],
-    sessions: [],
+    sessions,
     challenges: [],
     activity: [],
     modActions: directory.actions,
@@ -76,6 +131,19 @@ function buildPhase2Envelope(
   };
 }
 
+/** Builds a clean unauthenticated WorkspaceSnapshot.
+ * @returns Signed-out WorkspaceSnapshot.
+ */
+function emptySignedOutSnapshot(): WorkspaceSnapshot {
+  return {
+    state: buildPhase2Envelope(null, null, { accounts: [], actions: [] }),
+    account: null,
+    ledger: null,
+    token: '',
+    migrationRaw: null,
+  };
+}
+
 /** Creates an HTTP-backed IWorkspaceGateway instance.
  * @returns Result of type `IWorkspaceGateway`.
  */
@@ -84,17 +152,15 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
   /** Hydrates session.
    * @param token Session token for the authenticated request.
+   * @param expiresAt Optional explicit expiration timestamp from login.
    * @returns Result of type `Promise<WorkspaceSnapshot>`.
    */
-  async function hydrateSession(token: string): Promise<WorkspaceSnapshot> {
+  async function hydrateSession(
+    token: string,
+    expiresAt?: string,
+  ): Promise<WorkspaceSnapshot> {
     if (!token) {
-      return {
-        state: buildPhase2Envelope(null, null, { accounts: [], actions: [] }),
-        account: null,
-        ledger: null,
-        token: '',
-        migrationRaw: null,
-      };
+      return emptySignedOutSnapshot();
     }
 
     try {
@@ -109,7 +175,13 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
           : { accounts: [], actions: [] };
 
       return {
-        state: buildPhase2Envelope(account, ledger, directory),
+        state: buildPhase2Envelope(
+          account,
+          ledger,
+          directory,
+          token,
+          expiresAt,
+        ),
         account,
         ledger,
         token,
@@ -118,13 +190,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) {
         await writeSessionToken('');
-        return {
-          state: buildPhase2Envelope(null, null, { accounts: [], actions: [] }),
-          account: null,
-          ledger: null,
-          token: '',
-          migrationRaw: null,
-        };
+        return emptySignedOutSnapshot();
       }
       throw failure;
     }
@@ -138,6 +204,56 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
      */
     async load(): Promise<WorkspaceSnapshot> {
       return hydrateSession(await readSessionToken());
+    },
+
+    /** Clears the persisted session token and returns an unauthenticated snapshot.
+     * @returns Signed-out workspace snapshot.
+     */
+    async clearSession(): Promise<WorkspaceSnapshot> {
+      await writeSessionToken('');
+      return emptySignedOutSnapshot();
+    },
+
+    /** Retries a failed post-write follow-up step before reloading workspace projections.
+     * @param action Pending follow-up recovery action.
+     * @param token Active session token, falling back to persisted storage.
+     * @returns Freshly hydrated workspace snapshot.
+     */
+    async retryPendingRecovery(
+      action: PostWriteRecoveryAction,
+      token: string,
+    ): Promise<WorkspaceSnapshot> {
+      const activeToken = token || (await readSessionToken());
+      if (!activeToken) {
+        return emptySignedOutSnapshot();
+      }
+      if (action === 'generate-occurrences') {
+        try {
+          await generateRecurringOccurrences(activeToken);
+        } catch (failure) {
+          if (failure instanceof ApiError && failure.status === 401) {
+            await writeSessionToken('');
+            throw failure;
+          }
+          throw new PostWriteRefreshError(
+            'Lịch định kỳ đã được lưu, nhưng thử sinh lại kỳ phát sinh vẫn chưa thành công. Bấm "Sinh lại kỳ và tải lại dữ liệu" để thử lại.',
+            failure,
+            'generate-occurrences',
+          );
+        }
+      }
+      try {
+        return await hydrateSession(activeToken);
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await writeSessionToken('');
+          throw failure;
+        }
+        throw new PostWriteRefreshError(
+          'Đã sinh kỳ phát sinh mới, nhưng chưa tải lại được dữ liệu. Bấm "Tải lại dữ liệu" để đồng bộ.',
+          failure,
+        );
+      }
     },
 
     /** Polls notifications.
@@ -178,12 +294,33 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
                     command.portal === 'mod',
                   );
             await writeSessionToken(login.accessToken);
-            const snapshot = await hydrateSession(login.accessToken);
+            let snapshot: WorkspaceSnapshot;
+            try {
+              snapshot = await hydrateSession(
+                login.accessToken,
+                login.expiresAt,
+              );
+            } catch (failure) {
+              const detail =
+                failure instanceof Error && failure.message
+                  ? failure.message
+                  : 'Máy chủ chưa trả về đủ dữ liệu làm việc.';
+              throw new PostLoginHydrateError(
+                login.accessToken,
+                `Đăng nhập thành công nhưng chưa tải được dữ liệu: ${detail}`,
+                failure,
+              );
+            }
             const account = snapshot.account;
             if (!account) {
-              throw new Error(
-                'Phiên đăng nhập không hợp lệ hoặc tài khoản đã bị khóa.',
-              );
+              return {
+                snapshot,
+                result: {
+                  identities: snapshot.state!.identities,
+                  error:
+                    'Phiên đăng nhập không hợp lệ hoặc đã bị thu hồi ngay sau khi đăng nhập.',
+                },
+              };
             }
             return {
               snapshot,
@@ -246,9 +383,17 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               result: { identities: currentIdentities },
             };
           case 'account.logout': {
-            await logoutSession(current.token, command.scope === 'all');
+            try {
+              if (current.token) {
+                await logoutSession(current.token, command.scope === 'all');
+              }
+            } catch (failure) {
+              if (!(failure instanceof ApiError && failure.status === 401)) {
+                throw failure;
+              }
+            }
             await writeSessionToken('');
-            const cleared = await hydrateSession('');
+            const cleared = emptySignedOutSnapshot();
             return {
               snapshot: cleared,
               result: { identities: cleared.state!.identities },
@@ -261,7 +406,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               command.password,
             );
             await writeSessionToken('');
-            const cleared = await hydrateSession('');
+            const cleared = emptySignedOutSnapshot();
             return {
               snapshot: cleared,
               result: {
@@ -285,10 +430,15 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
                   },
                 }
               : null;
-            const nextState = buildPhase2Envelope(updated, nextLedger, {
-              accounts: [],
-              actions: [],
-            });
+            const nextState = buildPhase2Envelope(
+              updated,
+              nextLedger,
+              {
+                accounts: [],
+                actions: [],
+              },
+              current.token,
+            );
             return {
               snapshot: {
                 ...current,
@@ -310,11 +460,22 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               command.status === 'locked',
               command.reason,
             );
-            const refreshed = await hydrateSession(current.token);
-            return {
-              snapshot: refreshed,
-              result: { identities: refreshed.state!.identities },
-            };
+            try {
+              const refreshed = await hydrateSession(current.token);
+              return {
+                snapshot: refreshed,
+                result: { identities: refreshed.state!.identities },
+              };
+            } catch (failure) {
+              if (failure instanceof ApiError && failure.status === 401) {
+                await writeSessionToken('');
+                throw failure;
+              }
+              throw new PostWriteRefreshError(
+                'Thao tác kiểm duyệt đã được máy chủ ghi nhận, nhưng chưa tải lại được danh sách mới. Bấm "Tải lại dữ liệu" để đồng bộ.',
+                failure,
+              );
+            }
           }
           case 'account.resolveAlert':
             return {
@@ -326,6 +487,28 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
             };
         }
       } catch (failure) {
+        if (
+          failure instanceof PostLoginHydrateError ||
+          failure instanceof PostWriteRefreshError
+        ) {
+          throw failure;
+        }
+        if (
+          failure instanceof ApiError &&
+          failure.status === 401 &&
+          command.type !== 'account.login'
+        ) {
+          await writeSessionToken('');
+          const cleared = emptySignedOutSnapshot();
+          return {
+            snapshot: cleared,
+            result: {
+              identities: cleared.state!.identities,
+              error:
+                'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.',
+            },
+          };
+        }
         return {
           snapshot: current,
           result: {
@@ -352,34 +535,56 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         throw new Error('Vui lòng đăng nhập.');
       }
 
-      const handledByLedger = await sendLedgerCommand(
-        current.token,
-        current.ledger,
-        command,
-      );
-      if (!handledByLedger) {
-        const handledByPlanning = await sendPlanningCommand(
+      try {
+        const handledByLedger = await sendLedgerCommand(
           current.token,
           current.ledger,
           command,
         );
-        if (!handledByPlanning) {
-          throw new Error('Thao tác này chưa được hỗ trợ khi kết nối máy chủ.');
+        if (!handledByLedger) {
+          const handledByPlanning = await sendPlanningCommand(
+            current.token,
+            current.ledger,
+            command,
+          );
+          if (!handledByPlanning) {
+            throw new Error(
+              'Thao tác này chưa được hỗ trợ khi kết nối máy chủ.',
+            );
+          }
         }
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await writeSessionToken('');
+        }
+        throw failure;
       }
 
-      const nextLedger = await loadAssembledLedger(
-        current.token,
-        current.account,
-      );
-      return {
-        ...current,
-        ledger: nextLedger,
-        state: buildPhase2Envelope(current.account, nextLedger, {
-          accounts: [],
-          actions: [],
-        }),
-      };
+      try {
+        const nextLedger = await loadAssembledLedger(
+          current.token,
+          current.account,
+        );
+        return {
+          ...current,
+          ledger: nextLedger,
+          state: buildPhase2Envelope(
+            current.account,
+            nextLedger,
+            {
+              accounts: [],
+              actions: [],
+            },
+            current.token,
+          ),
+        };
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await writeSessionToken('');
+          throw failure;
+        }
+        throw new PostWriteRefreshError(POST_WRITE_REFRESH_MESSAGE, failure);
+      }
     },
 
     /** Dispatches recurring.
@@ -395,39 +600,61 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         throw new Error('Vui lòng đăng nhập.');
       }
 
-      if (
-        command.type === 'markNotificationRead' ||
-        command.type === 'markAllNotificationsRead'
-      ) {
-        await markNotificationsRead(
-          current.token,
-          command.type === 'markNotificationRead'
-            ? command.notificationId
-            : null,
-        );
-      } else {
-        const handled = await sendRecurringCommand(
-          current.token,
-          current.ledger,
-          command,
-        );
-        if (!handled) {
-          throw new Error('Thao tác này chưa được hỗ trợ khi kết nối máy chủ.');
+      try {
+        if (
+          command.type === 'markNotificationRead' ||
+          command.type === 'markAllNotificationsRead'
+        ) {
+          await markNotificationsRead(
+            current.token,
+            command.type === 'markNotificationRead'
+              ? command.notificationId
+              : null,
+          );
+        } else {
+          const handled = await sendRecurringCommand(
+            current.token,
+            current.ledger,
+            command,
+          );
+          if (!handled) {
+            throw new Error(
+              'Thao tác này chưa được hỗ trợ khi kết nối máy chủ.',
+            );
+          }
         }
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await writeSessionToken('');
+        }
+        throw failure;
       }
 
-      const nextLedger = await loadAssembledLedger(
-        current.token,
-        current.account,
-      );
-      return {
-        ...current,
-        ledger: nextLedger,
-        state: buildPhase2Envelope(current.account, nextLedger, {
-          accounts: [],
-          actions: [],
-        }),
-      };
+      try {
+        const nextLedger = await loadAssembledLedger(
+          current.token,
+          current.account,
+        );
+        return {
+          ...current,
+          ledger: nextLedger,
+          state: buildPhase2Envelope(
+            current.account,
+            nextLedger,
+            {
+              accounts: [],
+              actions: [],
+            },
+            current.token,
+          ),
+        };
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await writeSessionToken('');
+          throw failure;
+        }
+        throw new PostWriteRefreshError(POST_WRITE_REFRESH_MESSAGE, failure);
+      }
     },
   };
 }

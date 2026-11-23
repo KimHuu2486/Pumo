@@ -10,6 +10,7 @@ export function Icon({ name, className = '' }: IconProps): JSX.Element {
   return (
     <img
       className={`icon ${className}`}
+      data-icon={name}
       src={new URL(`../assets/icons/${name}.svg`, import.meta.url).href}
       alt=""
       aria-hidden="true"

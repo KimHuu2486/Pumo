@@ -329,14 +329,16 @@ public sealed class SePayOAuthClient(
             displayName = displayName[..80].TrimEnd();
         }
 
-        var balance = Math.Max(0, ReadVnd(item, "accumulated"));
+        var hasBalanceField = TryReadNullableVnd(item, "accumulated", out var rawAccumulated);
+        var balance = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
+        var hasAuthoritativeBalance = hasBalanceField && balance > 0;
         var asOf = TryParseVietnamTimestamp(
             ReadString(item, "last_transaction") ?? ReadString(item, "last_transaction_date"),
             out var parsedAsOf)
             ? parsedAsOf
             : fallbackAsOf;
 
-        account = new LinkedAccount(accountNumber.Trim(), displayName, balance, asOf);
+        account = new LinkedAccount(accountNumber.Trim(), displayName, balance, asOf, hasAuthoritativeBalance);
         return true;
     }
 
@@ -396,7 +398,9 @@ public sealed class SePayOAuthClient(
             return false;
         }
 
-        var accumulated = Math.Max(0, ReadVnd(item, "accumulated"));
+        var hasBalanceField = TryReadNullableVnd(item, "accumulated", out var rawAccumulated);
+        var accumulated = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
+        var hasAuthoritativeBalance = hasBalanceField && (accumulated > 0 || isExpense);
         var rawNote = ReadString(item, "transaction_content") ?? ReadString(item, "description");
         var note = string.IsNullOrWhiteSpace(rawNote)
             ? null
@@ -409,7 +413,8 @@ public sealed class SePayOAuthClient(
             isExpense,
             accumulated,
             occurredAt,
-            note);
+            note,
+            hasAuthoritativeBalance);
         return true;
     }
 
@@ -481,32 +486,43 @@ public sealed class SePayOAuthClient(
         };
     }
 
-    private static long ReadVnd(JsonElement obj, string propertyName)
+    private static long ReadVnd(JsonElement obj, string propertyName) =>
+        TryReadNullableVnd(obj, propertyName, out var value) ? value : 0;
+
+    private static bool TryReadNullableVnd(JsonElement obj, string propertyName, out long value)
     {
-        if (!obj.TryGetProperty(propertyName, out var prop))
+        value = 0;
+        if (!obj.TryGetProperty(propertyName, out var prop) || prop.ValueKind == JsonValueKind.Null)
         {
-            return 0;
+            return false;
         }
 
         if (prop.ValueKind == JsonValueKind.Number)
         {
             if (prop.TryGetInt64(out var integer))
             {
-                return integer;
+                value = integer;
+                return true;
             }
 
             if (prop.TryGetDecimal(out var dec))
             {
-                return (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
+                value = (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
+                return true;
             }
         }
-        else if (prop.ValueKind == JsonValueKind.String &&
-                 decimal.TryParse(prop.GetString()?.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+        else if (prop.ValueKind == JsonValueKind.String)
         {
-            return (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
+            var text = prop.GetString()?.Trim();
+            if (!string.IsNullOrEmpty(text) &&
+                decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+            {
+                value = (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
+                return true;
+            }
         }
 
-        return 0;
+        return false;
     }
 
     private static async Task<string> ReadErrorExcerptAsync(HttpResponseMessage response, CancellationToken ct)
