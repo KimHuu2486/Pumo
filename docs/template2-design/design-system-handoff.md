@@ -4,14 +4,14 @@ Phần này mô tả giao diện web Pumo hiện tại. Prototype Figma của Te
 
 ### Màu sắc
 
-Trong Cài đặt, người dùng có thể chọn chế độ Sáng, Tối hoặc theo cài đặt hệ thống. Hai chế độ giữ cùng vai trò màu cho hành động, nội dung và phản hồi.
+Trong Cài đặt, người dùng có thể chọn **Theo hệ thống**, **Sáng** hoặc **Tối**. Chế độ Tối dùng nền trang và nền thẻ tối hơn, kết hợp với màu chữ, màu nhấn và chữ báo lỗi sáng hơn.
 
 | Vai trò                 | Sáng                  | Tối                   |
 | ----------------------- | --------------------- | --------------------- |
 | Nền nút chính           | `#00583B`             | `#178054`             |
 | Màu nhấn                | `#00583B`             | `#4FD694`             |
 | Nền trang / nền thẻ     | `#F5FAF4` / `#FFFFFF` | `#0C1310` / `#141E19` |
-| Chữ chính / chữ phụ     | `#101211` / `#63786B` | `#EBF3EE` / `#98B0A3` |
+| Chữ chính / chữ phụ     | `#101211` / `#607568` | `#EBF3EE` / `#98B0A3` |
 | Viền thẻ / viền ô nhập  | `#E2EDE3` / `#D5E5D5` | `#24362D` / `#2C4137` |
 | Số tiền thu / chi       | `#006B3F` / `#C43227` | `#5FE0A3` / `#F87171` |
 | Chữ lỗi / chữ cảnh báo  | `#B42318` / `#795600` | `#FCA5A5` / `#FCD34D` |
@@ -35,8 +35,10 @@ Pumo dùng Inter có hỗ trợ tiếng Việt. Số tiền và số dư dùng c
 
 ### Khoảng cách
 
-- **Bố cục trang.** Từ 1280 px, vùng nội dung cách thanh bên 24 px. Dưới mốc này, thanh bên chuyển vào menu. Trên màn hình dưới 768 px, các thẻ Tổng quan xếp thành một cột và thanh điều hướng nằm ở đáy màn hình.
+- **Bố cục trang.** Từ 1280 px, vùng nội dung cách thanh bên 24 px. Dưới 1280 px, thanh bên được thu vào menu. Trên màn hình dưới 768 px, các thẻ Tổng quan xếp thành một cột và nút **Ghi sổ** nằm ở giữa thanh điều hướng dưới cùng. Trên máy tính, nút **Ghi giao dịch** nằm ở đầu trang.
 - **Thẻ và biểu mẫu.** Thẻ nội dung có đệm 20 px, giảm còn 16 px trên di động. Biểu mẫu ghi giao dịch có khoảng cách hàng 14 px, khoảng cách cột 20 px và chuyển thành một cột trên di động. Nhãn cách ô nhập 6 px.
+
+![Bố cục Tổng quan một cột và nút Ghi sổ trên điện thoại](assets/design-system-mobile-light.png)
 
 ### Thành phần dùng chung
 

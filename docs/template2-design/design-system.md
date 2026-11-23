@@ -2,7 +2,7 @@
 
 Hệ thống thiết kế (Design System) của **Pumo** chuẩn hóa màu sắc, kiểu chữ, khoảng cách, bố cục đáp ứng và tập thành phần giao diện dùng chung cho toàn bộ ứng dụng web (Desktop Web, Mobile PWA và vỏ bọc Capacitor).
 
-**Nguồn chuẩn hóa:** Prototype Figma ở giai đoạn phân tích (Template 1 — VN-25, VN-26, VN-27) đóng vai trò bối cảnh thiết kế ban đầu. Toàn bộ token, thông số kích thước, trạng thái tương tác và ảnh minh họa trong mục này được đối chiếu trực tiếp từ mã nguồn frontend hiện hành (`apps/web/src/styles.css`, `apps/web/src/components/`, `apps/web/src/features/`) và xác minh bằng `getComputedStyle` khi chạy ứng dụng ở chế độ sandbox với dữ liệu demo.
+Prototype Figma của Template 1 ghi lại thiết kế ban đầu. Các thông số lấy từ CSS và component của frontend hiện tại. Ảnh minh họa dùng dữ liệu mẫu ở chế độ sandbox hoặc API với HTTP mock.
 
 ---
 
@@ -68,7 +68,7 @@ _Chú thích: Minh họa Dark Mode trên cùng màn hình Tổng quan (1440×900
 | Chữ  | `--text-strong`          | `#0d291c`  | `#f4faf6` | Số dư thẻ ví, chỉ số KPI lớn, tiêu đề tùy chọn giao diện                                               |
 | Chữ  | `--text-secondary`       | `#243b2e`  | `#c9dad0` | Mục điều hướng thanh bên, mục hành động trong popover                                                  |
 | Chữ  | `--text-tab`             | `#4f6658`  | `#9eb5a8` | Tab chưa chọn, nút menu `⋯`, mục thanh điều hướng đáy chưa chọn                                        |
-| Chữ  | `--muted`                | `#63786b`  | `#98b0a3` | Nhãn biểu mẫu (`.field label`), chú thích (`.caption`), tiêu đề cột bảng (`th`), mô tả phụ             |
+| Chữ  | `--muted`                | `#607568`  | `#98b0a3` | Nhãn biểu mẫu (`.field label`), chú thích (`.caption`), tiêu đề cột bảng (`th`), mô tả phụ             |
 | Chữ  | `--text-placeholder`     | `#91a094`  | `#70887b` | Văn bản gợi ý (`::placeholder`) trong ô nhập liệu                                                      |
 | Chữ  | `--text-disabled`        | `#9ca89e`  | `#657b6f` | Chữ của điều khiển chưa khả dụng (`.unavailable`)                                                      |
 | Viền | `--border`               | `#ededed`  | `#24352c` | Đường ngăn dòng trong danh sách ngân sách, bảng chi tiết `InfoRows`, đường phân tách khu vực nguy hiểm |
@@ -110,9 +110,9 @@ _Chú thích: Minh họa Dark Mode trên cùng màn hình Tổng quan (1440×900
 - Dữ liệu mẫu và giá trị mặc định gán màu riêng cho từng ví mục đích/mục tiêu để hiển thị trên thanh tiến độ, biểu đồ tròn `ExpenseBreakdown` và thẻ ví: Ăn uống `#A0DC70`, Nhà ở & Hóa đơn `#289052`, Đi lại & Học tập `#64D000`, Thu nhập khác `#005D3F`, Quỹ dự phòng `#00583B`; ví nguồn tạo mới mặc định `#24a57f`, ví mục đích tạo mới mặc định `#b38cec`, dự phòng `#7a8695`. Thẻ ví dùng biến `--wallet-color` trộn trực tiếp với `--surface-card` bằng `color-mix(in srgb, var(--wallet-color) 8%, var(--surface-card))` cho nền chuyển sắc và tỷ lệ `16%` cho khung biểu tượng `.wallet-icon-pill`.
 - Vì 23 biểu tượng SVG tĩnh trong `apps/web/src/assets/icons/` được xuất từ bản mẫu với màu nét cố định, Dark Mode áp dụng bộ lọc CSS theo thuộc tính `data-icon`: nhóm biểu tượng trung tính (`bell`, `chat`, `down`, `info`, `search`) dùng `brightness(0) invert(0.92)`; nhóm biểu tượng thương hiệu (`home`, `wallet`, `target`, `calendar`, `bars`, `sparkles`, `bank`, `income`, `layers`, `lock`, `camera`, `arrow`) chuyển sang tông xanh bạc hà sáng; biểu tượng `expense` tăng độ sáng `brightness(1.35) saturate(1.15)`; biểu tượng nằm bên trong `.primary`/`.button-primary` chuyển sang trắng thuần `brightness(0) invert(1)`.
 
-![Trang Cài đặt ở chế độ Tối minh họa bộ chọn giao diện và công tắc giảm chuyển động](assets/design-system-settings-dark.png)
+![Trang Cài đặt ở chế độ Tối minh họa bộ chọn giao diện, công tắc giảm chuyển động và mục Thông báo khi chạy API mode](assets/design-system-settings-dark.png)
 
-_Chú thích: Minh họa trang Cài đặt ở Dark Mode với bộ chọn 3 chế độ (`.theme-segmented` dạng radio card, mục đang chọn `Tối` có nền `#1c3127` và viền `#4fd694`) cùng công tắc `role="switch"` (`.settings-switch`)._
+_Chú thích: Trang Cài đặt có ba lựa chọn Theo hệ thống, Sáng và Tối. Ở chế độ API, mục Thông báo dẫn đến hộp thư và tùy chọn nhận thêm qua email._
 
 ---
 
@@ -160,9 +160,9 @@ Hệ thống khoảng cách dựa chủ yếu trên bội số của `4px` (kèm
 | Tablet       | `768px – 1279px` | Ẩn `.sidebar`, hiện nút mở ngăn kéo `.mobile-menu`, `.app-layout` chuyển 1 cột (`padding: 16px 20px 32px`), lưới Tổng quan co còn 2 cột, thẻ Pumi trải ngang toàn hàng.                                                                                                                                                                                             |
 | Mobile       | `<= 767px`       | `.app-header` giảm `min-block-size: 64px` (`padding: 10px 14px`), ẩn nút `+ Ghi giao dịch` trên đầu trang và thay bằng thanh điều hướng đáy cố định `.mobile-bottom-nav` (5 cột) kèm nút nổi `.mobile-bottom-fab`. `.app-layout` có `padding: 16px 20px calc(5.25rem + safe-area)` (đo thực tế `16px 20px 84px` khi `safe-area = 0`). Mọi lưới thẻ chuyển về 1 cột. |
 
-![Bố cục đáp ứng trên màn hình di động 390×844 ở Light Mode](assets/design-system-mobile-light.png)
+![Bố cục đáp ứng trên màn hình di động 390×780 ở Light Mode](assets/design-system-mobile-light.png)
 
-_Chú thích: Minh họa bố cục Mobile (`390×844`) với đầu trang rút gọn, cỡ chữ được phóng lớn (`16px` thân bài, `36px` số tiền nổi bật), thẻ xếp dọc 1 cột và thanh điều hướng đáy 5 mục có nút nổi `+ Ghi sổ` ở giữa._
+_Chú thích: Minh họa bố cục Mobile (`390×780`) với đầu trang rút gọn, cỡ chữ được phóng lớn (`16px` thân bài, `36px` số tiền nổi bật), thẻ xếp dọc 1 cột và thanh điều hướng đáy 5 mục có nút nổi `+ Ghi sổ` ở giữa._
 
 #### Khoảng cách bố cục, nhóm biểu mẫu và khoảng đệm component
 
