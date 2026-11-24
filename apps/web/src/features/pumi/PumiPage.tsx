@@ -17,8 +17,12 @@ import type { LedgerState } from '../../app/models/index';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import {
+  formatAnswerFromPayload,
+  formatCompareFromPayload,
+  formatSuggestionFromPayload,
   prepareReceiptDraft,
   prepareTextDraft,
+  type PumiDraftInput,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
 import { Icon } from '../../components/Button';
@@ -110,7 +114,7 @@ function inferDraftTargets(ledger: LedgerState, rawText: string) {
      */
     (item) =>
       lower.includes(normalizePrompt(item.name)) ||
-      (/\b(ăn|phở|cơm|bún|cà phê|trà sữa|bữa sáng|ăn sáng|ăn trưa|ăn tối)\b/.test(
+      (/(?<![\p{L}\p{N}])(ăn|phở|cơm|bún|cà phê|trà sữa|bữa sáng|ăn sáng|ăn trưa|ăn tối)(?![\p{L}\p{N}])/u.test(
         lower,
       ) &&
         normalizePrompt(item.name) === 'ăn uống'),
@@ -145,9 +149,18 @@ function mapServerDraftToResult(
         ? ('recordIncome' as const)
         : undefined;
   const candidateSources = draft.candidateSourceWallets ?? undefined;
+  const activeManualCount = ledger.sources.filter(
+    /** Counts active manual sources for ambiguity safety. @param item Source wallet. @returns Eligibility flag. */ (
+      item,
+    ) => item.status === 'active' && item.mode === 'manual',
+  ).length;
+  const explicitMissingSource =
+    draft.missingFields?.includes('ví nguồn') ?? false;
   const resolvedSourceId = draft.sourceWalletId
     ? draft.sourceWalletId
-    : candidateSources && candidateSources.length > 1
+    : explicitMissingSource ||
+        (candidateSources && candidateSources.length > 0) ||
+        (!draft.expiresAt && !draft.transactionId && activeManualCount > 1)
       ? ''
       : inferred.sourceId;
   const missing =
@@ -231,8 +244,12 @@ function mapAssistantResponse(
           from: response.compare.secondFrom,
           to: response.compare.secondTo,
         },
+        sourceId: response.compare.sourceWalletId ?? undefined,
+        purposeId: response.compare.purposeWalletId ?? undefined,
+        scopeLabel: response.compare.scopeLabel,
+        compareFacts: response.compare,
       },
-      comparisonMessage: response.message,
+      comparisonMessage: formatCompareFromPayload(response.compare),
     };
   }
 
@@ -248,8 +265,9 @@ function mapAssistantResponse(
     return {
       result: {
         kind: 'answer',
-        message: response.message,
+        message: formatSuggestionFromPayload(sug),
         canAllocate,
+        suggestionFacts: sug,
         ...(canAllocate && sug.targetPurposeId && sug.suggestedAmountVnd
           ? {
               allocation: {
@@ -281,7 +299,10 @@ function mapAssistantResponse(
   return {
     result: {
       kind: 'answer',
-      message: response.message,
+      message: response.answer
+        ? formatAnswerFromPayload(response.answer)
+        : response.message,
+      answerFacts: response.answer ?? undefined,
     },
   };
 }
@@ -437,17 +458,22 @@ export function PumiPage({
         const response = await queryPumiAssistant(token, turn.id, turn.text);
         const mapped = mapAssistantResponse(ledger, response, turn.text);
         setRemoteUsage(response.usageToday);
+        const alreadyConfirmed =
+          response.kind === 'draft' && Boolean(response.draft?.transactionId);
         update(turn.id, {
           result: mapped.result,
-          status: 'ready',
+          status: alreadyConfirmed ? 'saved' : 'ready',
           remoteDraftId: mapped.remoteDraftId,
           ...(mapped.result.kind === 'compare' && mapped.comparisonMessage
             ? {
                 comparisonState: {
                   first: mapped.result.first,
                   second: mapped.result.second,
-                  comparisonPurpose: '',
+                  comparisonPurpose: mapped.result.purposeId ?? '',
+                  comparisonSource: mapped.result.sourceId ?? '',
+                  scopeLabel: mapped.result.scopeLabel ?? '',
                   comparison: mapped.comparisonMessage,
+                  compareFacts: mapped.result.compareFacts,
                   error: '',
                 },
               }
@@ -625,7 +651,7 @@ export function PumiPage({
         (command.type !== 'recordExpense' && command.type !== 'recordIncome')
       )
         throw new Error('Không tìm thấy bản nháp trên máy chủ.');
-      await confirmPumiDraft(token, id, {
+      const confirmed = await confirmPumiDraft(token, id, {
         sourceWalletId: command.sourceId,
         purposeWalletId: command.purposeId || null,
         goalId: command.goalId || null,
@@ -634,11 +660,36 @@ export function PumiPage({
         note: command.note,
         occurredAt: resolveOccurredAt(command.date, command.time),
       });
+      const recordedDraft: PumiDraftInput = {
+        type:
+          confirmed.isExpense === false
+            ? 'recordIncome'
+            : confirmed.isExpense === true
+              ? 'recordExpense'
+              : command.type,
+        amount: confirmed.amountVnd ?? command.amount,
+        sourceId: confirmed.sourceWalletId ?? command.sourceId,
+        purposeId:
+          confirmed.isExpense === false
+            ? undefined
+            : (confirmed.purposeWalletId ??
+              (confirmed.goalId ? undefined : command.purposeId)),
+        goalId:
+          confirmed.isExpense === false
+            ? undefined
+            : (confirmed.goalId ?? command.goalId),
+        date: confirmed.occurredDate ?? command.date,
+        note: confirmed.note ?? command.note,
+        origin: 'pumi',
+      };
       update(turn.id, {
         status: 'saved',
         ...(turn.result?.kind === 'draft'
           ? {
-              result: { ...turn.result, draft: { ...command, origin: 'pumi' } },
+              result: {
+                ...turn.result,
+                draft: recordedDraft,
+              },
             }
           : {}),
       });
@@ -873,8 +924,11 @@ export function PumiPage({
                               turn.comparisonState ?? {
                                 first: turn.result.first,
                                 second: turn.result.second,
-                                comparisonPurpose: '',
+                                comparisonPurpose: turn.result.purposeId ?? '',
+                                comparisonSource: turn.result.sourceId ?? '',
+                                scopeLabel: turn.result.scopeLabel ?? '',
                                 comparison: '',
+                                compareFacts: turn.result.compareFacts,
                                 error: '',
                               }
                             }
@@ -887,8 +941,13 @@ export function PumiPage({
                                     comparisonState: {
                                       first: turn.result.first,
                                       second: turn.result.second,
-                                      comparisonPurpose: '',
+                                      comparisonPurpose:
+                                        turn.result.purposeId ?? '',
+                                      comparisonSource:
+                                        turn.result.sourceId ?? '',
+                                      scopeLabel: turn.result.scopeLabel ?? '',
                                       comparison: '',
+                                      compareFacts: turn.result.compareFacts,
                                       error: '',
                                       ...turn.comparisonState,
                                       ...patch,
@@ -898,6 +957,132 @@ export function PumiPage({
                             }
                           />
                         )}
+                        {turn.result.kind === 'answer' &&
+                          turn.result.answerFacts && (
+                            <dl
+                              className="pumi-facts"
+                              aria-label="Dữ kiện tài chính"
+                            >
+                              <dt>Phạm vi</dt>
+                              <dd>{turn.result.answerFacts.scopeLabel}</dd>
+                              {turn.result.answerFacts.startOn &&
+                                turn.result.answerFacts.endOnInclusive && (
+                                  <>
+                                    <dt>Kỳ thống kê</dt>
+                                    <dd>
+                                      {turn.result.answerFacts.startOn} →{' '}
+                                      {turn.result.answerFacts.endOnInclusive}
+                                    </dd>
+                                  </>
+                                )}
+                              {turn.result.answerFacts.totalIncomeVnd !==
+                                null &&
+                                turn.result.answerFacts.totalIncomeVnd !==
+                                  undefined && (
+                                  <>
+                                    <dt>Tổng thu</dt>
+                                    <dd>
+                                      {turn.result.answerFacts.totalIncomeVnd.toLocaleString(
+                                        'vi-VN',
+                                      )}{' '}
+                                      ₫
+                                    </dd>
+                                  </>
+                                )}
+                              {turn.result.answerFacts.totalExpenseVnd !==
+                                null &&
+                                turn.result.answerFacts.totalExpenseVnd !==
+                                  undefined && (
+                                  <>
+                                    <dt>Tổng chi</dt>
+                                    <dd>
+                                      {turn.result.answerFacts.totalExpenseVnd.toLocaleString(
+                                        'vi-VN',
+                                      )}{' '}
+                                      ₫
+                                    </dd>
+                                  </>
+                                )}
+                              {turn.result.answerFacts.wallets.map(
+                                /** Renders typed wallet balance or remaining fact. @param w Wallet balance fact DTO. @returns Definition pair. */ (
+                                  w,
+                                ) => (
+                                  <div
+                                    key={w.walletId}
+                                    className="pumi-fact-wallet"
+                                  >
+                                    <dt>{w.name}</dt>
+                                    <dd>
+                                      {w.isUnknown
+                                        ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
+                                        : w.walletKind === 'purpose'
+                                          ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫ · Đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫ · Còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
+                                          : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
+                                    </dd>
+                                  </div>
+                                ),
+                              )}
+                              {turn.result.answerFacts.hasUnknownData && (
+                                <>
+                                  <dt>Trạng thái dữ liệu</dt>
+                                  <dd>
+                                    {turn.result.answerFacts.unknownReason ??
+                                      'Dữ liệu chưa xác nhận đầy đủ'}
+                                  </dd>
+                                </>
+                              )}
+                            </dl>
+                          )}
+                        {turn.result.kind === 'answer' &&
+                          turn.result.suggestionFacts && (
+                            <dl
+                              className="pumi-facts"
+                              aria-label="Dữ kiện gợi ý ngân sách"
+                            >
+                              {turn.result.suggestionFacts.periodStart &&
+                                turn.result.suggestionFacts.periodEnd && (
+                                  <>
+                                    <dt>Kỳ ngân sách</dt>
+                                    <dd>
+                                      {turn.result.suggestionFacts.periodStart}{' '}
+                                      → {turn.result.suggestionFacts.periodEnd}
+                                    </dd>
+                                  </>
+                                )}
+                              <dt>Số dư xác nhận</dt>
+                              <dd>
+                                {turn.result.suggestionFacts.confirmedBalanceVnd.toLocaleString(
+                                  'vi-VN',
+                                )}{' '}
+                                ₫
+                              </dd>
+                              <dt>Chưa phân bổ khả dụng</dt>
+                              <dd>
+                                {turn.result.suggestionFacts.availableUnallocatedVnd.toLocaleString(
+                                  'vi-VN',
+                                )}{' '}
+                                ₫
+                              </dd>
+                              {turn.result.suggestionFacts.shortfallVnd > 0 && (
+                                <>
+                                  <dt>Thiếu hụt</dt>
+                                  <dd>
+                                    {turn.result.suggestionFacts.shortfallVnd.toLocaleString(
+                                      'vi-VN',
+                                    )}{' '}
+                                    ₫
+                                  </dd>
+                                </>
+                              )}
+                              <dt>Đề xuất áp dụng</dt>
+                              <dd>
+                                {turn.result.suggestionFacts.canApply &&
+                                turn.result.suggestionFacts.suggestedAmountVnd
+                                  ? `${turn.result.suggestionFacts.actionKind === 'transfer' ? 'Điều chuyển' : 'Phân bổ'} ${turn.result.suggestionFacts.suggestedAmountVnd.toLocaleString('vi-VN')} ₫${turn.result.suggestionFacts.fromPurposeName ? ` từ ${turn.result.suggestionFacts.fromPurposeName}` : ''} sang ${turn.result.suggestionFacts.targetPurposeName ?? ''}`
+                                  : `Không áp dụng (${turn.result.suggestionFacts.basis})`}
+                              </dd>
+                            </dl>
+                          )}
                         {turn.result.kind === 'answer' &&
                           turn.result.canAllocate &&
                           turn.result.allocation &&

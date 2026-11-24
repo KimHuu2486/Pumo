@@ -92,14 +92,15 @@ public sealed partial class PumiAssistantService(
         var activeGoals = goals.Where(g => string.Equals(g.Status, "active", StringComparison.OrdinalIgnoreCase)).ToArray();
 
         // Execute external AI interpretation outside PostgreSQL transactions and advisory locks.
+        // Restrict context names strictly to entities explicitly mentioned in user text.
         var intent = assistantAi is not null
             ? await assistantAi.InterpretAsync(
                 new PumiAiInterpretRequest(
                     text,
                     today,
-                    activeSources.Select(w => w.Name).ToArray(),
-                    activePurposes.Select(p => p.Name).ToArray(),
-                    activeGoals.Select(g => g.Name).ToArray()),
+                    FilterMentionedNames(text, activeSources.Select(w => w.Name)),
+                    FilterMentionedNames(text, activePurposes.Select(p => p.Name)),
+                    FilterMentionedNames(text, activeGoals.Select(g => g.Name))),
                 ct)
             : await InterpretLocallyAsync(text, today, activeSources, activePurposes, activeGoals, ct);
 
@@ -183,7 +184,7 @@ public sealed partial class PumiAssistantService(
 
         var payload = await ComputeComparisonPayloadAsync(
             userId, firstFrom, firstTo, secondFrom, secondTo, sourceWalletId, purposeWalletId, sources, purposes, goals, ct);
-        var message = await BuildComparisonMessageAsync(prompt, payload, ct);
+        var message = BuildComparisonMessage(payload);
 
         return await PersistInteractionAsync(
             userId,
@@ -302,6 +303,13 @@ public sealed partial class PumiAssistantService(
         if (note.Length > 200) note = note[..200];
 
         var extracted = new ReceiptRecognition(intent.AmountVnd, intent.IsExpense, occurredDate, null);
+        var candidatesJson = JsonSerializer.Serialize(
+            new DraftCandidatesSnapshot(
+                candidateSources?.Select(c => c.Id).ToArray(),
+                candidatePurposes?.Select(c => c.Id).ToArray(),
+                candidateGoals?.Select(c => c.Id).ToArray(),
+                missing),
+            JsonOptions);
 
         var draft = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
@@ -326,7 +334,8 @@ public sealed partial class PumiAssistantService(
                 missing,
                 candidateSources,
                 candidatePurposes,
-                candidateGoals);
+                candidateGoals,
+                candidatesJson);
         }, ct: ct);
 
         var usageToday = await drafts.CountTodayAsync(userId, ct);
@@ -347,9 +356,46 @@ public sealed partial class PumiAssistantService(
         CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var hint = intent.SourceWalletHint ?? intent.PurposeOrGoalHint ?? text;
-        var matchedSources = MatchSources(activeSources, hint);
-        var matchedPurposes = MatchPurposes(activePurposes, hint);
+        var lower = Normalize(text);
+        var allSourcesRequested = AllWalletsPhrasePattern().IsMatch(lower);
+        var allPurposesRequested = AllPurposesPhrasePattern().IsMatch(lower);
+
+        var explicitSourceHint = allSourcesRequested
+            ? null
+            : ResolveExplicitHint(ExtractRequestedWalletName(lower), intent.SourceWalletHint);
+        var explicitPurposeHint = allPurposesRequested
+            ? null
+            : ResolveExplicitHint(ExtractRequestedPurposeName(lower), intent.PurposeOrGoalHint);
+
+        var hasExplicitSource = !string.IsNullOrWhiteSpace(explicitSourceHint);
+        var hasExplicitPurpose = !string.IsNullOrWhiteSpace(explicitPurposeHint);
+
+        var matchedSources = hasExplicitSource
+            ? MatchSourcesByHint(activeSources, explicitSourceHint)
+            : allSourcesRequested || allPurposesRequested
+                ? []
+                : MatchSources(activeSources, text);
+
+        var matchedPurposes = hasExplicitPurpose
+            ? MatchPurposesByHint(activePurposes, explicitPurposeHint)
+            : allSourcesRequested || allPurposesRequested
+                ? []
+                : MatchPurposes(activePurposes, text);
+
+        if (hasExplicitSource &&
+            matchedSources.Count == 0 &&
+            !hasExplicitPurpose &&
+            matchedPurposes.Count == 0 &&
+            !ExplicitSourceKeywordPattern().IsMatch(lower))
+        {
+            var fallbackPurposes = MatchPurposesByHint(activePurposes, explicitSourceHint);
+            if (fallbackPurposes.Count > 0)
+            {
+                matchedPurposes = fallbackPurposes;
+                explicitSourceHint = null;
+                hasExplicitSource = false;
+            }
+        }
 
         if (matchedSources.Count > 1 || matchedPurposes.Count > 1 || (matchedSources.Count == 1 && matchedPurposes.Count == 1))
         {
@@ -365,6 +411,23 @@ public sealed partial class PumiAssistantService(
                     matchedSources.Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd, w.AwaitingReconciliation)).ToArray(),
                     matchedPurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
                     []),
+                ct);
+        }
+
+        if ((hasExplicitSource && matchedSources.Count == 0) || (hasExplicitPurpose && matchedPurposes.Count == 0))
+        {
+            return await PersistInteractionAsync(
+                userId,
+                requestId,
+                PumiInteractionKind.Clarify,
+                fingerprint,
+                text,
+                BuildClarifyResponse(
+                    "Không tìm thấy ví phù hợp trong tài khoản của bạn. Hãy chọn một ví bên dưới.",
+                    ["ví cần tra cứu"],
+                    activeSources.Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd, w.AwaitingReconciliation)).ToArray(),
+                    activePurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
+                    activeGoals.Select(g => new PumiNamedOption(g.Id, g.Name, "goal", g.SavedVnd)).ToArray()),
                 ct);
         }
 
@@ -475,12 +538,6 @@ public sealed partial class PumiAssistantService(
             facts);
 
         var message = BuildBalanceAnswerMessage(payload);
-        if (assistantAi is not null)
-        {
-            message = await assistantAi.NarrateAsync(
-                new PumiAiNarrateRequest("balance", text, JsonSerializer.Serialize(payload, JsonOptions)),
-                ct);
-        }
 
         return await PersistInteractionAsync(
             userId,
@@ -522,27 +579,24 @@ public sealed partial class PumiAssistantService(
                 ct);
         }
 
-        var matchedSources = MatchSources(activeSources, intent.SourceWalletHint ?? text);
-        var matchedPurposes = MatchPurposes(activePurposes, intent.PurposeOrGoalHint ?? text);
-        if (matchedSources.Count > 1 || matchedPurposes.Count > 1)
+        var scoped = await ResolveScopedFiltersOrClarifyAsync(
+            userId,
+            requestId,
+            text,
+            fingerprint,
+            intent.SourceWalletHint,
+            intent.PurposeOrGoalHint,
+            activeSources,
+            activePurposes,
+            "thống kê",
+            ct);
+        if (scoped.Clarify is not null)
         {
-            return await PersistInteractionAsync(
-                userId,
-                requestId,
-                PumiInteractionKind.Clarify,
-                fingerprint,
-                text,
-                BuildClarifyResponse(
-                    "Có nhiều ví phù hợp với câu hỏi thống kê. Vui lòng chọn ví cụ thể.",
-                    ["ví thống kê"],
-                    matchedSources.Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd)).ToArray(),
-                    matchedPurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
-                    []),
-                ct);
+            return scoped.Clarify;
         }
 
-        var sourceId = matchedSources.Count == 1 ? matchedSources[0].Id : (Guid?)null;
-        var purposeId = matchedPurposes.Count == 1 ? matchedPurposes[0].Id : (Guid?)null;
+        var sourceId = scoped.Source?.Id;
+        var purposeId = scoped.Purpose?.Id;
         var groups = await ledgerQueries.GetScopedReportAsync(userId, from, to.AddDays(1), sourceId, purposeId, ct);
 
         var totalIncome = groups.Where(g => !g.IsExpense).Sum(g => g.TotalVnd);
@@ -558,11 +612,10 @@ public sealed partial class PumiAssistantService(
             ? $"Ví {string.Join(", ", uncertainWallets.Select(w => w.Name))} đang chờ đối soát nên dữ liệu đồng bộ có thể chưa đầy đủ."
             : null;
 
-        var scopeLabel = matchedSources.Count == 1
-            ? $"Ví nguồn {matchedSources[0].Name}"
-            : matchedPurposes.Count == 1
-                ? $"Ví mục đích {matchedPurposes[0].Name}"
-                : "Tất cả ví";
+        var scopeParts = new List<string>();
+        if (scoped.Source is not null) scopeParts.Add($"Ví nguồn {scoped.Source.Name}");
+        if (scoped.Purpose is not null) scopeParts.Add($"Mục đích {scoped.Purpose.Name}");
+        var scopeLabel = scopeParts.Count > 0 ? string.Join(" · ", scopeParts) : "Tất cả ví";
 
         var payload = new PumiAnswerPayload(
             scopeLabel,
@@ -577,13 +630,7 @@ public sealed partial class PumiAssistantService(
             unknownReason,
             []);
 
-        var message = BuildCashflowAnswerMessage(payload, groups.Count > 0);
-        if (assistantAi is not null)
-        {
-            message = await assistantAi.NarrateAsync(
-                new PumiAiNarrateRequest("cashflow", text, JsonSerializer.Serialize(payload, JsonOptions)),
-                ct);
-        }
+        var message = BuildCashflowAnswerMessage(payload);
 
         return await PersistInteractionAsync(
             userId,
@@ -629,32 +676,29 @@ public sealed partial class PumiAssistantService(
                 ct);
         }
 
-        var matchedSources = MatchSources(activeSources, intent.SourceWalletHint ?? text);
-        var matchedPurposes = MatchPurposes(activePurposes, intent.PurposeOrGoalHint ?? text);
-        if (matchedSources.Count > 1 || matchedPurposes.Count > 1)
+        var scoped = await ResolveScopedFiltersOrClarifyAsync(
+            userId,
+            requestId,
+            text,
+            fingerprint,
+            intent.SourceWalletHint,
+            intent.PurposeOrGoalHint,
+            activeSources,
+            activePurposes,
+            "so sánh",
+            ct);
+        if (scoped.Clarify is not null)
         {
-            return await PersistInteractionAsync(
-                userId,
-                requestId,
-                PumiInteractionKind.Clarify,
-                fingerprint,
-                text,
-                BuildClarifyResponse(
-                    "Có nhiều ví phù hợp phạm vi so sánh. Vui lòng chọn một ví hoặc so sánh tất cả ví.",
-                    ["phạm vi ví"],
-                    matchedSources.Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd)).ToArray(),
-                    matchedPurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
-                    []),
-                ct);
+            return scoped.Clarify;
         }
 
-        var sourceId = matchedSources.Count == 1 ? matchedSources[0].Id : (Guid?)null;
-        var purposeId = matchedPurposes.Count == 1 ? matchedPurposes[0].Id : (Guid?)null;
+        var sourceId = scoped.Source?.Id;
+        var purposeId = scoped.Purpose?.Id;
         var goals = await planningQueries.ListGoalsAsync(userId, ct);
 
         var payload = await ComputeComparisonPayloadAsync(
             userId, firstFrom.Value, firstTo.Value, secondFrom.Value, secondTo.Value, sourceId, purposeId, activeSources, activePurposes, goals, ct);
-        var message = await BuildComparisonMessageAsync(text, payload, ct);
+        var message = BuildComparisonMessage(payload);
 
         return await PersistInteractionAsync(
             userId,
@@ -692,7 +736,38 @@ public sealed partial class PumiAssistantService(
                 ct);
         }
 
+        var lower = Normalize(text);
         var overview = await planningQueries.GetBudgetOverviewAsync(userId, ct);
+        var allPeriods = overview.Periods ?? (overview.OpenPeriod is not null ? [overview.OpenPeriod] : []);
+        var requestedPeriod = ResolveRequestedBudgetPeriod(text, lower, today, intent, allPeriods, overview.OpenPeriod);
+        if (requestedPeriod.Status is BudgetPeriodQueryStatus.Closed or BudgetPeriodQueryStatus.NonOpenRange)
+        {
+            var closedPayload = new PumiSuggestionPayload(
+                requestedPeriod.MatchedPeriod?.Id,
+                requestedPeriod.MatchedPeriod?.StartOn ?? requestedPeriod.RangeFrom,
+                requestedPeriod.MatchedPeriod?.EndOnExclusive.AddDays(-1) ?? requestedPeriod.RangeTo,
+                await ledgerQueries.GetConfirmedBalanceAsync(userId, ct),
+                0, 0,
+                CanApply: false,
+                ActionKind: null,
+                FromPurposeId: null,
+                FromPurposeName: null,
+                TargetPurposeId: null,
+                TargetPurposeName: null,
+                SuggestedAmountVnd: null,
+                Basis: requestedPeriod.Message!,
+                Lines: []);
+
+            return await PersistInteractionAsync(
+                userId,
+                requestId,
+                PumiInteractionKind.BudgetSuggestion,
+                fingerprint,
+                text,
+                new PumiAssistantResponse("suggestion", closedPayload.Basis, 0, Suggestion: closedPayload),
+                ct);
+        }
+
         if (overview.OpenPeriod is null || overview.Budget is null)
         {
             var noPeriodPayload = new PumiSuggestionPayload(
@@ -727,7 +802,10 @@ public sealed partial class PumiAssistantService(
             .Where(i => i.TargetType == "purpose")
             .ToDictionary(i => i.TargetId, i => i.Amount) ?? [];
 
-        var matchedPurposes = MatchPurposes(activePurposes, intent.PurposeOrGoalHint ?? text);
+        var explicitPurposeHint = ResolveExplicitHint(ExtractRequestedBudgetTarget(lower), intent.PurposeOrGoalHint);
+        var matchedPurposes = !string.IsNullOrWhiteSpace(explicitPurposeHint)
+            ? MatchPurposesByHint(activePurposes, explicitPurposeHint)
+            : MatchPurposes(activePurposes, text);
         if (matchedPurposes.Count > 1)
         {
             return await PersistInteractionAsync(
@@ -745,6 +823,23 @@ public sealed partial class PumiAssistantService(
                 ct);
         }
 
+        if (matchedPurposes.Count == 0 && (!string.IsNullOrWhiteSpace(explicitPurposeHint) || activePurposes.Length > 1))
+        {
+            return await PersistInteractionAsync(
+                userId,
+                requestId,
+                PumiInteractionKind.Clarify,
+                fingerprint,
+                text,
+                BuildClarifyResponse(
+                    "Không tìm thấy ví mục đích phù hợp hoặc chưa rõ mục đích cần gợi ý. Vui lòng chọn một ví mục đích đang hoạt động.",
+                    ["ví mục đích"],
+                    [],
+                    activePurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
+                    []),
+                ct);
+        }
+
         var lines = activePurposes.Select(p =>
         {
             var line = budget.Lines.SingleOrDefault(l => l.PurposeId == p.Id);
@@ -758,11 +853,7 @@ public sealed partial class PumiAssistantService(
 
         var targetLine = matchedPurposes.Count == 1
             ? lines.Single(l => l.PurposeId == matchedPurposes[0].Id)
-            : lines
-                .OrderByDescending(l => l.SpentVnd > l.AllocatedVnd)
-                .ThenBy(l => l.RemainingVnd)
-                .ThenBy(l => l.Priority ?? int.MaxValue)
-                .First();
+            : lines.Single();
 
         var available = budget.AvailableVnd;
         var shortfall = budget.ShortfallVnd;
@@ -832,12 +923,6 @@ public sealed partial class PumiAssistantService(
             lines);
 
         var message = BuildSuggestionMessage(payload);
-        if (assistantAi is not null)
-        {
-            message = await assistantAi.NarrateAsync(
-                new PumiAiNarrateRequest("budget", text, JsonSerializer.Serialize(payload, JsonOptions), suggestedAmount ?? 0),
-                ct);
-        }
 
         return await PersistInteractionAsync(
             userId,
@@ -944,15 +1029,8 @@ public sealed partial class PumiAssistantService(
             contributions);
     }
 
-    private async Task<string> BuildComparisonMessageAsync(string prompt, PumiComparePayload payload, CancellationToken ct)
+    private static string BuildComparisonMessage(PumiComparePayload payload)
     {
-        if (assistantAi is not null)
-        {
-            return await assistantAi.NarrateAsync(
-                new PumiAiNarrateRequest("compare", prompt, JsonSerializer.Serialize(payload, JsonOptions)),
-                ct);
-        }
-
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture,
             $"So sánh trên cùng phạm vi ({payload.ScopeLabel}, đã loại chuyển nội bộ): Kỳ đầu ({payload.FirstFrom:dd/MM/yyyy}–{payload.FirstTo:dd/MM/yyyy}) chi {FormatVnd(payload.FirstExpenseVnd)}; kỳ sau ({payload.SecondFrom:dd/MM/yyyy}–{payload.SecondTo:dd/MM/yyyy}) chi {FormatVnd(payload.SecondExpenseVnd)}; chênh lệch {(payload.DifferenceVnd > 0 ? "+" : "")}{FormatVnd(payload.DifferenceVnd)}. ");
@@ -994,9 +1072,153 @@ public sealed partial class PumiAssistantService(
                 throw new DraftRuleException("Mã yêu cầu đã được dùng với nội dung khác.");
             }
 
-            var summary = DraftService.Describe(existingDraft);
             var usage = await drafts.CountTodayAsync(userId, ct);
-            return new PumiAssistantResponse("draft", BuildDraftMessage(summary, null), usage, Draft: summary);
+            if (existingDraft.TransactionId is Guid recordedTxId)
+            {
+                var recorded = await ledgerQueries.GetEntryAsync(userId, recordedTxId, ct);
+                var recordedDate = DateOnly.FromDateTime(recorded.OccurredAt.ToOffset(BusinessCalendar.Offset).DateTime);
+                var hydrated = new DraftSummary(
+                    existingDraft.Id,
+                    recorded.AmountVnd,
+                    recorded.IsExpense,
+                    existingDraft.Cancelled,
+                    recorded.Id,
+                    existingDraft.ReceiptDate,
+                    existingDraft.Merchant,
+                    existingDraft.ExpiresAt,
+                    recorded.Note ?? existingDraft.Note,
+                    recordedDate,
+                    recorded.SourceWalletId,
+                    recorded.PurposeWalletId,
+                    recorded.GoalId);
+                return new PumiAssistantResponse("draft", "Giao dịch từ bản nháp này đã được ghi vào sổ.", usage, Draft: hydrated);
+            }
+
+            var sources = await ledgerQueries.ListSourceWalletsAsync(userId, ct);
+            var purposes = await ledgerQueries.ListPurposeWalletsAsync(userId, ct);
+            var goals = await planningQueries.ListGoalsAsync(userId, ct);
+            var manualSources = sources.Where(w => w.ArchivedAt is null && w.DeletedAt is null && w.Provider is null).ToArray();
+            var activePurposes = purposes.Where(p => p.IsActive).ToArray();
+            var activeGoals = goals.Where(g => string.Equals(g.Status, "active", StringComparison.OrdinalIgnoreCase)).ToArray();
+
+            var savedCandidates = DeserializeCandidates(existingDraft.CandidatesJson);
+            var savedSourceUnavailable = false;
+            var effectiveSourceId = existingDraft.SourceWalletId;
+            if (effectiveSourceId is Guid persistedSourceId &&
+                !manualSources.Any(w => w.Id == persistedSourceId))
+            {
+                effectiveSourceId = null;
+                savedSourceUnavailable = true;
+            }
+
+            IReadOnlyList<PumiNamedOption>? candidateSources = null;
+            if (!effectiveSourceId.HasValue)
+            {
+                if (savedCandidates is not null)
+                {
+                    if (savedCandidates.SourceWalletIds is { Count: > 0 } savedSourceIds)
+                    {
+                        var allowedIds = savedSourceIds.ToHashSet();
+                        var eligible = manualSources.Where(w => allowedIds.Contains(w.Id)).ToArray();
+                        if (eligible.Length > 0)
+                        {
+                            candidateSources = eligible
+                                .Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd))
+                                .ToArray();
+                        }
+                        else
+                        {
+                            candidateSources = [];
+                            savedSourceUnavailable = true;
+                        }
+                    }
+                }
+                else if (!savedSourceUnavailable)
+                {
+                    var matchedSources = MatchSources(manualSources, existingDraft.Text);
+                    var sourceList = matchedSources.Count > 1 ? matchedSources : [.. manualSources];
+                    if (sourceList.Count > 1 || (sourceList.Count == 0 && manualSources.Length > 0))
+                    {
+                        candidateSources = sourceList
+                            .Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd))
+                            .ToArray();
+                    }
+                }
+            }
+
+            IReadOnlyList<PumiNamedOption>? candidatePurposes = null;
+            if (existingDraft.IsExpense != false && !existingDraft.PurposeWalletId.HasValue && !existingDraft.GoalId.HasValue)
+            {
+                if (savedCandidates is not null)
+                {
+                    if (savedCandidates.PurposeWalletIds is { Count: > 0 } savedPurposeIds)
+                    {
+                        var allowedIds = savedPurposeIds.ToHashSet();
+                        var eligible = activePurposes.Where(p => allowedIds.Contains(p.Id)).ToArray();
+                        if (eligible.Length > 0)
+                        {
+                            candidatePurposes = eligible
+                                .Select(p => new PumiNamedOption(p.Id, p.Name, "purpose"))
+                                .ToArray();
+                        }
+                    }
+                }
+                else
+                {
+                    var matchedPurposes = MatchPurposes(activePurposes, existingDraft.Text);
+                    if (matchedPurposes.Count > 1)
+                    {
+                        candidatePurposes = matchedPurposes
+                            .Select(p => new PumiNamedOption(p.Id, p.Name, "purpose"))
+                            .ToArray();
+                    }
+                }
+            }
+
+            IReadOnlyList<PumiNamedOption>? candidateGoals = null;
+            if (existingDraft.IsExpense != false && !existingDraft.GoalId.HasValue && !existingDraft.PurposeWalletId.HasValue)
+            {
+                if (savedCandidates is not null)
+                {
+                    if (savedCandidates.GoalIds is { Count: > 0 } savedGoalIds)
+                    {
+                        var allowedIds = savedGoalIds.ToHashSet();
+                        var eligible = activeGoals.Where(g => allowedIds.Contains(g.Id)).ToArray();
+                        if (eligible.Length > 0)
+                        {
+                            candidateGoals = eligible
+                                .Select(g => new PumiNamedOption(g.Id, g.Name, "goal", g.SavedVnd))
+                                .ToArray();
+                        }
+                    }
+                }
+                else
+                {
+                    var matchedGoals = MatchGoals(activeGoals, existingDraft.Text);
+                    if (matchedGoals.Count > 1)
+                    {
+                        candidateGoals = matchedGoals
+                            .Select(g => new PumiNamedOption(g.Id, g.Name, "goal", g.SavedVnd))
+                            .ToArray();
+                    }
+                }
+            }
+
+            var missing = new List<string>();
+            if (!existingDraft.IsExpense.HasValue) missing.Add("loại thu/chi");
+            if (!existingDraft.AmountVnd.HasValue) missing.Add("số tiền");
+            if (!effectiveSourceId.HasValue) missing.Add("ví nguồn");
+
+            var summary = DraftService.Describe(
+                existingDraft,
+                missing,
+                candidateSources,
+                candidatePurposes,
+                candidateGoals) with
+            {
+                SourceWalletId = effectiveSourceId
+            };
+            return new PumiAssistantResponse("draft", BuildDraftMessage(summary, candidateSources, savedSourceUnavailable), usage, Draft: summary);
         }
 
         var existingInteraction = await interactionStore.FindByRequestAsync(userId, requestId, ct);
@@ -1010,7 +1232,7 @@ public sealed partial class PumiAssistantService(
             var stored = JsonSerializer.Deserialize<PumiAssistantResponse>(existingInteraction.ResponseJson, JsonOptions)
                 ?? throw new DraftRuleException("Không đọc được kết quả tương tác đã lưu.");
             var usage = await drafts.CountTodayAsync(userId, ct);
-            return stored with { UsageToday = usage };
+            return NormalizeResponseFromTypedPayload(stored) with { UsageToday = usage };
         }
 
         return null;
@@ -1065,15 +1287,20 @@ public sealed partial class PumiAssistantService(
 
         if (BudgetIntentPattern().IsMatch(lower))
         {
-            var purposeHint = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal))?.Name;
-            return new PumiAiIntentResult("budget", PurposeOrGoalHint: purposeHint);
+            var purposeHint = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal))?.Name
+                ?? ExtractRequestedBudgetTarget(lower);
+            var ranges = TransactionTextParser.ExtractDateRanges(text, today);
+            return new PumiAiIntentResult(
+                "budget",
+                PurposeOrGoalHint: purposeHint,
+                FirstFrom: ranges.Count >= 1 ? ranges[0].From : null,
+                FirstTo: ranges.Count >= 1 ? ranges[0].To : null);
         }
 
         if (CompareIntentPattern().IsMatch(lower))
         {
             var ranges = TransactionTextParser.ExtractDateRanges(text, today);
-            var purposeHint = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal))?.Name;
-            var sourceHint = sources.FirstOrDefault(s => lower.Contains(Normalize(s.Name), StringComparison.Ordinal))?.Name;
+            var (sourceHint, purposeHint) = ExtractLocalScopedHints(lower, sources, purposes);
             return new PumiAiIntentResult(
                 "compare",
                 SourceWalletHint: sourceHint,
@@ -1087,8 +1314,7 @@ public sealed partial class PumiAssistantService(
         if (CashflowIntentPattern().IsMatch(lower))
         {
             var ranges = TransactionTextParser.ExtractDateRanges(text, today);
-            var purposeHint = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal))?.Name;
-            var sourceHint = sources.FirstOrDefault(s => lower.Contains(Normalize(s.Name), StringComparison.Ordinal))?.Name;
+            var (sourceHint, purposeHint) = ExtractLocalScopedHints(lower, sources, purposes);
             return new PumiAiIntentResult(
                 "cashflow",
                 SourceWalletHint: sourceHint,
@@ -1099,13 +1325,7 @@ public sealed partial class PumiAssistantService(
 
         if (BalanceIntentPattern().IsMatch(lower))
         {
-            var sourceHint = sources.FirstOrDefault(s => lower.Contains(Normalize(s.Name), StringComparison.Ordinal))?.Name;
-            var purposeHint = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal))?.Name;
-            if (sourceHint is null && purposeHint is null)
-            {
-                sourceHint = ExtractRequestedWalletName(lower);
-            }
-
+            var (sourceHint, purposeHint) = ExtractLocalScopedHints(lower, sources, purposes);
             return new PumiAiIntentResult("balance", SourceWalletHint: sourceHint, PurposeOrGoalHint: purposeHint);
         }
 
@@ -1176,6 +1396,23 @@ public sealed partial class PumiAssistantService(
         return [];
     }
 
+    private static List<WalletSummary> MatchSourcesByHint(IReadOnlyList<WalletSummary> wallets, string? explicitHint)
+    {
+        if (string.IsNullOrWhiteSpace(explicitHint)) return [];
+        var lower = Normalize(explicitHint);
+        var exact = wallets.Where(w => Normalize(w.Name) == lower).ToList();
+        if (exact.Count > 0) return exact;
+
+        if (lower is "tiền mặt" or "ví tiền mặt")
+            return wallets.Where(w => w.SourceType == "cash").ToList();
+        if (lower is "ngân hàng" or "ví ngân hàng" or "thẻ ngân hàng")
+            return wallets.Where(w => w.SourceType == "bank").ToList();
+        if (lower is "ví điện tử" or "tiền điện tử")
+            return wallets.Where(w => w.SourceType == "ewallet").ToList();
+
+        return wallets.Where(w => ContainsWholePhrase(Normalize(w.Name), lower)).ToList();
+    }
+
     private static List<PurposeSummary> MatchPurposes(IReadOnlyList<PurposeSummary> purposes, string? hint)
     {
         if (string.IsNullOrWhiteSpace(hint)) return [];
@@ -1191,6 +1428,32 @@ public sealed partial class PumiAssistantService(
         }
 
         return [];
+    }
+
+    private static List<PurposeSummary> MatchPurposesByHint(IReadOnlyList<PurposeSummary> purposes, string? explicitHint)
+    {
+        if (string.IsNullOrWhiteSpace(explicitHint)) return [];
+        var lower = Normalize(explicitHint);
+        var exact = purposes.Where(p => Normalize(p.Name) == lower).ToList();
+        if (exact.Count > 0) return exact;
+
+        if (lower is "ăn uống" or "ăn trưa" or "ăn sáng" or "ăn tối")
+            return purposes.Where(p => Normalize(p.Name) == "ăn uống").ToList();
+
+        return purposes.Where(p => ContainsWholePhrase(Normalize(p.Name), lower)).ToList();
+    }
+
+    private static bool ContainsWholePhrase(string fullNormalizedName, string normalizedHint)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedHint) || normalizedHint.Length > fullNormalizedName.Length)
+        {
+            return false;
+        }
+
+        return Regex.IsMatch(
+            fullNormalizedName,
+            $@"(?<!\p{{L}}){Regex.Escape(normalizedHint)}(?!\p{{L}})",
+            RegexOptions.CultureInvariant);
     }
 
     private static List<GoalSummary> MatchGoals(IReadOnlyList<GoalSummary> goals, string? hint)
@@ -1234,8 +1497,16 @@ public sealed partial class PumiAssistantService(
             0,
             Clarify: new PumiClarifyPayload(reason, missingFields, wallets, purposes, goals));
 
-    private static string BuildDraftMessage(DraftSummary draft, IReadOnlyList<PumiNamedOption>? candidateSources)
+    private static string BuildDraftMessage(
+        DraftSummary draft,
+        IReadOnlyList<PumiNamedOption>? candidateSources,
+        bool savedSourceUnavailable = false)
     {
+        if (savedSourceUnavailable)
+        {
+            return "Các lựa chọn ví nguồn trước đó không còn khả dụng. Vui lòng chủ động chọn ví nguồn khác và kiểm tra lại thông tin trước khi xác nhận ghi sổ.";
+        }
+
         if (candidateSources is { Count: > 1 })
         {
             return "Có nhiều ví nguồn phù hợp. Hãy chọn ví nguồn và kiểm tra lại thông tin trước khi xác nhận ghi sổ.";
@@ -1248,6 +1519,23 @@ public sealed partial class PumiAssistantService(
 
         return "Kiểm tra thông tin giao dịch nháp trước khi xác nhận ghi sổ.";
     }
+
+    private static PumiAssistantResponse NormalizeResponseFromTypedPayload(PumiAssistantResponse response) =>
+        response.Kind switch
+        {
+            "answer" when response.Answer is { } answer =>
+                response with { Message = BuildAnswerMessageFromPayload(answer) },
+            "compare" when response.Compare is { } compare =>
+                response with { Message = BuildComparisonMessage(compare) },
+            "suggestion" when response.Suggestion is { } suggestion =>
+                response with { Message = BuildSuggestionMessage(suggestion) },
+            _ => response
+        };
+
+    private static string BuildAnswerMessageFromPayload(PumiAnswerPayload payload) =>
+        payload.TotalIncomeVnd.HasValue || payload.TotalExpenseVnd.HasValue
+            ? BuildCashflowAnswerMessage(payload)
+            : BuildBalanceAnswerMessage(payload);
 
     private static string BuildBalanceAnswerMessage(PumiAnswerPayload payload)
     {
@@ -1283,9 +1571,13 @@ public sealed partial class PumiAssistantService(
         return result;
     }
 
-    private static string BuildCashflowAnswerMessage(PumiAnswerPayload payload, bool hasEntries)
+    private static string BuildCashflowAnswerMessage(PumiAnswerPayload payload)
     {
         var rangeLabel = $"{payload.StartOn:dd/MM/yyyy}–{payload.EndOnInclusive:dd/MM/yyyy}";
+        var hasEntries = (payload.TotalIncomeVnd ?? 0) > 0 ||
+                         (payload.TotalExpenseVnd ?? 0) > 0 ||
+                         payload.UnclassifiedExpenseVnd > 0 ||
+                         payload.GoalExpenseVnd > 0;
         if (!hasEntries && !payload.HasUnknownData)
         {
             return $"{payload.ScopeLabel} ({rangeLabel}): Không phát sinh giao dịch trong phạm vi đã chọn.";
@@ -1356,6 +1648,284 @@ public sealed partial class PumiAssistantService(
     [GeneratedRegex(@"\b(?:ăn|phở|cơm|bún|cà\s*phê|trà\s*sữa|ăn\s*sáng|ăn\s*trưa|ăn\s*tối)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MealAliasPattern();
 
+    private enum BudgetPeriodQueryStatus
+    {
+        OpenOrUnspecified,
+        Closed,
+        NonOpenRange
+    }
+
+    private sealed record BudgetPeriodResolution(
+        BudgetPeriodQueryStatus Status,
+        PeriodSummary? MatchedPeriod = null,
+        DateOnly? RangeFrom = null,
+        DateOnly? RangeTo = null,
+        string? Message = null);
+
+    private static BudgetPeriodResolution ResolveRequestedBudgetPeriod(
+        string text,
+        string lower,
+        DateOnly today,
+        PumiAiIntentResult intent,
+        IReadOnlyList<PeriodSummary> allPeriods,
+        PeriodSummary? openPeriod)
+    {
+        if (lower.Contains("kỳ trước", StringComparison.Ordinal) ||
+            lower.Contains("kì trước", StringComparison.Ordinal) ||
+            lower.Contains("tháng trước", StringComparison.Ordinal))
+        {
+            var closed = allPeriods
+                .Where(p => p.EndOnExclusive <= today)
+                .OrderByDescending(p => p.EndOnExclusive)
+                .FirstOrDefault();
+            if (closed is not null)
+            {
+                return new BudgetPeriodResolution(
+                    BudgetPeriodQueryStatus.Closed,
+                    closed,
+                    closed.StartOn,
+                    closed.EndOnExclusive.AddDays(-1),
+                    $"Kỳ ngân sách {closed.StartOn:dd/MM/yyyy}–{closed.EndOnExclusive.AddDays(-1):dd/MM/yyyy} đã đóng (chỉ xem lịch sử, không thể phân bổ hoặc điều chuyển). Chỉ kỳ đang mở mới điều chỉnh được qua Phân bổ.");
+            }
+
+            return new BudgetPeriodResolution(
+                BudgetPeriodQueryStatus.Closed,
+                null,
+                null,
+                null,
+                "Kỳ trước đã đóng hoặc chưa có dữ liệu; chỉ kỳ ngân sách đang mở mới điều chỉnh được.");
+        }
+
+        DateOnly? reqFrom = null;
+        DateOnly? reqTo = null;
+        var ranges = TransactionTextParser.ExtractDateRanges(text, today);
+        if (ranges.Count > 0)
+        {
+            reqFrom = ranges[0].From;
+            reqTo = ranges[0].To;
+        }
+        else
+        {
+            var monthMatch = ExplicitMonthPattern().Match(lower);
+            if (monthMatch.Success && int.TryParse(monthMatch.Groups[1].Value, out var month) && month is >= 1 and <= 12)
+            {
+                var year = monthMatch.Groups[2].Success &&
+                           int.TryParse(monthMatch.Groups[2].Value, out var explicitYear) &&
+                           explicitYear is >= 1900 and <= 9999
+                    ? explicitYear
+                    : today.Year;
+                reqFrom = new DateOnly(year, month, 1);
+                reqTo = reqFrom.Value.AddMonths(1).AddDays(-1);
+            }
+            else
+            {
+                reqFrom = intent.FirstFrom;
+                reqTo = intent.FirstTo;
+            }
+        }
+
+        if (!reqFrom.HasValue || !reqTo.HasValue)
+        {
+            return new BudgetPeriodResolution(BudgetPeriodQueryStatus.OpenOrUnspecified);
+        }
+
+        if (openPeriod is not null && reqFrom.Value >= openPeriod.StartOn && reqTo.Value < openPeriod.EndOnExclusive)
+        {
+            return new BudgetPeriodResolution(BudgetPeriodQueryStatus.OpenOrUnspecified, openPeriod);
+        }
+
+        var containedClosed = allPeriods
+            .Where(p => p.EndOnExclusive <= today && reqFrom.Value >= p.StartOn && reqTo.Value < p.EndOnExclusive)
+            .OrderByDescending(p => p.EndOnExclusive)
+            .FirstOrDefault();
+        if (containedClosed is not null)
+        {
+            return new BudgetPeriodResolution(
+                BudgetPeriodQueryStatus.Closed,
+                containedClosed,
+                containedClosed.StartOn,
+                containedClosed.EndOnExclusive.AddDays(-1),
+                $"Kỳ ngân sách {containedClosed.StartOn:dd/MM/yyyy}–{containedClosed.EndOnExclusive.AddDays(-1):dd/MM/yyyy} đã đóng (chỉ xem lịch sử, không thể phân bổ hoặc điều chuyển).");
+        }
+
+        return new BudgetPeriodResolution(
+            BudgetPeriodQueryStatus.NonOpenRange,
+            null,
+            reqFrom,
+            reqTo,
+            $"Khoảng {reqFrom.Value:dd/MM/yyyy}–{reqTo.Value:dd/MM/yyyy} không nằm trọn trong kỳ ngân sách đang mở nên không thể điều chỉnh phân bổ.");
+    }
+
+    private static string[] FilterMentionedNames(string text, IEnumerable<string> candidates)
+    {
+        var lower = Normalize(text);
+        return candidates
+            .Where(name => !string.IsNullOrWhiteSpace(name) && lower.Contains(Normalize(name), StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private async Task<ScopedFilterResolution> ResolveScopedFiltersOrClarifyAsync(
+        Guid userId,
+        Guid requestId,
+        string text,
+        string fingerprint,
+        string? intentSourceHint,
+        string? intentPurposeHint,
+        WalletSummary[] activeSources,
+        PurposeSummary[] activePurposes,
+        string clarifyContext,
+        CancellationToken ct)
+    {
+        var lower = Normalize(text);
+        var allSourcesRequested = AllWalletsPhrasePattern().IsMatch(lower);
+        var allPurposesRequested = AllPurposesPhrasePattern().IsMatch(lower);
+
+        var explicitSourceHint = allSourcesRequested
+            ? null
+            : ResolveExplicitHint(ExtractRequestedWalletName(lower), intentSourceHint);
+        var explicitPurposeHint = allPurposesRequested
+            ? null
+            : ResolveExplicitHint(ExtractRequestedPurposeName(lower), intentPurposeHint);
+
+        var hasExplicitSource = !string.IsNullOrWhiteSpace(explicitSourceHint);
+        var hasExplicitPurpose = !string.IsNullOrWhiteSpace(explicitPurposeHint);
+
+        var matchedSources = hasExplicitSource
+            ? MatchSourcesByHint(activeSources, explicitSourceHint)
+            : allSourcesRequested
+                ? []
+                : MatchSources(activeSources, text);
+
+        var matchedPurposes = hasExplicitPurpose
+            ? MatchPurposesByHint(activePurposes, explicitPurposeHint)
+            : allPurposesRequested
+                ? []
+                : MatchPurposes(activePurposes, text);
+
+        if (hasExplicitSource &&
+            matchedSources.Count == 0 &&
+            !hasExplicitPurpose &&
+            matchedPurposes.Count == 0 &&
+            !ExplicitSourceKeywordPattern().IsMatch(lower))
+        {
+            var fallbackPurposes = MatchPurposesByHint(activePurposes, explicitSourceHint);
+            if (fallbackPurposes.Count > 0)
+            {
+                matchedPurposes = fallbackPurposes;
+                explicitSourceHint = null;
+                hasExplicitSource = false;
+            }
+        }
+
+        if (matchedSources.Count > 1 || matchedPurposes.Count > 1)
+        {
+            var ambiguous = await PersistInteractionAsync(
+                userId,
+                requestId,
+                PumiInteractionKind.Clarify,
+                fingerprint,
+                text,
+                BuildClarifyResponse(
+                    $"Có nhiều ví phù hợp phạm vi {clarifyContext}. Vui lòng chọn ví cụ thể.",
+                    ["phạm vi ví"],
+                    matchedSources.Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd, w.AwaitingReconciliation)).ToArray(),
+                    matchedPurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
+                    []),
+                ct);
+            return new ScopedFilterResolution(null, null, ambiguous);
+        }
+
+        var sourceMissing = hasExplicitSource && matchedSources.Count == 0;
+        var purposeMissing = hasExplicitPurpose && matchedPurposes.Count == 0;
+        if (sourceMissing || purposeMissing)
+        {
+            var missingParts = new List<string>();
+            if (sourceMissing) missingParts.Add($"ví nguồn \"{explicitSourceHint}\"");
+            if (purposeMissing) missingParts.Add($"mục đích \"{explicitPurposeHint}\"");
+            var missingFields = new List<string>();
+            if (sourceMissing) missingFields.Add("ví nguồn");
+            if (purposeMissing) missingFields.Add("ví mục đích");
+
+            var notFound = await PersistInteractionAsync(
+                userId,
+                requestId,
+                PumiInteractionKind.Clarify,
+                fingerprint,
+                text,
+                BuildClarifyResponse(
+                    $"Không tìm thấy {string.Join(" và ", missingParts)} trong các ví đang hoạt động để {clarifyContext}. Vui lòng chọn ví bên dưới hoặc hỏi phạm vi tất cả ví.",
+                    missingFields,
+                    activeSources.Select(w => new PumiNamedOption(w.Id, w.Name, "source", w.BalanceVnd, w.AwaitingReconciliation)).ToArray(),
+                    activePurposes.Select(p => new PumiNamedOption(p.Id, p.Name, "purpose")).ToArray(),
+                    []),
+                ct);
+            return new ScopedFilterResolution(null, null, notFound);
+        }
+
+        return new ScopedFilterResolution(
+            matchedSources.Count == 1 ? matchedSources[0] : null,
+            matchedPurposes.Count == 1 ? matchedPurposes[0] : null,
+            null);
+    }
+
+    private static string? ResolveExplicitHint(string? extractedFromText, string? geminiHint) =>
+        !string.IsNullOrWhiteSpace(extractedFromText) ? extractedFromText : geminiHint;
+
+    private static (string? SourceHint, string? PurposeHint) ExtractLocalScopedHints(
+        string lower,
+        WalletSummary[] sources,
+        PurposeSummary[] purposes)
+    {
+        var allSourcesRequested = AllWalletsPhrasePattern().IsMatch(lower);
+        var allPurposesRequested = AllPurposesPhrasePattern().IsMatch(lower);
+
+        var extractedWallet = allSourcesRequested ? null : ExtractRequestedWalletName(lower);
+        var extractedPurpose = allPurposesRequested ? null : ExtractRequestedPurposeName(lower);
+
+        var sourceHint = extractedWallet
+            ?? (allSourcesRequested
+                ? null
+                : sources.FirstOrDefault(s => lower.Contains(Normalize(s.Name), StringComparison.Ordinal))?.Name);
+        var purposeHint = extractedPurpose
+            ?? (allPurposesRequested
+                ? null
+                : purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal))?.Name);
+
+        if (extractedWallet is not null &&
+            sourceHint == extractedWallet &&
+            extractedPurpose is null &&
+            !ExplicitSourceKeywordPattern().IsMatch(lower) &&
+            !sources.Any(s => Normalize(s.Name) == Normalize(extractedWallet)) &&
+            purposes.Any(p => MatchesHintText(p.Name, extractedWallet)))
+        {
+            sourceHint = null;
+        }
+
+        return (sourceHint, purposeHint);
+    }
+
+    private static bool MatchesHintText(string entityName, string hint)
+    {
+        var normEntity = Normalize(entityName);
+        var normHint = Normalize(hint);
+        return normHint.Contains(normEntity, StringComparison.Ordinal) ||
+               normEntity.Contains(normHint, StringComparison.Ordinal);
+    }
+
+    private static DraftCandidatesSnapshot? DeserializeCandidates(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<DraftCandidatesSnapshot>(json, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static string? ExtractRequestedWalletName(string lower)
     {
         if (AllWalletsPhrasePattern().IsMatch(lower))
@@ -1369,20 +1939,85 @@ public sealed partial class PumiAssistantService(
             return null;
         }
 
-        var candidate = match.Groups[1].Value.Trim();
+        var candidate = match.Groups[1].Value.Trim(' ', ',', '.', '?', ':');
         return string.IsNullOrWhiteSpace(candidate) || GenericWalletNounPattern().IsMatch(candidate)
             ? null
             : candidate;
     }
 
-    [GeneratedRegex(@"(?:tất\s*cả|các|toàn\s*bộ|mọi|từng)\s+ví|ví\s+nào", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static string? ExtractRequestedPurposeName(string lower)
+    {
+        if (AllPurposesPhrasePattern().IsMatch(lower))
+        {
+            return null;
+        }
+
+        var match = SpecificPurposeQueryPattern().Match(lower);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var candidate = match.Groups[1].Value.Trim(' ', ',', '.', '?', ':');
+        return string.IsNullOrWhiteSpace(candidate) || GenericWalletNounPattern().IsMatch(candidate)
+            ? null
+            : candidate;
+    }
+
+    private sealed record ScopedFilterResolution(
+        WalletSummary? Source,
+        PurposeSummary? Purpose,
+        PumiAssistantResponse? Clarify);
+
+    private sealed record DraftCandidatesSnapshot(
+        IReadOnlyList<Guid>? SourceWalletIds,
+        IReadOnlyList<Guid>? PurposeWalletIds,
+        IReadOnlyList<Guid>? GoalIds,
+        IReadOnlyList<string>? MissingFields);
+
+    [GeneratedRegex(@"(?:tất\s*cả|các|toàn\s*bộ|mọi|từng)\s+(?:ví\s+)?(?:mục\s*đích|hạng\s*mục)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AllPurposesPhrasePattern();
+
+    [GeneratedRegex(@"(?:từ\s+)?ví\s+nguồn", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExplicitSourceKeywordPattern();
+
+    private static string? ExtractRequestedBudgetTarget(string lower)
+    {
+        var cleaned = BudgetPrefixStripPattern().Replace(lower, " ");
+        cleaned = ExplicitMonthPattern().Replace(cleaned, " ");
+        cleaned = BudgetPeriodWordsStripPattern().Replace(cleaned, " ");
+        cleaned = WhitespaceRegex().Replace(cleaned, " ").Trim(' ', ',', '.', '?', ':');
+        if (string.IsNullOrWhiteSpace(cleaned) || GenericBudgetTargetPattern().IsMatch(cleaned))
+        {
+            return null;
+        }
+
+        return cleaned;
+    }
+
+    [GeneratedRegex(@"(?:tất\s*cả|các|toàn\s*bộ|mọi|từng)\s+ví|ví\s+nào|toàn\s+bộ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AllWalletsPhrasePattern();
 
-    [GeneratedRegex(@"(?:ví\s+nguồn|ví\s+mục\s+đích|ví)\s+(.+?)\s*(?:còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|\?|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(.+?)\s*(?=cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SpecificWalletQueryPattern();
 
-    [GeneratedRegex(@"^(?:nào|của\s*(?:tôi|mình|em)|hiện\s*tại|nguồn|mục\s*đích)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(.+?)\s*(?=từ\s+ví|ví\s+nguồn|theo\s+ví|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SpecificPurposeQueryPattern();
+
+    [GeneratedRegex(@"^(?:nào|của\s*(?:tôi|mình|em)|hiện\s*tại|nguồn|mục\s*đích|này|đó)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GenericWalletNounPattern();
+
+    [GeneratedRegex(@"tháng\s+(\d{1,2})(?:\s*(?:/|-|năm\s*)\s*(\d{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExplicitMonthPattern();
+
+    [GeneratedRegex(@"(?:gợi\s*ý|đề\s*xuất|điều\s*chỉnh|cân\s*đối|ngân\s*sách|phân\s*bổ|cho|vào|ví\s+mục\s+đích|mục\s+đích)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BudgetPrefixStripPattern();
+
+    [GeneratedRegex(@"(?:kỳ\s*trước|kì\s*trước|kỳ\s*này|kì\s*này|tháng\s*trước|tháng\s*này|(?:từ|đến|tới)\s*\d{1,2}\s*[–\-/]\s*\d{1,2}(?:[/\-]\d{2,4})?|\d{1,2}\s*[–\-/]\s*\d{1,2}(?:[/\-]\d{2,4})?|(?:từ|đến|tới)(?=\s|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BudgetPeriodWordsStripPattern();
+
+    [GeneratedRegex(@"^(?:nào|tổng\s*quan|chung|tất\s*cả|các\s*ví|toàn\s*bộ)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex GenericBudgetTargetPattern();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex WhitespaceRegex();

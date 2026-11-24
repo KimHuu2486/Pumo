@@ -151,7 +151,8 @@ public sealed class DraftService(
         IReadOnlyList<string>? missingFields = null,
         IReadOnlyList<PumiNamedOption>? candidateSourceWallets = null,
         IReadOnlyList<PumiNamedOption>? candidatePurposeWallets = null,
-        IReadOnlyList<PumiNamedOption>? candidateGoals = null)
+        IReadOnlyList<PumiNamedOption>? candidateGoals = null,
+        string? candidatesJson = null)
     {
         if (await CheckBeforeRecognizeAsync(userId, requestId, text, isReceipt, ct) is { } existing)
         {
@@ -175,7 +176,8 @@ public sealed class DraftService(
             OccurredDate = occurredDate,
             SourceWalletId = sourceWalletId,
             PurposeWalletId = purposeWalletId,
-            GoalId = goalId
+            GoalId = goalId,
+            CandidatesJson = candidatesJson
         };
 
         await store.AddDraftAsync(draft, ct);
@@ -197,6 +199,29 @@ public sealed class DraftService(
         var draft = await FindAsync(userId, id, ct);
         draft.EnsureConfirmable(clock.GetUtcNow());
         draft.Confirm(transactionId);
+        await store.SaveChangesAsync(ct);
+        return Describe(draft);
+    }
+
+    /// <summary>Confirms a draft and persists the exact Ledger transaction details for idempotent replay inspection.</summary>
+    public async Task<DraftSummary> ConfirmWithDetailsAsync(
+        Guid userId,
+        Guid id,
+        EntrySummary entry,
+        CancellationToken ct = default)
+    {
+        var draft = await FindAsync(userId, id, ct);
+        draft.EnsureConfirmable(clock.GetUtcNow());
+        var occurredDate = DateOnly.FromDateTime(entry.OccurredAt.ToOffset(BusinessCalendar.Offset).DateTime);
+        draft.ConfirmWithDetails(
+            entry.Id,
+            entry.SourceWalletId,
+            entry.PurposeWalletId,
+            entry.GoalId,
+            entry.IsExpense,
+            entry.AmountVnd,
+            occurredDate,
+            entry.Note);
         await store.SaveChangesAsync(ct);
         return Describe(draft);
     }
@@ -310,9 +335,25 @@ public sealed class DraftWorkflow(
                 throw new DraftRuleException("Bản nháp đã hủy.");
             }
 
-            if (current.TransactionId.HasValue)
+            if (current.TransactionId is Guid existingTransactionId)
             {
-                return current;
+                var recorded = await ledgerQueries.GetEntryAsync(userId, existingTransactionId, token);
+                if (!MatchesRecordedEntry(recorded, sourceWalletId, purposeWalletId, goalId, isExpense, amountVnd, occurredAt, note))
+                {
+                    throw new DraftRuleException("Bản nháp đã được xác nhận với giao dịch khác; không thể ghi đè số liệu đã lưu.");
+                }
+
+                var occurredDate = DateOnly.FromDateTime(recorded.OccurredAt.ToOffset(BusinessCalendar.Offset).DateTime);
+                return current with
+                {
+                    SourceWalletId = recorded.SourceWalletId,
+                    PurposeWalletId = recorded.PurposeWalletId,
+                    GoalId = recorded.GoalId,
+                    IsExpense = recorded.IsExpense,
+                    AmountVnd = recorded.AmountVnd,
+                    OccurredDate = occurredDate,
+                    Note = recorded.Note
+                };
             }
 
             await drafts.EnsureConfirmableAsync(userId, draftId, token);
@@ -327,6 +368,32 @@ public sealed class DraftWorkflow(
                 await planningCommands.ApplyGoalExpenseInTransactionAsync(userId, selectedGoalId, entry.Id, entry.AmountVnd, token);
             }
 
-            return await drafts.ConfirmAsync(userId, draftId, entry.Id, token);
+            return await drafts.ConfirmWithDetailsAsync(userId, draftId, entry, token);
         }, ct: ct);
+
+    private static bool MatchesRecordedEntry(
+        EntrySummary recorded,
+        Guid sourceWalletId,
+        Guid? purposeWalletId,
+        Guid? goalId,
+        bool isExpense,
+        long amountVnd,
+        DateTimeOffset occurredAt,
+        string? note)
+    {
+        static DateTimeOffset NormalizeUtc10(DateTimeOffset value) =>
+            new(value.UtcTicks - value.UtcTicks % 10, TimeSpan.Zero);
+
+        static string? NormalizeNote(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        return !recorded.TransferId.HasValue &&
+               recorded.SourceWalletId == sourceWalletId &&
+               recorded.PurposeWalletId == purposeWalletId &&
+               recorded.GoalId == goalId &&
+               recorded.IsExpense == isExpense &&
+               recorded.AmountVnd == amountVnd &&
+               NormalizeUtc10(recorded.OccurredAt) == NormalizeUtc10(occurredAt) &&
+               string.Equals(NormalizeNote(recorded.Note), NormalizeNote(note), StringComparison.Ordinal);
+    }
 }

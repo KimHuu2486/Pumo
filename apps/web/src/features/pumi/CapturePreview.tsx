@@ -1,5 +1,5 @@
 /** Purpose: Support browser MediaDevices camera permission, live capture, review, retake, cancellation and upload fallback for U506. */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, JSX } from 'react';
 import { captureNativeCameraPhoto } from '../../app/platform/native-bridge';
 import { isNativeMobile } from '../../app/platform/runtime';
@@ -34,39 +34,54 @@ export function CapturePreview({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const objectUrlRef = useRef('');
+  const mountedRef = useRef(true);
+  const cameraReqIdRef = useRef(0);
+  const captureSeqIdRef = useRef(0);
 
-  /** Stops any active MediaStream tracks and clears the video element.
-   * @returns No value.
-   */
-  function stopCamera(): void {
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
+  const stopCamera = useCallback(
+    /** Stops any active MediaStream tracks and clears the video element. @returns No value. */ () => {
+      if (streamRef.current) {
+        for (const track of streamRef.current.getTracks()) {
+          track.stop();
+        }
+        streamRef.current = null;
       }
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+    },
+    [],
+  );
 
-  /** Releases any in-memory object URL for a captured photo.
-   * @returns No value.
-   */
-  function revokePreviewUrl(): void {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = '';
-    }
-  }
+  const revokePreviewUrl = useCallback(
+    /** Releases any in-memory object URL for a captured photo. @returns No value. */ () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = '';
+      }
+    },
+    [],
+  );
+
+  const invalidatePendingCapture = useCallback(
+    /** Invalidates any in-flight camera permission or canvas encoding callback and frees resources. @returns No value. */ () => {
+      cameraReqIdRef.current += 1;
+      captureSeqIdRef.current += 1;
+      stopCamera();
+      revokePreviewUrl();
+    },
+    [revokePreviewUrl, stopCamera],
+  );
 
   useEffect(
-    /** Releases camera streams and temporary preview URLs on unmount. @returns Cleanup function. */ () =>
-      /** Stops camera hardware and revokes temporary image memory. @returns No value. */ () => {
-        stopCamera();
-        revokePreviewUrl();
-      },
-    [],
+    /** Releases camera streams and temporary preview URLs on unmount. @returns Cleanup function. */ () => {
+      mountedRef.current = true;
+      return /** Stops camera hardware, invalidates pending permission requests and revokes preview memory. @returns No value. */ () => {
+        mountedRef.current = false;
+        invalidatePendingCapture();
+      };
+    },
+    [invalidatePendingCapture],
   );
 
   useEffect(
@@ -89,8 +104,10 @@ export function CapturePreview({
       let blob = capturedBlob;
       if (!blob) {
         const response = await fetch(capturedPhoto ?? mealImage);
+        if (!mountedRef.current) return;
         if (!response.ok) throw new Error('Không đọc được ảnh.');
         blob = await response.blob();
+        if (!mountedRef.current) return;
       }
       if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) {
         throw new Error(
@@ -98,15 +115,19 @@ export function CapturePreview({
         );
       }
       await onUse('meal', blob);
+      if (!mountedRef.current) return;
       revokePreviewUrl();
       setCapturedBlob(null);
       setCapturedPhoto(null);
     } catch (caught) {
+      if (!mountedRef.current) return;
       setError(
         caught instanceof Error ? caught.message : 'Chưa nhận diện được ảnh',
       );
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
   }
 
@@ -114,10 +135,13 @@ export function CapturePreview({
    * @returns Promise that settles when the camera opens or fails cleanly.
    */
   async function openDeviceCamera(): Promise<void> {
+    invalidatePendingCapture();
+    const reqId = cameraReqIdRef.current;
     setError('');
     if (isNativeMobile) {
       try {
         const dataUrl = await captureNativeCameraPhoto();
+        if (!mountedRef.current || reqId !== cameraReqIdRef.current) return;
         if (dataUrl) {
           revokePreviewUrl();
           setCapturedBlob(null);
@@ -125,6 +149,7 @@ export function CapturePreview({
           setStage('review');
         }
       } catch {
+        if (!mountedRef.current || reqId !== cameraReqIdRef.current) return;
         setUnavailable(true);
         setError('Đã hủy hoặc chưa cấp quyền camera trên thiết bị.');
       }
@@ -137,10 +162,17 @@ export function CapturePreview({
           video: { facingMode: { ideal: 'environment' } },
           audio: false,
         });
+        if (!mountedRef.current || reqId !== cameraReqIdRef.current) {
+          for (const track of stream.getTracks()) {
+            track.stop();
+          }
+          return;
+        }
         streamRef.current = stream;
         setStage('live');
         return;
       } catch (caught) {
+        if (!mountedRef.current || reqId !== cameraReqIdRef.current) return;
         stopCamera();
         setUnavailable(true);
         const message =
@@ -180,10 +212,14 @@ export function CapturePreview({
     }
 
     ctx.drawImage(video, 0, 0, width, height);
+    const capId = ++captureSeqIdRef.current;
     canvas.toBlob(
       /** Handles encoded JPEG blob from the captured canvas frame. @param blob Encoded image blob or null. @returns No value. */ (
         blob,
       ) => {
+        if (!mountedRef.current || capId !== captureSeqIdRef.current) {
+          return;
+        }
         stopCamera();
         if (!blob || blob.size === 0 || blob.size > MAX_IMAGE_BYTES) {
           setError('Không tạo được ảnh hóa đơn hợp lệ (tối đa 5 MB).');
@@ -231,8 +267,7 @@ export function CapturePreview({
    * @returns No value.
    */
   function retake(): void {
-    stopCamera();
-    revokePreviewUrl();
+    invalidatePendingCapture();
     setCapturedBlob(null);
     setCapturedPhoto(null);
     setError('');
@@ -243,11 +278,20 @@ export function CapturePreview({
    * @returns No value.
    */
   function cancelCapture(): void {
-    stopCamera();
-    revokePreviewUrl();
+    invalidatePendingCapture();
     setCapturedBlob(null);
     setCapturedPhoto(null);
     onCancel();
+  }
+
+  /** Stops any pending camera permission/capture and switches to image upload fallback.
+   * @returns No value.
+   */
+  function switchToUpload(): void {
+    invalidatePendingCapture();
+    setCapturedBlob(null);
+    setCapturedPhoto(null);
+    onUpload();
   }
 
   return (
@@ -282,7 +326,11 @@ export function CapturePreview({
             Camera không khả dụng hoặc bị từ chối quyền truy cập.
           </p>
           <div className="phase2-actions">
-            <button type="button" className="button-primary" onClick={onUpload}>
+            <button
+              type="button"
+              className="button-primary"
+              onClick={switchToUpload}
+            >
               Chuyển sang tải ảnh
             </button>
             <button

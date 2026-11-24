@@ -171,11 +171,12 @@ public sealed class GeminiAdapterTests
         Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
         Assert.Equal(1, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
 
-        Assert.Equal(3, capturedBodies.Count);
+        Assert.Equal(2, capturedBodies.Count);
         foreach (var body in capturedBodies)
         {
             Assert.DoesNotContain("kimhuu@example.com", body, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Trần Kim Hữu", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Ví bí mật không nhắc tới", body, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -223,7 +224,10 @@ public sealed class GeminiAdapterTests
         private readonly Guid _walletId = Guid.NewGuid();
         public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(true);
         public Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<WalletSummary>>([new WalletSummary(_walletId, "Tiền mặt", 500_000, null, false)]);
+            Task.FromResult<IReadOnlyList<WalletSummary>>([
+                new WalletSummary(_walletId, "Tiền mặt", 500_000, null, false),
+                new WalletSummary(Guid.NewGuid(), "Ví bí mật không nhắc tới", 9_000_000, null, false)
+            ]);
         public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
         public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, Guid? sourceWalletId = null, Guid? purposeWalletId = null, CancellationToken ct = default) =>

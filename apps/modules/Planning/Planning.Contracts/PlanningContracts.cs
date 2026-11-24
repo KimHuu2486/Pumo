@@ -60,7 +60,8 @@ public sealed record PlanningBudgetOverview(
     PeriodSummary? OpenPeriod,
     BudgetSummary? Budget,
     BudgetPlan? Plan,
-    IReadOnlyList<GoalSummary> Goals);
+    IReadOnlyList<GoalSummary> Goals,
+    IReadOnlyList<PeriodSummary>? Periods = null);
 
 /// <summary>Read-only facade exposing Planning state to other bounded contexts.</summary>
 public interface IPlanningQueryFacade

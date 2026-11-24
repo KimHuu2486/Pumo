@@ -63,14 +63,18 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
 
     public async Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct)
     {
-        var contextPayload = JsonSerializer.Serialize(new
+        var contextMap = new Dictionary<string, object>(StringComparer.Ordinal)
         {
-            today = request.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            sourceWallets = request.SourceWalletNames,
-            purposeWallets = request.PurposeWalletNames,
-            goals = request.GoalNames,
-            userText = request.Text
-        }, JsonOptions);
+            ["today"] = request.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["userText"] = request.Text
+        };
+        if (request.SourceWalletNames is { Count: > 0 })
+            contextMap["sourceWallets"] = request.SourceWalletNames;
+        if (request.PurposeWalletNames is { Count: > 0 })
+            contextMap["purposeWallets"] = request.PurposeWalletNames;
+        if (request.GoalNames is { Count: > 0 })
+            contextMap["goals"] = request.GoalNames;
+        var contextPayload = JsonSerializer.Serialize(contextMap, JsonOptions);
 
         var body = new
         {

@@ -323,11 +323,19 @@ function buildComparison(
     ) => Math.abs(b.deltaVnd) - Math.abs(a.deltaVnd),
   );
 
-  const scopeLabel = purposeWalletId
-    ? `Mục đích ${findById(user.purposeWallets, purposeWalletId)?.name ?? ''}`
-    : sourceWalletId
-      ? `Ví nguồn ${findById(user.sourceWallets, sourceWalletId)?.name ?? ''}`
-      : 'Tất cả ví';
+  const scopeParts = [];
+  if (sourceWalletId) {
+    scopeParts.push(
+      `Ví nguồn ${findById(user.sourceWallets, sourceWalletId)?.name ?? ''}`,
+    );
+  }
+  if (purposeWalletId) {
+    scopeParts.push(
+      `Mục đích ${findById(user.purposeWallets, purposeWalletId)?.name ?? ''}`,
+    );
+  }
+  const scopeLabel =
+    scopeParts.length > 0 ? scopeParts.join(' · ') : 'Tất cả ví';
 
   const compare = {
     firstFrom,
@@ -361,6 +369,106 @@ function buildComparison(
   return { compare, message };
 }
 
+/** Checks whether a normalized entity name contains a requested hint as a whole phrase without matching shorter prefixes inside longer unknown names.
+ * @param fullNormalizedName Normalized active wallet/purpose name.
+ * @param normalizedHint Normalized requested hint.
+ * @returns Whether the hint matches as a whole phrase inside the entity name.
+ */
+function containsWholePhraseMock(fullNormalizedName, normalizedHint) {
+  if (!normalizedHint || normalizedHint.length > fullNormalizedName.length) {
+    return false;
+  }
+  const escaped = normalizedHint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<!\\p{L})${escaped}(?!\\p{L})`, 'iu').test(
+    fullNormalizedName,
+  );
+}
+
+/** Extracts optional explicit source and purpose wallet hints from Vietnamese filter clauses.
+ * @param lower Normalized user prompt.
+ * @param activeSources Active source wallets.
+ * @param activePurposes Active purpose wallets.
+ * @returns Independent match and missing-filter status.
+ */
+function resolveScopedFiltersMock(lower, activeSources, activePurposes) {
+  const allSources = /(?:tất\s*cả|các|toàn\s*bộ)\s+ví|ví\s+nào/iu.test(lower);
+  const allPurposes =
+    /(?:tất\s*cả|các|toàn\s*bộ)\s+(?:ví\s+)?(?:mục\s*đích|hạng\s*mục)/iu.test(
+      lower,
+    );
+  const explicitSourceKw = /(?:từ\s+)?ví\s+nguồn/iu.test(lower);
+
+  const sourceMatch = !allSources
+    ? /(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(.+?)(?=\s+(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s*mục|hiện\s*tại|hôm\s*nay|năm\s*này|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/])|$|\?)/iu.exec(
+        lower,
+      )
+    : null;
+  const purposeMatch = !allPurposes
+    ? /(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(.+?)(?=\s+(?:từ\s+ví|ví\s+nguồn|theo\s+ví|hiện\s*tại|hôm\s*nay|năm\s*này|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/])|$|\?)/iu.exec(
+        lower,
+      )
+    : null;
+
+  const genericNoun =
+    /^(?:nào|của\s*(?:tôi|mình|em)|hiện\s*tại|nguồn|mục\s*đích|này|đó)$/iu;
+  let sourceHint = sourceMatch?.[1]?.trim() ?? null;
+  if (sourceHint && genericNoun.test(sourceHint)) sourceHint = null;
+  let purposeHint = purposeMatch?.[1]?.trim() ?? null;
+  if (purposeHint && genericNoun.test(purposeHint)) purposeHint = null;
+
+  const matchedSource = !allSources
+    ? (activeSources.find(
+        /** Finds matching active source wallet. @param w Source wallet. @returns Match flag. */ (
+          w,
+        ) =>
+          sourceHint
+            ? norm(w.name) === sourceHint ||
+              containsWholePhraseMock(norm(w.name), sourceHint)
+            : lower.includes(norm(w.name)),
+      ) ?? null)
+    : null;
+
+  let matchedPurpose = !allPurposes
+    ? (activePurposes.find(
+        /** Finds matching active purpose wallet. @param p Purpose wallet. @returns Match flag. */ (
+          p,
+        ) =>
+          purposeHint
+            ? norm(p.name) === purposeHint ||
+              containsWholePhraseMock(norm(p.name), purposeHint)
+            : lower.includes(norm(p.name)),
+      ) ?? null)
+    : null;
+
+  if (
+    sourceHint &&
+    !matchedSource &&
+    !purposeHint &&
+    !explicitSourceKw &&
+    !matchedPurpose
+  ) {
+    const asPurpose = activePurposes.find(
+      /** Matches generic wallet phrase against active purpose names. @param p Purpose wallet. @returns Match flag. */ (
+        p,
+      ) =>
+        norm(p.name) === sourceHint ||
+        containsWholePhraseMock(norm(p.name), sourceHint),
+    );
+    if (asPurpose) {
+      matchedPurpose = asPurpose;
+      sourceHint = null;
+    }
+  }
+
+  return {
+    matchedSource,
+    matchedPurpose,
+    missingFilter:
+      (Boolean(sourceHint) && !matchedSource) ||
+      (Boolean(purposeHint) && !matchedPurpose),
+  };
+}
+
 /** Handles U505 budget adjustment suggestion calculation.
  * @param user User state bucket.
  * @param lower Normalized user prompt.
@@ -378,13 +486,6 @@ function buildBudgetSuggestionResponse(
   activePurposes,
   currentCount,
 ) {
-  let target = activePurposes[0];
-  for (const p of activePurposes) {
-    if (lower.includes(norm(p.name))) {
-      target = p;
-      break;
-    }
-  }
   let period = null;
   for (const p of user.periods) {
     if (p.startOn <= today && today < p.endOnExclusive) {
@@ -392,6 +493,90 @@ function buildBudgetSuggestionResponse(
       break;
     }
   }
+
+  const monthMatch =
+    /tháng\s+(\d{1,2})(?:\s*(?:\/|-|năm\s*)\s*(\d{4}))?/iu.exec(lower);
+  const ranges = extractDateRanges(lower, today);
+  let reqFrom = ranges[0]?.from ?? null;
+  let reqTo = ranges[0]?.to ?? null;
+  if (!reqFrom && monthMatch) {
+    const monthNum = Number(monthMatch[1]);
+    if (monthNum >= 1 && monthNum <= 12) {
+      const yearNum = monthMatch[2]
+        ? Number(monthMatch[2])
+        : Number(today.slice(0, 4));
+      const mm = String(monthNum).padStart(2, '0');
+      const lastDay = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
+      reqFrom = `${yearNum}-${mm}-01`;
+      reqTo = `${yearNum}-${mm}-${String(lastDay).padStart(2, '0')}`;
+    }
+  }
+
+  if (
+    /k[ỳì]\s*trước|tháng\s*trước/iu.test(lower) ||
+    (reqFrom &&
+      reqTo &&
+      (!period || reqFrom < period.startOn || reqTo >= period.endOnExclusive))
+  ) {
+    const closedMsg = reqFrom
+      ? `Khoảng ${reqFrom}–${reqTo} đã đóng hoặc không nằm trọn trong kỳ ngân sách đang mở (chỉ kỳ đang mở mới điều chỉnh được).`
+      : 'Kỳ ngân sách trước đã đóng (chỉ xem lịch sử, không thể phân bổ hoặc điều chuyển). Chỉ kỳ đang mở mới điều chỉnh được qua Phân bổ.';
+    return {
+      kind: 'suggestion',
+      message: closedMsg,
+      usageToday: currentCount + 1,
+      suggestion: {
+        periodId: null,
+        periodStart: reqFrom,
+        periodEnd: reqTo,
+        confirmedBalanceVnd: 0,
+        availableUnallocatedVnd: 0,
+        shortfallVnd: 0,
+        canApply: false,
+        actionKind: null,
+        fromPurposeId: null,
+        fromPurposeName: null,
+        targetPurposeId: null,
+        targetPurposeName: null,
+        suggestedAmountVnd: null,
+        basis: closedMsg,
+      },
+    };
+  }
+
+  let matchedPurpose = null;
+  for (const p of activePurposes) {
+    if (lower.includes(norm(p.name))) {
+      matchedPurpose = p;
+      break;
+    }
+  }
+  const strippedTarget = lower
+    .replace(
+      /(?:gợi ý|đề xuất|điều chỉnh|cân đối|ngân sách|phân bổ|cho|vào|ví mục đích|mục đích|tháng\s+\d{1,2}(?:\s*(?:\/|-|năm\s*)\s*\d{4})?|\d{1,2}\s*[–\-/]\s*\d{1,2}(?:[/-]\d{2,4})?|từ|đến|tới)/giu,
+      ' ',
+    )
+    .trim();
+  if (!matchedPurpose && (strippedTarget || activePurposes.length > 1)) {
+    return {
+      kind: 'clarify',
+      message:
+        'Không tìm thấy ví mục đích phù hợp hoặc chưa rõ mục đích cần gợi ý. Vui lòng chọn một ví mục đích.',
+      usageToday: currentCount + 1,
+      clarify: {
+        reason: 'Thiếu hoặc không khớp ví mục đích',
+        missingFields: ['ví mục đích'],
+        candidateWallets: [],
+        candidatePurposes: activePurposes.map(
+          /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
+            p,
+          ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+        ),
+        candidateGoals: [],
+      },
+    };
+  }
+  const target = matchedPurpose ?? activePurposes[0];
   let confirmedBalance = 0;
   for (const w of activeSources) {
     if (!w.excludeBalanceUntil) confirmedBalance += w.balanceVnd;
@@ -585,11 +770,39 @@ export async function handlePumiRoutes(store, req, res, url) {
       if (replayDraft.text !== text || replayDraft.imageHash) {
         throw domainError('Mã yêu cầu đã được sử dụng với nội dung khác.');
       }
+      const draftDto = toDraftSummary(replayDraft);
+      let replayMessage = 'Kiểm tra giao dịch trước khi ghi sổ.';
+      if (draftDto.candidateSourceWallets?.length) {
+        const activeManualIds = new Set(
+          user.sourceWallets
+            .filter(
+              /** Keeps active manual source wallets. @param w Source wallet. @returns Eligibility. */ (
+                w,
+              ) => !w.archivedAt && !w.deletedAt && !w.provider,
+            )
+            .map(
+              /** Extracts wallet ID. @param w Source wallet. @returns Wallet ID. */ (
+                w,
+              ) => w.id,
+            ),
+        );
+        const filtered = draftDto.candidateSourceWallets.filter(
+          /** Retains only still-eligible saved source candidates. @param c Candidate option. @returns Eligibility. */ (
+            c,
+          ) => activeManualIds.has(c.id),
+        );
+        draftDto.candidateSourceWallets = filtered;
+        if (filtered.length === 0) {
+          draftDto.sourceWalletId = null;
+          replayMessage =
+            'Các lựa chọn ví nguồn trước đó không còn khả dụng. Vui lòng chủ động chọn ví nguồn khác trước khi xác nhận ghi sổ.';
+        }
+      }
       sendJson(res, 200, {
         kind: 'draft',
-        message: 'Kiểm tra giao dịch trước khi ghi sổ.',
+        message: replayMessage,
         usageToday: countUsageToday(user, today),
-        draft: toDraftSummary(replayDraft),
+        draft: draftDto,
       });
       return true;
     }
@@ -655,53 +868,125 @@ export async function handlePumiRoutes(store, req, res, url) {
           },
         };
       } else {
-        const { compare, message } = buildComparison(
-          user,
-          ranges[0].from,
-          ranges[0].to,
-          ranges[1].from,
-          ranges[1].to,
-          null,
-          null,
+        const scopedCompare = resolveScopedFiltersMock(
+          lower,
+          activeSources,
+          activePurposes,
         );
-        response = {
-          kind: 'compare',
-          message,
-          usageToday: currentCount + 1,
-          compare,
-        };
-      }
-    } else if (/tổng\s*(?:thu\s*chi|thu|chi)|thu\s*chi/iu.test(lower)) {
-      const ranges = extractDateRanges(text, today);
-      const from = ranges[0]?.from ?? `${today.slice(0, 7)}-01`;
-      const to = ranges[0]?.to ?? today;
-      let inc = 0;
-      let exp = 0;
-      for (const e of user.entries) {
-        const day = e.occurredAt.slice(0, 10);
-        if (!e.isDeleted && !e.transferId && day >= from && day <= to) {
-          if (e.isExpense) exp += e.amountVnd;
-          else inc += e.amountVnd;
+        if (scopedCompare.missingFilter) {
+          response = {
+            kind: 'clarify',
+            message:
+              'Không tìm thấy ví phù hợp với phạm vi so sánh bạn nêu. Vui lòng chọn ví bên dưới.',
+            usageToday: currentCount + 1,
+            clarify: {
+              reason: 'Không tìm thấy ví trong phạm vi',
+              missingFields: ['phạm vi ví'],
+              candidateWallets: activeSources.map(
+                /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
+                  w,
+                ) => ({ id: w.id, name: w.name, kind: 'source' }),
+              ),
+              candidatePurposes: activePurposes.map(
+                /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
+                  p,
+                ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+              ),
+              candidateGoals: [],
+            },
+          };
+        } else {
+          const { compare, message } = buildComparison(
+            user,
+            ranges[0].from,
+            ranges[0].to,
+            ranges[1].from,
+            ranges[1].to,
+            scopedCompare.matchedSource?.id ?? null,
+            scopedCompare.matchedPurpose?.id ?? null,
+          );
+          response = {
+            kind: 'compare',
+            message,
+            usageToday: currentCount + 1,
+            compare,
+          };
         }
       }
-      response = {
-        kind: 'answer',
-        message: `Tất cả ví (${from}–${to}): Tổng thu ${formatVnd(inc)}, tổng chi ${formatVnd(exp)} (đã loại chuyển nội bộ).`,
-        usageToday: currentCount + 1,
-        answer: {
-          scopeLabel: 'Tất cả ví',
-          asOf: new Date(store.nowMs()).toISOString(),
-          startOn: from,
-          endOnInclusive: to,
-          totalIncomeVnd: inc,
-          totalExpenseVnd: exp,
-          unclassifiedExpenseVnd: 0,
-          goalExpenseVnd: 0,
-          hasUnknownData: false,
-          unknownReason: null,
-          wallets: [],
-        },
-      };
+    } else if (/tổng\s*(?:thu\s*chi|thu|chi)|thu\s*chi/iu.test(lower)) {
+      const scopedCashflow = resolveScopedFiltersMock(
+        lower,
+        activeSources,
+        activePurposes,
+      );
+      if (scopedCashflow.missingFilter) {
+        response = {
+          kind: 'clarify',
+          message:
+            'Không tìm thấy ví phù hợp với câu hỏi thống kê. Vui lòng chọn ví bên dưới.',
+          usageToday: currentCount + 1,
+          clarify: {
+            reason: 'Không tìm thấy ví thống kê',
+            missingFields: ['phạm vi ví'],
+            candidateWallets: activeSources.map(
+              /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
+                w,
+              ) => ({ id: w.id, name: w.name, kind: 'source' }),
+            ),
+            candidatePurposes: activePurposes.map(
+              /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
+                p,
+              ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+            ),
+            candidateGoals: [],
+          },
+        };
+      } else {
+        const matchedSource = scopedCashflow.matchedSource;
+        const matchedPurpose = scopedCashflow.matchedPurpose;
+        const ranges = extractDateRanges(text, today);
+        const from = ranges[0]?.from ?? `${today.slice(0, 7)}-01`;
+        const to = ranges[0]?.to ?? today;
+        let inc = 0;
+        let exp = 0;
+        for (const e of user.entries) {
+          const day = e.occurredAt.slice(0, 10);
+          if (
+            !e.isDeleted &&
+            !e.transferId &&
+            day >= from &&
+            day <= to &&
+            (!matchedSource || e.sourceWalletId === matchedSource.id) &&
+            (!matchedPurpose || e.purposeWalletId === matchedPurpose.id)
+          ) {
+            if (e.isExpense) exp += e.amountVnd;
+            else inc += e.amountVnd;
+          }
+        }
+        const scopeParts = [];
+        if (matchedSource) scopeParts.push(`Ví nguồn ${matchedSource.name}`);
+        if (matchedPurpose) scopeParts.push(`Mục đích ${matchedPurpose.name}`);
+        const scopeLabel =
+          scopeParts.length > 0 ? scopeParts.join(' · ') : 'Tất cả ví';
+        response = {
+          kind: 'answer',
+          message: `${scopeLabel} (${from}–${to}): Tổng thu ${formatVnd(inc)}, tổng chi ${formatVnd(exp)} (đã loại chuyển nội bộ).`,
+          usageToday: currentCount + 1,
+          answer: {
+            scopeLabel,
+            asOf: new Date(store.nowMs()).toISOString(),
+            startOn: from,
+            endOnInclusive: to,
+            totalIncomeVnd: inc,
+            totalExpenseVnd: exp,
+            unclassifiedExpenseVnd: 0,
+            goalExpenseVnd: 0,
+            hasUnknownData: false,
+            unknownReason: null,
+            wallets: [],
+          },
+        };
+      }
     } else if (/còn bao nhiêu|số dư|còn lại/iu.test(lower)) {
       const matched = [];
       for (const w of activeSources) {
@@ -712,7 +997,28 @@ export async function handlePumiRoutes(store, req, res, url) {
           matched.push(w);
         }
       }
-      if (matched.length > 1) {
+      const explicitBalanceWallet =
+        !/(?:tất cả|các)\s+ví|ví nào/iu.test(lower) &&
+        /(?:ví nguồn|ví mục đích|ví)\s+\S+/iu.test(lower);
+      if (matched.length === 0 && explicitBalanceWallet) {
+        response = {
+          kind: 'clarify',
+          message:
+            'Không tìm thấy ví phù hợp trong tài khoản của bạn. Hãy chọn một ví bên dưới.',
+          usageToday: currentCount + 1,
+          clarify: {
+            reason: 'Không tìm thấy ví cần tra cứu',
+            missingFields: ['ví cần tra cứu'],
+            candidateWallets: activeSources.map(
+              /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
+                w,
+              ) => ({ id: w.id, name: w.name, kind: 'source' }),
+            ),
+            candidatePurposes: [],
+            candidateGoals: [],
+          },
+        };
+      } else if (matched.length > 1) {
         const candidateWallets = [];
         for (const w of matched) {
           candidateWallets.push({
@@ -995,16 +1301,49 @@ export async function handlePumiRoutes(store, req, res, url) {
       if (draft.cancelled) {
         throw domainError('Bản nháp đã hủy hoặc đã được xác nhận.');
       }
+      const body = await readJsonBody(req);
       if (draft.transactionId) {
+        const recorded = findById(user.entries, draft.transactionId);
+        if (!recorded || recorded.isDeleted) {
+          throw domainError('Giao dịch gắn với bản nháp không còn tồn tại.');
+        }
+        const incomingNote =
+          typeof body.note === 'string' && body.note.trim()
+            ? body.note.trim()
+            : null;
+        const recordedNote =
+          typeof recorded.note === 'string' && recorded.note.trim()
+            ? recorded.note.trim()
+            : null;
+        const matches =
+          recorded.sourceWalletId === body.sourceWalletId &&
+          (recorded.purposeWalletId ?? null) ===
+            (body.purposeWalletId ?? null) &&
+          (recorded.goalId ?? null) === (body.goalId ?? null) &&
+          recorded.isExpense === Boolean(body.isExpense) &&
+          recorded.amountVnd === Number(body.amountVnd) &&
+          incomingNote === recordedNote &&
+          Date.parse(recorded.occurredAt) === Date.parse(body.occurredAt);
+        if (!matches) {
+          throw domainError(
+            'Bản nháp đã được xác nhận với giao dịch khác; không thể ghi đè số liệu đã lưu.',
+          );
+        }
         sendJson(res, 200, toDraftSummary(draft));
         return true;
       }
       if (draft.expiresAt && Date.parse(draft.expiresAt) <= store.nowMs()) {
         throw domainError('Bản nháp hóa đơn đã hết hạn.');
       }
-      const body = await readJsonBody(req);
       const { entry } = recordManualOrGoalEntry(store, auth.userId, body);
       draft.transactionId = entry.id;
+      draft.sourceWalletId = entry.sourceWalletId;
+      draft.purposeWalletId = entry.purposeWalletId ?? null;
+      draft.goalId = entry.goalId ?? null;
+      draft.isExpense = entry.isExpense;
+      draft.amountVnd = entry.amountVnd;
+      draft.note = entry.note ?? null;
+      draft.occurredDate = entry.occurredAt.slice(0, 10);
       sendJson(res, 200, toDraftSummary(draft));
       return true;
     }

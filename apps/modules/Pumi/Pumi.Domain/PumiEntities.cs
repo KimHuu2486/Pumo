@@ -26,6 +26,7 @@ public sealed class Draft
     public Guid? SourceWalletId { get; set; }
     public Guid? PurposeWalletId { get; set; }
     public Guid? GoalId { get; set; }
+    public string? CandidatesJson { get; set; }
     public bool Cancelled { get; private set; }
     public Guid? TransactionId { get; private set; }
 
@@ -51,6 +52,27 @@ public sealed class Draft
         }
 
         TransactionId = transactionId;
+    }
+
+    /// <summary>Marks this draft confirmed and records the final transaction attributes persisted in Ledger.</summary>
+    public void ConfirmWithDetails(
+        Guid transactionId,
+        Guid sourceWalletId,
+        Guid? purposeWalletId,
+        Guid? goalId,
+        bool isExpense,
+        long amountVnd,
+        DateOnly occurredDate,
+        string? note)
+    {
+        Confirm(transactionId);
+        SourceWalletId = sourceWalletId;
+        PurposeWalletId = purposeWalletId;
+        GoalId = goalId;
+        IsExpense = isExpense;
+        AmountVnd = amountVnd;
+        OccurredDate = occurredDate;
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
     }
 
     public void Cancel()

@@ -269,6 +269,445 @@ public sealed class PumiUseCasesTests
         Assert.Equal(1, nextDay.UsageToday);
     }
 
+    [Fact]
+    public async Task Review1_U503AndU504_UnknownNamedWalletClarifiesInsteadOfAllWallets()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 500_000, "cash");
+        h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        var cashflow = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ví Không Tồn Tại tháng này", default);
+        Assert.Equal("clarify", cashflow.Kind);
+
+        var compare = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi ví Không Tồn Tại 01-05/11 và 06-11/11", default);
+        Assert.Equal("clarify", compare.Kind);
+    }
+
+    [Fact]
+    public async Task Review2_U505_RejectsClosedPeriodAndClarifiesUnknownPurpose()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+        var travel = h.Ledger.AddPurposeWallet(UserA, "Đi lại", true);
+
+        var closedPeriod = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 10, 1), new DateOnly(2026, 11, 1));
+        var openPeriod = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1));
+        h.Planning.AddClosedPeriod(UserA, closedPeriod);
+        h.Planning.SetOpenPeriod(
+            UserA,
+            openPeriod,
+            confirmedBalance: 1_000_000,
+            availableVnd: 200_000,
+            shortfallVnd: 0,
+            lines: [new BudgetLine(food, 300_000, 100_000, 200_000), new BudgetLine(travel, 200_000, 0, 200_000)]);
+
+        var closedRes = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách kỳ trước cho Ăn uống", default);
+        Assert.Equal("suggestion", closedRes.Kind);
+        Assert.NotNull(closedRes.Suggestion);
+        Assert.False(closedRes.Suggestion!.CanApply);
+        Assert.Null(closedRes.Suggestion.SuggestedAmountVnd);
+        Assert.Contains("đã đóng", closedRes.Message, StringComparison.OrdinalIgnoreCase);
+
+        var missingPurpose = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách Du lịch", default);
+        Assert.Equal("clarify", missingPurpose.Kind);
+        Assert.Contains("Ăn uống", missingPurpose.Clarify!.CandidatePurposes.Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task Review3_U501U502_ReplayPreservesCandidatesAndConfirmRetryEnforcesRecordedTransactionConflict()
+    {
+        var h = new TestHarness();
+        var cash1 = h.Ledger.AddSourceWallet(UserA, "Tiền mặt ví A", 400_000, "cash");
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt ví B", 250_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        var reqId = Guid.NewGuid();
+        var first = await h.Assistant.QueryAsync(UserA, reqId, "Chi 80k tiền mặt mua vé", default);
+        var replay = await h.Assistant.QueryAsync(UserA, reqId, "Chi 80k tiền mặt mua vé", default);
+
+        Assert.Equal("draft", replay.Kind);
+        Assert.NotNull(replay.Draft);
+        Assert.Null(replay.Draft!.SourceWalletId);
+        Assert.Equal(2, replay.Draft.CandidateSourceWallets?.Count);
+        Assert.Contains("ví nguồn", replay.Draft.MissingFields ?? []);
+
+        var occurredAt = h.Clock.GetUtcNow();
+        var confirmed = await h.DraftWorkflow.ConfirmAsync(UserA, first.Draft!.Id, cash1, food, null, true, 95_000, occurredAt, "Vé edited", default);
+        Assert.Equal(95_000L, confirmed.AmountVnd);
+
+        // Retry with same confirmed data returns actual recorded transaction details
+        var retrySame = await h.DraftWorkflow.ConfirmAsync(UserA, first.Draft.Id, cash1, food, null, true, 95_000, occurredAt, "Vé edited", default);
+        Assert.Equal(confirmed.TransactionId, retrySame.TransactionId);
+        Assert.Equal(95_000L, retrySame.AmountVnd);
+        Assert.Equal("Vé edited", retrySame.Note);
+
+        // Retry with different amount throws conflict and preserves single Ledger entry
+        await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.ConfirmAsync(UserA, first.Draft.Id, cash1, food, null, true, 120_000, occurredAt, "Vé edited", default));
+        Assert.Single(h.Ledger.EntriesFor(UserA));
+        Assert.Equal(305_000L, h.Ledger.GetBalance(cash1));
+    }
+
+    [Fact]
+    public async Task Review5_GeminiContradictionsFallBackToBackendFactsAndInterpretScopeIsMinimal()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 500_000, "cash");
+        h.Ledger.AddSourceWallet(UserA, "Ví bí mật ACB", 9_000_000, "bank");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+        h.Planning.AddGoal(UserA, "Quỹ bí mật", 5_000_000, 1_000_000);
+        h.Planning.SetOpenPeriod(
+            UserA,
+            new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1)),
+            confirmedBalance: 9_500_000,
+            availableVnd: 50_000,
+            shortfallVnd: 0,
+            lines: [new BudgetLine(food, 100_000, 20_000, 80_000)]);
+
+        var fakeAi = new ContradictingAiStub();
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        fakeAi.NextIntent = new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
+        fakeAi.NextNarration = "Ví Tiền mặt hiện có 9.999.000 ₫."; // Hallucinated wrong amount!
+        var balanceRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu?", default);
+        Assert.Contains("500.000", balanceRes.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("9.999.000", balanceRes.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ví bí mật ACB", fakeAi.LastInterpret!.SourceWalletNames);
+        Assert.DoesNotContain("Quỹ bí mật", fakeAi.LastInterpret.GoalNames);
+
+        fakeAi.NextIntent = new PumiAiIntentResult("budget", PurposeOrGoalHint: "Ăn uống");
+        fakeAi.NextNarration = "Gợi ý bổ sung 300.000 ₫ cho Ăn uống."; // Exceeds backend 50,000 limit!
+        var budgetRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách Ăn uống", default);
+        Assert.Contains("50.000", budgetRes.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("300.000", budgetRes.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Round2_1_U503U504_RejectsPartialInvalidFiltersInBothDirectionsAndPreservesCombinedScope()
+    {
+        var h = new TestHarness();
+        var cash = h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var bank = h.Ledger.AddSourceWallet(UserA, "Ngân hàng", 2_000_000, "bank");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+        var travel = h.Ledger.AddPurposeWallet(UserA, "Đi lại", true);
+
+        h.Ledger.SeedEntry(UserA, cash, food, null, 100_000, true, new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(UserA, bank, food, null, 300_000, true, new DateTimeOffset(2026, 11, 2, 14, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(UserA, cash, travel, null, 250_000, true, new DateTimeOffset(2026, 11, 8, 12, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(UserA, cash, food, null, 180_000, true, new DateTimeOffset(2026, 11, 9, 12, 0, 0, TimeSpan.FromHours(7)), null);
+
+        // Direction 1: Invalid source + valid purpose -> must clarify, NOT drop invalid source
+        var cfInvalidSource = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ví Không Tồn Tại cho mục đích Ăn uống tháng này", default);
+        Assert.Equal("clarify", cfInvalidSource.Kind);
+        var cmpInvalidSource = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi ví Không Tồn Tại mục đích Ăn uống 01-05/11 và 06-11/11", default);
+        Assert.Equal("clarify", cmpInvalidSource.Kind);
+
+        // Direction 2: Valid source + invalid purpose -> must clarify, NOT drop invalid purpose
+        var cfInvalidPurpose = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ví Tiền mặt mục đích Không Tồn Tại tháng này", default);
+        Assert.Equal("clarify", cfInvalidPurpose.Kind);
+        var cmpInvalidPurpose = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi ví Tiền mặt mục đích Không Tồn Tại 01-05/11 và 06-11/11", default);
+        Assert.Equal("clarify", cmpInvalidPurpose.Kind);
+
+        // Both valid filters specified -> keeps BOTH SourceWalletId and PurposeWalletId
+        var validCombined = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi ví Tiền mặt mục đích Ăn uống 01-05/11 và 06-11/11", default);
+        Assert.Equal("compare", validCombined.Kind);
+        Assert.NotNull(validCombined.Compare);
+        Assert.Equal(cash, validCombined.Compare!.SourceWalletId);
+        Assert.Equal(food, validCombined.Compare.PurposeWalletId);
+        Assert.Equal(100_000L, validCombined.Compare.FirstExpenseVnd);
+        Assert.Equal(180_000L, validCombined.Compare.SecondExpenseVnd);
+    }
+
+    [Fact]
+    public async Task Round2_2_U505_PreservesExplicitMonthYearAndRejectsCrossPeriodOverlap()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        var closedOct = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 10, 1), new DateOnly(2026, 11, 1));
+        var openNov = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1));
+        h.Planning.AddClosedPeriod(UserA, closedOct);
+        h.Planning.SetOpenPeriod(
+            UserA,
+            openNov,
+            confirmedBalance: 1_000_000,
+            availableVnd: 150_000,
+            shortfallVnd: 0,
+            lines: [new BudgetLine(food, 200_000, 50_000, 150_000)]);
+
+        // Different year same month ("tháng 11/2025" when today is 2026-11-23) must NOT map to open 2026-11!
+        var priorYear = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách tháng 11/2025 cho Ăn uống", default);
+        Assert.Equal("suggestion", priorYear.Kind);
+        Assert.False(priorYear.Suggestion!.CanApply);
+        Assert.Null(priorYear.Suggestion.SuggestedAmountVnd);
+        Assert.Contains("2025", priorYear.Message, StringComparison.Ordinal);
+
+        // Partial cross-period overlap ("25/10 đến 05/11") must NOT allow U302!
+        var partialOverlap = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách từ 25/10 đến 05/11 cho Ăn uống", default);
+        Assert.Equal("suggestion", partialOverlap.Kind);
+        Assert.False(partialOverlap.Suggestion!.CanApply);
+        Assert.Null(partialOverlap.Suggestion.SuggestedAmountVnd);
+
+        // Valid range wholly inside the open period allows U302 suggestion
+        var validOpen = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách từ 05/11 đến 20/11 cho Ăn uống", default);
+        Assert.Equal("suggestion", validOpen.Kind);
+        Assert.True(validOpen.Suggestion!.CanApply);
+        Assert.Equal(openNov.Id, validOpen.Suggestion.PeriodId);
+        Assert.Equal(150_000L, validOpen.Suggestion.SuggestedAmountVnd);
+    }
+
+    [Fact]
+    public async Task Round2_3_U502_ReplayPreservesGeminiCandidateScopeAndFiltersIneligibleWallets()
+    {
+        var h = new TestHarness();
+        var bankA = h.Ledger.AddSourceWallet(UserA, "VIB Card", 1_000_000, "bank");
+        var bankB = h.Ledger.AddSourceWallet(UserA, "ACB Card", 800_000, "bank");
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 300_000, "cash");
+
+        var fakeAi = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult("transaction", 80_000, true, h.Clock.GetUtcNow().DateTime.Date == DateTime.UtcNow.Date ? null : new DateOnly(2026, 11, 23), "mua vé", "ngân hàng")
+        };
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        var reqId = Guid.NewGuid();
+        var first = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
+        Assert.Equal("draft", first.Kind);
+        Assert.Equal(2, first.Draft!.CandidateSourceWallets?.Count);
+        Assert.Contains(first.Draft.CandidateSourceWallets!, w => w.Id == bankA);
+        Assert.Contains(first.Draft.CandidateSourceWallets!, w => w.Id == bankB);
+        Assert.Equal(1, first.UsageToday);
+
+        // Replay must preserve ONLY the 2 bank candidates (never pulling in Tiền mặt!) and consume 0 extra quota
+        var replay = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
+        Assert.Equal("draft", replay.Kind);
+        Assert.Null(replay.Draft!.SourceWalletId);
+        Assert.Equal(2, replay.Draft.CandidateSourceWallets?.Count);
+        Assert.DoesNotContain(replay.Draft.CandidateSourceWallets!, w => w.Name == "Tiền mặt");
+        Assert.Equal(1, replay.UsageToday);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(UserA, default));
+
+        // If one saved bank candidate becomes archived, replay excludes it without adding Tiền mặt
+        h.Ledger.ArchiveSourceWallet(bankB);
+        var replayAfterArchive = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
+        var remaining = Assert.Single(replayAfterArchive.Draft!.CandidateSourceWallets!);
+        Assert.Equal(bankA, remaining.Id);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(UserA, default));
+    }
+
+    [Fact]
+    public async Task Round2_5_GeminiNarrationRejectsSwappedIncomeExpenseReversedDirectionAndZeroForUnknown()
+    {
+        var h = new TestHarness();
+        var cashZero = h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 0, "cash");
+        var linkedPending = h.Ledger.AddSourceWallet(UserA, "Techcombank", 1_500_000, "bank", provider: "sepay", awaitingReconciliation: true, balanceConfirmedAt: h.Clock.GetUtcNow());
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        // Cashflow: 2,000,000 income and 500,000 expense on 2026-11-10
+        h.Ledger.SeedEntry(UserA, cashZero, null, null, 2_000_000, false, new DateTimeOffset(2026, 11, 10, 10, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(UserA, cashZero, food, null, 500_000, true, new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.FromHours(7)), null);
+
+        // Comparison periods: Period 1 (01-05/11) = 100k, Period 2 (06-10/11) = 500k (up +400k, +400.0%)
+        h.Ledger.SeedEntry(UserA, cashZero, food, null, 100_000, true, new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.FromHours(7)), null);
+
+        var fakeAi = new ContradictingAiStub();
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        // 1) Swapped total income & total expense -> must fall back to authoritative backend totals
+        fakeAi.NextIntent = new PumiAiIntentResult("cashflow", FirstFrom: new DateOnly(2026, 11, 10), FirstTo: new DateOnly(2026, 11, 10));
+        fakeAi.NextNarration = "10/11/2026–10/11/2026: Tổng thu 500.000 ₫, tổng chi 2.000.000 ₫.";
+        var cfRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ngày 10/11", default);
+        Assert.Contains("Tổng thu 2.000.000", cfRes.Message, StringComparison.Ordinal);
+        Assert.Contains("tổng chi 500.000", cfRes.Message, StringComparison.Ordinal);
+
+        // 2) Reversed comparison direction -> must fall back to authoritative upward change
+        fakeAi.NextIntent = new PumiAiIntentResult("compare", FirstFrom: new DateOnly(2026, 11, 1), FirstTo: new DateOnly(2026, 11, 5), SecondFrom: new DateOnly(2026, 11, 6), SecondTo: new DateOnly(2026, 11, 10));
+        fakeAi.NextNarration = "Kỳ đầu (01/11/2026–05/11/2026) chi 100.000 ₫, kỳ sau (06/11/2026–10/11/2026) chi 500.000 ₫, giảm 400.000 ₫ (-400,0%).";
+        var cmpRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi 01-05/11 và 06-10/11", default);
+        Assert.Contains("+400.000", cmpRes.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("-400", cmpRes.Message, StringComparison.Ordinal);
+
+        // 3) Assigning 0 ₫ to unknown linked wallet even though another known wallet has 0 ₫ -> must fall back!
+        fakeAi.NextIntent = new PumiAiIntentResult("balance");
+        fakeAi.NextNarration = "Tiền mặt: 0 ₫. Techcombank: 0 ₫.";
+        var balRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Các ví còn bao nhiêu?", default);
+        Assert.Contains("Techcombank: chưa xác nhận", balRes.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(balRes.Answer!.HasUnknownData);
+    }
+
+    [Fact]
+    public async Task Round3_1_U503U504_PartialWalletNameAndShortGeminiHintRequireClarify()
+    {
+        var h = new TestHarness();
+        var vcb = h.Ledger.AddSourceWallet(UserA, "Vietcombank", 1_500_000, "bank");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+        h.Ledger.SeedEntry(UserA, vcb, food, null, 120_000, true, new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(UserA, vcb, food, null, 240_000, true, new DateTimeOffset(2026, 11, 9, 12, 0, 0, TimeSpan.FromHours(7)), null);
+
+        var fakeAi = new ContradictingAiStub();
+        var assistantWithAi = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        // Gemini truncates hint to "Vietcombank" when user asked for "ví nguồn Vietcombank công ty"
+        fakeAi.NextIntent = new PumiAiIntentResult("cashflow", SourceWalletHint: "Vietcombank");
+        var cfShortHint = await assistantWithAi.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ví nguồn Vietcombank công ty tháng này", default);
+        Assert.Equal("clarify", cfShortHint.Kind);
+
+        fakeAi.NextIntent = new PumiAiIntentResult("compare", SourceWalletHint: "Vietcombank", PurposeOrGoalHint: "Ăn uống");
+        var cmpShortHint = await assistantWithAi.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi từ ví nguồn Vietcombank công ty mục đích Ăn uống 01-05/11 và 06-11/11", default);
+        Assert.Equal("clarify", cmpShortHint.Kind);
+
+        fakeAi.NextIntent = new PumiAiIntentResult("balance", SourceWalletHint: "Vietcombank");
+        var balShortHint = await assistantWithAi.QueryAsync(UserA, Guid.NewGuid(), "Số dư ví nguồn Vietcombank công ty?", default);
+        Assert.Equal("clarify", balShortHint.Kind);
+
+        // Local parser without Gemini must also clarify partial match
+        var localCf = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ví nguồn Vietcombank công ty tháng này", default);
+        Assert.Equal("clarify", localCf.Kind);
+
+        // Exact valid combined filters work and preserve both filters
+        var validCompare = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "So sánh chi ví Vietcombank mục đích Ăn uống 01-05/11 và 06-11/11", default);
+        Assert.Equal("compare", validCompare.Kind);
+        Assert.Equal(vcb, validCompare.Compare!.SourceWalletId);
+        Assert.Equal(food, validCompare.Compare.PurposeWalletId);
+    }
+
+    [Fact]
+    public async Task Round3_2_U505_ExplicitUserMonthOverridesWrongGeminiPeriodAndValidOpenPeriodApplies()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        var openNov = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1));
+        h.Planning.SetOpenPeriod(
+            UserA,
+            openNov,
+            confirmedBalance: 1_000_000,
+            availableVnd: 200_000,
+            shortfallVnd: 0,
+            lines: [new BudgetLine(food, 300_000, 100_000, 200_000)]);
+
+        var fakeAi = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult(
+                "budget",
+                PurposeOrGoalHint: "Ăn uống",
+                FirstFrom: new DateOnly(2026, 11, 1),
+                FirstTo: new DateOnly(2026, 11, 30))
+        };
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        // User asks for 11/2025 while Gemini stub falsely returns open 11/2026 -> must NOT open U302 for 11/2026!
+        var priorYearRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách tháng 11/2025 cho Ăn uống", default);
+        Assert.Equal("suggestion", priorYearRes.Kind);
+        Assert.False(priorYearRes.Suggestion!.CanApply);
+        Assert.Null(priorYearRes.Suggestion.SuggestedAmountVnd);
+        Assert.NotEqual(openNov.Id, priorYearRes.Suggestion.PeriodId);
+        Assert.Equal(new DateOnly(2025, 11, 1), priorYearRes.Suggestion.PeriodStart);
+        Assert.Contains("2025", priorYearRes.Message, StringComparison.Ordinal);
+
+        // Valid open period keeps U302 apply flow
+        var validOpenRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách tháng 11/2026 cho Ăn uống", default);
+        Assert.Equal("suggestion", validOpenRes.Kind);
+        Assert.True(validOpenRes.Suggestion!.CanApply);
+        Assert.Equal(openNov.Id, validOpenRes.Suggestion.PeriodId);
+        Assert.Equal(200_000L, validOpenRes.Suggestion.SuggestedAmountVnd);
+    }
+
+    [Fact]
+    public async Task Round3_3_U502_ReplayWhenAllSavedCandidatesArchivedPromptsActiveChoiceWithoutQuotaOrFallback()
+    {
+        var h = new TestHarness();
+        var bankA = h.Ledger.AddSourceWallet(UserA, "VIB Card", 1_000_000, "bank");
+        var bankB = h.Ledger.AddSourceWallet(UserA, "ACB Card", 800_000, "bank");
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 300_000, "cash");
+
+        var fakeAi = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult("transaction", 80_000, true, new DateOnly(2026, 11, 23), "mua vé", "ngân hàng")
+        };
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        var reqId = Guid.NewGuid();
+        var first = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
+        Assert.Equal("draft", first.Kind);
+        Assert.Equal(2, first.Draft!.CandidateSourceWallets?.Count);
+
+        h.Ledger.ArchiveSourceWallet(bankA);
+        h.Ledger.ArchiveSourceWallet(bankB);
+
+        var replay = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
+        Assert.Equal("draft", replay.Kind);
+        Assert.Equal(first.Draft.Id, replay.Draft!.Id);
+        Assert.Null(replay.Draft.TransactionId);
+        Assert.Null(replay.Draft.SourceWalletId);
+        Assert.Empty(replay.Draft.CandidateSourceWallets ?? []);
+        Assert.Contains("ví nguồn", replay.Draft.MissingFields ?? []);
+        Assert.Contains("không còn khả dụng", replay.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("chọn", replay.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, replay.UsageToday);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(UserA, default));
+    }
+
+    [Fact]
+    public async Task Round3_4_U503U505_SingleSourceOfTruthRejectsAllGeminiFinancialTextAndRebuildsStoredReplay()
+    {
+        var h = new TestHarness();
+        var cash = h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_500_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        h.Ledger.SeedEntry(UserA, cash, null, null, 500_000, false, new DateTimeOffset(2026, 11, 10, 9, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(UserA, cash, food, null, 200_000, true, new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.FromHours(7)), null);
+
+        var fakeAi = new ContradictingAiStub();
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        // 1) Synonymous phrasing ("tiền vào 200.000 ₫, tiền ra 500.000 ₫") that bypasses slot regexes MUST NOT appear in answer
+        var reqSwap = Guid.NewGuid();
+        fakeAi.NextIntent = new PumiAiIntentResult("cashflow", FirstFrom: new DateOnly(2026, 11, 10), FirstTo: new DateOnly(2026, 11, 10));
+        fakeAi.NextNarration = "Từ 10/11/2026–10/11/2026: tiền vào 200.000 ₫, tiền ra 500.000 ₫.";
+        var cfRes = await assistant.QueryAsync(UserA, reqSwap, "Tổng thu chi ngày 10/11", default);
+        Assert.Contains("Tổng thu 500.000", cfRes.Message, StringComparison.Ordinal);
+        Assert.Contains("tổng chi 200.000", cfRes.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("tiền vào 200.000", cfRes.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 2) Wrong period date string from Gemini stub ("01/10/2026–05/10/2026") MUST NOT appear in answer
+        fakeAi.NextNarration = "Kỳ 01/10/2026–05/10/2026: Tổng thu 500.000 ₫, tổng chi 200.000 ₫.";
+        var wrongPeriodRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi ngày 10/11/2026", default);
+        Assert.Contains("10/11/2026", wrongPeriodRes.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("01/10/2026", wrongPeriodRes.Message, StringComparison.Ordinal);
+
+        // 3) Replaying a stored interaction rebuilds authoritative message from its typed backend payload
+        var poisonedReqId = Guid.NewGuid();
+        var poisonedPayload = cfRes.Answer!;
+        var poisonedResp = new PumiAssistantResponse("answer", "tiền vào 200.000 ₫, tiền ra 500.000 ₫.", 0, Answer: poisonedPayload);
+        await h.Interactions.AddAsync(
+            PumiInteraction.Create(
+                UserA,
+                poisonedReqId,
+                PumiInteractionKind.CashflowQuery,
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("query:tổng thu chi ngày 10/11 replay"))),
+                "Tổng thu chi ngày 10/11 replay",
+                JsonSerializer.Serialize(poisonedResp, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                new DateOnly(2026, 11, 23),
+                h.Clock.GetUtcNow()),
+            default);
+
+        var replay = await assistant.QueryAsync(UserA, poisonedReqId, "Tổng thu chi ngày 10/11 replay", default);
+        Assert.Contains("Tổng thu 500.000", replay.Message, StringComparison.Ordinal);
+        Assert.Contains("tổng chi 200.000", replay.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("tiền vào 200.000", replay.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class StubReceiptRecognizer(ReceiptRecognition result) : IReceiptRecognizer
     {
         public Task<ReceiptRecognition> RecognizeReceiptAsync(string mime, byte[] bytes, CancellationToken ct) =>
@@ -386,6 +825,15 @@ public sealed class PumiUseCasesTests
         public void SeedEntry(Guid userId, Guid walletId, Guid? purposeId, Guid? goalId, long amount, bool isExpense, DateTimeOffset occurredAt, Guid? transferId) =>
             _entries.Add((userId, new EntrySummary(Guid.NewGuid(), walletId, purposeId, amount, isExpense, occurredAt, "seed", null, true, transferId, goalId)));
 
+        public void ArchiveSourceWallet(Guid walletId)
+        {
+            var idx = _wallets.FindIndex(x => x.Wallet.Id == walletId);
+            if (idx >= 0)
+            {
+                _wallets[idx] = (_wallets[idx].UserId, _wallets[idx].Wallet with { ArchivedAt = DateTimeOffset.UtcNow });
+            }
+        }
+
         public long GetBalance(Guid walletId) => _wallets.Single(x => x.Wallet.Id == walletId).Wallet.BalanceVnd;
         public IReadOnlyList<EntrySummary> EntriesFor(Guid userId) => _entries.Where(x => x.UserId == userId).Select(x => x.Entry).ToArray();
 
@@ -443,8 +891,12 @@ public sealed class PumiUseCasesTests
     private sealed class InMemoryPlanningFake : IPlanningQueryFacade, IPlanningCommandFacade
     {
         private readonly List<(Guid UserId, GoalSummary Goal)> _goals = [];
+        private readonly List<(Guid UserId, PeriodSummary Period)> _periods = [];
         private readonly Dictionary<Guid, PlanningBudgetOverview> _overviews = [];
         public bool ThrowOnNextGoalApply { get; set; }
+
+        public void AddClosedPeriod(Guid userId, PeriodSummary period) =>
+            _periods.Add((userId, period));
 
         public List<(Guid, GoalSummary)> Snapshot() => [.. _goals];
 
@@ -465,8 +917,11 @@ public sealed class PumiUseCasesTests
 
         public void SetOpenPeriod(Guid userId, PeriodSummary period, long confirmedBalance, long availableVnd, long shortfallVnd, IReadOnlyList<BudgetLine> lines)
         {
+            _periods.RemoveAll(x => x.UserId == userId && x.Period.Id == period.Id);
+            _periods.Add((userId, period));
             var budget = new BudgetSummary(period.Id, period.StartOn, period.EndOnExclusive, confirmedBalance, availableVnd, shortfallVnd, lines);
-            _overviews[userId] = new PlanningBudgetOverview(period, budget, null, _goals.Where(x => x.UserId == userId).Select(x => x.Goal).ToArray());
+            var userPeriods = _periods.Where(x => x.UserId == userId).Select(x => x.Period).ToArray();
+            _overviews[userId] = new PlanningBudgetOverview(period, budget, null, _goals.Where(x => x.UserId == userId).Select(x => x.Goal).ToArray(), userPeriods);
         }
 
         public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) =>
@@ -494,5 +949,21 @@ public sealed class PumiUseCasesTests
             _goals[idx] = (userId, goal with { SavedVnd = goal.SavedVnd - fromSaved, SpentVnd = goal.SpentVnd + amountVnd });
             return Task.FromResult(new GoalExpenseSummary(transactionId, goalId, fromSaved, topup));
         }
+    }
+
+    private sealed class ContradictingAiStub : IPumiAssistantAi
+    {
+        public PumiAiInterpretRequest? LastInterpret { get; private set; }
+        public PumiAiIntentResult NextIntent { get; set; } = new("clarify");
+        public string NextNarration { get; set; } = "";
+
+        public Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct)
+        {
+            LastInterpret = request;
+            return Task.FromResult(NextIntent);
+        }
+
+        public Task<string> NarrateAsync(PumiAiNarrateRequest request, CancellationToken ct) =>
+            Task.FromResult(NextNarration);
     }
 }
