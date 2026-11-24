@@ -229,28 +229,25 @@ test('U506 stale toBlob callback does not stop a newly opened camera stream', /*
           },
         },
       });
-      HTMLCanvasElement.prototype.toBlob = /** Defers first canvas encoding until test resolves it. @param cb Blob callback. @returns No value. */ function (
-        cb,
-      ) {
-        win.__resolveToBlob =
-          /** Delivers late encoded blob for cancelled shot. @returns No value. */ () => {
-            cb(new Blob(['fake'], { type: 'image/jpeg' }));
-          };
-      };
+      HTMLCanvasElement.prototype.toBlob =
+        /** Defers first canvas encoding until test resolves it. @param cb Blob callback. @returns No value. */ function (
+          cb,
+        ) {
+          win.__resolveToBlob =
+            /** Delivers late encoded blob for cancelled shot. @returns No value. */ () => {
+              cb(new Blob(['fake'], { type: 'image/jpeg' }));
+            };
+        };
     },
   );
   await pinDemoClock(page);
   await login(page, '/pumi');
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
-  await page
-    .getByRole('button', { name: '📷 Mở camera', exact: true })
-    .click();
+  await page.getByRole('button', { name: '📷 Mở camera', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Chụp ảnh' })).toBeVisible();
   await page.getByRole('button', { name: 'Chụp ảnh' }).click();
   await page.getByRole('button', { name: 'Chụp lại', exact: true }).click();
-  await page
-    .getByRole('button', { name: '📷 Mở camera', exact: true })
-    .click();
+  await page.getByRole('button', { name: '📷 Mở camera', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Chụp ảnh' })).toBeVisible();
 
   await page.evaluate(
