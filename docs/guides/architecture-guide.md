@@ -239,7 +239,9 @@ Module `Notifications` sở hữu schema `notifications` riêng với 3 bảng (
 
 Mọi request từ Frontend đi vào `apps/Program.cs` đều đi qua một Middleware Pipeline cố định:
 
-1. **Global Exception Boundary (`UsePumoExceptionHandling`):** Bọc ngoài cùng. Tự động chuyển đổi exception thành phản hồi chuẩn:
+1. **Forwarded Headers & OWASP Security Headers (`UseForwardedHeaders` + middleware bảo mật):** Đọc đúng IP/giao thức thật (`X-Forwarded-For`, `X-Forwarded-Proto`) từ reverse proxy (Azure Container Apps / Render), đồng thời gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` và `Strict-Transport-Security` (HSTS trên Production HTTPS).
+
+2. **Global Exception Boundary (`UsePumoExceptionHandling`):** Bọc ngoài cùng phần nghiệp vụ. Tự động chuyển đổi exception thành phản hồi chuẩn:
 
    - `FluentValidation.ValidationException` → **HTTP 422** chuẩn RFC 9457 `ValidationProblemDetails` (thông báo lỗi tiếng Việt).
 
@@ -247,11 +249,11 @@ Mọi request từ Frontend đi vào `apps/Program.cs` đều đi qua một Midd
 
    - Lỗi hệ thống không mong muốn khác → **HTTP 500** (`{ "error": "Internal server error" }`).
 
-2. **CORS (`PumoClients`):** Cho phép Web (`localhost:5173`, `4173`), mạng LAN nội bộ khi dev (`192.168.*`, `10.*`), và app Mobile Capacitor (`capacitor://localhost`, `ionic://localhost`).
+3. **CORS (`PumoClients`) & Auth Rate Limiter (`UseRateLimiter`):** Cho phép Web (`localhost:5173`, `4173`), mạng LAN nội bộ khi dev (`192.168.*`, `10.*`), app Mobile Capacitor (`capacitor://localhost`, `ionic://localhost`) và domain cloud (`Cors:AllowedOrigins`). Policy `"auth"` giới hạn tần suất theo IP trên 6 endpoint xác thực công khai (mặc định 10 lượt/phút trên Production, trả `429`). Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
 
-3. **Authentication & Authorization:** Xác thực JWT Bearer token. Tại các Endpoint, danh tính người dùng và phiên đăng nhập được trích xuất an toàn qua `RequestOwner.GetId(principal)` (claim `sub`) và `RequestOwner.GetSessionId(principal)` (claim `sid`).
+4. **Authentication & Authorization:** Xác thực JWT Bearer token kèm kiểm tra phiên hoạt động trong DB (`identity.sessions`), chống Timing Attack khi đăng nhập và khóa tạm 15 phút sau 5 lần nhập sai (`Account.RecordFailedLogin`). Tại các Endpoint, danh tính người dùng và phiên đăng nhập được trích xuất an toàn qua `RequestOwner.GetId(principal)` (claim `sub`) và `RequestOwner.GetSessionId(principal)` (claim `sid`).
 
-4. **Minimal API Endpoint (`*Endpoints.cs`):** Nhận request, gọi UseCase trong `*.Application`, trả về JSON DTO từ `*.Contracts`.
+5. **Minimal API Endpoint (`*Endpoints.cs`):** Nhận request, gọi UseCase trong `*.Application`, trả về JSON DTO từ `*.Contracts`.
 
 ## 6. Kiến trúc Frontend (`apps/web`) — Ports & Adapters + Đa nền tảng
 

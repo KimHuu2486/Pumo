@@ -180,10 +180,11 @@ public static class IdentityEndpoints
                 ct,
                 (issued, token) => sendOtp(issued, false, token));
             return Results.NoContent();
-        });
+        }).RequireRateLimiting("auth");
 
         routes.MapPost("/registration/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
-            verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct));
+            verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct))
+            .RequireRateLimiting("auth");
 
         otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
         {
@@ -195,10 +196,11 @@ public static class IdentityEndpoints
                 ct,
                 (issued, token) => sendOtp(issued, true, token));
             return Results.NoContent();
-        });
+        }).RequireRateLimiting("auth");
 
         routes.MapPost("/password/reset/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
-            verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct));
+            verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct))
+            .RequireRateLimiting("auth");
 
         routes.MapPost("/login", async (
             LoginAccountRequest request,
@@ -210,7 +212,7 @@ public static class IdentityEndpoints
             var deviceId = ReadDeviceId(context);
             var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId);
             return FinishLogin(context, deviceId, session, key);
-        }).Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
+        }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
         routes.MapPost("/google", async (
             GoogleLoginRequest request,
@@ -259,12 +261,28 @@ public static class IdentityEndpoints
                 deviceId,
                 ct);
             return FinishLogin(context, deviceId, session, key);
-        }).Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
+        }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
         routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
             var sessionId = RequestOwner.GetSessionId(user);
             await sessions.RevokeAsync(RequestOwner.GetId(user), request.AllDevices ? null : sessionId, ct);
+            return TypedResults.NoContent();
+        }).RequireAuthorization();
+
+        routes.MapGet("/sessions", (ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+            sessions.ListActiveAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user), ct))
+            .RequireAuthorization();
+
+        routes.MapDelete("/sessions/{id:guid}", async (Guid id, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        {
+            var revoked = await sessions.RevokeAsync(RequestOwner.GetId(user), id, ct);
+            return revoked > 0 ? Results.NoContent() : Results.NotFound();
+        }).RequireAuthorization();
+
+        routes.MapDelete("/sessions", async (ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        {
+            await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
             return TypedResults.NoContent();
         }).RequireAuthorization();
 

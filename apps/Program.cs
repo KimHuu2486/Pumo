@@ -2,7 +2,10 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.RateLimiting;
 using FluentValidation;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Pumo.BuildingBlocks.Infrastructure;
 using Pumo.BuildingBlocks.Web;
@@ -95,6 +98,41 @@ builder.Services.AddCors(options =>
     });
 });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+var authRateLimit = builder.Configuration.GetValue<int?>("Security:AuthRateLimitPerMinute")
+    ?? (isDevelopmentEnv ? 1000 : 10);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, ct) =>
+    {
+        context.HttpContext.Response.ContentType = "application/problem+json; charset=utf-8";
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            title = "Quá nhiều yêu cầu",
+            status = StatusCodes.Status429TooManyRequests,
+            detail = "Bạn thao tác quá nhanh. Vui lòng thử lại sau 1 phút."
+        }, ct);
+    };
+    options.AddPolicy("auth", context =>
+    {
+        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Max(1, authRateLimit),
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+});
+
 if (!string.IsNullOrWhiteSpace(xePayKey))
 {
     builder.Services.AddXePayGateway(xePayBaseUrl);
@@ -102,14 +140,23 @@ if (!string.IsNullOrWhiteSpace(xePayKey))
 
 if (sePayConfigured)
 {
+    var trimmedSecret = sePayClientSecret!.Trim();
+    var trimmedTokenKey = sePayTokenKey?.Trim();
+    if (!builder.Environment.IsDevelopment() &&
+        (string.IsNullOrWhiteSpace(trimmedTokenKey) || string.Equals(trimmedTokenKey, trimmedSecret, StringComparison.Ordinal)))
+    {
+        throw new InvalidOperationException(
+            "SePay:TokenEncryptionKey must be configured separately from SePay:ClientSecret outside Development.");
+    }
+
     var sePayOptions = new SePayOAuthOptions(
         ClientId: sePayClientId!.Trim(),
-        ClientSecret: sePayClientSecret!.Trim(),
+        ClientSecret: trimmedSecret,
         OAuthBaseUrl: string.IsNullOrWhiteSpace(sePayOAuthBaseUrl) ? "https://my.sepay.vn/" : sePayOAuthBaseUrl.Trim(),
         ApiBaseUrl: string.IsNullOrWhiteSpace(sePayApiBaseUrl) ? "https://my.sepay.vn/api/v1/" : sePayApiBaseUrl.Trim());
     builder.Services.AddSePayOAuth(
         sePayOptions,
-        string.IsNullOrWhiteSpace(sePayTokenKey) ? sePayClientSecret!.Trim() : sePayTokenKey.Trim());
+        string.IsNullOrWhiteSpace(trimmedTokenKey) ? trimmedSecret : trimmedTokenKey);
 }
 
 if (!string.IsNullOrWhiteSpace(connectionString))
@@ -143,8 +190,28 @@ if (!string.IsNullOrWhiteSpace(connectionString) && app.Configuration.GetValue<b
 }
 
 // TODO (Identity): Enable moderator bootstrap after implementing its write use case.
+app.UseForwardedHeaders();
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["X-Frame-Options"] = "DENY";
+        headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        if (!app.Environment.IsDevelopment() && context.Request.IsHttps)
+        {
+            headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+        }
+
+        return Task.CompletedTask;
+    });
+    await next();
+});
 app.UsePumoExceptionHandling();
 app.UseCors("PumoClients");
+app.UseRateLimiter();
 
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))
 {

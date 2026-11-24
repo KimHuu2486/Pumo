@@ -35,6 +35,7 @@ public interface IIdentityStore
     Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct);
 
     Task AddSessionAsync(Session session, CancellationToken ct);
+    Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
     Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct);
     Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct);
 
@@ -86,6 +87,14 @@ public sealed class SessionService(
 
         return await store.IsSessionActiveAsync(accountId, sessionId, expectedRole, clock.GetUtcNow(), ct);
     }
+
+    /// <summary>Lists active non-revoked sessions owned by the caller.</summary>
+    public Task<IReadOnlyList<ActiveSessionSummary>> ListActiveAsync(
+        Guid accountId,
+        Guid currentSessionId,
+        CancellationToken ct = default)
+    =>
+        throw new NotImplementedException("TODO: Pumo.Identity.SessionService.ListActiveAsync");
 
     /// <summary>Revokes a single session or all active sessions owned by the account.</summary>
     public Task<int> RevokeAsync(Guid accountId, Guid? sessionId, CancellationToken ct = default) =>

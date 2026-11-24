@@ -58,15 +58,17 @@ Quy ước chung cho mọi bảng:
 
 `identity.accounts` — Lưu tài khoản người dùng (`User`) và kiểm duyệt viên (`Mod`) của Pumo.
 
-| STT | Tên thuộc tính  | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị        | Diễn giải                                                                                         |
-| --- | --------------- | ------------ | ---- | --------------------------- | ------------------------------------------------------------------------------------------------- |
-| 1   | `Id`            | `uuid`       | PK   | Not Null                    | Mã định danh tài khoản.                                                                           |
-| 2   | `Email`         | `text`       |      | Not Null; Unique            | Email đăng nhập; mỗi email chỉ thuộc một tài khoản.                                               |
-| 3   | `Name`          | `text`       |      | Not Null                    | Họ tên hiển thị.                                                                                  |
-| 4   | `GoogleSubject` | `text`       |      | Nullable; Unique            | Mã định danh tài khoản Google (claim `sub`) khi đăng nhập bằng Google; Null nếu chưa dùng Google. |
-| 5   | `PasswordHash`  | `text`       |      | Not Null                    | Mật khẩu đã băm bằng PBKDF2; không lưu mật khẩu gốc.                                              |
-| 6   | `Role`          | `text`       |      | Not Null; `User` hoặc `Mod` | Vai trò của tài khoản.                                                                            |
-| 7   | `Locked`        | `boolean`    |      | Not Null                    | True khi kiểm duyệt viên khóa tài khoản; chỉ áp dụng cho `User`.                                  |
+| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị        | Diễn giải                                                                                         |
+| --- | --------------------- | ------------- | ---- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | `Id`                  | `uuid`        | PK   | Not Null                    | Mã định danh tài khoản.                                                                           |
+| 2   | `Email`               | `text`        |      | Not Null; Unique            | Email đăng nhập; mỗi email chỉ thuộc một tài khoản.                                               |
+| 3   | `Name`                | `text`        |      | Not Null                    | Họ tên hiển thị.                                                                                  |
+| 4   | `GoogleSubject`       | `text`        |      | Nullable; Unique            | Mã định danh tài khoản Google (claim `sub`) khi đăng nhập bằng Google; Null nếu chưa dùng Google. |
+| 5   | `PasswordHash`        | `text`        |      | Not Null                    | Mật khẩu đã băm bằng PBKDF2; không lưu mật khẩu gốc.                                              |
+| 6   | `Role`                | `text`        |      | Not Null; `User` hoặc `Mod` | Vai trò của tài khoản.                                                                            |
+| 7   | `Locked`              | `boolean`     |      | Not Null                    | True khi kiểm duyệt viên khóa tài khoản; chỉ áp dụng cho `User`.                                  |
+| 8   | `FailedLoginAttempts` | `integer`     |      | Not Null; mặc định `0`      | Số lần nhập sai mật khẩu liên tiếp; đạt 5 lần sẽ kích hoạt khóa tạm thời 15 phút.                 |
+| 9   | `LockoutUntil`        | `timestamptz` |      | Nullable                    | Mốc thời điểm hết hạn khóa tạm đăng nhập do nhập sai quá 5 lần; Null nếu không bị khóa tạm.       |
 
 #### Bảng sessions
 
