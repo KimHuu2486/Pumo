@@ -8,8 +8,10 @@
   },
   "scripts": {
     "dev": "aspire run",
+    "dev:web": "pnpm --filter @pumo/web dev",
+    "dev:mock": "node scripts/dev.mjs mock",
     "mock:api": "node scripts/mock-api/server.mjs",
-    "dev:api": "VITE_PUMO_API_MODE=true PUMO_API_TARGET=http://127.0.0.1:3101 pnpm --filter @pumo/web dev --port 4174",
+    "dev:api": "node scripts/dev.mjs api",
     "lint": "eslint .",
     "typecheck": "pnpm --filter @pumo/web typecheck",
     "test": "vitest run",
