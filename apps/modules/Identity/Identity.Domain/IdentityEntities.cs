@@ -40,6 +40,9 @@ public static class AccountRoleCodes
 /// <summary>Aggregate root representing a registered Pumo user or moderator account.</summary>
 public sealed class Account
 {
+    public const int MaxFailedLoginAttempts = 5;
+    public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+
     public Guid Id { get; set; }
     public string Email { get; set; } = "";
     public string Name { get; set; } = "";
@@ -47,6 +50,37 @@ public sealed class Account
     public string PasswordHash { get; set; } = "";
     public AccountRole Role { get; private set; } = AccountRole.User;
     public bool Locked { get; private set; }
+    public int FailedLoginAttempts { get; private set; }
+    public DateTimeOffset? LockoutUntil { get; private set; }
+
+    /// <summary>Returns whether temporary brute-force lockout is active at the supplied timestamp.</summary>
+    public bool IsLockedOutAt(DateTimeOffset now) => LockoutUntil.HasValue && LockoutUntil.Value > now;
+
+    /// <summary>Records one failed password attempt and activates temporary lockout after reaching the threshold.</summary>
+    public bool RecordFailedLogin(DateTimeOffset now)
+    {
+        if (LockoutUntil.HasValue && LockoutUntil.Value <= now)
+        {
+            FailedLoginAttempts = 0;
+            LockoutUntil = null;
+        }
+
+        FailedLoginAttempts++;
+        if (FailedLoginAttempts >= MaxFailedLoginAttempts)
+        {
+            LockoutUntil = now.Add(LockoutDuration);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Resets consecutive failed login counters and clears any temporary lockout.</summary>
+    public void ClearLoginFailures()
+    {
+        FailedLoginAttempts = 0;
+        LockoutUntil = null;
+    }
 
     /// <summary>Creates an active Moderator account aggregate.</summary>
     public static Account CreateModerator(Guid id, string email, string name, string passwordHash) =>
@@ -73,6 +107,11 @@ public sealed class Account
         }
 
         Locked = locked;
+        if (!locked)
+        {
+            ClearLoginFailures();
+        }
+
         return true;
     }
 }

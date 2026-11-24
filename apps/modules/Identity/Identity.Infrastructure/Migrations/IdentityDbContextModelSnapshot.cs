@@ -33,11 +33,17 @@ namespace Pumo.Identity.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("FailedLoginAttempts")
+                        .HasColumnType("integer");
+
                     b.Property<string>("GoogleSubject")
                         .HasColumnType("text");
 
                     b.Property<bool>("Locked")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LockoutUntil")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Name")
                         .IsRequired()

@@ -176,6 +176,12 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
+    public Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct) =>
+        db.Sessions.AsNoTracking()
+            .Where(x => x.AccountId == accountId && x.RevokedAt == null && x.ExpiresAt > now)
+            .OrderByDescending(x => x.ExpiresAt)
+            .ToListAsync(ct);
+
     public Task<bool> IsSessionActiveAsync(
         Guid accountId,
         Guid sessionId,
@@ -203,14 +209,7 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
                         (x.Email.Contains(normalizedQuery) || x.Name.ToLower().Contains(normalizedQuery)))
             .OrderBy(x => x.Email)
             .Take(100)
-            .Select(x => new AccountSummary(
-                x.Id,
-                x.Email,
-                x.Name,
-                AccountRoleCodes.Format(x.Role),
-                x.Locked,
-                x.GoogleSubject != null,
-                x.PasswordHash != ""))
+            .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked, x.GoogleSubject != null, x.PasswordHash != ""))
             .ToListAsync(ct);
 
     public Task AddModActionAsync(ModAction action, CancellationToken ct)
