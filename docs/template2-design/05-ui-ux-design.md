@@ -2,9 +2,7 @@
 
 Mục này trình bày hệ thống thiết kế của giao diện web Pumo hiện tại và các màn hình chính của năm Epic.
 
-Prototype Figma: DÁN_LINK_FIGMA_VÀO_ĐÂY
-
-Prototype Figma là bản thiết kế ban đầu của Template 1. Ảnh minh họa Design System được chụp từ giao diện web hiện tại. Ảnh màn hình các Epic lấy từ bản mẫu giao diện của Template 1.
+Ảnh trong mục này được chụp từ giao diện web hiện tại (chế độ sandbox).
 
 ## Design System
 
@@ -72,63 +70,63 @@ Epic 1 gồm đăng ký bằng mã OTP, đăng nhập bằng email hoặc Google
 
 #### Đăng nhập
 
-Màn hình đăng nhập có ô email, ô mật khẩu, nút Đăng nhập và nút Tiếp tục với Google. Hai liên kết Tạo tài khoản và Quên mật khẩu dẫn tới đăng ký và khôi phục mật khẩu.
+Màn hình đăng nhập có ô email, ô mật khẩu và nút Đăng nhập. Hai liên kết Tạo tài khoản và Quên mật khẩu dẫn tới đăng ký và khôi phục mật khẩu.
 
-![Màn hình Đăng nhập bằng email và mật khẩu, kèm nút Tiếp tục với Google (U102)](assets/prototype-auth-login.png)
+![Màn hình Đăng nhập bằng email và mật khẩu](assets/screen-epic1-login.png)
 
-#### Hồ sơ tài khoản
+#### Tài khoản
 
-Trang Tài khoản hiển thị ảnh đại diện, tên, email, ngôn ngữ (Tiếng Việt) và tiền tệ (VND), kèm nút Chỉnh sửa hồ sơ.
+Trang Tài khoản hiển thị hồ sơ cá nhân và thông tin tài khoản của người dùng.
 
-![Trang Tài khoản hiển thị hồ sơ cá nhân và nút Chỉnh sửa hồ sơ (U106)](assets/prototype-auth-profile.png)
+![Trang Tài khoản hiển thị hồ sơ cá nhân](assets/screen-epic1-account.png)
 
 ### Ví và giao dịch (Epic 2)
 
 Epic 2 quản lý ví theo nguồn tiền, ví theo mục đích và sổ giao dịch.
 
-#### Danh sách ví nguồn
+#### Ví nguồn
 
-Tab Nguồn tiền hiển thị tổng số dư và danh sách ví nguồn của người dùng. Mỗi ví nêu tên, chế độ thủ công hoặc liên kết, số dư và nút Quản lý.
+Tab Ví nguồn của trang Ví và Giao dịch hiển thị tổng tài sản ví nguồn, tiền chưa phân bổ, tiền đang dành và danh sách ví nguồn.
 
-![Tab Nguồn tiền của trang Ví với tổng số dư và danh sách ví nguồn (U201)](assets/prototype-wallet-source-list.png)
+![Tab Ví nguồn với tổng tài sản và danh sách ví nguồn](assets/screen-epic2-sources.png)
 
 #### Lịch sử giao dịch
 
-Lịch sử giao dịch theo khoảng ngày được chọn, có ô tìm theo ghi chú và nút Lọc. Khoản chi có số tiền âm, khoản thu có số tiền dương.
+Tab Lịch sử giao dịch liệt kê giao dịch theo khoảng ngày, có ô tìm theo ghi chú và nút Lọc.
 
-![Tab Giao dịch với lịch sử giao dịch, ô tìm theo ghi chú và nút Lọc (U212)](assets/prototype-transaction-history.png)
+![Tab Lịch sử giao dịch với ô tìm kiếm và nút Lọc](assets/screen-epic2-transactions.png)
 
 ### Ngân sách và thống kê (Epic 3)
 
 Epic 3 gồm kế hoạch ngân sách theo kỳ, phân bổ hạn mức và màn hình Tổng quan.
 
-#### Ngân sách theo kỳ
+#### Kế hoạch ngân sách
 
-Tab Ngân sách cho chọn kỳ, hiển thị tiền chưa phân bổ và mức sử dụng của từng ví mục đích (đã dùng trên hạn mức, thanh tiến độ, số còn lại).
+Trang Kế hoạch hiển thị kỳ ngân sách, tiền chưa phân bổ và mức sử dụng của từng ví mục đích.
 
-![Tab Ngân sách với kỳ ngân sách, tiền chưa phân bổ và ngân sách theo từng mục đích (U301, U302, U304)](assets/prototype-plan-budget.png)
+![Trang Kế hoạch với kỳ ngân sách và mức sử dụng của từng ví mục đích](assets/screen-epic3-budgets.png)
 
 #### Tổng quan tài chính
 
-Trang Tổng quan nêu ngân sách còn lại, tổng tài sản, tiền đang dành, tiền chưa phân bổ, tóm tắt Ví kép và biểu đồ thu chi.
+Trang Tổng quan nêu ngân sách còn lại, tổng tài sản, tiền đang dành, tiền chưa phân bổ, thu chi trong khoảng chọn và biểu đồ biến động thu chi.
 
-![Trang Tổng quan với ngân sách còn lại, tài sản, Ví kép, thao tác nhanh và biểu đồ thu chi (U308)](assets/prototype-overview-dashboard.png)
+![Trang Tổng quan với ngân sách còn lại, tài sản và biểu đồ thu chi](assets/screen-epic3-overview.png)
 
 ### Lịch định kỳ và thông báo (Epic 4)
 
 Epic 4 nhắc các khoản thu chi lặp lại và gửi thông báo cho người dùng.
 
-#### Các kỳ chờ xử lý
+#### Lịch định kỳ
 
-Tab Chờ xử lý liệt kê các kỳ chưa hoàn thành với nhãn Quá hạn, Hôm nay hoặc Sắp đến hạn, kèm ví nguồn và số tiền dự kiến.
+Trang Lịch định kỳ có tab Chờ xử lý, liệt kê các kỳ quá hạn hoặc sắp đến hạn kèm số tiền dự kiến và nút Xử lý kỳ.
 
-![Tab Chờ xử lý với các kỳ quá hạn, đến hạn hôm nay và sắp đến hạn (U402)](assets/prototype-recurring-pending.png)
+![Trang Lịch định kỳ với các kỳ chờ xử lý](assets/screen-epic4-recurring.png)
 
 #### Thông báo
 
-Trang Thông báo mở từ biểu tượng chuông. Mỗi thông báo có nhãn Chưa đọc, nội dung nhắc lịch và hai nút Đánh dấu đã đọc, Xem chi tiết.
+Trang Thông báo liệt kê thông báo nhắc lịch và cảnh báo ngân sách, cho phép đánh dấu đã đọc.
 
-![Trang Thông báo với các thông báo khoản định kỳ đến hạn (U407)](assets/prototype-notifications.png)
+![Trang Thông báo của người dùng](assets/screen-epic4-notifications.png)
 
 ### Trợ lý Pumi (Epic 5)
 
@@ -136,12 +134,12 @@ Epic 5 cho phép nhập giao dịch bằng câu tiếng Việt hoặc ảnh hóa
 
 #### Trang Trợ lý Pumi
 
-Trang hỏi Bạn muốn kiểm tra điều gì? và gợi ý ba câu mẫu: ghi giao dịch, hỏi số dư và gợi ý ngân sách. Ô nhập có nút tải ảnh hóa đơn và nút Gửi yêu cầu.
+Trang Trợ lý Pumi có các câu gợi ý, ô nhập yêu cầu và bộ đếm số lượt dùng trong ngày.
 
-![Trang Trợ lý Pumi với các câu gợi ý và ô nhập yêu cầu (U502, U503, U505)](assets/prototype-pumi-home.png)
+![Trang Trợ lý Pumi với các câu gợi ý và ô nhập yêu cầu](assets/screen-epic5-pumi.png)
 
-#### Giao dịch nháp từ Pumi
+#### Pumi xử lý yêu cầu
 
-Hộp thoại Ghi chi mở từ Pumi để người dùng kiểm tra số tiền, ví nguồn, ngày, mục đích và số dư dự kiến trước khi lưu.
+Sau khi người dùng gửi một yêu cầu, Pumi trả kết quả để người dùng kiểm tra trước khi xác nhận.
 
-![Hộp thoại Ghi chi mở từ Pumi để người dùng hoàn tất khoản chi (U502)](assets/prototype-pumi-expense-draft.png)
+![Pumi xử lý một yêu cầu của người dùng](assets/screen-epic5-pumi-request.png)
