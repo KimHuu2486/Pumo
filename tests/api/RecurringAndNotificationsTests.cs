@@ -224,6 +224,18 @@ public sealed class RecurringAndNotificationsTests
             Task.FromResult(ownedSources?.Contains(walletId) == true);
         public Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) =>
             Task.FromResult(entries![entryId]);
+        public Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<WalletSummary>>([]);
+        public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
+        public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
+            Guid userId,
+            DateOnly startOn,
+            DateOnly endOnExclusive,
+            Guid? sourceWalletId = null,
+            Guid? purposeWalletId = null,
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<SpendingGroup>>([]);
     }
 
     private sealed class InMemoryRecurringStore : IRecurringStore
