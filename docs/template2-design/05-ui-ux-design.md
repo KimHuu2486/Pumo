@@ -2,7 +2,7 @@
 
 Mục này trình bày hệ thống thiết kế của giao diện web Pumo hiện tại và các màn hình chính của năm Epic.
 
-Prototype Figma: <!-- DÁN LINK FIGMA Ở ĐÂY -->
+Prototype Figma: DÁN_LINK_FIGMA_VÀO_ĐÂY
 
 Prototype Figma là bản thiết kế ban đầu của Template 1. Ảnh minh họa Design System được chụp từ giao diện web hiện tại. Ảnh màn hình các Epic lấy từ bản mẫu giao diện của Template 1.
 
