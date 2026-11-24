@@ -44,9 +44,10 @@ Tầng client cung cấp giao diện để người dùng và kiểm duyệt vi�
 
 Tầng server là `Pumo.Api`, chạy .NET 10 với ASP.NET Core Minimal APIs. Mọi request đi qua middleware trước khi vào module nghiệp vụ:
 
+- Bảo mật truyền tải & giới hạn tần suất: `UseForwardedHeaders` đọc đúng IP/HTTPS thật từ reverse proxy (Azure Container Apps, Render); middleware gắn bộ header phòng thủ OWASP (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` trên Production HTTPS); `RateLimiter` policy `"auth"` giới hạn tần suất theo IP trên 6 endpoint xác thực công khai (mặc định 10 lượt/phút trên Production, trả HTTP 429). Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
 - Xử lý ngoại lệ: lỗi kiểm tra dữ liệu và vi phạm quy định nghiệp vụ trả về HTTP 422 kèm thông báo tiếng Việt, lỗi dịch vụ bên ngoài tạm thời không khả dụng (như Brevo Email, SePay, Gemini) trả về HTTP 503, các lỗi hệ thống khác trả về HTTP 500.
-- CORS: chỉ cho phép các nguồn hợp lệ được cấu hình qua `Cors:AllowedOrigins` (Web/Cloudflare Pages, ứng dụng di động Capacitor và môi trường dev cục bộ).
-- Xác thực: `IdentityAuthentication` kiểm tra JWT và đối chiếu phiên trong token còn hiệu lực, đúng vai trò User hoặc Mod.
+- CORS: chỉ cho phép các nguồn hợp lệ được cấu hình qua `Cors:AllowedOrigins` (Azure Static Web Apps, Cloudflare Pages, ứng dụng di động Capacitor và môi trường dev cục bộ).
+- Xác thực & quản lý phiên: `IdentityAuthentication` kiểm tra JWT và đối chiếu phiên trong bảng `identity.sessions` còn hiệu lực, đúng vai trò User hoặc Mod; hỗ trợ khóa tạm 15 phút sau 5 lần nhập sai mật khẩu, kiểm tra mật khẩu constant-time chống dò tài khoản và các endpoint quản lý/thu hồi phiên (`/api/v1/identity/sessions`).
 
 `Pumo.Api` chạy trong một tiến trình nhưng chia thành sáu module theo nghiệp vụ: Identity, Ledger, Planning, Recurring, Notifications và Pumi. Mỗi module có năm project theo thứ tự phụ thuộc từ ngoài vào trong:
 
@@ -929,14 +930,16 @@ Lớp tĩnh khai báo endpoint dưới `/api/v1/pumi`, yêu cầu JWT vai trò U
 
 Phương thức:
 
-| STT | Thao tác                  | Phạm vi | Ràng buộc | Mô tả                                 |
-| --- | ------------------------- | ------- | --------- | ------------------------------------- |
-| 1   | /drafts/text              | public  | POST      | Nhận diện câu nhập thành bản nháp.    |
-| 2   | /drafts/receipt           | public  | POST      | Nhận diện ảnh hóa đơn thành bản nháp. |
-| 3   | /drafts/{id}              | public  | GET       | Xem bản nháp.                         |
-| 4   | /drafts/{id}/confirmation | public  | PUT       | Xác nhận và ghi sổ.                   |
-| 5   | /drafts/{id}/cancel       | public  | POST      | Hủy bản nháp.                         |
-| 6   | /usage/today              | public  | GET       | Xem số lượt đã dùng hôm nay.          |
+| STT | Thao tác                  | Phạm vi | Ràng buộc | Mô tả                                                           |
+| --- | ------------------------- | ------- | --------- | --------------------------------------------------------------- |
+| 1   | /drafts/text              | public  | POST      | Nhận diện câu nhập thành bản nháp.                              |
+| 2   | /drafts/receipt           | public  | POST      | Nhận diện ảnh hóa đơn thành bản nháp.                           |
+| 3   | /drafts/{id}              | public  | GET       | Xem bản nháp.                                                   |
+| 4   | /drafts/{id}/confirmation | public  | PUT       | Xác nhận và ghi sổ.                                             |
+| 5   | /drafts/{id}/cancel       | public  | POST      | Hủy bản nháp.                                                   |
+| 6   | /usage/today              | public  | GET       | Xem số lượt đã dùng hôm nay (gồm cả bản nháp và tương tác).     |
+| 7   | /assistant/query          | public  | POST      | Hỏi đáp số dư, thu chi, so sánh kỳ hoặc gợi ý ngân sách.        |
+| 8   | /assistant/compare        | public  | POST      | So sánh chi tiêu giữa hai khoảng ngày theo phạm vi ví/mục đích. |
 
 ### Lớp DraftWorkflow
 
@@ -997,7 +1000,7 @@ Phương thức:
 
 ### Lớp IPumiTextRecognizer
 
-Interface nhận diện câu nhập của Pumi. Có hai lớp cài đặt: `GeminiRecognizer` gọi Google Gemini API khi đã cấu hình `Pumi:GeminiApiKey`, `LocalHeuristicTextRecognizer` phân tích theo quy tắc tiếng Việt khi chưa cấu hình.
+Interface nhận diện câu nhập của Pumi. Có hai lớp cài đặt: `GeminiRecognizer` gọi Google Gemini API khi đã cấu hình `Pumi:GeminiKey`, `LocalHeuristicTextRecognizer` phân tích theo quy tắc tiếng Việt khi chưa cấu hình.
 
 Phương thức:
 
@@ -1007,10 +1010,21 @@ Phương thức:
 
 ### Lớp IReceiptRecognizer
 
-Interface nhận diện ảnh hóa đơn (OCR) của Pumi, được cài đặt bằng Gemini Multimodal API (`GeminiReceiptRecognizer`) để trích xuất thông tin giao dịch từ ảnh chụp hóa đơn.
+Interface nhận diện ảnh hóa đơn (OCR) của Pumi, được `GeminiRecognizer` cài đặt bằng Gemini Multimodal API để trích xuất thông tin giao dịch từ ảnh chụp hóa đơn.
 
 Phương thức:
 
 | STT | Thao tác                               | Phạm vi | Ràng buộc                | Mô tả                                                                               |
 | --- | -------------------------------------- | ------- | ------------------------ | ----------------------------------------------------------------------------------- |
 | 1   | RecognizeReceiptAsync(mimeType, bytes) | public  | Ảnh JPEG/PNG tối đa 5 MB | Phân tích ảnh hóa đơn trả về số tiền, loại giao dịch và ghi chú gợi ý cho bản nháp. |
+
+### Lớp PumiAssistantService
+
+Điều phối các luồng trợ lý mở rộng U502–U505 (hỏi đáp số dư/thu chi, so sánh chi tiêu hai kỳ, đề xuất điều chỉnh ngân sách), dùng chung hạn mức 15 lượt/ngày và idempotency với `DraftService`, chỉ gửi ngữ cảnh tối thiểu không chứa PII sang `IPumiAssistantAi` (do `GeminiRecognizer` cài đặt) và lưu lịch sử qua `IPumiInteractionStore` (`EfPumiInteractionStore` trên bảng `pumi.interactions`).
+
+Phương thức:
+
+| STT | Thao tác                                                                       | Phạm vi | Ràng buộc                                       | Mô tả                                                                                                              |
+| --- | ------------------------------------------------------------------------------ | ------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 1   | QueryAsync(userId, requestId, input)                                           | public  | Chung hạn mức 15 lượt/ngày, chống trùng request | Phân loại ý định tiếng Việt, truy vấn số liệu qua `ILedgerQueryFacade`/`IPlanningQueryFacade` và sinh câu trả lời. |
+| 2   | CompareAsync(userId, requestId, firstFrom, firstTo, secondFrom, secondTo, ...) | public  | Hai khoảng ngày hợp lệ, chung hạn mức 15 lượt   | So sánh chi tiêu giữa hai kỳ theo toàn bộ ví hoặc lọc theo ví nguồn/ví mục đích.                                   |

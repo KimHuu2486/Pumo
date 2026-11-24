@@ -2,7 +2,7 @@
 
 ## Sơ đồ dữ liệu
 
-Pumo lưu dữ liệu trong PostgreSQL 18, cơ sở dữ liệu `pumo`. Mỗi module của API sở hữu một schema riêng và quản lý bảng của mình bằng migration EF Core, nên cơ sở dữ liệu gồm 6 schema với 22 bảng. Sơ đồ dưới đây được lập từ các migration EF Core của nhóm và thể hiện mọi bảng, cột, khóa chính, khóa ngoại cùng các tham chiếu giữa module.
+Pumo lưu dữ liệu trong PostgreSQL 18, cơ sở dữ liệu `pumo`. Mỗi module của API sở hữu một schema riêng và quản lý bảng của mình bằng migration EF Core, nên cơ sở dữ liệu gồm 6 schema với 23 bảng. Sơ đồ dưới đây được lập từ các migration EF Core của nhóm và thể hiện mọi bảng, cột, khóa chính, khóa ngoại cùng các tham chiếu giữa module.
 
 ![Sơ đồ dữ liệu tổng thể của Pumo](assets/vn-45-data-erd.png)
 
@@ -39,6 +39,7 @@ Danh sách bảng theo schema:
 | `notifications` | `email_deliveries`         | Theo dõi việc gửi email ra ngoài cho một thông báo.                                                               |
 | `notifications` | `notification_preferences` | Lưu lựa chọn bật, tắt email theo từng loại thông báo.                                                             |
 | `pumi`          | `drafts`                   | Lưu bản nháp giao dịch Pumi nhận diện từ văn bản hoặc ảnh hóa đơn, chờ người dùng xác nhận.                       |
+| `pumi`          | `interactions`             | Lưu lịch sử tương tác trợ lý Pumi không tạo bản nháp (hỏi đáp số dư, thu chi, so sánh kỳ, gợi ý ngân sách).       |
 
 ## Đặc tả dữ liệu
 
@@ -411,17 +412,39 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 
 `pumi.drafts` — Lưu bản nháp giao dịch Pumi nhận diện từ văn bản hoặc ảnh hóa đơn, chờ người dùng xác nhận.
 
-| STT | Tên thuộc tính  | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                                         |
-| --- | --------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 1   | `Id`            | `uuid`        | PK   | Not Null                                                                              | Mã bản nháp.                                                                                                      |
-| 2   | `UserId`        | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản tạo bản nháp.                                                                                           |
-| 3   | `RequestId`     | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency, chống tạo trùng và trừ trùng lượt dùng.                                                         |
-| 4   | `Text`          | `text`        |      | Not Null                                                                              | Văn bản người dùng nhập cho Pumi; với bản nháp từ ảnh hóa đơn là mã băm SHA-256 của ảnh (hệ thống không lưu ảnh). |
-| 5   | `AmountVnd`     | `bigint`      |      | Nullable                                                                              | Số tiền nhận diện được (VND); Null khi không nhận diện được.                                                      |
-| 6   | `IsExpense`     | `boolean`     |      | Nullable                                                                              | Loại thu hoặc chi nhận diện được; Null khi chưa rõ.                                                               |
-| 7   | `BusinessDate`  | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng đếm hạn mức 15 lượt mỗi ngày.                                              |
-| 8   | `ReceiptDate`   | `date`        |      | Nullable                                                                              | Ngày in trên hóa đơn.                                                                                             |
-| 9   | `Merchant`      | `text`        |      | Nullable                                                                              | Tên cửa hàng trên hóa đơn.                                                                                        |
-| 10  | `ExpiresAt`     | `timestamptz` |      | Nullable                                                                              | Bản nháp từ ảnh hóa đơn hết hạn sau 24 giờ; Null với bản nháp từ văn bản.                                         |
-| 11  | `Cancelled`     | `boolean`     |      | Not Null                                                                              | True khi người dùng hủy bản nháp.                                                                                 |
-| 12  | `TransactionId` | `uuid`        |      | Nullable; Unique; Tham chiếu logic `ledger.transactions.Id`                           | Giao dịch được tạo khi xác nhận; mỗi bản nháp tạo tối đa một giao dịch.                                           |
+| STT | Tên thuộc tính    | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                                         |
+| --- | ----------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1   | `Id`              | `uuid`        | PK   | Not Null                                                                              | Mã bản nháp.                                                                                                      |
+| 2   | `UserId`          | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản tạo bản nháp.                                                                                           |
+| 3   | `RequestId`       | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency, chống tạo trùng và trừ trùng lượt dùng.                                                         |
+| 4   | `Text`            | `text`        |      | Not Null                                                                              | Văn bản người dùng nhập cho Pumi; với bản nháp từ ảnh hóa đơn là mã băm SHA-256 của ảnh (hệ thống không lưu ảnh). |
+| 5   | `AmountVnd`       | `bigint`      |      | Nullable                                                                              | Số tiền nhận diện được (VND); Null khi không nhận diện được.                                                      |
+| 6   | `IsExpense`       | `boolean`     |      | Nullable                                                                              | Loại thu hoặc chi nhận diện được; Null khi chưa rõ.                                                               |
+| 7   | `BusinessDate`    | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng đếm hạn mức 15 lượt mỗi ngày.                                              |
+| 8   | `ReceiptDate`     | `date`        |      | Nullable                                                                              | Ngày in trên hóa đơn.                                                                                             |
+| 9   | `Merchant`        | `text`        |      | Nullable                                                                              | Tên cửa hàng trên hóa đơn.                                                                                        |
+| 10  | `ExpiresAt`       | `timestamptz` |      | Nullable                                                                              | Bản nháp từ ảnh hóa đơn hết hạn sau 24 giờ; Null với bản nháp từ văn bản.                                         |
+| 11  | `Cancelled`       | `boolean`     |      | Not Null                                                                              | True khi người dùng hủy bản nháp.                                                                                 |
+| 12  | `TransactionId`   | `uuid`        |      | Nullable; Unique; Tham chiếu logic `ledger.transactions.Id`                           | Giao dịch được tạo khi xác nhận; mỗi bản nháp tạo tối đa một giao dịch.                                           |
+| 13  | `Note`            | `text`        |      | Nullable                                                                              | Ghi chú giao dịch trích xuất hoặc người dùng chỉnh sửa khi xác nhận bản nháp.                                     |
+| 14  | `OccurredDate`    | `date`        |      | Nullable                                                                              | Ngày phát sinh giao dịch gợi ý hoặc đã chốt khi xác nhận bản nháp.                                                |
+| 15  | `SourceWalletId`  | `uuid`        |      | Nullable; Tham chiếu logic `ledger.source_wallets.Id`                                 | Ví nguồn gợi ý hoặc đã chọn khi xác nhận bản nháp.                                                                |
+| 16  | `PurposeWalletId` | `uuid`        |      | Nullable; Tham chiếu logic `ledger.purpose_wallets.Id`                                | Ví mục đích gợi ý hoặc đã chọn khi xác nhận bản nháp.                                                             |
+| 17  | `GoalId`          | `uuid`        |      | Nullable; Tham chiếu logic `planning.goals.Id`                                        | Mục tiêu tiết kiệm gợi ý hoặc đã chọn khi xác nhận bản nháp.                                                      |
+| 18  | `CandidatesJson`  | `text`        |      | Nullable                                                                              | Danh sách ví nguồn, ví mục đích, mục tiêu ứng viên dạng JSON phục vụ gợi ý trên giao diện.                        |
+
+#### Bảng interactions
+
+`pumi.interactions` — Lưu lịch sử các lượt tương tác trợ lý Pumi không tạo bản nháp (làm rõ câu hỏi, hỏi đáp số dư/thu chi, so sánh kỳ, gợi ý ngân sách), dùng chung hạn mức 15 lượt mỗi ngày với `pumi.drafts`.
+
+| STT | Tên thuộc tính       | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                      |
+| --- | -------------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 1   | `Id`                 | `uuid`        | PK   | Not Null                                                                              | Mã bản ghi tương tác.                                                                          |
+| 2   | `UserId`             | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản thực hiện lượt tương tác.                                                            |
+| 3   | `RequestId`          | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency chống xử lý trùng và trừ trùng lượt dùng.                                     |
+| 4   | `Kind`               | `text`        |      | Not Null; `clarify`, `balance`, `cashflow`, `compare` hoặc `budget`                   | Loại tương tác trợ lý Pumi.                                                                    |
+| 5   | `RequestFingerprint` | `text`        |      | Not Null                                                                              | Dấu vân tay chuẩn hóa của nội dung yêu cầu để phát hiện tái sử dụng `RequestId` khác nội dung. |
+| 6   | `PromptText`         | `text`        |      | Not Null                                                                              | Nội dung câu hỏi hoặc mô tả yêu cầu so sánh người dùng gửi lên.                                |
+| 7   | `ResponseJson`       | `text`        |      | Not Null                                                                              | Phản hồi JSON đã tính từ dữ liệu thật của hệ thống để trả lại idempotent khi gửi lại request.  |
+| 8   | `BusinessDate`       | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng tính chung hạn mức 15 lượt mỗi ngày.                    |
+| 9   | `CreatedAt`          | `timestamptz` |      | Not Null                                                                              | Thời điểm tạo bản ghi tương tác (UTC).                                                         |
