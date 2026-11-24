@@ -15,10 +15,13 @@ import {
 import { sendPlanningCommand } from './planning-api';
 import {
   cancelPumiDraft,
+  comparePumiAssistant,
   confirmPumiDraft,
   fetchPumiDailyUsage,
   fetchPumiDraft,
+  queryPumiAssistant,
   recognizePumiTextDraft,
+  recognizeReceipt,
 } from './pumi-api';
 import { sendRecurringCommand } from './recurring-api';
 
@@ -72,6 +75,7 @@ function mockFetch(
 describe('HTTP adapters and api-client error handling', /** Groups contract tests for API client and module adapters. @returns No value. */ () => {
   afterEach(
     /** Restores mocked globals after each test. @returns No value. */ () => {
+      vi.unstubAllGlobals();
       vi.restoreAllMocks();
     },
   );
@@ -446,5 +450,127 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
       new PostWriteRefreshError('msg', undefined, 'generate-occurrences')
         .recoveryAction,
     ).toBe('generate-occurrences');
+  });
+
+  it('calls Pumi assistant query, comparison and receipt upload endpoints with multipart/json payloads', /** Verifies U501-U506 assistant & receipt HTTP adapter calls. @returns Promise that settles when assertions finish. */ async () => {
+    const calls = mockFetch(
+      /** Returns scripted Pumi assistant & receipt DTOs by path. @param url Request URL. @returns Mock HTTP response. */ (
+        url,
+      ) => {
+        if (url.endsWith('/assistant/query')) {
+          return new Response(
+            JSON.stringify({
+              kind: 'answer',
+              message: 'Ví Tiền mặt còn 500.000 ₫',
+              usageToday: 4,
+              answer: {
+                scopeLabel: 'Tiền mặt',
+                asOf: '2026-11-23T10:00:00+07:00',
+                hasUnknownData: false,
+                unclassifiedExpenseVnd: 0,
+                goalExpenseVnd: 0,
+                wallets: [],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.endsWith('/assistant/compare')) {
+          return new Response(
+            JSON.stringify({
+              kind: 'compare',
+              message: 'Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền.',
+              usageToday: 5,
+              compare: {
+                firstFrom: '2026-11-01',
+                firstTo: '2026-11-05',
+                secondFrom: '2026-11-06',
+                secondTo: '2026-11-10',
+                scopeLabel: 'Tất cả ví',
+                firstExpenseVnd: 0,
+                secondExpenseVnd: 150_000,
+                differenceVnd: 150_000,
+                changePercent: null,
+                baseIsZero: true,
+                unclassifiedExpenseVnd: 0,
+                goalExpenseVnd: 0,
+                hasIncompleteData: false,
+                contributions: [],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'draft-rcpt-1',
+            amountVnd: 85_000,
+            isExpense: true,
+            receiptDate: '2026-11-23',
+            merchant: 'Quán Cơm',
+            expiresAt: '2026-11-24T10:00:00+07:00',
+            cancelled: false,
+            transactionId: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    );
+
+    const answer = await queryPumiAssistant(
+      'jwt',
+      'req-q1',
+      'Ví Tiền mặt còn bao nhiêu?',
+    );
+    expect(answer.kind).toBe('answer');
+    expect(answer.usageToday).toBe(4);
+
+    const compare = await comparePumiAssistant('jwt', 'req-c1', {
+      firstFrom: '2026-11-01',
+      firstTo: '2026-11-05',
+      secondFrom: '2026-11-06',
+      secondTo: '2026-11-10',
+    });
+    expect(compare.kind).toBe('compare');
+    expect(compare.compare?.baseIsZero).toBe(true);
+
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        result: string | null = 'data:image/png;base64,iVBORw0=';
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        /** Emulates FileReader.readAsDataURL for Node Vitest tests. @returns No value. */
+        readAsDataURL(): void {
+          queueMicrotask(
+            /** Invokes onload callback asynchronously. @returns No value. */ () => {
+              this.onload?.();
+            },
+          );
+        }
+      },
+    );
+
+    const receipt = await recognizeReceipt(
+      'jwt',
+      'req-r1',
+      new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }),
+    );
+    expect(receipt.id).toBe('draft-rcpt-1');
+    expect(receipt.merchant).toBe('Quán Cơm');
+
+    expect(calls[0]).toMatchObject({
+      url: '/api/v1/pumi/assistant/query',
+      method: 'POST',
+      body: { requestId: 'req-q1', text: 'Ví Tiền mặt còn bao nhiêu?' },
+    });
+    expect(calls[1]).toMatchObject({
+      url: '/api/v1/pumi/assistant/compare',
+      method: 'POST',
+    });
+    expect(calls[2]).toMatchObject({
+      url: '/api/v1/pumi/drafts/receipt',
+      method: 'POST',
+    });
   });
 });

@@ -301,4 +301,265 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       await modContext.close();
     }
   });
+
+  test('Pumi U501-U506 assistant queries, compare, budget U302 handoff, camera denial fallback and 15/15 quota enforcement in API mode', /** Verifies U501-U506 API-mode workflows end to end against mock HTTP backend. @param args Playwright fixtures. @returns Promise settling after all Pumi E2E assertions pass. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+
+    // U502 clarify when unclear (missing amount)
+    await page.getByLabel('Yêu cầu của bạn').fill('mua một cái gì đó');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Nhập giao dịch thủ công' }),
+    ).toBeVisible();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    // U503 balance query with grounded wallet name & timestamp
+    await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByText(/Tiền mặt.*₫/).first()).toBeVisible();
+    await expect(page.getByLabel('Dữ kiện tài chính')).toContainText(
+      'Tiền mặt',
+    );
+    await expect(page.getByText('2/15 lượt hôm nay')).toBeVisible();
+
+    // U504 same-scope two-period comparison
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('So sánh chi 01-05/11 và 06-11/11');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByLabel('Mục đích so sánh')).toBeVisible();
+    await expect(page.getByText('3/15 lượt hôm nay')).toBeVisible();
+
+    // U506 camera denial -> fallback to upload button cleanly
+    await page
+      .getByRole('button', { name: 'Chụp hóa đơn', exact: true })
+      .click();
+    await page
+      .getByRole('button', {
+        name: 'Mô phỏng từ chối / không camera',
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Camera không khả dụng',
+    );
+    await page
+      .getByRole('button', { name: 'Chuyển sang tải ảnh', exact: true })
+      .click();
+    await expect(page.locator('input[type="file"]')).toBeAttached();
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+
+    // U505 budget adjustment suggestion -> handoff to U302 allocation dialog
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Gợi ý ngân sách cho Ăn uống');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    const openBudgetButton = page.getByRole('button', {
+      name: 'Mở Phân bổ để kiểm tra',
+    });
+    await expect(openBudgetButton).toBeVisible();
+    await openBudgetButton.click();
+    await expect(page).toHaveURL(/#\/budgets\?/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+
+    // Shared 15/15 daily quota enforcement via seeded pumi-limit scenario
+    await resetMockAndClock(page, 'pumi-limit');
+    await page.evaluate(
+      /** Clears cached session token before signing into the pumi-limit scenario. @returns No value. */ () => {
+        localStorage.clear();
+        sessionStorage.clear();
+      },
+    );
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+    await expect(page.getByText('14/15 lượt hôm nay')).toBeVisible();
+    await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByText('15/15 lượt hôm nay')).toBeVisible();
+    await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByRole('alert')).toContainText('15 lượt');
+  });
+
+  test('Review1 & Review3: Pumi preserves comparison scope on re-compare and handles lost confirm response retry/conflict safely', /** Verifies U504 comparison keeps source & purpose scope across edits and U502 confirm retry handles lost responses without duplicate entries. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+
+    // Bug 1: Compare scoped to Ví Tiền mặt -> edit date -> click So sánh -> must preserve sourceWalletId
+    const comparePayloads: Record<string, unknown>[] = [];
+    page.on(
+      'request',
+      /** Captures comparison POST payloads sent by PumiComparison. @param req Playwright request. @returns No value. */ (
+        req,
+      ) => {
+        if (
+          req.url().includes('/api/v1/pumi/assistant/compare') &&
+          req.method() === 'POST'
+        ) {
+          comparePayloads.push(req.postDataJSON() as Record<string, unknown>);
+        }
+      },
+    );
+
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('So sánh chi ví Tiền mặt mục đích Ăn uống 01-05/11 và 06-11/11');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(page.getByLabel('Nguồn so sánh')).toHaveValue(
+      'a1000000-0000-4000-8000-000000000001',
+    );
+    await expect(page.getByLabel('Mục đích so sánh')).toHaveValue(
+      'b1000000-0000-4000-8000-000000000001',
+    );
+    await page.getByLabel('Kỳ đầu từ').fill('2026-11-02');
+    await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+    await expect
+      .poll(
+        /** Counts sent /assistant/compare requests. @returns Request count. */ () =>
+          comparePayloads.length,
+      )
+      .toBeGreaterThanOrEqual(1);
+    expect(comparePayloads.at(-1)?.sourceWalletId).toBe(
+      'a1000000-0000-4000-8000-000000000001',
+    );
+    expect(comparePayloads.at(-1)?.purposeWalletId).toBe(
+      'b1000000-0000-4000-8000-000000000001',
+    );
+
+    // Bug 3: Confirm succeeds on server while HTTP response is dropped -> retry & conflict keep 1 entry
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Chi ăn trưa phở bò 60k tiền mặt');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+
+    let dropFirstConfirm = true;
+    await page.route(
+      '**/api/v1/pumi/drafts/*/confirmation',
+      /** Simulates response loss after backend commits on first confirmation attempt. @param route Playwright route. @returns Promise settling after forwarding or aborting. */ async (
+        route,
+      ) => {
+        if (dropFirstConfirm && route.request().method() === 'PUT') {
+          dropFirstConfirm = false;
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          await route.abort('failed');
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    await page.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+
+    // Retry with edited different amount -> must report conflict, keep single entry of 60k
+    await page.getByLabel('Số tiền', { exact: true }).fill('99000');
+    await page.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+      'xác nhận',
+    );
+
+    // Retry with original 60k -> succeeds idempotently and updates UI to recorded transaction
+    await page.getByLabel('Số tiền', { exact: true }).fill('60000');
+    await page.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+
+    const state = await readMockState();
+    const recorded = state.users[SEEDED_USER_ID]?.entries.filter(
+      /** Filters entries matching the recorded draft note. @param entry Ledger entry. @returns Match flag. */ (
+        entry,
+      ) => entry.amountVnd === 60000 || entry.amountVnd === 99000,
+    );
+    expect(recorded).toHaveLength(1);
+    expect(recorded?.[0]?.amountVnd).toBe(60000);
+  });
+
+  test('Round3: Pumi enforces exact partial wallet clarify, explicit prior-year budget block, and single typed payload truth on UI', /** Verifies end-to-end API and UI handling of partial wallet hints, explicit user budget period priority, and typed payload display overriding tampered text. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/pumi');
+
+    // 1) Partial wallet name ("Tiền mặt công ty" when only "Tiền mặt" exists) must clarify
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Tổng thu chi ví nguồn Tiền mặt công ty tháng này');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Nhập giao dịch thủ công' }),
+    ).toBeVisible();
+
+    // 2) Explicit prior-year budget period ("tháng 11/2025") must NOT open U302 for 11/2026
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Gợi ý ngân sách tháng 11/2025 cho Ăn uống');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      page.getByText(/2025-11-01.*2025-11-30/).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Mở Phân bổ để kiểm tra' }),
+    ).toHaveCount(0);
+
+    // 4) Even if response.message is tampered ("tiền vào 200.000 ₫, tiền ra 500.000 ₫" + wrong period), UI builds exclusively from typed backend payload
+    await page.route(
+      '**/api/v1/pumi/assistant/query',
+      /** Injects a deceptive response.message alongside authoritative typed answer fields to verify UI builds purely from typed payload. @param route Playwright route. @returns Promise settling after response fulfillment. */ async (
+        route,
+      ) => {
+        if (route.request().method() === 'POST') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              kind: 'answer',
+              message:
+                'Kỳ 01/10/2026–05/10/2026: tiền vào 200.000 ₫, tiền ra 500.000 ₫.',
+              usageToday: 3,
+              answer: {
+                scopeLabel: 'Tất cả ví',
+                asOf: '2026-11-10T10:00:00+07:00',
+                startOn: '2026-11-10',
+                endOnInclusive: '2026-11-10',
+                totalIncomeVnd: 500000,
+                totalExpenseVnd: 200000,
+                unclassifiedExpenseVnd: 0,
+                goalExpenseVnd: 0,
+                hasUnknownData: false,
+                unknownReason: null,
+                wallets: [],
+              },
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    await page
+      .getByLabel('Yêu cầu của bạn')
+      .fill('Tổng thu chi ngày 10/11/2026');
+    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(
+      page.getByText(
+        /10\/11\/2026–10\/11\/2026\): Tổng thu 500\.000 ₫, tổng chi 200\.000 ₫/,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/tiền vào 200\.000/)).toHaveCount(0);
+    await expect(page.getByText(/01\/10\/2026/)).toHaveCount(0);
+  });
 });

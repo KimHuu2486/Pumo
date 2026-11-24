@@ -1,22 +1,106 @@
-/** Purpose: Render editable per-turn comparison without replacing earlier conversation results. */
-import { useId, type JSX } from 'react';
+/** Purpose: Render editable per-turn comparison supporting both backend API mode and local sandbox mode. */
+import { useId, useState, type JSX } from 'react';
+import { comparePumiAssistant } from '../../app/adapters/http/pumi-api';
+import { apiMode } from '../../app/data/api-client';
 import type { LedgerState } from '../../app/models/index';
 import type { PumiComparisonState } from './pumi-chat-context';
-import { comparePumi, type PumiResult } from '../../app/domain/phase2-pumi';
-/** Compare edited ranges using current owner ledger. @param props Current ledger and supported comparison. @returns Comparison controls. */
+import {
+  comparePumi,
+  formatCompareFromPayload,
+  type PumiResult,
+} from '../../app/domain/phase2-pumi';
+
+/** Compare edited ranges using the backend Pumi endpoint in API mode or shared selectors in sandbox mode.
+ * @param props Current ledger, comparison range state, change handler and optional auth token/usage callback.
+ * @returns Comparison controls.
+ */
 export function PumiComparison({
   ledger,
   result,
   state,
   onChange,
+  token = '',
+  onUsageUpdate,
 }: {
   ledger: LedgerState;
   result: Extract<PumiResult, { kind: 'compare' }>;
   state: PumiComparisonState;
   onChange: (patch: Partial<PumiComparisonState>) => void;
+  token?: string;
+  onUsageUpdate?: (count: number) => void;
 }): JSX.Element {
   const prefix = useId();
-  const { first, second, comparisonPurpose, comparison, error } = state;
+  const [busy, setBusy] = useState(false);
+  const { first, second, comparison, error } = state;
+  const comparisonPurpose = state.comparisonPurpose ?? result.purposeId ?? '';
+  const comparisonSource = state.comparisonSource ?? result.sourceId ?? '';
+
+  /** Executes the two-period comparison on backend (API mode) or local selectors (sandbox mode).
+   * @returns Promise that settles after updating comparison output.
+   */
+  async function runComparison(): Promise<void> {
+    if (busy) return;
+    if (apiMode) {
+      const requestId = state.requestId ?? crypto.randomUUID();
+      if (!state.requestId) {
+        onChange({ requestId });
+      }
+      setBusy(true);
+      try {
+        const response = await comparePumiAssistant(token, requestId, {
+          firstFrom: first.from,
+          firstTo: first.to,
+          secondFrom: second.from,
+          secondTo: second.to,
+          sourceWalletId: comparisonSource || null,
+          purposeWalletId: comparisonPurpose || null,
+        });
+        onUsageUpdate?.(response.usageToday);
+        onChange({
+          requestId,
+          comparison: response.compare
+            ? formatCompareFromPayload(response.compare)
+            : response.message,
+          scopeLabel: response.compare?.scopeLabel ?? state.scopeLabel,
+          compareFacts: response.compare ?? undefined,
+          error: '',
+        });
+      } catch (caught) {
+        onChange({
+          requestId,
+          error:
+            caught instanceof Error
+              ? caught.message
+              : 'Chưa so sánh được hai khoảng ngày.',
+          comparison: '',
+          compareFacts: undefined,
+        });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    try {
+      onChange({
+        comparison: comparePumi(
+          ledger,
+          first,
+          second,
+          comparisonPurpose || undefined,
+          comparisonSource || undefined,
+        ),
+        error: '',
+      });
+    } catch (caught) {
+      onChange({
+        error:
+          caught instanceof Error ? caught.message : 'Khoảng ngày không hợp lệ',
+        comparison: '',
+      });
+    }
+  }
+
   return (
     <div>
       {error && <p role="alert">{error}</p>}
@@ -36,7 +120,9 @@ export function PumiComparison({
                     onChange({
                       first: { ...first, from: event.target.value },
                       comparison: '',
+                      compareFacts: undefined,
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -52,7 +138,9 @@ export function PumiComparison({
                     onChange({
                       first: { ...first, to: event.target.value },
                       comparison: '',
+                      compareFacts: undefined,
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -70,7 +158,9 @@ export function PumiComparison({
                     onChange({
                       second: { ...second, from: event.target.value },
                       comparison: '',
+                      compareFacts: undefined,
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
@@ -86,12 +176,49 @@ export function PumiComparison({
                     onChange({
                       second: { ...second, to: event.target.value },
                       comparison: '',
+                      compareFacts: undefined,
                       error: '',
+                      requestId: crypto.randomUUID(),
                     })
                 }
               />
             </div>
           </div>
+          <label htmlFor={`${prefix}-comparison-source`}>Nguồn so sánh</label>
+          <select
+            id={`${prefix}-comparison-source`}
+            value={comparisonSource}
+            onChange={
+              /** Select a real source wallet scope for both ranges. @param event Source selection. @returns Nothing. */ (
+                event,
+              ) => {
+                onChange({
+                  comparisonSource: event.target.value,
+                  comparison: '',
+                  compareFacts: undefined,
+                  error: '',
+                  requestId: crypto.randomUUID(),
+                });
+              }
+            }
+          >
+            <option value="">Tất cả ví nguồn</option>
+            {ledger.sources
+              .filter(
+                /** Offer existing source wallets. @param item Owner source wallet. @returns Eligibility. */ (
+                  item,
+                ) => item.status !== 'deleted',
+              )
+              .map(
+                /** Render a source wallet filter. @param item Owner source wallet. @returns Option. */ (
+                  item,
+                ) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ),
+              )}
+          </select>
           <label htmlFor={`${prefix}-comparison-purpose`}>
             Mục đích so sánh
           </label>
@@ -105,7 +232,9 @@ export function PumiComparison({
                 onChange({
                   comparisonPurpose: event.target.value,
                   comparison: '',
+                  compareFacts: undefined,
                   error: '',
+                  requestId: crypto.randomUUID(),
                 });
               }
             }
@@ -129,33 +258,60 @@ export function PumiComparison({
           </select>
           <button
             className="button-primary"
+            disabled={busy}
             onClick={
-              /** Recalculate edited ranges from current ledger. @returns No value. */ () => {
-                try {
-                  onChange({
-                    comparison: comparePumi(
-                      ledger,
-                      first,
-                      second,
-                      comparisonPurpose || undefined,
-                    ),
-                    error: '',
-                  });
-                } catch (error) {
-                  onChange({
-                    error:
-                      error instanceof Error
-                        ? error.message
-                        : 'Khoảng ngày không hợp lệ',
-                    comparison: '',
-                  });
-                }
+              /** Recalculate edited ranges from backend or current ledger. @returns No value. */ () => {
+                void runComparison();
               }
             }
           >
-            So sánh
+            {busy ? 'Đang so sánh…' : 'So sánh'}
           </button>
           {comparison && <p>{comparison}</p>}
+          {state.compareFacts && (
+            <dl className="pumi-facts" aria-label="Dữ kiện so sánh">
+              <dt>Phạm vi</dt>
+              <dd>{state.compareFacts.scopeLabel}</dd>
+              <dt>
+                Kỳ đầu ({state.compareFacts.firstFrom} →{' '}
+                {state.compareFacts.firstTo})
+              </dt>
+              <dd>
+                {state.compareFacts.firstExpenseVnd.toLocaleString('vi-VN')} ₫
+              </dd>
+              <dt>
+                Kỳ sau ({state.compareFacts.secondFrom} →{' '}
+                {state.compareFacts.secondTo})
+              </dt>
+              <dd>
+                {state.compareFacts.secondExpenseVnd.toLocaleString('vi-VN')} ₫
+              </dd>
+              <dt>Chênh lệch</dt>
+              <dd>
+                {state.compareFacts.differenceVnd > 0
+                  ? `Tăng +${state.compareFacts.differenceVnd.toLocaleString('vi-VN')} ₫`
+                  : state.compareFacts.differenceVnd < 0
+                    ? `Giảm ${state.compareFacts.differenceVnd.toLocaleString('vi-VN')} ₫`
+                    : 'Không đổi 0 ₫'}
+                {!state.compareFacts.baseIsZero &&
+                state.compareFacts.changePercent !== null &&
+                state.compareFacts.changePercent !== undefined
+                  ? ` (${state.compareFacts.changePercent > 0 ? '+' : ''}${state.compareFacts.changePercent.toFixed(1)}%)`
+                  : state.compareFacts.baseIsZero
+                    ? ' (Kỳ gốc bằng 0, không tính %)'
+                    : ''}
+              </dd>
+              {state.compareFacts.hasIncompleteData && (
+                <>
+                  <dt>Trạng thái dữ liệu</dt>
+                  <dd>
+                    {state.compareFacts.incompleteReason ??
+                      'Chưa đầy đủ (ví đang chờ đối soát)'}
+                  </dd>
+                </>
+              )}
+            </dl>
+          )}
         </>
       )}
     </div>

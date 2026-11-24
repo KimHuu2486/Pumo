@@ -38,8 +38,14 @@ namespace Pumo.Pumi.Migrations
                     b.Property<bool>("Cancelled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("CandidatesJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset?>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GoalId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool?>("IsExpense")
                         .HasColumnType("boolean");
@@ -47,10 +53,22 @@ namespace Pumo.Pumi.Migrations
                     b.Property<string>("Merchant")
                         .HasColumnType("text");
 
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("OccurredDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("PurposeWalletId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly?>("ReceiptDate")
                         .HasColumnType("date");
 
                     b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceWalletId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Text")
@@ -74,6 +92,50 @@ namespace Pumo.Pumi.Migrations
                         .IsUnique();
 
                     b.ToTable("drafts", "pumi");
+                });
+
+            modelBuilder.Entity("Pumo.Pumi.PumiInteraction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PromptText")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "BusinessDate");
+
+                    b.HasIndex("UserId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("interactions", "pumi");
                 });
 #pragma warning restore 612, 618
         }
