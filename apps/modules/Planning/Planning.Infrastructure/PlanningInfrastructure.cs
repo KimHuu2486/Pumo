@@ -286,7 +286,7 @@ public static class PlanningModule
         services.AddScoped<IWalletBudgetCalendar>(sp => sp.GetRequiredService<PlanningService>());
         services.AddScoped<IIntegrationEventHandler<SourceWalletArchivedEvent>, RebalanceOnSourceArchive>();
         services.AddScoped<GoalService>();
-        services.AddScoped<IPlanningQueryFacade>(sp => sp.GetRequiredService<GoalService>());
+        services.AddScoped<IPlanningQueryFacade, PlanningQueryFacade>();
         services.AddScoped<IPlanningCommandFacade>(sp => sp.GetRequiredService<GoalService>());
         services.AddScoped<BudgetPlanProcessor>();
         services.AddScoped<PlanningWorkflow>();

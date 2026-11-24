@@ -91,6 +91,15 @@ public interface ILedgerQueryFacade
     Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default);
     Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default);
     Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default);
+    Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default);
+    Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default);
+    Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
+        Guid userId,
+        DateOnly startOn,
+        DateOnly endOnExclusive,
+        Guid? sourceWalletId = null,
+        Guid? purposeWalletId = null,
+        CancellationToken ct = default);
 }
 
 /// <summary>Write facade exposing atomic Ledger entry mutations to cross-module application workflows.</summary>

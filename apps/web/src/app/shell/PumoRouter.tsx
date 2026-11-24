@@ -534,15 +534,18 @@ function GuardedRouteView({
   function handleOpenBudgetSuggestion(suggestion: {
     purposeId: string;
     amount: number;
+    actionKind?: 'allocate' | 'transfer';
+    fromPurposeId?: string;
   }): void {
-    navigate(
-      '/budgets',
-      new URLSearchParams({
-        action: 'allocate',
-        purposeId: suggestion.purposeId,
-        amount: String(suggestion.amount),
-      }),
-    );
+    const params = new URLSearchParams({
+      action: suggestion.actionKind ?? 'allocate',
+      purposeId: suggestion.purposeId,
+      amount: String(suggestion.amount),
+    });
+    if (suggestion.fromPurposeId) {
+      params.set('fromPurposeId', suggestion.fromPurposeId);
+    }
+    navigate('/budgets', params);
   }
 
   if (path === '/mod/login') {
@@ -721,6 +724,11 @@ function GuardedRouteView({
               : 'budgets'
         }
         initialPurposeId={query.get('purposeId') ?? undefined}
+        initialAction={
+          query.get('action') === 'transfer' ? 'transfer' : undefined
+        }
+        initialFromPurposeId={query.get('fromPurposeId') ?? undefined}
+        initialAmount={query.get('amount') ?? undefined}
         onQuickAllocate={openAllocation}
       />
     );

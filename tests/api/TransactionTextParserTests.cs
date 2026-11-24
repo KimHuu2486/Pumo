@@ -1,0 +1,51 @@
+// Purpose: Verify deterministic Vietnamese text parsing for amounts, directions, dates, notes and date ranges.
+using Pumo.Pumi;
+using Xunit;
+
+namespace Pumo.Api.Tests;
+
+public sealed class TransactionTextParserTests
+{
+    [Theory]
+    [InlineData("chi ăn trưa 45k", 45000L, true)]
+    [InlineData("thu 1,5 triệu", 1500000L, false)]
+    [InlineData("20 nghìn", 20000L, null)]
+    [InlineData("chi chưa rõ số tiền", null, true)]
+    [InlineData("Hôm nay chi 50.000 tiền mặt ăn trưa", 50000L, true)]
+    [InlineData("chi 35000 ăn sáng", 35000L, true)]
+    public void RecognizesAmountAndDirectionIndependently(string text, long? amount, bool? isExpense)
+    {
+        Assert.Equal((amount, isExpense), TransactionTextParser.Parse(text));
+    }
+
+    [Fact]
+    public void ExtractsVietnameseDatesAndNotesAccurately()
+    {
+        var today = new DateOnly(2026, 11, 23);
+
+        var yesterday = TransactionTextParser.ParseDetails("Hôm qua chi 45k ăn bún chả", today);
+        Assert.Equal(45000L, yesterday.AmountVnd);
+        Assert.True(yesterday.IsExpense);
+        Assert.Equal(new DateOnly(2026, 11, 22), yesterday.OccurredDate);
+        Assert.Contains("ăn bún chả", yesterday.Note, StringComparison.OrdinalIgnoreCase);
+
+        var explicitDate = TransactionTextParser.ParseDetails("Ngày 15/11/2026 thu 2 triệu thưởng", today);
+        Assert.Equal(2000000L, explicitDate.AmountVnd);
+        Assert.False(explicitDate.IsExpense);
+        Assert.Equal(new DateOnly(2026, 11, 15), explicitDate.OccurredDate);
+    }
+
+    [Fact]
+    public void ExtractsComparisonAndCashflowDateRanges()
+    {
+        var today = new DateOnly(2026, 11, 23);
+        var compareRanges = TransactionTextParser.ExtractDateRanges("So sánh chi 01–05/11 và 06–11/11", today);
+        Assert.Equal(2, compareRanges.Count);
+        Assert.Equal((new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 5)), compareRanges[0]);
+        Assert.Equal((new DateOnly(2026, 11, 6), new DateOnly(2026, 11, 11)), compareRanges[1]);
+
+        var monthRanges = TransactionTextParser.ExtractDateRanges("Tổng thu chi tháng này", today);
+        Assert.Single(monthRanges);
+        Assert.Equal((new DateOnly(2026, 11, 1), today), monthRanges[0]);
+    }
+}

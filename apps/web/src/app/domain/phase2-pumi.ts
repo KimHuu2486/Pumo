@@ -1,4 +1,9 @@
 /** Purpose: Prepare editable Pumi drafts and answer supported samples from shared finance selectors. */
+import type {
+  ApiPumiAnswerDto,
+  ApiPumiCompareDto,
+  ApiPumiSuggestionDto,
+} from '../adapters/http/pumi-api';
 import { dateSchema, type LedgerState } from '../models/index';
 import { addCalendarDays, getScenarioDate, MIN_REPORT_DATE } from './dates';
 import {
@@ -7,6 +12,13 @@ import {
   getLedgerSourceBalance,
   getLedgerSummary,
 } from './phase2-selectors';
+export interface PumiNamedChoice {
+  id: string;
+  name: string;
+  kind: string;
+  balanceOrRemainingVnd?: number | null;
+  isUncertain?: boolean | null;
+}
 export interface PumiDraftInput {
   type?: 'recordExpense' | 'recordIncome';
   amount: number;
@@ -16,21 +28,43 @@ export interface PumiDraftInput {
   date: string;
   note: string;
   origin: 'pumi';
+  expiresAt?: string | null;
+  missingFields?: string[];
+  candidateSources?: PumiNamedChoice[];
+  candidatePurposes?: PumiNamedChoice[];
+  candidateGoals?: PumiNamedChoice[];
 }
 export type PumiResult =
   | { kind: 'draft'; draft: PumiDraftInput; message: string }
-  | { kind: 'clarify'; message: string }
+  | {
+      kind: 'clarify';
+      message: string;
+      candidateWallets?: PumiNamedChoice[];
+      candidatePurposes?: PumiNamedChoice[];
+      candidateGoals?: PumiNamedChoice[];
+    }
   | {
       kind: 'answer';
       message: string;
       canAllocate?: boolean;
-      allocation?: { purposeId: string; amount: number };
+      allocation?: {
+        purposeId: string;
+        amount: number;
+        actionKind?: 'allocate' | 'transfer';
+        fromPurposeId?: string;
+      };
+      answerFacts?: ApiPumiAnswerDto;
+      suggestionFacts?: ApiPumiSuggestionDto;
     }
   | {
       kind: 'compare';
       message: string;
       first: { from: string; to: string };
       second: { from: string; to: string };
+      sourceId?: string;
+      purposeId?: string;
+      scopeLabel?: string;
+      compareFacts?: ApiPumiCompareDto;
     };
 /** Normalize only documented sample variations. @param input User text. @returns Case and whitespace normalized text. */
 function normalize(input: string): string {
@@ -226,12 +260,13 @@ export function queryPumi(ledger: LedgerState, text: string): PumiResult {
       'Câu này chưa nằm trong mẫu hỗ trợ. Hãy chọn câu mẫu hoặc nhập giao dịch thủ công; Pumi chưa xác định được yêu cầu.',
   };
 }
-/** Compare two editable inclusive ranges using the same report selectors. @param ledger Current ledger. @param first First range. @param second Second range. @param purposeId Optional expense category. @returns Monetary difference; no percentage when base is zero. */
+/** Compare two editable inclusive ranges using the same report selectors. @param ledger Current ledger. @param first First range. @param second Second range. @param purposeId Optional expense category. @param sourceId Optional source wallet filter. @returns Monetary difference; no percentage when base is zero. */
 export function comparePumi(
   ledger: LedgerState,
   first: { from: string; to: string },
   second: { from: string; to: string },
   purposeId?: string,
+  sourceId?: string,
 ): string {
   const maxDate = getScenarioDate();
   for (const range of [first, second])
@@ -244,6 +279,15 @@ export function comparePumi(
     )
       throw new Error('Khoảng ngày không hợp lệ hoặc vượt ngày kịch bản');
   if (
+    sourceId &&
+    !ledger.sources.some(
+      /** Validate the selected source wallet. @param item Owner source wallet. @returns Match flag. */ (
+        item,
+      ) => item.id === sourceId && item.status !== 'deleted',
+    )
+  )
+    throw new Error('Ví nguồn không tồn tại trong sổ hiện tại');
+  if (
     purposeId &&
     !ledger.purposes.some(
       /** Validate the selected expense category. @param item Owner purpose. @returns Match flag. */ (
@@ -252,8 +296,8 @@ export function comparePumi(
     )
   )
     throw new Error('Mục đích không tồn tại trong sổ hiện tại');
-  const previous = getLedgerReport(ledger, { ...first, purposeId });
-  const current = getLedgerReport(ledger, { ...second, purposeId });
+  const previous = getLedgerReport(ledger, { ...first, purposeId, sourceId });
+  const current = getLedgerReport(ledger, { ...second, purposeId, sourceId });
   const a = previous.expense,
     b = current.expense,
     difference = b - a;
@@ -283,5 +327,160 @@ export function comparePumi(
       ) => `${group.name}: ${group.delta > 0 ? '+' : ''}${money(group.delta)}`,
     )
     .join('; ');
-  return `Kỳ đầu ${money(a)}; kỳ sau ${money(b)}; chênh lệch ${money(difference)}.${a === 0 ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${((difference / a) * 100).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${purposeId ? 'mục đích đã chọn' : 'toàn bộ ví'}; đã loại chuyển nội bộ.`;
+  const scopeDesc =
+    purposeId && sourceId
+      ? 'ví nguồn và mục đích đã chọn'
+      : sourceId
+        ? 'ví nguồn đã chọn'
+        : purposeId
+          ? 'mục đích đã chọn'
+          : 'toàn bộ ví';
+  return `Kỳ đầu ${money(a)}; kỳ sau ${money(b)}; chênh lệch ${money(difference)}.${a === 0 ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${((difference / a) * 100).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${scopeDesc}; đã loại chuyển nội bộ.`;
+}
+
+/** Formats YYYY-MM-DD into Vietnamese dd/MM/yyyy date notation.
+ * @param isoDate Calendar date string YYYY-MM-DD.
+ * @returns Formatted dd/MM/yyyy string.
+ */
+function formatIsoDateVi(isoDate: string): string {
+  const parts = isoDate.slice(0, 10).split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : isoDate;
+}
+
+/** Formats an ISO timestamp into Vietnam UTC+7 dd/MM/yyyy HH:mm notation.
+ * @param iso ISO-8601 timestamp string.
+ * @returns Formatted UTC+7 timestamp label.
+ */
+function formatVietnamTimestamp(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const shifted = new Date(ms + 7 * 60 * 60 * 1000);
+  const dd = String(shifted.getUTCDate()).padStart(2, '0');
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = shifted.getUTCFullYear();
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const min = String(shifted.getUTCMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+}
+
+/** Formats an authoritative U503 balance or cashflow answer directly from typed backend fields.
+ * @param answer Typed backend answer payload.
+ * @returns Authoritative Vietnamese display text.
+ */
+export function formatAnswerFromPayload(answer: ApiPumiAnswerDto): string {
+  const isCashflow =
+    answer.totalIncomeVnd !== null || answer.totalExpenseVnd !== null;
+  if (isCashflow) {
+    const start = answer.startOn ? formatIsoDateVi(answer.startOn) : '';
+    const end = answer.endOnInclusive
+      ? formatIsoDateVi(answer.endOnInclusive)
+      : '';
+    const rangeLabel = start && end ? `${start}–${end}` : '';
+    const inc = answer.totalIncomeVnd ?? 0;
+    const exp = answer.totalExpenseVnd ?? 0;
+    const hasEntries =
+      inc > 0 ||
+      exp > 0 ||
+      answer.unclassifiedExpenseVnd > 0 ||
+      answer.goalExpenseVnd > 0;
+    if (!hasEntries && !answer.hasUnknownData) {
+      return `${answer.scopeLabel} (${rangeLabel}): Không phát sinh giao dịch trong phạm vi đã chọn.`;
+    }
+    const parts = [
+      `${answer.scopeLabel} (${rangeLabel}): Tổng thu ${money(inc)}, tổng chi ${money(exp)} (đã loại chuyển nội bộ).`,
+    ];
+    if (answer.unclassifiedExpenseVnd > 0 || answer.goalExpenseVnd > 0) {
+      parts.push(
+        `Trong đó chi chưa phân loại ${money(answer.unclassifiedExpenseVnd)}, chi bằng tiền mục tiêu ${money(answer.goalExpenseVnd)}.`,
+      );
+    }
+    if (answer.hasUnknownData && answer.unknownReason) {
+      parts.push(answer.unknownReason);
+    }
+    return parts.join(' ');
+  }
+
+  if (answer.wallets.length === 0) {
+    return answer.unknownReason ?? 'Chưa có dữ liệu ví để hiển thị.';
+  }
+
+  const walletParts = answer.wallets.map(
+    /** Renders one wallet balance or purpose remaining summary from typed fields. @param w Typed wallet fact DTO. @returns Vietnamese summary string. */ (
+      w,
+    ) => {
+      if (w.walletKind === 'purpose') {
+        return w.isUnknown
+          ? `${w.name}: ${w.statusNote ?? 'chưa xác nhận'}`
+          : `${w.name} (${w.statusNote ?? ''}): thực cấp ${money(w.allocatedVnd ?? 0)}, đã chi ${money(w.spentVnd ?? 0)}, còn lại ${money(w.remainingVnd ?? 0)}.`;
+      }
+      if (w.isUnknown) {
+        return `${w.name}: chưa xác nhận số dư (${w.statusNote ?? 'chờ đối soát'}).`;
+      }
+      const timeNote = w.asOf
+        ? ` (cập nhật lúc ${formatVietnamTimestamp(w.asOf)})`
+        : '';
+      return `${w.name}: ${money(w.balanceVnd ?? 0)}${timeNote}.`;
+    },
+  );
+  let text = walletParts.join(' ');
+  if (
+    answer.hasUnknownData &&
+    answer.unknownReason &&
+    !text.includes(answer.unknownReason)
+  ) {
+    text = `${text} ${answer.unknownReason}`;
+  }
+  return text;
+}
+
+/** Formats an authoritative U504 comparison summary strictly from typed backend fields.
+ * @param compare Typed backend comparison payload.
+ * @returns Authoritative Vietnamese comparison summary.
+ */
+export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
+  const firstRange = `${formatIsoDateVi(compare.firstFrom)}–${formatIsoDateVi(compare.firstTo)}`;
+  const secondRange = `${formatIsoDateVi(compare.secondFrom)}–${formatIsoDateVi(compare.secondTo)}`;
+  const diffSign = compare.differenceVnd > 0 ? '+' : '';
+  const parts = [
+    `So sánh trên cùng phạm vi (${compare.scopeLabel}, đã loại chuyển nội bộ): Kỳ đầu (${firstRange}) chi ${money(compare.firstExpenseVnd)}; kỳ sau (${secondRange}) chi ${money(compare.secondExpenseVnd)}; chênh lệch ${diffSign}${money(compare.differenceVnd)}.`,
+    compare.baseIsZero
+      ? 'Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm.'
+      : `Biến động ${compare.changePercent !== null ? compare.changePercent.toFixed(1) : '0.0'}%.`,
+  ];
+  if (compare.contributions.length > 0) {
+    const top = compare.contributions
+      .slice(0, 3)
+      .map(
+        /** Formats one contribution delta item. @param c Typed contribution fact DTO. @returns Formatted contribution text. */ (
+          c,
+        ) => `${c.name}: ${c.deltaVnd > 0 ? '+' : ''}${money(c.deltaVnd)}`,
+      )
+      .join('; ');
+    parts.push(`Các khoản đóng góp chính: ${top}.`);
+  }
+  if (compare.unclassifiedExpenseVnd > 0 || compare.goalExpenseVnd > 0) {
+    parts.push(
+      `Lưu ý gồm chi chưa phân loại (${money(compare.unclassifiedExpenseVnd)}) và chi bằng tiền mục tiêu (${money(compare.goalExpenseVnd)}).`,
+    );
+  }
+  if (compare.hasIncompleteData && compare.incompleteReason) {
+    parts.push(compare.incompleteReason);
+  }
+  return parts.join(' ').trim();
+}
+
+/** Formats an authoritative U505 budget suggestion strictly from typed backend fields.
+ * @param suggestion Typed backend budget suggestion payload.
+ * @returns Authoritative Vietnamese suggestion message.
+ */
+export function formatSuggestionFromPayload(
+  suggestion: ApiPumiSuggestionDto,
+): string {
+  if (!suggestion.canApply) {
+    return suggestion.basis;
+  }
+  const source = suggestion.fromPurposeId
+    ? `từ phần chưa chi của ${suggestion.fromPurposeName ?? ''}`
+    : 'từ tiền chưa phân bổ';
+  return `Gợi ý điều chỉnh ${money(suggestion.suggestedAmountVnd ?? 0)} ${source} sang ${suggestion.targetPurposeName ?? ''}. Căn cứ: ${suggestion.basis} Mở Phân bổ để kiểm tra và xác nhận.`;
 }

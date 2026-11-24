@@ -32,6 +32,9 @@ interface PlanningProps {
   dispatch: (command: FinanceCommand) => Promise<void>;
   section?: 'budgets' | 'goals' | 'history';
   initialPurposeId?: string;
+  initialAction?: 'transfer';
+  initialFromPurposeId?: string;
+  initialAmount?: string;
   onQuickAllocate?: (purposeId?: string) => void;
 }
 
@@ -75,15 +78,24 @@ export function PlanningWorkspace({
   dispatch,
   section = 'budgets',
   initialPurposeId,
+  initialAction,
+  initialFromPurposeId,
+  initialAmount,
   onQuickAllocate,
 }: PlanningProps): JSX.Element {
-  const [mode, setMode] = useState<PlanningMode>(null);
+  const [mode, setMode] = useState<PlanningMode>(
+    initialAction === 'transfer' ? 'transfer' : null,
+  );
   const [selected, setSelected] = useState('');
   const [draft, setDraft] = useState({
     name: '',
-    amount: '',
-    target: '',
-    source: '',
+    amount: initialAction === 'transfer' && initialAmount ? initialAmount : '',
+    target:
+      initialAction === 'transfer' && initialPurposeId ? initialPurposeId : '',
+    source:
+      initialAction === 'transfer' && initialFromPurposeId
+        ? initialFromPurposeId
+        : '',
     date: addCalendarDays(ledger.period.end, 1),
     cadence: 'month',
     color: '#00583b',
