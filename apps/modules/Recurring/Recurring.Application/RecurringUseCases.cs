@@ -67,12 +67,12 @@ public sealed class RecurringService(
     INotificationPublisher notifications) : IRecurringQueryFacade
 {
     public Task<List<Guid>> ListOwnersDueAsync(CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ListOwnersDueAsync");
+        store.ListOwnersDueAsync(BusinessCalendar.Today(clock).AddDays(7), ct);
 
     public Task<List<ScheduleSummary>> ListSchedulesAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ListSchedulesAsync");
+        store.ListSchedulesAsync(userId, ct);
 
-    public Task<Guid> CreateAsync(
+    public async Task<Guid> CreateAsync(
         Guid userId,
         string name,
         long amount,
@@ -84,8 +84,17 @@ public sealed class RecurringService(
         CancellationToken ct = default,
         int interval = 1,
         Guid? expectedSourceId = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.CreateAsync");
+    {
+        var today = BusinessCalendar.Today(clock);
+        var details = new ScheduleDetails(
+            name, amount, isExpense, frequency, firstDueOn,
+            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
+        new ScheduleInputValidator(today).ValidateAndThrow(details);
+        var schedule = new Schedule(Guid.NewGuid(), userId, details);
+        await store.AddScheduleAsync(schedule, ct);
+        await store.SaveChangesAsync(ct);
+        return schedule.Id;
+    }
 
     public Task UpdateAsync(
         Guid userId,
@@ -100,40 +109,182 @@ public sealed class RecurringService(
         CancellationToken ct = default,
         int interval = 1,
         Guid? expectedSourceId = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.UpdateAsync");
+    {
+        var details = new ScheduleDetails(
+            name, amount, isExpense, frequency, firstDueOn,
+            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
+        new ScheduleInputValidator(new DateOnly(1900, 1, 1)).ValidateAndThrow(details);
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var schedule = await store.FindScheduleAsync(userId, id, excludeDeleted: true, token)
+                ?? throw new RecurringRuleException("Không tìm thấy lịch.");
+
+            var today = BusinessCalendar.Today(clock);
+            var (retainedDates, replacedIds) = await store.RemoveFuturePendingOccurrencesAsync(id, today, token);
+            foreach (var occurrenceId in replacedIds)
+            {
+                await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
+            }
+
+            schedule.Revise(details);
+            while (schedule.NextDueOn <= today)
+            {
+                schedule.AdvanceDueDate();
+            }
+
+            var retained = retainedDates.ToHashSet();
+            while (retained.Contains(schedule.NextDueOn))
+            {
+                schedule.AdvanceDueDate();
+            }
+
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+    }
 
     public Task GenerateAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.GenerateAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            var today = BusinessCalendar.Today(clock);
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var until = today.AddDays(7);
+            var existing = await store.FindScheduledDatesWithinAsync(userId, until, token);
+            var dueSchedules = await store.FindDueActiveSchedulesAsync(userId, until, token);
+
+            foreach (var schedule in dueSchedules)
+            {
+                while (schedule.NextDueOn <= until)
+                {
+                    if (existing.Add((schedule.Id, schedule.NextDueOn)))
+                    {
+                        await store.AddOccurrenceAsync(new Occurrence
+                        {
+                            Id = Guid.NewGuid(),
+                            UserId = userId,
+                            ScheduleId = schedule.Id,
+                            DueOn = schedule.NextDueOn,
+                            IsExpense = schedule.IsExpense,
+                            ExpectedAmountVnd = schedule.ExpectedAmountVnd,
+                            SuggestedPurposeId = schedule.SuggestedPurposeId,
+                            RequiredGoalId = schedule.RequiredGoalId,
+                            ExpectedSourceId = schedule.ExpectedSourceId,
+                            Name = schedule.Name
+                        }, token);
+                    }
+
+                    schedule.AdvanceDueDate();
+                }
+            }
+
+            await store.SaveChangesAsync(token);
+
+            var notices = await store.ListPendingOccurrencesDueUntilAsync(userId, until, token);
+            foreach (var occurrence in notices)
+            {
+                var kind = occurrence.DueOn < today ? NotificationKinds.Overdue
+                    : occurrence.DueOn == today ? NotificationKinds.Due : NotificationKinds.Upcoming;
+                var title = kind == NotificationKinds.Overdue ? "Khoản định kỳ đã quá hạn"
+                    : kind == NotificationKinds.Due ? "Khoản định kỳ đến hạn hôm nay" : "Khoản định kỳ sắp đến hạn";
+
+                await notifications.PublishAsync(new NotificationRequest(
+                    userId,
+                    kind,
+                    $"occurrence:{occurrence.Id}:{kind}",
+                    title,
+                    $"{occurrence.Name} · {occurrence.ExpectedAmountVnd:N0} đ · đến hạn {occurrence.DueOn:dd/MM/yyyy}",
+                    "occurrence",
+                    occurrence.Id), token);
+            }
+        }, ct: ct);
 
     public Task<List<OccurrenceSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ListAsync");
+        store.ListOccurrencesAsync(userId, ct);
 
     public Task SetStatusAsync(Guid userId, Guid id, string status, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.SetStatusAsync");
+    {
+        new ScheduleStatusValidator().ValidateAndThrow(status);
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var schedule = await store.FindScheduleAsync(userId, id, excludeDeleted: false, token)
+                ?? throw new RecurringRuleException("Không tìm thấy lịch.");
 
-    public Task<OccurrenceSummary> ConfirmInTransactionAsync(
+            var requested = ScheduleStatusCodes.Parse(status);
+            if (!schedule.ChangeStatus(requested))
+            {
+                return;
+            }
+
+            var today = BusinessCalendar.Today(clock);
+            if (requested == ScheduleStatus.Active)
+            {
+                while (schedule.NextDueOn < today)
+                {
+                    schedule.AdvanceDueDate();
+                }
+            }
+            else if (await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token) is DateOnly earliestDue)
+            {
+                schedule.NextDueOn = earliestDue;
+            }
+
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+    }
+
+    public async Task<OccurrenceSummary> ConfirmInTransactionAsync(
         Guid userId,
         Guid id,
         Guid transactionId,
         bool isExpense,
         Guid? goalId,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.ConfirmInTransactionAsync");
+    {
+        var occurrence = await store.FindOccurrenceAsync(userId, id, ct)
+            ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+
+        if (await store.IsTransactionUsedByOtherOccurrenceAsync(id, transactionId, ct))
+        {
+            throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+        }
+
+        occurrence.Confirm(transactionId, isExpense, goalId);
+        await store.SaveChangesAsync(ct);
+        await notifications.ResolveAsync(userId, "occurrence", occurrence.Id, ct);
+        return new OccurrenceSummary(
+            occurrence.Id, occurrence.ScheduleId, occurrence.DueOn, occurrence.IsExpense,
+            occurrence.ExpectedAmountVnd, occurrence.SuggestedPurposeId, occurrence.RequiredGoalId,
+            occurrence.TransactionId, occurrence.IsSkipped, occurrence.ExpectedSourceId, occurrence.Name);
+    }
 
     public Task UndoAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.UndoAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var occurrence = await store.FindOccurrenceAsync(userId, id, token)
+                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+            occurrence.UndoConfirmation();
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
 
     public Task SkipAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.SkipAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var occurrence = await store.FindOccurrenceAsync(userId, id, token)
+                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+            occurrence.Skip();
+            await store.SaveChangesAsync(token);
+            await notifications.ResolveAsync(userId, "occurrence", occurrence.Id, token);
+        }, ct: ct);
 
     public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.HasLinkedOccurrenceAsync");
+        store.HasLinkedOccurrenceAsync(userId, transactionId, ct);
 
     public Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.RecurringService.UnlinkTransactionAsync");
+        store.UnlinkTransactionAsync(userId, transactionId, ct);
 }
 
 /// <summary>Application workflow validating cross-module references and confirming occurrences via Contracts.</summary>
@@ -145,14 +296,28 @@ public sealed class OccurrenceWorkflow(
     IPlanningQueryFacade planningQueries,
     IPlanningCommandFacade planningCommands)
 {
-    public Task ValidateScheduleReferencesAsync(
+    public async Task ValidateScheduleReferencesAsync(
         Guid ownerId,
         Guid? suggestedPurposeId,
         Guid? requiredGoalId,
         Guid? expectedSourceId,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.OccurrenceWorkflow.ValidateScheduleReferencesAsync");
+    {
+        if (suggestedPurposeId is Guid purpose && !await ledgerQueries.IsPurposeActiveAsync(ownerId, purpose, ct))
+        {
+            throw new RecurringRuleException("Chọn ví mục đích đang hoạt động hoặc để trống.");
+        }
+
+        if (requiredGoalId is Guid goal && !await planningQueries.IsGoalActiveAsync(ownerId, goal, ct))
+        {
+            throw new RecurringRuleException("Chọn mục tiêu đang hoạt động hoặc để trống.");
+        }
+
+        if (expectedSourceId is Guid source && !await ledgerQueries.OwnsSourceWalletAsync(ownerId, source, ct))
+        {
+            throw new RecurringRuleException("Chọn ví nguồn của bạn hoặc để trống.");
+        }
+    }
 
     public Task<OccurrenceSummary> ConfirmExistingAsync(
         Guid ownerId,
@@ -160,7 +325,23 @@ public sealed class OccurrenceWorkflow(
         Guid transactionId,
         Guid? assignGoalId,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.OccurrenceWorkflow.ConfirmExistingAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            var entry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
+            if (entry.TransferId.HasValue)
+            {
+                throw new RecurringRuleException("Chuyển nội bộ không dùng để xác nhận kỳ.");
+            }
+
+            if (assignGoalId is Guid goalId && entry.GoalId != goalId)
+            {
+                entry = await ledgerCommands.AssignGoalInTransactionAsync(ownerId, entry.Id, goalId, token);
+                await planningCommands.ApplyGoalExpenseInTransactionAsync(ownerId, goalId, entry.Id, entry.AmountVnd, token);
+            }
+
+            return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
+        }, ct: ct);
 
     public Task<OccurrenceSummary> RecordAndConfirmAsync(
         Guid ownerId,
@@ -174,7 +355,19 @@ public sealed class OccurrenceWorkflow(
         DateTimeOffset occurredAt,
         string? note,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.OccurrenceWorkflow.RecordAndConfirmAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            var entryCommand = new RecordManualEntryCommand(
+                ownerId, requestId, sourceWalletId, purposeWalletId, isExpense, amountVnd, occurredAt, note, goalId);
+            var entry = await ledgerCommands.RecordManualEntryInTransactionAsync(entryCommand, token);
+            if (goalId is Guid selectedGoalId)
+            {
+                await planningCommands.ApplyGoalExpenseInTransactionAsync(ownerId, selectedGoalId, entry.Id, entry.AmountVnd, token);
+            }
+
+            return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
+        }, ct: ct);
 }
 
 /// <summary>Integration event handler that reopens any recurring occurrence linked to a deleted ledger entry.</summary>
@@ -182,5 +375,5 @@ public sealed class UnlinkOccurrenceOnEntryRemovedHandler(IRecurringStore store)
     : IIntegrationEventHandler<LedgerEntryRemovedEvent>
 {
     public Task HandleAsync(LedgerEntryRemovedEvent integrationEvent, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Recurring.UnlinkOccurrenceOnEntryRemovedHandler.HandleAsync");
+        store.UnlinkTransactionAsync(integrationEvent.UserId, integrationEvent.EntryId, ct);
 }
