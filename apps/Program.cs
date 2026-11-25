@@ -334,7 +334,19 @@ if (!string.IsNullOrWhiteSpace(connectionString) && app.Configuration.GetValue<b
     await scope.ServiceProvider.GetRequiredService<PumiDbContext>().Database.MigrateAsync();
 }
 
-// TODO (Identity): Enable moderator bootstrap after implementing its write use case.
+var bootstrapModEmail = app.Configuration["Mod:BootstrapEmail"];
+var bootstrapModPassword = app.Configuration["Mod:BootstrapPassword"];
+if (!string.IsNullOrWhiteSpace(connectionString) &&
+    !string.IsNullOrWhiteSpace(bootstrapModEmail) &&
+    !string.IsNullOrWhiteSpace(bootstrapModPassword))
+{
+    await using var seedScope = app.Services.CreateAsyncScope();
+    var bootstrapModName = app.Configuration["Mod:BootstrapName"] ?? "Quản trị viên Pumo";
+    await seedScope.ServiceProvider
+        .GetRequiredService<ModerationService>()
+        .EnsureBootstrapModeratorAsync(bootstrapModEmail, bootstrapModPassword, bootstrapModName);
+}
+
 app.Use((context, next) =>
 {
     // In-memory TestServer pipes omit RemoteIpAddress; treat them as local loopback proxy.
@@ -378,12 +390,8 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                await emailSender.SendAsync(
-                    Guid.NewGuid(),
-                    issued.Email,
-                    $"Pumo – Mã {purpose}",
-                    $"Mã xác minh để {purpose} Pumo là {issued.Code}. Mã có hiệu lực trong 5 phút.",
-                    timeout.Token);
+                await emailSender.SendAsync(Guid.NewGuid(), issued.Email, $"Pumo – Mã {purpose}",
+                    $"Mã xác minh để {purpose} Pumo là {issued.Code}. Mã có hiệu lực trong 5 phút.", timeout.Token);
             }
             catch (Exception error) when (error is HttpRequestException or InvalidOperationException or SocketException or IOException ||
                                           (error is OperationCanceledException && !ct.IsCancellationRequested))

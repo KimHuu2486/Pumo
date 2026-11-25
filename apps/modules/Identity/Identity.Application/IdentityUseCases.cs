@@ -77,27 +77,164 @@ public sealed class SessionService(
     IPasswordHasherPort hasher)
 {
     private const int EmailLockNamespace = 11;
+    private static string? dummyPasswordHash;
 
     /// <summary>Validates credentials and creates a revocable session.</summary>
-    public Task<SessionSummary?> LoginAsync(
+    public async Task<SessionSummary?> LoginAsync(
         string email,
         string password,
         bool moderator,
         CancellationToken ct = default,
         string? deviceId = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.SessionService.LoginAsync");
+    {
+        if (string.IsNullOrWhiteSpace(email) || !InputRules.CurrentPassword.Validate(password).IsValid)
+        {
+            return null;
+        }
 
-    /// <summary>Authenticates or provisions a User account via a verified Google ID token.</summary>
-    public Task<SessionSummary?> LoginGoogleAsync(
-        string subject,
-        string email,
-        string? displayName,
-        bool authoritativeEmail,
-        string deviceId,
+        email = email.Trim().ToLowerInvariant();
+        return await unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var now = clock.GetUtcNow();
+            var account = await store.FindAccountByEmailAsync(email, token);
+            var expectedRole = moderator ? AccountRole.Mod : AccountRole.User;
+            var candidateHash = account is { PasswordHash.Length: > 0 }
+                ? account.PasswordHash
+                : (dummyPasswordHash ??= hasher.Hash("dummy@pumo.invalid", "Pumo!TimingGuard2026"));
+            var passwordValid = hasher.Verify(email, candidateHash, password);
+            if (account is null || account.Locked || account.Role != expectedRole)
+            {
+                return null;
+            }
+
+            if (account.IsLockedOutAt(now))
+            {
+                throw new IdentityRuleException("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.");
+            }
+
+            if (!passwordValid)
+            {
+                account.RecordFailedLogin(now);
+                await store.SaveChangesAsync(token);
+                return null;
+            }
+
+            account.ClearLoginFailures();
+            return await IssueSessionAsync(account, deviceId, token);
+        }, ct: ct);
+    }
+
+    /// <summary>Lists active non-revoked sessions owned by the caller.</summary>
+    public async Task<IReadOnlyList<ActiveSessionSummary>> ListActiveAsync(
+        Guid accountId,
+        Guid currentSessionId,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.SessionService.LoginGoogleAsync");
+    {
+        var sessions = await store.ListActiveSessionsAsync(accountId, clock.GetUtcNow(), ct);
+        return sessions
+            .OrderByDescending(s => s.Id == currentSessionId)
+            .ThenByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.ExpiresAt)
+            .Select(s => new ActiveSessionSummary(
+                s.Id,
+                string.IsNullOrWhiteSpace(s.DeviceLabel) ? "Trình duyệt Web" : s.DeviceLabel,
+                s.CreatedAt,
+                s.ExpiresAt,
+                s.Id == currentSessionId))
+            .ToList();
+    }
+
+    public Task<SessionSummary?> LoginGoogleAsync(string subject, string email, string? displayName,
+        bool authoritativeEmail, string deviceId, CancellationToken ct)
+    {
+        email = email.Trim().ToLowerInvariant();
+        return unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(subject, 12, token);
+            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var account = await store.FindByGoogleSubjectAsync(subject, token);
+            if (account is null)
+            {
+                if (!authoritativeEmail)
+                {
+                    throw new IdentityRuleException("Đăng nhập bằng Google chỉ hỗ trợ tài khoản Gmail hoặc Google Workspace.");
+                }
+
+                account = await store.FindAccountByEmailAsync(email, token);
+                if (account is null)
+                {
+                    account = new Account { Id = Guid.NewGuid(), Email = email,
+                        Name = InputRules.Name.Validate(displayName).IsValid ? displayName!.Trim() : email.Split('@')[0] };
+                    await store.AddAccountAsync(account, token);
+                }
+                if (account.Role != AccountRole.User || account.Locked || account.GoogleSubject is not null) return null;
+                account.GoogleSubject = subject;
+            }
+            if (account.Role != AccountRole.User || account.Locked) return null;
+            return await IssueSessionAsync(account, deviceId, token);
+        }, ct: ct);
+    }
+
+    private async Task<SessionSummary> IssueSessionAsync(Account account, string? deviceId, CancellationToken token)
+    {
+        var now = clock.GetUtcNow();
+        var session = new Session
+        {
+            Id = Guid.NewGuid(),
+            AccountId = account.Id,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(account.Role == AccountRole.Mod ? 1 : 30)
+        };
+
+        if (!string.IsNullOrEmpty(deviceId))
+        {
+            var scopedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.device.v1:{account.Id:N}:{deviceId}")));
+            var known = await store.FindKnownDeviceAsync(account.Id, scopedHash, token);
+            if (known is null)
+            {
+                var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)));
+                known = await store.FindKnownDeviceAsync(account.Id, legacyHash, token);
+                if (known is not null)
+                {
+                    known.DeviceHash = scopedHash;
+                }
+            }
+
+            if (known is null)
+            {
+                var hasPreviousDevice = await store.HasAnyKnownDeviceAsync(account.Id, token);
+                var device = new KnownDevice
+                {
+                    Id = Guid.NewGuid(),
+                    AccountId = account.Id,
+                    DeviceHash = scopedHash,
+                    FirstSeenAt = now,
+                    LastSeenAt = now
+                };
+                await store.AddKnownDeviceAsync(device, token);
+                if (hasPreviousDevice)
+                {
+                    await notifications.PublishAsync(new NotificationRequest(
+                        account.Id,
+                        NotificationKinds.NewDevice,
+                        $"device:{device.Id}",
+                        "Đăng nhập từ trình duyệt mới",
+                        "Tài khoản Pumo vừa đăng nhập từ một trình duyệt chưa được ghi nhận. Nếu bạn không thực hiện, hãy đổi mật khẩu.",
+                        "account",
+                        account.Id), token);
+                }
+            }
+            else
+            {
+                known.LastSeenAt = now;
+            }
+        }
+
+        await store.AddSessionAsync(session, token);
+        await store.SaveChangesAsync(token);
+        return new SessionSummary(session.Id, account.Id, AccountRoleCodes.Format(account.Role), session.ExpiresAt);
+    }
 
     /// <summary>Checks whether a signed JWT refers to an active, unlocked session matching the role.</summary>
     public async Task<bool> IsActiveAsync(Guid accountId, Guid sessionId, string role, CancellationToken ct = default)
@@ -110,17 +247,9 @@ public sealed class SessionService(
         return await store.IsSessionActiveAsync(accountId, sessionId, expectedRole, clock.GetUtcNow(), ct);
     }
 
-    /// <summary>Lists active non-revoked sessions owned by the caller.</summary>
-    public Task<IReadOnlyList<ActiveSessionSummary>> ListActiveAsync(
-        Guid accountId,
-        Guid currentSessionId,
-        CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.SessionService.ListActiveAsync");
-
     /// <summary>Revokes a single session or all active sessions owned by the account.</summary>
     public Task<int> RevokeAsync(Guid accountId, Guid? sessionId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Identity.SessionService.RevokeAsync");
+        store.RevokeSessionsAsync(accountId, sessionId, clock.GetUtcNow(), ct);
 
     /// <summary>Records human-readable device metadata and creation timestamp for a newly issued session.</summary>
     public Task RecordSessionDeviceAsync(Guid accountId, Guid sessionId, string deviceLabel, CancellationToken ct = default) =>
@@ -143,32 +272,184 @@ public sealed class VerificationService(
     private const int EmailLockNamespace = 11;
 
     /// <summary>Issues a 6-digit OTP verification challenge subject to rate limits.</summary>
-    public Task<VerificationCode?> RequestCodeAsync(
+    public async Task<VerificationCode?> RequestCodeAsync(
         string email,
         string? name,
         string? password,
         bool reset,
         CancellationToken ct = default,
         Func<VerificationCode, CancellationToken, Task>? deliver = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.VerificationService.RequestCodeAsync");
+    {
+        email = NormalizeEmail(email);
+        if (!reset)
+        {
+            InputRules.Password.ValidateAndThrow(password);
+            InputRules.Name.ValidateAndThrow(name);
+        }
+
+        var created = await unitOfWork.ExecuteInTransactionAsync<(Guid ChallengeId, VerificationCode Issued)?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var exists = await store.EmailExistsAsync(email, token);
+            if (reset && !exists)
+            {
+                return null;
+            }
+
+            if (!reset && exists)
+            {
+                throw new IdentityRuleException("Email đã được sử dụng.");
+            }
+
+            var now = clock.GetUtcNow();
+            if (await store.CountChallengesSinceAsync(email, now.AddMinutes(-15), token) >= 3)
+            {
+                // Return null silently on password reset so 4th+ reset requests do not reveal account existence via 422 vs 204.
+                if (reset)
+                {
+                    return null;
+                }
+
+                throw new IdentityRuleException("Đã đạt giới hạn gửi mã xác thực.");
+            }
+
+            var purpose = reset ? "reset" : "register";
+            await store.InvalidateActiveChallengesAsync(email, purpose, token);
+            var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+            var challengeId = Guid.NewGuid();
+            await store.AddChallengeAsync(new Otp
+            {
+                Id = challengeId,
+                Email = email,
+                Purpose = purpose,
+                CodeHash = hasher.Hash(email, code),
+                PendingPasswordHash = reset ? null : hasher.Hash(email, password!),
+                PendingName = reset ? null : name!.Trim(),
+                CreatedAt = now,
+                ExpiresAt = now.AddMinutes(5)
+            }, token);
+
+            await store.SaveChangesAsync(token);
+            return (challengeId, new VerificationCode(email, code));
+        }, ct: ct);
+
+        if (created is null)
+        {
+            return null;
+        }
+
+        if (deliver is not null)
+        {
+            try
+            {
+                // Deliver OTP email strictly outside DB transactions and advisory locks.
+                await deliver(created.Value.Issued, ct);
+            }
+            catch
+            {
+                await unitOfWork.ExecuteInTransactionAsync(async cleanupCt =>
+                {
+                    await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, cleanupCt);
+                    await store.RemoveChallengeAsync(created.Value.ChallengeId, cleanupCt);
+                    await store.SaveChangesAsync(cleanupCt);
+                }, ct: CancellationToken.None);
+                throw;
+            }
+        }
+
+        return created.Value.Issued;
+    }
 
     /// <summary>Validates an OTP code and completes registration or password reset atomically.</summary>
-    public Task<AccountSummary> ConfirmCodeAsync(
+    public async Task<AccountSummary> ConfirmCodeAsync(
         string email,
         string code,
         string? newPassword,
         bool reset,
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.VerificationService.ConfirmCodeAsync");
+    {
+        email = NormalizeEmail(email);
+        if (reset)
+        {
+            InputRules.Password.ValidateAndThrow(newPassword);
+        }
+
+        var (summary, failedCode) = await unitOfWork.ExecuteInTransactionAsync<(AccountSummary? Summary, bool FailedCode)>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var purpose = reset ? "reset" : "register";
+            var now = clock.GetUtcNow();
+            var challenge = await store.FindLatestActiveChallengeAsync(email, purpose, token);
+            if (challenge is null || !challenge.IsUsableAt(now))
+            {
+                throw new IdentityRuleException("Mã xác thực sai hoặc hết hạn.");
+            }
+
+            if (string.IsNullOrEmpty(code) || !hasher.Verify(email, challenge.CodeHash, code))
+            {
+                challenge.RecordFailedAttempt();
+                await store.SaveChangesAsync(token);
+                return (null, true);
+            }
+
+            var account = await store.FindAccountByEmailAsync(email, token);
+            if (reset && account is not null)
+            {
+                account.PasswordHash = hasher.Hash(email, newPassword!);
+                account.ClearLoginFailures();
+                await sessions.RevokeAsync(account.Id, null, token);
+            }
+            else if (!reset && account is null)
+            {
+                account = new Account
+                {
+                    Id = Guid.NewGuid(),
+                    Email = email,
+                    Name = challenge.PendingName!,
+                    PasswordHash = challenge.PendingPasswordHash!
+                };
+                await store.AddAccountAsync(account, token);
+            }
+            else
+            {
+                throw new IdentityRuleException("Tài khoản không phù hợp với mã xác thực.");
+            }
+
+            challenge.Consume();
+            await store.SaveChangesAsync(token);
+
+            if (reset)
+            {
+                await notifications.PublishAsync(new NotificationRequest(
+                    account.Id,
+                    NotificationKinds.PasswordChanged,
+                    $"password-reset:{challenge.Id}",
+                    "Mật khẩu đã được đặt lại",
+                    "Mật khẩu Pumo của bạn đã được đặt lại. Tất cả phiên đăng nhập đã được thu hồi.",
+                    "account",
+                    account.Id), token);
+            }
+
+            return (ToSummary(account), false);
+        }, ct: ct);
+
+        if (failedCode)
+        {
+            throw new IdentityRuleException("Mã xác thực sai hoặc hết hạn.");
+        }
+
+        return summary!;
+    }
 
     private static string NormalizeEmail(string email)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.VerificationService.NormalizeEmail");
+    {
+        var normalized = email?.Trim().ToLowerInvariant();
+        InputRules.Email.ValidateAndThrow(normalized);
+        return normalized!;
+    }
 
     internal static AccountSummary ToSummary(Account account) =>
-        throw new NotImplementedException("TODO: Pumo.Identity.VerificationService.ToSummary");
+        new(account.Id, account.Email, account.Name, AccountRoleCodes.Format(account.Role), account.Locked, account.GoogleSubject is not null, account.PasswordHash.Length > 0);
 }
 
 /// <summary>Application service managing user profile updates and authenticated password changes.</summary>
@@ -182,14 +463,54 @@ public sealed class AccountService(
     private const int EmailLockNamespace = 11;
 
     /// <summary>Returns the caller's profile and optionally updates the display name.</summary>
-    public Task<AccountSummary> ProfileAsync(Guid id, string? name, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.AccountService.ProfileAsync");
+    public async Task<AccountSummary> ProfileAsync(Guid id, string? name, CancellationToken ct = default)
+    {
+        var account = await store.FindAccountByIdAsync(id, ct)
+            ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+
+        if (name is not null)
+        {
+            InputRules.Name.ValidateAndThrow(name);
+            account.Name = name.Trim();
+            await store.SaveChangesAsync(ct);
+        }
+
+        return VerificationService.ToSummary(account);
+    }
 
     /// <summary>Verifies the current password, updates it and revokes all sessions atomically.</summary>
-    public Task ChangePasswordAsync(Guid id, string previous, string replacement, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.AccountService.ChangePasswordAsync");
+    public async Task ChangePasswordAsync(Guid id, string previous, string replacement, CancellationToken ct = default)
+    {
+        InputRules.Password.ValidateAndThrow(replacement);
+        InputRules.CurrentPassword.ValidateAndThrow(previous);
+
+        var email = await store.FindEmailByIdAsync(id, userRoleOnly: false, ct)
+            ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var account = await store.FindAccountByIdAsync(id, token)
+                ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+
+            if (account.Locked || !hasher.Verify(email, account.PasswordHash, previous))
+            {
+                throw new IdentityRuleException("Mật khẩu hiện tại không hợp lệ.");
+            }
+
+            account.PasswordHash = hasher.Hash(email, replacement);
+            await sessions.RevokeAsync(id, null, token);
+            await store.SaveChangesAsync(token);
+            await notifications.PublishAsync(new NotificationRequest(
+                id,
+                NotificationKinds.PasswordChanged,
+                $"password:{Guid.NewGuid()}",
+                "Mật khẩu đã được thay đổi",
+                "Mật khẩu Pumo của bạn đã được thay đổi. Tất cả phiên đăng nhập đã được thu hồi.",
+                "account",
+                id), token);
+        }, ct: ct);
+    }
 }
 
 /// <summary>Application service managing Mod Portal user search, account lock/unlock and audit logs.</summary>
@@ -203,21 +524,80 @@ public sealed class ModerationService(
     private const int EmailLockNamespace = 11;
 
     /// <summary>Idempotently provisions a bootstrap Moderator account when none exists for the configured email.</summary>
-    public Task<AccountSummary?> EnsureBootstrapModeratorAsync(
+    public async Task<AccountSummary?> EnsureBootstrapModeratorAsync(
         string email,
         string password,
         string name = "Quản trị viên Pumo",
         CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.EnsureBootstrapModeratorAsync");
+    {
+        var normalizedEmail = email?.Trim().ToLowerInvariant();
+        InputRules.Email.ValidateAndThrow(normalizedEmail);
+        InputRules.Password.ValidateAndThrow(password);
+        InputRules.Name.ValidateAndThrow(name);
+
+        return await unitOfWork.ExecuteInTransactionAsync<AccountSummary?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(normalizedEmail!, EmailLockNamespace, token);
+            var existing = await store.FindAccountByEmailAsync(normalizedEmail!, token);
+            if (existing is not null)
+            {
+                return existing.Role == AccountRole.Mod ? VerificationService.ToSummary(existing) : null;
+            }
+
+            var moderator = Account.CreateModerator(
+                Guid.NewGuid(),
+                normalizedEmail!,
+                name.Trim(),
+                hasher.Hash(normalizedEmail!, password));
+            await store.AddAccountAsync(moderator, token);
+            await store.SaveChangesAsync(token);
+            return VerificationService.ToSummary(moderator);
+        }, ct: ct);
+    }
 
     public Task<List<AccountSummary>> SearchAsync(string? query, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.SearchAsync");
+        store.SearchUsersAsync(query?.Trim().ToLowerInvariant() ?? "", ct);
 
-    public Task<AccountSummary> SetLockAsync(Guid modId, Guid userId, bool locked, string reason, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.SetLockAsync");
+    public async Task<AccountSummary> SetLockAsync(Guid modId, Guid userId, bool locked, string reason, CancellationToken ct = default)
+    {
+        InputRules.Reason.ValidateAndThrow(reason);
+
+        var email = await store.FindEmailByIdAsync(userId, userRoleOnly: true, ct)
+            ?? throw new IdentityRuleException("Không tìm thấy tài khoản người dùng.");
+
+        return await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var account = await store.FindAccountByIdAsync(userId, token);
+            if (account is null || account.Role != AccountRole.User)
+            {
+                throw new IdentityRuleException("Không tìm thấy tài khoản người dùng.");
+            }
+
+            if (account.SetLock(locked))
+            {
+                if (locked)
+                {
+                    await sessions.RevokeAsync(userId, null, token);
+                }
+
+                await store.AddModActionAsync(new ModAction
+                {
+                    Id = Guid.NewGuid(),
+                    ModId = modId,
+                    UserId = userId,
+                    Locked = locked,
+                    Reason = reason.Trim(),
+                    CreatedAt = clock.GetUtcNow()
+                }, token);
+
+                await store.SaveChangesAsync(token);
+            }
+
+            return VerificationService.ToSummary(account);
+        }, ct: ct);
+    }
 
     public Task<List<ModerationEntry>> ModHistoryAsync(CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Identity.ModerationService.ModHistoryAsync");
+        store.ListModHistoryAsync(ct);
 }
