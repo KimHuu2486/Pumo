@@ -30,6 +30,7 @@ public sealed class IdentityDbContext(
         model.Entity<Account>().Property(x => x.Role)
             .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
         model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
+        model.Entity<Session>().Property(x => x.DeviceLabel).HasMaxLength(120);
         model.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
         model.Entity<ModAction>().ToTable("mod_actions");
         model.Entity<ModAction>().HasIndex(x => x.CreatedAt);
@@ -183,8 +184,21 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct) =>
         db.Sessions.AsNoTracking()
             .Where(x => x.AccountId == accountId && x.RevokedAt == null && x.ExpiresAt > now)
-            .OrderByDescending(x => x.ExpiresAt)
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.ExpiresAt)
             .ToListAsync(ct);
+
+    public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct) =>
+        db.Sessions
+            .Where(x => x.AccountId == accountId && x.Id == sessionId)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.DeviceLabel, deviceLabel)
+                .SetProperty(x => x.CreatedAt, createdAt), ct);
+
+    public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct) =>
+        db.Sessions
+            .Where(x => x.AccountId == accountId && x.RevokedAt == null && x.Id != keepSessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, revokedAt), ct);
 
     public Task<bool> IsSessionActiveAsync(
         Guid accountId,

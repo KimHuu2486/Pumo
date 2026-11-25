@@ -210,12 +210,13 @@ Thuộc tính:
 
 Phương thức:
 
-| STT | Thao tác                                           | Phạm vi | Ràng buộc                            | Mô tả                                                                                                  |
-| --- | -------------------------------------------------- | ------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| 1   | LoginAsync(email, password, moderator, deviceId)   | public  | Tài khoản đúng vai trò, chưa bị khóa | Kiểm tra mật khẩu, tạo phiên (30 ngày với User, 1 ngày với Mod), ghi thiết bị mới và báo `new-device`. |
-| 2   | LoginGoogleAsync(subject, email, displayName, ...) | public  | Chỉ vai trò User                     | Đăng nhập Google; tạo tài khoản mới nếu email chưa có.                                                 |
-| 3   | IsActiveAsync(accountId, sessionId, role)          | public  |                                      | Kiểm tra phiên còn hiệu lực.                                                                           |
-| 4   | RevokeAsync(accountId, sessionId)                  | public  |                                      | Thu hồi một phiên hoặc mọi phiên của tài khoản.                                                        |
+| STT | Thao tác                                             | Phạm vi | Ràng buộc                            | Mô tả                                                                                                  |
+| --- | ---------------------------------------------------- | ------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| 1   | LoginAsync(email, password, moderator, deviceId)     | public  | Tài khoản đúng vai trò, chưa bị khóa | Kiểm tra mật khẩu, tạo phiên (30 ngày với User, 1 ngày với Mod), ghi thiết bị mới và báo `new-device`. |
+| 2   | LoginGoogleAsync(subject, email, displayName, ...)   | public  | Chỉ vai trò User                     | Đăng nhập Google; tạo tài khoản mới nếu email chưa có.                                                 |
+| 3   | IsActiveAsync(accountId, sessionId, role)            | public  |                                      | Kiểm tra phiên còn hiệu lực.                                                                           |
+| 4   | ListActiveAsync(accountId, currentSessionId)         | public  |                                      | Liệt kê các phiên đang hoạt động kèm nhãn thiết bị, thời điểm đăng nhập và cờ phiên hiện tại.          |
+| 5   | RevokeAsync(accountId, sessionId), RevokeOthersAsync | public  |                                      | Thu hồi một phiên chỉ định, các thiết bị khác hoặc toàn bộ thiết bị của tài khoản.                     |
 
 ### Lớp VerificationService
 

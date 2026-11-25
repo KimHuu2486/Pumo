@@ -58,6 +58,8 @@ public interface IIdentityStore
     Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
     Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct);
     Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct);
+    Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct);
+    Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct);
 
     Task<List<AccountSummary>> SearchUsersAsync(string normalizedQuery, CancellationToken ct);
     Task AddModActionAsync(ModAction action, CancellationToken ct);
@@ -119,6 +121,14 @@ public sealed class SessionService(
     /// <summary>Revokes a single session or all active sessions owned by the account.</summary>
     public Task<int> RevokeAsync(Guid accountId, Guid? sessionId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Identity.SessionService.RevokeAsync");
+
+    /// <summary>Records human-readable device metadata and creation timestamp for a newly issued session.</summary>
+    public Task RecordSessionDeviceAsync(Guid accountId, Guid sessionId, string deviceLabel, CancellationToken ct = default) =>
+        store.UpdateSessionMetadataAsync(accountId, sessionId, deviceLabel, clock.GetUtcNow(), ct);
+
+    /// <summary>Revokes all active sessions owned by the account except the specified current session.</summary>
+    public Task<int> RevokeOthersAsync(Guid accountId, Guid keepSessionId, CancellationToken ct = default) =>
+        store.RevokeOtherSessionsAsync(accountId, keepSessionId, clock.GetUtcNow(), ct);
 }
 
 /// <summary>Application service managing OTP verification challenges for registration and password recovery.</summary>

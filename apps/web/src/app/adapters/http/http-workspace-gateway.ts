@@ -30,6 +30,8 @@ import {
   loginWithGoogle,
   logoutSession,
   requestOtpChallenge,
+  revokeActiveSession,
+  revokeOtherActiveSessions,
   setModerationAccountLock,
   updatePassword,
   updateProfileName,
@@ -554,6 +556,35 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
             return {
               snapshot: cleared,
               result: { identities: cleared.state!.identities },
+            };
+          }
+          case 'account.revokeSession': {
+            if (command.scope === 'others') {
+              await revokeOtherActiveSessions(current.token);
+              return {
+                snapshot: current,
+                result: {
+                  identities: currentIdentities,
+                  message: 'Đã đăng xuất khỏi tất cả các thiết bị khác.',
+                },
+              };
+            }
+            if (!command.sessionId) {
+              return {
+                snapshot: current,
+                result: {
+                  identities: currentIdentities,
+                  error: 'Không tìm thấy phiên đăng nhập cần thu hồi.',
+                },
+              };
+            }
+            await revokeActiveSession(current.token, command.sessionId);
+            return {
+              snapshot: current,
+              result: {
+                identities: currentIdentities,
+                message: 'Đã đăng xuất thiết bị đã chọn.',
+              },
             };
           }
           case 'account.changePassword': {

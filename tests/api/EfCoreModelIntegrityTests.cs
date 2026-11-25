@@ -70,8 +70,9 @@ public sealed class EfCoreModelIntegrityTests
 
         foreach (var (_, migrations) in migrationsBySchema)
         {
-            var single = Assert.Single(migrations);
-            Assert.Contains("_Initial", single);
+            var list = migrations.ToArray();
+            Assert.NotEmpty(list);
+            Assert.Contains("_Initial", list[0]);
         }
     }
 

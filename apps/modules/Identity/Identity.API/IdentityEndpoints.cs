@@ -131,7 +131,70 @@ public static class IdentityEndpoints
         return Guid.NewGuid().ToString("N");
     }
 
-    private sealed record GoogleLoginRequest(string Credential);
+    private sealed record GoogleLoginRequest(string Credential, string? DeviceLabel = null);
+
+    internal static string ResolveDeviceLabel(HttpContext context, string? clientProvidedLabel)
+    {
+        if (!string.IsNullOrWhiteSpace(clientProvidedLabel))
+        {
+            var sanitized = new string(clientProvidedLabel.Trim().Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+            if (sanitized.Length > 0)
+            {
+                return sanitized.Length <= 120 ? sanitized : sanitized[..120].TrimEnd();
+            }
+        }
+
+        var ua = context.Request.Headers.UserAgent.ToString();
+        var chUa = context.Request.Headers["Sec-CH-UA"].ToString();
+        var chPlatform = context.Request.Headers["Sec-CH-UA-Platform"].ToString().Trim('"', ' ');
+
+        var browser = chUa.Contains("Brave", StringComparison.OrdinalIgnoreCase) || ua.Contains("Brave", StringComparison.OrdinalIgnoreCase)
+            ? "Brave"
+            : chUa.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase) || ua.Contains("Edg/", StringComparison.OrdinalIgnoreCase) || ua.Contains("EdgiOS/", StringComparison.OrdinalIgnoreCase) || ua.Contains("EdgA/", StringComparison.OrdinalIgnoreCase)
+                ? "Edge"
+                : chUa.Contains("Opera", StringComparison.OrdinalIgnoreCase) || ua.Contains("OPR/", StringComparison.OrdinalIgnoreCase)
+                    ? "Opera"
+                    : ua.Contains("Firefox/", StringComparison.OrdinalIgnoreCase) || ua.Contains("FxiOS/", StringComparison.OrdinalIgnoreCase)
+                        ? "Firefox"
+                        : ua.Contains("CriOS/", StringComparison.OrdinalIgnoreCase) || chUa.Contains("Google Chrome", StringComparison.OrdinalIgnoreCase) || ua.Contains("Chrome/", StringComparison.OrdinalIgnoreCase)
+                            ? "Chrome"
+                            : ua.Contains("Safari/", StringComparison.OrdinalIgnoreCase)
+                                ? "Safari"
+                                : "";
+
+        var platform = !string.IsNullOrWhiteSpace(chPlatform) && !string.Equals(chPlatform, "Unknown", StringComparison.OrdinalIgnoreCase)
+            ? chPlatform
+            : ua.Contains("iPhone", StringComparison.OrdinalIgnoreCase)
+                ? "iPhone"
+                : ua.Contains("iPad", StringComparison.OrdinalIgnoreCase)
+                    ? "iPad"
+                    : ua.Contains("Android", StringComparison.OrdinalIgnoreCase)
+                        ? "Android"
+                        : ua.Contains("Windows", StringComparison.OrdinalIgnoreCase)
+                            ? "Windows"
+                            : ua.Contains("Macintosh", StringComparison.OrdinalIgnoreCase) || ua.Contains("Mac OS X", StringComparison.OrdinalIgnoreCase)
+                                ? "macOS"
+                                : ua.Contains("Linux", StringComparison.OrdinalIgnoreCase)
+                                    ? "Linux"
+                                    : "";
+
+        if (!string.IsNullOrEmpty(browser) && !string.IsNullOrEmpty(platform))
+        {
+            return $"{browser} trên {platform}";
+        }
+
+        if (!string.IsNullOrEmpty(browser))
+        {
+            return browser;
+        }
+
+        if (!string.IsNullOrEmpty(platform))
+        {
+            return $"Thiết bị {platform}";
+        }
+
+        return "Trình duyệt Web";
+    }
 
     private static IResult FinishLogin(HttpContext context, string deviceId, SessionSummary? session, SymmetricSecurityKey key)
     {
@@ -208,6 +271,14 @@ public static class IdentityEndpoints
         {
             var deviceId = ReadDeviceId(context);
             var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId);
+            if (session is not null)
+            {
+                await sessions.RecordSessionDeviceAsync(
+                    session.AccountId,
+                    session.Id,
+                    ResolveDeviceLabel(context, request.DeviceLabel),
+                    ct);
+            }
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
@@ -236,6 +307,14 @@ public static class IdentityEndpoints
             var deviceId = ReadDeviceId(context);
             var session = await sessions.LoginGoogleAsync(identity.Subject, identity.Email, identity.Name,
                 authoritative, deviceId, ct);
+            if (session is not null)
+            {
+                await sessions.RecordSessionDeviceAsync(
+                    session.AccountId,
+                    session.Id,
+                    ResolveDeviceLabel(context, request.DeviceLabel),
+                    ct);
+            }
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
@@ -256,9 +335,16 @@ public static class IdentityEndpoints
             return revoked > 0 ? Results.NoContent() : Results.NotFound();
         }).RequireAuthorization();
 
-        routes.MapDelete("/sessions", async (ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        routes.MapDelete("/sessions", async (bool? keepCurrent, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
-            await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
+            if (keepCurrent == true)
+            {
+                await sessions.RevokeOthersAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user), ct);
+            }
+            else
+            {
+                await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
+            }
             return TypedResults.NoContent();
         }).RequireAuthorization();
 
@@ -308,7 +394,7 @@ public sealed class OtpDeliveryException(Exception cause) : Exception("OTP email
 
 internal sealed record ConfirmOtpRequest(string Email, string Code, string? NewPassword);
 internal sealed record RequestResetRequest(string Email);
-internal sealed record LoginAccountRequest(string Email, string Password, bool Moderator = false);
+internal sealed record LoginAccountRequest(string Email, string Password, bool Moderator = false, string? DeviceLabel = null);
 internal sealed record TokenResponse(string AccessToken, DateTimeOffset ExpiresAt);
 internal sealed record LogoutRequest(bool AllDevices = false);
 internal sealed record UpdateProfileRequest(string? Name);

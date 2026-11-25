@@ -14,6 +14,7 @@ import {
   passwordPolicyError,
   verifyPassword,
 } from '../data/account-credentials';
+import { detectDeviceLabelSync } from '../platform/device-label';
 export type AccountCommand =
   | { type: 'account.register'; email: string; password: string }
   | { type: 'account.verifyRegistration'; challengeId: string; code: string }
@@ -50,6 +51,11 @@ export type AccountCommand =
       avatar?: string;
     }
   | { type: 'account.logout'; scope: 'current' | 'all' }
+  | {
+      type: 'account.revokeSession';
+      scope: 'single' | 'others';
+      sessionId?: string;
+    }
   | {
       type: 'account.setStatus';
       targetId: string;
@@ -208,6 +214,7 @@ function startSession(
     token: crypto.randomUUID(),
     accountId: account.id,
     generation: account.sessionGeneration,
+    deviceLabel: detectDeviceLabelSync(),
     createdAt: now,
     expiresAt: new Date(
       Date.parse(now) + (account.role === 'mod' ? 1 : 30) * 86400000,
@@ -601,6 +608,38 @@ export async function applyAccount(
         ) => session.token !== environment.sessionToken,
       );
     return { identities };
+  }
+  if (command.type === 'account.revokeSession') {
+    if (command.scope === 'others') {
+      identities.sessions = identities.sessions.filter(
+        /** Keep other accounts and the caller's active session. @param session Session row. @returns Keep flag. */ (
+          session,
+        ) =>
+          session.accountId !== actor.id ||
+          session.token === environment.sessionToken,
+      );
+      return {
+        identities,
+        message: 'Đã đăng xuất khỏi tất cả các thiết bị khác.',
+      };
+    }
+    if (!command.sessionId) {
+      return fail('Không tìm thấy phiên đăng nhập cần thu hồi.');
+    }
+    const target = identities.sessions.find(
+      /** Matches owned session by ID. @param session Session row. @returns Match flag. */ (
+        session,
+      ) => session.accountId === actor.id && session.id === command.sessionId,
+    );
+    if (!target) {
+      return fail('Phiên đăng nhập không còn hiệu lực.');
+    }
+    identities.sessions = identities.sessions.filter(
+      /** Removes the selected session. @param session Session row. @returns Keep flag. */ (
+        session,
+      ) => session.id !== command.sessionId,
+    );
+    return { identities, message: 'Đã đăng xuất thiết bị đã chọn.' };
   }
   if (command.type === 'account.changePassword') {
     if (!(await verifyPassword(command.currentPassword, actor.password)))

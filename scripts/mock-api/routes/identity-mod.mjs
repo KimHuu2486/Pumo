@@ -258,7 +258,12 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (account.locked) {
       throw new MockHttpError(401, 'Tài khoản hiện đang bị khóa.');
     }
-    const session = createSessionForAccount(store, account, req);
+    const session = createSessionForAccount(
+      store,
+      account,
+      req,
+      body.deviceLabel,
+    );
     sendJson(
       res,
       200,
@@ -272,6 +277,74 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const auth = requireAuth(store, req);
     const body = await readJsonBody(req, true);
     revokeSessions(store, auth.userId, body.allDevices ? null : auth.sessionId);
+    sendNoContent(res);
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/identity/sessions') {
+    const auth = requireAuth(store, req);
+    const nowMs = store.nowMs();
+    const activeSessions = [...store.sessions.values()]
+      .filter(
+        /** Filters non-revoked, unexpired sessions owned by the caller. @param item Session record. @returns Keep flag. */ (
+          item,
+        ) =>
+          item.accountId === auth.userId &&
+          item.revokedAt === null &&
+          item.expiresMs > nowMs,
+      )
+      .sort(
+        /** Orders newest sessions first. @param a First session. @param b Second session. @returns Sort order. */ (
+          a,
+          b,
+        ) => (b.createdMs ?? b.expiresMs) - (a.createdMs ?? a.expiresMs),
+      )
+      .map(
+        /** Projects an ActiveSessionSummary DTO. @param item Session record. @returns DTO payload. */ (
+          item,
+        ) => ({
+          id: item.id,
+          deviceLabel: item.deviceLabel ?? 'Trình duyệt Web',
+          createdAt: item.createdAt ?? item.expiresAt,
+          expiresAt: item.expiresAt,
+          isCurrent: item.id === auth.sessionId,
+        }),
+      );
+    sendJson(res, 200, activeSessions);
+    return true;
+  }
+
+  if (
+    method === 'DELETE' &&
+    pathname.startsWith('/api/v1/identity/sessions/')
+  ) {
+    const auth = requireAuth(store, req);
+    const targetId = pathname.slice('/api/v1/identity/sessions/'.length).trim();
+    const count = revokeSessions(store, auth.userId, targetId);
+    if (count === 0) {
+      throw new MockHttpError(404, '');
+    }
+    sendNoContent(res);
+    return true;
+  }
+
+  if (method === 'DELETE' && pathname === '/api/v1/identity/sessions') {
+    const auth = requireAuth(store, req);
+    const keepCurrent = url.searchParams.get('keepCurrent') === 'true';
+    if (keepCurrent) {
+      const revokedAt = store.nowIso();
+      for (const session of store.sessions.values()) {
+        if (
+          session.accountId === auth.userId &&
+          session.revokedAt === null &&
+          session.id !== auth.sessionId
+        ) {
+          session.revokedAt = revokedAt;
+        }
+      }
+    } else {
+      revokeSessions(store, auth.userId, null);
+    }
     sendNoContent(res);
     return true;
   }

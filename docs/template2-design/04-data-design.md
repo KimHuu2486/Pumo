@@ -73,14 +73,16 @@ Quy ước chung cho mọi bảng:
 
 #### Bảng sessions
 
-`identity.sessions` — Lưu phiên đăng nhập để thu hồi từng phiên hoặc toàn bộ thiết bị.
+`identity.sessions` — Lưu phiên đăng nhập kèm tên thiết bị để liệt kê và thu hồi từng phiên hoặc toàn bộ thiết bị.
 
-| STT | Tên thuộc tính | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                   | Diễn giải                                                      |
-| --- | -------------- | ------------- | ---- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 1   | `Id`           | `uuid`        | PK   | Not Null                                                               | Mã phiên, trùng claim `sid` trong JWT.                         |
-| 2   | `AccountId`    | `uuid`        | FK   | Not Null; FK → `accounts.Id`, xóa theo tài khoản (Cascade); có chỉ mục | Tài khoản sở hữu phiên.                                        |
-| 3   | `ExpiresAt`    | `timestamptz` |      | Not Null                                                               | Thời điểm phiên hết hạn: 30 ngày với `User`, 1 ngày với `Mod`. |
-| 4   | `RevokedAt`    | `timestamptz` |      | Nullable                                                               | Thời điểm phiên bị thu hồi; Null nếu phiên còn hiệu lực.       |
+| STT | Tên thuộc tính | Kiểu dữ liệu   | Khóa | Ràng buộc và giá trị                                                   | Diễn giải                                                             |
+| --- | -------------- | -------------- | ---- | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1   | `Id`           | `uuid`         | PK   | Not Null                                                               | Mã phiên, trùng claim `sid` trong JWT.                                |
+| 2   | `AccountId`    | `uuid`         | FK   | Not Null; FK → `accounts.Id`, xóa theo tài khoản (Cascade); có chỉ mục | Tài khoản sở hữu phiên.                                               |
+| 3   | `DeviceLabel`  | `varchar(120)` |      | Not Null; mặc định `'Trình duyệt Web'`                                 | Nhãn trình duyệt và hệ điều hành (ví dụ `Brave trên Windows`, `iOS`). |
+| 4   | `CreatedAt`    | `timestamptz`  |      | Not Null                                                               | Thời điểm tạo phiên đăng nhập.                                        |
+| 5   | `ExpiresAt`    | `timestamptz`  |      | Not Null                                                               | Thời điểm phiên hết hạn: 30 ngày với `User`, 1 ngày với `Mod`.        |
+| 6   | `RevokedAt`    | `timestamptz`  |      | Nullable                                                               | Thời điểm phiên bị thu hồi; Null nếu phiên còn hiệu lực.              |
 
 #### Bảng known_devices
 

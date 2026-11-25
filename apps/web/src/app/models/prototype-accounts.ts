@@ -32,6 +32,7 @@ export const localSessionSchema = z
     token: z.string(),
     accountId: z.string(),
     generation: z.number().int().nonnegative(),
+    deviceLabel: z.string().max(120).optional(),
     createdAt: z.string(),
     expiresAt: z.string(),
   })

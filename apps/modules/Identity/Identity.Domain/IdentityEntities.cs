@@ -128,6 +128,8 @@ public sealed class Session
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }
+    public string DeviceLabel { get; set; } = "Trình duyệt Web";
+    public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
 }
