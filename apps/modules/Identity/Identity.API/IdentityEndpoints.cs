@@ -272,7 +272,8 @@ public static class IdentityEndpoints
         {
             await accounts.ChangePasswordAsync(RequestOwner.GetId(user), request.CurrentPassword, request.NewPassword, ct);
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("auth");
     }
 
     public static void MapModerationEndpoints(this IEndpointRouteBuilder app)

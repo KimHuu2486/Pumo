@@ -62,6 +62,26 @@ public static class PumoExceptionHandling
                         detail: environment.IsDevelopment() ? todo.Message : null).ExecuteAsync(context);
                     return;
                 }
+                case BadHttpRequestException badRequest:
+                {
+                    var statusCode = badRequest.StatusCode is >= 400 and < 500
+                        ? badRequest.StatusCode
+                        : StatusCodes.Status400BadRequest;
+                    var detail = statusCode == StatusCodes.Status413PayloadTooLarge
+                        ? "Kích thước dữ liệu gửi lên vượt giới hạn cho phép."
+                        : "Dữ liệu yêu cầu không hợp lệ.";
+                    await Results.Problem(detail: detail, statusCode: statusCode).ExecuteAsync(context);
+                    return;
+                }
+                case OperationCanceledException when context.RequestAborted.IsCancellationRequested:
+                {
+                    if (!context.Response.HasStarted)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+                    }
+
+                    return;
+                }
                 default:
                 {
                     context.Response.StatusCode = StatusCodes.Status500InternalServerError;

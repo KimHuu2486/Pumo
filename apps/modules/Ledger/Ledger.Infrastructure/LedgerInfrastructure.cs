@@ -126,8 +126,10 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
         await db.SourceWallets.Select(x => x.UserId).Distinct().ToListAsync(ct);
 
     public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct) =>
-        db.Entries.CountAsync(
-            x => x.UserId == userId && x.ProviderEventId != null && !x.IsClassified && x.TransferId == null, ct);
+        (from entry in db.Entries
+         join source in ActiveSources on new { entry.UserId, Id = entry.SourceWalletId } equals new { source.UserId, source.Id }
+         where entry.UserId == userId && entry.ProviderEventId != null && !entry.IsClassified && entry.TransferId == null
+         select entry.Id).CountAsync(ct);
 
     public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct) =>
         db.PurposeWallets.AnyAsync(x => x.UserId == userId && x.Id == purposeId && x.IsActive, ct);

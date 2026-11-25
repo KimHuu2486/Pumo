@@ -269,7 +269,7 @@ public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDi
 {
     public Task<string?> FindEmailAsync(Guid userId, CancellationToken ct = default) =>
         db.Accounts.AsNoTracking()
-            .Where(x => x.Id == userId)
+            .Where(x => x.Id == userId && !x.Locked)
             .Select(x => (string?)x.Email)
             .SingleOrDefaultAsync(ct);
 }

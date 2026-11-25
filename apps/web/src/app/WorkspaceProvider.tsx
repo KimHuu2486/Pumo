@@ -61,12 +61,14 @@ export function WorkspaceProvider({
   const errorPhaseRef = useRef<'' | 'post-login' | 'reload'>('');
   const pendingRecoveryRef = useRef<PostWriteRecoveryAction | null>(null);
   const reloadPromiseRef = useRef<Promise<void> | null>(null);
+  const mutationEpochRef = useRef(0);
 
   /** Handles publish for the current view.
    * @param next Value to apply after the update.
    * @returns No value.
    */
   function publish(next: WorkspaceSnapshot): void {
+    mutationEpochRef.current += 1;
     snapshotRef.current = next;
     setSnapshot(next);
   }
@@ -299,13 +301,20 @@ export function WorkspaceProvider({
           return;
         }
         busy = true;
+        const epochAtStart = mutationEpochRef.current;
         try {
           const notifications = await poll(activeToken);
-          if (active && snapshotRef.current.ledger) {
-            publish({
+          if (
+            active &&
+            epochAtStart === mutationEpochRef.current &&
+            snapshotRef.current.ledger
+          ) {
+            const updated: WorkspaceSnapshot = {
               ...snapshotRef.current,
               ledger: { ...snapshotRef.current.ledger, notifications },
-            });
+            };
+            snapshotRef.current = updated;
+            setSnapshot(updated);
           }
         } catch (failure) {
           if (active && failure instanceof ApiError && failure.status === 401) {
@@ -379,6 +388,7 @@ export function WorkspaceProvider({
     if (command.type !== 'account.logout') {
       ensureWritable();
     }
+    mutationEpochRef.current += 1;
     try {
       const { result, snapshot: next } = await gateway.dispatchAccount(
         command,
@@ -438,6 +448,7 @@ export function WorkspaceProvider({
     command: FinanceCommand,
   ): Promise<LedgerState> {
     ensureWritable();
+    mutationEpochRef.current += 1;
     try {
       const next = await gateway.dispatchFinance(command, snapshotRef.current);
       publish(next);
@@ -463,6 +474,7 @@ export function WorkspaceProvider({
    */
   async function dispatchRecurring(command: RecurringCommand): Promise<void> {
     ensureWritable();
+    mutationEpochRef.current += 1;
     try {
       const next = await gateway.dispatchRecurring(
         command,

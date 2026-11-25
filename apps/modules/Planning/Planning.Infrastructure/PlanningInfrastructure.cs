@@ -75,7 +75,8 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
         string itemsJson,
         CancellationToken ct)
     {
-        var versions = await db.Plans.Where(x => x.UserId == userId && x.EffectiveFrom >= today).ToListAsync(ct);
+        var minEffective = effectiveFrom > today ? today.AddDays(1) : today;
+        var versions = await db.Plans.Where(x => x.UserId == userId && x.EffectiveFrom >= minEffective).ToListAsync(ct);
         var version = versions.SingleOrDefault(x => x.EffectiveFrom == effectiveFrom);
         db.Plans.RemoveRange(versions.Where(x => x != version));
         if (version is null)
@@ -100,6 +101,13 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
     public Task<List<PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct) =>
         db.Periods.AsNoTracking()
             .Where(x => x.UserId == userId)
+            .OrderByDescending(x => x.StartOn)
+            .Select(x => new PeriodSummary(x.Id, x.StartOn, x.EndOnExclusive))
+            .ToListAsync(ct);
+
+    public Task<List<PeriodSummary>> ListOpenPeriodsAsync(Guid userId, DateOnly today, CancellationToken ct) =>
+        db.Periods.AsNoTracking()
+            .Where(x => x.UserId == userId && x.StartOn <= today && x.EndOnExclusive > today)
             .OrderByDescending(x => x.StartOn)
             .Select(x => new PeriodSummary(x.Id, x.StartOn, x.EndOnExclusive))
             .ToListAsync(ct);

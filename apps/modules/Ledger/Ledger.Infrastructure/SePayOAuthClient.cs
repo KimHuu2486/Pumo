@@ -234,7 +234,10 @@ public sealed class SePayOAuthClient(
                         return existingId;
                     }
 
-                    await DeleteWebhookAsync(accessToken, existingId, ct);
+                    if (!await DeleteWebhookAsync(accessToken, existingId, ct))
+                    {
+                        return null;
+                    }
                 }
             }
         }
@@ -264,17 +267,18 @@ public sealed class SePayOAuthClient(
         return ReadId(createdDoc.RootElement, "id");
     }
 
-    public async Task DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
+    public async Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(webhookId))
         {
-            return;
+            return true;
         }
 
         var escapedId = Uri.EscapeDataString(webhookId.Trim());
         using var deleteRequest = new HttpRequestMessage(HttpMethod.Delete, $"{ApiRoot}/webhooks/{escapedId}");
         deleteRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var _ = await http.SendAsync(deleteRequest, ct);
+        using var response = await http.SendAsync(deleteRequest, ct);
+        return response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound;
     }
 
     private static object CreateWebhookPayload(string webhookUrl, string webhookApiKey) => new

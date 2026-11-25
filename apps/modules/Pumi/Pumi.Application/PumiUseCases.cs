@@ -46,6 +46,8 @@ internal sealed class RecognizeTextInputValidator : AbstractValidator<RecognizeT
     {
         RuleFor(input => input.RequestId).NotEmpty();
         RuleFor(input => input.Text).Cascade(CascadeMode.Stop).NotEmpty()
+            .Must(text => !text!.Contains('\0'))
+            .WithMessage("Nội dung chứa ký tự không hợp lệ.")
             .Must(text => text!.Trim().Length <= 500)
             .WithMessage("Nội dung tối đa 500 ký tự.");
     }

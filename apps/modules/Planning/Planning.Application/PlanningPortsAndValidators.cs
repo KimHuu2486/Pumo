@@ -15,6 +15,7 @@ public interface IPlanningStore
     Task<bool> HasOverlappingPeriodAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct);
     Task AddPeriodAsync(BudgetPeriod period, CancellationToken ct);
     Task<List<PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct);
+    Task<List<PeriodSummary>> ListOpenPeriodsAsync(Guid userId, DateOnly today, CancellationToken ct);
     Task<PeriodSummary?> FindPeriodAsync(Guid userId, Guid periodId, CancellationToken ct);
 
     Task<List<AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct);
@@ -61,6 +62,7 @@ internal sealed class GoalInputValidator : AbstractValidator<GoalInput>
     public GoalInputValidator(bool create)
     {
         RuleFor(input => input.Name).Cascade(CascadeMode.Stop).NotEmpty()
+            .Must(name => !name!.Contains('\0')).WithMessage("Tên mục tiêu chứa ký tự không hợp lệ.")
             .Must(name => name!.Trim().Length <= Goal.MaxNameLength).When(input => create || input.Name is not null);
         RuleFor(input => input.TargetVnd).NotNull().GreaterThan(Goal.TargetLowerBound).LessThanOrEqualTo(InputRules.MaxVnd)
             .When(input => create || input.TargetVnd.HasValue);

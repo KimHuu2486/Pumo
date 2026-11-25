@@ -1,6 +1,12 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { JSX, MouseEvent } from 'react';
+import {
+  type ApiSpendingGroupDto,
+  LEDGER_RECENT_ENTRIES_CAP,
+  fetchLedgerReport,
+} from '../../app/adapters/http/ledger-api';
+import { apiMode } from '../../app/data/api-client';
 import { getLatestReportDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import {
@@ -11,6 +17,7 @@ import {
 } from '../../app/domain/prototype-selectors';
 import { navigate } from '../../app/hash-router';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
+import { WorkspaceContext } from '../../app/workspace-context';
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { CashflowChart } from './CashflowChart';
@@ -24,6 +31,14 @@ interface ReportsProps {
   query: URLSearchParams;
 }
 
+/** Advances an ISO calendar date (`YYYY-MM-DD`) by one day for exclusive backend report windows.
+ * @param isoDate Inclusive end date (`YYYY-MM-DD`).
+ * @returns Next calendar date (`YYYY-MM-DD`).
+ */
+function nextIsoDate(isoDate: string): string {
+  return new Date(Date.parse(isoDate) + 86400000).toISOString().slice(0, 10);
+}
+
 /** Render a report from inclusive selected dates with clickable drill-down KPIs.
  * @returns Rendered interface.
  */
@@ -32,7 +47,12 @@ export function ReportsPage({
   query,
   phase2 = false,
 }: ReportsProps): JSX.Element {
+  const workspace = useContext(WorkspaceContext);
+  const token = workspace?.token ?? '';
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [serverGroups, setServerGroups] = useState<
+    ApiSpendingGroupDto[] | null
+  >(null);
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
   let to = query.get('to') ?? defaults.to;
@@ -45,7 +65,111 @@ export function ReportsPage({
     from = defaults.from;
     to = defaults.to;
   }
-  const report = getReport(state, { from, to });
+  const hitEntryCap =
+    apiMode &&
+    'goals' in state &&
+    state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP;
+
+  useEffect(
+    /** Fetches exact server-side totals whenever local transactions hit the 5,000-entry pagination cap.
+     * @returns Cleanup callback cancelling stale responses.
+     */
+    () => {
+      if (!hitEntryCap || !token) {
+        return;
+      }
+      let cancelled = false;
+      fetchLedgerReport(token, from, nextIsoDate(to))
+        .then(
+          /** Applies server-aggregated groups when the effect is still active.
+           * @param groups Server report groups.
+           * @returns No value.
+           */
+          (groups) => {
+            if (!cancelled) {
+              setServerGroups(groups);
+            }
+          },
+        )
+        .catch(
+          /** Keeps local fallback totals when the server report request fails.
+           * @returns No value.
+           */
+          () => {
+            if (!cancelled) {
+              setServerGroups(null);
+            }
+          },
+        );
+      return /** Marks the in-flight server report request as cancelled. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [hitEntryCap, token, from, to, state.transactions],
+  );
+
+  const localReport = getReport(state, { from, to });
+  const report = useMemo(
+    /** Overlays exact server-aggregated totals and breakdown when local transactions reach the 5,000-entry cap.
+     * @returns Derived report view model.
+     */
+    () => {
+      if (!hitEntryCap || !serverGroups || !('goals' in state)) {
+        return localReport;
+      }
+      let income = 0;
+      let expense = 0;
+      const merged = new Map<
+        string,
+        {
+          purposeId: string;
+          goalId?: string;
+          name: string;
+          amount: number;
+          color: string;
+        }
+      >();
+      for (const group of serverGroups) {
+        if (!group.isExpense) {
+          income += group.totalVnd;
+          continue;
+        }
+        expense += group.totalVnd;
+        const key = group.goalId ?? group.purposeWalletId ?? 'pending';
+        let name = 'Chưa phân loại';
+        let color = '#7a8695';
+        for (const item of state.purposes) {
+          if (item.id === key) {
+            name = item.status === 'deleted' ? 'Ví đã xóa' : item.name;
+            color = item.color;
+          }
+        }
+        for (const goal of state.goals) {
+          if (goal.id === key) {
+            name = goal.name;
+            color = goal.color;
+          }
+        }
+        const existing = merged.get(key) ?? {
+          purposeId: group.purposeWalletId ?? key,
+          ...(group.goalId ? { goalId: group.goalId } : {}),
+          name,
+          amount: 0,
+          color,
+        };
+        existing.amount += group.totalVnd;
+        merged.set(key, existing);
+      }
+      return {
+        ...localReport,
+        income,
+        expense,
+        net: income - expense,
+        breakdown: [...merged.values()],
+      };
+    },
+    [hitEntryCap, serverGroups, state, localReport],
+  );
   const close = useCallback(
     /** Runs the callback for the current operation. @returns No value. */ () =>
       setRangeOpen(false),
@@ -149,10 +273,20 @@ export function ReportsPage({
         </div>
       </section>
 
-      {report.transactions.length === 0 && (
+      {report.transactions.length === 0 &&
+        report.income === 0 &&
+        report.expense === 0 && (
+          <p className="empty-notice" role="status">
+            Không có giao dịch thu chi trong khoảng ngày này. Bạn có thể chọn
+            khoảng ngày khác ở góc trên.
+          </p>
+        )}
+
+      {hitEntryCap && (
         <p className="empty-notice" role="status">
-          Không có giao dịch thu chi trong khoảng ngày này. Bạn có thể chọn
-          khoảng ngày khác ở góc trên.
+          Tài khoản có trên 5.000 giao dịch: tổng thu, tổng chi và cơ cấu danh
+          mục được tổng hợp trực tiếp từ máy chủ; biểu đồ theo ngày hiển thị tối
+          đa 5.000 giao dịch gần nhất.
         </p>
       )}
 

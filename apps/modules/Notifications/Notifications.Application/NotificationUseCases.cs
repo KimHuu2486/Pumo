@@ -130,7 +130,7 @@ public sealed class EmailDeliveryProcessor(
             status == EmailDeliveryStatus.Sent ? completedAt : null,
             retryAt,
             failure,
-            ct);
+            CancellationToken.None);
 
         return true;
     }

@@ -62,6 +62,15 @@ export interface ApiSePayStatusDto {
   webhookRegistered: boolean;
 }
 
+export interface ApiSpendingGroupDto {
+  purposeWalletId: string | null;
+  goalId: string | null;
+  isExpense: boolean;
+  totalVnd: number;
+}
+
+export const LEDGER_RECENT_ENTRIES_CAP = 5000;
+
 /** Fetches available unlinked XePay accounts visible to the authenticated user.
  * @param token Session token for the authenticated request.
  * @returns List of linkable XePay accounts.
@@ -221,7 +230,7 @@ export async function fetchAllLedgerEntries(
   const entries: ApiLedgerEntryDto[] = [];
   const seenIds = new Set<string>();
   const pageSize = 200;
-  const maxPages = 25;
+  const maxPages = LEDGER_RECENT_ENTRIES_CAP / pageSize;
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
     const page = await api<ApiLedgerEntryDto[]>(
@@ -240,6 +249,24 @@ export async function fetchAllLedgerEntries(
   }
 
   return entries;
+}
+
+/** Fetches server-aggregated cashflow groups for `[startOn, endOnExclusive)` when local history hits the pagination cap.
+ * @param token Session token for the authenticated request.
+ * @param startOn Inclusive start date (`YYYY-MM-DD`).
+ * @param endOnExclusive Exclusive end date (`YYYY-MM-DD`).
+ * @returns Server-aggregated income and expense groups.
+ */
+export function fetchLedgerReport(
+  token: string,
+  startOn: string,
+  endOnExclusive: string,
+): Promise<ApiSpendingGroupDto[]> {
+  const params = new URLSearchParams({ startOn, endOnExclusive });
+  return api<ApiSpendingGroupDto[]>(
+    `${LEDGER_BASE}/report?${params.toString()}`,
+    token,
+  );
 }
 
 /** Dispatches Ledger-owned commands (wallets, manual entries, classifications, transfers, bank sync).

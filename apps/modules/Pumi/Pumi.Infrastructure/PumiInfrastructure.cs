@@ -94,10 +94,12 @@ public static class PumiModule
                 throw new InvalidOperationException("Cần cấu hình Pumi:GeminiModel khi bật Gemini.");
             }
 
+            var trimmedModel = model.Trim();
+            var trimmedKey = geminiKey.Trim();
             services.AddHttpClient<GeminiRecognizer>(client =>
             {
-                client.BaseAddress = new Uri($"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");
-                client.DefaultRequestHeaders.Add("x-goog-api-key", geminiKey);
+                client.BaseAddress = new Uri($"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(trimmedModel)}:generateContent");
+                client.DefaultRequestHeaders.Add("x-goog-api-key", trimmedKey);
                 client.Timeout = TimeSpan.FromSeconds(20);
             });
             services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());

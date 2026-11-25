@@ -88,18 +88,21 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
         DateOnly today,
         CancellationToken ct)
     {
-        var future = db.Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn > today);
-        var retainedDates = await future
-            .Where(x => x.TransactionId != null || x.IsSkipped)
+        var retainedDates = await db.Occurrences
+            .Where(x => x.ScheduleId == scheduleId &&
+                        (x.DueOn == today || (x.DueOn > today && (x.TransactionId != null || x.IsSkipped))))
             .Select(x => x.DueOn)
             .ToListAsync(ct);
-        var replaceable = future.Where(x => x.TransactionId == null && !x.IsSkipped);
+        var replaceable = db.Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn > today && x.TransactionId == null && !x.IsSkipped);
         var replacedIds = await replaceable.Select(x => x.Id).ToListAsync(ct);
         await replaceable.ExecuteDeleteAsync(ct);
         return (retainedDates, replacedIds);
     }
 
-    public async Task<DateOnly?> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct)
+    public async Task<(DateOnly? EarliestDue, List<Guid> RemovedIds)> RemoveFuturePendingAndGetEarliestDueAsync(
+        Guid scheduleId,
+        DateOnly today,
+        CancellationToken ct)
     {
         var future = await db.Occurrences
             .Where(x => x.ScheduleId == scheduleId && x.DueOn > today && x.TransactionId == null && !x.IsSkipped)
@@ -108,12 +111,13 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
 
         if (future.Count == 0)
         {
-            return null;
+            return (null, []);
         }
 
         var earliest = future[0].DueOn;
+        var removedIds = future.Select(x => x.Id).ToList();
         db.Occurrences.RemoveRange(future);
-        return earliest;
+        return (earliest, removedIds);
     }
 
     public Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct)

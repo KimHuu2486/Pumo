@@ -47,12 +47,19 @@ public abstract class TextInputValidator(string propertyName) : AbstractValidato
     /// <returns>Whether normal field rules should continue.</returns>
     protected override bool PreValidate(ValidationContext<string?> context, ValidationResult result)
     {
-        if (context.InstanceToValidate is not null)
+        if (context.InstanceToValidate is null)
         {
-            return true;
+            result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} không được để trống."));
+            return false;
         }
-        result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} không được để trống."));
-        return false;
+
+        if (context.InstanceToValidate.Contains('\0'))
+        {
+            result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} chứa ký tự không hợp lệ."));
+            return false;
+        }
+
+        return true;
     }
 }
 

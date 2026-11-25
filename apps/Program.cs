@@ -111,6 +111,7 @@ builder.Services.AddCors(options =>
 });
 
 var forwardLimit = builder.Configuration.GetValue<int?>("Security:ForwardLimit") ?? 2;
+var replaceDefaultProxies = builder.Configuration.GetValue<bool>("Security:ReplaceDefaultProxyNetworks");
 var extraProxyCidrs = (builder.Configuration["Security:KnownProxyNetworks"] ?? "")
     .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 string[] defaultTrustedProxyCidrs =
@@ -145,9 +146,11 @@ string[] defaultTrustedProxyCidrs =
     "2405:b500::/32",
     "2405:8100::/32",
     "2a06:98c0::/29",
-    "2c0f:f248::/32",
-    ..extraProxyCidrs
+    "2c0f:f248::/32"
 ];
+string[] effectiveTrustedProxyCidrs = replaceDefaultProxies
+    ? extraProxyCidrs
+    : [..defaultTrustedProxyCidrs, ..extraProxyCidrs];
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -155,7 +158,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardLimit = Math.Max(1, forwardLimit);
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
-    foreach (var cidr in defaultTrustedProxyCidrs)
+    foreach (var cidr in effectiveTrustedProxyCidrs)
     {
         if (System.Net.IPNetwork.TryParse(cidr, out var network))
         {
@@ -174,6 +177,8 @@ var pumiRateLimit = builder.Configuration.GetValue<int?>("Security:PumiRateLimit
     ?? (isDevelopmentEnv ? 200 : 12);
 var trackedAuthBuckets = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 var trackedPumiBuckets = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+var authBucketWindow = Environment.TickCount64 / 60_000;
+var pumiBucketWindow = authBucketWindow;
 const int maxTrackedAuthBuckets = 10_000;
 
 static string ResolveClientIpPartitionKey(HttpContext context)
@@ -213,6 +218,12 @@ builder.Services.AddRateLimiter(options =>
     };
     options.AddPolicy("auth", context =>
     {
+        var nowWindow = Environment.TickCount64 / 60_000;
+        if (Interlocked.Exchange(ref authBucketWindow, nowWindow) != nowWindow)
+        {
+            trackedAuthBuckets.Clear();
+        }
+
         var partitionKey = ResolveClientIpPartitionKey(context);
 
         if (!trackedAuthBuckets.ContainsKey(partitionKey) && trackedAuthBuckets.Count >= maxTrackedAuthBuckets)
@@ -234,6 +245,12 @@ builder.Services.AddRateLimiter(options =>
     });
     options.AddPolicy("pumi-ai", context =>
     {
+        var nowWindow = Environment.TickCount64 / 60_000;
+        if (Interlocked.Exchange(ref pumiBucketWindow, nowWindow) != nowWindow)
+        {
+            trackedPumiBuckets.Clear();
+        }
+
         var userSubject = context.User.FindFirst("sub")?.Value;
         var partitionKey = !string.IsNullOrWhiteSpace(userSubject)
             ? $"sub:{userSubject}"
@@ -306,8 +323,6 @@ var app = builder.Build();
 if (!string.IsNullOrWhiteSpace(connectionString) && app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    var session = scope.ServiceProvider.GetRequiredService<ScopedDatabaseSession>();
-    await ModulePersistence.ReconcileSquashedHistoryAsync(session.Connection);
     await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<PlanningDbContext>().Database.MigrateAsync();

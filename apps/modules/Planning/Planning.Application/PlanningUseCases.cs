@@ -101,6 +101,9 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
     public Task<List<PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct = default) =>
         store.ListPeriodsAsync(userId, ct);
 
+    public Task<List<PeriodSummary>> ListOpenPeriodsAsync(Guid userId, DateOnly today, CancellationToken ct = default) =>
+        store.ListOpenPeriodsAsync(userId, today, ct);
+
     public async Task<PeriodSummary> ReadPeriodAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         await store.FindPeriodAsync(userId, id, ct)
         ?? throw new PlanningRuleException("Không tìm thấy kỳ ngân sách.");
@@ -575,8 +578,7 @@ public sealed class FinancialNotificationEventHandler(
         }
 
         var today = BusinessCalendar.Today(clock);
-        var periods = await planning.ListPeriodsAsync(userId, ct);
-        var openPeriods = periods.Where(x => x.StartOn <= today && today < x.EndOnExclusive).ToList();
+        var openPeriods = await planning.ListOpenPeriodsAsync(userId, today, ct);
         if (openPeriods.Count == 0)
         {
             return;

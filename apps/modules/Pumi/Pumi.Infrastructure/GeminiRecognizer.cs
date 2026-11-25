@@ -99,6 +99,7 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             {
                 responseMimeType = "application/json",
                 temperature = 0,
+                maxOutputTokens = 512,
                 responseSchema = new
                 {
                     type = "OBJECT",
@@ -182,7 +183,8 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             contents = new[] { new { parts = new[] { new { text = payload } } } },
             generationConfig = new
             {
-                temperature = 0
+                temperature = 0,
+                maxOutputTokens = 1024
             }
         };
 
@@ -229,6 +231,7 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             {
                 responseMimeType = "application/json",
                 temperature = 0,
+                maxOutputTokens = 512,
                 responseSchema = new
                 {
                     type = "OBJECT",

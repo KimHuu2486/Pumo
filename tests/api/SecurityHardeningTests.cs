@@ -177,4 +177,12 @@ public sealed class SecurityHardeningTests
 
         Assert.False(mod.IsLockedOutAt(start));
     }
+
+    /// <summary>Verifies shared text validators reject NUL control characters before database persistence.</summary>
+    [Fact]
+    public void SharedTextValidatorsRejectNullCharacters()
+    {
+        Assert.False(Pumo.Shared.Validation.InputRules.Name.Validate("Ví\0tiền mặt").IsValid);
+        Assert.False(Pumo.Shared.Validation.InputRules.Reason.Validate("Lý do\0khóa").IsValid);
+    }
 }

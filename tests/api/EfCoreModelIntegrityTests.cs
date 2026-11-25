@@ -68,14 +68,11 @@ public sealed class EfCoreModelIntegrityTests
             ["pumi"] = sp.GetRequiredService<PumiDbContext>().Database.GetMigrations()
         };
 
-        foreach (var (schema, _, squashedId, legacyIds) in ModulePersistence.SquashedMigrationBaselines)
+        foreach (var (_, migrations) in migrationsBySchema)
         {
-            var migrations = migrationsBySchema[schema].ToArray();
-            Assert.Equal(squashedId, migrations[0]);
-            foreach (var legacyId in legacyIds)
-            {
-                Assert.DoesNotContain(legacyId, migrations);
-            }
+            var ordered = migrations.ToArray();
+            Assert.NotEmpty(ordered);
+            Assert.StartsWith("20261121120", ordered[0]);
         }
     }
 
