@@ -72,39 +72,39 @@ Màn hình đăng nhập có ô email, ô mật khẩu và nút Đăng nhập. H
 
 ### Tài khoản
 
-Trang Tài khoản hiển thị hồ sơ cá nhân của người dùng.
+Trang Tài khoản hiển thị hồ sơ cá nhân, đổi mật khẩu và quản lý các thiết bị đang đăng nhập của người dùng.
 
 ![Trang Tài khoản hiển thị hồ sơ cá nhân](assets/screen-epic1-account.png)
 
 ### Đăng nhập Mod Portal
 
-Mod Portal có màn hình đăng nhập riêng gồm email, mật khẩu và nút Đăng nhập.
+Mod Portal có màn hình đăng nhập riêng với ô email, ô mật khẩu và nút Đăng nhập. Liên kết Đăng nhập tài khoản cá nhân đưa người dùng về trang đăng nhập thường.
 
 ![Màn hình Đăng nhập Mod Portal](assets/screen-mod-login.png)
 
 ### Quản lý tài khoản User
 
-Trang Tài khoản trên Mod Portal liệt kê các tài khoản User và cho phép Mod khóa hoặc mở khóa.
+Trang Tài khoản User có ô tìm theo tên hoặc email và danh sách tài khoản. Mỗi tài khoản hiển thị tên, email, trạng thái và hai nút Xem nhật ký, Khóa tài khoản. Menu bên trái cùng bốn tab phía trên chuyển giữa Tài khoản, Nhật ký, Cảnh báo và Lịch sử thao tác.
 
 ![Trang quản lý tài khoản User trên Mod Portal](assets/screen-mod-accounts.png)
 
 ### Nhật ký hoạt động
 
-Trang Nhật ký liệt kê hoạt động của người dùng để Mod theo dõi.
+Trang Nhật ký hoạt động có hai bộ lọc là Tài khoản và Loại sự kiện. Mỗi sự kiện, ví dụ đăng nhập thành công hoặc thất bại, ghi người dùng, thời điểm, loại hoạt động, thiết bị và địa chỉ; thiết bị và địa chỉ là dữ liệu mô phỏng.
 
 ![Trang Nhật ký hoạt động trên Mod Portal](assets/screen-mod-activity.png)
 
-### Cảnh báo
+### Cảnh báo hành vi
 
-Trang Cảnh báo liệt kê các cảnh báo để Mod xem xét.
+Trang Cảnh báo hành vi liệt kê các cảnh báo, ví dụ nhiều lần đăng nhập thất bại, kèm người dùng, thời điểm và trạng thái xử lý. Với mỗi cảnh báo, Mod có thể xem nhật ký liên quan, bỏ qua cảnh báo hoặc khóa tài khoản.
 
-![Trang Cảnh báo trên Mod Portal](assets/screen-mod-alerts.png)
+![Trang Cảnh báo hành vi trên Mod Portal](assets/screen-mod-alerts.png)
 
-### Lịch sử Mod
+### Lịch sử thao tác Mod
 
-Trang Lịch sử Mod ghi lại các thao tác mà Mod đã thực hiện.
+Trang Lịch sử thao tác Mod ghi lại các thao tác khóa, mở khóa tài khoản và bỏ qua cảnh báo mà Mod đã thực hiện.
 
-![Trang Lịch sử Mod](assets/screen-mod-history.png)
+![Trang Lịch sử thao tác Mod](assets/screen-mod-history.png)
 
 ## Ví và giao dịch (Epic 2)
 
