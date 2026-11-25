@@ -79,6 +79,7 @@ type Dialog = {
     | 'classify';
   wallet?: Wallet;
   transaction?: LedgerTransaction;
+  initialClassifyMode?: string;
 };
 
 interface WorkflowProps {
@@ -134,6 +135,8 @@ export function WalletManager({
   const [notice, setNotice] = useState('');
   const [dismissed, setDismissed] = useState('');
   const [syncScenario, setSyncScenario] = useState('expense');
+  const [resumeClassifyTx, setResumeClassifyTx] =
+    useState<LedgerTransaction | null>(null);
 
   const goalId =
     query?.get('action') === 'expense' ? (query.get('goalId') ?? '') : '';
@@ -270,9 +273,43 @@ export function WalletManager({
       return;
     }
     setDialog(null);
+    setResumeClassifyTx(null);
     setReview(null);
     setError('');
     setDismissed(routeKey);
+  }
+
+  /** Returns from manual source creation back to the active classification dialog.
+   * @returns No value.
+   */
+  function returnToClassify(): void {
+    if (pending) {
+      return;
+    }
+    if (resumeClassifyTx) {
+      setDialog({
+        kind: 'classify',
+        transaction: resumeClassifyTx,
+        initialClassifyMode: 'manual',
+      });
+      setResumeClassifyTx(null);
+      setReview(null);
+      setError('');
+      return;
+    }
+    close();
+  }
+
+  /** Switches from the classification dialog to manual source wallet creation.
+   * @param tx Pending synced transaction to resume classifying after creation.
+   * @returns No value.
+   */
+  function createManualSourceForClassification(tx: LedgerTransaction): void {
+    setResumeClassifyTx(tx);
+    setDialog({ kind: 'source' });
+    setReview(null);
+    setError('');
+    setNotice('');
   }
 
   /** Handles preview for the current view.
@@ -298,9 +335,23 @@ export function WalletManager({
     setPending(true);
     try {
       await dispatch(command);
-      setDialog(null);
-      setReview(null);
-      setNotice('Đã lưu thông tin ví.');
+      if (resumeClassifyTx && command.type === 'createSource') {
+        setDialog({
+          kind: 'classify',
+          transaction: resumeClassifyTx,
+          initialClassifyMode: 'manual',
+        });
+        setResumeClassifyTx(null);
+        setReview(null);
+        setNotice(
+          'Đã tạo ví nguồn thủ công. Bạn có thể chọn ví vừa tạo để phân loại ngay.',
+        );
+      } else {
+        setDialog(null);
+        setResumeClassifyTx(null);
+        setReview(null);
+        setNotice('Đã lưu thông tin ví.');
+      }
     } finally {
       setPending(false);
     }
@@ -1130,7 +1181,7 @@ export function WalletManager({
                 wallet={currentDialog.wallet}
                 kind="source"
                 onSave={saveWallet}
-                onClose={close}
+                onClose={resumeClassifyTx ? returnToClassify : close}
               />
             )}
             {currentDialog?.kind === 'purpose' && (
@@ -1223,6 +1274,11 @@ export function WalletManager({
               <ClassificationForm
                 ledger={ledger}
                 transaction={selectedTransaction}
+                initialMode={currentDialog.initialClassifyMode}
+                onCreateManualSource={
+                  /** Opens manual source wallet creation and returns to this classification dialog. @returns No value. */ () =>
+                    createManualSourceForClassification(selectedTransaction)
+                }
                 onSave={preview}
                 onClose={close}
               />
@@ -3198,74 +3254,62 @@ function EditTransactionForm({
 function ClassificationForm({
   ledger,
   transaction,
+  initialMode,
+  onCreateManualSource,
   onSave,
   onClose,
-}: WorkflowProps & { transaction: LedgerTransaction }): JSX.Element {
-  const [mode, setMode] = useState(
-    apiMode && transaction.type === 'income' ? 'income' : 'purpose',
+}: WorkflowProps & {
+  transaction: LedgerTransaction;
+  initialMode?: string;
+  onCreateManualSource?: () => void;
+}): JSX.Element {
+  const activePurposes = ledger.purposes.filter(
+    /** Filters entries for this view.
+     * @param purpose Purpose wallet.
+     * @returns Whether to keep the entry.
+     */
+    (purpose) =>
+      purpose.status === 'active' &&
+      purpose.active &&
+      purpose.kind === transaction.type,
   );
-  const [target, setTarget] = useState('');
+  const activeGoals = ledger.goals.filter(
+    /** Filters entries for this view. @param goal Savings goal. @returns Whether to keep the entry. */ (
+      goal,
+    ) => goal.status === 'active',
+  );
+  const manualSources = ledger.sources.filter(
+    /** Filters entries for this view.
+     * @param source Source wallet.
+     * @returns Whether to keep the entry.
+     */
+    (source) => source.status === 'active' && source.mode === 'manual',
+  );
+  const linkedSources = ledger.sources.filter(
+    /** Filters active linked source wallets.
+     * @param source Source wallet.
+     * @returns Whether the source is an active linked wallet.
+     */
+    (source) => source.status === 'active' && source.mode === 'linked',
+  );
+  const currentSource = ledger.sources.find(
+    /** Finds the source wallet of the synced transaction.
+     * @param source Source wallet.
+     * @returns Whether the source owns the transaction.
+     */
+    (source) => source.id === transaction.sourceId,
+  );
+
+  const [mode, setMode] = useState(
+    initialMode ??
+      (apiMode && transaction.type === 'income' ? 'income' : 'purpose'),
+  );
+  const [target, setTarget] = useState(
+    initialMode === 'manual' && manualSources.length === 1
+      ? (manualSources[0]?.id ?? '')
+      : '',
+  );
   const [error, setError] = useState('');
-
-  /** Handles change for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns No value.
-   */
-  function change(event: ChangeEvent<HTMLSelectElement>): void {
-    if (event.target.name === 'mode') {
-      setMode(event.target.value);
-      setTarget('');
-    } else {
-      setTarget(event.target.value);
-    }
-    setError('');
-  }
-
-  /** Handles submit for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    try {
-      if (!target && mode !== 'income') {
-        throw new Error(
-          'Chọn mục đích, mục tiêu hoặc đối ứng trước khi xác nhận.',
-        );
-      }
-      let command: FinanceCommand;
-      const operationId = crypto.randomUUID();
-      if (mode === 'manual') {
-        command = {
-          type: 'pairLinkedManual',
-          transactionId: transaction.id,
-          manualSourceId: target,
-          operationId,
-        };
-      } else if (mode === 'linked' || mode === 'existing-manual') {
-        command = {
-          type: 'pairLinkedTransactions',
-          transactionId: transaction.id,
-          counterpartId: target,
-          operationId,
-        };
-      } else {
-        command = {
-          type: 'classifyTransaction',
-          transactionId: transaction.id,
-          ...(mode === 'goal'
-            ? { goalId: target }
-            : mode === 'purpose'
-              ? { purposeId: target }
-              : {}),
-          operationId,
-        };
-      }
-      await onSave(command);
-    } catch (failure) {
-      setError(failureMessage(failure));
-    }
-  }
 
   /** Handles eligible linked for the current view.
    * @param row Current record in the list.
@@ -3318,6 +3362,92 @@ function ClassificationForm({
     );
   }
 
+  const eligibleLinkedRows = ledger.transactions.filter(eligibleLinked);
+  const eligibleManualRows = ledger.transactions.filter(eligibleManual);
+
+  /** Handles change for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns No value.
+   */
+  function change(event: ChangeEvent<HTMLSelectElement>): void {
+    if (event.target.name === 'mode') {
+      setMode(event.target.value);
+      setTarget('');
+    } else {
+      setTarget(event.target.value);
+    }
+    setError('');
+  }
+
+  /** Resolves a mode-specific validation message when no target is selected.
+   * @returns Localized error message matching the current classification mode.
+   */
+  function missingTargetMessage(): string {
+    if (mode === 'manual') {
+      return manualSources.length === 0
+        ? 'Bạn chưa có ví nguồn thủ công nào (như Tiền mặt, MoMo tự ghi) để tạo giao dịch nội bộ đối ứng.'
+        : 'Vui lòng chọn ví nguồn thủ công đối ứng trước khi xác nhận.';
+    }
+    if (mode === 'linked') {
+      return eligibleLinkedRows.length === 0
+        ? 'Không có biến động ngân hàng liên kết ngược chiều cùng số tiền để ghép cặp.'
+        : 'Vui lòng chọn biến động ngân hàng đối ứng trước khi xác nhận.';
+    }
+    if (mode === 'existing-manual') {
+      return eligibleManualRows.length === 0
+        ? 'Không có giao dịch ví nguồn thủ công ngược chiều cùng số tiền để ghép cặp.'
+        : 'Vui lòng chọn giao dịch thủ công đối ứng trước khi xác nhận.';
+    }
+    if (mode === 'goal') {
+      return 'Vui lòng chọn mục tiêu tiết kiệm cho khoản chi này trước khi xác nhận.';
+    }
+    return 'Vui lòng chọn ví mục đích cho giao dịch này trước khi xác nhận.';
+  }
+
+  /** Handles submit for the current view.
+   * @param event Event dispatched by the current control.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    try {
+      if (!target && mode !== 'income') {
+        throw new Error(missingTargetMessage());
+      }
+      let command: FinanceCommand;
+      const operationId = crypto.randomUUID();
+      if (mode === 'manual') {
+        command = {
+          type: 'pairLinkedManual',
+          transactionId: transaction.id,
+          manualSourceId: target,
+          operationId,
+        };
+      } else if (mode === 'linked' || mode === 'existing-manual') {
+        command = {
+          type: 'pairLinkedTransactions',
+          transactionId: transaction.id,
+          counterpartId: target,
+          operationId,
+        };
+      } else {
+        command = {
+          type: 'classifyTransaction',
+          transactionId: transaction.id,
+          ...(mode === 'goal'
+            ? { goalId: target }
+            : mode === 'purpose'
+              ? { purposeId: target }
+              : {}),
+          operationId,
+        };
+      }
+      await onSave(command);
+    } catch (failure) {
+      setError(failureMessage(failure));
+    }
+  }
+
   /** Handles linked option for the current view.
    * @param row Current record in the list.
    * @returns Rendered interface.
@@ -3336,37 +3466,114 @@ function ClassificationForm({
     );
   }
 
+  const hasTargetOptions =
+    mode === 'purpose'
+      ? activePurposes.length > 0
+      : mode === 'goal'
+        ? activeGoals.length > 0
+        : mode === 'manual'
+          ? manualSources.length > 0
+          : mode === 'linked'
+            ? eligibleLinkedRows.length > 0
+            : mode === 'existing-manual'
+              ? eligibleManualRows.length > 0
+              : true;
+
+  const targetPlaceholder =
+    mode === 'purpose'
+      ? activePurposes.length > 0
+        ? 'Chọn ví mục đích…'
+        : 'Chưa có ví mục đích đang hoạt động'
+      : mode === 'goal'
+        ? activeGoals.length > 0
+          ? 'Chọn mục tiêu tiết kiệm…'
+          : 'Chưa có mục tiêu tiết kiệm đang hoạt động'
+        : mode === 'manual'
+          ? manualSources.length > 0
+            ? 'Chọn ví nguồn thủ công (Tiền mặt, MoMo…)…'
+            : 'Chưa có ví nguồn thủ công nào (như Tiền mặt, MoMo…)'
+          : mode === 'existing-manual'
+            ? eligibleManualRows.length > 0
+              ? 'Chọn giao dịch thủ công đối ứng…'
+              : 'Không có giao dịch thủ công ngược chiều cùng số tiền'
+            : eligibleLinkedRows.length > 0
+              ? 'Chọn biến động ngân hàng đối ứng…'
+              : 'Không có biến động ngân hàng ngược chiều cùng số tiền';
+
+  const modeHelperText =
+    mode === 'income'
+      ? 'Ghi nhận đây là khoản thu thực tế vào tổng tài sản trên Pumo (không gắn ví mục đích hay mục tiêu).'
+      : mode === 'purpose'
+        ? transaction.type === 'income'
+          ? 'Ghi nhận khoản thu thực tế vào ví mục đích thu tương ứng.'
+          : 'Tính khoản chi thực tế này vào ngân sách của một Ví mục đích trong kỳ.'
+        : mode === 'goal'
+          ? 'Tính khoản chi này vào phần giải ngân của một Mục tiêu tiết kiệm.'
+          : mode === 'manual'
+            ? 'Chuyển tiền nội bộ giữa ví ngân hàng này và một Ví nguồn thủ công (như Tiền mặt, MoMo tự ghi). Không gắn với Ví mục đích hay Mục tiêu, và không tính vào báo cáo thu/chi.'
+            : mode === 'existing-manual'
+              ? 'Ghép với giao dịch ngược chiều cùng số tiền bạn đã ghi tay trước đó trên Ví nguồn thủ công. Không gắn với Ví mục đích hay Mục tiêu.'
+              : 'Ghép với biến động ngược chiều cùng số tiền trên một Ví ngân hàng liên kết khác (ví dụ chuyển giữa MBBank và OCB). Không gắn với Ví mục đích hay Mục tiêu.';
+
+  const otherLinkedNames = linkedSources
+    .filter(
+      /** Excludes the current transaction's source wallet.
+       * @param source Linked source wallet.
+       * @returns Whether it is a different linked wallet.
+       */
+      (source) => source.id !== transaction.sourceId,
+    )
+    .map(
+      /** Extracts the wallet display name.
+       * @param source Linked source wallet.
+       * @returns Wallet name.
+       */
+      (source) => source.name,
+    )
+    .join(', ');
+
   return (
     <form className="phase2-form" onSubmit={submit}>
       <p>
         <strong>{transaction.note || 'Biến động đồng bộ'}</strong> ·{' '}
+        {currentSource ? `${currentSource.name} · ` : ''}
         {transaction.type === 'income' ? 'Thu' : 'Chi'}{' '}
         <strong>{formatMoney(transaction.amount)}</strong>
       </p>
       <Field label="Phân loại là" id="classify-mode">
         <select id="classify-mode" name="mode" value={mode} onChange={change}>
-          {apiMode && transaction.type === 'income' ? (
-            <option value="income">Xác nhận khoản thu</option>
-          ) : (
-            <option value="purpose">
-              Mục đích {transaction.type === 'income' ? 'thu' : 'chi'}
+          <optgroup label="Thu / Chi thực tế (tính vào ngân sách & tài sản)">
+            {apiMode && transaction.type === 'income' ? (
+              <option value="income">Xác nhận khoản thu</option>
+            ) : (
+              <option value="purpose">
+                Mục đích {transaction.type === 'income' ? 'thu' : 'chi'}
+              </option>
+            )}
+            {transaction.type === 'expense' && (
+              <option value="goal">Chi từ mục tiêu</option>
+            )}
+          </optgroup>
+          <optgroup label="Chuyển tiền nội bộ giữa các ví nguồn (không gắn mục đích/mục tiêu)">
+            <option value="manual">
+              Giao dịch nội bộ · Tạo đối ứng ở ví nguồn thủ công
+              {manualSources.length === 0
+                ? ' (chưa có ví thủ công)'
+                : ` (${manualSources.length} ví)`}
             </option>
-          )}
-          {transaction.type === 'expense' && (
-            <option value="goal">Chi từ mục tiêu</option>
-          )}
-          <option value="manual">
-            Giao dịch nội bộ · Tạo đối ứng thủ công
-          </option>
-          {apiMode && (
-            <option value="existing-manual">
-              Giao dịch nội bộ · Chọn đối ứng thủ công có sẵn
+            {apiMode && (
+              <option value="existing-manual">
+                Giao dịch nội bộ · Ghép giao dịch thủ công có sẵn (
+                {eligibleManualRows.length} khớp)
+              </option>
+            )}
+            <option value="linked">
+              Giao dịch nội bộ · Ghép biến động ngân hàng liên kết (
+              {eligibleLinkedRows.length} khớp)
             </option>
-          )}
-          <option value="linked">
-            Giao dịch nội bộ · Ghép biến động liên kết
-          </option>
+          </optgroup>
         </select>
+        <p className="caption">{modeHelperText}</p>
       </Field>
       {mode !== 'income' && (
         <Field
@@ -3386,71 +3593,94 @@ function ClassificationForm({
             name="target"
             value={target}
             onChange={change}
+            disabled={!hasTargetOptions}
           >
-            <option value="">Chọn đối tượng</option>
+            <option value="">{targetPlaceholder}</option>
             {mode === 'purpose' &&
-              ledger.purposes
-                .filter(
-                  /** Filters entries for this view.
-                   * @param purpose Purpose wallet.
-                   * @returns Whether to keep the entry.
-                   */
-                  (purpose) =>
-                    purpose.status === 'active' &&
-                    purpose.active &&
-                    purpose.kind === transaction.type,
-                )
-                .map(
-                  /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                    purpose,
-                  ) => (
-                    <option key={purpose.id} value={purpose.id}>
-                      {purpose.name}
-                    </option>
-                  ),
-                )}
+              activePurposes.map(
+                /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
+                  purpose,
+                ) => (
+                  <option key={purpose.id} value={purpose.id}>
+                    {purpose.name}
+                  </option>
+                ),
+              )}
             {mode === 'goal' &&
-              ledger.goals
-                .filter(
-                  /** Filters entries for this view. @param goal Savings goal. @returns Whether to keep the entry. */ (
-                    goal,
-                  ) => goal.status === 'active',
-                )
-                .map(
-                  /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
-                    goal,
-                  ) => (
-                    <option key={goal.id} value={goal.id}>
-                      {goal.name} · Đang dành {formatMoney(goal.held)}
-                    </option>
-                  ),
-                )}
+              activeGoals.map(
+                /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
+                  goal,
+                ) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.name} · Đang dành {formatMoney(goal.held)}
+                  </option>
+                ),
+              )}
             {mode === 'manual' &&
-              ledger.sources
-                .filter(
-                  /** Filters entries for this view.
-                   * @param source Source wallet.
-                   * @returns Whether to keep the entry.
-                   */
-                  (source) =>
-                    source.status === 'active' && source.mode === 'manual',
-                )
-                .map(
-                  /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
-                    source,
-                  ) => (
-                    <option key={source.id} value={source.id}>
-                      {source.name} ·{' '}
-                      {formatMoney(getLedgerSourceBalance(ledger, source.id))}
-                    </option>
-                  ),
-                )}
-            {mode === 'linked' &&
-              ledger.transactions.filter(eligibleLinked).map(linkedOption)}
-            {mode === 'existing-manual' &&
-              ledger.transactions.filter(eligibleManual).map(linkedOption)}
+              manualSources.map(
+                /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
+                  source,
+                ) => (
+                  <option key={source.id} value={source.id}>
+                    {source.name} ·{' '}
+                    {formatMoney(getLedgerSourceBalance(ledger, source.id))}
+                  </option>
+                ),
+              )}
+            {mode === 'linked' && eligibleLinkedRows.map(linkedOption)}
+            {mode === 'existing-manual' && eligibleManualRows.map(linkedOption)}
           </select>
         </Field>
+      )}
+      {mode === 'manual' && manualSources.length === 0 && (
+        <div className="phase2-plan-row">
+          <p className="caption">
+            Hiện bạn chưa có <strong>Ví nguồn thủ công</strong> nào (như Tiền
+            mặt, MoMo tự ghi). Các ví ngân hàng đã liên kết
+            {otherLinkedNames ? ` (${otherLinkedNames})` : ''} không xuất hiện ở
+            đây — nếu chuyển giữa 2 ngân hàng liên kết, hãy chọn{' '}
+            <strong>Ghép biến động ngân hàng liên kết</strong>.
+          </p>
+          <p className="caption">
+            Nếu muốn theo dõi cả ví bên kia trên Pumo, hãy tạo ví nguồn thủ công
+            bên dưới; còn nếu không quản lý ví đó trên Pumo, hãy chọn{' '}
+            <strong>
+              {apiMode && transaction.type === 'income'
+                ? 'Xác nhận khoản thu'
+                : `Mục đích ${transaction.type === 'income' ? 'thu' : 'chi'}`}
+            </strong>
+            .
+          </p>
+          {onCreateManualSource && (
+            <div>
+              <button
+                type="button"
+                className="secondary compact-button"
+                onClick={onCreateManualSource}
+              >
+                + Tạo ví nguồn thủ công (MoMo, Tiền mặt…)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {mode === 'linked' && eligibleLinkedRows.length === 0 && (
+        <p className="caption">
+          Chưa thấy biến động chờ phân loại ngược chiều (
+          {transaction.type === 'income' ? 'Chi' : 'Thu'}{' '}
+          {formatMoney(transaction.amount)}) trên ví ngân hàng liên kết khác
+          {otherLinkedNames ? ` (${otherLinkedNames})` : ''}. Hãy kiểm tra xem
+          ngân hàng kia đã đồng bộ biến động này chưa.
+        </p>
+      )}
+      {mode === 'existing-manual' && eligibleManualRows.length === 0 && (
+        <p className="caption">
+          Chưa có giao dịch ghi tay ngược chiều (
+          {transaction.type === 'income' ? 'Chi' : 'Thu'}{' '}
+          {formatMoney(transaction.amount)}) trên ví nguồn thủ công. Nếu bạn
+          chưa ghi tay ở ví kia, hãy đổi sang{' '}
+          <strong>Tạo đối ứng ở ví nguồn thủ công</strong>.
+        </p>
       )}
       {error && (
         <p role="alert" className="error-banner">
