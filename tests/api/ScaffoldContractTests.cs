@@ -221,7 +221,8 @@ public sealed class ScaffoldContractTests
         var account = Assert.Single(accounts);
         Assert.Equal("19030001", account.Id);
         Assert.Equal("Techcombank · Chính", account.Name);
-        Assert.Equal(500_000, account.BalanceVnd);
+        Assert.Equal(0, account.BalanceVnd);
+        Assert.False(account.HasAuthoritativeBalance);
 
         // Unconfigured SePay -> 503 on /oauth/start, 401 on missing Apikey webhook
         var unconfiguredBuilder = WebApplication.CreateBuilder();
@@ -283,9 +284,9 @@ public sealed class ScaffoldContractTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badState.StatusCode);
     }
 
-    /// <summary>Verifies DDD BalanceSyncMode enum transitions, initial link balance, delta tracking and SePay non-authoritative balance parsing.</summary>
+    /// <summary>Verifies DDD BalanceSyncMode invariants, initial link balance, delta tracking and SePay ignoring accumulated.</summary>
     [Fact]
-    public async Task SourceWalletBalanceSyncModeAndSePayAccumulatedParserBehaveAsSpecified()
+    public async Task SourceWalletBalanceSyncModeAndSePayParserIgnoreAccumulated()
     {
         var linkedAt = new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
         var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), Name = "OCB", NormalizedName = "ocb" };
@@ -301,7 +302,7 @@ public sealed class ScaffoldContractTests
         Assert.Equal(2_010_000, wallet.BalanceVnd);
         Assert.False(wallet.AwaitingReconciliation);
 
-        // Non-authoritative sync snapshot must not overwrite delta balance back to 0, and clears transient reconciliation flags when non-negative
+        // Non-authoritative sync snapshot must not overwrite delta balance back to 0, and clears transient reconciliation flags when confirmed
         wallet.RequireReconciliation();
         wallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
         Assert.False(wallet.AwaitingReconciliation);
@@ -312,40 +313,64 @@ public sealed class ScaffoldContractTests
         overdraftWallet.Link(SePayConnectionService.Provider, nonAuthAccount, "bank", linkedAt, initialBalanceVnd: 100_000);
         overdraftWallet.UpdateBalanceFromMovement(new BankMovement(
             "sepay:ovd", "SEPPNT83528", 120_000, IsExpense: true, BalanceAfterVnd: 0,
-            linkedAt.AddMinutes(5), "Chi vuot", HasAuthoritativeBalance: true));
+            linkedAt.AddMinutes(5), "Chi vuot", HasAuthoritativeBalance: false));
         Assert.Equal(0, overdraftWallet.BalanceVnd);
         Assert.True(overdraftWallet.AwaitingReconciliation);
         overdraftWallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
         Assert.True(overdraftWallet.AwaitingReconciliation);
 
-        // Positive accumulated auto-promotes delta wallet to authoritative
+        // Delta wallet never overwrites user balance even if a stray BalanceAfterVnd is passed
         wallet.UpdateBalanceFromMovement(new BankMovement(
-            "sepay:2", "SEPPNT83528", 50_000, IsExpense: false, BalanceAfterVnd: 2_060_000,
-            linkedAt.AddMinutes(15), "Co so du", HasAuthoritativeBalance: true));
-        Assert.Equal(BalanceSyncMode.Authoritative, wallet.BalanceSyncMode);
+            "sepay:2", "SEPPNT83528", 50_000, IsExpense: false, BalanceAfterVnd: 99_000_000,
+            linkedAt.AddMinutes(15), "Khong ghi de", HasAuthoritativeBalance: true));
+        Assert.Equal(BalanceSyncMode.Delta, wallet.BalanceSyncMode);
         Assert.Equal(2_060_000, wallet.BalanceVnd);
 
-        // Authoritative exact spend-down to 0 VND stays reconciled
-        wallet.UpdateBalanceFromMovement(new BankMovement(
-            "sepay:3", "SEPPNT83528", 2_060_000, IsExpense: true, BalanceAfterVnd: 0,
+        // Authoritative wallet (e.g. XePay simulator) exact spend-down to 0 VND stays reconciled
+        var authWallet = new SourceWallet { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), Name = "XePay", NormalizedName = "xepay" };
+        authWallet.Link("xepay", new LinkedAccount("xepay-1", "XePay · Chính", 2_060_000, linkedAt, HasAuthoritativeBalance: true), "bank", linkedAt);
+        authWallet.UpdateBalanceFromMovement(new BankMovement(
+            "xepay:3", "xepay-1", 2_060_000, IsExpense: true, BalanceAfterVnd: 0,
             linkedAt.AddMinutes(20), "Chi het", HasAuthoritativeBalance: true));
-        Assert.Equal(0, wallet.BalanceVnd);
-        Assert.False(wallet.AwaitingReconciliation);
+        Assert.Equal(0, authWallet.BalanceVnd);
+        Assert.False(authWallet.AwaitingReconciliation);
 
-        // Parser marks accumulated=0/null as non-authoritative (with ZeroBalanceReported=true for 0.00) and >0 as authoritative
-        var handler = new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        // SePay parser ignores accumulated entirely and always marks accounts/movements as non-authoritative with zero provider balance
+        var handler = new StubHttpHandler((req, _) =>
         {
-            Content = new StringContent(
-                """{"status":"success","data":[{"account_number":"OCB-0","accumulated":"0.00","active":true},{"account_number":"VCB-1","accumulated":1500000,"active":true}]}""",
-                Encoding.UTF8,
-                "application/json")
-        }));
+            if (req.RequestUri!.AbsoluteUri.Contains("/transactions", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"status":"success","data":[{"id":9,"account_number":"VCB-1","transfer_type":"out","amount_out":"50000.00","accumulated":"1450000.00","transaction_date":"2026-11-23 15:10:00","transaction_content":"Chi tieu"}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"status":"success","data":[{"account_number":"OCB-0","accumulated":"0.00","active":true},{"account_number":"VCB-1","accumulated":1500000,"active":true}]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        });
         using var http = new HttpClient(handler);
         var client = new SePayOAuthClient(http, new SePayOAuthOptions("cid", "csec"), TimeProvider.System);
         var parsed = await client.ListAccountsAsync("tok", CancellationToken.None);
-        Assert.False(parsed.Single(x => x.Id == "OCB-0").HasAuthoritativeBalance);
-        Assert.True(parsed.Single(x => x.Id == "OCB-0").ZeroBalanceReported);
-        Assert.True(parsed.Single(x => x.Id == "VCB-1").HasAuthoritativeBalance);
+        Assert.All(parsed, item =>
+        {
+            Assert.False(item.HasAuthoritativeBalance);
+            Assert.Equal(0, item.BalanceVnd);
+        });
+
+        var parsedMovements = await client.ListMovementsAsync("tok", "VCB-1", CancellationToken.None);
+        var singleMovement = Assert.Single(parsedMovements);
+        Assert.False(singleMovement.HasAuthoritativeBalance);
+        Assert.Equal(0, singleMovement.BalanceAfterVnd);
+        Assert.Equal(50_000, singleMovement.AmountVnd);
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)

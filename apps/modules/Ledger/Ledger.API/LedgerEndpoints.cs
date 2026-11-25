@@ -402,19 +402,18 @@ public static class SePayEndpoints
             }
 
             var ownerId = RequestOwner.GetId(principal);
+            if (request.ExistingWalletId is null && request.InitialBalanceVnd is null)
+            {
+                throw new LedgerRuleException("Nhập số dư ban đầu hợp lệ khi liên kết tài khoản SePay.");
+            }
+
             var gateway = connections.CreateUserGateway(ownerId);
             var account = await gateway.ReadAccountAsync(request.AccountId, ct);
-            if (account.HasAuthoritativeBalance &&
-                request.ExpectedProviderBalanceVnd is long expected &&
-                account.BalanceVnd != expected)
-            {
-                throw new LedgerRuleException("Số dư SePay đã thay đổi. Mở lại liên kết để xác nhận số dư mới.");
-            }
 
             return TypedResults.Ok(await bank.LinkAsync(
                 ownerId, Provider, account, ct,
                 request.ExistingWalletId, request.Name, request.ExpectedManualBalanceVnd,
-                account.HasAuthoritativeBalance ? null : request.InitialBalanceVnd));
+                request.InitialBalanceVnd));
         });
 
         routes.MapPost("/links/{walletId:guid}/sync", async (
@@ -607,9 +606,6 @@ public static class SePayEndpoints
             return false;
         }
 
-        var hasBalanceField = TryReadNullableVnd(root, "accumulated", out var rawAccumulated);
-        var accumulated = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
-        var hasAuthoritativeBalance = hasBalanceField && (accumulated > 0 || isExpense);
         var rawNote = ReadString(root, "content")
             ?? ReadString(root, "transaction_content")
             ?? ReadString(root, "description");
@@ -622,10 +618,10 @@ public static class SePayEndpoints
             accountNumber.Trim(),
             transferAmount,
             isExpense,
-            accumulated,
+            0,
             occurredAt,
             note,
-            hasAuthoritativeBalance);
+            HasAuthoritativeBalance: false);
         return true;
     }
 

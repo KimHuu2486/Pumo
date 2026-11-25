@@ -384,17 +384,13 @@ public sealed class SePayOAuthClient(
             displayName = displayName[..80].TrimEnd();
         }
 
-        var hasBalanceField = TryReadNullableVnd(item, "accumulated", out var rawAccumulated);
-        var balance = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
-        var hasAuthoritativeBalance = hasBalanceField && balance > 0;
-        var zeroBalanceReported = hasBalanceField && balance == 0;
         var asOf = TryParseVietnamTimestamp(
             ReadString(item, "last_transaction") ?? ReadString(item, "last_transaction_date"),
             out var parsedAsOf)
             ? parsedAsOf
             : fallbackAsOf;
 
-        account = new LinkedAccount(accountNumber.Trim(), displayName, balance, asOf, hasAuthoritativeBalance, zeroBalanceReported);
+        account = new LinkedAccount(accountNumber.Trim(), displayName, 0, asOf, HasAuthoritativeBalance: false);
         return true;
     }
 
@@ -454,9 +450,6 @@ public sealed class SePayOAuthClient(
             return false;
         }
 
-        var hasBalanceField = TryReadNullableVnd(item, "accumulated", out var rawAccumulated);
-        var accumulated = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
-        var hasAuthoritativeBalance = hasBalanceField && (accumulated > 0 || isExpense);
         var rawNote = ReadString(item, "transaction_content") ?? ReadString(item, "description");
         var note = string.IsNullOrWhiteSpace(rawNote)
             ? null
@@ -467,10 +460,10 @@ public sealed class SePayOAuthClient(
             accountNumber,
             amountVnd,
             isExpense,
-            accumulated,
+            0,
             occurredAt,
             note,
-            hasAuthoritativeBalance);
+            HasAuthoritativeBalance: false);
         return true;
     }
 

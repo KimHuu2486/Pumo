@@ -40,8 +40,7 @@ public sealed record LinkedAccount(
     string Name,
     long BalanceVnd,
     DateTimeOffset AsOf,
-    bool HasAuthoritativeBalance = true,
-    bool ZeroBalanceReported = false);
+    bool HasAuthoritativeBalance = true);
 
 /// <summary>Provider-neutral balance movement pushed via webhook or polled from an external gateway.</summary>
 public sealed record BankMovement(
@@ -190,29 +189,17 @@ public sealed class SourceWallet
 
         if (BalanceSyncMode == BalanceSyncMode.Delta)
         {
-            if (movement.HasAuthoritativeBalance &&
-                movement.BalanceAfterVnd > 0 &&
-                (BalanceConfirmedAt is null || occurredAt >= BalanceConfirmedAt))
-            {
-                BalanceSyncMode = BalanceSyncMode.Authoritative;
-                SetProviderBalance(movement.BalanceAfterVnd, occurredAt);
-                AwaitingReconciliation = false;
-                return;
-            }
-
             ApplyDeltaMovement(movement, occurredAt);
             return;
         }
 
         if (!movement.HasAuthoritativeBalance)
         {
-            if (BalanceConfirmedAt is not null && occurredAt < BalanceConfirmedAt)
+            if (BalanceConfirmedAt is null || occurredAt > BalanceConfirmedAt)
             {
-                return;
+                RequireReconciliation();
             }
 
-            BalanceSyncMode = BalanceSyncMode.Delta;
-            ApplyDeltaMovement(movement, occurredAt);
             return;
         }
 
@@ -242,23 +229,8 @@ public sealed class SourceWallet
         EnsureLinkedAccount(account.Id);
         if (!account.HasAuthoritativeBalance)
         {
-            if (BalanceSyncMode == BalanceSyncMode.Delta)
+            if (BalanceSyncMode == BalanceSyncMode.Delta && BalanceConfirmedAt is not null && BalanceVnd >= 0)
             {
-                if (BalanceConfirmedAt is not null && BalanceVnd >= 0)
-                {
-                    AwaitingReconciliation = false;
-                    ExcludeBalanceUntil = null;
-                }
-
-                return;
-            }
-
-            if (BalanceSyncMode == BalanceSyncMode.Authoritative &&
-                account.ZeroBalanceReported &&
-                account.BalanceVnd == 0 &&
-                (BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt))
-            {
-                SetProviderBalance(0, account.AsOf);
                 AwaitingReconciliation = false;
                 ExcludeBalanceUntil = null;
             }
@@ -266,9 +238,13 @@ public sealed class SourceWallet
             return;
         }
 
+        if (BalanceSyncMode == BalanceSyncMode.Delta)
+        {
+            return;
+        }
+
         if (BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt)
         {
-            BalanceSyncMode = BalanceSyncMode.Authoritative;
             SetProviderBalance(account.BalanceVnd, account.AsOf);
             AwaitingReconciliation = false;
             ExcludeBalanceUntil = null;

@@ -447,7 +447,9 @@ export async function sendLedgerCommand(
           ? getLedgerSourceBalance(state, source.id)
           : undefined,
         expectedProviderBalanceVnd:
-          command.initialBalance === undefined ? command.balance : undefined,
+          command.provider === 'sepay' || command.initialBalance !== undefined
+            ? undefined
+            : command.balance,
         initialBalanceVnd: command.initialBalance,
       });
       return true;

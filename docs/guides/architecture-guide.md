@@ -22,14 +22,14 @@ Bảng dưới đây mô tả phạm vi nghiệp vụ của từng module. Trên
 
 Thay vì gom chung toàn bộ code vào các thư mục kỹ thuật (`Controllers/`, `Services/`, `Models/`) hay tách sớm thành nhiều Microservices phức tạp, `Pumo.Api` áp dụng kiến trúc **Modular Monolith**: triển khai đơn giản như một ứng dụng duy nhất (`apps/Program.cs`), nhưng bên trong chia thành **6 Bounded Context (Module nghiệp vụ độc lập)** nằm tại `apps/modules/`:
 
-| Module              | Trách nhiệm cốt lõi                                                                                                                                                                                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`Identity`**      | Tài khoản, đăng ký + OTP qua Brevo HTTPS (`IEmailSender`), đăng nhập mật khẩu/Google OAuth ID Token, JWT, theo dõi thiết bị đã biết (`KnownDevices`), và cổng kiểm duyệt (Mod khóa/mở khóa tài khoản, lịch sử kiểm duyệt).                                                  |
-| **`Ledger`**        | **Sổ cái tài chính (Module lõi).** Quản lý ví nguồn (tiền mặt, ngân hàng liên kết XePay), ví mục đích (phân loại chi tiêu), giao dịch thu/chi, chuyển khoản nội bộ, giữ lại giao dịch đã xóa mềm, tự xử lý ví hết hạn lưu trữ (`ArchiveExpiryWorker`) và báo cáo dòng tiền. |
-| **`Planning`**      | Kế hoạch ngân sách theo kỳ (Budget Periods), phân bổ tiền vào ví mục đích, tự động xử lý kế hoạch đến hạn (`BudgetPlanWorker`), và mục tiêu tiết kiệm (Goals).                                                                                                              |
-| **`Recurring`**     | Lịch thu/chi định kỳ (Schedules), tự động sinh kỳ (`RecurringWorker`) và xử lý các kỳ phát sinh (Occurrences — xác nhận + ghi sổ, bỏ qua kỳ, hoặc gắn với mục tiêu).                                                                                                        |
-| **`Notifications`** | Trung tâm thông báo trong app (chống trùng lặp bằng `DeduplicationKey`), cài đặt nhận email theo loại, hàng đợi gửi email (`EmailDeliveryWorker`) và gộp nhắc giao dịch chưa phân loại (`UnclassifiedDigestWorker`).                                                        |
-| **`Pumi`**          | Trợ lý hỗ trợ bóc tách giao dịch từ **văn bản** và **ảnh hóa đơn (Gemini OCR)** thành bản nháp (`Draft`) chờ người dùng xác nhận và kiểm soát hạn mức sử dụng trong ngày.                                                                                                   |
+| Module              | Trách nhiệm cốt lõi                                                                                                                                                                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`Identity`**      | Tài khoản, đăng ký + OTP qua Brevo HTTPS (`IEmailSender`), đăng nhập mật khẩu/Google OAuth ID Token, JWT, theo dõi thiết bị đã biết (`KnownDevices`), và cổng kiểm duyệt (Mod khóa/mở khóa tài khoản, lịch sử kiểm duyệt).                                                            |
+| **`Ledger`**        | **Sổ cái tài chính (Module lõi).** Quản lý ví nguồn (tiền mặt, ngân hàng liên kết XePay), ví mục đích (phân loại chi tiêu), giao dịch thu/chi, chuyển khoản nội bộ, giữ lại giao dịch đã xóa mềm, tự xử lý ví hết hạn lưu trữ (`ArchiveExpiryWorker`) và báo cáo dòng tiền.           |
+| **`Planning`**      | Kế hoạch ngân sách theo kỳ (Budget Periods), phân bổ tiền vào ví mục đích, tự động xử lý kế hoạch đến hạn (`BudgetPlanWorker`), và mục tiêu tiết kiệm (Goals).                                                                                                                        |
+| **`Recurring`**     | Lịch thu/chi định kỳ (Schedules), tự động sinh kỳ (`RecurringWorker`) và xử lý các kỳ phát sinh (Occurrences — xác nhận + ghi sổ, bỏ qua kỳ, hoặc gắn với mục tiêu).                                                                                                                  |
+| **`Notifications`** | Trung tâm thông báo trong app (chống trùng lặp bằng `DeduplicationKey`), cài đặt nhận email theo loại, hàng đợi gửi email (`EmailDeliveryWorker`) và gộp nhắc giao dịch chưa phân loại (`UnclassifiedDigestWorker`).                                                                  |
+| **`Pumi`**          | Trợ lý tài chính AI: bóc tách giao dịch từ **văn bản** và **ảnh hóa đơn (Gemini OCR)** thành bản nháp (`Draft`), trả lời truy vấn số dư/thu chi, so sánh hai kỳ, gợi ý điều chỉnh ngân sách (`PumiAssistantService`, bảng `pumi.interactions`) và kiểm soát hạn mức chung trong ngày. |
 
 ### Cấu trúc 5 tầng chuẩn trong MỖI Module
 
@@ -78,7 +78,7 @@ Mọi thay đổi mới ở cả Backend và Frontend đều **bắt buộc** tu
 4. **Transaction, Concurrency, Idempotency & Bất biến kế toán:**
    - **Cấm gọi HTTP ra ngoài bên trong DB Transaction hoặc khi đang giữ Advisory Lock:** Luôn hoàn tất gọi HTTP ngoài (SePay, Brevo, Gemini, Google) trước rồi mới mở `IUnitOfWork.ExecuteInTransactionAsync(...)` cùng `AcquireOwnerLockAsync` / `AcquireKeyLockAsync`.
    - **Idempotency bắt buộc:** Mọi luồng ghi, webhook và đồng bộ phải an toàn khi retry (`RequestId` cho giao dịch thủ công, `ProviderEventId` cho biến động ngân hàng, `DeduplicationKey` cho thông báo).
-   - **Toàn vẹn sổ cái:** Không xóa cứng lịch sử tài chính có tham chiếu; không cho chỉnh tay số dư ví ngân hàng sau khi đã liên kết. Với tài khoản ngân hàng không trả `accumulated` realtime, chế độ `BalanceSyncMode.Delta` chỉ cho nhập số dư khởi tạo **một lần duy nhất lúc liên kết**, sau đó chỉ tự động cộng/trừ theo biến động mới (và tự nâng lên `BalanceSyncMode.Authoritative` nếu nhà cung cấp bắt đầu trả `accumulated > 0`).
+   - **Toàn vẹn sổ cái:** Không xóa cứng lịch sử tài chính có tham chiếu; không cho chỉnh tay số dư ví ngân hàng sau khi đã liên kết. Do các ngân hàng trên API SePay không cung cấp số dư tài khoản thực qua trường `accumulated`, Pumo bỏ qua `accumulated` và cố định ví liên kết SePay ở chế độ `BalanceSyncMode.Delta`: người dùng chỉ nhập số dư khởi tạo **một lần duy nhất lúc liên kết** (hoặc xác nhận số dư hiện có khi nâng cấp ví thủ công), sau đó hệ thống tự động cộng/trừ theo các biến động mới phát sinh sau mốc `LinkedAt`. Chế độ `BalanceSyncMode.Authoritative` dành cho cổng trả snapshot số dư xác nhận (như ngân hàng giả lập `XePay`).
 
 5. **Bảo mật & Cổng kiểm chứng bắt buộc:**
    - Không đưa secrets/API keys/credentials vào frontend, log ứng dụng hoặc Git; OAuth token bên thứ ba lưu trong DB bắt buộc mã hóa `AES-256-GCM` qua `ITokenProtector`.
@@ -88,18 +88,18 @@ Mọi thay đổi mới ở cả Backend và Frontend đều **bắt buộc** tu
 
 Toàn bộ API được xây dựng bằng **ASP.NET Core Minimal APIs**. Các route nghiệp vụ được lắp ráp tại Composition Root (`apps/Program.cs`), còn trong prototype, các route mô phỏng ngân hàng được đăng ký ở host `Pumo.XePay` riêng (`apps/xepay/Program.cs`):
 
-| Host                       | Module / Nhóm      | Base Route                      | Chức năng chính                                                                                                                                                                                 |
-| -------------------------- | ------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`Pumo.Api`** (`:3001`)   | **Identity**       | `/api/v1/identity/*`            | Đăng ký + OTP qua Brevo HTTPS, đăng nhập mật khẩu & Google (`/google/config`, `/google`), đăng xuất, đổi mật khẩu, cập nhật hồ sơ.                                                              |
-| **`Pumo.Api`** (`:3001`)   | **Moderation**     | `/api/v1/mod/*`                 | Danh sách tài khoản, lịch sử kiểm duyệt, khóa/mở khóa tài khoản.                                                                                                                                |
-| **`Pumo.Api`** (`:3001`)   | **Ledger**         | `/api/v1/ledger/*`              | Quản lý ví nguồn (tạo, lưu trữ, khôi phục, hủy liên kết), ví mục đích, giao dịch, chuyển khoản nội bộ, báo cáo.                                                                                 |
-| **`Pumo.Api`** (`:3001`)   | **Ledger (XePay)** | `/api/v1/xepay/*`               | Liên kết tài khoản ngân hàng XePay, đồng bộ giao dịch thủ công, nhận webhook (`/webhook`). _(Xem điều kiện bật bên dưới)_                                                                       |
-| **`Pumo.Api`** (`:3001`)   | **Ledger (SePay)** | `/api/v1/sepay/*`               | Kết nối SePay OAuth 2.0 theo từng user (`/status`, `/oauth/start`, `/oauth/complete`, `/connection`), danh sách/liên kết/đồng bộ tài khoản ngân hàng thật và webhook riêng `/webhook/{userId}`. |
-| **`Pumo.Api`** (`:3001`)   | **Planning**       | `/api/v1/planning/*`            | Kế hoạch ngân sách, xử lý kỳ ngân sách, phân bổ tiền, mục tiêu tiết kiệm & chi tiêu từ mục tiêu.                                                                                                |
-| **`Pumo.Api`** (`:3001`)   | **Recurring**      | `/api/v1/recurring/*`           | Tạo/sửa lịch định kỳ, sinh kỳ phát sinh, bỏ qua hoặc xác nhận + ghi sổ giao dịch.                                                                                                               |
-| **`Pumo.Api`** (`:3001`)   | **Notifications**  | `/api/v1/notifications/*`       | Đọc thông báo, đánh dấu đã đọc, bật/tắt nhận email theo loại, xem trạng thái gửi email.                                                                                                         |
-| **`Pumo.Api`** (`:3001`)   | **Pumi**           | `/api/v1/pumi/*`                | Tạo nháp từ văn bản (`POST /drafts/text`) và ảnh hóa đơn (`POST /drafts/receipt`), xem hạn mức ngày, xác nhận nháp (`PUT /drafts/{id}/confirmation`), hủy nháp (`POST /drafts/{id}/cancel`).    |
-| **`Pumo.XePay`** (`:3002`) | **XePay Host**     | `/gateway/*`, `/institutions/*` | Mở tài khoản ngân hàng giả lập, nạp/rút/chuyển tiền giả lập, xem lịch sử và bắn lại webhook.                                                                                                    |
+| Host                       | Module / Nhóm      | Base Route                      | Chức năng chính                                                                                                                                                                                                                                                                 |
+| -------------------------- | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`Pumo.Api`** (`:3001`)   | **Identity**       | `/api/v1/identity/*`            | Đăng ký + OTP qua Brevo HTTPS, đăng nhập mật khẩu & Google (`/google/config`, `/google`), đăng xuất, đổi mật khẩu, cập nhật hồ sơ.                                                                                                                                              |
+| **`Pumo.Api`** (`:3001`)   | **Moderation**     | `/api/v1/mod/*`                 | Danh sách tài khoản, lịch sử kiểm duyệt, khóa/mở khóa tài khoản.                                                                                                                                                                                                                |
+| **`Pumo.Api`** (`:3001`)   | **Ledger**         | `/api/v1/ledger/*`              | Quản lý ví nguồn (tạo, lưu trữ, khôi phục, hủy liên kết), ví mục đích, giao dịch, chuyển khoản nội bộ, báo cáo.                                                                                                                                                                 |
+| **`Pumo.Api`** (`:3001`)   | **Ledger (XePay)** | `/api/v1/xepay/*`               | Liên kết tài khoản ngân hàng XePay, đồng bộ giao dịch thủ công, nhận webhook (`/webhook`). _(Xem điều kiện bật bên dưới)_                                                                                                                                                       |
+| **`Pumo.Api`** (`:3001`)   | **Ledger (SePay)** | `/api/v1/sepay/*`               | Kết nối SePay OAuth 2.0 theo từng user (`/status`, `/oauth/start`, `/oauth/complete`, `/oauth/mobile-callback`, `/connection`), danh sách/liên kết/đồng bộ tài khoản ngân hàng thật và webhook riêng `/webhook/{userId}`.                                                       |
+| **`Pumo.Api`** (`:3001`)   | **Planning**       | `/api/v1/planning/*`            | Kế hoạch ngân sách, xử lý kỳ ngân sách, phân bổ tiền, mục tiêu tiết kiệm & chi tiêu từ mục tiêu.                                                                                                                                                                                |
+| **`Pumo.Api`** (`:3001`)   | **Recurring**      | `/api/v1/recurring/*`           | Tạo/sửa lịch định kỳ, sinh kỳ phát sinh, bỏ qua hoặc xác nhận + ghi sổ giao dịch.                                                                                                                                                                                               |
+| **`Pumo.Api`** (`:3001`)   | **Notifications**  | `/api/v1/notifications/*`       | Đọc thông báo, đánh dấu đã đọc, bật/tắt nhận email theo loại, xem trạng thái gửi email.                                                                                                                                                                                         |
+| **`Pumo.Api`** (`:3001`)   | **Pumi**           | `/api/v1/pumi/*`                | Tạo nháp từ văn bản (`POST /drafts/text`) và ảnh hóa đơn (`POST /drafts/receipt`), truy vấn & so sánh tài chính (`POST /assistant/query`, `POST /assistant/compare`), xem hạn mức ngày, xác nhận nháp (`PUT /drafts/{id}/confirmation`), hủy nháp (`POST /drafts/{id}/cancel`). |
+| **`Pumo.XePay`** (`:3002`) | **XePay Host**     | `/gateway/*`, `/institutions/*` | Mở tài khoản ngân hàng giả lập, nạp/rút/chuyển tiền giả lập, xem lịch sử và bắn lại webhook.                                                                                                                                                                                    |
 
 > **Điều kiện bật route XePay trên `Pumo.Api`:** Endpoint nhận webhook (`POST /api/v1/xepay/webhook`) chỉ được đăng ký khi chạy ở môi trường `Development` và có đủ `ConnectionStrings__Pumo` + `XePay__WebhookKey`. Các route quản lý tài khoản, liên kết và đồng bộ (`/api/v1/xepay/accounts`, `/links`, `/links/{walletId}/sync`) còn yêu cầu thêm `Identity__SigningKey`. AppHost của scaffold để trống khóa XePay mặc định.
 
@@ -154,7 +154,7 @@ _(Cơ chế chống trùng lặp bằng `HashSet` theo từng lượt giúp gom 
 
 Pumo giải quyết bằng bộ 3 trong `Pumo.BuildingBlocks.Infrastructure`:
 
-1. **`ScopedDatabaseSession` (1 DI Scope = 1 kết nối DB duy nhất):** Trong mỗi DI scope (ví dụ một HTTP request hoặc một lượt chạy của Background Worker), toàn bộ các `DbContext` (đều kế thừa `ModuleDbContext`) không tự mở connection riêng mà dùng chung đúng **1 `DbConnection`** được giữ trong `ScopedDatabaseSession`.
+1. **`ScopedDatabaseSession` (Chia sẻ kết nối theo nhu cầu, nhả về pool ngay sau transaction):** Trong mỗi DI scope (ví dụ một HTTP request hoặc một lượt chạy của Background Worker), toàn bộ các `DbContext` (đều kế thừa `ModuleDbContext`) dùng chung `DbConnection` do `ScopedDatabaseSession` quản lý. Kết nối chỉ được mở khi cần và được trả về connection pool ngay khi transaction kết thúc (`Commit` hoặc `Rollback`, kèm `ChangeTracker.Clear()` khi rollback) để các bước gọi HTTP ra ngoài sau transaction (như gửi OTP qua Brevo) không giữ chiếm kết nối PostgreSQL.
 
 2. **Tự động tham gia Transaction (`Track` & `UseTransaction`):** Ngay khi một `ModuleDbContext` được khởi tạo trong scope, nó tự đăng ký với `ScopedDatabaseSession`. Các `DbContext` tạo **trước `BEGIN`** sẽ được gắn transaction khi `PostgresUnitOfWork` mở transaction; các `DbContext` tạo **sau `BEGIN`** cũng được gắn ngay vào transaction hiện hành tại thời điểm đăng ký.
 
@@ -201,19 +201,19 @@ Khi có biến động số dư phát sinh trên ngân hàng giả lập `Pumo.X
 
 5. `WebhookDispatcher` kiểm tra HTTP Status Code trả về: nếu là `2xx` (`204`), `SimulatedBank` cập nhật `sent_at = now()` để chốt đơn; nếu lỗi mạng hoặc nhận `4xx`/`5xx`, nó hẹn `next_attempt_at = now() + 5s` để tự động retry cho tới khi thành công.
 
-### 4.5. Giao tiếp giữa Pumo và AI (Module `Pumi` — Heuristic & Gemini OCR)
+### 4.5. Giao tiếp giữa Pumo và AI (Module `Pumi` — Heuristic, Gemini OCR & Truy vấn Tài chính)
 
-Khi người dùng gửi câu mô tả giao dịch (`POST /api/v1/pumi/drafts/text`) hoặc ảnh hóa đơn PNG/JPEG ≤ 5 MB (`POST /api/v1/pumi/drafts/receipt`) vào trợ lý `Pumi`:
+Khi người dùng gửi câu hỏi/mô tả giao dịch (`POST /api/v1/pumi/drafts/text`, `POST /api/v1/pumi/assistant/query`), so sánh hai kỳ (`POST /api/v1/pumi/assistant/compare`), hoặc ảnh hóa đơn PNG/JPEG ≤ 5 MB (`POST /api/v1/pumi/drafts/receipt`) vào trợ lý `Pumi`:
 
-1. `PumiEndpoints` kiểm tra kích thước/magic bytes của ảnh (trả `400` nếu không hợp lệ), kiểm tra cấu hình `IReceiptRecognizer` (trả `503` nếu chưa bật Gemini), và bọc filter dịch lỗi mạng/HTTP/timeout từ Gemini thành `502 Bad Gateway`. Sau đó request đi qua `DraftWorkflow` → `DraftService` để kiểm tra hạn mức ngày (`15 lượt/ngày` mỗi user) và chống gửi trùng theo `RequestId` **trước khi** mở transaction ghi DB.
+1. `PumiEndpoints` áp dụng rate limit `"pumi-ai"` (`10 lượt/phút/người dùng`), kiểm tra kích thước/magic bytes của ảnh (trả `400`/`413` nếu không hợp lệ), kiểm tra cấu hình `IReceiptRecognizer` (trả `503` nếu chưa bật Gemini), và bọc filter dịch lỗi mạng/HTTP/timeout từ Gemini thành `502 Bad Gateway`. Sau đó request đi qua `DraftWorkflow` hoặc `PumiAssistantService` để kiểm tra hạn mức ngày chung (`15 lượt/ngày` mỗi user trên tổng `drafts` và `interactions`) cùng chống gửi trùng theo `RequestId` **trước khi** mở transaction ghi DB.
 
-2. Tầng Application gọi qua hai cổng trừu tượng **`IPumiTextRecognizer`** và **`IReceiptRecognizer`** (Strategy/Adapter Pattern):
+2. Tầng Application gọi qua các cổng trừu tượng **`IPumiTextRecognizer`**, **`IReceiptRecognizer`** và **`IPumiAssistantAnalyzer`** (Strategy/Adapter Pattern):
 
-   - **Khi chưa đặt `Pumi:GeminiKey`:** `IPumiTextRecognizer` dùng **`LocalHeuristicTextRecognizer`** chạy cục bộ trong `Pumo.Api` cho luồng văn bản; endpoint `/drafts/receipt` trả `503` (trong chế độ sandbox FE dùng ảnh hóa đơn mẫu cục bộ).
+   - **Khi chưa đặt `Pumi:GeminiKey`:** `IPumiTextRecognizer` và `IPumiAssistantAnalyzer` dùng **`LocalHeuristicTextRecognizer`** chạy cục bộ trong `Pumo.Api` cho luồng văn bản/truy vấn; endpoint `/drafts/receipt` trả `503` (trong chế độ sandbox FE dùng ảnh hóa đơn mẫu cục bộ).
 
-   - **Khi cấu hình `Pumi:GeminiKey` + `Pumi:GeminiModel`:** `Pumi.Infrastructure` đăng ký **`GeminiRecognizer`** cho cả `IPumiTextRecognizer` lẫn `IReceiptRecognizer`, gọi Gemini API với `responseMimeType = "application/json"`, `responseSchema` tường minh và parse ngày mềm dẻo để bóc tách `amountVnd`, `isExpense`, `receiptDate`, `merchant`.
+   - **Khi cấu hình `Pumi:GeminiKey` + `Pumi:GeminiModel`:** `Pumi.Infrastructure` đăng ký **`GeminiRecognizer`** cho cả 3 cổng, gọi Gemini API với `responseMimeType = "application/json"` và `responseSchema` tường minh; riêng số liệu số dư, thu/chi, so sánh kỳ và trần gợi ý ngân sách luôn do Backend tính xác định từ `ILedgerQueryFacade` và `IPlanningQueryFacade`.
 
-3. Kết quả nhận diện được lưu thành bản nháp (`Draft`) trong schema `pumi` (nháp từ ảnh có hạn xác nhận 24 giờ qua `ExpiresAt`; ảnh gốc không lưu lâu dài trên server) và trả về để người dùng rà soát, chỉnh sửa trước khi chốt.
+3. Kết quả nhận diện giao dịch được lưu thành bản nháp (`Draft`) trong schema `pumi` (nháp từ ảnh có hạn xác nhận 24 giờ qua `ExpiresAt`; ảnh gốc không lưu lâu dài trên server), còn các lượt hỏi đáp/so sánh/gợi ý được ghi nhận vào bảng `pumi.interactions` để tính chung hạn mức ngày và chống gửi lặp theo `RequestId`.
 
 4. Khi người dùng bấm xác nhận (`PUT /api/v1/pumi/drafts/{id}/confirmation`), `DraftWorkflow` mở `PostgresUnitOfWork` và gọi đồng bộ sang `ILedgerCommandFacade` (ghi giao dịch thật vào `Ledger`) + `IPlanningCommandFacade` (nếu gắn mục tiêu tiết kiệm), rồi đánh dấu bản nháp đã hoàn tất trong cùng 1 Transaction. Nếu không dùng nữa, user hủy nháp qua `POST /api/v1/pumi/drafts/{id}/cancel`.
 
@@ -239,17 +239,19 @@ Module `Notifications` sở hữu schema `notifications` riêng với 3 bảng (
 
 Mọi request từ Frontend đi vào `apps/Program.cs` đều đi qua một Middleware Pipeline cố định:
 
-1. **Forwarded Headers & OWASP Security Headers (`UseForwardedHeaders` + middleware bảo mật):** Đọc đúng IP/giao thức thật (`X-Forwarded-For`, `X-Forwarded-Proto`) từ reverse proxy (Azure Container Apps / Render), đồng thời gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` và `Strict-Transport-Security` (HSTS trên Production HTTPS).
+1. **Forwarded Headers & OWASP Security Headers (`UseForwardedHeaders` + middleware bảo mật):** Đọc đúng IP/giao thức thật (`X-Forwarded-For`, `X-Forwarded-Proto`) từ danh sách mạng proxy tin cậy (`Security:TrustedProxyNetworks`, hỗ trợ thay thế danh sách mặc định qua `Security:ReplaceDefaultProxyNetworks`), đồng thời gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` và `Strict-Transport-Security` (HSTS trên Production HTTPS).
 
 2. **Global Exception Boundary (`UsePumoExceptionHandling`):** Bọc ngoài cùng phần nghiệp vụ. Tự động chuyển đổi exception thành phản hồi chuẩn:
+
+   - `BadHttpRequestException` → **HTTP 400** (JSON/body không hợp lệ) hoặc **HTTP 413** (vượt kích thước cho phép) theo chuẩn `ProblemDetails`.
 
    - `FluentValidation.ValidationException` → **HTTP 422** chuẩn RFC 9457 `ValidationProblemDetails` (thông báo lỗi tiếng Việt).
 
    - `DomainRuleException` (lỗi vi phạm quy tắc nghiệp vụ từ bất kỳ module nào) → **HTTP 422** `ProblemDetails`.
 
-   - Lỗi hệ thống không mong muốn khác → **HTTP 500** (`{ "error": "Internal server error" }`).
+   - `OperationCanceledException` khi client chủ động đóng kết nối → **HTTP 499**; lỗi hệ thống không mong muốn khác → **HTTP 500** (`{ "error": "Internal server error" }`).
 
-3. **CORS (`PumoClients`) & Auth Rate Limiter (`UseRateLimiter`):** Cho phép Web (`localhost:5173`, `4173`), mạng LAN nội bộ khi dev (`192.168.*`, `10.*`), app Mobile Capacitor (`capacitor://localhost`, `ionic://localhost`) và domain cloud (`Cors:AllowedOrigins`). Policy `"auth"` giới hạn tần suất theo IP trên 6 endpoint xác thực công khai (mặc định 10 lượt/phút trên Production, trả `429`). Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
+3. **CORS (`PumoClients`) & Rate Limiter (`UseRateLimiter`):** Cho phép Web (`localhost:5173`, `4173`), mạng LAN nội bộ khi dev (`192.168.*`, `10.*`), app Mobile Capacitor (`capacitor://localhost`, `ionic://localhost`) và domain cloud (`Cors:AllowedOrigins`). Hệ thống áp dụng hai policy giới hạn tần suất (trả `429`): `"auth"` theo IP cửa sổ trượt 1 phút trên 6 endpoint xác thực công khai cùng `PUT /api/v1/identity/password` (mặc định 10 lượt/phút trên Production), và `"pumi-ai"` (10 lượt/phút trên mỗi tài khoản người dùng cho các route AI của `Pumi`). Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
 
 4. **Authentication & Authorization:** Xác thực JWT Bearer token kèm kiểm tra phiên hoạt động trong DB (`identity.sessions`), chống Timing Attack khi đăng nhập và khóa tạm 15 phút sau 5 lần nhập sai (`Account.RecordFailedLogin`). Tại các Endpoint, danh tính người dùng và phiên đăng nhập được trích xuất an toàn qua `RequestOwner.GetId(principal)` (claim `sub`) và `RequestOwner.GetSessionId(principal)` (claim `sid`).
 
@@ -272,7 +274,7 @@ UI Components (src/features/*)
        └──► (Luồng riêng) PumiPage.tsx ──► Kiểm tra apiMode & gọi trực tiếp adapter HTTP (pumi-api.ts)
 ```
 
-- **Gom dữ liệu đa module (`adapters/http/`):** Mỗi module Backend có một API client riêng (`identity-api.ts`, `ledger-api.ts`, `planning-api.ts`, `recurring-api.ts`, `notifications-api.ts`, `pumi-api.ts`). Trong đó, hồ sơ `Identity` được tải trước và truyền vào; `workspace-assembler.ts` gom dữ liệu sổ từ 4 module **`Ledger`, `Planning`, `Recurring` và `Notifications`** về thành trạng thái làm việc thống nhất cho UI. Nháp `Pumi` đi theo luồng riêng (màn hình `PumiPage.tsx` tự kiểm tra `apiMode` để gọi `pumi-api.ts` hoặc xử lý sandbox).
+- **Gom dữ liệu đa module (`adapters/http/`):** Mỗi module Backend có một API client riêng (`identity-api.ts`, `ledger-api.ts`, `planning-api.ts`, `recurring-api.ts`, `notifications-api.ts`, `pumi-api.ts`). Trong đó, hồ sơ `Identity` được tải trước và truyền vào; `workspace-assembler.ts` gom dữ liệu sổ từ 4 module **`Ledger`, `Planning`, `Recurring` và `Notifications`** về thành trạng thái làm việc thống nhất cho UI (riêng `ReportsPage.tsx` gọi bổ sung `GET /api/v1/ledger/report` khi lịch sử giao dịch chạm ngưỡng 5.000 dòng). Trợ lý `Pumi` đi theo luồng riêng (màn hình `PumiPage.tsx` tự kiểm tra `apiMode` để gọi `pumi-api.ts` hoặc xử lý sandbox).
 
 - **Chế độ Sandbox (`adapters/sandbox/`):** Cho phép chạy thử toàn bộ ứng dụng và test logic tài chính trên trình duyệt mà không cần bật Backend/PostgreSQL.
 
@@ -344,7 +346,7 @@ Các phương án sau thuộc lộ trình phát triển sau khi nhóm hoàn thi�
 
 - **Bảo mật & Chống tải (Hardening):**
 
-  - **Rate Limiting & Anti-Bruteforce:** Gắn ASP.NET Core Rate Limiter (kết hợp Redis) cho các endpoint nhạy cảm như đăng nhập, gửi OTP, webhook và gọi AI `Pumi`.
+  - **Distributed Rate Limiting:** ASP.NET Core Rate Limiter trong bộ nhớ đã được gắn sẵn cho xác thực/đổi mật khẩu (`"auth"`) và các route AI của Pumi (`"pumi-ai"`); khi triển khai nhiều instance ở Production có thể nối thêm Redis làm kho chia sẻ và mở rộng cho webhook.
 
   - **Refresh Token Rotation:** Khung đăng nhập Google OAuth ID Token (`Google.Apis.Auth` + `GoogleLoginButton.tsx`) đã có sẵn; giai đoạn Production nên bổ sung thêm cơ chế xoay vòng Refresh Token kết hợp Access Token ngắn hạn.
 

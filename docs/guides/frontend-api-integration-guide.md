@@ -99,10 +99,9 @@ Trước khi người dùng vào được màn hình Tổng quan trên ASP.NET t
 
 ## 4. Phạm vi còn chờ chốt hợp đồng backend
 
-Đăng nhập Google (`U102`), OTP qua SMTP và nhận diện ảnh hóa đơn (`U501`, `U506`) dùng các endpoint trong [Hợp đồng dữ liệu](api-contract-guide.md). Kiểm thử với backend cần cấu hình các dịch vụ tương ứng.
+Đăng nhập Google (`U102`), OTP qua Brevo HTTPS API, nhận diện ảnh hóa đơn (`U501`, `U506`) và truy vấn số dư, báo cáo, so sánh kỳ cùng gợi ý ngân sách qua Pumi (`U503`–`U505`) dùng các endpoint chính thức trong [Hợp đồng dữ liệu](api-contract-guide.md). Kiểm thử với backend cần cấu hình các dịch vụ tương ứng.
 
 Các tính năng sau chưa có route chính thức trong [Hợp đồng dữ liệu](api-contract-guide.md) nên chưa được mở trong API mode:
 
 - Tải lên / gỡ ảnh đại diện hồ sơ (`U106`).
 - Nhật ký hoạt động và cảnh báo hành vi trên Mod Portal (`U109`, `U110`).
-- Truy vấn số dư, báo cáo, so sánh kỳ và gợi ý ngân sách qua Pumi (`U503`–`U505`).

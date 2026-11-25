@@ -1858,7 +1858,8 @@ function mapProviderAccount(
       ['nono', 'zolapay', 'shopipay'].includes(row.id.split('-')[0] ?? '')
         ? 'ewallet'
         : 'bank',
-    hasAuthoritativeBalance: row.hasAuthoritativeBalance ?? true,
+    hasAuthoritativeBalance:
+      provider === 'sepay' ? false : (row.hasAuthoritativeBalance ?? true),
   };
 }
 
