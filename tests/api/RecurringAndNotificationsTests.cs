@@ -288,20 +288,21 @@ public sealed class RecurringAndNotificationsTests
                 Occurrences.Remove(item);
             }
 
-            var retained = Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn > today).Select(x => x.DueOn).ToList();
+            var retained = Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn >= today).Select(x => x.DueOn).ToList();
             return Task.FromResult((retained, futurePending.Select(x => x.Id).ToList()));
         }
 
-        public Task<DateOnly?> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct)
+        public Task<(DateOnly? EarliestDue, List<Guid> RemovedIds)> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct)
         {
             var futurePending = Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn > today && !x.IsSkipped && x.TransactionId == null).ToList();
             var earliest = futurePending.Count == 0 ? (DateOnly?)null : futurePending.Min(x => x.DueOn);
+            var removedIds = futurePending.Select(x => x.Id).ToList();
             foreach (var item in futurePending)
             {
                 Occurrences.Remove(item);
             }
 
-            return Task.FromResult(earliest);
+            return Task.FromResult((earliest, removedIds));
         }
 
         public Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct)
@@ -481,5 +482,23 @@ public sealed class RecurringAndNotificationsTests
 
         await Assert.ThrowsAsync<ValidationException>(() =>
             service.SetStatusAsync(userId, scheduleId, "invalid-status"));
+
+        var dueTodayId = await service.CreateAsync(
+            userId, "Tiền nước", 120_000, isExpense: true, "monthly",
+            new DateOnly(2026, 11, 23), suggestedPurposeId: null, requiredGoalId: null);
+        await service.UpdateAsync(
+            userId, dueTodayId, "Tiền nước tháng 11", 150_000, isExpense: true, "monthly",
+            new DateOnly(2026, 11, 23), suggestedPurposeId: null, requiredGoalId: null);
+        Assert.Equal(new DateOnly(2026, 11, 23), recurringStore.Schedules.Single(x => x.Id == dueTodayId).NextDueOn);
+
+        var futureScheduleId = await service.CreateAsync(
+            userId, "Internet", 250_000, isExpense: true, "monthly",
+            new DateOnly(2026, 11, 27), suggestedPurposeId: null, requiredGoalId: null);
+        await service.GenerateAsync(userId);
+        var futureOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == futureScheduleId);
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == futureOcc.Id).ConditionActive);
+
+        await service.SetStatusAsync(userId, futureScheduleId, "paused");
+        Assert.False(notificationStore.Notifications.Single(x => x.TargetId == futureOcc.Id).ConditionActive);
     }
 }

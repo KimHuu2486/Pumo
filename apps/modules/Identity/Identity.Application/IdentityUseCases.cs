@@ -15,6 +15,25 @@ public interface IPasswordHasherPort
     bool Verify(string scope, string hashedSecret, string candidate);
 }
 
+/// <summary>Verified Google OpenID Connect identity claims resolved by Infrastructure.</summary>
+public sealed record GoogleIdentityPayload(
+    string Subject,
+    string Email,
+    string? Name,
+    bool EmailVerified,
+    string? HostedDomain);
+
+/// <summary>Raised when an upstream OAuth/OIDC key discovery or verification endpoint is unreachable.</summary>
+public sealed class ExternalAuthUnavailableException(Exception cause)
+    : Exception("External authentication provider is temporarily unavailable.", cause);
+
+/// <summary>Outbound port verifying Google ID tokens outside the HTTP presentation layer.</summary>
+public interface IGoogleTokenVerifier
+{
+    /// <summary>Validates a Google ID token for the configured client audience, returning null when invalid.</summary>
+    Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default);
+}
+
 /// <summary>Persistence port for Identity aggregates, sessions, OTP challenges and moderation logs.</summary>
 public interface IIdentityStore
 {
@@ -29,6 +48,7 @@ public interface IIdentityStore
     Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct);
     Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct);
     Task AddChallengeAsync(Otp challenge, CancellationToken ct);
+    Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct);
 
     Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct);
     Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct);
@@ -38,6 +58,8 @@ public interface IIdentityStore
     Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
     Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct);
     Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct);
+    Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct);
+    Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct);
 
     Task<List<AccountSummary>> SearchUsersAsync(string normalizedQuery, CancellationToken ct);
     Task AddModActionAsync(ModAction action, CancellationToken ct);
@@ -99,6 +121,14 @@ public sealed class SessionService(
     /// <summary>Revokes a single session or all active sessions owned by the account.</summary>
     public Task<int> RevokeAsync(Guid accountId, Guid? sessionId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Identity.SessionService.RevokeAsync");
+
+    /// <summary>Records human-readable device metadata and creation timestamp for a newly issued session.</summary>
+    public Task RecordSessionDeviceAsync(Guid accountId, Guid sessionId, string deviceLabel, CancellationToken ct = default) =>
+        store.UpdateSessionMetadataAsync(accountId, sessionId, deviceLabel, clock.GetUtcNow(), ct);
+
+    /// <summary>Revokes all active sessions owned by the account except the specified current session.</summary>
+    public Task<int> RevokeOthersAsync(Guid accountId, Guid keepSessionId, CancellationToken ct = default) =>
+        store.RevokeOtherSessionsAsync(accountId, keepSessionId, clock.GetUtcNow(), ct);
 }
 
 /// <summary>Application service managing OTP verification challenges for registration and password recovery.</summary>

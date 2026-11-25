@@ -59,6 +59,13 @@ public sealed class Account
     /// <summary>Records one failed password attempt and activates temporary lockout after reaching the threshold.</summary>
     public bool RecordFailedLogin(DateTimeOffset now)
     {
+        // Moderators are protected by strict auth IP rate-limiting and cannot be unlocked via SetLock;
+        // exempt them from unauthenticated password-guess lockout DoS.
+        if (Role == AccountRole.Mod)
+        {
+            return false;
+        }
+
         if (LockoutUntil.HasValue && LockoutUntil.Value <= now)
         {
             FailedLoginAttempts = 0;
@@ -121,6 +128,8 @@ public sealed class Session
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }
+    public string DeviceLabel { get; set; } = "Trình duyệt Web";
+    public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
 }

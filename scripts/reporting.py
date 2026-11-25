@@ -523,7 +523,7 @@ def render(root: Path, output: Path, stem: str, content: str, format_name: str, 
             from teacher_layout import decorate_document, prepare_markdown
             decorate_document(document, stem, template_key=template_key)
             # Table captions belong to all representations; header spans are visual only.
-            decorate_document(markdown_document, stem, headings=False)
+            decorate_document(markdown_document, stem, headings=False, template_key=template_key)
             markdown_document["meta"].pop("logo", None)
             prepare_markdown(markdown_document)
         markdown_writer = "gfm" if teacher else "markdown"

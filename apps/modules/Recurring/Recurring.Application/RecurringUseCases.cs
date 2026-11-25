@@ -20,7 +20,7 @@ public interface IRecurringStore
     Task<HashSet<(Guid ScheduleId, DateOnly DueOn)>> FindScheduledDatesWithinAsync(Guid userId, DateOnly until, CancellationToken ct);
 
     Task<(List<DateOnly> RetainedDates, List<Guid> ReplacedIds)> RemoveFuturePendingOccurrencesAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
-    Task<DateOnly?> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
+    Task<(DateOnly? EarliestDue, List<Guid> RemovedIds)> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
 
     Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct);
     Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct);
@@ -47,6 +47,8 @@ internal sealed class ScheduleInputValidator : AbstractValidator<ScheduleDetails
     public ScheduleInputValidator(DateOnly minimumDate)
     {
         RuleFor(input => input.Name).Cascade(CascadeMode.Stop).NotEmpty()
+            .Must(name => !name!.Contains('\0'))
+            .WithMessage("Tên lịch chứa ký tự không hợp lệ.")
             .Must(name => name!.Trim().Length <= ScheduleDetails.MaxNameLength);
         RuleFor(input => input.ExpectedAmountVnd).GreaterThan(0);
         RuleFor(input => input.FirstDueOn).GreaterThanOrEqualTo(minimumDate)
@@ -118,30 +120,52 @@ public sealed class RecurringService(
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
-            var schedule = await store.FindScheduleAsync(userId, id, excludeDeleted: true, token)
-                ?? throw new RecurringRuleException("Không tìm thấy lịch.");
-
-            var today = BusinessCalendar.Today(clock);
-            var (retainedDates, replacedIds) = await store.RemoveFuturePendingOccurrencesAsync(id, today, token);
-            foreach (var occurrenceId in replacedIds)
-            {
-                await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
-            }
-
-            schedule.Revise(details);
-            while (schedule.NextDueOn <= today)
-            {
-                schedule.AdvanceDueDate();
-            }
-
-            var retained = retainedDates.ToHashSet();
-            while (retained.Contains(schedule.NextDueOn))
-            {
-                schedule.AdvanceDueDate();
-            }
-
-            await store.SaveChangesAsync(token);
+            await UpdateInTransactionAsync(userId, id, details, token);
         }, ct: ct);
+    }
+
+    internal async Task<Guid> CreateInTransactionAsync(
+        Guid userId,
+        ScheduleDetails details,
+        CancellationToken ct)
+    {
+        var today = BusinessCalendar.Today(clock);
+        new ScheduleInputValidator(today).ValidateAndThrow(details);
+        var schedule = new Schedule(Guid.NewGuid(), userId, details);
+        await store.AddScheduleAsync(schedule, ct);
+        await store.SaveChangesAsync(ct);
+        return schedule.Id;
+    }
+
+    internal async Task UpdateInTransactionAsync(
+        Guid userId,
+        Guid id,
+        ScheduleDetails details,
+        CancellationToken ct)
+    {
+        var schedule = await store.FindScheduleAsync(userId, id, excludeDeleted: true, ct)
+            ?? throw new RecurringRuleException("Không tìm thấy lịch.");
+
+        var today = BusinessCalendar.Today(clock);
+        var (retainedDates, replacedIds) = await store.RemoveFuturePendingOccurrencesAsync(id, today, ct);
+        foreach (var occurrenceId in replacedIds)
+        {
+            await notifications.ResolveAsync(userId, "occurrence", occurrenceId, ct);
+        }
+
+        schedule.Revise(details);
+        while (schedule.NextDueOn < today)
+        {
+            schedule.AdvanceDueDate();
+        }
+
+        var retained = retainedDates.ToHashSet();
+        while (retained.Contains(schedule.NextDueOn))
+        {
+            schedule.AdvanceDueDate();
+        }
+
+        await store.SaveChangesAsync(ct);
     }
 
     public Task GenerateAsync(Guid userId, CancellationToken ct = default) =>
@@ -225,9 +249,18 @@ public sealed class RecurringService(
                     schedule.AdvanceDueDate();
                 }
             }
-            else if (await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token) is DateOnly earliestDue)
+            else
             {
-                schedule.NextDueOn = earliestDue;
+                var (earliestDue, removedIds) = await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token);
+                foreach (var occurrenceId in removedIds)
+                {
+                    await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
+                }
+
+                if (earliestDue is DateOnly dueOn)
+                {
+                    schedule.NextDueOn = dueOn;
+                }
             }
 
             await store.SaveChangesAsync(token);
@@ -317,6 +350,55 @@ public sealed class OccurrenceWorkflow(
         {
             throw new RecurringRuleException("Chọn ví nguồn của bạn hoặc để trống.");
         }
+    }
+
+    public Task<Guid> CreateScheduleAsync(
+        Guid ownerId,
+        string name,
+        long amount,
+        bool isExpense,
+        string frequency,
+        DateOnly firstDueOn,
+        Guid? suggestedPurposeId,
+        Guid? requiredGoalId,
+        CancellationToken ct = default,
+        int interval = 1,
+        Guid? expectedSourceId = null) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
+            var details = new ScheduleDetails(
+                name, amount, isExpense, frequency, firstDueOn,
+                suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
+            return await recurring.CreateInTransactionAsync(ownerId, details, token);
+        }, ct: ct);
+
+    public Task UpdateScheduleAsync(
+        Guid ownerId,
+        Guid id,
+        string name,
+        long amount,
+        bool isExpense,
+        string frequency,
+        DateOnly firstDueOn,
+        Guid? suggestedPurposeId,
+        Guid? requiredGoalId,
+        CancellationToken ct = default,
+        int interval = 1,
+        Guid? expectedSourceId = null)
+    {
+        var details = new ScheduleDetails(
+            name, amount, isExpense, frequency, firstDueOn,
+            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
+        new ScheduleInputValidator(new DateOnly(1900, 1, 1)).ValidateAndThrow(details);
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
+            await recurring.UpdateInTransactionAsync(ownerId, id, details, token);
+        }, ct: ct);
     }
 
     public Task<OccurrenceSummary> ConfirmExistingAsync(

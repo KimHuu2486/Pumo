@@ -12,7 +12,7 @@ export const localAccountSchema = z
   .object({
     id: z.string(),
     email: z.email(),
-    name: z.string().min(1).max(80),
+    name: z.string().min(1).max(100),
     role: z.enum(['user', 'mod']),
     status: z.enum(['active', 'locked']),
     password: passwordVerifierSchema.nullable(),
@@ -32,6 +32,7 @@ export const localSessionSchema = z
     token: z.string(),
     accountId: z.string(),
     generation: z.number().int().nonnegative(),
+    deviceLabel: z.string().max(120).optional(),
     createdAt: z.string(),
     expiresAt: z.string(),
   })

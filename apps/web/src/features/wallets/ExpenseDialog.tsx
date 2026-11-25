@@ -249,8 +249,9 @@ export function ExpenseDialog({
     if (invalidDate) {
       result.date = invalidDate;
     }
-    if (draft.note.trim().length > 200) {
-      result.note = 'Ghi chú tối đa 200 ký tự';
+    const maxNoteLen = apiMode && isLedger ? 500 : 200;
+    if (draft.note.trim().length > maxNoteLen) {
+      result.note = `Ghi chú tối đa ${maxNoteLen} ký tự`;
     }
     return result;
   }
@@ -623,7 +624,7 @@ export function ExpenseDialog({
                     ? 'Ví dụ: Rút tiền mặt từ ngân hàng…'
                     : 'Bạn đã chi cho việc gì?'
               }
-              maxLength={201}
+              maxLength={apiMode && isLedger ? 500 : 200}
               aria-invalid={!!errors.note}
               aria-describedby={errors.note ? 'note-error' : undefined}
             />

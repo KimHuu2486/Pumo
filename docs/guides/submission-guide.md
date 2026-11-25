@@ -26,7 +26,7 @@ Template 3 xuất PDF A4 bằng Node, Playwright và Chromium. `PLAYWRIGHT_BROWS
 
 Hoàn thiện các mục chính của từng đợt theo DOCX; giữ nguồn trong Markdown. Nhóm tự xác nhận tỷ lệ đóng góp, chữ ký, author mapping và AI Log của từng người. AI Log Template 0–2 dùng [bảng sáu cột](../ai-logs/templates/AIlog-template0.template.md) và ghi đúng đợt nộp.
 
-Template 0 có `historyScope: "all-refs"`: bộ xuất đọc toàn bộ refs và HEAD **đã có trong máy**, bao gồm cả commit local chưa push. Mỗi commit được đếm một lần. Author chưa có trong `gitAuthors` được ghi rõ, không tự suy đoán MSSV. Số commit không thay thế đánh giá chất lượng đóng góp. Template 1 và Template 2 dùng cùng định dạng bảng thành viên và graph. Số đếm và graph của từng đợt lấy từ khoảng commit đã cấu hình.
+Khi một đợt cấu hình `historyScope: "all-refs"`, bộ xuất đọc toàn bộ refs và HEAD **đã có trong máy**, bao gồm cả commit local chưa push. Trong `project.config.json` hiện tại, các đợt nộp dùng `historyScope: "range"` (`template0` bật `fromRoot: true` tới commit chốt đợt; các đợt sau tính từ `startRef` đến `endRef`). Mỗi commit được đếm một lần. Author chưa có trong `gitAuthors` được ghi rõ, không tự suy đoán MSSV. Số commit không thay thế đánh giá chất lượng đóng góp. Template 1 và Template 2 dùng cùng định dạng bảng thành viên và graph. Số đếm và graph của từng đợt lấy từ khoảng commit đã cấu hình.
 
 Nếu có commit mới trên GitHub, bạn chủ động **fetch** trước lúc chốt bài. Fetch tải lịch sử và cập nhật remote-tracking refs; không merge vào branch đang làm. Chỉ cần pull/merge nếu muốn tích hợp cả nội dung mới. Bộ xuất không tự fetch, pull, commit, push hoặc tạo branch.
 
@@ -72,9 +72,9 @@ Khi nội dung còn thiếu, tạo **ZIP bản nháp** để xem:
 python3 scripts/submission/package.py zip --template template0 --pdf --draft
 ```
 
-Hoặc dùng `pnpm submission:zip --draft` nếu pnpm đã có; package script này đã bật `--pdf`. ZIP chứa trực tiếp ba bộ Markdown/HTML/PDF và asset. Không có thư mục `9/` lồng thêm trong ZIP. Bỏ `--pdf` nếu chỉ muốn đóng gói các định dạng hiện có.
+Hoặc dùng `pnpm submission:zip --draft` nếu pnpm đã có; package script này đã bật `--pdf`. ZIP chứa trực tiếp ba bộ Markdown/HTML/PDF và asset. Không có thư mục `1/` lồng thêm trong ZIP. Bỏ `--pdf` nếu chỉ muốn đóng gói các định dạng hiện có.
 
-Công cụ dựng bộ mới trong vùng tạm rồi thay đúng thư mục `9/` và ZIP; giữ thư mục bên cạnh, có khôi phục bộ cũ khi lỗi. HTML/nguồn lỗi thời hoặc refs/HEAD khác snapshot sẽ bị từ chối khi xuất PDF, kể cả bản nháp. Không sửa trực tiếp bản sinh ra trong `submissions/`.
+Công cụ dựng bộ mới trong vùng tạm rồi thay đúng thư mục `1/` và ZIP; giữ thư mục bên cạnh, có khôi phục bộ cũ khi lỗi. HTML/nguồn lỗi thời hoặc refs/HEAD khác snapshot sẽ bị từ chối khi xuất PDF, kể cả bản nháp. Không sửa trực tiếp bản sinh ra trong `submissions/`.
 
 PDF giữ liên kết mục lục. Tài liệu đính kèm được liệt kê bằng đường dẫn tương đối để tra trong ZIP, tránh đường dẫn phụ thuộc máy tạo báo cáo. Bản HTML vẫn có liên kết mở asset.
 

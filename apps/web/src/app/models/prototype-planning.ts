@@ -1,6 +1,12 @@
 /** Purpose: Validate recurring plans, immutable occurrence expectations and local Pumi usage. */
 import { z } from 'zod';
-import { dateSchema, moneySchema } from './prototype.js';
+import { dateSchema } from './prototype.js';
+
+export const ledgerMoneySchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(Number.MAX_SAFE_INTEGER);
 
 const target = {
   targetType: z.enum(['purpose', 'goal', 'none']),
@@ -8,9 +14,9 @@ const target = {
 };
 export const scheduleSchema = z.object({
   id: z.string().min(1),
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(100),
   kind: z.enum(['income', 'expense']),
-  amount: moneySchema,
+  amount: ledgerMoneySchema,
   sourceId: z.string(),
   ...target,
   startDate: dateSchema,
@@ -26,7 +32,7 @@ export const occurrenceSchema = z.object({
   dueDate: dateSchema,
   name: z.string(),
   kind: z.enum(['income', 'expense']),
-  amount: moneySchema,
+  amount: ledgerMoneySchema,
   sourceId: z.string(),
   ...target,
   status: z.enum(['pending', 'confirmed', 'skipped']),
@@ -68,11 +74,17 @@ interface PlanningRelations {
     classification: 'pending' | 'confirmed';
   }[];
 }
-/** Validate planning identity, snapshot linkage and request receipts within one owner ledger. @param state Candidate planning and actual records. @param context Zod issue sink. @returns No value. */
+export interface LedgerValidationOptions {
+  serverAssembled?: boolean;
+}
+
+/** Validate planning identity, snapshot linkage and request receipts within one owner ledger. @param state Candidate planning and actual records. @param context Zod issue sink. @param options Validation mode options. @returns No value. */
 export function checkPlanningRelations(
   state: PlanningRelations,
   context: z.RefinementCtx,
+  options?: LedgerValidationOptions,
 ): void {
+  const serverAssembled = options?.serverAssembled === true;
   let invalid = false;
   const scheduleIds = new Set<string>(),
     occurrenceIds = new Set<string>(),
@@ -94,7 +106,7 @@ export function checkPlanningRelations(
   for (const occurrence of state.occurrences) {
     if (
       occurrenceIds.has(occurrence.id) ||
-      !scheduleIds.has(occurrence.scheduleId)
+      (!serverAssembled && !scheduleIds.has(occurrence.scheduleId))
     )
       invalid = true;
     occurrenceIds.add(occurrence.id);
@@ -107,7 +119,7 @@ export function checkPlanningRelations(
       if (
         !tx ||
         tx.internal ||
-        tx.classification !== 'confirmed' ||
+        (!serverAssembled && tx.classification !== 'confirmed') ||
         tx.type !== occurrence.kind ||
         linkedTransactions.has(tx.id)
       )
@@ -115,11 +127,12 @@ export function checkPlanningRelations(
       if (tx) {
         linkedTransactions.add(tx.id);
         if (
-          occurrence.targetType === 'goal'
+          !serverAssembled &&
+          (occurrence.targetType === 'goal'
             ? tx.goalId !== occurrence.targetId || Boolean(tx.purposeId)
             : occurrence.targetType === 'purpose'
               ? tx.purposeId !== occurrence.targetId || Boolean(tx.goalId)
-              : Boolean(tx.purposeId) || Boolean(tx.goalId)
+              : Boolean(tx.purposeId) || Boolean(tx.goalId))
         )
           invalid = true;
       }

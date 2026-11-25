@@ -7,6 +7,9 @@ namespace Pumo.Shared.Validation;
 
 public static class InputRules
 {
+    /// <summary>Maximum single monetary value in VND (10^15 VND, safely within IEEE-754 safe integer range and Int64 sum headroom).</summary>
+    public const long MaxVnd = 1_000_000_000_000_000L;
+
     public static IValidator<string?> Name { get; } = new RequiredTextValidator("Name", 100);
     public static IValidator<string?> Reason { get; } = new RequiredTextValidator("Reason", 500);
     public static IValidator<string?> Email { get; } = new EmailInputValidator();
@@ -14,14 +17,18 @@ public static class InputRules
     public static IValidator<string?> CurrentPassword { get; } = new CurrentPasswordInputValidator();
     public static IValidator<long> PositiveAmount { get; } = new InlineValidator<long>
     {
-        rules => rules.RuleFor(amount => amount).GreaterThan(0)
-            .WithMessage("Số tiền phải lớn hơn 0.").OverridePropertyName("AmountVnd")
+        rules => rules.RuleFor(amount => amount)
+            .GreaterThan(0).WithMessage("Số tiền phải lớn hơn 0.")
+            .LessThanOrEqualTo(MaxVnd).WithMessage("Số tiền vượt giới hạn cho phép.")
+            .OverridePropertyName("AmountVnd")
     };
 
     public static IValidator<long> OpeningBalance { get; } = new InlineValidator<long>
     {
-        rules => rules.RuleFor(amount => amount).GreaterThanOrEqualTo(0)
-            .WithMessage("Số dư ban đầu không được âm.").OverridePropertyName("OpeningBalanceVnd")
+        rules => rules.RuleFor(amount => amount)
+            .GreaterThanOrEqualTo(0).WithMessage("Số dư ban đầu không được âm.")
+            .LessThanOrEqualTo(MaxVnd).WithMessage("Số dư ban đầu vượt giới hạn cho phép.")
+            .OverridePropertyName("OpeningBalanceVnd")
     };
 
     /// <summary>Returns field errors and removes duplicate messages without retaining the submitted values.</summary>
@@ -40,12 +47,19 @@ public abstract class TextInputValidator(string propertyName) : AbstractValidato
     /// <returns>Whether normal field rules should continue.</returns>
     protected override bool PreValidate(ValidationContext<string?> context, ValidationResult result)
     {
-        if (context.InstanceToValidate is not null)
+        if (context.InstanceToValidate is null)
         {
-            return true;
+            result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} không được để trống."));
+            return false;
         }
-        result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} không được để trống."));
-        return false;
+
+        if (context.InstanceToValidate.Contains('\0'))
+        {
+            result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} chứa ký tự không hợp lệ."));
+            return false;
+        }
+
+        return true;
     }
 }
 

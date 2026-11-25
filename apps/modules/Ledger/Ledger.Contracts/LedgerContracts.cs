@@ -17,8 +17,7 @@ public sealed record WalletSummary(
     DateTimeOffset? BalanceConfirmedAt = null,
     DateTimeOffset? ArchivedAt = null,
     DateTimeOffset? DeletedAt = null,
-    DateTimeOffset? ExcludeBalanceUntil = null,
-    string BalanceSyncMode = "authoritative");
+    DateTimeOffset? ExcludeBalanceUntil = null);
 
 /// <summary>Public projection of a purpose wallet used to classify spending.</summary>
 public sealed record PurposeSummary(

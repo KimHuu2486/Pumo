@@ -29,16 +29,11 @@ public static class RecurringEndpoints
         routes.MapPost("/schedules", async (
             ClaimsPrincipal principal,
             CreateScheduleRequest request,
-            RecurringService recurring,
             OccurrenceWorkflow workflow,
             CancellationToken ct) =>
         {
-            var ownerId = RequestOwner.GetId(principal);
-            await workflow.ValidateScheduleReferencesAsync(
-                ownerId, request.SuggestedPurposeId, request.RequiredGoalId, request.ExpectedSourceId, ct);
-
-            var id = await recurring.CreateAsync(
-                ownerId, request.Name, request.ExpectedAmountVnd, request.IsExpense,
+            var id = await workflow.CreateScheduleAsync(
+                RequestOwner.GetId(principal), request.Name, request.ExpectedAmountVnd, request.IsExpense,
                 request.Frequency, request.FirstDueOn, request.SuggestedPurposeId, request.RequiredGoalId,
                 ct, request.Interval, request.ExpectedSourceId);
 
@@ -60,16 +55,11 @@ public static class RecurringEndpoints
             ClaimsPrincipal principal,
             Guid id,
             CreateScheduleRequest request,
-            RecurringService recurring,
             OccurrenceWorkflow workflow,
             CancellationToken ct) =>
         {
-            var ownerId = RequestOwner.GetId(principal);
-            await workflow.ValidateScheduleReferencesAsync(
-                ownerId, request.SuggestedPurposeId, request.RequiredGoalId, request.ExpectedSourceId, ct);
-
-            await recurring.UpdateAsync(
-                ownerId, id, request.Name, request.ExpectedAmountVnd, request.IsExpense,
+            await workflow.UpdateScheduleAsync(
+                RequestOwner.GetId(principal), id, request.Name, request.ExpectedAmountVnd, request.IsExpense,
                 request.Frequency, request.FirstDueOn, request.SuggestedPurposeId, request.RequiredGoalId,
                 ct, request.Interval, request.ExpectedSourceId);
 

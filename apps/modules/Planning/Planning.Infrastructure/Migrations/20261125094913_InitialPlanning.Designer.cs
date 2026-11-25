@@ -12,7 +12,7 @@ using Pumo.Planning;
 namespace Pumo.Planning.Migrations
 {
     [DbContext(typeof(PlanningDbContext))]
-    [Migration("20261121120557_InitialPlanning")]
+    [Migration("20261125094913_InitialPlanning")]
     partial class InitialPlanning
     {
         /// <inheritdoc />
@@ -167,6 +167,8 @@ namespace Pumo.Planning.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Status");
 
                     b.ToTable("goals", "planning", t =>
                         {

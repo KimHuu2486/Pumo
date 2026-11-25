@@ -20,6 +20,14 @@ TEMPLATE2_TABLE_WIDTHS = {
     ("STT", "Tên", "Phạm vi", "Ràng buộc", "Mô tả"): (7, 23, 11, 29, 30),
     ("Schema", "Bảng", "Dữ liệu lưu trữ"): (18, 32, 50),
     ("STT", "Tên thuộc tính", "Kiểu dữ liệu", "Khóa", "Ràng buộc và giá trị", "Diễn giải"): (7, 25, 16, 7, 23, 22),
+    ("Vai trò", "Từ 768 px", "Dưới 768 px", "Độ đậm"): (40, 22, 22, 16),
+}
+
+TEMPLATE2_TABLE_CAPTIONS = {
+    ("Tầng", "Trách nhiệm"): "Các tầng bên trong mỗi module nghiệp vụ",
+    ("Module", "Epic", "Trách nhiệm"): "Trách nhiệm các module nghiệp vụ theo Epic",
+    ("Mẫu thiết kế", "Vị trí áp dụng trong Pumo", "Lý do chọn"): "Các mẫu thiết kế áp dụng ở tầng server",
+    ("Schema", "Bảng", "Dữ liệu lưu trữ"): "Danh sách các bảng dữ liệu theo schema",
 }
 
 
@@ -233,7 +241,13 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                 title = section.partition(" ")[2] or section
             else:
                 variant = "table-data"
-                title = section.partition(" ")[2] or section
+                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
+                custom_caption = (
+                    TEMPLATE2_TABLE_CAPTIONS.get(header_cells)
+                    if template_key == "template2" and stem == "report"
+                    else None
+                )
+                title = custom_caption or section.partition(" ")[2] or section
             attrs[1].append(variant)
             if not caption[1]:
                 caption[1] = [{"t": "Plain", "c": [

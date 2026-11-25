@@ -193,6 +193,12 @@ namespace Pumo.Planning.Migrations
                 table: "goal_movements",
                 columns: new[] { "GoalId", "RequestId" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_goals_UserId_Status",
+                schema: "planning",
+                table: "goals",
+                columns: new[] { "UserId", "Status" });
         }
 
         /// <inheritdoc />

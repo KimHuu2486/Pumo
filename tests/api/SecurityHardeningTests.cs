@@ -103,9 +103,47 @@ public sealed class SecurityHardeningTests
         Assert.Contains("Quá nhiều yêu cầu", body);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("203.0.113.11")).StatusCode);
+
+        // Two-hop Cloudflare edge (172.68.10.2) -> cloud ingress resolves true client IP (198.51.100.25) and ignores spoofed left-hand hops.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("198.51.100.25, 172.68.10.2")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("1.1.1.1, 198.51.100.25, 172.68.10.2")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleAsync("8.8.8.8, 198.51.100.25, 172.68.10.2")).StatusCode);
+
+        // Untrusted intermediate public IP (203.0.113.250) stops peeling and cannot spoof 1.2.3.4.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("1.2.3.4, 203.0.113.250")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("9.9.9.9, 203.0.113.250")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleAsync("4.4.4.4, 203.0.113.250")).StatusCode);
     }
 
-    /// <summary>Verifies Account aggregate lockout triggers at 5 failures for 15 minutes and resets on expiry or clear.</summary>
+    /// <summary>Verifies Production CORS blocks dev localhost ports and spoofed 10.x domain names while allowing configured origins.</summary>
+    /// <returns>A task that completes after checking allowed and rejected origins.</returns>
+    [Fact]
+    public async Task ProductionCorsBlocksDevPortsAndDomainPrefixSpoofing()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("Cors:AllowedOrigins", "https://pumo.pages.dev");
+        });
+        using var client = factory.CreateClient();
+
+        async Task<bool> AllowsOriginAsync(string origin)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/health");
+            req.Headers.Add("Origin", origin);
+            var resp = await client.SendAsync(req);
+            return resp.Headers.Contains("Access-Control-Allow-Origin");
+        }
+
+        Assert.True(await AllowsOriginAsync("https://pumo.pages.dev"));
+        Assert.True(await AllowsOriginAsync("capacitor://localhost"));
+        Assert.False(await AllowsOriginAsync("http://localhost:5173"));
+        Assert.False(await AllowsOriginAsync("https://10.attacker.example"));
+    }
+
+    /// <summary>Verifies Account aggregate lockout triggers at 5 failures for User accounts while exempting Moderator accounts from lockout DoS.</summary>
     [Fact]
     public void AccountDomainLockoutTriggersAtFiveFailuresAndClearsAfterWindow()
     {
@@ -130,5 +168,21 @@ public sealed class SecurityHardeningTests
 
         account.ClearLoginFailures();
         Assert.Equal(0, account.FailedLoginAttempts);
+
+        var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Mod", "hash");
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.False(mod.RecordFailedLogin(start));
+        }
+
+        Assert.False(mod.IsLockedOutAt(start));
+    }
+
+    /// <summary>Verifies shared text validators reject NUL control characters before database persistence.</summary>
+    [Fact]
+    public void SharedTextValidatorsRejectNullCharacters()
+    {
+        Assert.False(Pumo.Shared.Validation.InputRules.Name.Validate("Ví\0tiền mặt").IsValid);
+        Assert.False(Pumo.Shared.Validation.InputRules.Reason.Validate("Lý do\0khóa").IsValid);
     }
 }

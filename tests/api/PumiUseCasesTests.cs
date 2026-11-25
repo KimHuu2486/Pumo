@@ -575,6 +575,11 @@ public sealed class PumiUseCasesTests
         Assert.Equal("compare", validCompare.Kind);
         Assert.Equal(vcb, validCompare.Compare!.SourceWalletId);
         Assert.Equal(food, validCompare.Compare.PurposeWalletId);
+
+        // Generic balance question without a wallet name ("Ví còn bao nhiêu?") returns answer for active wallets, not clarify
+        var genericBalance = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Ví còn bao nhiêu?", default);
+        Assert.Equal("answer", genericBalance.Kind);
+        Assert.Contains("1.500.000", genericBalance.Message, StringComparison.Ordinal);
     }
 
     [Fact]

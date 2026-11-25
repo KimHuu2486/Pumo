@@ -12,6 +12,11 @@ public sealed class TransactionTextParserTests
     [InlineData("20 nghìn", 20000L, null)]
     [InlineData("chi chưa rõ số tiền", null, true)]
     [InlineData("Hôm nay chi 50.000 tiền mặt ăn trưa", 50000L, true)]
+    [InlineData("chi 50,000đ ăn sáng", 50000L, true)]
+    [InlineData("thu 1,250,000 vnd lương phụ", 1250000L, false)]
+    [InlineData("chi 50,000 mua sách", 50000L, true)]
+    [InlineData("thu 1.500k tiền thưởng", 1500000L, false)]
+    [InlineData("chi 50,5đ lỗi lẻ", null, true)]
     [InlineData("chi 35000 ăn sáng", 35000L, true)]
     public void RecognizesAmountAndDirectionIndependently(string text, long? amount, bool? isExpense)
     {

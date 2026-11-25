@@ -42,4 +42,29 @@ public sealed class ExceptionHandlingTests
             Assert.Equal(todo, detail.GetString());
         }
     }
+
+    /// <summary>Verifies that BadHttpRequestException maps to client ProblemDetails status codes instead of HTTP 500.</summary>
+    /// <param name="statusCode">Protocol status code on the BadHttpRequestException.</param>
+    /// <returns>A task that completes after checking the HTTP response.</returns>
+    [Theory]
+    [InlineData(400)]
+    [InlineData(413)]
+    public async Task BadHttpRequestReturnsProblemDetails(int statusCode)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.MapPost("/bad-request", IResult () => throw new BadHttpRequestException("Invalid request payload.", statusCode));
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsync("/bad-request", null);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(statusCode, (int)response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(statusCode, json.RootElement.GetProperty("status").GetInt32());
+    }
 }

@@ -8,47 +8,7 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#00583b" />
-    <script>
-      (() => {
-        const key = 'pumo.ui.preferences.v1';
-        let theme = 'system';
-        let reducedMotion = false;
-        try {
-          const raw = window.localStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (
-              parsed &&
-              (parsed.theme === 'light' ||
-                parsed.theme === 'dark' ||
-                parsed.theme === 'system')
-            ) {
-              theme = parsed.theme;
-            }
-            reducedMotion = parsed && parsed.reducedMotion === true;
-          }
-        } catch {}
-        const systemDark =
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const resolved =
-          theme === 'dark' || (theme === 'system' && systemDark)
-            ? 'dark'
-            : 'light';
-        const root = document.documentElement;
-        root.dataset.theme = resolved;
-        root.dataset.themePreference = theme;
-        root.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
-        root.style.colorScheme = resolved;
-        const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) {
-          meta.setAttribute(
-            'content',
-            resolved === 'dark' ? '#0c1310' : '#00583b',
-          );
-        }
-      })();
-    </script>
+    <script type="module" src="/src/theme-init.ts"></script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

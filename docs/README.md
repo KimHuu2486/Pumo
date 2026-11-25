@@ -1,8 +1,8 @@
 # Tài liệu Pumo
 
-- [Project Proposal](template0-proposal/README.md) — đợt hiện tại.
+- [Project Proposal](template0-proposal/README.md).
 - [Requirements Analysis](template1-analysis/README.md).
-- [Software Design](template2-design/README.md).
+- [Software Design](template2-design/README.md) — đợt hiện tại.
 - [Software Testing](template3-testing/README.md).
 - [Handbook](guides/README.md).
 - [AI Usage](ai-logs/README.md).

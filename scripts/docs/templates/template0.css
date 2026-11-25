@@ -549,6 +549,14 @@ hr {
 }
 
 @media print {
+  figure img {
+    max-height: 190mm;
+    width: auto;
+  }
+  figure img[alt*='(U'] {
+    max-height: 60mm;
+    width: auto;
+  }
   p:has(+ figure) {
     break-after: avoid;
   }

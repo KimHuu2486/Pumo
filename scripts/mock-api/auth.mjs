@@ -79,19 +79,33 @@ export function verifyJwt(token) {
  * @param store Mock API state store.
  * @param account Account record.
  * @param req Incoming HTTP request for device cookie inspection.
+ * @param deviceLabel Optional client-provided device label.
  * @returns Session token metadata and Set-Cookie header value.
  */
-export function createSessionForAccount(store, account, req) {
+export function createSessionForAccount(
+  store,
+  account,
+  req,
+  deviceLabel = null,
+) {
   const nowMs = store.nowMs();
   const lifetimeDays = account.role === 'Mod' ? 1 : 30;
   const expiresMs = nowMs + lifetimeDays * 86400000;
   const sessionId = crypto.randomUUID();
+  const createdAt = toVietnamIso(nowMs);
   const expiresAt = toVietnamIso(expiresMs);
+  const resolvedLabel =
+    typeof deviceLabel === 'string' && deviceLabel.trim().length > 0
+      ? deviceLabel.trim().slice(0, 120)
+      : 'Trình duyệt Web';
 
   const session = {
     id: sessionId,
     accountId: account.id,
     role: account.role,
+    deviceLabel: resolvedLabel,
+    createdAt,
+    createdMs: nowMs,
     expiresAt,
     expiresMs,
     revokedAt: null,

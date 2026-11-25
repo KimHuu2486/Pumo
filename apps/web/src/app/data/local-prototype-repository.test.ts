@@ -20,8 +20,8 @@ async function verifyRepository() {
   function getItem() {
     return raw;
   }
-  /** Persist snapshot. @param key Storage key. @param value Serialized snapshot. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Persist snapshot. @param _key Storage key. @param value Serialized snapshot. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     if (fail) throw new Error('quota');
     raw = value;
   }
@@ -125,8 +125,8 @@ async function verifyBoundaries() {
   function getItem() {
     return raw;
   }
-  /** Write snapshot. @param key Key. @param value Value. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Write snapshot. @param _key Key. @param value Value. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     raw = value;
   }
   /** Remove snapshot. @returns Nothing. */
@@ -186,8 +186,8 @@ async function verifyWriteFailures() {
   function getItem() {
     return raw;
   }
-  /** Write persisted state. @param key Key. @param value Value. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Write persisted state. @param _key Key. @param value Value. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     if (blocked) throw new Error('blocked');
     raw = value;
   }
@@ -226,8 +226,8 @@ async function verifyStoredInvariants() {
   function getItem() {
     return raw;
   }
-  /** Save snapshot. @param key Key. @param value Text. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Save snapshot. @param _key Key. @param value Text. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     raw = value;
   }
   /** Remove snapshot. @returns Nothing. */
@@ -309,8 +309,8 @@ async function verifyCapturedInput() {
   function getItem() {
     return raw;
   }
-  /** Persist state. @param key Key. @param value State. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Persist state. @param _key Key. @param value State. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     if (fail) throw new Error('quota');
     raw = value;
   }
@@ -536,8 +536,8 @@ async function verifyLegacyMigrationFailures() {
   function getItem() {
     return raw;
   }
-  /** Persist migration with quota-failure injection. @param key Storage key. @param value Candidate bytes. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Persist migration with quota-failure injection. @param _key Storage key. @param value Candidate bytes. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     writes += 1;
     if (blocked) throw new Error('quota');
     raw = value;
@@ -593,8 +593,8 @@ async function verifyLegacyCommandAtomicity() {
   function getItem() {
     return raw;
   }
-  /** Save the complete migration and mutation together. @param key Storage key. @param value Candidate serialized state. @returns Nothing. */
-  function setItem(key: string, value: string) {
+  /** Save the complete migration and mutation together. @param _key Storage key. @param value Candidate serialized state. @returns Nothing. */
+  function setItem(_key: string, value: string) {
     writes += 1;
     if (blocked) throw new Error('quota');
     raw = value;

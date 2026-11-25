@@ -54,6 +54,7 @@ public static class ModulePersistence
             }
         }
 
+        var isTransactionPooler = builder.Port == 6543;
         var query = uri.Query.TrimStart('?');
         if (!string.IsNullOrEmpty(query))
         {
@@ -67,6 +68,16 @@ public static class ModulePersistence
 
                 var key = Uri.UnescapeDataString(pair[..eq]).Trim();
                 var value = Uri.UnescapeDataString(pair[(eq + 1)..]).Trim();
+                if (key.Equals("pgbouncer", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "1")
+                    {
+                        isTransactionPooler = true;
+                    }
+
+                    continue;
+                }
+
                 if (key.Equals("sslmode", StringComparison.OrdinalIgnoreCase) &&
                     Enum.TryParse<SslMode>(value, ignoreCase: true, out var sslMode))
                 {
@@ -74,9 +85,22 @@ public static class ModulePersistence
                 }
                 else
                 {
-                    builder[key] = value;
+                    try
+                    {
+                        builder[key] = value;
+                    }
+                    catch (ArgumentException)
+                    {
+                        // Ignore non-Npgsql query parameters present in cloud PostgreSQL URIs.
+                    }
                 }
             }
+        }
+
+        if (isTransactionPooler)
+        {
+            builder.MaxAutoPrepare = 0;
+            builder.NoResetOnClose = true;
         }
 
         return builder.ConnectionString;

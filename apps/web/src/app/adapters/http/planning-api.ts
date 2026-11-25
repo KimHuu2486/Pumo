@@ -129,7 +129,7 @@ export async function sendPlanningCommand(
          */
         (entry) => entry.id === command.transactionId,
       );
-      if (!item?.goalId) {
+      if (!item?.goalId || item.internal) {
         return false;
       }
       await send(
@@ -149,8 +149,10 @@ export async function sendPlanningCommand(
       );
       if (
         !item?.goalId ||
+        item.internal ||
         (command.transactionType && item.type !== command.transactionType) ||
-        (command.goalId && command.goalId !== item.goalId)
+        (command.goalId !== undefined && command.goalId !== item.goalId) ||
+        Boolean(command.purposeId)
       ) {
         return false;
       }

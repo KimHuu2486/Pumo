@@ -176,7 +176,7 @@
   <rect x="1046" y="657" width="270" height="68" rx="8" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.9" />
   <rect x="1046" y="657" width="7" height="68" rx="3.5" fill="#0C4A6E" />
   <text x="1065" y="681" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">schema: pumi</text>
-  <text x="1065" y="700" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="500" fill="#475569">drafts (văn bản &amp; hóa đơn OCR)</text>
+  <text x="1065" y="700" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" font-weight="500" fill="#475569">drafts, interactions (nháp &amp; trợ lý)</text>
 </g>
 </g>
   <g>

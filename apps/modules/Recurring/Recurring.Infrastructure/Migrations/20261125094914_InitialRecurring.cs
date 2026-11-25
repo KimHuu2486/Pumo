@@ -81,6 +81,24 @@ namespace Pumo.Recurring.Migrations
                 table: "occurrences",
                 column: "TransactionId",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_occurrences_UserId_DueOn",
+                schema: "recurring",
+                table: "occurrences",
+                columns: new[] { "UserId", "DueOn" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_schedules_Status_NextDueOn",
+                schema: "recurring",
+                table: "schedules",
+                columns: new[] { "Status", "NextDueOn" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_schedules_UserId_Status",
+                schema: "recurring",
+                table: "schedules",
+                columns: new[] { "UserId", "Status" });
         }
 
         /// <inheritdoc />
