@@ -55,8 +55,8 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
         return transaction;
     }
 
-    /// <summary>Detaches all tracked DbContexts from the finished transaction and disposes it safely.</summary>
-    public async Task EndTransactionAsync(DbTransaction transaction)
+    /// <summary>Detaches all tracked DbContexts, clears aborted state on rollback, disposes the transaction and returns the connection to the pool.</summary>
+    public async Task EndTransactionAsync(DbTransaction transaction, bool clearTrackedState = false)
     {
         CurrentTransaction = null;
         foreach (var context in _trackedContexts)
@@ -67,6 +67,11 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
                 {
                     await context.Database.UseTransactionAsync(null, CancellationToken.None);
                 }
+
+                if (clearTrackedState)
+                {
+                    context.ChangeTracker.Clear();
+                }
             }
             catch
             {
@@ -75,6 +80,17 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
         }
 
         await transaction.DisposeAsync();
+        try
+        {
+            if (Connection.State == ConnectionState.Open)
+            {
+                await Connection.CloseAsync();
+            }
+        }
+        catch
+        {
+            // Ignore pool return errors after an aborted socket.
+        }
     }
 
     /// <summary>Acquires a transaction-scoped PostgreSQL advisory lock using hashtextextended.</summary>

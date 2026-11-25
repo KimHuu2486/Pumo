@@ -126,6 +126,8 @@ namespace Pumo.Ledger.Migrations
                     b.HasIndex("TransferId", "IsExpense")
                         .IsUnique();
 
+                    b.HasIndex("UserId", "CreatedAt");
+
                     b.HasIndex("UserId", "PurposeWalletId");
 
                     b.HasIndex("UserId", "RequestId")
@@ -245,6 +247,8 @@ namespace Pumo.Ledger.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ArchivedAt");
 
                     b.HasIndex("Provider", "ProviderAccountId")
                         .IsUnique();

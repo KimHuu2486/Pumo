@@ -219,15 +219,21 @@ export async function fetchAllLedgerEntries(
   token: string,
 ): Promise<ApiLedgerEntryDto[]> {
   const entries: ApiLedgerEntryDto[] = [];
+  const seenIds = new Set<string>();
   const pageSize = 200;
   const maxPages = 25;
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
     const page = await api<ApiLedgerEntryDto[]>(
-      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${entries.length}`,
+      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${pageIndex * pageSize}`,
       token,
     );
-    entries.push(...page);
+    for (const item of page) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        entries.push(item);
+      }
+    }
     if (page.length < pageSize) {
       break;
     }
@@ -347,7 +353,7 @@ export async function sendLedgerCommand(
          */
         (entry) => entry.id === command.transactionId,
       );
-      if (item?.goalId) {
+      if (item?.goalId || item?.internal) {
         return false;
       }
       await send(
@@ -368,8 +374,9 @@ export async function sendLedgerCommand(
       if (
         !item ||
         item.goalId ||
+        item.internal ||
         (command.transactionType && item.type !== command.transactionType) ||
-        (command.goalId && command.goalId !== item.goalId)
+        Boolean(command.goalId)
       ) {
         return false;
       }

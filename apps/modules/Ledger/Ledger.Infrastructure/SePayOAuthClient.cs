@@ -158,21 +158,40 @@ public sealed class SePayOAuthClient(
 
     public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct)
     {
+        const int PageSize = 100;
+        const int MaxPages = 5;
         var encoded = Uri.EscapeDataString(accountNumber.Trim());
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/transactions?account_number={encoded}&limit=100");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var response = await http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-
-        using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct)
-            ?? throw new HttpRequestException("SePay returned an empty transactions response.");
-
         var result = new List<BankMovement>();
-        foreach (var item in ExtractArray(document.RootElement, "data", "transactions"))
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var page = 1; page <= MaxPages; page++)
         {
-            if (TryParseTransaction(item, accountNumber, out var movement))
+            var url = page == 1
+                ? $"{ApiRoot}/transactions?account_number={encoded}&limit={PageSize}"
+                : $"{ApiRoot}/transactions?account_number={encoded}&limit={PageSize}&page={page}";
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await http.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+
+            using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct)
+                ?? throw new HttpRequestException("SePay returned an empty transactions response.");
+
+            var rawCount = 0;
+            var addedOnPage = 0;
+            foreach (var item in ExtractArray(document.RootElement, "data", "transactions"))
             {
-                result.Add(movement);
+                rawCount++;
+                if (TryParseTransaction(item, accountNumber, out var movement) && seenIds.Add(movement.Id))
+                {
+                    result.Add(movement);
+                    addedOnPage++;
+                }
+            }
+
+            if (rawCount < PageSize || addedOnPage == 0)
+            {
+                break;
             }
         }
 
@@ -181,7 +200,8 @@ public sealed class SePayOAuthClient(
 
     public async Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct)
     {
-        using var listRequest = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/webhooks?active=1");
+        var payload = CreateWebhookPayload(webhookUrl, webhookApiKey);
+        using var listRequest = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/webhooks");
         listRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var listResponse = await http.SendAsync(listRequest, ct);
         if (listResponse.IsSuccessStatusCode)
@@ -191,33 +211,37 @@ public sealed class SePayOAuthClient(
             {
                 foreach (var hook in ExtractArray(existingDoc.RootElement, "data", "webhooks"))
                 {
-                    if (string.Equals(ReadString(hook, "webhook_url"), webhookUrl, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(ReadString(hook, "webhook_url"), webhookUrl, StringComparison.OrdinalIgnoreCase))
                     {
-                        var existingId = ReadId(hook, "id");
-                        if (!string.IsNullOrWhiteSpace(existingId))
-                        {
-                            return existingId;
-                        }
+                        continue;
                     }
+
+                    var existingId = ReadId(hook, "id");
+                    if (string.IsNullOrWhiteSpace(existingId))
+                    {
+                        continue;
+                    }
+
+                    var escapedId = Uri.EscapeDataString(existingId);
+                    using var patchRequest = new HttpRequestMessage(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}")
+                    {
+                        Content = JsonContent.Create(payload)
+                    };
+                    patchRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                    using var patchResponse = await http.SendAsync(patchRequest, ct);
+                    if (patchResponse.IsSuccessStatusCode)
+                    {
+                        return existingId;
+                    }
+
+                    await DeleteWebhookAsync(accessToken, existingId, ct);
                 }
             }
         }
 
         using var createRequest = new HttpRequestMessage(HttpMethod.Post, $"{ApiRoot}/webhooks")
         {
-            Content = JsonContent.Create(new
-            {
-                name = "Pumo Personal Finance Sync",
-                webhook_url = webhookUrl,
-                event_type = "All",
-                bank_mode = "all",
-                bank_account_id = 0,
-                authen_type = "Api_Key",
-                api_key = webhookApiKey,
-                request_content_type = "Json",
-                skip_if_no_code = false,
-                active = true
-            })
+            Content = JsonContent.Create(payload)
         };
         createRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var createResponse = await http.SendAsync(createRequest, ct);
@@ -239,6 +263,33 @@ public sealed class SePayOAuthClient(
 
         return ReadId(createdDoc.RootElement, "id");
     }
+
+    public async Task DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(webhookId))
+        {
+            return;
+        }
+
+        var escapedId = Uri.EscapeDataString(webhookId.Trim());
+        using var deleteRequest = new HttpRequestMessage(HttpMethod.Delete, $"{ApiRoot}/webhooks/{escapedId}");
+        deleteRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var _ = await http.SendAsync(deleteRequest, ct);
+    }
+
+    private static object CreateWebhookPayload(string webhookUrl, string webhookApiKey) => new
+    {
+        name = "Pumo Personal Finance Sync",
+        webhook_url = webhookUrl,
+        event_type = "All",
+        bank_mode = "all",
+        bank_account_id = 0,
+        authen_type = "Api_Key",
+        api_key = webhookApiKey,
+        request_content_type = "Json",
+        skip_if_no_code = false,
+        active = true
+    };
 
     private async Task<OAuthTokenSet> RequestTokensAsync(Dictionary<string, string> form, CancellationToken ct)
     {
@@ -332,13 +383,14 @@ public sealed class SePayOAuthClient(
         var hasBalanceField = TryReadNullableVnd(item, "accumulated", out var rawAccumulated);
         var balance = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
         var hasAuthoritativeBalance = hasBalanceField && balance > 0;
+        var zeroBalanceReported = hasBalanceField && balance == 0;
         var asOf = TryParseVietnamTimestamp(
             ReadString(item, "last_transaction") ?? ReadString(item, "last_transaction_date"),
             out var parsedAsOf)
             ? parsedAsOf
             : fallbackAsOf;
 
-        account = new LinkedAccount(accountNumber.Trim(), displayName, balance, asOf, hasAuthoritativeBalance);
+        account = new LinkedAccount(accountNumber.Trim(), displayName, balance, asOf, hasAuthoritativeBalance, zeroBalanceReported);
         return true;
     }
 

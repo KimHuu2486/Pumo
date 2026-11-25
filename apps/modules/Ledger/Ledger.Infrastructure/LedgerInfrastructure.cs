@@ -30,6 +30,7 @@ public sealed class LedgerDbContext(
             .HasConversion(mode => BalanceSyncModeCodes.Format(mode), code => BalanceSyncModeCodes.Parse(code))
             .HasDefaultValue(BalanceSyncMode.Authoritative);
         source.HasAlternateKey(x => new { x.UserId, x.Id });
+        source.HasIndex(x => x.ArchivedAt);
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
         source.HasIndex(x => new { x.Provider, x.ProviderAccountId }).IsUnique();
 
@@ -46,6 +47,7 @@ public sealed class LedgerDbContext(
             table.HasCheckConstraint("valid_goal_link", """ "GoalId" IS NULL OR ("IsExpense" AND "PurposeWalletId" IS NULL AND "TransferId" IS NULL) """);
         });
         entry.HasIndex(x => new { x.SourceWalletId, x.ProviderEventId }).IsUnique();
+        entry.HasIndex(x => new { x.UserId, x.CreatedAt });
         entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id });
         entry.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         entry.HasIndex(x => new { x.TransferId, x.IsExpense }).IsUnique();
@@ -97,6 +99,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
                 .SetProperty(x => x.Name, "Ví đã xóa")
                 .SetProperty(x => x.Provider, (string?)null)
                 .SetProperty(x => x.ProviderAccountId, (string?)null)
+                .SetProperty(x => x.BalanceVnd, x => x.BalanceVnd < 0 ? 0 : x.BalanceVnd)
                 .SetProperty(x => x.BalanceSyncMode, BalanceSyncMode.Authoritative), ct);
 
     public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>

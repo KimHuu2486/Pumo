@@ -2,6 +2,7 @@
 import { dateSchema, moneySchema } from '../models/index';
 import { apiMode, businessNow } from '../data/api-client';
 import {
+  apiLedgerStateSchema,
   ledgerStateSchema,
   getFinanceFingerprint,
   type LedgerState,
@@ -235,7 +236,9 @@ export function applyFinance(
   if (command.operationId)
     state.receipts.push({ operationId: command.operationId, fingerprint });
   state.revision += 1;
-  const checked = ledgerStateSchema.safeParse(state);
+  const checked = (
+    apiMode ? apiLedgerStateSchema : ledgerStateSchema
+  ).safeParse(state);
   if (!checked.success)
     throw new FinanceError('invalid-state', 'Dữ liệu tài chính không hợp lệ');
   return checked.data;
@@ -530,17 +533,31 @@ function execute(state: LedgerState, command: FinanceCommand): void {
 function fail(code: FinanceError['code'], message: string): never {
   throw new FinanceError(code, message);
 }
+const MAX_API_AMOUNT_VND = 999_999_999_999;
+
 /** Validate an operation amount. @param value Amount. @returns Nothing. */
 function amount(value: number): void {
+  if (apiMode) {
+    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_API_AMOUNT_VND)
+      fail('validation', 'Số tiền phải là số nguyên từ 1 đến 999.999.999.999');
+    return;
+  }
   if (!moneySchema.safeParse(value).success)
     fail('validation', 'Số tiền phải là số nguyên từ 1 đến 999.999.999');
 }
 /** Validate a trimmed entity name. @param value Input. @returns Trimmed name. */
 function name(value: string): string {
   const trimmed = value.trim();
-  if (trimmed.length < 1 || trimmed.length > 80)
-    fail('validation', 'Tên phải có 1–80 ký tự');
+  const maxLen = apiMode ? 100 : 80;
+  if (trimmed.length < 1 || trimmed.length > maxLen)
+    fail('validation', `Tên phải có 1–${maxLen} ký tự`);
   return trimmed;
+}
+/** Validate a note length against active mode bounds. @param value Raw note. @returns Nothing. */
+function checkNoteLength(value: string): void {
+  const maxNoteLen = apiMode ? 500 : 200;
+  if (value.length > maxNoteLen)
+    fail('validation', `Ghi chú tối đa ${maxNoteLen} ký tự`);
 }
 /** Locate a source regardless of lifecycle. @param state Ledger. @param id Identifier. @returns Source. */
 function findSource(state: LedgerState, id: string): LedgerSource {
@@ -687,8 +704,7 @@ function record(
   manualSource(state, input.sourceId);
   transactionDate(state, input.date);
   const occurredAt = transactionTimestamp(state, input.date, input.time);
-  if (input.note.trim().length > 200)
-    fail('validation', 'Ghi chú tối đa 200 ký tự');
+  checkNoteLength(input.note.trim());
   if (input.goalId && input.purposeId)
     fail('validation', 'Chọn một mục đích hoặc mục tiêu');
   if (input.goalId && kind !== 'expense')
@@ -753,7 +769,7 @@ function transfer(
   manualSource(state, command.toSourceId);
   if (command.fromSourceId === command.toSourceId)
     fail('validation', 'Chọn hai ví nguồn khác nhau');
-  if (command.note.length > 200) fail('validation', 'Ghi chú tối đa 200 ký tự');
+  checkNoteLength(command.note);
   if (getLedgerSourceBalance(state, command.fromSourceId) < command.amount)
     fail('insufficient-funds', 'Số dư nguồn tiền không đủ');
   chargeQuota(state);
@@ -856,8 +872,7 @@ function updateTransaction(
       for (const leg of pair) leg.occurredAt = occurredAt;
     }
     if (command.note !== undefined) {
-      if (command.note.length > 200)
-        fail('validation', 'Ghi chú tối đa 200 ký tự');
+      checkNoteLength(command.note);
       for (const leg of pair) leg.note = command.note.trim();
     }
     if (command.sourceId !== undefined) {
@@ -912,8 +927,7 @@ function updateTransaction(
   if (command.transactionType !== undefined) tx.type = command.transactionType;
   if (nextOccurredAt !== undefined) tx.occurredAt = nextOccurredAt;
   if (command.note !== undefined) {
-    if (command.note.trim().length > 200)
-      fail('validation', 'Ghi chú tối đa 200 ký tự');
+    checkNoteLength(command.note.trim());
     tx.note = command.note.trim();
   }
   if (command.goalId !== undefined) {
@@ -1012,7 +1026,7 @@ function createSource(
   if (
     !Number.isInteger(command.openingBalance) ||
     command.openingBalance < 0 ||
-    command.openingBalance > 999999999
+    command.openingBalance > (apiMode ? MAX_API_AMOUNT_VND : 999999999)
   )
     fail('validation', 'Số dư ban đầu không hợp lệ');
   state.sources.push({
@@ -1312,7 +1326,7 @@ function saveBudgetPlan(state: LedgerState, plan: BudgetPlan): void {
     if (
       !Number.isInteger(item.amount) ||
       item.amount < 0 ||
-      item.amount > 999999999 ||
+      item.amount > (apiMode ? MAX_API_AMOUNT_VND : 999999999) ||
       !Number.isInteger(item.priority) ||
       item.priority < 0
     )
@@ -1518,7 +1532,7 @@ function receiveSyncBatch(
       Date.parse(external.occurredAt) > Date.parse(now) ||
       (source.linkedAt &&
         Date.parse(external.occurredAt) < Date.parse(source.linkedAt)) ||
-      external.note.length > 200
+      external.note.length > (apiMode ? 500 : 200)
     )
       fail(
         'validation',

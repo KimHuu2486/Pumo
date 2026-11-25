@@ -23,7 +23,9 @@ public static class PumiEndpoints
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
             drafts.CountTodayAsync(RequestOwner.GetId(principal), ct));
 
-        var recognition = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
+        var recognition = routes.MapGroup("")
+            .RequireRateLimiting("pumi-ai")
+            .AddEndpointFilter(async (context, next) =>
         {
             try
             {
@@ -72,7 +74,6 @@ public static class PumiEndpoints
             ClaimsPrincipal principal,
             ReceiptRequest request,
             DraftWorkflow workflow,
-            IServiceProvider services,
             CancellationToken ct) =>
         {
             if (request.Image is not { Length: > 0 and <= 5242880 } ||
@@ -86,7 +87,7 @@ public static class PumiEndpoints
                 return Results.BadRequest(new { detail = "Chọn ảnh PNG hoặc JPEG tối đa 5 MB." });
             }
 
-            if (services.GetService(typeof(IReceiptRecognizer)) is not IReceiptRecognizer receipts)
+            if (!workflow.CanRecognizeReceipts)
             {
                 return Results.Problem("Chưa cấu hình Gemini để nhận diện hóa đơn.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
@@ -96,7 +97,6 @@ public static class PumiEndpoints
                 request.RequestId,
                 request.MimeType,
                 request.Image,
-                receipts,
                 ct));
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(7100000));
 

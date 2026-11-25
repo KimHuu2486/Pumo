@@ -244,16 +244,30 @@ export function WorkspaceProvider({
         return;
       }
 
-      const timeoutMs = Math.min(
-        Math.max(0, Date.parse(session.expiresAt) - Date.now()),
-        2147483647,
-      );
-      const timer = window.setTimeout(
-        /** Runs the callback for the current operation. @returns No value. */ () => {
+      const expiresAtMs = Date.parse(session.expiresAt);
+      if (Number.isNaN(expiresAtMs)) {
+        return;
+      }
+
+      let timer = 0;
+      const maxDelayMs = 2147483647;
+
+      /** Schedules the next timeout slice so 30-day sessions do not expire early at the 24.85-day 32-bit timer limit.
+       * @returns No value.
+       */
+      function scheduleExpirySlice(): void {
+        const remainingMs = expiresAtMs - Date.now();
+        if (remainingMs <= 0) {
           void clearSession();
-        },
-        timeoutMs,
-      );
+          return;
+        }
+        timer = window.setTimeout(
+          scheduleExpirySlice,
+          Math.min(remainingMs, maxDelayMs),
+        );
+      }
+
+      scheduleExpirySlice();
 
       return /** Runs the callback for the current operation. @returns No value. */ () =>
         window.clearTimeout(timer);

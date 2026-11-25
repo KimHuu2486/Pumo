@@ -3,6 +3,57 @@ import { resolveApiUrl } from '../platform/runtime';
 
 export const apiMode = import.meta.env.VITE_PUMO_API_MODE === 'true';
 
+const DEVICE_ID_STORAGE_KEY = 'pumo.device.id';
+const UUID_HEX_PATTERN =
+  /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+let memoryDeviceId = '';
+
+/** Resolves a stable per-browser/app UUID sent on sign-in requests so cross-origin and native builds recognize returning devices without third-party cookies.
+ * @returns Stable 32-hex or UUID string for `X-Pumo-Device`.
+ */
+function getClientDeviceId(): string {
+  try {
+    const existing = globalThis.localStorage?.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && UUID_HEX_PATTERN.test(existing)) {
+      return existing;
+    }
+  } catch {
+    // Fall back to in-memory device ID when storage is restricted.
+  }
+
+  if (!memoryDeviceId) {
+    memoryDeviceId =
+      globalThis.crypto?.randomUUID?.()?.replace(/-/g, '') ??
+      `${Date.now().toString(16).padStart(12, '0')}40008000000000000000`.slice(
+        0,
+        32,
+      );
+  }
+
+  try {
+    globalThis.localStorage?.setItem(DEVICE_ID_STORAGE_KEY, memoryDeviceId);
+  } catch {
+    // Ignore storage quota or private-browsing errors.
+  }
+  return memoryDeviceId;
+}
+
+/** Persists a server-confirmed device identifier when returned by sign-in endpoints.
+ * @param serverDeviceId Header value from `X-Pumo-Device`.
+ * @returns Nothing.
+ */
+function persistServerDeviceId(serverDeviceId: string | null): void {
+  if (!serverDeviceId || !UUID_HEX_PATTERN.test(serverDeviceId)) {
+    return;
+  }
+  memoryDeviceId = serverDeviceId;
+  try {
+    globalThis.localStorage?.setItem(DEVICE_ID_STORAGE_KEY, serverDeviceId);
+  } catch {
+    // Ignore storage quota or private-browsing errors.
+  }
+}
+
 /** Sends JSON to Pumo and returns the typed response.
  * @param path Route or API path.
  * @param token Session token for the authenticated request.
@@ -16,14 +67,20 @@ export async function api<T = void>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
+  const isLoginEndpoint =
+    path === '/identity/login' || path === '/identity/google';
   const response = await fetch(resolveApiUrl(path), {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(isLoginEndpoint ? { 'X-Pumo-Device': getClientDeviceId() } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (isLoginEndpoint && response.ok) {
+    persistServerDeviceId(response.headers.get('X-Pumo-Device'));
+  }
   if (!response.ok) {
     const problem = (await response
       .json()

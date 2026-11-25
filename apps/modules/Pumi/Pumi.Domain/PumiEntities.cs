@@ -379,9 +379,16 @@ public static partial class TransactionTextParser
 
         var rawAmount = match.Groups["amount"].Value;
         var unit = match.Groups["unit"].Value.ToLowerInvariant();
-        if ((unit == "vnd" || unit == "đ") && GroupedVndDigitsPattern().IsMatch(rawAmount))
+        if (GroupedVndDigitsPattern().IsMatch(rawAmount))
         {
-            rawAmount = rawAmount.Replace(".", "", StringComparison.Ordinal);
+            rawAmount = rawAmount
+                .Replace(".", "", StringComparison.Ordinal)
+                .Replace(",", "", StringComparison.Ordinal);
+        }
+        else if ((unit == "vnd" || unit == "đ") &&
+                 (rawAmount.Contains('.', StringComparison.Ordinal) || rawAmount.Contains(',', StringComparison.Ordinal)))
+        {
+            return null;
         }
 
         if (!decimal.TryParse(
@@ -413,7 +420,9 @@ public static partial class TransactionTextParser
             return null;
         }
 
-        var digits = match.Groups["amount"].Value.Replace(".", "", StringComparison.Ordinal);
+        var digits = match.Groups["amount"].Value
+            .Replace(".", "", StringComparison.Ordinal)
+            .Replace(",", "", StringComparison.Ordinal);
         return long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed >= 1_000
             ? parsed
             : null;
@@ -424,11 +433,11 @@ public static partial class TransactionTextParser
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AmountPattern();
 
-    [GeneratedRegex(@"^\d{1,3}(?:\.\d{3})+$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$", RegexOptions.CultureInvariant)]
     private static partial Regex GroupedVndDigitsPattern();
 
     [GeneratedRegex(
-        @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{4,12})(?![\d.,/\-\p{L}])",
+        @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d.,/\-\p{L}])",
         RegexOptions.CultureInvariant)]
     private static partial Regex PlainVndAmountPattern();
 

@@ -269,8 +269,28 @@ public sealed class DraftWorkflow(
     DraftService drafts,
     ILedgerQueryFacade ledgerQueries,
     ILedgerCommandFacade ledgerCommands,
-    IPlanningCommandFacade planningCommands)
+    IPlanningCommandFacade planningCommands,
+    IReceiptRecognizer? receiptRecognizer = null)
 {
+    /// <summary>Returns whether a receipt OCR recognizer is configured for the current host.</summary>
+    public bool CanRecognizeReceipts => receiptRecognizer is not null;
+
+    /// <summary>Recognizes a receipt image using the configured receipt OCR port.</summary>
+    public Task<DraftSummary> RecognizeReceiptAsync(
+        Guid userId,
+        Guid requestId,
+        string mime,
+        byte[] bytes,
+        CancellationToken ct = default)
+    {
+        if (receiptRecognizer is null)
+        {
+            throw new InvalidOperationException("Chưa cấu hình Gemini để nhận diện hóa đơn.");
+        }
+
+        return RecognizeReceiptAsync(userId, requestId, mime, bytes, receiptRecognizer, ct);
+    }
+
     public Task<DraftSummary> RecognizeReceiptAsync(Guid userId, Guid requestId, string mime, byte[] bytes, IReceiptRecognizer receipts, CancellationToken ct)
     {
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));

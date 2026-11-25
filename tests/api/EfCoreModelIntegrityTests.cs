@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Pumo.BuildingBlocks.Infrastructure;
 using Pumo.Identity;
 using Pumo.Ledger;
@@ -25,9 +26,11 @@ public sealed class EfCoreModelIntegrityTests
         services.AddNotificationsModule(new ConfigurationBuilder().Build());
         services.AddIdentityModule();
         services.AddLedgerModule();
+        services.AddXePayGateway();
+        services.AddSePayOAuth(new SePayOAuthOptions("cid", "csec"), "dedicated-token-encryption-key-32b");
         services.AddPlanningModule();
         services.AddRecurringModule();
-        services.AddPumiModule();
+        services.AddPumiModule("gemini-test-key", "gemini-2.5-flash");
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -54,5 +57,36 @@ public sealed class EfCoreModelIntegrityTests
                 context.Database.HasPendingModelChanges(),
                 $"{context.GetType().Name} has pending model changes diverging from its migration snapshot.");
         }
+
+        var migrationsBySchema = new Dictionary<string, IEnumerable<string>>
+        {
+            ["identity"] = sp.GetRequiredService<IdentityDbContext>().Database.GetMigrations(),
+            ["ledger"] = sp.GetRequiredService<LedgerDbContext>().Database.GetMigrations(),
+            ["planning"] = sp.GetRequiredService<PlanningDbContext>().Database.GetMigrations(),
+            ["recurring"] = sp.GetRequiredService<RecurringDbContext>().Database.GetMigrations(),
+            ["notifications"] = sp.GetRequiredService<NotificationsDbContext>().Database.GetMigrations(),
+            ["pumi"] = sp.GetRequiredService<PumiDbContext>().Database.GetMigrations()
+        };
+
+        foreach (var (schema, _, squashedId, legacyIds) in ModulePersistence.SquashedMigrationBaselines)
+        {
+            var migrations = migrationsBySchema[schema].ToArray();
+            Assert.Equal(squashedId, migrations[0]);
+            foreach (var legacyId in legacyIds)
+            {
+                Assert.DoesNotContain(legacyId, migrations);
+            }
+        }
+    }
+
+    [Fact]
+    public void NormalizeConnectionStringHandlesSupabaseTransactionPoolerParameters()
+    {
+        var poolerUri = "postgresql://postgres.abcd:p%40ss@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=5&sslmode=require";
+        var normalizedPooler = ModulePersistence.NormalizeConnectionString(poolerUri);
+        var parsedPooler = new NpgsqlConnectionStringBuilder(normalizedPooler);
+        Assert.Equal(6543, parsedPooler.Port);
+        Assert.Equal(0, parsedPooler.MaxAutoPrepare);
+        Assert.True(parsedPooler.NoResetOnClose);
     }
 }

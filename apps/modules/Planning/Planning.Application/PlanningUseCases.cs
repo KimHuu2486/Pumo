@@ -130,14 +130,22 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
             return new BudgetLine(id, allocated, used, Math.Max(0, allocated - used));
         }).ToArray();
 
-        var difference = balance - lines.Sum(x => x.RemainingVnd) - reserved;
+        Int128 remainingTotal = 0;
+        foreach (var line in lines)
+        {
+            remainingTotal += line.RemainingVnd;
+        }
+
+        var difference = (Int128)balance - remainingTotal - reserved;
+        var available = difference > 0 ? (long)Int128.Min(difference, long.MaxValue) : 0L;
+        var shortfall = difference < 0 ? (long)Int128.Min(-difference, long.MaxValue) : 0L;
         return new BudgetSummary(
             period.Id,
             period.StartOn,
             period.EndOnExclusive,
             balance,
-            Math.Max(0, difference),
-            Math.Max(0, -difference),
+            available,
+            shortfall,
             lines);
     }
 
@@ -568,9 +576,14 @@ public sealed class FinancialNotificationEventHandler(
 
         var today = BusinessCalendar.Today(clock);
         var periods = await planning.ListPeriodsAsync(userId, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
+        var openPeriods = periods.Where(x => x.StartOn <= today && today < x.EndOnExclusive).ToList();
+        if (openPeriods.Count == 0)
+        {
+            return;
+        }
 
-        foreach (var period in periods.Where(x => x.StartOn <= today))
+        var reserved = await goals.ReservedAsync(userId, ct);
+        foreach (var period in openPeriods)
         {
             var snapshot = await ledgerQueries.GetPeriodSnapshotAsync(userId, period.StartOn, period.EndOnExclusive, ct);
             var budget = await planning.SummarizeAsync(period, snapshot.ConfirmedBalanceVnd, reserved, snapshot.PurposeSpending, ct);
@@ -602,11 +615,6 @@ public sealed class FinancialNotificationEventHandler(
                     "purpose",
                     item.PurposeId,
                     exceeded), ct));
-            }
-
-            if (today >= period.EndOnExclusive)
-            {
-                continue;
             }
 
             await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(

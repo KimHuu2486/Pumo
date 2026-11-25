@@ -70,7 +70,7 @@ public sealed class NotificationService(
 }
 
 /// <summary>
-/// Claims one due outbound email delivery using a durable lease, then dispatches email via IEmailSender outside the DB transaction.
+/// Claims one due outbound email delivery using a durable lease, then dispatches SMTP outside the DB transaction.
 /// </summary>
 public sealed class EmailDeliveryProcessor(
     IUnitOfWork unitOfWork,
@@ -145,38 +145,56 @@ public sealed class UnclassifiedDigestProcessor(
     INotificationPublisher notifications,
     TimeProvider clock)
 {
-    /// <summary>Evaluates unclassified bank movements across all wallet owners.</summary>
-    public async Task ProcessAsync(CancellationToken ct = default)
+    /// <summary>Returns whether the current Vietnam business hour is within the post-09:00 daily digest window.</summary>
+    public bool IsDigestWindowOpen => clock.GetUtcNow().ToOffset(BusinessCalendar.Offset).Hour >= 9;
+
+    /// <summary>Lists distinct wallet owners eligible for unclassified digest evaluation.</summary>
+    public Task<IReadOnlyList<Guid>> ListOwnersAsync(CancellationToken ct = default) =>
+        ledgerQueries.ListWalletOwnersAsync(ct);
+
+    /// <summary>Evaluates unclassified bank movements for a single wallet owner inside an isolated transaction.</summary>
+    public Task ProcessOwnerAsync(Guid owner, CancellationToken ct = default)
     {
         var local = clock.GetUtcNow().ToOffset(BusinessCalendar.Offset);
         if (local.Hour < 9)
         {
+            return Task.CompletedTask;
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
+            var count = await ledgerQueries.CountUnclassifiedEntriesAsync(owner, token);
+            if (count == 0)
+            {
+                await notifications.ResolveAsync(owner, "unclassified", owner, token);
+            }
+            else
+            {
+                await notifications.PublishAsync(new NotificationRequest(
+                    owner,
+                    NotificationKinds.Unclassified,
+                    $"unclassified:{local:yyyy-MM-dd}",
+                    "Có giao dịch chờ phân loại",
+                    $"Bạn có {count} giao dịch ngân hàng chưa phân loại. Mở hàng chờ để kiểm tra.",
+                    "unclassified",
+                    owner), token);
+            }
+        }, ct: ct);
+    }
+
+    /// <summary>Evaluates unclassified bank movements across all wallet owners.</summary>
+    public async Task ProcessAsync(CancellationToken ct = default)
+    {
+        if (!IsDigestWindowOpen)
+        {
             return;
         }
 
-        var owners = await ledgerQueries.ListWalletOwnersAsync(ct);
+        var owners = await ListOwnersAsync(ct);
         foreach (var owner in owners)
         {
-            await unitOfWork.ExecuteInTransactionAsync(async token =>
-            {
-                await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
-                var count = await ledgerQueries.CountUnclassifiedEntriesAsync(owner, token);
-                if (count == 0)
-                {
-                    await notifications.ResolveAsync(owner, "unclassified", owner, token);
-                }
-                else
-                {
-                    await notifications.PublishAsync(new NotificationRequest(
-                        owner,
-                        NotificationKinds.Unclassified,
-                        $"unclassified:{local:yyyy-MM-dd}",
-                        "Có giao dịch chờ phân loại",
-                        $"Bạn có {count} giao dịch ngân hàng chưa phân loại. Mở hàng chờ để kiểm tra.",
-                        "unclassified",
-                        owner), token);
-                }
-            }, ct: ct);
+            await ProcessOwnerAsync(owner, ct);
         }
     }
 }

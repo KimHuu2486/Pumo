@@ -40,7 +40,8 @@ public sealed record LinkedAccount(
     string Name,
     long BalanceVnd,
     DateTimeOffset AsOf,
-    bool HasAuthoritativeBalance = true);
+    bool HasAuthoritativeBalance = true,
+    bool ZeroBalanceReported = false);
 
 /// <summary>Provider-neutral balance movement pushed via webhook or polled from an external gateway.</summary>
 public sealed record BankMovement(
@@ -83,13 +84,18 @@ public sealed class SourceWallet
         Name = "Ví đã xóa";
         Provider = null;
         ProviderAccountId = null;
+        if (BalanceVnd < 0)
+        {
+            BalanceVnd = 0;
+        }
+
         BalanceSyncMode = BalanceSyncMode.Authoritative;
     }
 
     public void Unlink(string accountId, long expectedBalance, DateTimeOffset now)
     {
         if (ArchivedAt.HasValue || DeletedAt.HasValue || Provider is null ||
-            ProviderAccountId != accountId || AwaitingReconciliation || BalanceVnd != expectedBalance)
+            ProviderAccountId != accountId || AwaitingReconciliation || BalanceVnd < 0 || BalanceVnd != expectedBalance)
             throw new LedgerRuleException("Đồng bộ và kiểm tra lại ví trước khi ngắt liên kết.");
 
         Provider = null;
@@ -184,14 +190,13 @@ public sealed class SourceWallet
 
         if (BalanceSyncMode == BalanceSyncMode.Delta)
         {
-            if (movement.HasAuthoritativeBalance && movement.BalanceAfterVnd > 0)
+            if (movement.HasAuthoritativeBalance &&
+                movement.BalanceAfterVnd > 0 &&
+                (BalanceConfirmedAt is null || occurredAt >= BalanceConfirmedAt))
             {
                 BalanceSyncMode = BalanceSyncMode.Authoritative;
-                if (BalanceConfirmedAt is null || occurredAt >= BalanceConfirmedAt)
-                {
-                    SetProviderBalance(movement.BalanceAfterVnd, occurredAt);
-                    AwaitingReconciliation = false;
-                }
+                SetProviderBalance(movement.BalanceAfterVnd, occurredAt);
+                AwaitingReconciliation = false;
                 return;
             }
 
@@ -201,8 +206,24 @@ public sealed class SourceWallet
 
         if (!movement.HasAuthoritativeBalance)
         {
+            if (BalanceConfirmedAt is not null && occurredAt < BalanceConfirmedAt)
+            {
+                return;
+            }
+
             BalanceSyncMode = BalanceSyncMode.Delta;
             ApplyDeltaMovement(movement, occurredAt);
+            return;
+        }
+
+        var exactZeroSpendDown = !AwaitingReconciliation &&
+                                 (BalanceConfirmedAt is null || occurredAt > BalanceConfirmedAt) &&
+                                 movement.IsExpense &&
+                                 movement.BalanceAfterVnd == 0 &&
+                                 BalanceVnd == movement.AmountVnd;
+        if (exactZeroSpendDown)
+        {
+            SetProviderBalance(0, occurredAt);
             return;
         }
 
@@ -210,7 +231,7 @@ public sealed class SourceWallet
         {
             RequireReconciliation();
         }
-        else if (!AwaitingReconciliation && occurredAt > BalanceConfirmedAt)
+        else if (!AwaitingReconciliation && (BalanceConfirmedAt is null || occurredAt > BalanceConfirmedAt))
         {
             SetProviderBalance(movement.BalanceAfterVnd, occurredAt);
         }
@@ -221,10 +242,27 @@ public sealed class SourceWallet
         EnsureLinkedAccount(account.Id);
         if (!account.HasAuthoritativeBalance)
         {
-            if (BalanceSyncMode == BalanceSyncMode.Delta && !AwaitingReconciliation)
+            if (BalanceSyncMode == BalanceSyncMode.Delta)
             {
+                if (BalanceConfirmedAt is not null && BalanceVnd >= 0)
+                {
+                    AwaitingReconciliation = false;
+                    ExcludeBalanceUntil = null;
+                }
+
+                return;
+            }
+
+            if (BalanceSyncMode == BalanceSyncMode.Authoritative &&
+                account.ZeroBalanceReported &&
+                account.BalanceVnd == 0 &&
+                (BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt))
+            {
+                SetProviderBalance(0, account.AsOf);
+                AwaitingReconciliation = false;
                 ExcludeBalanceUntil = null;
             }
+
             return;
         }
 
@@ -243,18 +281,21 @@ public sealed class SourceWallet
         if (delta < 0 && BalanceVnd < -delta)
         {
             BalanceVnd = 0;
+            BalanceConfirmedAt = null;
+            ExcludeBalanceUntil = DateTimeOffset.MaxValue;
             RequireReconciliation();
+            return;
         }
         else if (delta > 0 && delta > long.MaxValue - BalanceVnd)
         {
             throw new LedgerRuleException("Số dư sau giao dịch không hợp lệ.");
         }
-        else
+        else if (!AwaitingReconciliation || BalanceConfirmedAt is not null)
         {
             BalanceVnd += delta;
         }
 
-        if (BalanceConfirmedAt is null || occurredAt > BalanceConfirmedAt)
+        if (BalanceConfirmedAt is not null && occurredAt > BalanceConfirmedAt)
         {
             BalanceConfirmedAt = occurredAt;
         }

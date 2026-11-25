@@ -32,6 +32,7 @@ import type {
   LedgerState,
   LedgerTransaction,
 } from '../../app/models/index';
+import { isNativeMobile } from '../../app/platform/runtime';
 import {
   clearPendingSePayOAuthResult,
   consumePendingSePayOAuthResult,
@@ -2179,12 +2180,14 @@ function LinkForm({
     try {
       const started = await startSePayOAuth(token, redirectUri);
 
-      if (!popup) {
+      if (isNativeMobile) {
+        window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+      } else if (!popup) {
         window.location.assign(started.authorizeUrl);
         return;
+      } else {
+        popup.location.href = started.authorizeUrl;
       }
-
-      popup.location.href = started.authorizeUrl;
 
       await new Promise<void>(
         /** Waits for the callback payload across postMessage, localStorage, BroadcastChannel and focus events. @param resolve Success resolver. @param reject Failure rejector. @returns No value. */ (

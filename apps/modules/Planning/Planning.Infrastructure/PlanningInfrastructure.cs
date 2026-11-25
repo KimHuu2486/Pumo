@@ -39,6 +39,7 @@ public sealed class PlanningDbContext(
         model.Entity<Goal>().ToTable("goals", table => table.HasCheckConstraint(
             "valid_goal",
             """ "TargetVnd" > 0 AND "SavedVnd" >= 0 AND "SpentVnd" >= 0 """));
+        model.Entity<Goal>().HasIndex(x => new { x.UserId, x.Status });
         model.Entity<Goal>().Property(x => x.Status).HasConversion(
             status => GoalStatusCodes.Format(status), code => GoalStatusCodes.Parse(code));
         model.Entity<GoalExpense>().ToTable("goal_expenses", table => table.HasCheckConstraint(
@@ -292,7 +293,7 @@ public static class PlanningModule
         services.AddScoped<PlanningWorkflow>();
         services.AddScoped<IIntegrationEventHandler<PurposeWalletPausedEvent>, ReclaimAllocationOnPurposePausedHandler>();
         services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, FinancialNotificationEventHandler>();
-        // TODO: Register BudgetPlanWorker when its use case is implemented.
+        services.AddHostedService<BudgetPlanWorker>();
         return services;
     }
 }

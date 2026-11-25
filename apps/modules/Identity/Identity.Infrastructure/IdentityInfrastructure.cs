@@ -1,6 +1,7 @@
-// Purpose: Implement EF Core persistence, PBKDF2 password hashing, directory facade and DI registration for Identity.
+// Purpose: Implement EF Core persistence, PBKDF2 password hashing, Google token verification, directory facade and DI registration for Identity.
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.BuildingBlocks.Infrastructure;
@@ -158,6 +159,9 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
+    public Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct) =>
+        db.Challenges.Where(x => x.Id == challengeId).ExecuteDeleteAsync(ct);
+
     public Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct) =>
         db.KnownDevices.SingleOrDefaultAsync(x => x.AccountId == accountId && x.DeviceHash == deviceHash, ct);
 
@@ -228,6 +232,38 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+/// <summary>Google OpenID Connect ID-token verification adapter running in Infrastructure.</summary>
+public sealed class GoogleApisTokenVerifier : IGoogleTokenVerifier
+{
+    /// <summary>Validates a Google ID token for the configured audience with bounded network timeout.</summary>
+    public async Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var payload = await GoogleJsonWebSignature
+                .ValidateAsync(credential, new GoogleJsonWebSignature.ValidationSettings { Audience = [clientId] })
+                .WaitAsync(timeout.Token);
+            return new GoogleIdentityPayload(
+                payload.Subject ?? "",
+                payload.Email ?? "",
+                payload.Name,
+                payload.EmailVerified,
+                payload.HostedDomain);
+        }
+        catch (InvalidJwtException)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is HttpRequestException ||
+                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new ExternalAuthUnavailableException(error);
+        }
+    }
+}
+
 /// <summary>Cross-module directory adapter exposing account email lookups via Identity.Contracts.</summary>
 public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDirectory
 {
@@ -246,6 +282,7 @@ public static class IdentityModule
         services.AddModuleDbContext<IdentityDbContext>("identity");
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
+        services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
         services.AddScoped<AccountService>();

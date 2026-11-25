@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
     <title>Kết nối SePay · Pumo</title>
     <style>
       body {
@@ -57,26 +58,47 @@
         };
 
         try {
-          window.localStorage.setItem(
-            'pumo:sepay-oauth-result',
-            JSON.stringify(payload),
-          );
+          window.history.replaceState(null, '', window.location.pathname);
         } catch (e) {
-          // ignore storage quota / private mode error
+          // ignore history scrub error
         }
 
-        try {
-          if (typeof BroadcastChannel !== 'undefined') {
-            var ch = new BroadcastChannel('pumo-sepay-oauth');
-            ch.postMessage(payload);
-            ch.close();
+        var basePath = window.location.pathname.replace(
+          /\/sepay-callback(?:\.html)?\/?$/i,
+          '/',
+        );
+        var walletsUrl = new URL(
+          basePath + '#/wallets/sources',
+          window.location.origin,
+        ).toString();
+
+        if (payload.code || payload.state || payload.error) {
+          try {
+            window.localStorage.setItem(
+              'pumo:sepay-oauth-result',
+              JSON.stringify(payload),
+            );
+          } catch (e) {
+            // ignore storage quota / private mode error
           }
-        } catch (e) {
-          // ignore BroadcastChannel error
+
+          try {
+            if (typeof BroadcastChannel !== 'undefined') {
+              var ch = new BroadcastChannel('pumo-sepay-oauth');
+              ch.postMessage(payload);
+              ch.close();
+            }
+          } catch (e) {
+            // ignore BroadcastChannel error
+          }
         }
 
         var notifiedOpener = false;
-        if (window.opener && !window.opener.closed) {
+        if (
+          (payload.code || payload.state || payload.error) &&
+          window.opener &&
+          !window.opener.closed
+        ) {
           try {
             window.opener.postMessage(payload, window.location.origin);
             notifiedOpener = true;
@@ -93,18 +115,14 @@
             'Bạn có thể đóng cửa sổ này và quay lại ứng dụng Pumo.';
           window.setTimeout(function () {
             if (!window.closed) {
-              window.location.replace(
-                new URL('./#/wallets/sources', window.location.href).toString(),
-              );
+              window.location.replace(walletsUrl);
             }
           }, 800);
           return;
         }
 
         // Mobile same-tab flow or COOP-isolated browser tab: return straight to Wallets
-        window.location.replace(
-          new URL('./#/wallets/sources', window.location.href).toString(),
-        );
+        window.location.replace(walletsUrl);
       })();
     </script>
   </body>

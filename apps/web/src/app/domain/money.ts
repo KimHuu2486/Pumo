@@ -1,11 +1,23 @@
 /** Purpose: Parse strict whole-VND input and format monetary values. */
-/** Parse a complete amount. @param raw Input text. @returns Positive integer VND. */
-export function parseMoney(raw: string): number {
+import { apiMode } from '../data/api-client';
+
+const MAX_SANDBOX_MONEY_VND = 999_999_999;
+const MAX_API_MONEY_VND = 999_999_999_999;
+
+/** Parse a complete amount.
+ * @param raw Input text.
+ * @param allowApiRange Optional override enabling the API-mode ceiling (`999.999.999.999 ₫`).
+ * @returns Positive integer VND.
+ */
+export function parseMoney(raw: string, allowApiRange = apiMode): number {
   if (!/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)$/.test(raw))
     throw new Error('Nhập số tiền nguyên hợp lệ');
   const value = Number(raw.replaceAll('.', ''));
-  if (!Number.isSafeInteger(value) || value <= 0 || value > 999999999)
-    throw new Error('Số tiền phải từ 1 đến 999.999.999 ₫');
+  const maxAmount = allowApiRange ? MAX_API_MONEY_VND : MAX_SANDBOX_MONEY_VND;
+  if (!Number.isSafeInteger(value) || value <= 0 || value > maxAmount)
+    throw new Error(
+      `Số tiền phải từ 1 đến ${maxAmount.toLocaleString('vi-VN')} ₫`,
+    );
   return value;
 }
 /** Format VND. @param value Integer amount. @returns Localized currency. */

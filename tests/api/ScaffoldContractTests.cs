@@ -301,9 +301,22 @@ public sealed class ScaffoldContractTests
         Assert.Equal(2_010_000, wallet.BalanceVnd);
         Assert.False(wallet.AwaitingReconciliation);
 
-        // Non-authoritative sync snapshot must not overwrite delta balance back to 0
+        // Non-authoritative sync snapshot must not overwrite delta balance back to 0, and clears transient reconciliation flags when non-negative
+        wallet.RequireReconciliation();
         wallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
+        Assert.False(wallet.AwaitingReconciliation);
         Assert.Equal(2_010_000, wallet.BalanceVnd);
+
+        // Outgoing exceeding estimated Delta balance clamps to 0 and keeps AwaitingReconciliation on non-authoritative sync
+        var overdraftWallet = new SourceWallet { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), Name = "MB", NormalizedName = "mb" };
+        overdraftWallet.Link(SePayConnectionService.Provider, nonAuthAccount, "bank", linkedAt, initialBalanceVnd: 100_000);
+        overdraftWallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:ovd", "SEPPNT83528", 120_000, IsExpense: true, BalanceAfterVnd: 0,
+            linkedAt.AddMinutes(5), "Chi vuot", HasAuthoritativeBalance: true));
+        Assert.Equal(0, overdraftWallet.BalanceVnd);
+        Assert.True(overdraftWallet.AwaitingReconciliation);
+        overdraftWallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
+        Assert.True(overdraftWallet.AwaitingReconciliation);
 
         // Positive accumulated auto-promotes delta wallet to authoritative
         wallet.UpdateBalanceFromMovement(new BankMovement(
@@ -312,7 +325,14 @@ public sealed class ScaffoldContractTests
         Assert.Equal(BalanceSyncMode.Authoritative, wallet.BalanceSyncMode);
         Assert.Equal(2_060_000, wallet.BalanceVnd);
 
-        // Parser marks accumulated=0/null as non-authoritative and >0 as authoritative
+        // Authoritative exact spend-down to 0 VND stays reconciled
+        wallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:3", "SEPPNT83528", 2_060_000, IsExpense: true, BalanceAfterVnd: 0,
+            linkedAt.AddMinutes(20), "Chi het", HasAuthoritativeBalance: true));
+        Assert.Equal(0, wallet.BalanceVnd);
+        Assert.False(wallet.AwaitingReconciliation);
+
+        // Parser marks accumulated=0/null as non-authoritative (with ZeroBalanceReported=true for 0.00) and >0 as authoritative
         var handler = new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
@@ -324,6 +344,7 @@ public sealed class ScaffoldContractTests
         var client = new SePayOAuthClient(http, new SePayOAuthOptions("cid", "csec"), TimeProvider.System);
         var parsed = await client.ListAccountsAsync("tok", CancellationToken.None);
         Assert.False(parsed.Single(x => x.Id == "OCB-0").HasAuthoritativeBalance);
+        Assert.True(parsed.Single(x => x.Id == "OCB-0").ZeroBalanceReported);
         Assert.True(parsed.Single(x => x.Id == "VCB-1").HasAuthoritativeBalance);
     }
 

@@ -15,6 +15,25 @@ public interface IPasswordHasherPort
     bool Verify(string scope, string hashedSecret, string candidate);
 }
 
+/// <summary>Verified Google OpenID Connect identity claims resolved by Infrastructure.</summary>
+public sealed record GoogleIdentityPayload(
+    string Subject,
+    string Email,
+    string? Name,
+    bool EmailVerified,
+    string? HostedDomain);
+
+/// <summary>Raised when an upstream OAuth/OIDC key discovery or verification endpoint is unreachable.</summary>
+public sealed class ExternalAuthUnavailableException(Exception cause)
+    : Exception("External authentication provider is temporarily unavailable.", cause);
+
+/// <summary>Outbound port verifying Google ID tokens outside the HTTP presentation layer.</summary>
+public interface IGoogleTokenVerifier
+{
+    /// <summary>Validates a Google ID token for the configured client audience, returning null when invalid.</summary>
+    Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default);
+}
+
 /// <summary>Persistence port for Identity aggregates, sessions, OTP challenges and moderation logs.</summary>
 public interface IIdentityStore
 {
@@ -29,6 +48,7 @@ public interface IIdentityStore
     Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct);
     Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct);
     Task AddChallengeAsync(Otp challenge, CancellationToken ct);
+    Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct);
 
     Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct);
     Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct);

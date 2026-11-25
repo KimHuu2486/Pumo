@@ -448,6 +448,51 @@ public static class SePayEndpoints
 
     public static void MapSePayWebhook(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/v1/sepay/oauth/mobile-callback", (HttpContext context) =>
+            {
+                var query = context.Request.Query;
+                var pairs = new List<string>(4);
+                foreach (var key in new[] { "code", "state", "error", "error_description" })
+                {
+                    var raw = query[key].ToString();
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        pairs.Add($"{key}={Uri.EscapeDataString(raw)}");
+                    }
+                }
+
+                var deepLink = pairs.Count > 0
+                    ? $"vn.pumo.finance://oauth/sepay?{string.Join("&", pairs)}"
+                    : "vn.pumo.finance://oauth/sepay";
+                var htmlEncodedHref = System.Net.WebUtility.HtmlEncode(deepLink);
+                var jsSafeUrl = JsonSerializer.Serialize(deepLink);
+
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Cache-Control"] = "no-store";
+                var html = $$"""
+                    <!doctype html>
+                    <html lang="vi">
+                      <head>
+                        <meta charset="UTF-8" />
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                        <meta name="referrer" content="no-referrer" />
+                        <title>Kết nối SePay · Pumo</title>
+                      </head>
+                      <body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#f6f8f7;color:#163026">
+                        <main style="max-width:420px;padding:24px;border-radius:16px;background:#fff;text-align:center">
+                          <h1 style="margin:0 0 8px;font-size:18px">Đang quay lại ứng dụng Pumo…</h1>
+                          <p style="margin:0 0 16px;font-size:14px;color:#466055">Nếu ứng dụng không tự mở, hãy bấm nút bên dưới.</p>
+                          <a href="{{htmlEncodedHref}}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#00583b;color:#fff;text-decoration:none;font-weight:600">Mở ứng dụng Pumo</a>
+                        </main>
+                        <script>window.location.replace({{jsSafeUrl}});</script>
+                      </body>
+                    </html>
+                    """;
+                return Results.Content(html, "text/html; charset=utf-8");
+            })
+            .AllowAnonymous()
+            .WithTags("SePay");
+
         app.MapPost("/api/v1/sepay/webhook/{userId:guid}", (
                 Guid userId,
                 HttpRequest request,
