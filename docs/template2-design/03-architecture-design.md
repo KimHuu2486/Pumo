@@ -44,10 +44,10 @@ Tầng client cung cấp giao diện để người dùng và kiểm duyệt vi�
 
 Tầng server là `Pumo.Api`, chạy .NET 10 với ASP.NET Core Minimal APIs. Mọi request đi qua middleware trước khi vào module nghiệp vụ:
 
-- Bảo mật truyền tải & giới hạn tần suất: `UseForwardedHeaders` đọc đúng IP/HTTPS thật từ reverse proxy (Azure Container Apps, Render); middleware gắn bộ header phòng thủ OWASP (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` trên Production HTTPS); `RateLimiter` policy `"auth"` giới hạn tần suất theo IP trên 6 endpoint xác thực công khai (mặc định 10 lượt/phút trên Production, trả HTTP 429). Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
-- Xử lý ngoại lệ: lỗi kiểm tra dữ liệu và vi phạm quy định nghiệp vụ trả về HTTP 422 kèm thông báo tiếng Việt, lỗi dịch vụ bên ngoài tạm thời không khả dụng (như Brevo Email, SePay, Gemini) trả về HTTP 503, các lỗi hệ thống khác trả về HTTP 500.
+- Bảo mật truyền tải & giới hạn tần suất: `UseForwardedHeaders` (`ForwardLimit = 2`) đọc đúng IP/HTTPS thật qua mạng nội bộ container và dải IP Cloudflare chính thức (cho phép bổ sung hoặc thay thế qua `Security:KnownProxyNetworks` / `Security:ReplaceDefaultProxyNetworks`); middleware gắn bộ header phòng thủ OWASP (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` trên Production HTTPS, đồng bộ cùng `_headers` CSP trên Cloudflare Pages). `RateLimiter` xoay vòng bộ nhớ bucket mỗi phút (gom tiền tố IPv6 `/64`) gồm policy `"auth"` trên 7 endpoint xác thực và đổi mật khẩu (mặc định 10 lượt/phút trên Production) và policy `"pumi-ai"` theo người dùng/IP cho các endpoint AI/OCR của Pumi (mặc định 12 lượt/phút trên Production), trả về HTTP 429 `ProblemDetails`. Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
+- Xử lý ngoại lệ: dữ liệu thân yêu cầu sai cú pháp JSON hoặc vượt giới hạn kích thước trả về HTTP 400/413 `ProblemDetails`; lỗi kiểm tra dữ liệu (gồm chặn ký tự điều khiển `NUL`) và vi phạm quy định nghiệp vụ trả về HTTP 422 kèm thông báo tiếng Việt; lỗi dịch vụ bên ngoài tạm thời không khả dụng hoặc quá thời gian (như Brevo Email, Google OAuth, SePay, Gemini) trả về HTTP 502/503; kết nối do client đóng sớm ghi nhận HTTP 499; các lỗi hệ thống khác trả về HTTP 500.
 - CORS: chỉ cho phép các nguồn hợp lệ được cấu hình qua `Cors:AllowedOrigins` (Azure Static Web Apps, Cloudflare Pages, ứng dụng di động Capacitor và môi trường dev cục bộ).
-- Xác thực & quản lý phiên: `IdentityAuthentication` kiểm tra JWT và đối chiếu phiên trong bảng `identity.sessions` còn hiệu lực, đúng vai trò User hoặc Mod; hỗ trợ khóa tạm 15 phút sau 5 lần nhập sai mật khẩu, kiểm tra mật khẩu constant-time chống dò tài khoản và các endpoint quản lý/thu hồi phiên (`/api/v1/identity/sessions`).
+- Xác thực & quản lý phiên: `IdentityAuthentication` kiểm tra JWT và đối chiếu phiên trong bảng `identity.sessions` còn hiệu lực, đúng vai trò User hoặc Mod; hỗ trợ khóa tạm 15 phút sau 5 lần nhập sai mật khẩu đối với User (miễn trừ khóa DoS cho Mod), kiểm tra mật khẩu constant-time chống dò tài khoản, nhận diện thiết bị cross-origin qua `X-Pumo-Device` băm theo từng tài khoản và các endpoint quản lý/thu hồi phiên (`/api/v1/identity/sessions`).
 
 `Pumo.Api` chạy trong một tiến trình nhưng chia thành sáu module theo nghiệp vụ: Identity, Ledger, Planning, Recurring, Notifications và Pumi. Mỗi module có năm project theo thứ tự phụ thuộc từ ngoài vào trong:
 
@@ -65,14 +65,14 @@ Nhóm không tách microservice vì quy mô đồ án và thời gian cài đặ
 
 Bảng dưới cho biết trách nhiệm của từng module và Epic tương ứng.
 
-| Module        | Epic   | Trách nhiệm                                                                                         |
-| ------------- | ------ | --------------------------------------------------------------------------------------------------- |
-| Identity      | Epic 1 | Đăng ký bằng OTP, đăng nhập email hoặc Google, phiên và thiết bị, hồ sơ, kiểm duyệt tài khoản.      |
-| Ledger        | Epic 2 | Ví nguồn, ví mục đích, giao dịch thu chi, chuyển tiền nội bộ, đồng bộ ngân hàng, báo cáo dòng tiền. |
-| Planning      | Epic 3 | Kỳ ngân sách, phân bổ hạn mức, kế hoạch tự động, mục tiêu tiết kiệm, cảnh báo ngưỡng.               |
-| Recurring     | Epic 4 | Lịch thu chi định kỳ, sinh kỳ đến hạn, xác nhận hoặc bỏ qua kỳ.                                     |
-| Notifications | Epic 4 | Thông báo trong ứng dụng, cài đặt nhận email, hàng đợi gửi email.                                   |
-| Pumi          | Epic 5 | Nhận diện câu nhập và ảnh hóa đơn thành bản nháp, xác nhận để ghi sổ.                               |
+| Module        | Epic   | Trách nhiệm                                                                                                              |
+| ------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Identity      | Epic 1 | Đăng ký bằng OTP, đăng nhập email hoặc Google, phiên và thiết bị, hồ sơ, kiểm duyệt tài khoản.                           |
+| Ledger        | Epic 2 | Ví nguồn, ví mục đích, giao dịch thu chi, chuyển tiền nội bộ, đồng bộ ngân hàng, báo cáo dòng tiền.                      |
+| Planning      | Epic 3 | Kỳ ngân sách, phân bổ hạn mức, kế hoạch tự động, mục tiêu tiết kiệm, cảnh báo ngưỡng.                                    |
+| Recurring     | Epic 4 | Lịch thu chi định kỳ, sinh kỳ đến hạn, xác nhận hoặc bỏ qua kỳ.                                                          |
+| Notifications | Epic 4 | Thông báo trong ứng dụng, cài đặt nhận email, hàng đợi gửi email.                                                        |
+| Pumi          | Epic 5 | Nhận diện câu nhập và ảnh hóa đơn thành bản nháp, xác nhận ghi sổ; hỏi đáp số dư/thu chi, so sánh kỳ và gợi ý ngân sách. |
 
 Trong mỗi module, request đi qua ba lớp giống mô hình phân lớp quen thuộc:
 
@@ -84,14 +84,14 @@ Ngoài request của người dùng, server chạy các tác vụ nền: `Archiv
 
 Các mẫu thiết kế chính được áp dụng ở tầng server:
 
-| Mẫu thiết kế                       | Vị trí áp dụng trong Pumo                                                                                                                                                                                                                   | Lý do chọn                                                                                                           |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Unit of Work                       | `PostgresUnitOfWork` mở một giao dịch PostgreSQL cho mọi `DbContext` trong cùng một request.                                                                                                                                                | Ghi giao dịch, cập nhật số dư và đánh giá ngân sách phải cùng thành công hoặc cùng hoàn tác.                         |
-| Repository                         | `ILedgerStore`, `IPlanningStore`, `IRecurringStore` ở tầng Application, cài đặt bằng EF Core.                                                                                                                                               | Use case không phụ thuộc EF Core, dễ thay bằng bản giả khi viết unit test.                                           |
-| Facade                             | `ILedgerQueryFacade`, `ILedgerCommandFacade`, `IPlanningCommandFacade` đặt trong `Contracts`.                                                                                                                                               | Module khác chỉ gọi qua một cửa, không đọc thẳng bảng của Ledger, giữ nguyên các quy định của Epic 2.                |
-| Publish-Subscribe trong tiến trình | `InProcessIntegrationEventBus` với `FinancialStateChangedEvent`, `LedgerEntryRemovedEvent`...                                                                                                                                               | Ledger không cần biết Planning hay Recurring phản ứng thế nào; sự kiện chạy trước khi commit nên không lệch dữ liệu. |
-| Adapter (Ports and Adapters)       | `ISePayOAuthClient` và `ITokenProtector` cho SePay OAuth 2.0, `IBankGateway` cho XePay (dev), `IEmailSender` (`BrevoEmailSender` qua HTTPS 443), `IPumiTextRecognizer` & `IReceiptRecognizer` cho Gemini/quy tắc, `WorkspaceGateway` ở Web. | Đổi nhà cung cấp ngân hàng, dịch vụ email, mô hình AI hay chạy chế độ sandbox mà không sửa use case và giao diện.    |
-| Outbox                             | Bảng `movements` của XePay và `email_deliveries` của Notifications, kèm worker gửi lại.                                                                                                                                                     | Webhook và email không bị mất khi mạng lỗi; worker đọc bản ghi chưa gửi và gửi lại.                                  |
+| Mẫu thiết kế                       | Vị trí áp dụng trong Pumo                                                                                                                                                                                                                                                                                | Lý do chọn                                                                                                                        |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Unit of Work                       | `PostgresUnitOfWork` mở một giao dịch PostgreSQL cho mọi `DbContext` trong cùng một request.                                                                                                                                                                                                             | Ghi giao dịch, cập nhật số dư và đánh giá ngân sách phải cùng thành công hoặc cùng hoàn tác.                                      |
+| Repository                         | `ILedgerStore`, `IPlanningStore`, `IRecurringStore` ở tầng Application, cài đặt bằng EF Core.                                                                                                                                                                                                            | Use case không phụ thuộc EF Core, dễ thay bằng bản giả khi viết unit test.                                                        |
+| Facade                             | `ILedgerQueryFacade`, `ILedgerCommandFacade`, `IPlanningCommandFacade` đặt trong `Contracts`.                                                                                                                                                                                                            | Module khác chỉ gọi qua một cửa, không đọc thẳng bảng của Ledger, giữ nguyên các quy định của Epic 2.                             |
+| Publish-Subscribe trong tiến trình | `InProcessIntegrationEventBus` với `FinancialStateChangedEvent`, `LedgerEntryRemovedEvent`...                                                                                                                                                                                                            | Ledger không cần biết Planning hay Recurring phản ứng thế nào; sự kiện chạy trước khi commit nên không lệch dữ liệu.              |
+| Adapter (Ports and Adapters)       | `IGoogleTokenVerifier` cho Google OAuth, `ISePayOAuthClient` và `ITokenProtector` cho SePay OAuth 2.0, `IBankGateway` cho XePay (dev), `IEmailSender` (`BrevoEmailSender` qua HTTPS 443), `IPumiTextRecognizer`, `IReceiptRecognizer` & `IPumiAssistantAi` cho Gemini/quy tắc, `WorkspaceGateway` ở Web. | Đổi nhà cung cấp ngân hàng, dịch vụ email, xác thực ngoài, mô hình AI hay chạy chế độ sandbox mà không sửa use case và giao diện. |
+| Outbox                             | Bảng `movements` của XePay và `email_deliveries` của Notifications, kèm worker gửi lại.                                                                                                                                                                                                                  | Webhook và email không bị mất khi mạng lỗi; worker đọc bản ghi chưa gửi và gửi lại.                                               |
 
 Ngoài ra, các thao tác ghi giao dịch, phân bổ ngân sách và tạo bản nháp Pumi nhận `requestId` để chống ghi trùng khi người dùng bấm hai lần hoặc client gửi lại. Các use case làm thay đổi số dư đều lấy khóa `pg_advisory_xact_lock` theo người dùng để các yêu cầu đồng thời không làm số dư âm.
 
@@ -104,9 +104,9 @@ Tầng này dùng PostgreSQL 18 với cơ sở dữ liệu `pumo`, chia sáu sch
 - `planning`: kỳ ngân sách, phân bổ, kế hoạch, mục tiêu tiết kiệm và các khoản nạp, rút, chi.
 - `recurring`: lịch định kỳ và các kỳ phát sinh.
 - `notifications`: thông báo, cài đặt nhận email, lượt gửi email.
-- `pumi`: bản nháp giao dịch.
+- `pumi`: bản nháp giao dịch và lịch sử tương tác trợ lý.
 
-Mỗi module quản lý migration riêng bằng EF Core và tự động áp dụng khi khởi động API. Khi một thao tác cần ghi vào nhiều schema, các `DbContext` dùng chung một kết nối và một giao dịch PostgreSQL nên dữ liệu luôn nhất quán. Hạ tầng hỗ trợ cả PostgreSQL 18 cục bộ qua .NET Aspire lẫn PostgreSQL cloud trên Supabase (chuẩn hóa URI `postgresql://` kèm `SSL Mode=Require`). XePay dùng cơ sở dữ liệu riêng chỉ trong môi trường phát triển/mô phỏng. Cấu trúc chi tiết của từng bảng được trình bày ở mục Thiết kế dữ liệu.
+Mỗi module quản lý một migration khởi tạo riêng bằng EF Core và tự động áp dụng khi khởi động API nếu bật `Database:MigrateOnStartup=true`. Khi một thao tác cần ghi vào nhiều schema, các `DbContext` dùng chung một kết nối và một giao dịch PostgreSQL nên dữ liệu luôn nhất quán; ngay khi kết thúc giao dịch, `ScopedDatabaseSession` giải phóng kết nối vật lý về Npgsql pool trước khi gọi các dịch vụ HTTP bên ngoài (Brevo, Gemini) và xóa `ChangeTracker` nếu hoàn tác. Hạ tầng hỗ trợ cả PostgreSQL 18 cục bộ qua .NET Aspire lẫn PostgreSQL cloud trên Supabase (chuẩn hóa URI `postgresql://`, `SSL Mode=Require` và tương thích transaction pooler cổng `6543` / `pgbouncer=true`). XePay dùng cơ sở dữ liệu riêng chỉ trong môi trường phát triển/mô phỏng. Cấu trúc chi tiết của từng bảng được trình bày ở mục Thiết kế dữ liệu.
 
 ### Công nghệ sử dụng
 
@@ -114,8 +114,8 @@ Mỗi module quản lý migration riêng bằng EF Core và tự động áp d�
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Giao diện             | React 19, TypeScript, Vite 8, Tailwind CSS 4; triển khai Web/PWA trên Cloudflare Pages; Capacitor 8 đóng gói Android, iOS.                                                                      |
 | API nghiệp vụ         | .NET 10, ASP.NET Core Minimal APIs, FluentValidation, OpenAPI & Scalar; đóng gói Docker triển khai trên Render.                                                                                 |
-| Truy cập dữ liệu      | Entity Framework Core với Npgsql; mỗi module một `DbContext` và bộ migration riêng.                                                                                                             |
-| Cơ sở dữ liệu         | PostgreSQL 18 (cục bộ & Supabase cloud), cơ sở dữ liệu `pumo` chia 6 schema (22 bảng) theo module.                                                                                              |
+| Truy cập dữ liệu      | Entity Framework Core với Npgsql; mỗi module một `DbContext` và migration khởi tạo riêng theo schema.                                                                                           |
+| Cơ sở dữ liệu         | PostgreSQL 18 (cục bộ & Supabase cloud), cơ sở dữ liệu `pumo` chia 6 schema (23 bảng) theo module.                                                                                              |
 | Xác thực & Bảo mật    | JWT Bearer (claim `sub`, `sid`), Google OAuth 2.0 (`Google.Apis.Auth`), mã hóa token ngân hàng bằng AES-256-GCM.                                                                                |
 | Dịch vụ bên ngoài     | SePay Open Banking (OAuth 2.0 đa người dùng & Webhook Apikey riêng); Brevo Transactional Email API (HTTPS 443); Google Gemini API (văn bản & OCR hóa đơn); XePay (giả lập dev qua HMAC-SHA256). |
 | Điều phối và kiểm thử | .NET Aspire điều phối cục bộ; xUnit cho kiểm thử tích hợp & kiểm thử kiến trúc (`ArchitectureFitnessTests`).                                                                                    |
@@ -170,17 +170,18 @@ Lớp tĩnh khai báo endpoint dưới `/api/v1/identity` cho người dùng và
 
 Phương thức:
 
-| STT | Thao tác                                         | Phạm vi | Ràng buộc               | Mô tả                                                                   |
-| --- | ------------------------------------------------ | ------- | ----------------------- | ----------------------------------------------------------------------- |
-| 1   | /registration/request, /registration/confirm     | public  | POST                    | Gửi và xác nhận mã đăng ký.                                             |
-| 2   | /password/reset/request, /password/reset/confirm | public  | POST                    | Gửi và xác nhận mã khôi phục mật khẩu.                                  |
-| 3   | /login, /google                                  | public  | POST                    | Đăng nhập bằng email hoặc tài khoản Google, trả về JWT.                 |
-| 4   | /google/config                                   | public  | GET                     | Trả về Google OAuth `clientId` công khai cho client khởi tạo đăng nhập. |
-| 5   | /logout                                          | public  | POST, Auth Required     | Đăng xuất, thu hồi phiên hiện tại hoặc mọi phiên.                       |
-| 6   | /profile                                         | public  | GET, PUT, Auth Required | Xem và sửa hồ sơ.                                                       |
-| 7   | /password                                        | public  | PUT, Auth Required      | Đổi mật khẩu.                                                           |
-| 8   | /api/v1/mod/accounts, /api/v1/mod/history        | public  | GET, vai trò Mod        | Tìm tài khoản và xem lịch sử kiểm duyệt.                                |
-| 9   | /api/v1/mod/accounts/{id}/lock                   | public  | PUT, vai trò Mod        | Khóa hoặc mở khóa tài khoản.                                            |
+| STT | Thao tác                                         | Phạm vi | Ràng buộc                      | Mô tả                                                                                          |
+| --- | ------------------------------------------------ | ------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 1   | /registration/request, /registration/confirm     | public  | POST                           | Gửi và xác nhận mã đăng ký.                                                                    |
+| 2   | /password/reset/request, /password/reset/confirm | public  | POST                           | Gửi và xác nhận mã khôi phục mật khẩu.                                                         |
+| 3   | /login, /google                                  | public  | POST                           | Đăng nhập bằng email hoặc tài khoản Google, trả về JWT.                                        |
+| 4   | /google/config                                   | public  | GET                            | Trả về Google OAuth `clientId` công khai cho client khởi tạo đăng nhập.                        |
+| 5   | /logout                                          | public  | POST, Auth Required            | Đăng xuất, thu hồi phiên hiện tại hoặc mọi phiên.                                              |
+| 6   | /sessions, /sessions/{id}                        | public  | GET, DELETE, Auth Required     | Liệt kê phiên đang hoạt động (đánh dấu phiên hiện tại) và thu hồi một phiên hoặc mọi thiết bị. |
+| 7   | /profile                                         | public  | GET, PUT, Auth Required        | Xem và sửa hồ sơ.                                                                              |
+| 8   | /password                                        | public  | PUT, Auth Required, Rate Limit | Đổi mật khẩu (áp dụng giới hạn tần suất `"auth"`).                                             |
+| 9   | /api/v1/mod/accounts, /api/v1/mod/history        | public  | GET, vai trò Mod               | Tìm tài khoản và xem lịch sử kiểm duyệt.                                                       |
+| 10  | /api/v1/mod/accounts/{id}/lock                   | public  | PUT, vai trò Mod               | Khóa hoặc mở khóa tài khoản.                                                                   |
 
 ### Lớp IdentityAuthentication
 
@@ -326,13 +327,14 @@ Lớp tĩnh khai báo endpoint dưới `/api/v1/sepay` phục vụ kết nối n
 
 Phương thức:
 
-| STT | Thao tác                                  | Phạm vi | Ràng buộc                                      | Mô tả                                                                              |
-| --- | ----------------------------------------- | ------- | ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 1   | /status                                   | public  | GET, Auth Required                             | Kiểm tra cấu hình SePay và trạng thái kết nối OAuth hiện tại của người dùng.       |
-| 2   | /oauth/start, /oauth/complete             | public  | POST, Auth Required                            | Sinh URL ủy quyền OAuth kèm `state` chống CSRF và đổi `code` lấy token truy cập.   |
-| 3   | /connection                               | public  | DELETE, Auth Required                          | Ngắt kết nối OAuth SePay của người dùng và thu hồi/xóa token đã mã hóa.            |
-| 4   | /accounts, /links, /links/{walletId}/sync | public  | GET, POST, Auth Required                       | Liệt kê tài khoản ngân hàng trên SePay, liên kết vào ví nguồn và đồng bộ thủ công. |
-| 5   | /webhook/{userId}                         | public  | POST, header `Authorization: Apikey <userKey>` | Nhận biến động giao dịch thực tế từ SePay, xác thực khóa riêng theo `userId`.      |
+| STT | Thao tác                                  | Phạm vi | Ràng buộc                                      | Mô tả                                                                                               |
+| --- | ----------------------------------------- | ------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1   | /status                                   | public  | GET, Auth Required                             | Kiểm tra cấu hình SePay và trạng thái kết nối OAuth hiện tại của người dùng.                        |
+| 2   | /oauth/start, /oauth/complete             | public  | POST, Auth Required                            | Sinh URL ủy quyền OAuth kèm `state` chống CSRF và đổi `code` lấy token truy cập.                    |
+| 3   | /connection                               | public  | DELETE, Auth Required                          | Ngắt kết nối OAuth SePay của người dùng và thu hồi/xóa token đã mã hóa.                             |
+| 4   | /accounts, /links, /links/{walletId}/sync | public  | GET, POST, Auth Required                       | Liệt kê tài khoản ngân hàng trên SePay, liên kết vào ví nguồn và đồng bộ thủ công.                  |
+| 5   | /oauth/mobile-callback                    | public  | GET, AllowAnonymous                            | Trang cầu nối chuyển hướng deep-link `vn.pumo.finance://oauth/sepay` về ứng dụng di động Capacitor. |
+| 6   | /webhook/{userId}                         | public  | POST, header `Authorization: Apikey <userKey>` | Nhận biến động giao dịch thực tế từ SePay, xác thực khóa riêng theo `userId`.                       |
 
 ### Lớp WalletService
 
@@ -434,29 +436,28 @@ Phương thức:
 
 ### Lớp SePayConnectionService
 
-Điều phối kết nối SePay OAuth 2.0 đa người dùng, tự động làm mới token, đăng ký webhook và đồng bộ tài khoản ngân hàng thực tế cho từng người dùng.
+Điều phối kết nối SePay OAuth 2.0 đa người dùng, tự động làm mới token, cấp cổng ngân hàng theo phiên người dùng và xác thực khóa webhook riêng.
 
 Thuộc tính:
 
-| STT | Tên        | Phạm vi | Ràng buộc                            | Mô tả                                                    |
-| --- | ---------- | ------- | ------------------------------------ | -------------------------------------------------------- |
-| 1   | unitOfWork | private | Not Null, kiểu `IUnitOfWork`         | Mở giao dịch PostgreSQL và khóa theo người dùng.         |
-| 2   | store      | private | Not Null, kiểu `ILedgerStore`        | Đọc ghi `BankConnection` trong bảng `bank_connections`.  |
-| 3   | oauth      | private | Not Null, kiểu `ISePayOAuthClient`   | Gọi SePay OAuth/Open Banking API và đăng ký webhook.     |
-| 4   | protector  | private | Not Null, kiểu `ITokenProtector`     | Mã hóa và giải mã access/refresh token bằng AES-256-GCM. |
-| 5   | bankSync   | private | Not Null, kiểu `BankSynchronization` | Liên kết ví, ghi biến động webhook và đối soát số dư.    |
-| 6   | clock      | private | Not Null, kiểu `TimeProvider`        | Kiểm tra hạn access token và thời gian đồng bộ.          |
+| STT | Tên         | Phạm vi | Ràng buộc                          | Mô tả                                                    |
+| --- | ----------- | ------- | ---------------------------------- | -------------------------------------------------------- |
+| 1   | unitOfWork  | private | Not Null, kiểu `IUnitOfWork`       | Mở giao dịch PostgreSQL và khóa theo người dùng.         |
+| 2   | store       | private | Not Null, kiểu `ILedgerStore`      | Đọc ghi `BankConnection` trong bảng `bank_connections`.  |
+| 3   | clock       | private | Not Null, kiểu `TimeProvider`      | Kiểm tra hạn access token và thời gian đồng bộ.          |
+| 4   | protector   | private | Nullable, kiểu `ITokenProtector`   | Mã hóa và giải mã access/refresh token bằng AES-256-GCM. |
+| 5   | oauthClient | private | Nullable, kiểu `ISePayOAuthClient` | Gọi SePay OAuth/Open Banking API và đăng ký webhook.     |
 
 Phương thức:
 
-| STT | Thao tác                                             | Phạm vi | Ràng buộc                                   | Mô tả                                                                                |
-| --- | ---------------------------------------------------- | ------- | ------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 1   | GetStatusAsync(userId)                               | public  |                                             | Trả về trạng thái cấu hình SePay và thông tin kết nối hiện có của người dùng.        |
-| 2   | StartOAuthAsync(userId, redirectUri)                 | public  | Đã cấu hình SePay `ClientId`/`ClientSecret` | Tạo URL ủy quyền SePay kèm `state` đã ký chứa `userId` và hạn hiệu lực.              |
-| 3   | CompleteOAuthAsync(userId, code, state, redirect)    | public  | `state` hợp lệ và khớp `userId`             | Đổi `code` lấy token, mã hóa AES-256-GCM, sinh `webhookApiKey` riêng và lưu kết nối. |
-| 4   | DisconnectAsync(userId)                              | public  |                                             | Xóa kết nối OAuth SePay khỏi `ledger.bank_connections`.                              |
-| 5   | ListAccountsAsync, LinkAccountAsync, SyncWalletAsync | public  | Người dùng đã kết nối SePay                 | Tự refresh token khi gần hết hạn, tải danh sách tài khoản, liên kết ví và đồng bộ.   |
-| 6   | HandleWebhookAsync(userId, apiKey, payload)          | public  | `apiKey` khớp `webhookApiKey` của `userId`  | Xác thực webhook theo người dùng và chuyển biến động sang `BankSynchronization`.     |
+| STT | Thao tác                                                 | Phạm vi | Ràng buộc                                   | Mô tả                                                                                             |
+| --- | -------------------------------------------------------- | ------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | GetStatusAsync(userId, xePayEnabled)                     | public  |                                             | Trả về trạng thái cấu hình SePay/XePay và thông tin kết nối hiện có của người dùng.               |
+| 2   | BuildAuthorizeUrl(redirectUri, state)                    | public  | Đã cấu hình SePay `ClientId`/`ClientSecret` | Sinh URL ủy quyền OAuth 2.0 trên SePay kèm `state` đã ký chống CSRF.                              |
+| 3   | CompleteOAuthAsync(userId, code, redirectUri, ...)       | public  | `code` hợp lệ                               | Đổi `code` lấy token, mã hóa AES-256-GCM, xoay hoặc đăng ký `webhookApiKey` riêng và lưu kết nối. |
+| 4   | DisconnectAsync(userId)                                  | public  |                                             | Thu hồi webhook từ xa (nếu có) và xóa kết nối OAuth SePay khỏi `ledger.bank_connections`.         |
+| 5   | GetValidAccessTokenAsync(userId), CreateUserGateway(...) | public  | Người dùng đã kết nối SePay                 | Tự làm mới access token trước khi hết hạn và tạo `IBankGateway` cô lập theo từng người dùng.      |
+| 6   | VerifyWebhookSecretAsync(userId, suppliedSecret)         | public  | So sánh constant-time                       | Xác thực khóa `Apikey` trên webhook gửi tới `/api/v1/sepay/webhook/{userId}`.                     |
 
 ### Lớp LedgerReports
 
@@ -508,12 +509,12 @@ Interface giao tiếp trực tiếp với SePay Open Banking API qua HTTPS, đư
 
 Phương thức:
 
-| STT | Thao tác                                          | Phạm vi | Ràng buộc                     | Mô tả                                                              |
-| --- | ------------------------------------------------- | ------- | ----------------------------- | ------------------------------------------------------------------ |
-| 1   | ExchangeCodeAsync(code, redirectUri)              | public  | `code` hợp lệ từ SePay OAuth  | Đổi authorization code lấy cặp `access_token` và `refresh_token`.  |
-| 2   | RefreshTokenAsync(refreshToken)                   | public  | `refreshToken` còn hiệu lực   | Làm mới `access_token` khi sắp hết hạn.                            |
-| 3   | ListBankAccountsAsync, ListTransactionsAsync      | public  | Bearer `access_token`         | Đọc danh sách tài khoản ngân hàng và lịch sử giao dịch trên SePay. |
-| 4   | EnsureWebhookAsync(accessToken, url, apiKey, ...) | public  | `PublicWebhookBaseUrl` hợp lệ | Tự động tạo hoặc cập nhật webhook đẩy biến động về `Pumo.Api`.     |
+| STT | Thao tác                               | Phạm vi | Ràng buộc                     | Mô tả                                                                                              |
+| --- | -------------------------------------- | ------- | ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1   | BuildAuthorizeUrl, ExchangeCodeAsync   | public  | `code` hợp lệ từ SePay OAuth  | Tạo URL ủy quyền OAuth và đổi authorization code lấy cặp `access_token`, `refresh_token`.          |
+| 2   | RefreshTokenAsync(refreshToken)        | public  | `refreshToken` còn hiệu lực   | Làm mới `access_token` khi sắp hết hạn.                                                            |
+| 3   | ListAccountsAsync, ListMovementsAsync  | public  | Bearer `access_token`         | Đọc danh sách tài khoản ngân hàng và phân trang lịch sử giao dịch (tối đa 500 dòng, khử trùng ID). |
+| 4   | EnsureWebhookAsync, DeleteWebhookAsync | public  | `PublicWebhookBaseUrl` hợp lệ | Tự động tạo, cập nhật xoay khóa `PATCH` hoặc xóa webhook đẩy biến động về `Pumo.Api`.              |
 
 ### Lớp ITokenProtector
 
@@ -701,14 +702,14 @@ Interface repository của Planning, được `EfPlanningStore` cài đặt bằ
 
 Phương thức:
 
-| STT | Thao tác                                                                     | Phạm vi | Ràng buộc               | Mô tả                                   |
-| --- | ---------------------------------------------------------------------------- | ------- | ----------------------- | --------------------------------------- |
-| 1   | FindLatestPlanAsync, UpsertFuturePlanVersionAsync                            | public  |                         | Đọc và lưu phiên bản kế hoạch.          |
-| 2   | AddPeriodAsync, FindPeriodAsync, ListPeriodsAsync, HasOverlappingPeriodAsync | public  | Kỳ không chồng nhau     | Quản lý kỳ ngân sách.                   |
-| 3   | AddAllocationsAsync, ListAllocationsAsync, SumPeriodAllocationsAsync         | public  |                         | Ghi và tổng hợp phân bổ.                |
-| 4   | AddGoalAsync, FindGoalAsync, ListGoalsAsync, SumReservedGoalsAsync           | public  |                         | Quản lý mục tiêu tiết kiệm.             |
-| 5   | AddGoalMovementAsync, AddGoalExpenseAsync, RemoveGoalExpenseAsync            | public  |                         | Ghi nạp, rút và khoản chi của mục tiêu. |
-| 6   | SaveChangesAsync()                                                           | public  | Trong giao dịch đang mở | Lưu thay đổi xuống PostgreSQL.          |
+| STT | Thao tác                                                                                           | Phạm vi | Ràng buộc               | Mô tả                                         |
+| --- | -------------------------------------------------------------------------------------------------- | ------- | ----------------------- | --------------------------------------------- |
+| 1   | FindLatestPlanAsync, UpsertFuturePlanVersionAsync                                                  | public  |                         | Đọc và lưu phiên bản kế hoạch.                |
+| 2   | AddPeriodAsync, FindPeriodAsync, ListPeriodsAsync, ListOpenPeriodsAsync, HasOverlappingPeriodAsync | public  | Kỳ không chồng nhau     | Quản lý và lọc kỳ ngân sách đang mở tại CSDL. |
+| 3   | AddAllocationsAsync, ListAllocationsAsync, SumPeriodAllocationsAsync                               | public  |                         | Ghi và tổng hợp phân bổ.                      |
+| 4   | AddGoalAsync, FindGoalAsync, ListGoalsAsync, SumReservedGoalsAsync                                 | public  |                         | Quản lý mục tiêu tiết kiệm.                   |
+| 5   | AddGoalMovementAsync, AddGoalExpenseAsync, RemoveGoalExpenseAsync                                  | public  |                         | Ghi nạp, rút và khoản chi của mục tiêu.       |
+| 6   | SaveChangesAsync()                                                                                 | public  | Trong giao dịch đang mở | Lưu thay đổi xuống PostgreSQL.                |
 
 ### Lớp RecurringEndpoints
 
@@ -742,11 +743,11 @@ Thuộc tính:
 
 Phương thức:
 
-| STT | Thao tác                                        | Phạm vi | Ràng buộc                                       | Mô tả                                                     |
-| --- | ----------------------------------------------- | ------- | ----------------------------------------------- | --------------------------------------------------------- |
-| 1   | ValidateScheduleReferencesAsync(...)            | public  | Ví và mục tiêu thuộc người dùng, đang hoạt động | Kiểm tra tham chiếu trước khi lưu lịch.                   |
-| 2   | ConfirmExistingAsync(...)                       | public  | Cùng loại thu/chi, đúng mục tiêu bắt buộc       | Xác nhận kỳ bằng một giao dịch đã có.                     |
-| 3   | RecordAndConfirmAsync(owner, occurrenceId, ...) | public  | Trong một giao dịch cơ sở dữ liệu               | Ghi giao dịch qua `ILedgerCommandFacade` rồi xác nhận kỳ. |
+| STT | Thao tác                                                                  | Phạm vi | Ràng buộc                                       | Mô tả                                                           |
+| --- | ------------------------------------------------------------------------- | ------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| 1   | ValidateScheduleReferencesAsync, CreateScheduleAsync, UpdateScheduleAsync | public  | Ví và mục tiêu thuộc người dùng, đang hoạt động | Kiểm tra tham chiếu và tạo/sửa lịch trong cùng khóa chủ sở hữu. |
+| 2   | ConfirmExistingAsync(...)                                                 | public  | Cùng loại thu/chi, đúng mục tiêu bắt buộc       | Xác nhận kỳ bằng một giao dịch đã có.                           |
+| 3   | RecordAndConfirmAsync(owner, occurrenceId, ...)                           | public  | Trong một giao dịch cơ sở dữ liệu               | Ghi giao dịch qua `ILedgerCommandFacade` rồi xác nhận kỳ.       |
 
 ### Lớp RecurringService
 
@@ -890,9 +891,9 @@ Thuộc tính:
 
 Phương thức:
 
-| STT | Thao tác       | Phạm vi | Ràng buộc                                | Mô tả                                                                    |
-| --- | -------------- | ------- | ---------------------------------------- | ------------------------------------------------------------------------ |
-| 1   | ProcessAsync() | public  | Sau 09:00 giờ Việt Nam, mỗi ngày một lần | Đếm giao dịch ngân hàng chưa phân loại và phát hoặc đóng thông báo nhắc. |
+| STT | Thao tác                                                  | Phạm vi | Ràng buộc                                | Mô tả                                                                                                                               |
+| --- | --------------------------------------------------------- | ------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | ListOwnersAsync, ProcessOwnerAsync(owner), ProcessAsync() | public  | Sau 09:00 giờ Việt Nam, mỗi ngày một lần | Đếm giao dịch ngân hàng chưa phân loại trên ví đang hoạt động (cô lập giao dịch theo từng chủ ví) và phát hoặc đóng thông báo nhắc. |
 
 ### Lớp INotificationStore
 
@@ -947,13 +948,14 @@ Phương thức:
 
 Thuộc tính:
 
-| STT | Tên              | Phạm vi | Ràng buộc                               | Mô tả                                            |
-| --- | ---------------- | ------- | --------------------------------------- | ------------------------------------------------ |
-| 1   | unitOfWork       | private | Not Null, kiểu `IUnitOfWork`            | Mở giao dịch PostgreSQL và khóa theo người dùng. |
-| 2   | drafts           | private | Not Null, kiểu `DraftService`           | Đọc và ghi bản nháp Pumi.                        |
-| 3   | ledgerQueries    | private | Not Null, kiểu `ILedgerQueryFacade`     | Đọc số dư và số đã chi từ module Ledger.         |
-| 4   | ledgerCommands   | private | Not Null, kiểu `ILedgerCommandFacade`   | Ghi giao dịch vào module Ledger.                 |
-| 5   | planningCommands | private | Not Null, kiểu `IPlanningCommandFacade` | Ghi khoản chi từ mục tiêu bên module Planning.   |
+| STT | Tên              | Phạm vi | Ràng buộc                               | Mô tả                                               |
+| --- | ---------------- | ------- | --------------------------------------- | --------------------------------------------------- |
+| 1   | unitOfWork       | private | Not Null, kiểu `IUnitOfWork`            | Mở giao dịch PostgreSQL và khóa theo người dùng.    |
+| 2   | drafts           | private | Not Null, kiểu `DraftService`           | Đọc và ghi bản nháp Pumi.                           |
+| 3   | ledgerQueries    | private | Not Null, kiểu `ILedgerQueryFacade`     | Đọc số dư và số đã chi từ module Ledger.            |
+| 4   | ledgerCommands   | private | Not Null, kiểu `ILedgerCommandFacade`   | Ghi giao dịch vào module Ledger.                    |
+| 5   | planningCommands | private | Not Null, kiểu `IPlanningCommandFacade` | Ghi khoản chi từ mục tiêu bên module Planning.      |
+| 6   | receipts         | private | Nullable, kiểu `IReceiptRecognizer`     | Bộ nhận diện ảnh hóa đơn OCR tiêm qua hàm khởi tạo. |
 
 Phương thức:
 

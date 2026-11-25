@@ -48,7 +48,7 @@
   <path d="M 154 576 C 154 556 674 556 674 576 V 672 C 674 692 154 692 154 672 Z" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="2.5" />
   <ellipse cx="414" cy="576" rx="260" ry="18" fill="#0C4A6E" />
   <text x="414" y="581" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#FFFFFF">PostgreSQL 18 / Supabase (pumo)</text>
-  <text x="414" y="632" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">1 cơ sở dữ liệu, 6 schema, 22 bảng</text>
+  <text x="414" y="632" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">1 cơ sở dữ liệu, 6 schema, 23 bảng</text>
   <text x="414" y="658" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">identity, ledger (gồm bank_connections), planning, recurring, notifications, pumi</text>
 
   <!-- External Systems Column (Dashed Emerald) -->
