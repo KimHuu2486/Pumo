@@ -18,7 +18,7 @@ Danh sách bảng theo schema:
 | Schema          | Bảng                       | Dữ liệu lưu trữ                                                                                                   |
 | --------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `identity`      | `accounts`                 | Lưu tài khoản người dùng (`User`) và kiểm duyệt viên (`Mod`) của Pumo.                                            |
-| `identity`      | `sessions`                 | Lưu phiên đăng nhập để thu hồi từng phiên hoặc toàn bộ thiết bị.                                                  |
+| `identity`      | `sessions`                 | Lưu phiên đăng nhập kèm nhãn thiết bị và thời điểm tạo để liệt kê, thu hồi từng thiết bị hoặc toàn bộ phiên.      |
 | `identity`      | `known_devices`            | Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới.                                     |
 | `identity`      | `otp_challenges`           | Lưu mã OTP xác minh khi đăng ký tài khoản hoặc đặt lại mật khẩu.                                                  |
 | `identity`      | `mod_actions`              | Nhật ký bất biến các lần kiểm duyệt viên khóa hoặc mở khóa tài khoản người dùng.                                  |
@@ -196,18 +196,18 @@ Khoản chi chọn đúng một trong hai: ví mục đích hoặc mục tiêu. 
 
 `ledger.bank_connections` — Lưu kết nối OAuth 2.0 của từng người dùng với cổng ngân hàng SePay Open Banking.
 
-| STT | Tên thuộc tính          | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                             | Diễn giải                                                              |
-| --- | ----------------------- | ------------- | ---- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 1   | `Id`                    | `uuid`        | PK   | Not Null                                                                         | Mã kết nối.                                                            |
-| 2   | `UserId`                | `uuid`        |      | Not Null; Unique (`UserId`, `Provider`); Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu kết nối; mỗi người dùng một kết nối cho mỗi cổng.     |
-| 3   | `Provider`              | `text`        |      | Not Null; `sepay`                                                                | Mã cổng ngân hàng.                                                     |
-| 4   | `ProtectedAccessToken`  | `text`        |      | Not Null                                                                         | Access token đã mã hóa AES-256-GCM.                                    |
-| 5   | `ProtectedRefreshToken` | `text`        |      | Nullable                                                                         | Refresh token đã mã hóa AES-256-GCM.                                   |
-| 6   | `AccessTokenExpiresAt`  | `timestamptz` |      | Not Null                                                                         | Thời điểm access token hết hạn; hệ thống làm mới trước mốc này.        |
-| 7   | `WebhookSecret`         | `text`        |      | Not Null; Unique (`Provider`, `WebhookSecret`)                                   | Khóa API webhook riêng của người dùng, dùng xác thực biến động gửi về. |
-| 8   | `RemoteWebhookId`       | `text`        |      | Nullable                                                                         | Mã webhook đã đăng ký phía cổng ngân hàng.                             |
-| 9   | `ConnectedAt`           | `timestamptz` |      | Not Null                                                                         | Thời điểm kết nối.                                                     |
-| 10  | `UpdatedAt`             | `timestamptz` |      | Not Null                                                                         | Thời điểm cập nhật token gần nhất.                                     |
+| STT | Tên thuộc tính          | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                             | Diễn giải                                                                                                              |
+| --- | ----------------------- | ------------- | ---- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1   | `Id`                    | `uuid`        | PK   | Not Null                                                                         | Mã kết nối.                                                                                                            |
+| 2   | `UserId`                | `uuid`        |      | Not Null; Unique (`UserId`, `Provider`); Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu kết nối; mỗi người dùng một kết nối cho mỗi cổng.                                                     |
+| 3   | `Provider`              | `text`        |      | Not Null; `sepay`                                                                | Mã cổng ngân hàng.                                                                                                     |
+| 4   | `ProtectedAccessToken`  | `text`        |      | Not Null                                                                         | Access token đã mã hóa AES-256-GCM.                                                                                    |
+| 5   | `ProtectedRefreshToken` | `text`        |      | Nullable                                                                         | Refresh token đã mã hóa AES-256-GCM.                                                                                   |
+| 6   | `AccessTokenExpiresAt`  | `timestamptz` |      | Not Null                                                                         | Thời điểm access token hết hạn; hệ thống làm mới trước mốc này.                                                        |
+| 7   | `WebhookSecret`         | `text`        |      | Not Null; Unique (`Provider`, `WebhookSecret`)                                   | Khóa API webhook riêng của người dùng, dùng xác thực biến động gửi về.                                                 |
+| 8   | `RemoteWebhookId`       | `text`        |      | Nullable                                                                         | Mã webhook đã đăng ký phía cổng ngân hàng (hoặc danh sách mã phân tách bằng dấu phẩy khi đăng ký theo từng tài khoản). |
+| 9   | `ConnectedAt`           | `timestamptz` |      | Not Null                                                                         | Thời điểm kết nối.                                                                                                     |
+| 10  | `UpdatedAt`             | `timestamptz` |      | Not Null                                                                         | Thời điểm cập nhật token gần nhất.                                                                                     |
 
 ### Phân hệ planning (Epic 3 — Ngân sách & Mục tiêu tiết kiệm)
 

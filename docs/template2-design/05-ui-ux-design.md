@@ -76,7 +76,7 @@ Màn hình đăng nhập có ô email, ô mật khẩu và nút Đăng nhập. H
 
 #### Tài khoản
 
-Trang Tài khoản hiển thị hồ sơ cá nhân và thông tin tài khoản của người dùng.
+Trang Tài khoản hiển thị hồ sơ cá nhân, đổi mật khẩu và quản lý các thiết bị đang đăng nhập của người dùng.
 
 ![Trang Tài khoản hiển thị hồ sơ cá nhân](assets/screen-epic1-account.png)
 
