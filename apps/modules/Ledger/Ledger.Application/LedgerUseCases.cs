@@ -14,15 +14,6 @@ public sealed class WalletService(
     ILedgerStore store,
     IIntegrationEventPublisher events, TimeProvider clock, IWalletBudgetCalendar calendar)
 {
-    public Task<bool> IsPurposeActiveAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        store.IsPurposeActiveAsync(userId, id, ct);
-
-    public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) =>
-        store.HasManualWalletAsync(userId, ct);
-
-    public Task<bool> OwnsSourceAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
-        store.OwnsSourceWalletAsync(userId, walletId, ct);
-
     public Task<List<WalletSummary>> ListWalletsAsync(Guid userId, CancellationToken ct = default) =>
         store.ListSourceWalletsAsync(userId, ct);
 
