@@ -2204,6 +2204,7 @@ function LinkForm({
 
           /** Removes all OAuth window/storage/channel listeners. @returns No value. */
           const cleanup = (): void => {
+            window.clearInterval(pollTimer);
             window.removeEventListener('message', onWindowMessage);
             window.removeEventListener('storage', onStorage);
             window.removeEventListener('focus', checkStoredResult);
@@ -2238,6 +2239,14 @@ function LinkForm({
             }
             processing = true;
             clearPendingSePayOAuthResult();
+            try {
+              channel?.postMessage({
+                type: 'pumo-sepay-oauth-ack',
+                ts: Date.now(),
+              });
+            } catch {
+              // ignore BroadcastChannel ack error
+            }
             try {
               if (popup && !popup.closed) popup.close();
             } catch {
@@ -2327,6 +2336,8 @@ function LinkForm({
           window.addEventListener('storage', onStorage);
           window.addEventListener('focus', checkStoredResult);
           document.addEventListener('visibilitychange', checkStoredResult);
+          const pollTimer = window.setInterval(checkStoredResult, 200);
+          checkStoredResult();
         },
       );
     } catch (failure) {
