@@ -10,6 +10,7 @@ import type {
   AccountResult,
 } from '../../domain/phase2-accounts';
 import type { FinanceCommand } from '../../domain/phase2-finance';
+import { getLedgerSourceBalance } from '../../domain/phase2-selectors';
 import type { RecurringCommand } from '../../domain/phase2-recurring';
 import type {
   LedgerState,
@@ -33,7 +34,14 @@ import {
   updatePassword,
   updateProfileName,
 } from './identity-api';
-import { sendLedgerCommand } from './ledger-api';
+import {
+  type ApiLedgerEntryDto,
+  type ApiSourceWalletDto,
+  fetchRecentLedgerEntries,
+  fetchSePayStatus,
+  fetchSourceWallets,
+  sendLedgerCommand,
+} from './ledger-api';
 import { fetchNotifications, markNotificationsRead } from './notifications-api';
 import { sendPlanningCommand } from './planning-api';
 import {
@@ -142,6 +150,107 @@ function emptySignedOutSnapshot(): WorkspaceSnapshot {
     token: '',
     migrationRaw: null,
   };
+}
+
+/** Checks whether source wallets or recent ledger entries diverged from the in-memory LedgerState.
+ * @param current Current client-side LedgerState.
+ * @param sources Latest source wallet DTOs from API.
+ * @param recentEntries Newest ledger entry DTOs from API.
+ * @param headLimit Requested head page size.
+ * @returns True when wallets or transactions changed on the server.
+ */
+function hasFinancialHeadChanged(
+  current: LedgerState,
+  sources: ApiSourceWalletDto[],
+  recentEntries: ApiLedgerEntryDto[],
+  headLimit: number,
+): boolean {
+  if (sources.length !== current.sources.length) {
+    return true;
+  }
+  for (const dto of sources) {
+    const existing = current.sources.find(
+      /** Matches a source wallet by ID. @param item In-memory wallet. @returns Whether IDs match. */ (
+        item,
+      ) => item.id === dto.id,
+    );
+    if (!existing) {
+      return true;
+    }
+    const expectedStatus = dto.deletedAt
+      ? 'deleted'
+      : dto.archivedAt
+        ? 'archived'
+        : 'active';
+    if (
+      existing.status !== expectedStatus ||
+      Boolean(existing.awaitingReconciliation) !== dto.awaitingReconciliation ||
+      existing.name !== dto.name ||
+      (existing.provider ?? null) !== dto.provider ||
+      getLedgerSourceBalance(current, existing.id) !== dto.balanceVnd
+    ) {
+      return true;
+    }
+  }
+
+  if (
+    recentEntries.length < headLimit &&
+    current.transactions.length !== recentEntries.length
+  ) {
+    return true;
+  }
+  if (recentEntries.length > current.transactions.length) {
+    return true;
+  }
+  for (let index = 0; index < recentEntries.length; index++) {
+    const dto = recentEntries[index]!;
+    const local = current.transactions[index];
+    if (!local) {
+      return true;
+    }
+    if (
+      dto.id !== local.id ||
+      dto.amountVnd !== local.amount ||
+      dto.isClassified !== (local.classification === 'confirmed') ||
+      (dto.purposeWalletId ?? '') !== local.purposeId ||
+      (dto.goalId ?? undefined) !== local.goalId ||
+      (dto.transferId ?? undefined) !== local.transferId ||
+      (dto.note ?? '') !== local.note
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Checks whether the server notification list differs from the in-memory notification list.
+ * @param current Existing notifications in memory.
+ * @param incoming Fresh notifications fetched from API.
+ * @returns True when notifications changed.
+ */
+function haveNotificationsChanged(
+  current: LedgerState['notifications'],
+  incoming: LedgerState['notifications'],
+): boolean {
+  if (current.length !== incoming.length) {
+    return true;
+  }
+  for (let index = 0; index < incoming.length; index++) {
+    const next = incoming[index]!;
+    const prev = current[index];
+    if (
+      !prev ||
+      prev.id !== next.id ||
+      prev.read !== next.read ||
+      prev.conditionActive !== next.conditionActive ||
+      prev.title !== next.title ||
+      prev.message !== next.message
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Creates an HTTP-backed IWorkspaceGateway instance.
@@ -262,6 +371,54 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
      */
     pollNotifications(token: string): Promise<LedgerState['notifications']> {
       return fetchNotifications(token);
+    },
+
+    /** Polls lightweight wallet, transaction-head, and notification endpoints, reloading the full ledger only when changes are detected.
+     * @param token Session token for the authenticated request.
+     * @param current Current workspace snapshot in memory.
+     * @returns Updated LedgerState when server state changed, or null when unchanged.
+     */
+    async pollLiveLedger(
+      token: string,
+      current: WorkspaceSnapshot,
+    ): Promise<LedgerState | null> {
+      if (
+        !current.account ||
+        current.account.role !== 'user' ||
+        !current.ledger
+      ) {
+        return null;
+      }
+      const headLimit = 10;
+      const [sources, recentEntries, notifications] = await Promise.all([
+        fetchSourceWallets(token),
+        fetchRecentLedgerEntries(token, headLimit),
+        fetchNotifications(token),
+      ]);
+      if (
+        hasFinancialHeadChanged(
+          current.ledger,
+          sources,
+          recentEntries,
+          headLimit,
+        )
+      ) {
+        return loadAssembledLedger(token, current.account);
+      }
+      if (
+        haveNotificationsChanged(current.ledger.notifications, notifications)
+      ) {
+        return { ...current.ledger, notifications };
+      }
+      return null;
+    },
+
+    /** Ensures SePay webhook registration and initial backfill are healthy when active SePay wallets exist.
+     * @param token Session token for the authenticated request.
+     * @returns Promise settling after status check completes.
+     */
+    async ensureBankWebhookHealth(token: string): Promise<void> {
+      await fetchSePayStatus(token);
     },
 
     /** Dispatches account.

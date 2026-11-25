@@ -50,7 +50,10 @@ var sePayClientId = builder.Configuration["SePay:ClientId"];
 var sePayClientSecret = builder.Configuration["SePay:ClientSecret"];
 var sePayOAuthBaseUrl = builder.Configuration["SePay:OAuthBaseUrl"];
 var sePayApiBaseUrl = builder.Configuration["SePay:ApiBaseUrl"];
-var sePayPublicWebhookBaseUrl = builder.Configuration["SePay:PublicWebhookBaseUrl"];
+var sePayPublicWebhookBaseUrl =
+    !string.IsNullOrWhiteSpace(builder.Configuration["SePay:PublicWebhookBaseUrl"])
+        ? builder.Configuration["SePay:PublicWebhookBaseUrl"]
+        : builder.Configuration["RENDER_EXTERNAL_URL"];
 var sePayTokenKey = builder.Configuration["SePay:TokenEncryptionKey"];
 var sePayConfigured = !string.IsNullOrWhiteSpace(sePayClientId) && !string.IsNullOrWhiteSpace(sePayClientSecret);
 var xePayEnabled = !string.IsNullOrWhiteSpace(xePayKey) && builder.Environment.IsDevelopment();

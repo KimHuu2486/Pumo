@@ -277,11 +277,13 @@ export function WorkspaceProvider({
     [snapshot.state, snapshot.token, clearSession],
   );
 
+  const hasLedger = Boolean(snapshot.ledger);
+
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Polls live workspace changes (incoming bank webhooks, multi-device updates, and notifications) without requiring a manual page reload. @returns Cleanup callback when needed. */ () => {
       if (
         !gateway.supportsNotificationsPolling ||
-        !gateway.pollNotifications ||
+        (!gateway.pollLiveLedger && !gateway.pollNotifications) ||
         !snapshot.token ||
         snapshot.account?.role !== 'user'
       ) {
@@ -290,31 +292,69 @@ export function WorkspaceProvider({
 
       let active = true;
       let busy = false;
-      const poll = gateway.pollNotifications.bind(gateway);
       const activeToken = snapshot.token;
 
-      /** Refreshes notifications.
-       * @returns Promise that settles when the operation finishes.
+      /** Applies a refreshed LedgerState onto the current WorkspaceSnapshot while keeping Phase2State synchronized.
+       * @param nextLedger Fresh LedgerState read from the server.
+       * @returns No value.
        */
-      async function refreshNotifications(): Promise<void> {
+      function applyLiveLedger(nextLedger: LedgerState): void {
+        const current = snapshotRef.current;
+        if (!current.ledger || !current.account) {
+          return;
+        }
+        const nextState = current.state
+          ? {
+              ...current.state,
+              ledgers: {
+                ...current.state.ledgers,
+                [current.account.id]: nextLedger,
+              },
+            }
+          : null;
+        const updated: WorkspaceSnapshot = {
+          ...current,
+          state: nextState,
+          ledger: nextLedger,
+        };
+        snapshotRef.current = updated;
+        setSnapshot(updated);
+      }
+
+      /** Polls server-side financial and notification changes if the tab is visible and idle.
+       * @returns Promise that settles when the poll finishes.
+       */
+      async function refreshLiveWorkspace(): Promise<void> {
         if (document.hidden || busy) {
           return;
         }
         busy = true;
         const epochAtStart = mutationEpochRef.current;
         try {
-          const notifications = await poll(activeToken);
-          if (
-            active &&
-            epochAtStart === mutationEpochRef.current &&
-            snapshotRef.current.ledger
-          ) {
-            const updated: WorkspaceSnapshot = {
-              ...snapshotRef.current,
-              ledger: { ...snapshotRef.current.ledger, notifications },
-            };
-            snapshotRef.current = updated;
-            setSnapshot(updated);
+          if (gateway.pollLiveLedger) {
+            const nextLedger = await gateway.pollLiveLedger(
+              activeToken,
+              snapshotRef.current,
+            );
+            if (
+              active &&
+              nextLedger &&
+              epochAtStart === mutationEpochRef.current
+            ) {
+              applyLiveLedger(nextLedger);
+            }
+          } else if (gateway.pollNotifications) {
+            const notifications = await gateway.pollNotifications(activeToken);
+            if (
+              active &&
+              epochAtStart === mutationEpochRef.current &&
+              snapshotRef.current.ledger
+            ) {
+              applyLiveLedger({
+                ...snapshotRef.current.ledger,
+                notifications,
+              });
+            }
           }
         } catch (failure) {
           if (active && failure instanceof ApiError && failure.status === 401) {
@@ -325,24 +365,61 @@ export function WorkspaceProvider({
         }
       }
 
-      const timer = window.setInterval(
-        /** Runs the callback for the current operation. @returns No value. */ () => {
-          void refreshNotifications();
-        },
-        15000,
+      const hasActiveSePayWallet = Boolean(
+        snapshotRef.current.ledger?.sources.some(
+          /** Checks whether the user owns an active SePay-linked source wallet. @param item Source wallet. @returns True when active and SePay-linked. */ (
+            item,
+          ) =>
+            item.status === 'active' &&
+            item.mode === 'linked' &&
+            item.provider === 'sepay',
+        ),
       );
-      /** Handles on focus for the current view.
+      if (hasActiveSePayWallet && gateway.ensureBankWebhookHealth) {
+        void gateway
+          .ensureBankWebhookHealth(activeToken)
+          .then(
+            /** Refreshes workspace state after SePay webhook health check and backfill complete. @returns Promise settling after live poll. */ () =>
+              refreshLiveWorkspace(),
+          )
+          .catch(
+            /** Ignores transient background SePay health-check errors. @returns No value. */ () => {
+              // ignore background health check error
+            },
+          );
+      }
+
+      const timer = window.setInterval(
+        /** Triggers periodic live workspace polling. @returns No value. */ () => {
+          void refreshLiveWorkspace();
+        },
+        8000,
+      );
+
+      /** Triggers immediate live workspace polling when the window regains focus.
        * @returns No value.
        */
       const onFocus = () => {
-        void refreshNotifications();
+        void refreshLiveWorkspace();
       };
-      window.addEventListener('focus', onFocus);
 
-      return /** Runs the callback for the current operation. @returns No value. */ () => {
+      /** Triggers immediate live workspace polling when the browser tab becomes visible again.
+       * @returns No value.
+       */
+      const onVisibilityChange = () => {
+        if (!document.hidden) {
+          void refreshLiveWorkspace();
+        }
+      };
+
+      window.addEventListener('focus', onFocus);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+
+      return /** Releases live workspace polling timers and listeners. @returns No value. */ () => {
         active = false;
         window.clearInterval(timer);
         window.removeEventListener('focus', onFocus);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       };
     },
     [
@@ -351,8 +428,7 @@ export function WorkspaceProvider({
       snapshot.token,
       snapshot.account?.id,
       snapshot.account?.role,
-      snapshot.ledger?.transactions,
-      snapshot.ledger?.occurrences,
+      hasLedger,
     ],
   );
 

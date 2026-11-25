@@ -220,6 +220,21 @@ export function fetchPurposeWallets(
   return api<ApiPurposeWalletDto[]>(`${LEDGER_BASE}/purpose-wallets`, token);
 }
 
+/** Fetches the newest slice of ledger entries for lightweight live change detection.
+ * @param token Session token for the authenticated request.
+ * @param limit Maximum number of newest entries to read.
+ * @returns Newest ledger entries ordered by descending occurrence time.
+ */
+export function fetchRecentLedgerEntries(
+  token: string,
+  limit = 10,
+): Promise<ApiLedgerEntryDto[]> {
+  return api<ApiLedgerEntryDto[]>(
+    `${LEDGER_BASE}/transactions?limit=${limit}&offset=0`,
+    token,
+  );
+}
+
 /** Fetches paginated ledger entries up to a bounded safety cap.
  * @param token Session token for the authenticated request.
  * @returns Result of type `Promise<ApiLedgerEntryDto[]>`.

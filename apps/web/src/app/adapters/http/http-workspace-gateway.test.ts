@@ -427,4 +427,94 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
       ),
     ).toBe(false);
   });
+
+  it('pollLiveLedger returns null when state is unchanged and reloads assembled ledger when a webhook transaction arrives', /** Verifies lightweight live polling avoids redundant hydrations until wallets or entries change. @returns Promise settling after assertions. */ async () => {
+    const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    let webhookArrived = false;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves empty reads initially, then returns one incoming SePay entry after webhook arrival. @param input URL. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const url = String(input);
+          if (url === '/api/v1/ledger/source-wallets') {
+            return new Response(
+              JSON.stringify(
+                webhookArrived
+                  ? [
+                      {
+                        id: 'src-ocb',
+                        name: 'OCB',
+                        balanceVnd: 10_000,
+                        awaitingReconciliation: false,
+                        balanceConfirmedAt: '2026-11-25T12:45:00Z',
+                        provider: 'sepay',
+                        providerAccountId: 'SEPPNT83528',
+                        sourceType: 'bank',
+                        color: '#00583b',
+                        icon: 'bank',
+                      },
+                    ]
+                  : [],
+              ),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (
+            url === '/api/v1/ledger/transactions?limit=10&offset=0' ||
+            url === '/api/v1/ledger/transactions?limit=200&offset=0'
+          ) {
+            return new Response(
+              JSON.stringify(
+                webhookArrived
+                  ? [
+                      {
+                        id: 'entry-10k',
+                        sourceWalletId: 'src-ocb',
+                        purposeWalletId: null,
+                        amountVnd: 10_000,
+                        isExpense: false,
+                        occurredAt: '2026-11-25T19:45:00+07:00',
+                        note: 'Chuyen khoan OCB',
+                        providerEventId: 'sepay:991',
+                        isClassified: false,
+                        transferId: null,
+                        goalId: null,
+                      },
+                    ]
+                  : [],
+              ),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return (
+            emptyDashboardResponse(url) ??
+            new Response('Not Found', { status: 404 })
+          );
+        },
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const ledger = createEmptyLedger(USER_ACCOUNT, '2026-11-25T19:40:00+07:00');
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: USER_ACCOUNT,
+      ledger,
+      token,
+      migrationRaw: null,
+    };
+
+    const unchanged = await gateway.pollLiveLedger?.(token, snapshot);
+    expect(unchanged).toBeNull();
+
+    webhookArrived = true;
+    const updated = await gateway.pollLiveLedger?.(token, snapshot);
+    expect(updated).not.toBeNull();
+    expect(updated?.sources).toHaveLength(1);
+    expect(updated?.transactions).toHaveLength(1);
+    expect(updated?.transactions[0]?.amount).toBe(10_000);
+  });
 });

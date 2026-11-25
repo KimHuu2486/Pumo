@@ -1,10 +1,12 @@
 // Purpose: Implement SePay OAuth 2.0 HTTP client (authorize/token/refresh/accounts/transactions/webhooks) and AES-256-GCM token protection.
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace Pumo.Ledger;
 
@@ -84,7 +86,8 @@ public sealed class AesGcmTokenProtector : ITokenProtector
 public sealed class SePayOAuthClient(
     HttpClient http,
     SePayOAuthOptions options,
-    TimeProvider clock) : ISePayOAuthClient
+    TimeProvider clock,
+    ILogger<SePayOAuthClient>? logger = null) : ISePayOAuthClient
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     private static readonly string[] DateTimeFormats =
@@ -200,7 +203,9 @@ public sealed class SePayOAuthClient(
 
     public async Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct)
     {
-        var payload = CreateWebhookPayload(webhookUrl, webhookApiKey);
+        var allBanksPayload = CreateAllBanksWebhookPayload(webhookUrl, webhookApiKey);
+        var existingMatchingIds = new List<(string Id, long BankAccountId)>();
+
         using var listRequest = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/webhooks");
         listRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var listResponse = await http.SendAsync(listRequest, ct);
@@ -217,54 +222,82 @@ public sealed class SePayOAuthClient(
                     }
 
                     var existingId = ReadId(hook, "id");
-                    if (string.IsNullOrWhiteSpace(existingId))
+                    if (!string.IsNullOrWhiteSpace(existingId))
                     {
-                        continue;
-                    }
-
-                    var escapedId = Uri.EscapeDataString(existingId);
-                    using var patchRequest = new HttpRequestMessage(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}")
-                    {
-                        Content = JsonContent.Create(payload)
-                    };
-                    patchRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-                    using var patchResponse = await http.SendAsync(patchRequest, ct);
-                    if (patchResponse.IsSuccessStatusCode)
-                    {
-                        return existingId;
-                    }
-
-                    if (!await DeleteWebhookAsync(accessToken, existingId, ct))
-                    {
-                        return null;
+                        existingMatchingIds.Add((existingId, ReadVnd(hook, "bank_account_id")));
                     }
                 }
+            }
+        }
+        else
+        {
+            logger?.LogWarning(
+                "SePay GET /webhooks returned HTTP {StatusCode}{Excerpt}",
+                (int)listResponse.StatusCode,
+                await ReadErrorExcerptAsync(listResponse, ct));
+        }
+
+        var existingGlobal = existingMatchingIds.FirstOrDefault(x => x.BankAccountId <= 0);
+        if (!string.IsNullOrWhiteSpace(existingGlobal.Id))
+        {
+            var escapedId = Uri.EscapeDataString(existingGlobal.Id);
+            using var patchRequest = new HttpRequestMessage(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}")
+            {
+                Content = JsonContent.Create(allBanksPayload)
+            };
+            patchRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var patchResponse = await http.SendAsync(patchRequest, ct);
+            if (patchResponse.IsSuccessStatusCode)
+            {
+                return existingGlobal.Id;
+            }
+
+            logger?.LogWarning(
+                "SePay PATCH /webhooks/{WebhookId} returned HTTP {StatusCode}{Excerpt}",
+                existingGlobal.Id,
+                (int)patchResponse.StatusCode,
+                await ReadErrorExcerptAsync(patchResponse, ct));
+
+            if (!await DeleteWebhookAsync(accessToken, existingGlobal.Id, ct))
+            {
+                return null;
             }
         }
 
         using var createRequest = new HttpRequestMessage(HttpMethod.Post, $"{ApiRoot}/webhooks")
         {
-            Content = JsonContent.Create(payload)
+            Content = JsonContent.Create(allBanksPayload)
         };
         createRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using var createResponse = await http.SendAsync(createRequest, ct);
-        if (!createResponse.IsSuccessStatusCode)
+        if (createResponse.IsSuccessStatusCode)
         {
-            return null;
+            using var createdDoc = await createResponse.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            if (createdDoc is null)
+            {
+                return null;
+            }
+
+            if (createdDoc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+            {
+                return ReadId(data, "id");
+            }
+
+            return ReadId(createdDoc.RootElement, "id");
         }
 
-        using var createdDoc = await createResponse.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
-        if (createdDoc is null)
+        var createExcerpt = await ReadErrorExcerptAsync(createResponse, ct);
+        logger?.LogWarning(
+            "SePay POST /webhooks (bank_mode=all) returned HTTP {StatusCode}{Excerpt}",
+            (int)createResponse.StatusCode,
+            createExcerpt);
+
+        if (createResponse.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
         {
-            return null;
+            return await EnsurePerAccountWebhooksAsync(accessToken, webhookUrl, webhookApiKey, existingMatchingIds, ct);
         }
 
-        if (createdDoc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
-        {
-            return ReadId(data, "id");
-        }
-
-        return ReadId(createdDoc.RootElement, "id");
+        return null;
     }
 
     public async Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
@@ -274,25 +307,135 @@ public sealed class SePayOAuthClient(
             return true;
         }
 
-        var escapedId = Uri.EscapeDataString(webhookId.Trim());
-        using var deleteRequest = new HttpRequestMessage(HttpMethod.Delete, $"{ApiRoot}/webhooks/{escapedId}");
-        deleteRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var response = await http.SendAsync(deleteRequest, ct);
-        return response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound;
+        var ids = webhookId.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var allSucceeded = true;
+        foreach (var singleId in ids)
+        {
+            var escapedId = Uri.EscapeDataString(singleId);
+            using var deleteRequest = new HttpRequestMessage(HttpMethod.Delete, $"{ApiRoot}/webhooks/{escapedId}");
+            deleteRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await http.SendAsync(deleteRequest, ct);
+            if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
+            {
+                allSucceeded = false;
+            }
+        }
+
+        return allSucceeded;
     }
 
-    private static object CreateWebhookPayload(string webhookUrl, string webhookApiKey) => new
+    private async Task<string?> EnsurePerAccountWebhooksAsync(
+        string accessToken,
+        string webhookUrl,
+        string webhookApiKey,
+        List<(string Id, long BankAccountId)> existingMatchingIds,
+        CancellationToken ct)
+    {
+        using var accountsReq = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/bank-accounts?limit=100");
+        accountsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var accountsResp = await http.SendAsync(accountsReq, ct);
+        if (!accountsResp.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        using var accountsDoc = await accountsResp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+        if (accountsDoc is null)
+        {
+            return null;
+        }
+
+        var registeredIds = new List<string>();
+        foreach (var item in ExtractArray(accountsDoc.RootElement, "data", "bankaccounts"))
+        {
+            if (item.ValueKind != JsonValueKind.Object || TryGetBoolOrIntFlag(item, "active") == false)
+            {
+                continue;
+            }
+
+            var bankAccountId = ReadVnd(item, "id");
+            if (bankAccountId <= 0)
+            {
+                continue;
+            }
+
+            var accountPayload = CreateAccountWebhookPayload(bankAccountId, webhookUrl, webhookApiKey);
+            var existingForAccount = existingMatchingIds.FirstOrDefault(x => x.BankAccountId == bankAccountId);
+            if (!string.IsNullOrWhiteSpace(existingForAccount.Id))
+            {
+                var escapedId = Uri.EscapeDataString(existingForAccount.Id);
+                using var patchReq = new HttpRequestMessage(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}")
+                {
+                    Content = JsonContent.Create(accountPayload)
+                };
+                patchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                using var patchResp = await http.SendAsync(patchReq, ct);
+                if (patchResp.IsSuccessStatusCode)
+                {
+                    registeredIds.Add(existingForAccount.Id);
+                    continue;
+                }
+            }
+
+            using var postReq = new HttpRequestMessage(HttpMethod.Post, $"{ApiRoot}/webhooks")
+            {
+                Content = JsonContent.Create(accountPayload)
+            };
+            postReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var postResp = await http.SendAsync(postReq, ct);
+            if (!postResp.IsSuccessStatusCode)
+            {
+                logger?.LogWarning(
+                    "SePay POST /webhooks (bank_account_id={BankAccountId}) returned HTTP {StatusCode}{Excerpt}",
+                    bankAccountId,
+                    (int)postResp.StatusCode,
+                    await ReadErrorExcerptAsync(postResp, ct));
+                continue;
+            }
+
+            using var createdDoc = await postResp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            var createdId = createdDoc is null
+                ? null
+                : (createdDoc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                    ? ReadId(data, "id")
+                    : ReadId(createdDoc.RootElement, "id"));
+            if (!string.IsNullOrWhiteSpace(createdId))
+            {
+                registeredIds.Add(createdId);
+            }
+        }
+
+        return registeredIds.Count > 0 ? string.Join(",", registeredIds) : null;
+    }
+
+    private static object CreateAllBanksWebhookPayload(string webhookUrl, string webhookApiKey) => new
     {
         name = "Pumo Personal Finance Sync",
         webhook_url = webhookUrl,
         event_type = "All",
         bank_mode = "all",
-        bank_account_id = 0,
         authen_type = "Api_Key",
         api_key = webhookApiKey,
         request_content_type = "Json",
-        skip_if_no_code = false,
-        active = true
+        is_verify_payment = 0,
+        skip_if_no_code = 0,
+        only_va = 0,
+        active = 1
+    };
+
+    private static object CreateAccountWebhookPayload(long bankAccountId, string webhookUrl, string webhookApiKey) => new
+    {
+        bank_account_id = bankAccountId,
+        name = "Pumo Personal Finance Sync",
+        webhook_url = webhookUrl,
+        event_type = "All",
+        authen_type = "Api_Key",
+        api_key = webhookApiKey,
+        request_content_type = "Json",
+        is_verify_payment = 0,
+        skip_if_no_code = 0,
+        only_va = 0,
+        active = 1
     };
 
     private async Task<OAuthTokenSet> RequestTokensAsync(Dictionary<string, string> form, CancellationToken ct)
@@ -408,7 +551,11 @@ public sealed class SePayOAuthClient(
             return false;
         }
 
-        var accountNumber = (ReadString(item, "account_number") ?? fallbackAccountNumber).Trim();
+        var subAccount = ReadString(item, "sub_account") ?? ReadString(item, "subAccount");
+        var accountNumber = !string.IsNullOrWhiteSpace(fallbackAccountNumber) &&
+                            string.Equals(subAccount, fallbackAccountNumber.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? fallbackAccountNumber.Trim()
+            : (ReadString(item, "account_number") ?? fallbackAccountNumber).Trim();
         if (string.IsNullOrWhiteSpace(accountNumber))
         {
             return false;

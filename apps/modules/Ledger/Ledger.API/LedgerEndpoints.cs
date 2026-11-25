@@ -324,6 +324,7 @@ public static class SePayEndpoints
         });
 
         routes.MapPost("/oauth/complete", async (
+            HttpContext httpContext,
             ClaimsPrincipal principal,
             CompleteSePayOAuthRequest request,
             SePayConnectionService connections,
@@ -344,13 +345,14 @@ public static class SePayEndpoints
                 throw new LedgerRuleException("Phiên xác thực SePay không hợp lệ hoặc đã hết hạn. Vui lòng thử kết nối lại.");
             }
 
+            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request);
             try
             {
                 var status = await connections.CompleteOAuthAsync(
                     ownerId,
                     request.Code,
                     redirectUri,
-                    publicWebhookBaseUrl,
+                    effectiveWebhookBaseUrl,
                     xePayEnabled,
                     ct);
                 return TypedResults.Ok(status);
@@ -528,14 +530,38 @@ public static class SePayEndpoints
 
         using (doc)
         {
-            if (!TryParseWebhookMovement(doc.RootElement, out var movement))
+            if (!TryParseWebhookMovement(doc.RootElement, out var movement, out var subAccount))
             {
                 return Results.BadRequest();
             }
 
             await bank.ApplyMovementAsync(Provider, movement, ct, expectedOwnerId: userId);
+            if (!string.IsNullOrWhiteSpace(subAccount) &&
+                !string.Equals(subAccount, movement.AccountId, StringComparison.OrdinalIgnoreCase))
+            {
+                await bank.ApplyMovementAsync(Provider, movement with { AccountId = subAccount }, ct, expectedOwnerId: userId);
+            }
+
             return Results.Ok(new { success = true });
         }
+    }
+
+    private static string? ResolvePublicWebhookBaseUrl(string? configuredBaseUrl, HttpRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredBaseUrl))
+        {
+            return configuredBaseUrl;
+        }
+
+        if (request.IsHttps &&
+            request.Host.HasValue &&
+            !string.Equals(request.Host.Host, "localhost", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(request.Host.Host, "127.0.0.1", StringComparison.Ordinal))
+        {
+            return $"{request.Scheme}://{request.Host.Value}";
+        }
+
+        return null;
     }
 
     private static bool TryExtractApiKey(HttpRequest request, out string apiKey)
@@ -562,16 +588,21 @@ public static class SePayEndpoints
         return !string.IsNullOrWhiteSpace(apiKey);
     }
 
-    private static bool TryParseWebhookMovement(JsonElement root, out BankMovement movement)
+    private static bool TryParseWebhookMovement(JsonElement root, out BankMovement movement, out string? subAccount)
     {
         movement = default!;
+        subAccount = null;
         if (root.ValueKind != JsonValueKind.Object)
         {
             return false;
         }
 
         var rawId = ReadId(root, "id");
-        var accountNumber = ReadString(root, "accountNumber") ?? ReadString(root, "account_number");
+        var rawSubAccount = ReadString(root, "subAccount") ?? ReadString(root, "sub_account");
+        subAccount = string.IsNullOrWhiteSpace(rawSubAccount) ? null : rawSubAccount.Trim();
+        var accountNumber = ReadString(root, "accountNumber")
+            ?? ReadString(root, "account_number")
+            ?? subAccount;
         var transferType = ReadString(root, "transferType") ?? ReadString(root, "transfer_type");
         var transferAmount = ReadVnd(root, "transferAmount");
         if (transferAmount <= 0)
