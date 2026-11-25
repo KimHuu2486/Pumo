@@ -22,9 +22,12 @@ namespace Pumo.Identity.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     Email = table.Column<string>(type: "text", nullable: false),
                     Name = table.Column<string>(type: "text", nullable: false),
+                    GoogleSubject = table.Column<string>(type: "text", nullable: true),
                     PasswordHash = table.Column<string>(type: "text", nullable: false),
                     Role = table.Column<string>(type: "text", nullable: false),
-                    Locked = table.Column<bool>(type: "boolean", nullable: false)
+                    Locked = table.Column<bool>(type: "boolean", nullable: false),
+                    FailedLoginAttempts = table.Column<int>(type: "integer", nullable: false),
+                    LockoutUntil = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -119,6 +122,13 @@ namespace Pumo.Identity.Migrations
                 schema: "identity",
                 table: "accounts",
                 column: "Email",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_accounts_GoogleSubject",
+                schema: "identity",
+                table: "accounts",
+                column: "GoogleSubject",
                 unique: true);
 
             migrationBuilder.CreateIndex(

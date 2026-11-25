@@ -14,20 +14,11 @@ public sealed class WalletService(
     ILedgerStore store,
     IIntegrationEventPublisher events, TimeProvider clock, IWalletBudgetCalendar calendar)
 {
-    public Task<bool> IsPurposeActiveAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.IsPurposeActiveAsync");
-
-    public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.HasManualWalletAsync");
-
-    public Task<bool> OwnsSourceAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.OwnsSourceAsync");
-
     public Task<List<WalletSummary>> ListWalletsAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.ListWalletsAsync");
+        store.ListSourceWalletsAsync(userId, ct);
 
     public Task<List<PurposeSummary>> ListPurposesAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.ListPurposesAsync");
+        store.ListPurposeWalletsAsync(userId, ct);
 
     public Task<WalletSummary> CreateWalletAsync(
         Guid userId,
@@ -37,8 +28,38 @@ public sealed class WalletService(
         string? sourceType = null,
         string? color = null,
         string? icon = null)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.CreateWalletAsync");
+    {
+        InputRules.OpeningBalance.ValidateAndThrow(openingBalance);
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await CheckWalletLimitAsync(userId, source: true, token);
+            var (displayName, normalizedName) = WalletName(name);
+            if (await store.SourceNameExistsAsync(userId, normalizedName, null, token))
+            {
+                throw new LedgerRuleException("Tên ví nguồn đã tồn tại.");
+            }
+
+            var wallet = new SourceWallet
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Name = displayName,
+                NormalizedName = normalizedName,
+                SourceType = ValidateSourceType(sourceType ?? "cash")
+            };
+            wallet.ApplyManualBalanceChange(openingBalance);
+            if (color is not null || icon is not null)
+            {
+                (wallet.Color, wallet.Icon) = Appearance(color ?? wallet.Color, icon ?? wallet.Icon);
+            }
+
+            await store.AddSourceWalletAsync(wallet, token);
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+            return Describe(wallet);
+        }, ct: ct);
+    }
 
     public Task<PurposeSummary> CreatePurposeAsync(
         Guid userId,
@@ -46,7 +67,33 @@ public sealed class WalletService(
         CancellationToken ct = default,
         string? color = null,
         string? icon = null) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.CreatePurposeAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await CheckWalletLimitAsync(userId, source: false, token);
+            var (displayName, normalizedName) = WalletName(name);
+            if (await store.PurposeNameExistsAsync(userId, normalizedName, null, token))
+            {
+                throw new LedgerRuleException("Tên ví mục đích đã tồn tại.");
+            }
+
+            var purpose = new PurposeWallet
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Name = displayName,
+                NormalizedName = normalizedName
+            };
+            if (color is not null || icon is not null)
+            {
+                (purpose.Color, purpose.Icon) = Appearance(color ?? purpose.Color, icon ?? purpose.Icon);
+            }
+
+            await store.AddPurposeWalletAsync(purpose, token);
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+            return Describe(purpose);
+        }, ct: ct);
 
     public Task<WalletSummary> UpdateSourceAsync(
         Guid owner,
@@ -80,27 +127,40 @@ public sealed class WalletService(
     public Task<WalletSummary> UnlinkAsync(Guid owner, Guid id, string accountId, long balance, CancellationToken ct) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.UnlinkAsync");
 
-    internal Task CheckWalletLimitAsync(Guid userId, bool source, CancellationToken ct)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.CheckWalletLimitAsync");
+    internal async Task CheckWalletLimitAsync(Guid userId, bool source, CancellationToken ct)
+    {
+        var (sourceCount, purposeCount) = await store.CountWalletsAsync(userId, ct);
+        if ((source && sourceCount >= 20) || sourceCount + purposeCount >= 100)
+        {
+            throw new LedgerRuleException("Đã đạt hạn mức ví.");
+        }
+    }
 
     internal static (string Display, string Normalized) WalletName(string name)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.WalletName");
+    {
+        InputRules.Name.ValidateAndThrow(name);
+        var display = name.Trim().Normalize();
+        return (display, display.ToUpperInvariant());
+    }
 
     internal static WalletSummary Describe(SourceWallet wallet) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.Describe");
+        new(wallet.Id, wallet.Name, wallet.BalanceVnd, wallet.Provider, wallet.AwaitingReconciliation,
+            wallet.ProviderAccountId, wallet.SourceType, wallet.Color, wallet.Icon, wallet.BalanceConfirmedAt, wallet.ArchivedAt, wallet.DeletedAt, wallet.ExcludeBalanceUntil);
 
     internal static PurposeSummary Describe(PurposeWallet wallet) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.Describe");
+        new(wallet.Id, wallet.Name, wallet.IsActive, wallet.Color, wallet.Icon);
 
     private static string ValidateSourceType(string type)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.ValidateSourceType");
+    {
+        new SourceTypeValidator().ValidateAndThrow(type);
+        return type;
+    }
 
     private static (string Color, string Icon) Appearance(string color, string icon)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.WalletService.Appearance");
+    {
+        new WalletAppearanceInputValidator().ValidateAndThrow(new WalletAppearanceInput(color, icon));
+        return (color, icon);
+    }
 }
 
 /// <summary>Application service managing ledger transactions and implementing Ledger cross-module facades.</summary>
@@ -111,39 +171,66 @@ public sealed class LedgerService(
     IIntegrationEventPublisher events) : ILedgerQueryFacade, ILedgerCommandFacade
 {
     public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ResumeUnreconciledBalancesFromAsync");
+        store.ResumeUnreconciledBalancesFromAsync(owner, start, ct);
 
     public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.GetConfirmedBalanceAsync");
+        store.SumConfirmedBalanceAsync(userId, ct);
 
     public Task<Dictionary<Guid, long>> GetPurposeSpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.GetPurposeSpendingAsync");
+    {
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        return store.SumPurposeSpendingAsync(userId, fromUtc, untilUtc, ct);
+    }
 
-    public Task<LedgerPeriodSnapshot> GetPeriodSnapshotAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.GetPeriodSnapshotAsync");
+    public async Task<LedgerPeriodSnapshot> GetPeriodSnapshotAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default)
+    {
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        var balance = await store.SumConfirmedBalanceAsync(userId, ct);
+        var spending = await store.SumPurposeSpendingAsync(userId, fromUtc, untilUtc, ct);
+        var names = await store.GetPurposeNamesAsync(userId, ct);
+        return new LedgerPeriodSnapshot(balance, spending, names);
+    }
 
     public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ListWalletOwnersAsync");
+        store.ListWalletOwnersAsync(ct);
 
     public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.CountUnclassifiedEntriesAsync");
+        store.CountUnclassifiedEntriesAsync(userId, ct);
 
     public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.IsPurposeActiveAsync");
+        store.IsPurposeActiveAsync(userId, purposeId, ct);
 
     public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.HasManualWalletAsync");
+        store.HasManualWalletAsync(userId, ct);
 
     public Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.OwnsSourceWalletAsync");
+        store.OwnsSourceWalletAsync(userId, walletId, ct);
 
-    public Task<EntrySummary> GetEntryAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.GetEntryAsync");
+    public async Task<EntrySummary> GetEntryAsync(Guid userId, Guid id, CancellationToken ct = default) =>
+        Describe(await store.FindEntryAsync(userId, id, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy giao dịch."));
+
+    public async Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default) =>
+        await store.ListSourceWalletsAsync(userId, ct);
+
+    public async Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
+        await store.ListPurposeWalletsAsync(userId, ct);
+
+    public async Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
+        Guid userId,
+        DateOnly startOn,
+        DateOnly endOnExclusive,
+        Guid? sourceWalletId = null,
+        Guid? purposeWalletId = null,
+        CancellationToken ct = default)
+    {
+        new ReportRangeInputValidator().ValidateAndThrow(new ReportRangeInput(startOn, endOnExclusive));
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        return await store.AggregateScopedReportAsync(userId, fromUtc, untilUtc, sourceWalletId, purposeWalletId, ct);
+    }
 
     public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ListEntriesAsync");
+        store.ListEntriesAsync(userId, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct);
 
     public Task<EntrySummary> ClassifyAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ClassifyAsync");
@@ -158,7 +245,12 @@ public sealed class LedgerService(
         DateTimeOffset occurredAt,
         string? note,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.RecordAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            return await RecordManualEntryInTransactionAsync(new RecordManualEntryCommand(
+                userId, requestId, walletId, purposeId, isExpense, amount, occurredAt, note), token);
+        }, ct: ct);
 
     public Task<EntrySummary> ChangeManualAsync(
         Guid userId,
@@ -172,12 +264,60 @@ public sealed class LedgerService(
         Guid? sourceWalletId = null) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ChangeManualAsync");
 
-    public Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand cmd, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.RecordManualEntryInTransactionAsync");
+    public async Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand cmd, CancellationToken ct = default)
+    {
+        new ManualEntryInputValidator().ValidateAndThrow(new ManualEntryInput(
+            cmd.RequestId, cmd.AmountVnd, cmd.OccurredAt, cmd.Note, cmd.IsExpense, cmd.PurposeWalletId, cmd.GoalId));
 
-    public Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default)
-    =>
+        var occurredAt = new DateTimeOffset(cmd.OccurredAt.UtcTicks - cmd.OccurredAt.UtcTicks % 10, TimeSpan.Zero);
+        var previous = await store.FindEntryIncludingDeletedByRequestAsync(cmd.UserId, cmd.RequestId, ct);
+        if (previous is not null)
+        {
+            if (previous.IsDeleted || previous.SourceWalletId != cmd.SourceWalletId || previous.PurposeWalletId != cmd.PurposeWalletId ||
+                previous.IsExpense != cmd.IsExpense || previous.AmountVnd != cmd.AmountVnd ||
+                previous.OccurredAt != occurredAt || previous.Note != cmd.Note || previous.GoalId != cmd.GoalId || previous.TransferId.HasValue)
+            {
+                throw new LedgerRuleException("Mã yêu cầu đã được dùng với dữ liệu khác.");
+            }
+
+            return Describe(previous);
+        }
+
+        var wallet = await store.FindSourceWalletAsync(cmd.UserId, cmd.SourceWalletId, ct);
+        if (wallet is null || wallet.Provider is not null)
+        {
+            throw new LedgerRuleException("Chọn ví nguồn thủ công của bạn.");
+        }
+
+        if (cmd.PurposeWalletId is Guid purposeId && !await store.IsPurposeActiveAsync(cmd.UserId, purposeId, ct))
+        {
+            throw new LedgerRuleException("Chọn ví mục đích đang hoạt động của bạn.");
+        }
+
+        var balanceDelta = cmd.IsExpense ? -cmd.AmountVnd : cmd.AmountVnd;
+        wallet.ValidateManualBalanceChange(balanceDelta);
+
+        var now = clock.GetUtcNow();
+        await CheckManualQuotaAsync(cmd.UserId, now, 1, ct);
+
+        var entry = new LedgerEntry(cmd.AmountVnd, occurredAt.ToUniversalTime(), cmd.Note)
+        {
+            Id = Guid.NewGuid(),
+            UserId = cmd.UserId,
+            SourceWalletId = cmd.SourceWalletId,
+            IsExpense = cmd.IsExpense,
+            CreatedAt = now,
+            RequestId = cmd.RequestId
+        };
+        entry.RecordManualClassification(cmd.PurposeWalletId, cmd.GoalId);
+        wallet.ApplyManualBalanceChange(balanceDelta);
+        await store.AddEntryAsync(entry, ct);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(cmd.UserId));
+        return Describe(entry);
+    }
+
+    public Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.AssignGoalInTransactionAsync");
 
     public Task AdjustManualGoalExpenseInTransactionAsync(
@@ -189,20 +329,31 @@ public sealed class LedgerService(
         CancellationToken ct = default,
         Guid? sourceWalletId = null,
         DateTimeOffset? occurredAt = null,
-        string? note = null)
-    =>
+        string? note = null) =>
         throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.AdjustManualGoalExpenseInTransactionAsync");
 
-    internal Task CheckManualQuotaAsync(Guid userId, DateTimeOffset now, int requested, CancellationToken ct)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.CheckManualQuotaAsync");
+    internal async Task CheckManualQuotaAsync(Guid userId, DateTimeOffset now, int requested, CancellationToken ct)
+    {
+        var offset = BusinessCalendar.Offset;
+        var dayStart = new DateTimeOffset(now.ToOffset(offset).Date, offset).ToUniversalTime();
+        var dayEnd = dayStart.AddDays(1);
+        if (await store.CountManualEntriesCreatedInRangeAsync(userId, dayStart, dayEnd, ct) > 200 - requested)
+        {
+            throw new LedgerRuleException("Đã đạt hạn mức 200 giao dịch thủ công mỗi ngày.");
+        }
+    }
 
     internal static (DateTimeOffset FromUtc, DateTimeOffset UntilUtc) ToUtcWindow(DateOnly startOn, DateOnly endOnExclusive)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.ToUtcWindow");
+    {
+        var offset = BusinessCalendar.Offset;
+        var from = new DateTimeOffset(startOn.ToDateTime(TimeOnly.MinValue), offset).ToUniversalTime();
+        var until = new DateTimeOffset(endOnExclusive.ToDateTime(TimeOnly.MinValue), offset).ToUniversalTime();
+        return (from, until);
+    }
 
     internal static EntrySummary Describe(LedgerEntry entry) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerService.Describe");
+        new(entry.Id, entry.SourceWalletId, entry.PurposeWalletId, entry.AmountVnd, entry.IsExpense,
+            entry.OccurredAt, entry.Note, entry.ProviderEventId, entry.IsClassified, entry.TransferId, entry.GoalId);
 }
 
 /// <summary>Application service managing internal fund transfers across manual and linked source wallets.</summary>
@@ -280,6 +431,9 @@ public sealed class BankSynchronization(
 public sealed class LedgerReports(ILedgerStore store)
 {
     public Task<List<SpendingGroup>> ReportAsync(Guid userId, DateOnly start, DateOnly end, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.LedgerReports.ReportAsync");
+    {
+        new ReportRangeInputValidator().ValidateAndThrow(new ReportRangeInput(start, end));
+        var (fromUtc, untilUtc) = LedgerService.ToUtcWindow(start, end);
+        return store.AggregateReportAsync(userId, fromUtc, untilUtc, ct);
+    }
 }

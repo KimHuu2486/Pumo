@@ -45,6 +45,7 @@ public interface ISePayOAuthClient
     Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(string accessToken, CancellationToken ct);
     Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct);
     Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct);
+    Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct);
 }
 
 /// <summary>Persistence port for source wallets, purpose wallets, ledger entries and financial aggregations.</summary>
@@ -93,6 +94,13 @@ public interface ILedgerStore
     Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct);
     Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct);
     Task<List<SpendingGroup>> AggregateReportAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct);
+    Task<List<SpendingGroup>> AggregateScopedReportAsync(
+        Guid userId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset untilUtc,
+        Guid? sourceWalletId,
+        Guid? purposeWalletId,
+        CancellationToken ct);
     Task AddEntryAsync(LedgerEntry entry, CancellationToken ct);
     Task AddEntriesAsync(IEnumerable<LedgerEntry> entries, CancellationToken ct);
 
@@ -143,9 +151,11 @@ internal sealed class ManualEntryInputValidator : AbstractValidator<ManualEntryI
     public ManualEntryInputValidator()
     {
         RuleFor(input => input.RequestId).NotEmpty();
-        RuleFor(input => input.AmountVnd).GreaterThan(0);
+        RuleFor(input => input.AmountVnd).GreaterThan(0).LessThanOrEqualTo(InputRules.MaxVnd);
         RuleFor(input => input.OccurredAt).NotEqual(default(DateTimeOffset));
-        RuleFor(input => input.Note).MaximumLength(500);
+        RuleFor(input => input.Note).MaximumLength(500)
+            .Must(note => note is null || !note.Contains('\0'))
+            .WithMessage("Ghi chú chứa ký tự không hợp lệ.");
         RuleFor(input => input.PurposeWalletId)
             .Must((input, purpose) => LedgerEntry.HasValidManualTarget(input.IsExpense, purpose, input.GoalId))
             .WithMessage("Khoản chi chọn đúng một ví mục đích hoặc mục tiêu; khoản thu không chọn cả hai.");
@@ -159,9 +169,11 @@ internal sealed class ManualTransferInputValidator : AbstractValidator<ManualTra
         RuleFor(input => input.RequestId).NotEmpty();
         RuleFor(input => input.FromWalletId).NotEqual(input => input.ToWalletId)
             .WithMessage("Hai ví nguồn phải khác nhau.");
-        RuleFor(input => input.AmountVnd).GreaterThan(0);
+        RuleFor(input => input.AmountVnd).GreaterThan(0).LessThanOrEqualTo(InputRules.MaxVnd);
         RuleFor(input => input.OccurredAt).NotEqual(default(DateTimeOffset));
-        RuleFor(input => input.Note).MaximumLength(500);
+        RuleFor(input => input.Note).MaximumLength(500)
+            .Must(note => note is null || !note.Contains('\0'))
+            .WithMessage("Ghi chú chứa ký tự không hợp lệ.");
     }
 }
 
@@ -169,9 +181,11 @@ internal sealed class ManualEditInputValidator : AbstractValidator<ManualEditInp
 {
     public ManualEditInputValidator()
     {
-        RuleFor(input => input.AmountVnd).NotNull().GreaterThan(0);
+        RuleFor(input => input.AmountVnd).NotNull().GreaterThan(0).LessThanOrEqualTo(InputRules.MaxVnd);
         RuleFor(input => input.OccurredAt).NotNull().NotEqual(default(DateTimeOffset));
-        RuleFor(input => input.Note).MaximumLength(500);
+        RuleFor(input => input.Note).MaximumLength(500)
+            .Must(note => note is null || !note.Contains('\0'))
+            .WithMessage("Ghi chú chứa ký tự không hợp lệ.");
     }
 }
 
@@ -192,6 +206,7 @@ internal sealed class BankMovementInputValidator : AbstractValidator<BankMovemen
     public BankMovementInputValidator()
     {
         RuleFor(input => input.Id).NotEmpty();
-        RuleFor(input => input.AmountVnd).GreaterThan(0);
+        RuleFor(input => input.AmountVnd).GreaterThan(0).LessThanOrEqualTo(InputRules.MaxVnd);
+        RuleFor(input => input.BalanceAfterVnd).GreaterThanOrEqualTo(0).LessThanOrEqualTo(InputRules.MaxVnd);
     }
 }

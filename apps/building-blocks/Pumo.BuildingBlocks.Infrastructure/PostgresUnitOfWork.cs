@@ -34,12 +34,14 @@ public sealed class PostgresUnitOfWork(
             return await operation(ct);
         }
 
+        var committed = false;
         var transaction = await session.BeginTransactionAsync(isolationLevel, ct);
         try
         {
             var result = await operation(ct);
             await eventBus.DispatchPendingAsync(ct);
             await transaction.CommitAsync(ct);
+            committed = true;
             return result;
         }
         catch
@@ -49,7 +51,7 @@ public sealed class PostgresUnitOfWork(
         }
         finally
         {
-            await session.EndTransactionAsync(transaction);
+            await session.EndTransactionAsync(transaction, clearTrackedState: !committed);
         }
     }
 

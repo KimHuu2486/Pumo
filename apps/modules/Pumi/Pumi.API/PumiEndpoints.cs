@@ -23,7 +23,9 @@ public static class PumiEndpoints
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
             drafts.CountTodayAsync(RequestOwner.GetId(principal), ct));
 
-        var recognition = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
+        var recognition = routes.MapGroup("")
+            .RequireRateLimiting("pumi-ai")
+            .AddEndpointFilter(async (context, next) =>
         {
             try
             {
@@ -45,11 +47,33 @@ public static class PumiEndpoints
             CancellationToken ct) =>
             TypedResults.Ok(await workflow.RecognizeAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct)));
 
+        recognition.MapPost("/assistant/query", async (
+            ClaimsPrincipal principal,
+            RecognizeTextRequest request,
+            PumiAssistantService assistant,
+            CancellationToken ct) =>
+            TypedResults.Ok(await assistant.QueryAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct)));
+
+        recognition.MapPost("/assistant/compare", async (
+            ClaimsPrincipal principal,
+            CompareAssistantRequest request,
+            PumiAssistantService assistant,
+            CancellationToken ct) =>
+            TypedResults.Ok(await assistant.CompareAsync(
+                RequestOwner.GetId(principal),
+                request.RequestId,
+                request.FirstFrom,
+                request.FirstTo,
+                request.SecondFrom,
+                request.SecondTo,
+                request.SourceWalletId,
+                request.PurposeWalletId,
+                ct)));
+
         recognition.MapPost("/drafts/receipt", async (
             ClaimsPrincipal principal,
             ReceiptRequest request,
             DraftWorkflow workflow,
-            IServiceProvider services,
             CancellationToken ct) =>
         {
             if (request.Image is not { Length: > 0 and <= 5242880 } ||
@@ -63,7 +87,7 @@ public static class PumiEndpoints
                 return Results.BadRequest(new { detail = "Chọn ảnh PNG hoặc JPEG tối đa 5 MB." });
             }
 
-            if (services.GetService(typeof(IReceiptRecognizer)) is not IReceiptRecognizer receipts)
+            if (!workflow.CanRecognizeReceipts)
             {
                 return Results.Problem("Chưa cấu hình Gemini để nhận diện hóa đơn.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
@@ -73,7 +97,6 @@ public static class PumiEndpoints
                 request.RequestId,
                 request.MimeType,
                 request.Image,
-                receipts,
                 ct));
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(7100000));
 
@@ -101,6 +124,14 @@ public static class PumiEndpoints
 
 internal sealed record ReceiptRequest(Guid RequestId, string MimeType, byte[] Image);
 internal sealed record RecognizeTextRequest(Guid RequestId, string Text);
+internal sealed record CompareAssistantRequest(
+    Guid RequestId,
+    DateOnly FirstFrom,
+    DateOnly FirstTo,
+    DateOnly SecondFrom,
+    DateOnly SecondTo,
+    Guid? SourceWalletId = null,
+    Guid? PurposeWalletId = null);
 internal sealed record ConfirmDraftRequest(
     Guid SourceWalletId,
     Guid? PurposeWalletId,

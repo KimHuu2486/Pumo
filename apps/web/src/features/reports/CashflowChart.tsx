@@ -269,8 +269,8 @@ export function CashflowChart({
             </defs>
             {Array.from(
               { length: tickCount + 1 },
-              /** Draw one actual-scale money tick. @param unused Unused entry. @param index Tick index. @returns Grid and monetary label in thousands. */ (
-                unused,
+              /** Draw one actual-scale money tick. @param _unused Unused entry. @param index Tick index. @returns Grid and monetary label in thousands. */ (
+                _unused,
                 index,
               ) => (
                 <g key={index}>
@@ -361,8 +361,8 @@ export function CashflowChart({
             )}
             {Array.from(
               { length: dateTickCount },
-              /** Space date labels evenly while preserving all plotted days. @param unused Unused entry. @param tick Tick index. @returns Date label. */ (
-                unused,
+              /** Space date labels evenly while preserving all plotted days. @param _unused Unused entry. @param tick Tick index. @returns Date label. */ (
+                _unused,
                 tick,
               ) => {
                 const index = Math.round(

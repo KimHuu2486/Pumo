@@ -12,7 +12,7 @@ using Pumo.Ledger;
 namespace Pumo.Ledger.Migrations
 {
     [DbContext(typeof(LedgerDbContext))]
-    [Migration("20261121120552_InitialLedger")]
+    [Migration("20261125094911_InitialLedger")]
     partial class InitialLedger
     {
         /// <inheritdoc />
@@ -25,6 +25,53 @@ namespace Pumo.Ledger.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Pumo.Ledger.BankConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AccessTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedAccessToken")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProtectedRefreshToken")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RemoteWebhookId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("WebhookSecret")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "WebhookSecret")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique();
+
+                    b.ToTable("bank_connections", "ledger");
+                });
 
             modelBuilder.Entity("Pumo.Ledger.LedgerEntry", b =>
                 {
@@ -81,6 +128,8 @@ namespace Pumo.Ledger.Migrations
 
                     b.HasIndex("TransferId", "IsExpense")
                         .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAt");
 
                     b.HasIndex("UserId", "PurposeWalletId");
 
@@ -195,6 +244,8 @@ namespace Pumo.Ledger.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ArchivedAt");
 
                     b.HasIndex("Provider", "ProviderAccountId")
                         .IsUnique();

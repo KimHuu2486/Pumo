@@ -23,6 +23,7 @@ function verifyMoney() {
     }
   }
   expect(parseMoney('999.999.999')).toBe(999999999);
+  expect(parseMoney('1.000.000.000', true)).toBe(1000000000);
   expect(parseMoney('1')).toBe(1);
 }
 it('enforces complete integer syntax and the maximum amount', verifyMoney);

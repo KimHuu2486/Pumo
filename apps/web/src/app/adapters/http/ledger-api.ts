@@ -62,6 +62,15 @@ export interface ApiSePayStatusDto {
   webhookRegistered: boolean;
 }
 
+export interface ApiSpendingGroupDto {
+  purposeWalletId: string | null;
+  goalId: string | null;
+  isExpense: boolean;
+  totalVnd: number;
+}
+
+export const LEDGER_RECENT_ENTRIES_CAP = 5000;
+
 /** Fetches available unlinked XePay accounts visible to the authenticated user.
  * @param token Session token for the authenticated request.
  * @returns List of linkable XePay accounts.
@@ -211,6 +220,21 @@ export function fetchPurposeWallets(
   return api<ApiPurposeWalletDto[]>(`${LEDGER_BASE}/purpose-wallets`, token);
 }
 
+/** Fetches the newest slice of ledger entries for lightweight live change detection.
+ * @param token Session token for the authenticated request.
+ * @param limit Maximum number of newest entries to read.
+ * @returns Newest ledger entries ordered by descending occurrence time.
+ */
+export function fetchRecentLedgerEntries(
+  token: string,
+  limit = 10,
+): Promise<ApiLedgerEntryDto[]> {
+  return api<ApiLedgerEntryDto[]>(
+    `${LEDGER_BASE}/transactions?limit=${limit}&offset=0`,
+    token,
+  );
+}
+
 /** Fetches paginated ledger entries up to a bounded safety cap.
  * @param token Session token for the authenticated request.
  * @returns Result of type `Promise<ApiLedgerEntryDto[]>`.
@@ -219,21 +243,45 @@ export async function fetchAllLedgerEntries(
   token: string,
 ): Promise<ApiLedgerEntryDto[]> {
   const entries: ApiLedgerEntryDto[] = [];
+  const seenIds = new Set<string>();
   const pageSize = 200;
-  const maxPages = 25;
+  const maxPages = LEDGER_RECENT_ENTRIES_CAP / pageSize;
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
     const page = await api<ApiLedgerEntryDto[]>(
-      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${entries.length}`,
+      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${pageIndex * pageSize}`,
       token,
     );
-    entries.push(...page);
+    for (const item of page) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        entries.push(item);
+      }
+    }
     if (page.length < pageSize) {
       break;
     }
   }
 
   return entries;
+}
+
+/** Fetches server-aggregated cashflow groups for `[startOn, endOnExclusive)` when local history hits the pagination cap.
+ * @param token Session token for the authenticated request.
+ * @param startOn Inclusive start date (`YYYY-MM-DD`).
+ * @param endOnExclusive Exclusive end date (`YYYY-MM-DD`).
+ * @returns Server-aggregated income and expense groups.
+ */
+export function fetchLedgerReport(
+  token: string,
+  startOn: string,
+  endOnExclusive: string,
+): Promise<ApiSpendingGroupDto[]> {
+  const params = new URLSearchParams({ startOn, endOnExclusive });
+  return api<ApiSpendingGroupDto[]>(
+    `${LEDGER_BASE}/report?${params.toString()}`,
+    token,
+  );
 }
 
 /** Dispatches Ledger-owned commands (wallets, manual entries, classifications, transfers, bank sync).
@@ -347,7 +395,7 @@ export async function sendLedgerCommand(
          */
         (entry) => entry.id === command.transactionId,
       );
-      if (item?.goalId) {
+      if (item?.goalId || item?.internal) {
         return false;
       }
       await send(
@@ -368,8 +416,9 @@ export async function sendLedgerCommand(
       if (
         !item ||
         item.goalId ||
+        item.internal ||
         (command.transactionType && item.type !== command.transactionType) ||
-        (command.goalId && command.goalId !== item.goalId)
+        Boolean(command.goalId)
       ) {
         return false;
       }
@@ -413,7 +462,9 @@ export async function sendLedgerCommand(
           ? getLedgerSourceBalance(state, source.id)
           : undefined,
         expectedProviderBalanceVnd:
-          command.initialBalance === undefined ? command.balance : undefined,
+          command.provider === 'sepay' || command.initialBalance !== undefined
+            ? undefined
+            : command.balance,
         initialBalanceVnd: command.initialBalance,
       });
       return true;

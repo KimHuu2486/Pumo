@@ -131,9 +131,6 @@ export interface TransactionFilter {
 }
 export const prototypeStateSchema =
   currentStateShape.superRefine(checkRelations);
-export const legacyPrototypeStateSchema = stateShape
-  .extend({ demoNow: timestamp.pipe(z.literal(LEGACY_DEMO_NOW)) })
-  .superRefine(checkRelations);
 /** Validate ledger references and persisted invariants. @param state Candidate snapshot. @param context Validation issue sink. @returns Nothing. */
 function checkRelations(
   state: z.infer<typeof stateShape>,

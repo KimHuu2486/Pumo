@@ -71,6 +71,8 @@ namespace Pumo.Recurring.Migrations
                     b.HasIndex("ScheduleId", "DueOn")
                         .IsUnique();
 
+                    b.HasIndex("UserId", "DueOn");
+
                     b.ToTable("occurrences", "recurring");
                 });
 
@@ -122,6 +124,10 @@ namespace Pumo.Recurring.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Status", "NextDueOn");
+
+                    b.HasIndex("UserId", "Status");
 
                     b.ToTable("schedules", "recurring");
                 });

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PrototypeState } from './prototype.js';
 import {
+  apiLedgerStateSchema,
   createLedger,
   createEmptyLedger,
   ledgerStateSchema,
@@ -47,6 +48,29 @@ describe('phase two ledger schema', /** phase two ledger schema. @returns Callba
     const ledger = createLedger(createDemoFixture());
     ledger.periods.push({ ...ledger.period, id: 'overlap' });
     expect(ledgerStateSchema.safeParse(ledger).success).toBe(false);
+  });
+  /** API-assembled ledgers allow multi-billion VND values, 100-char names, 500-char notes, out-of-period dates and occurrences of deleted schedules. @returns Nothing. */
+  it('accepts server-valid API states in apiLedgerStateSchema while preserving strict sandbox rules', /** verifies API schema parity. @returns Nothing. */ () => {
+    const ledger = createLedger(createDemoFixture());
+    ledger.sources[0]!.name = 'V'.repeat(95);
+    ledger.sources[0]!.openingBalance = 5_000_000_000;
+    ledger.transactions[0]!.amount = 1_500_000_000;
+    ledger.transactions[0]!.note = 'N'.repeat(450);
+    ledger.transactions[0]!.occurredAt = '2026-10-15T10:00:00+07:00';
+    ledger.occurrences.push({
+      id: 'occ-deleted-sched',
+      scheduleId: 'deleted-schedule-id',
+      dueDate: '2026-10-15',
+      name: 'Tiền nhà',
+      kind: 'expense',
+      amount: 1_500_000_000,
+      sourceId: 'cash',
+      targetType: 'none',
+      status: 'confirmed',
+      transactionId: 'expense',
+    });
+    expect(ledgerStateSchema.safeParse(ledger).success).toBe(false);
+    expect(apiLedgerStateSchema.safeParse(ledger).success).toBe(true);
   });
 });
 

@@ -1,12 +1,14 @@
 /** Purpose: Define the owner ledger, its validated finance records and lossless v1 conversion. */
 import { z } from 'zod';
-import { dateSchema, moneySchema, type PrototypeState } from './prototype.js';
+import { dateSchema, type PrototypeState } from './prototype.js';
 import {
+  ledgerMoneySchema,
   scheduleSchema,
   occurrenceSchema,
   notificationSchema,
   pumiUsageSchema,
   checkPlanningRelations,
+  type LedgerValidationOptions,
 } from './prototype-planning.js';
 const id = z.string().min(1);
 const nonnegative = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -26,7 +28,7 @@ const periodSchema = z.object({
 });
 export const ledgerSourceSchema = z.object({
   id,
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(100),
   openingBalance: signed,
   active: z.boolean(),
   kind: z.literal('manual'),
@@ -50,7 +52,7 @@ export const ledgerSourceSchema = z.object({
 });
 export const ledgerPurposeSchema = z.object({
   id,
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(100),
   kind: z.enum(['expense', 'income']),
   active: z.boolean(),
   color: z.string(),
@@ -62,14 +64,14 @@ export const ledgerPurposeSchema = z.object({
 export const ledgerTransactionSchema = z.object({
   id,
   operationId: id.optional(),
-  amount: moneySchema,
+  amount: ledgerMoneySchema,
   type: z.enum(['expense', 'income']),
   sourceId: id,
   purposeId: z.string(),
   goalId: id.optional(),
   occurredAt: timestamp,
   createdAt: timestamp.optional(),
-  note: z.string().max(200),
+  note: z.string().max(500),
   sequence: nonnegative,
   internal: z.boolean(),
   transferId: id.optional(),
@@ -101,8 +103,8 @@ export const ledgerAllocationSchema = z.object({
 });
 export const ledgerGoalSchema = z.object({
   id,
-  name: z.string().trim().min(1).max(80),
-  target: moneySchema,
+  name: z.string().trim().min(1).max(100),
+  target: ledgerMoneySchema,
   held: nonnegative,
   used: nonnegative,
   status: z.enum(['active', 'completed', 'cancelled']),
@@ -158,9 +160,18 @@ export type LedgerAllocation = z.infer<typeof ledgerAllocationSchema>;
 export type LedgerGoal = z.infer<typeof ledgerGoalSchema>;
 export type BudgetPlan = z.infer<typeof budgetPlanSchema>;
 export const ledgerStateSchema = ledgerShape.superRefine(checkLedger);
-/** Check references and money invariants after parsing. @param state Candidate ledger. @param context Validation sink. @returns Nothing. */
-function checkLedger(state: LedgerState, context: z.RefinementCtx): void {
-  checkPlanningRelations(state, context);
+export const apiLedgerStateSchema = ledgerShape.superRefine(
+  /** Validate an API-assembled ledger allowing server-supported cross-module states. @param state Candidate ledger. @param context Validation sink. @returns Nothing. */
+  (state, context) => checkLedger(state, context, { serverAssembled: true }),
+);
+/** Check references and money invariants after parsing. @param state Candidate ledger. @param context Validation sink. @param options Validation mode options. @returns Nothing. */
+function checkLedger(
+  state: LedgerState,
+  context: z.RefinementCtx,
+  options?: LedgerValidationOptions,
+): void {
+  const serverAssembled = options?.serverAssembled === true;
+  checkPlanningRelations(state, context, options);
   const ids = new Set<string>();
   let invalid = false;
   for (const item of [
@@ -248,7 +259,7 @@ function checkLedger(state: LedgerState, context: z.RefinementCtx): void {
     function matchesGoal(goal: LedgerGoal): boolean {
       return goal.id === tx.goalId;
     }
-    if (!state.periods.some(containsDate)) invalid = true;
+    if (!serverAssembled && !state.periods.some(containsDate)) invalid = true;
     /** Find occurrence period. @param period Period. @returns Whether containing date. */
     function containsDate(period: LedgerState['period']): boolean {
       return (
@@ -299,7 +310,10 @@ function checkLedger(state: LedgerState, context: z.RefinementCtx): void {
     let used = 0;
     for (const tx of state.transactions)
       if (tx.goalId === goal.id && !tx.internal) used += tx.amount;
-    if (used !== goal.used || (goal.status !== 'active' && goal.held !== 0))
+    const usedMismatch = serverAssembled
+      ? used > goal.used
+      : used !== goal.used;
+    if (usedMismatch || (goal.status !== 'active' && goal.held !== 0))
       invalid = true;
     reserved += goal.held;
   }

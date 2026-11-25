@@ -324,6 +324,7 @@ public static class SePayEndpoints
         });
 
         routes.MapPost("/oauth/complete", async (
+            HttpContext httpContext,
             ClaimsPrincipal principal,
             CompleteSePayOAuthRequest request,
             SePayConnectionService connections,
@@ -344,13 +345,14 @@ public static class SePayEndpoints
                 throw new LedgerRuleException("Phiên xác thực SePay không hợp lệ hoặc đã hết hạn. Vui lòng thử kết nối lại.");
             }
 
+            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request);
             try
             {
                 var status = await connections.CompleteOAuthAsync(
                     ownerId,
                     request.Code,
                     redirectUri,
-                    publicWebhookBaseUrl,
+                    effectiveWebhookBaseUrl,
                     xePayEnabled,
                     ct);
                 return TypedResults.Ok(status);
@@ -402,19 +404,18 @@ public static class SePayEndpoints
             }
 
             var ownerId = RequestOwner.GetId(principal);
+            if (request.ExistingWalletId is null && request.InitialBalanceVnd is null)
+            {
+                throw new LedgerRuleException("Nhập số dư ban đầu hợp lệ khi liên kết tài khoản SePay.");
+            }
+
             var gateway = connections.CreateUserGateway(ownerId);
             var account = await gateway.ReadAccountAsync(request.AccountId, ct);
-            if (account.HasAuthoritativeBalance &&
-                request.ExpectedProviderBalanceVnd is long expected &&
-                account.BalanceVnd != expected)
-            {
-                throw new LedgerRuleException("Số dư SePay đã thay đổi. Mở lại liên kết để xác nhận số dư mới.");
-            }
 
             return TypedResults.Ok(await bank.LinkAsync(
                 ownerId, Provider, account, ct,
                 request.ExistingWalletId, request.Name, request.ExpectedManualBalanceVnd,
-                account.HasAuthoritativeBalance ? null : request.InitialBalanceVnd));
+                request.InitialBalanceVnd));
         });
 
         routes.MapPost("/links/{walletId:guid}/sync", async (
@@ -448,6 +449,51 @@ public static class SePayEndpoints
 
     public static void MapSePayWebhook(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/v1/sepay/oauth/mobile-callback", (HttpContext context) =>
+            {
+                var query = context.Request.Query;
+                var pairs = new List<string>(4);
+                foreach (var key in new[] { "code", "state", "error", "error_description" })
+                {
+                    var raw = query[key].ToString();
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        pairs.Add($"{key}={Uri.EscapeDataString(raw)}");
+                    }
+                }
+
+                var deepLink = pairs.Count > 0
+                    ? $"vn.pumo.finance://oauth/sepay?{string.Join("&", pairs)}"
+                    : "vn.pumo.finance://oauth/sepay";
+                var htmlEncodedHref = System.Net.WebUtility.HtmlEncode(deepLink);
+                var jsSafeUrl = JsonSerializer.Serialize(deepLink);
+
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Cache-Control"] = "no-store";
+                var html = $$"""
+                    <!doctype html>
+                    <html lang="vi">
+                      <head>
+                        <meta charset="UTF-8" />
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                        <meta name="referrer" content="no-referrer" />
+                        <title>Kết nối SePay · Pumo</title>
+                      </head>
+                      <body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#f6f8f7;color:#163026">
+                        <main style="max-width:420px;padding:24px;border-radius:16px;background:#fff;text-align:center">
+                          <h1 style="margin:0 0 8px;font-size:18px">Đang quay lại ứng dụng Pumo…</h1>
+                          <p style="margin:0 0 16px;font-size:14px;color:#466055">Nếu ứng dụng không tự mở, hãy bấm nút bên dưới.</p>
+                          <a href="{{htmlEncodedHref}}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#00583b;color:#fff;text-decoration:none;font-weight:600">Mở ứng dụng Pumo</a>
+                        </main>
+                        <script>window.location.replace({{jsSafeUrl}});</script>
+                      </body>
+                    </html>
+                    """;
+                return Results.Content(html, "text/html; charset=utf-8");
+            })
+            .AllowAnonymous()
+            .WithTags("SePay");
+
         app.MapPost("/api/v1/sepay/webhook/{userId:guid}", (
                 Guid userId,
                 HttpRequest request,
@@ -484,14 +530,38 @@ public static class SePayEndpoints
 
         using (doc)
         {
-            if (!TryParseWebhookMovement(doc.RootElement, out var movement))
+            if (!TryParseWebhookMovement(doc.RootElement, out var movement, out var subAccount))
             {
                 return Results.BadRequest();
             }
 
             await bank.ApplyMovementAsync(Provider, movement, ct, expectedOwnerId: userId);
+            if (!string.IsNullOrWhiteSpace(subAccount) &&
+                !string.Equals(subAccount, movement.AccountId, StringComparison.OrdinalIgnoreCase))
+            {
+                await bank.ApplyMovementAsync(Provider, movement with { AccountId = subAccount }, ct, expectedOwnerId: userId);
+            }
+
             return Results.Ok(new { success = true });
         }
+    }
+
+    private static string? ResolvePublicWebhookBaseUrl(string? configuredBaseUrl, HttpRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredBaseUrl))
+        {
+            return configuredBaseUrl;
+        }
+
+        if (request.IsHttps &&
+            request.Host.HasValue &&
+            !string.Equals(request.Host.Host, "localhost", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(request.Host.Host, "127.0.0.1", StringComparison.Ordinal))
+        {
+            return $"{request.Scheme}://{request.Host.Value}";
+        }
+
+        return null;
     }
 
     private static bool TryExtractApiKey(HttpRequest request, out string apiKey)
@@ -518,16 +588,21 @@ public static class SePayEndpoints
         return !string.IsNullOrWhiteSpace(apiKey);
     }
 
-    private static bool TryParseWebhookMovement(JsonElement root, out BankMovement movement)
+    private static bool TryParseWebhookMovement(JsonElement root, out BankMovement movement, out string? subAccount)
     {
         movement = default!;
+        subAccount = null;
         if (root.ValueKind != JsonValueKind.Object)
         {
             return false;
         }
 
         var rawId = ReadId(root, "id");
-        var accountNumber = ReadString(root, "accountNumber") ?? ReadString(root, "account_number");
+        var rawSubAccount = ReadString(root, "subAccount") ?? ReadString(root, "sub_account");
+        subAccount = string.IsNullOrWhiteSpace(rawSubAccount) ? null : rawSubAccount.Trim();
+        var accountNumber = ReadString(root, "accountNumber")
+            ?? ReadString(root, "account_number")
+            ?? subAccount;
         var transferType = ReadString(root, "transferType") ?? ReadString(root, "transfer_type");
         var transferAmount = ReadVnd(root, "transferAmount");
         if (transferAmount <= 0)
@@ -562,9 +637,6 @@ public static class SePayEndpoints
             return false;
         }
 
-        var hasBalanceField = TryReadNullableVnd(root, "accumulated", out var rawAccumulated);
-        var accumulated = hasBalanceField ? Math.Max(0, rawAccumulated) : 0;
-        var hasAuthoritativeBalance = hasBalanceField && (accumulated > 0 || isExpense);
         var rawNote = ReadString(root, "content")
             ?? ReadString(root, "transaction_content")
             ?? ReadString(root, "description");
@@ -577,10 +649,10 @@ public static class SePayEndpoints
             accountNumber.Trim(),
             transferAmount,
             isExpense,
-            accumulated,
+            0,
             occurredAt,
             note,
-            hasAuthoritativeBalance);
+            HasAuthoritativeBalance: false);
         return true;
     }
 

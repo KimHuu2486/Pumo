@@ -55,10 +55,20 @@ public sealed record GoalSummary(
 /// <summary>Public projection of an expense split funded by a savings goal.</summary>
 public sealed record GoalExpenseSummary(Guid TransactionId, Guid GoalId, long FromSavedVnd, long TopupVnd);
 
+/// <summary>Snapshot of the caller's active budget period, plan, and savings goals for assistant queries.</summary>
+public sealed record PlanningBudgetOverview(
+    PeriodSummary? OpenPeriod,
+    BudgetSummary? Budget,
+    BudgetPlan? Plan,
+    IReadOnlyList<GoalSummary> Goals,
+    IReadOnlyList<PeriodSummary>? Periods = null);
+
 /// <summary>Read-only facade exposing Planning state to other bounded contexts.</summary>
 public interface IPlanningQueryFacade
 {
     Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default);
+    Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default);
+    Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default);
 }
 
 /// <summary>Write facade exposing goal expense recording to cross-module workflows.</summary>

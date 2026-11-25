@@ -11,6 +11,7 @@ public sealed class PumiDbContext(
     ScopedDatabaseSession? session = null) : ModuleDbContext(options, session)
 {
     public DbSet<Draft> Drafts => Set<Draft>();
+    public DbSet<PumiInteraction> Interactions => Set<PumiInteraction>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -19,6 +20,12 @@ public sealed class PumiDbContext(
         draft.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         draft.HasIndex(x => x.TransactionId).IsUnique();
         draft.HasIndex(x => new { x.UserId, x.BusinessDate });
+
+        var interaction = model.Entity<PumiInteraction>().ToTable("interactions");
+        interaction.Property(x => x.Kind)
+            .HasConversion(kind => PumiInteractionKindCodes.Format(kind), code => PumiInteractionKindCodes.Parse(code));
+        interaction.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
+        interaction.HasIndex(x => new { x.UserId, x.BusinessDate });
     }
 }
 
@@ -43,6 +50,24 @@ internal sealed class EfDraftStore(PumiDbContext db) : IDraftStore
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+/// <summary>EF Core implementation of IPumiInteractionStore.</summary>
+internal sealed class EfPumiInteractionStore(PumiDbContext db) : IPumiInteractionStore
+{
+    public Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+        db.Interactions.SingleOrDefaultAsync(x => x.UserId == userId && x.RequestId == requestId, ct);
+
+    public Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+        db.Interactions.CountAsync(x => x.UserId == userId && x.BusinessDate == businessDate, ct);
+
+    public Task AddAsync(PumiInteraction interaction, CancellationToken ct)
+    {
+        db.Interactions.Add(interaction);
+        return Task.CompletedTask;
+    }
+
+    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
 /// <summary>Default local deterministic Vietnamese text recognizer adapter.</summary>
 public sealed class LocalHeuristicTextRecognizer : IPumiTextRecognizer
 {
@@ -57,6 +82,7 @@ public static class PumiModule
     {
         services.AddModuleDbContext<PumiDbContext>("pumi");
         services.AddScoped<IDraftStore, EfDraftStore>();
+        services.AddScoped<IPumiInteractionStore, EfPumiInteractionStore>();
         if (string.IsNullOrWhiteSpace(geminiKey))
         {
             services.AddSingleton<IPumiTextRecognizer, LocalHeuristicTextRecognizer>();
@@ -68,18 +94,22 @@ public static class PumiModule
                 throw new InvalidOperationException("Cần cấu hình Pumi:GeminiModel khi bật Gemini.");
             }
 
+            var trimmedModel = model.Trim();
+            var trimmedKey = geminiKey.Trim();
             services.AddHttpClient<GeminiRecognizer>(client =>
             {
-                client.BaseAddress = new Uri($"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");
-                client.DefaultRequestHeaders.Add("x-goog-api-key", geminiKey);
+                client.BaseAddress = new Uri($"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(trimmedModel)}:generateContent");
+                client.DefaultRequestHeaders.Add("x-goog-api-key", trimmedKey);
                 client.Timeout = TimeSpan.FromSeconds(20);
             });
             services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
             services.AddScoped<IReceiptRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
+            services.AddScoped<IPumiAssistantAi>(sp => sp.GetRequiredService<GeminiRecognizer>());
         }
 
         services.AddScoped<DraftService>();
         services.AddScoped<DraftWorkflow>();
+        services.AddScoped<PumiAssistantService>();
         return services;
     }
 }

@@ -1,10 +1,6 @@
-// Purpose: Model owned notifications, preferences, outbound email deliveries and domain rule exceptions.
-using Pumo.BuildingBlocks;
+// Purpose: Model owned notifications, preferences and outbound email deliveries.
 
 namespace Pumo.Notifications;
-
-/// <summary>Domain exception thrown when notification rules or preferences are violated.</summary>
-public sealed class NotificationRuleException(string message) : DomainRuleException(message);
 
 /// <summary>Lifecycle states of an outbound notification email delivery.</summary>
 public enum EmailDeliveryStatus

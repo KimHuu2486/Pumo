@@ -1,6 +1,7 @@
-// Purpose: Implement EF Core persistence, PBKDF2 password hashing, directory facade and DI registration for Identity.
+// Purpose: Implement EF Core persistence, PBKDF2 password hashing, Google token verification, directory facade and DI registration for Identity.
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.BuildingBlocks.Infrastructure;
@@ -29,6 +30,7 @@ public sealed class IdentityDbContext(
         model.Entity<Account>().Property(x => x.Role)
             .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
         model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
+        model.Entity<Session>().Property(x => x.DeviceLabel).HasMaxLength(120);
         model.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
         model.Entity<ModAction>().ToTable("mod_actions");
         model.Entity<ModAction>().HasIndex(x => x.CreatedAt);
@@ -158,6 +160,9 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
+    public Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct) =>
+        db.Challenges.Where(x => x.Id == challengeId).ExecuteDeleteAsync(ct);
+
     public Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct) =>
         db.KnownDevices.SingleOrDefaultAsync(x => x.AccountId == accountId && x.DeviceHash == deviceHash, ct);
 
@@ -175,6 +180,25 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         db.Sessions.Add(session);
         return Task.CompletedTask;
     }
+
+    public Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct) =>
+        db.Sessions.AsNoTracking()
+            .Where(x => x.AccountId == accountId && x.RevokedAt == null && x.ExpiresAt > now)
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.ExpiresAt)
+            .ToListAsync(ct);
+
+    public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct) =>
+        db.Sessions
+            .Where(x => x.AccountId == accountId && x.Id == sessionId)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.DeviceLabel, deviceLabel)
+                .SetProperty(x => x.CreatedAt, createdAt), ct);
+
+    public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct) =>
+        db.Sessions
+            .Where(x => x.AccountId == accountId && x.RevokedAt == null && x.Id != keepSessionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, revokedAt), ct);
 
     public Task<bool> IsSessionActiveAsync(
         Guid accountId,
@@ -203,14 +227,7 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
                         (x.Email.Contains(normalizedQuery) || x.Name.ToLower().Contains(normalizedQuery)))
             .OrderBy(x => x.Email)
             .Take(100)
-            .Select(x => new AccountSummary(
-                x.Id,
-                x.Email,
-                x.Name,
-                AccountRoleCodes.Format(x.Role),
-                x.Locked,
-                x.GoogleSubject != null,
-                x.PasswordHash != ""))
+            .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked, x.GoogleSubject != null, x.PasswordHash != ""))
             .ToListAsync(ct);
 
     public Task AddModActionAsync(ModAction action, CancellationToken ct)
@@ -229,12 +246,44 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+/// <summary>Google OpenID Connect ID-token verification adapter running in Infrastructure.</summary>
+public sealed class GoogleApisTokenVerifier : IGoogleTokenVerifier
+{
+    /// <summary>Validates a Google ID token for the configured audience with bounded network timeout.</summary>
+    public async Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var payload = await GoogleJsonWebSignature
+                .ValidateAsync(credential, new GoogleJsonWebSignature.ValidationSettings { Audience = [clientId] })
+                .WaitAsync(timeout.Token);
+            return new GoogleIdentityPayload(
+                payload.Subject ?? "",
+                payload.Email ?? "",
+                payload.Name,
+                payload.EmailVerified,
+                payload.HostedDomain);
+        }
+        catch (InvalidJwtException)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is HttpRequestException ||
+                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new ExternalAuthUnavailableException(error);
+        }
+    }
+}
+
 /// <summary>Cross-module directory adapter exposing account email lookups via Identity.Contracts.</summary>
 public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDirectory
 {
     public Task<string?> FindEmailAsync(Guid userId, CancellationToken ct = default) =>
         db.Accounts.AsNoTracking()
-            .Where(x => x.Id == userId)
+            .Where(x => x.Id == userId && !x.Locked)
             .Select(x => (string?)x.Email)
             .SingleOrDefaultAsync(ct);
 }
@@ -247,6 +296,7 @@ public static class IdentityModule
         services.AddModuleDbContext<IdentityDbContext>("identity");
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
+        services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
         services.AddScoped<AccountService>();

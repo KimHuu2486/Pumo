@@ -3,6 +3,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { isNativeMobile } from './runtime';
+import { captureSePayOAuthCallbackFromUrl } from './sepay-oauth';
 
 const ROOT_HASHES = new Set([
   '',
@@ -56,6 +57,17 @@ export function initializeNativeMobileShell(): void {
         /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
           undefined,
       );
+    },
+  );
+
+  void CapacitorApp.addListener(
+    'appUrlOpen',
+    /** Handles OS deep-link callbacks such as `vn.pumo.finance://oauth/sepay`. @param event Incoming URL payload. @returns No value. */ ({
+      url,
+    }) => {
+      if (captureSePayOAuthCallbackFromUrl(url)) {
+        window.location.hash = '#/wallets/sources';
+      }
     },
   );
 }

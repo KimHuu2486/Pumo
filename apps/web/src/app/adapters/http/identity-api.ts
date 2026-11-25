@@ -1,6 +1,7 @@
 /** Purpose: Encapsulate Identity & Moderation bounded-context HTTP API calls. */
 import { api } from '../../data/api-client';
 import type { LocalAccount, ModAction } from '../../models/index';
+import { detectDeviceLabel } from '../../platform/device-label';
 
 const IDENTITY_BASE = '/api/v1/identity';
 const MOD_BASE = '/api/v1/mod';
@@ -18,6 +19,14 @@ export interface ApiProfileDto {
 export interface ApiLoginResponse {
   accessToken: string;
   expiresAt: string;
+}
+
+export interface ApiActiveSessionDto {
+  id: string;
+  deviceLabel: string;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
 }
 
 interface ApiModHistoryDto {
@@ -64,15 +73,17 @@ export async function fetchProfile(token: string): Promise<LocalAccount> {
  * @param moderator Whether to sign in through the moderator portal.
  * @returns Result of type `Promise<ApiLoginResponse>`.
  */
-export function loginWithEmail(
+export async function loginWithEmail(
   email: string,
   password: string,
   moderator: boolean,
 ): Promise<ApiLoginResponse> {
+  const deviceLabel = await detectDeviceLabel();
   return api<ApiLoginResponse>(`${IDENTITY_BASE}/login`, '', 'POST', {
     email,
     password,
     moderator,
+    deviceLabel,
   });
 }
 
@@ -80,9 +91,13 @@ export function loginWithEmail(
  * @param credential Google ID token returned by Google Identity Services.
  * @returns Result of type `Promise<ApiLoginResponse>`.
  */
-export function loginWithGoogle(credential: string): Promise<ApiLoginResponse> {
+export async function loginWithGoogle(
+  credential: string,
+): Promise<ApiLoginResponse> {
+  const deviceLabel = await detectDeviceLabel();
   return api<ApiLoginResponse>(`${IDENTITY_BASE}/google`, '', 'POST', {
     credential,
+    deviceLabel,
   });
 }
 
@@ -141,6 +156,36 @@ export function logoutSession(
   allDevices: boolean,
 ): Promise<void> {
   return api(`${IDENTITY_BASE}/logout`, token, 'POST', { allDevices });
+}
+
+/** Lists all active non-revoked sessions owned by the authenticated account.
+ * @param token Session token for the authenticated request.
+ * @returns Active sessions ordered from newest to oldest.
+ */
+export function fetchActiveSessions(
+  token: string,
+): Promise<ApiActiveSessionDto[]> {
+  return api<ApiActiveSessionDto[]>(`${IDENTITY_BASE}/sessions`, token);
+}
+
+/** Revokes one specific session owned by the authenticated account.
+ * @param token Session token for the authenticated request.
+ * @param sessionId Target session UUID to revoke.
+ * @returns Promise settling when the session is revoked.
+ */
+export function revokeActiveSession(
+  token: string,
+  sessionId: string,
+): Promise<void> {
+  return api(`${IDENTITY_BASE}/sessions/${sessionId}`, token, 'DELETE');
+}
+
+/** Revokes all other active sessions while keeping the caller's current session active.
+ * @param token Session token for the authenticated request.
+ * @returns Promise settling when all other sessions are revoked.
+ */
+export function revokeOtherActiveSessions(token: string): Promise<void> {
+  return api(`${IDENTITY_BASE}/sessions?keepCurrent=true`, token, 'DELETE');
 }
 
 /** Updates the authenticated user's password and revokes sessions.

@@ -15,6 +15,25 @@ public interface IPasswordHasherPort
     bool Verify(string scope, string hashedSecret, string candidate);
 }
 
+/// <summary>Verified Google OpenID Connect identity claims resolved by Infrastructure.</summary>
+public sealed record GoogleIdentityPayload(
+    string Subject,
+    string Email,
+    string? Name,
+    bool EmailVerified,
+    string? HostedDomain);
+
+/// <summary>Raised when an upstream OAuth/OIDC key discovery or verification endpoint is unreachable.</summary>
+public sealed class ExternalAuthUnavailableException(Exception cause)
+    : Exception("External authentication provider is temporarily unavailable.", cause);
+
+/// <summary>Outbound port verifying Google ID tokens outside the HTTP presentation layer.</summary>
+public interface IGoogleTokenVerifier
+{
+    /// <summary>Validates a Google ID token for the configured client audience, returning null when invalid.</summary>
+    Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default);
+}
+
 /// <summary>Persistence port for Identity aggregates, sessions, OTP challenges and moderation logs.</summary>
 public interface IIdentityStore
 {
@@ -29,14 +48,18 @@ public interface IIdentityStore
     Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct);
     Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct);
     Task AddChallengeAsync(Otp challenge, CancellationToken ct);
+    Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct);
 
     Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct);
     Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct);
     Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct);
 
     Task AddSessionAsync(Session session, CancellationToken ct);
+    Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
     Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct);
     Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct);
+    Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct);
+    Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct);
 
     Task<List<AccountSummary>> SearchUsersAsync(string normalizedQuery, CancellationToken ct);
     Task AddModActionAsync(ModAction action, CancellationToken ct);
@@ -54,6 +77,7 @@ public sealed class SessionService(
     IPasswordHasherPort hasher)
 {
     private const int EmailLockNamespace = 11;
+    private static string? dummyPasswordHash;
 
     /// <summary>Validates credentials and creates a revocable session.</summary>
     public async Task<SessionSummary?> LoginAsync(
@@ -72,16 +96,53 @@ public sealed class SessionService(
         return await unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
         {
             await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            var now = clock.GetUtcNow();
             var account = await store.FindAccountByEmailAsync(email, token);
             var expectedRole = moderator ? AccountRole.Mod : AccountRole.User;
-            if (account is null || account.Locked || account.Role != expectedRole ||
-                !hasher.Verify(email, account.PasswordHash, password))
+            var candidateHash = account is { PasswordHash.Length: > 0 }
+                ? account.PasswordHash
+                : (dummyPasswordHash ??= hasher.Hash("dummy@pumo.invalid", "Pumo!TimingGuard2026"));
+            var passwordValid = hasher.Verify(email, candidateHash, password);
+            if (account is null || account.Locked || account.Role != expectedRole)
             {
                 return null;
             }
 
+            if (account.IsLockedOutAt(now))
+            {
+                throw new IdentityRuleException("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.");
+            }
+
+            if (!passwordValid)
+            {
+                account.RecordFailedLogin(now);
+                await store.SaveChangesAsync(token);
+                return null;
+            }
+
+            account.ClearLoginFailures();
             return await IssueSessionAsync(account, deviceId, token);
         }, ct: ct);
+    }
+
+    /// <summary>Lists active non-revoked sessions owned by the caller.</summary>
+    public async Task<IReadOnlyList<ActiveSessionSummary>> ListActiveAsync(
+        Guid accountId,
+        Guid currentSessionId,
+        CancellationToken ct = default)
+    {
+        var sessions = await store.ListActiveSessionsAsync(accountId, clock.GetUtcNow(), ct);
+        return sessions
+            .OrderByDescending(s => s.Id == currentSessionId)
+            .ThenByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.ExpiresAt)
+            .Select(s => new ActiveSessionSummary(
+                s.Id,
+                string.IsNullOrWhiteSpace(s.DeviceLabel) ? "Trình duyệt Web" : s.DeviceLabel,
+                s.CreatedAt,
+                s.ExpiresAt,
+                s.Id == currentSessionId))
+            .ToList();
     }
 
     public Task<SessionSummary?> LoginGoogleAsync(string subject, string email, string? displayName,
@@ -122,13 +183,24 @@ public sealed class SessionService(
         {
             Id = Guid.NewGuid(),
             AccountId = account.Id,
+            CreatedAt = now,
             ExpiresAt = now.AddDays(account.Role == AccountRole.Mod ? 1 : 30)
         };
 
         if (!string.IsNullOrEmpty(deviceId))
         {
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)));
-            var known = await store.FindKnownDeviceAsync(account.Id, hash, token);
+            var scopedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.device.v1:{account.Id:N}:{deviceId}")));
+            var known = await store.FindKnownDeviceAsync(account.Id, scopedHash, token);
+            if (known is null)
+            {
+                var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)));
+                known = await store.FindKnownDeviceAsync(account.Id, legacyHash, token);
+                if (known is not null)
+                {
+                    known.DeviceHash = scopedHash;
+                }
+            }
+
             if (known is null)
             {
                 var hasPreviousDevice = await store.HasAnyKnownDeviceAsync(account.Id, token);
@@ -136,7 +208,7 @@ public sealed class SessionService(
                 {
                     Id = Guid.NewGuid(),
                     AccountId = account.Id,
-                    DeviceHash = hash,
+                    DeviceHash = scopedHash,
                     FirstSeenAt = now,
                     LastSeenAt = now
                 };
@@ -178,6 +250,14 @@ public sealed class SessionService(
     /// <summary>Revokes a single session or all active sessions owned by the account.</summary>
     public Task<int> RevokeAsync(Guid accountId, Guid? sessionId, CancellationToken ct = default) =>
         store.RevokeSessionsAsync(accountId, sessionId, clock.GetUtcNow(), ct);
+
+    /// <summary>Records human-readable device metadata and creation timestamp for a newly issued session.</summary>
+    public Task RecordSessionDeviceAsync(Guid accountId, Guid sessionId, string deviceLabel, CancellationToken ct = default) =>
+        store.UpdateSessionMetadataAsync(accountId, sessionId, deviceLabel, clock.GetUtcNow(), ct);
+
+    /// <summary>Revokes all active sessions owned by the account except the specified current session.</summary>
+    public Task<int> RevokeOthersAsync(Guid accountId, Guid keepSessionId, CancellationToken ct = default) =>
+        store.RevokeOtherSessionsAsync(accountId, keepSessionId, clock.GetUtcNow(), ct);
 }
 
 /// <summary>Application service managing OTP verification challenges for registration and password recovery.</summary>
@@ -207,7 +287,7 @@ public sealed class VerificationService(
             InputRules.Name.ValidateAndThrow(name);
         }
 
-        return await unitOfWork.ExecuteInTransactionAsync<VerificationCode?>(async token =>
+        var created = await unitOfWork.ExecuteInTransactionAsync<(Guid ChallengeId, VerificationCode Issued)?>(async token =>
         {
             await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
             var exists = await store.EmailExistsAsync(email, token);
@@ -224,15 +304,22 @@ public sealed class VerificationService(
             var now = clock.GetUtcNow();
             if (await store.CountChallengesSinceAsync(email, now.AddMinutes(-15), token) >= 3)
             {
+                // Return null silently on password reset so 4th+ reset requests do not reveal account existence via 422 vs 204.
+                if (reset)
+                {
+                    return null;
+                }
+
                 throw new IdentityRuleException("Đã đạt giới hạn gửi mã xác thực.");
             }
 
             var purpose = reset ? "reset" : "register";
             await store.InvalidateActiveChallengesAsync(email, purpose, token);
             var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+            var challengeId = Guid.NewGuid();
             await store.AddChallengeAsync(new Otp
             {
-                Id = Guid.NewGuid(),
+                Id = challengeId,
                 Email = email,
                 Purpose = purpose,
                 CodeHash = hasher.Hash(email, code),
@@ -243,10 +330,34 @@ public sealed class VerificationService(
             }, token);
 
             await store.SaveChangesAsync(token);
-            var issued = new VerificationCode(email, code);
-            if (deliver is not null) await deliver(issued, token);
-            return issued;
+            return (challengeId, new VerificationCode(email, code));
         }, ct: ct);
+
+        if (created is null)
+        {
+            return null;
+        }
+
+        if (deliver is not null)
+        {
+            try
+            {
+                // Deliver OTP email strictly outside DB transactions and advisory locks.
+                await deliver(created.Value.Issued, ct);
+            }
+            catch
+            {
+                await unitOfWork.ExecuteInTransactionAsync(async cleanupCt =>
+                {
+                    await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, cleanupCt);
+                    await store.RemoveChallengeAsync(created.Value.ChallengeId, cleanupCt);
+                    await store.SaveChangesAsync(cleanupCt);
+                }, ct: CancellationToken.None);
+                throw;
+            }
+        }
+
+        return created.Value.Issued;
     }
 
     /// <summary>Validates an OTP code and completes registration or password reset atomically.</summary>
@@ -285,6 +396,7 @@ public sealed class VerificationService(
             if (reset && account is not null)
             {
                 account.PasswordHash = hasher.Hash(email, newPassword!);
+                account.ClearLoginFailures();
                 await sessions.RevokeAsync(account.Id, null, token);
             }
             else if (!reset && account is null)

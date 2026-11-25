@@ -7,3 +7,4 @@ references
 pnpm-lock.yaml
 .work
 apps/web/ios/App/App/Assets.xcassets/
+apps/web/public/_headers

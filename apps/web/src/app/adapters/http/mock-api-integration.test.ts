@@ -182,10 +182,60 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       'Cà phê sáng mới nhất',
     );
 
-    // 2. Reload from saved token
+    // 2. Reload from saved token & verify active device sessions listing/revocation
     const reloaded = await gateway.load();
     expect(reloaded.account?.id).toBe(SEED_IDS.userId);
     expect(reloaded.ledger?.transactions).toHaveLength(5);
+
+    const secondDeviceLogin = await fetch('/api/v1/identity/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        moderator: false,
+        deviceLabel: 'Safari trên iPhone',
+      }),
+    });
+    expect(secondDeviceLogin.status).toBe(200);
+
+    const sessionsBefore = await fetch('/api/v1/identity/sessions', {
+      headers: { Authorization: `Bearer ${reloaded.token}` },
+    }).then(
+      /** Parses JSON session list. @param res HTTP response. @returns Parsed array. */ (
+        res,
+      ) =>
+        res.json() as Promise<
+          Array<{ id: string; deviceLabel: string; isCurrent: boolean }>
+        >,
+    );
+    expect(sessionsBefore).toHaveLength(2);
+    expect(
+      sessionsBefore.some(
+        /** Checks for Safari on iPhone label. @param item Session DTO. @returns Match flag. */ (
+          item,
+        ) => item.deviceLabel === 'Safari trên iPhone' && !item.isCurrent,
+      ),
+    ).toBe(true);
+
+    const revokeOther = await gateway.dispatchAccount(
+      { type: 'account.revokeSession', scope: 'others' },
+      reloaded,
+    );
+    expect(revokeOther.result.error).toBeUndefined();
+
+    const sessionsAfter = await fetch('/api/v1/identity/sessions', {
+      headers: { Authorization: `Bearer ${reloaded.token}` },
+    }).then(
+      /** Parses JSON session list after revocation. @param res HTTP response. @returns Parsed array. */ (
+        res,
+      ) =>
+        res.json() as Promise<
+          Array<{ id: string; deviceLabel: string; isCurrent: boolean }>
+        >,
+    );
+    expect(sessionsAfter).toHaveLength(1);
+    expect(sessionsAfter[0]?.isCurrent).toBe(true);
 
     // 3. Post-login hydrate fault -> retry load() never re-sends POST /identity/login
     await mockControl('/__mock/reset', 'POST', {

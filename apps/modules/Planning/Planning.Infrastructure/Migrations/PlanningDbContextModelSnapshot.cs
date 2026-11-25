@@ -165,6 +165,8 @@ namespace Pumo.Planning.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UserId", "Status");
+
                     b.ToTable("goals", "planning", t =>
                         {
                             t.HasCheckConstraint("valid_goal", " \"TargetVnd\" > 0 AND \"SavedVnd\" >= 0 AND \"SpentVnd\" >= 0 ");

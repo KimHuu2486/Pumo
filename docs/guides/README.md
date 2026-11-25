@@ -2,6 +2,7 @@
 
 - [Kiến trúc và vận hành Pumo](architecture-guide.md)
 - [Hợp đồng dữ liệu frontend và backend](api-contract-guide.md)
+- [Tích hợp và kiểm thử Frontend API Mode](frontend-api-integration-guide.md)
 - [Quy trình Git](git-workflow.md)
 - [Commit convention](commit-convention.md)
 - [Đặt tên branch](branch-naming.md)
@@ -10,6 +11,7 @@
 - [Code style](code-style.md)
 - [Viết tài liệu](documentation-style.md)
 - [Kiểm thử](testing-guide.md)
+- [Kiểm thử Pumi (U501–U506)](pumi-testing-guide.md)
 - [Sử dụng AI](ai-usage-guide.md)
 - [Nộp bài](submission-guide.md)
 

@@ -9,6 +9,28 @@ from pathlib import Path
 from reporting import ast_nodes, load_config, local_path
 
 
+TEMPLATE2_TABLE_WIDTHS = {
+    ("Thực thể", "Loại", "Thuộc tính chính", "Ý nghĩa nghiệp vụ"): (27, 9, 30, 34),
+    ("Quan hệ", "Thực thể tham gia", "Bản số", "Diễn giải ngữ nghĩa & Ràng buộc"): (19, 23, 16, 42),
+    ("Tầng", "Trách nhiệm"): (24, 76),
+    ("Module", "Epic", "Trách nhiệm"): (22, 13, 65),
+    ("Mẫu thiết kế", "Vị trí áp dụng trong Pumo", "Lý do chọn"): (23, 38, 39),
+    ("Thành phần", "Công nghệ"): (29, 71),
+    ("STT", "Thao tác", "Phạm vi", "Ràng buộc", "Mô tả"): (7, 29, 11, 20, 33),
+    ("STT", "Tên", "Phạm vi", "Ràng buộc", "Mô tả"): (7, 23, 11, 29, 30),
+    ("Schema", "Bảng", "Dữ liệu lưu trữ"): (18, 32, 50),
+    ("STT", "Tên thuộc tính", "Kiểu dữ liệu", "Khóa", "Ràng buộc và giá trị", "Diễn giải"): (7, 25, 16, 7, 23, 22),
+    ("Vai trò", "Từ 768 px", "Dưới 768 px", "Độ đậm"): (40, 22, 22, 16),
+}
+
+TEMPLATE2_TABLE_CAPTIONS = {
+    ("Tầng", "Trách nhiệm"): "Các tầng bên trong mỗi module nghiệp vụ",
+    ("Module", "Epic", "Trách nhiệm"): "Trách nhiệm các module nghiệp vụ theo Epic",
+    ("Mẫu thiết kế", "Vị trí áp dụng trong Pumo", "Lý do chọn"): "Các mẫu thiết kế áp dụng ở tầng server",
+    ("Schema", "Bảng", "Dữ liệu lưu trữ"): "Danh sách các bảng dữ liệu theo schema",
+}
+
+
 def document_metadata(root: Path, stem: str, content: str, *, template_key: str = "template0") -> str:
     """Add trusted cover data without losing existing front matter.
 
@@ -139,10 +161,11 @@ def decorate_requirements_table(table: list) -> None:
                 group_cell[0][1].append('requirement-group')
 
 
-def decorate_document(document: dict, stem: str, *, headings: bool = True) -> None:
+def decorate_document(document: dict, stem: str, *, headings: bool = True, template_key: str | None = None) -> None:
     """Decorate headings, tables and figures in document for stem. Returns: None; edits AST in place.
 
     headings controls visual spans; Markdown keeps its original numbered headings.
+    template_key selects any template-specific presentation rules.
     """
     caption_number = 0
     figure_number = 0
@@ -218,7 +241,13 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
                 title = section.partition(" ")[2] or section
             else:
                 variant = "table-data"
-                title = section.partition(" ")[2] or section
+                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
+                custom_caption = (
+                    TEMPLATE2_TABLE_CAPTIONS.get(header_cells)
+                    if template_key == "template2" and stem == "report"
+                    else None
+                )
+                title = custom_caption or section.partition(" ")[2] or section
             attrs[1].append(variant)
             if not caption[1]:
                 caption[1] = [{"t": "Plain", "c": [
@@ -258,6 +287,12 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True) -> No
                               for width in (0.07, 0.52, 0.16, 0.25)]
                 colspec[0][0] = {"t": "AlignCenter"}
                 colspec[2][0] = {"t": "AlignCenter"}
+            if template_key == "template2" and stem == "report" and len(head[1]) == 1:
+                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1])
+                widths = TEMPLATE2_TABLE_WIDTHS.get(header_cells)
+                if widths and len(widths) == len(colspec):
+                    colspec[:] = [[alignment, {"t": "ColWidth", "c": nextafter(width / 100, inf)}]
+                                  for (alignment, _), width in zip(colspec, widths)]
         elif kind == "CodeBlock" and stem == "commit-history":
             node["c"][0][1].append("git-full-log")
         elif kind == "Code" and node["c"][1] in ("<br>", "<br/>", "<br />"):

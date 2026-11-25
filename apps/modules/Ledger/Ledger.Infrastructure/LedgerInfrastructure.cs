@@ -26,10 +26,8 @@ public sealed class LedgerDbContext(
         var source = model.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
-        source.Property(x => x.BalanceSyncMode)
-            .HasConversion(mode => BalanceSyncModeCodes.Format(mode), code => BalanceSyncModeCodes.Parse(code))
-            .HasDefaultValue(BalanceSyncMode.Authoritative);
         source.HasAlternateKey(x => new { x.UserId, x.Id });
+        source.HasIndex(x => x.ArchivedAt);
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
         source.HasIndex(x => new { x.Provider, x.ProviderAccountId }).IsUnique();
 
@@ -46,6 +44,7 @@ public sealed class LedgerDbContext(
             table.HasCheckConstraint("valid_goal_link", """ "GoalId" IS NULL OR ("IsExpense" AND "PurposeWalletId" IS NULL AND "TransferId" IS NULL) """);
         });
         entry.HasIndex(x => new { x.SourceWalletId, x.ProviderEventId }).IsUnique();
+        entry.HasIndex(x => new { x.UserId, x.CreatedAt });
         entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id });
         entry.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         entry.HasIndex(x => new { x.TransferId, x.IsExpense }).IsUnique();
@@ -97,7 +96,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
                 .SetProperty(x => x.Name, "Ví đã xóa")
                 .SetProperty(x => x.Provider, (string?)null)
                 .SetProperty(x => x.ProviderAccountId, (string?)null)
-                .SetProperty(x => x.BalanceSyncMode, BalanceSyncMode.Authoritative), ct);
+                .SetProperty(x => x.BalanceVnd, x => x.BalanceVnd < 0 ? 0 : x.BalanceVnd), ct);
 
     public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>
         ActiveSources.Where(x => x.UserId == userId && (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow())).SumAsync(x => x.BalanceVnd, ct);
@@ -123,8 +122,10 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
         await db.SourceWallets.Select(x => x.UserId).Distinct().ToListAsync(ct);
 
     public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct) =>
-        db.Entries.CountAsync(
-            x => x.UserId == userId && x.ProviderEventId != null && !x.IsClassified && x.TransferId == null, ct);
+        (from entry in db.Entries
+         join source in ActiveSources on new { entry.UserId, Id = entry.SourceWalletId } equals new { source.UserId, source.Id }
+         where entry.UserId == userId && entry.ProviderEventId != null && !entry.IsClassified && entry.TransferId == null
+         select entry.Id).CountAsync(ct);
 
     public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct) =>
         db.PurposeWallets.AnyAsync(x => x.UserId == userId && x.Id == purposeId && x.IsActive, ct);
@@ -204,7 +205,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .OrderBy(x => x.Name)
             .Select(x => new WalletSummary(
                 x.Id, x.Name, x.BalanceVnd, x.Provider, x.AwaitingReconciliation,
-                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil, BalanceSyncModeCodes.Format(x.BalanceSyncMode)))
+                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil))
             .ToListAsync(ct);
 
     public Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct) =>
@@ -278,6 +279,24 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
         CancellationToken ct) =>
         db.Entries.AsNoTracking()
             .Where(x => x.UserId == userId && x.TransferId == null && x.OccurredAt >= fromUtc && x.OccurredAt < untilUtc)
+            .GroupBy(x => new { x.PurposeWalletId, x.GoalId, x.IsExpense })
+            .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd)))
+            .ToListAsync(ct);
+
+    public Task<List<SpendingGroup>> AggregateScopedReportAsync(
+        Guid userId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset untilUtc,
+        Guid? sourceWalletId,
+        Guid? purposeWalletId,
+        CancellationToken ct) =>
+        db.Entries.AsNoTracking()
+            .Where(x => x.UserId == userId &&
+                        x.TransferId == null &&
+                        x.OccurredAt >= fromUtc &&
+                        x.OccurredAt < untilUtc &&
+                        (!sourceWalletId.HasValue || x.SourceWalletId == sourceWalletId.Value) &&
+                        (!purposeWalletId.HasValue || x.PurposeWalletId == purposeWalletId.Value))
             .GroupBy(x => new { x.PurposeWalletId, x.GoalId, x.IsExpense })
             .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd)))
             .ToListAsync(ct);

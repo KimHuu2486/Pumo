@@ -2,7 +2,7 @@
 
 ## Sơ đồ dữ liệu
 
-Pumo lưu dữ liệu trong PostgreSQL 18, cơ sở dữ liệu `pumo`. Mỗi module của API sở hữu một schema riêng và quản lý bảng của mình bằng migration EF Core, nên cơ sở dữ liệu gồm 6 schema với 22 bảng. Sơ đồ dưới đây được lập từ các migration EF Core của nhóm và thể hiện mọi bảng, cột, khóa chính, khóa ngoại cùng các tham chiếu giữa module.
+Pumo lưu dữ liệu trong PostgreSQL 18, cơ sở dữ liệu `pumo`. Mỗi module của API sở hữu một schema riêng và quản lý bảng của mình bằng migration EF Core, nên cơ sở dữ liệu gồm 6 schema với 23 bảng. Sơ đồ dưới đây được lập từ các migration EF Core của nhóm và thể hiện mọi bảng, cột, khóa chính, khóa ngoại cùng các tham chiếu giữa module.
 
 ![Sơ đồ dữ liệu tổng thể của Pumo](assets/vn-45-data-erd.png)
 
@@ -18,7 +18,7 @@ Danh sách bảng theo schema:
 | Schema          | Bảng                       | Dữ liệu lưu trữ                                                                                                   |
 | --------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `identity`      | `accounts`                 | Lưu tài khoản người dùng (`User`) và kiểm duyệt viên (`Mod`) của Pumo.                                            |
-| `identity`      | `sessions`                 | Lưu phiên đăng nhập để thu hồi từng phiên hoặc toàn bộ thiết bị.                                                  |
+| `identity`      | `sessions`                 | Lưu phiên đăng nhập kèm nhãn thiết bị và thời điểm tạo để liệt kê, thu hồi từng thiết bị hoặc toàn bộ phiên.      |
 | `identity`      | `known_devices`            | Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới.                                     |
 | `identity`      | `otp_challenges`           | Lưu mã OTP xác minh khi đăng ký tài khoản hoặc đặt lại mật khẩu.                                                  |
 | `identity`      | `mod_actions`              | Nhật ký bất biến các lần kiểm duyệt viên khóa hoặc mở khóa tài khoản người dùng.                                  |
@@ -39,6 +39,7 @@ Danh sách bảng theo schema:
 | `notifications` | `email_deliveries`         | Theo dõi việc gửi email ra ngoài cho một thông báo.                                                               |
 | `notifications` | `notification_preferences` | Lưu lựa chọn bật, tắt email theo từng loại thông báo.                                                             |
 | `pumi`          | `drafts`                   | Lưu bản nháp giao dịch Pumi nhận diện từ văn bản hoặc ảnh hóa đơn, chờ người dùng xác nhận.                       |
+| `pumi`          | `interactions`             | Lưu lịch sử tương tác trợ lý Pumi không tạo bản nháp (hỏi đáp số dư, thu chi, so sánh kỳ, gợi ý ngân sách).       |
 
 ## Đặc tả dữ liệu
 
@@ -48,7 +49,7 @@ Quy ước chung cho mọi bảng:
 - Khóa chính dùng kiểu `uuid`. Bảng không có khóa riêng dùng khóa chính ghép, ví dụ `budget_plan_versions` (`UserId`, `EffectiveFrom`).
 - Số tiền lưu kiểu `bigint` theo đơn vị đồng (VND), không có phần thập phân; tên cột kết thúc bằng `Vnd`.
 - Thời điểm lưu kiểu `timestamptz` (`timestamp with time zone`) theo giờ UTC; ngày nghiệp vụ lưu kiểu `date`.
-- Giá trị liệt kê (vai trò, trạng thái, tần suất…) lưu kiểu chuỗi; tập mã hợp lệ ghi trong cột _Ràng buộc và giá trị_ và do tầng ứng dụng kiểm tra. Giá trị mặc định cũng do ứng dụng gán khi tạo bản ghi, trừ `recurring.schedules.Status` và `ledger.source_wallets.BalanceSyncMode` có giá trị mặc định ở CSDL.
+- Giá trị liệt kê (vai trò, trạng thái, tần suất…) lưu kiểu chuỗi; tập mã hợp lệ ghi trong cột _Ràng buộc và giá trị_ và do tầng ứng dụng kiểm tra. Giá trị mặc định cũng do ứng dụng gán khi tạo bản ghi, trừ `recurring.schedules.Status` có giá trị mặc định ở CSDL.
 - Cột `RequestId` là khóa idempotency: cùng một yêu cầu gửi lại nhiều lần chỉ tạo một bản ghi nhờ ràng buộc Unique.
 - Ràng buộc ghi _kiểm tra ở tầng nghiệp vụ_ hoặc _kiểm tra ở tầng ứng dụng_ do domain hoặc bộ kiểm tra đầu vào bảo đảm. Not Null, Unique, CHECK, khóa chính và khóa ngoại do cơ sở dữ liệu bảo đảm.
 
@@ -58,26 +59,30 @@ Quy ước chung cho mọi bảng:
 
 `identity.accounts` — Lưu tài khoản người dùng (`User`) và kiểm duyệt viên (`Mod`) của Pumo.
 
-| STT | Tên thuộc tính  | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị        | Diễn giải                                                                                         |
-| --- | --------------- | ------------ | ---- | --------------------------- | ------------------------------------------------------------------------------------------------- |
-| 1   | `Id`            | `uuid`       | PK   | Not Null                    | Mã định danh tài khoản.                                                                           |
-| 2   | `Email`         | `text`       |      | Not Null; Unique            | Email đăng nhập; mỗi email chỉ thuộc một tài khoản.                                               |
-| 3   | `Name`          | `text`       |      | Not Null                    | Họ tên hiển thị.                                                                                  |
-| 4   | `GoogleSubject` | `text`       |      | Nullable; Unique            | Mã định danh tài khoản Google (claim `sub`) khi đăng nhập bằng Google; Null nếu chưa dùng Google. |
-| 5   | `PasswordHash`  | `text`       |      | Not Null                    | Mật khẩu đã băm bằng PBKDF2; không lưu mật khẩu gốc.                                              |
-| 6   | `Role`          | `text`       |      | Not Null; `User` hoặc `Mod` | Vai trò của tài khoản.                                                                            |
-| 7   | `Locked`        | `boolean`    |      | Not Null                    | True khi kiểm duyệt viên khóa tài khoản; chỉ áp dụng cho `User`.                                  |
+| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị        | Diễn giải                                                                                         |
+| --- | --------------------- | ------------- | ---- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | `Id`                  | `uuid`        | PK   | Not Null                    | Mã định danh tài khoản.                                                                           |
+| 2   | `Email`               | `text`        |      | Not Null; Unique            | Email đăng nhập; mỗi email chỉ thuộc một tài khoản.                                               |
+| 3   | `Name`                | `text`        |      | Not Null                    | Họ tên hiển thị.                                                                                  |
+| 4   | `GoogleSubject`       | `text`        |      | Nullable; Unique            | Mã định danh tài khoản Google (claim `sub`) khi đăng nhập bằng Google; Null nếu chưa dùng Google. |
+| 5   | `PasswordHash`        | `text`        |      | Not Null                    | Mật khẩu đã băm bằng PBKDF2; không lưu mật khẩu gốc.                                              |
+| 6   | `Role`                | `text`        |      | Not Null; `User` hoặc `Mod` | Vai trò của tài khoản.                                                                            |
+| 7   | `Locked`              | `boolean`     |      | Not Null                    | True khi kiểm duyệt viên khóa tài khoản; chỉ áp dụng cho `User`.                                  |
+| 8   | `FailedLoginAttempts` | `integer`     |      | Not Null; mặc định `0`      | Số lần nhập sai mật khẩu liên tiếp; đạt 5 lần sẽ kích hoạt khóa tạm thời 15 phút.                 |
+| 9   | `LockoutUntil`        | `timestamptz` |      | Nullable                    | Mốc thời điểm hết hạn khóa tạm đăng nhập do nhập sai quá 5 lần; Null nếu không bị khóa tạm.       |
 
 #### Bảng sessions
 
-`identity.sessions` — Lưu phiên đăng nhập để thu hồi từng phiên hoặc toàn bộ thiết bị.
+`identity.sessions` — Lưu phiên đăng nhập kèm tên thiết bị để liệt kê và thu hồi từng phiên hoặc toàn bộ thiết bị.
 
-| STT | Tên thuộc tính | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                   | Diễn giải                                                      |
-| --- | -------------- | ------------- | ---- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 1   | `Id`           | `uuid`        | PK   | Not Null                                                               | Mã phiên, trùng claim `sid` trong JWT.                         |
-| 2   | `AccountId`    | `uuid`        | FK   | Not Null; FK → `accounts.Id`, xóa theo tài khoản (Cascade); có chỉ mục | Tài khoản sở hữu phiên.                                        |
-| 3   | `ExpiresAt`    | `timestamptz` |      | Not Null                                                               | Thời điểm phiên hết hạn: 30 ngày với `User`, 1 ngày với `Mod`. |
-| 4   | `RevokedAt`    | `timestamptz` |      | Nullable                                                               | Thời điểm phiên bị thu hồi; Null nếu phiên còn hiệu lực.       |
+| STT | Tên thuộc tính | Kiểu dữ liệu   | Khóa | Ràng buộc và giá trị                                                   | Diễn giải                                                             |
+| --- | -------------- | -------------- | ---- | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1   | `Id`           | `uuid`         | PK   | Not Null                                                               | Mã phiên, trùng claim `sid` trong JWT.                                |
+| 2   | `AccountId`    | `uuid`         | FK   | Not Null; FK → `accounts.Id`, xóa theo tài khoản (Cascade); có chỉ mục | Tài khoản sở hữu phiên.                                               |
+| 3   | `DeviceLabel`  | `varchar(120)` |      | Not Null; mặc định `'Trình duyệt Web'`                                 | Nhãn trình duyệt và hệ điều hành (ví dụ `Brave trên Windows`, `iOS`). |
+| 4   | `CreatedAt`    | `timestamptz`  |      | Not Null                                                               | Thời điểm tạo phiên đăng nhập.                                        |
+| 5   | `ExpiresAt`    | `timestamptz`  |      | Not Null                                                               | Thời điểm phiên hết hạn: 30 ngày với `User`, 1 ngày với `Mod`.        |
+| 6   | `RevokedAt`    | `timestamptz`  |      | Nullable                                                               | Thời điểm phiên bị thu hồi; Null nếu phiên còn hiệu lực.              |
 
 #### Bảng known_devices
 
@@ -141,14 +146,13 @@ Quy ước chung cho mọi bảng:
 | 10  | `UnlinkedAt`             | `timestamptz` |      | Nullable                                                                                                                 | Thời điểm ngắt liên kết gần nhất.                                                                                                                                                                                                                |
 | 11  | `BalanceConfirmedAt`     | `timestamptz` |      | Nullable                                                                                                                 | Mốc số dư được ngân hàng xác nhận gần nhất.                                                                                                                                                                                                      |
 | 12  | `AwaitingReconciliation` | `boolean`     |      | Not Null                                                                                                                 | True khi phát hiện lệch số dư, ví cần đối soát lại.                                                                                                                                                                                              |
-| 13  | `BalanceSyncMode`        | `text`        |      | Not Null; `authoritative` hoặc `delta`; giá trị mặc định ở CSDL là `authoritative`                                       | Chế độ đồng bộ số dư của ví liên kết: `authoritative` lấy số dư `accumulated` từ ngân hàng; `delta` dùng số dư khởi tạo ban đầu rồi tự cộng, trừ theo biến động mới khi ngân hàng không gửi `accumulated` realtime.                              |
-| 14  | `ExcludeBalanceUntil`    | `timestamptz` |      | Nullable                                                                                                                 | Số dư ví chưa tính vào tổng số dư khả dụng cho đến thời điểm này. Khi khôi phục một ví liên kết đang lưu trữ, giá trị là ngày kết thúc kỳ ngân sách hiện tại (hoặc vô thời hạn nếu chưa có kỳ) và được xóa khi đối soát xong; Null là luôn tính. |
-| 15  | `ArchivedAt`             | `timestamptz` |      | Nullable                                                                                                                 | Thời điểm lưu trữ ví; Null là ví đang hoạt động. Ví lưu trữ khôi phục được trong 30 ngày, quá hạn hệ thống tự xóa mềm.                                                                                                                           |
-| 16  | `DeletedAt`              | `timestamptz` |      | Nullable                                                                                                                 | Thời điểm xóa mềm ví.                                                                                                                                                                                                                            |
-| 17  | `Color`                  | `text`        |      | Not Null; Dạng `#RRGGBB`; mặc định `#00583B`                                                                             | Màu hiển thị của ví.                                                                                                                                                                                                                             |
-| 18  | `Icon`                   | `text`        |      | Not Null; Một trong `wallet`, `cash`, `bank`, `ewallet`, `food`, `shopping`, `home`, `travel`, `target`; mặc định `cash` | Biểu tượng của ví.                                                                                                                                                                                                                               |
+| 13  | `ExcludeBalanceUntil`    | `timestamptz` |      | Nullable                                                                                                                 | Số dư ví chưa tính vào tổng số dư khả dụng cho đến thời điểm này. Khi khôi phục một ví liên kết đang lưu trữ, giá trị là ngày kết thúc kỳ ngân sách hiện tại (hoặc vô thời hạn nếu chưa có kỳ) và được xóa khi đối soát xong; Null là luôn tính. |
+| 14  | `ArchivedAt`             | `timestamptz` |      | Nullable; Có chỉ mục                                                                                                     | Thời điểm lưu trữ ví; Null là ví đang hoạt động. Ví lưu trữ khôi phục được trong 30 ngày, quá hạn hệ thống tự xóa mềm.                                                                                                                           |
+| 15  | `DeletedAt`              | `timestamptz` |      | Nullable                                                                                                                 | Thời điểm xóa mềm ví.                                                                                                                                                                                                                            |
+| 16  | `Color`                  | `text`        |      | Not Null; Dạng `#RRGGBB`; mặc định `#00583B`                                                                             | Màu hiển thị của ví.                                                                                                                                                                                                                             |
+| 17  | `Icon`                   | `text`        |      | Not Null; Một trong `wallet`, `cash`, `bank`, `ewallet`, `food`, `shopping`, `home`, `travel`, `target`; mặc định `cash` | Biểu tượng của ví.                                                                                                                                                                                                                               |
 
-Ví thủ công được thêm, sửa, xóa và ghi giao dịch tay. Ví liên kết nhận biến động từ ngân hàng và người dùng không tự sửa số dư; với tài khoản không gửi `accumulated` realtime (`BalanceSyncMode = delta`), người dùng chỉ nhập số dư ban đầu một lần lúc khởi tạo liên kết để hệ thống tự cộng, trừ theo các giao dịch phát sinh sau mốc `LinkedAt`.
+Ví thủ công được thêm, sửa, xóa và ghi giao dịch tay. Ví liên kết nhận biến động từ ngân hàng và người dùng không tự sửa số dư; với tài khoản ngân hàng kết nối qua SePay (bỏ qua hoàn toàn trường `accumulated` vì API ngân hàng không trả số dư gốc), người dùng chỉ nhập hoặc xác nhận số dư ban đầu một lần lúc khởi tạo liên kết để hệ thống tự cộng, trừ theo các giao dịch phát sinh sau mốc `LinkedAt`.
 
 #### Bảng purpose_wallets
 
@@ -177,7 +181,7 @@ Ví thủ công được thêm, sửa, xóa và ghi giao dịch tay. Ví liên k
 | 5   | `AmountVnd`       | `bigint`      |      | Not Null; CHECK `valid_entry`: > 0                                                                                                       | Số tiền giao dịch (VND), luôn dương; chiều tiền do `IsExpense` quyết định.                |
 | 6   | `IsExpense`       | `boolean`     |      | Not Null; CHECK `valid_entry`: khoản thu không có `PurposeWalletId`                                                                      | True là khoản chi, False là khoản thu.                                                    |
 | 7   | `OccurredAt`      | `timestamptz` |      | Not Null                                                                                                                                 | Thời điểm phát sinh thực tế.                                                              |
-| 8   | `CreatedAt`       | `timestamptz` |      | Not Null                                                                                                                                 | Thời điểm hệ thống ghi nhận.                                                              |
+| 8   | `CreatedAt`       | `timestamptz` |      | Not Null; Chỉ mục (`UserId`, `CreatedAt`)                                                                                                | Thời điểm hệ thống ghi nhận (phục vụ kiểm tra hạn mức 200 giao dịch thủ công mỗi ngày).   |
 | 9   | `Note`            | `text`        |      | Nullable; Tối đa 500 ký tự (kiểm tra ở tầng ứng dụng)                                                                                    | Ghi chú.                                                                                  |
 | 10  | `ProviderEventId` | `text`        |      | Nullable; Unique (`SourceWalletId`, `ProviderEventId`)                                                                                   | Mã biến động từ ngân hàng; Null là giao dịch nhập tay. Ràng buộc chống ghi trùng webhook. |
 | 11  | `RequestId`       | `uuid`        |      | Nullable; Unique (`UserId`, `RequestId`)                                                                                                 | Khóa idempotency của yêu cầu nhập tay, chống tạo trùng khi gửi lại.                       |
@@ -192,18 +196,18 @@ Khoản chi chọn đúng một trong hai: ví mục đích hoặc mục tiêu. 
 
 `ledger.bank_connections` — Lưu kết nối OAuth 2.0 của từng người dùng với cổng ngân hàng SePay Open Banking.
 
-| STT | Tên thuộc tính          | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                             | Diễn giải                                                              |
-| --- | ----------------------- | ------------- | ---- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 1   | `Id`                    | `uuid`        | PK   | Not Null                                                                         | Mã kết nối.                                                            |
-| 2   | `UserId`                | `uuid`        |      | Not Null; Unique (`UserId`, `Provider`); Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu kết nối; mỗi người dùng một kết nối cho mỗi cổng.     |
-| 3   | `Provider`              | `text`        |      | Not Null; `sepay`                                                                | Mã cổng ngân hàng.                                                     |
-| 4   | `ProtectedAccessToken`  | `text`        |      | Not Null                                                                         | Access token đã mã hóa AES-256-GCM.                                    |
-| 5   | `ProtectedRefreshToken` | `text`        |      | Nullable                                                                         | Refresh token đã mã hóa AES-256-GCM.                                   |
-| 6   | `AccessTokenExpiresAt`  | `timestamptz` |      | Not Null                                                                         | Thời điểm access token hết hạn; hệ thống làm mới trước mốc này.        |
-| 7   | `WebhookSecret`         | `text`        |      | Not Null; Unique (`Provider`, `WebhookSecret`)                                   | Khóa API webhook riêng của người dùng, dùng xác thực biến động gửi về. |
-| 8   | `RemoteWebhookId`       | `text`        |      | Nullable                                                                         | Mã webhook đã đăng ký phía cổng ngân hàng.                             |
-| 9   | `ConnectedAt`           | `timestamptz` |      | Not Null                                                                         | Thời điểm kết nối.                                                     |
-| 10  | `UpdatedAt`             | `timestamptz` |      | Not Null                                                                         | Thời điểm cập nhật token gần nhất.                                     |
+| STT | Tên thuộc tính          | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                             | Diễn giải                                                                                                              |
+| --- | ----------------------- | ------------- | ---- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1   | `Id`                    | `uuid`        | PK   | Not Null                                                                         | Mã kết nối.                                                                                                            |
+| 2   | `UserId`                | `uuid`        |      | Not Null; Unique (`UserId`, `Provider`); Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu kết nối; mỗi người dùng một kết nối cho mỗi cổng.                                                     |
+| 3   | `Provider`              | `text`        |      | Not Null; `sepay`                                                                | Mã cổng ngân hàng.                                                                                                     |
+| 4   | `ProtectedAccessToken`  | `text`        |      | Not Null                                                                         | Access token đã mã hóa AES-256-GCM.                                                                                    |
+| 5   | `ProtectedRefreshToken` | `text`        |      | Nullable                                                                         | Refresh token đã mã hóa AES-256-GCM.                                                                                   |
+| 6   | `AccessTokenExpiresAt`  | `timestamptz` |      | Not Null                                                                         | Thời điểm access token hết hạn; hệ thống làm mới trước mốc này.                                                        |
+| 7   | `WebhookSecret`         | `text`        |      | Not Null; Unique (`Provider`, `WebhookSecret`)                                   | Khóa API webhook riêng của người dùng, dùng xác thực biến động gửi về.                                                 |
+| 8   | `RemoteWebhookId`       | `text`        |      | Nullable                                                                         | Mã webhook đã đăng ký phía cổng ngân hàng (hoặc danh sách mã phân tách bằng dấu phẩy khi đăng ký theo từng tài khoản). |
+| 9   | `ConnectedAt`           | `timestamptz` |      | Not Null                                                                         | Thời điểm kết nối.                                                                                                     |
+| 10  | `UpdatedAt`             | `timestamptz` |      | Not Null                                                                         | Thời điểm cập nhật token gần nhất.                                                                                     |
 
 ### Phân hệ planning (Epic 3 — Ngân sách & Mục tiêu tiết kiệm)
 
@@ -218,7 +222,7 @@ Khoản chi chọn đúng một trong hai: ví mục đích hoặc mục tiêu. 
 | 3   | `Cadence`       | `text`       |      | Not Null; `week` hoặc `month`                                                                  | Chu kỳ ngân sách: tuần hoặc tháng.                     |
 | 4   | `ItemsJson`     | `jsonb`      |      | Not Null; Mặc định `[]`                                                                        | Danh sách quy tắc phân bổ (cấu trúc ở ví dụ bên dưới). |
 
-Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân bổ `BudgetPlanRule` gồm đích (`TargetId`, `TargetType` là `purpose` hoặc `goal`), số tiền mỗi kỳ (`Amount`, 0–999.999.999), độ ưu tiên (`Priority` ≥ 0, số nhỏ cấp trước) và chế độ cấp tự động đầu kỳ (`Auto`):
+Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân bổ `BudgetPlanRule` gồm đích (`TargetId`, `TargetType` là `purpose` hoặc `goal`), số tiền mỗi kỳ (`Amount`, 0–10^15 VND ở API mode, 0–999.999.999 VND ở sandbox), độ ưu tiên (`Priority` ≥ 0, số nhỏ cấp trước) và chế độ cấp tự động đầu kỳ (`Auto`):
 
 ```json
 [
@@ -284,7 +288,7 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 | STT | Tên thuộc tính | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị                                                                                                       | Diễn giải                                             |
 | --- | -------------- | ------------ | ---- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | 1   | `Id`           | `uuid`       | PK   | Not Null                                                                                                                   | Mã mục tiêu.                                          |
-| 2   | `UserId`       | `uuid`       |      | Not Null; Tham chiếu logic `identity.accounts.Id`                                                                          | Tài khoản sở hữu mục tiêu.                            |
+| 2   | `UserId`       | `uuid`       |      | Not Null; Chỉ mục (`UserId`, `Status`); Tham chiếu logic `identity.accounts.Id`                                            | Tài khoản sở hữu mục tiêu.                            |
 | 3   | `Name`         | `text`       |      | Not Null; 1–100 ký tự (kiểm tra ở tầng nghiệp vụ)                                                                          | Tên mục tiêu.                                         |
 | 4   | `TargetVnd`    | `bigint`     |      | Not Null; CHECK `valid_goal`: > 0; không thấp hơn `SavedVnd` + `SpentVnd` khi sửa (kiểm tra ở tầng nghiệp vụ)              | Số tiền cần đạt (VND).                                |
 | 5   | `SavedVnd`     | `bigint`     |      | Not Null; CHECK `valid_goal`: ≥ 0                                                                                          | Số tiền đang dành cho mục tiêu (VND).                 |
@@ -325,7 +329,7 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 | STT | Tên thuộc tính       | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị                                                                                                                   | Diễn giải                                     |
 | --- | -------------------- | ------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | 1   | `Id`                 | `uuid`       | PK   | Not Null                                                                                                                               | Mã lịch.                                      |
-| 2   | `UserId`             | `uuid`       |      | Not Null; Tham chiếu logic `identity.accounts.Id`                                                                                      | Tài khoản sở hữu lịch.                        |
+| 2   | `UserId`             | `uuid`       |      | Not Null; Chỉ mục (`UserId`, `Status`); Tham chiếu logic `identity.accounts.Id`                                                        | Tài khoản sở hữu lịch.                        |
 | 3   | `Name`               | `text`       |      | Not Null; 1–100 ký tự (kiểm tra ở tầng nghiệp vụ)                                                                                      | Tên khoản định kỳ.                            |
 | 4   | `ExpectedAmountVnd`  | `bigint`     |      | Not Null; > 0 (kiểm tra ở tầng nghiệp vụ)                                                                                              | Số tiền dự kiến mỗi kỳ (VND).                 |
 | 5   | `IsExpense`          | `boolean`    |      | Not Null                                                                                                                               | True là khoản chi, False là khoản thu.        |
@@ -336,26 +340,26 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 | 10  | `ExpectedSourceId`   | `uuid`       |      | Nullable; Tham chiếu logic `ledger.source_wallets.Id`                                                                                  | Ví nguồn gợi ý khi xác nhận.                  |
 | 11  | `SuggestedPurposeId` | `uuid`       |      | Nullable; Chỉ dùng cho khoản chi (kiểm tra ở tầng nghiệp vụ); Tham chiếu logic `ledger.purpose_wallets.Id`                             | Ví mục đích gợi ý.                            |
 | 12  | `RequiredGoalId`     | `uuid`       |      | Nullable; Chỉ dùng cho khoản chi; không đi cùng `SuggestedPurposeId` (kiểm tra ở tầng nghiệp vụ); Tham chiếu logic `planning.goals.Id` | Mục tiêu bắt buộc khi xác nhận.               |
-| 13  | `Status`             | `text`       |      | Not Null; `active`, `paused` hoặc `deleted`; giá trị mặc định ở CSDL là `active`                                                       | Trạng thái lịch.                              |
+| 13  | `Status`             | `text`       |      | Not Null; `active`, `paused` hoặc `deleted`; giá trị mặc định ở CSDL là `active`; chỉ mục (`Status`, `NextDueOn`)                      | Trạng thái lịch.                              |
 
 #### Bảng occurrences
 
 `recurring.occurrences` — Lưu từng kỳ đến hạn sinh ra từ lịch, chờ xác nhận bằng giao dịch hoặc bỏ qua.
 
-| STT | Tên thuộc tính       | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị                                                    | Diễn giải                                                    |
-| --- | -------------------- | ------------ | ---- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
-| 1   | `Id`                 | `uuid`       | PK   | Not Null                                                                | Mã kỳ phát sinh.                                             |
-| 2   | `ScheduleId`         | `uuid`       | FK   | Not Null; FK → `schedules.Id` (Cascade); Unique (`ScheduleId`, `DueOn`) | Lịch sinh ra kỳ.                                             |
-| 3   | `DueOn`              | `date`       |      | Not Null                                                                | Ngày đến hạn.                                                |
-| 4   | `UserId`             | `uuid`       |      | Not Null; Tham chiếu logic `identity.accounts.Id`                       | Tài khoản sở hữu.                                            |
-| 5   | `Name`               | `text`       |      | Not Null                                                                | Tên khoản định kỳ của kỳ này.                                |
-| 6   | `ExpectedAmountVnd`  | `bigint`     |      | Not Null                                                                | Số tiền dự kiến (VND).                                       |
-| 7   | `IsExpense`          | `boolean`    |      | Not Null                                                                | Loại thu hoặc chi.                                           |
-| 8   | `ExpectedSourceId`   | `uuid`       |      | Nullable; Tham chiếu logic `ledger.source_wallets.Id`                   | Ví nguồn gợi ý.                                              |
-| 9   | `SuggestedPurposeId` | `uuid`       |      | Nullable; Tham chiếu logic `ledger.purpose_wallets.Id`                  | Ví mục đích gợi ý.                                           |
-| 10  | `RequiredGoalId`     | `uuid`       |      | Nullable; Tham chiếu logic `planning.goals.Id`                          | Mục tiêu bắt buộc.                                           |
-| 11  | `IsSkipped`          | `boolean`    |      | Not Null                                                                | True khi người dùng bỏ qua kỳ này.                           |
-| 12  | `TransactionId`      | `uuid`       |      | Nullable; Unique; Tham chiếu logic `ledger.transactions.Id`             | Giao dịch xác nhận kỳ; mỗi giao dịch xác nhận tối đa một kỳ. |
+| STT | Tên thuộc tính       | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị                                                           | Diễn giải                                                    |
+| --- | -------------------- | ------------ | ---- | ------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| 1   | `Id`                 | `uuid`       | PK   | Not Null                                                                       | Mã kỳ phát sinh.                                             |
+| 2   | `ScheduleId`         | `uuid`       | FK   | Not Null; FK → `schedules.Id` (Cascade); Unique (`ScheduleId`, `DueOn`)        | Lịch sinh ra kỳ.                                             |
+| 3   | `DueOn`              | `date`       |      | Not Null                                                                       | Ngày đến hạn.                                                |
+| 4   | `UserId`             | `uuid`       |      | Not Null; Chỉ mục (`UserId`, `DueOn`); Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu.                                            |
+| 5   | `Name`               | `text`       |      | Not Null                                                                       | Tên khoản định kỳ của kỳ này.                                |
+| 6   | `ExpectedAmountVnd`  | `bigint`     |      | Not Null                                                                       | Số tiền dự kiến (VND).                                       |
+| 7   | `IsExpense`          | `boolean`    |      | Not Null                                                                       | Loại thu hoặc chi.                                           |
+| 8   | `ExpectedSourceId`   | `uuid`       |      | Nullable; Tham chiếu logic `ledger.source_wallets.Id`                          | Ví nguồn gợi ý.                                              |
+| 9   | `SuggestedPurposeId` | `uuid`       |      | Nullable; Tham chiếu logic `ledger.purpose_wallets.Id`                         | Ví mục đích gợi ý.                                           |
+| 10  | `RequiredGoalId`     | `uuid`       |      | Nullable; Tham chiếu logic `planning.goals.Id`                                 | Mục tiêu bắt buộc.                                           |
+| 11  | `IsSkipped`          | `boolean`    |      | Not Null                                                                       | True khi người dùng bỏ qua kỳ này.                           |
+| 12  | `TransactionId`      | `uuid`       |      | Nullable; Unique; Tham chiếu logic `ledger.transactions.Id`                    | Giao dịch xác nhận kỳ; mỗi giao dịch xác nhận tối đa một kỳ. |
 
 ### Phân hệ notifications (Epic 4 — Thông báo)
 
@@ -409,17 +413,39 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 
 `pumi.drafts` — Lưu bản nháp giao dịch Pumi nhận diện từ văn bản hoặc ảnh hóa đơn, chờ người dùng xác nhận.
 
-| STT | Tên thuộc tính  | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                                         |
-| --- | --------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 1   | `Id`            | `uuid`        | PK   | Not Null                                                                              | Mã bản nháp.                                                                                                      |
-| 2   | `UserId`        | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản tạo bản nháp.                                                                                           |
-| 3   | `RequestId`     | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency, chống tạo trùng và trừ trùng lượt dùng.                                                         |
-| 4   | `Text`          | `text`        |      | Not Null                                                                              | Văn bản người dùng nhập cho Pumi; với bản nháp từ ảnh hóa đơn là mã băm SHA-256 của ảnh (hệ thống không lưu ảnh). |
-| 5   | `AmountVnd`     | `bigint`      |      | Nullable                                                                              | Số tiền nhận diện được (VND); Null khi không nhận diện được.                                                      |
-| 6   | `IsExpense`     | `boolean`     |      | Nullable                                                                              | Loại thu hoặc chi nhận diện được; Null khi chưa rõ.                                                               |
-| 7   | `BusinessDate`  | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng đếm hạn mức 15 lượt mỗi ngày.                                              |
-| 8   | `ReceiptDate`   | `date`        |      | Nullable                                                                              | Ngày in trên hóa đơn.                                                                                             |
-| 9   | `Merchant`      | `text`        |      | Nullable                                                                              | Tên cửa hàng trên hóa đơn.                                                                                        |
-| 10  | `ExpiresAt`     | `timestamptz` |      | Nullable                                                                              | Bản nháp từ ảnh hóa đơn hết hạn sau 24 giờ; Null với bản nháp từ văn bản.                                         |
-| 11  | `Cancelled`     | `boolean`     |      | Not Null                                                                              | True khi người dùng hủy bản nháp.                                                                                 |
-| 12  | `TransactionId` | `uuid`        |      | Nullable; Unique; Tham chiếu logic `ledger.transactions.Id`                           | Giao dịch được tạo khi xác nhận; mỗi bản nháp tạo tối đa một giao dịch.                                           |
+| STT | Tên thuộc tính    | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                                         |
+| --- | ----------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1   | `Id`              | `uuid`        | PK   | Not Null                                                                              | Mã bản nháp.                                                                                                      |
+| 2   | `UserId`          | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản tạo bản nháp.                                                                                           |
+| 3   | `RequestId`       | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency, chống tạo trùng và trừ trùng lượt dùng.                                                         |
+| 4   | `Text`            | `text`        |      | Not Null                                                                              | Văn bản người dùng nhập cho Pumi; với bản nháp từ ảnh hóa đơn là mã băm SHA-256 của ảnh (hệ thống không lưu ảnh). |
+| 5   | `AmountVnd`       | `bigint`      |      | Nullable                                                                              | Số tiền nhận diện được (VND); Null khi không nhận diện được.                                                      |
+| 6   | `IsExpense`       | `boolean`     |      | Nullable                                                                              | Loại thu hoặc chi nhận diện được; Null khi chưa rõ.                                                               |
+| 7   | `BusinessDate`    | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng đếm hạn mức 15 lượt mỗi ngày.                                              |
+| 8   | `ReceiptDate`     | `date`        |      | Nullable                                                                              | Ngày in trên hóa đơn.                                                                                             |
+| 9   | `Merchant`        | `text`        |      | Nullable                                                                              | Tên cửa hàng trên hóa đơn.                                                                                        |
+| 10  | `ExpiresAt`       | `timestamptz` |      | Nullable                                                                              | Bản nháp từ ảnh hóa đơn hết hạn sau 24 giờ; Null với bản nháp từ văn bản.                                         |
+| 11  | `Cancelled`       | `boolean`     |      | Not Null                                                                              | True khi người dùng hủy bản nháp.                                                                                 |
+| 12  | `TransactionId`   | `uuid`        |      | Nullable; Unique; Tham chiếu logic `ledger.transactions.Id`                           | Giao dịch được tạo khi xác nhận; mỗi bản nháp tạo tối đa một giao dịch.                                           |
+| 13  | `Note`            | `text`        |      | Nullable                                                                              | Ghi chú giao dịch trích xuất hoặc người dùng chỉnh sửa khi xác nhận bản nháp.                                     |
+| 14  | `OccurredDate`    | `date`        |      | Nullable                                                                              | Ngày phát sinh giao dịch gợi ý hoặc đã chốt khi xác nhận bản nháp.                                                |
+| 15  | `SourceWalletId`  | `uuid`        |      | Nullable; Tham chiếu logic `ledger.source_wallets.Id`                                 | Ví nguồn gợi ý hoặc đã chọn khi xác nhận bản nháp.                                                                |
+| 16  | `PurposeWalletId` | `uuid`        |      | Nullable; Tham chiếu logic `ledger.purpose_wallets.Id`                                | Ví mục đích gợi ý hoặc đã chọn khi xác nhận bản nháp.                                                             |
+| 17  | `GoalId`          | `uuid`        |      | Nullable; Tham chiếu logic `planning.goals.Id`                                        | Mục tiêu tiết kiệm gợi ý hoặc đã chọn khi xác nhận bản nháp.                                                      |
+| 18  | `CandidatesJson`  | `text`        |      | Nullable                                                                              | Danh sách ví nguồn, ví mục đích, mục tiêu ứng viên dạng JSON phục vụ gợi ý trên giao diện.                        |
+
+#### Bảng interactions
+
+`pumi.interactions` — Lưu lịch sử các lượt tương tác trợ lý Pumi không tạo bản nháp (làm rõ câu hỏi, hỏi đáp số dư/thu chi, so sánh kỳ, gợi ý ngân sách), dùng chung hạn mức 15 lượt mỗi ngày với `pumi.drafts`.
+
+| STT | Tên thuộc tính       | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                      |
+| --- | -------------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 1   | `Id`                 | `uuid`        | PK   | Not Null                                                                              | Mã bản ghi tương tác.                                                                          |
+| 2   | `UserId`             | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản thực hiện lượt tương tác.                                                            |
+| 3   | `RequestId`          | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency chống xử lý trùng và trừ trùng lượt dùng.                                     |
+| 4   | `Kind`               | `text`        |      | Not Null; `clarify`, `balance`, `cashflow`, `compare` hoặc `budget`                   | Loại tương tác trợ lý Pumi.                                                                    |
+| 5   | `RequestFingerprint` | `text`        |      | Not Null                                                                              | Dấu vân tay chuẩn hóa của nội dung yêu cầu để phát hiện tái sử dụng `RequestId` khác nội dung. |
+| 6   | `PromptText`         | `text`        |      | Not Null                                                                              | Nội dung câu hỏi hoặc mô tả yêu cầu so sánh người dùng gửi lên.                                |
+| 7   | `ResponseJson`       | `text`        |      | Not Null                                                                              | Phản hồi JSON đã tính từ dữ liệu thật của hệ thống để trả lại idempotent khi gửi lại request.  |
+| 8   | `BusinessDate`       | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng tính chung hạn mức 15 lượt mỗi ngày.                    |
+| 9   | `CreatedAt`          | `timestamptz` |      | Not Null                                                                              | Thời điểm tạo bản ghi tương tác (UTC).                                                         |

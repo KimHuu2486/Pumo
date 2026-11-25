@@ -6,8 +6,14 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+const isRootWebDeploy =
+  process.env.CF_PAGES === '1' ||
+  process.env.CF_PAGES === 'true' ||
+  process.env.VERCEL === '1' ||
+  process.env.NETLIFY === 'true';
 const basePath =
-  process.env.VITE_BASE_PATH ?? (isCapacitorBuild ? './' : '/Pumo/');
+  process.env.VITE_BASE_PATH ??
+  (isCapacitorBuild ? './' : isRootWebDeploy ? '/' : '/Pumo/');
 
 export default defineConfig({
   base: basePath,

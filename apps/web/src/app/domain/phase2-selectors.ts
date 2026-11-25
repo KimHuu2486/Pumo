@@ -245,15 +245,3 @@ export function getWalletRestoreDaysRemaining(
     Math.ceil((Date.parse(wallet.expiresAt) - Date.parse(now)) / 86400000),
   );
 }
-/** Derive goal progress and missing funds. @param state Ledger. @returns Goal views. */
-export function getLedgerGoals(state: LedgerState) {
-  return state.goals.map(progress);
-  /** Derive a goal view. @param goal Goal. @returns View. */ function progress(
-    goal: LedgerState['goals'][number],
-  ) {
-    return {
-      ...goal,
-      missing: Math.max(goal.target - goal.used - goal.held, 0),
-    };
-  }
-}

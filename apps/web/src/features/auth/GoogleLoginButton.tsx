@@ -1,6 +1,7 @@
 /** Purpose: Render the Google Identity Services sign-in button using the API's configured OAuth client ID. */
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { api } from '../../app/data/api-client';
+import { isNativeMobile } from '../../app/platform/runtime';
 
 interface GoogleIdentity {
   initialize(options: {
@@ -68,7 +69,7 @@ export function GoogleLoginButton({
   const container = useRef<HTMLDivElement>(null);
   const callback = useRef(onCredential);
   const [failure, setFailure] = useState('');
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState(isNativeMobile);
   useEffect(
     /** Keeps the latest credential callback ref in sync. @returns No value. */ () => {
       callback.current = onCredential;
@@ -77,6 +78,9 @@ export function GoogleLoginButton({
   );
   useEffect(
     /** Fetches the configured client ID and renders the Google Sign-In button. @returns Cleanup function cancelling pending updates. */ () => {
+      if (isNativeMobile) {
+        return;
+      }
       let active = true;
       void api<{ clientId: string | null }>('/api/v1/identity/google/config')
         .then(

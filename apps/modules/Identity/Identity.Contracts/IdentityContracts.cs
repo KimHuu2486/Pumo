@@ -2,17 +2,18 @@
 namespace Pumo.Identity;
 
 /// <summary>Public projection of an account profile and moderation status.</summary>
-public sealed record AccountSummary(
-    Guid Id,
-    string Email,
-    string Name,
-    string Role,
-    bool Locked,
-    bool Google = false,
-    bool HasPassword = true);
+public sealed record AccountSummary(Guid Id, string Email, string Name, string Role, bool Locked, bool Google = false, bool HasPassword = true);
 
 /// <summary>Public projection of an active authenticated session.</summary>
 public sealed record SessionSummary(Guid Id, Guid AccountId, string Role, DateTimeOffset ExpiresAt);
+
+/// <summary>Public projection of an active session owned by the caller.</summary>
+public sealed record ActiveSessionSummary(
+    Guid Id,
+    string DeviceLabel,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    bool IsCurrent);
 
 /// <summary>Generated verification code returned for OTP delivery.</summary>
 public sealed record VerificationCode(string Email, string Code);
