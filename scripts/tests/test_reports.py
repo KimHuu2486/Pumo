@@ -104,6 +104,41 @@ class ReportToolsTest(unittest.TestCase):
         report = (self.root / "build/reports/template0/report.md").read_text()
         self.assertLess(report.index("problem-statement"), report.index("proposed-solution"))
 
+    def test_design_table_widths_apply_only_to_template2_report(self):
+        """Verify column widths in the rendered Template 2 report.
+
+        Returns:
+            None. Checks the selected widths and their scope across templates.
+        """
+        tables = (
+            "# Thiết kế\n\n"
+            "| STT | Thao tác | Phạm vi | Ràng buộc | Mô tả |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| 1 | AddPumoAuthentication | public | static | Đăng ký JWT Bearer. |\n\n"
+            "| STT | Tên thuộc tính | Kiểu dữ liệu | Khóa | Ràng buộc và giá trị | Diễn giải |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+            "| 1 | `GoogleSubject` | `text` | | Nullable; Unique | Mã tài khoản Google. |\n\n"
+            "| Vai trò | Sáng | Tối |\n"
+            "| --- | --- | --- |\n"
+            "| Màu nhấn | `#00583B` | `#4FD694` |\n"
+        )
+        for key, section, expected in (
+            ("template2", "03-architecture-design.md", [[7, 29, 11, 20, 33], [7, 25, 16, 7, 23, 22], []]),
+            ("template1", "03-requirements-overview.md", [[], [], []]),
+        ):
+            with self.subTest(template=key):
+                settings = self.config["templates"][key]
+                settings["presentation"] = "teacher"
+                self.save_config()
+                (self.root / settings["directory"] / section).write_text(tables, encoding="utf-8")
+                result = self.run_cli("scripts/docs/report.py", "build", "--template", key)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = (self.root / "build/reports" / key / "report.html").read_text(encoding="utf-8")
+                rendered_tables = re.findall(r"<table\b[^>]*>(.*?)</table>", report, re.S)
+                widths = [list(map(int, re.findall(r'<col style="width: (\d+)%"', table)))
+                          for table in rendered_tables]
+                self.assertEqual(widths, expected)
+
     def test_manifest_cannot_escape_template(self):
         """Từ chối include ngoài thư mục báo cáo; input: none; Returns: None."""
         folder = self.root / self.config["templates"]["template0"]["directory"]

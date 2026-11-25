@@ -521,7 +521,7 @@ def render(root: Path, output: Path, stem: str, content: str, format_name: str, 
         document, markdown_document = numbered_report(root, content)
         if teacher:
             from teacher_layout import decorate_document, prepare_markdown
-            decorate_document(document, stem)
+            decorate_document(document, stem, template_key=template_key)
             # Table captions belong to all representations; header spans are visual only.
             decorate_document(markdown_document, stem, headings=False)
             markdown_document["meta"].pop("logo", None)
