@@ -284,16 +284,15 @@ public sealed class ScaffoldContractTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badState.StatusCode);
     }
 
-    /// <summary>Verifies DDD BalanceSyncMode invariants, initial link balance, delta tracking and SePay ignoring accumulated.</summary>
+    /// <summary>Verifies initial link balance, delta tracking and SePay ignoring accumulated.</summary>
     [Fact]
-    public async Task SourceWalletBalanceSyncModeAndSePayParserIgnoreAccumulated()
+    public async Task SourceWalletSePayDeltaAndParserIgnoreAccumulated()
     {
         var linkedAt = new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero);
         var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), Name = "OCB", NormalizedName = "ocb" };
         var nonAuthAccount = new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt, HasAuthoritativeBalance: false);
 
         wallet.Link(SePayConnectionService.Provider, nonAuthAccount, "bank", linkedAt, initialBalanceVnd: 2_000_000);
-        Assert.Equal(BalanceSyncMode.Delta, wallet.BalanceSyncMode);
         Assert.Equal(2_000_000, wallet.BalanceVnd);
 
         wallet.UpdateBalanceFromMovement(new BankMovement(
@@ -319,11 +318,10 @@ public sealed class ScaffoldContractTests
         overdraftWallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
         Assert.True(overdraftWallet.AwaitingReconciliation);
 
-        // Delta wallet never overwrites user balance even if a stray BalanceAfterVnd is passed
+        // SePay delta wallet never overwrites user balance even if a stray BalanceAfterVnd is passed
         wallet.UpdateBalanceFromMovement(new BankMovement(
             "sepay:2", "SEPPNT83528", 50_000, IsExpense: false, BalanceAfterVnd: 99_000_000,
             linkedAt.AddMinutes(15), "Khong ghi de", HasAuthoritativeBalance: true));
-        Assert.Equal(BalanceSyncMode.Delta, wallet.BalanceSyncMode);
         Assert.Equal(2_060_000, wallet.BalanceVnd);
 
         // Authoritative wallet (e.g. XePay simulator) exact spend-down to 0 VND stays reconciled

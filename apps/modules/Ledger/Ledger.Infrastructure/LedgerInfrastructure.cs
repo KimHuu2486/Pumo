@@ -26,9 +26,6 @@ public sealed class LedgerDbContext(
         var source = model.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
-        source.Property(x => x.BalanceSyncMode)
-            .HasConversion(mode => BalanceSyncModeCodes.Format(mode), code => BalanceSyncModeCodes.Parse(code))
-            .HasDefaultValue(BalanceSyncMode.Authoritative);
         source.HasAlternateKey(x => new { x.UserId, x.Id });
         source.HasIndex(x => x.ArchivedAt);
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
@@ -99,8 +96,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
                 .SetProperty(x => x.Name, "Ví đã xóa")
                 .SetProperty(x => x.Provider, (string?)null)
                 .SetProperty(x => x.ProviderAccountId, (string?)null)
-                .SetProperty(x => x.BalanceVnd, x => x.BalanceVnd < 0 ? 0 : x.BalanceVnd)
-                .SetProperty(x => x.BalanceSyncMode, BalanceSyncMode.Authoritative), ct);
+                .SetProperty(x => x.BalanceVnd, x => x.BalanceVnd < 0 ? 0 : x.BalanceVnd), ct);
 
     public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>
         ActiveSources.Where(x => x.UserId == userId && (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow())).SumAsync(x => x.BalanceVnd, ct);
@@ -209,7 +205,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .OrderBy(x => x.Name)
             .Select(x => new WalletSummary(
                 x.Id, x.Name, x.BalanceVnd, x.Provider, x.AwaitingReconciliation,
-                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil, BalanceSyncModeCodes.Format(x.BalanceSyncMode)))
+                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil))
             .ToListAsync(ct);
 
     public Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct) =>

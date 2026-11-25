@@ -6,34 +6,6 @@ namespace Pumo.Ledger;
 /// <summary>Domain exception thrown when a wallet, balance or transaction invariant is violated.</summary>
 public sealed class LedgerRuleException(string message) : DomainRuleException(message);
 
-/// <summary>Balance tracking strategy for a linked bank or e-wallet source.</summary>
-public enum BalanceSyncMode
-{
-    Authoritative,
-    Delta
-}
-
-/// <summary>Canonical external code mapping for BalanceSyncMode.</summary>
-public static class BalanceSyncModeCodes
-{
-    public static string Format(BalanceSyncMode mode) => mode switch
-    {
-        BalanceSyncMode.Authoritative => "authoritative",
-        BalanceSyncMode.Delta => "delta",
-        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)
-    };
-
-    public static BalanceSyncMode? FromCode(string? code) => code switch
-    {
-        "authoritative" => BalanceSyncMode.Authoritative,
-        "delta" => BalanceSyncMode.Delta,
-        _ => null
-    };
-
-    public static BalanceSyncMode Parse(string code) =>
-        FromCode(code) ?? throw new ArgumentOutOfRangeException(nameof(code), code, null);
-}
-
 /// <summary>Provider-neutral snapshot of an external bank or e-wallet account.</summary>
 public sealed record LinkedAccount(
     string Id,
@@ -87,8 +59,6 @@ public sealed class SourceWallet
         {
             BalanceVnd = 0;
         }
-
-        BalanceSyncMode = BalanceSyncMode.Authoritative;
     }
 
     public void Unlink(string accountId, long expectedBalance, DateTimeOffset now)
@@ -103,7 +73,6 @@ public sealed class SourceWallet
         UnlinkedAt = now;
         BalanceConfirmedAt = null;
         ExcludeBalanceUntil = null;
-        BalanceSyncMode = BalanceSyncMode.Authoritative;
     }
 
     public long BalanceVnd { get; private set; }
@@ -112,10 +81,11 @@ public sealed class SourceWallet
     public DateTimeOffset? BalanceConfirmedAt { get; private set; }
     public DateTimeOffset? LinkedAt { get; private set; }
     public bool AwaitingReconciliation { get; private set; }
-    public BalanceSyncMode BalanceSyncMode { get; private set; } = BalanceSyncMode.Authoritative;
     public string SourceType { get; set; } = "cash";
     public string Color { get; set; } = "#00583B";
     public string Icon { get; set; } = "cash";
+
+    private bool IsDeltaProvider => string.Equals(Provider, "sepay", StringComparison.OrdinalIgnoreCase);
 
     public void ValidateManualBalanceChange(long deltaVnd)
     {
@@ -160,14 +130,12 @@ public sealed class SourceWallet
         SourceType = sourceType;
         AwaitingReconciliation = false;
 
-        if (account.HasAuthoritativeBalance)
+        if (!IsDeltaProvider && account.HasAuthoritativeBalance)
         {
-            BalanceSyncMode = BalanceSyncMode.Authoritative;
             SetProviderBalance(account.BalanceVnd, account.AsOf);
         }
         else
         {
-            BalanceSyncMode = BalanceSyncMode.Delta;
             SetProviderBalance(initialBalanceVnd ?? account.BalanceVnd, effectiveLinkedAt);
         }
     }
@@ -187,7 +155,7 @@ public sealed class SourceWallet
         EnsureLinkedAccount(movement.AccountId);
         var occurredAt = movement.OccurredAt.ToUniversalTime();
 
-        if (BalanceSyncMode == BalanceSyncMode.Delta)
+        if (IsDeltaProvider)
         {
             ApplyDeltaMovement(movement, occurredAt);
             return;
@@ -227,9 +195,9 @@ public sealed class SourceWallet
     public void ReconcileBalance(LinkedAccount account)
     {
         EnsureLinkedAccount(account.Id);
-        if (!account.HasAuthoritativeBalance)
+        if (IsDeltaProvider)
         {
-            if (BalanceSyncMode == BalanceSyncMode.Delta && BalanceConfirmedAt is not null && BalanceVnd >= 0)
+            if (BalanceConfirmedAt is not null && BalanceVnd >= 0)
             {
                 AwaitingReconciliation = false;
                 ExcludeBalanceUntil = null;
@@ -238,7 +206,7 @@ public sealed class SourceWallet
             return;
         }
 
-        if (BalanceSyncMode == BalanceSyncMode.Delta)
+        if (!account.HasAuthoritativeBalance)
         {
             return;
         }

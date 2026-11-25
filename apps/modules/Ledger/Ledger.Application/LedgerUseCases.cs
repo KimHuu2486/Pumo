@@ -145,7 +145,7 @@ public sealed class WalletService(
 
     internal static WalletSummary Describe(SourceWallet wallet) =>
         new(wallet.Id, wallet.Name, wallet.BalanceVnd, wallet.Provider, wallet.AwaitingReconciliation,
-            wallet.ProviderAccountId, wallet.SourceType, wallet.Color, wallet.Icon, wallet.BalanceConfirmedAt, wallet.ArchivedAt, wallet.DeletedAt, wallet.ExcludeBalanceUntil, BalanceSyncModeCodes.Format(wallet.BalanceSyncMode));
+            wallet.ProviderAccountId, wallet.SourceType, wallet.Color, wallet.Icon, wallet.BalanceConfirmedAt, wallet.ArchivedAt, wallet.DeletedAt, wallet.ExcludeBalanceUntil);
 
     internal static PurposeSummary Describe(PurposeWallet wallet) =>
         new(wallet.Id, wallet.Name, wallet.IsActive, wallet.Color, wallet.Icon);

@@ -210,7 +210,7 @@
 <text x="248.0" y="1569.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <rect x="472" y="74" width="408" height="1162" rx="6" fill="none" stroke="#0C4A6E" stroke-width="1.4" stroke-dasharray="6 4"/>
 <text x="500.0" y="92.0" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0C4A6E" text-anchor="start">schema ledger — Epic 2</text>
-<rect x="500" y="106" width="352" height="368" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
+<rect x="500" y="106" width="352" height="349" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
 <rect x="500" y="106" width="352" height="26" fill="#0C4A6E"/>
 <text x="510.0" y="123.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">source_wallets</text>
 <text x="508.0" y="145.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="9.5" font-weight="700" fill="#0C4A6E" text-anchor="start">PK</text>
@@ -250,23 +250,20 @@
 <text x="538.0" y="354.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">AwaitingReconciliation</text>
 <text x="696.0" y="354.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">boolean</text>
 <line x1="500" y1="360" x2="852" y2="360" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">BalanceSyncMode</text>
-<text x="696.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
+<text x="538.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ExcludeBalanceUntil ?</text>
+<text x="696.0" y="373.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="379" x2="852" y2="379" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="392.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ExcludeBalanceUntil ?</text>
+<text x="538.0" y="392.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ArchivedAt ?</text>
 <text x="696.0" y="392.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="398" x2="852" y2="398" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="411.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">ArchivedAt ?</text>
+<text x="538.0" y="411.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">DeletedAt ?</text>
 <text x="696.0" y="411.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
 <line x1="500" y1="417" x2="852" y2="417" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">DeletedAt ?</text>
-<text x="696.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">timestamptz</text>
+<text x="538.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Color</text>
+<text x="696.0" y="430.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <line x1="500" y1="436" x2="852" y2="436" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="449.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Color</text>
+<text x="538.0" y="449.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Icon</text>
 <text x="696.0" y="449.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
-<line x1="500" y1="455" x2="852" y2="455" stroke="#0C4A6E" stroke-opacity="0.18" stroke-width="1"/>
-<text x="538.0" y="468.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Icon</text>
-<text x="696.0" y="468.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="10.5" font-weight="400" fill="#0F172A" text-anchor="start">text</text>
 <rect x="500" y="490" width="352" height="311" fill="#FFFFFF" stroke="#0C4A6E" stroke-width="1.2"/>
 <rect x="500" y="490" width="352" height="26" fill="#0C4A6E"/>
 <text x="510.0" y="507.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="start">transactions</text>

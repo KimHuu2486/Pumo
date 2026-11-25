@@ -196,12 +196,6 @@ namespace Pumo.Ledger.Migrations
                     b.Property<DateTimeOffset?>("BalanceConfirmedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("BalanceSyncMode")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("text")
-                        .HasDefaultValue("authoritative");
-
                     b.Property<long>("BalanceVnd")
                         .HasColumnType("bigint");
 

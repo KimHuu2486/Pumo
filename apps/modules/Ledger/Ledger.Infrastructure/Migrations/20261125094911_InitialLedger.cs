@@ -73,7 +73,6 @@ namespace Pumo.Ledger.Migrations
                     BalanceConfirmedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     LinkedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     AwaitingReconciliation = table.Column<bool>(type: "boolean", nullable: false),
-                    BalanceSyncMode = table.Column<string>(type: "text", nullable: false, defaultValue: "authoritative"),
                     SourceType = table.Column<string>(type: "text", nullable: false),
                     Color = table.Column<string>(type: "text", nullable: false),
                     Icon = table.Column<string>(type: "text", nullable: false)
