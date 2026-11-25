@@ -12,7 +12,7 @@ using Pumo.Notifications;
 namespace Pumo.Notifications.Migrations
 {
     [DbContext(typeof(NotificationsDbContext))]
-    [Migration("20261121120606_InitialNotifications")]
+    [Migration("20261125094915_InitialNotifications")]
     partial class InitialNotifications
     {
         /// <inheritdoc />

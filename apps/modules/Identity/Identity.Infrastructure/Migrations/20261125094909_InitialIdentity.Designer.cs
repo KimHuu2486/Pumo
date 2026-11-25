@@ -12,7 +12,7 @@ using Pumo.Identity;
 namespace Pumo.Identity.Migrations
 {
     [DbContext(typeof(IdentityDbContext))]
-    [Migration("20261121120547_InitialIdentity")]
+    [Migration("20261125094909_InitialIdentity")]
     partial class InitialIdentity
     {
         /// <inheritdoc />
@@ -36,8 +36,17 @@ namespace Pumo.Identity.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("FailedLoginAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GoogleSubject")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Locked")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LockoutUntil")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -54,6 +63,9 @@ namespace Pumo.Identity.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("GoogleSubject")
                         .IsUnique();
 
                     b.ToTable("accounts", "identity");

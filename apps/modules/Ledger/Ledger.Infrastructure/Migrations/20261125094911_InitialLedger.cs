@@ -15,6 +15,27 @@ namespace Pumo.Ledger.Migrations
                 name: "ledger");
 
             migrationBuilder.CreateTable(
+                name: "bank_connections",
+                schema: "ledger",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Provider = table.Column<string>(type: "text", nullable: false),
+                    ProtectedAccessToken = table.Column<string>(type: "text", nullable: false),
+                    ProtectedRefreshToken = table.Column<string>(type: "text", nullable: true),
+                    AccessTokenExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    WebhookSecret = table.Column<string>(type: "text", nullable: false),
+                    RemoteWebhookId = table.Column<string>(type: "text", nullable: true),
+                    ConnectedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_bank_connections", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "purpose_wallets",
                 schema: "ledger",
                 columns: table => new
@@ -52,6 +73,7 @@ namespace Pumo.Ledger.Migrations
                     BalanceConfirmedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     LinkedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     AwaitingReconciliation = table.Column<bool>(type: "boolean", nullable: false),
+                    BalanceSyncMode = table.Column<string>(type: "text", nullable: false, defaultValue: "authoritative"),
                     SourceType = table.Column<string>(type: "text", nullable: false),
                     Color = table.Column<string>(type: "text", nullable: false),
                     Icon = table.Column<string>(type: "text", nullable: false)
@@ -106,11 +128,31 @@ namespace Pumo.Ledger.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_bank_connections_Provider_WebhookSecret",
+                schema: "ledger",
+                table: "bank_connections",
+                columns: new[] { "Provider", "WebhookSecret" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_bank_connections_UserId_Provider",
+                schema: "ledger",
+                table: "bank_connections",
+                columns: new[] { "UserId", "Provider" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_purpose_wallets_UserId_NormalizedName",
                 schema: "ledger",
                 table: "purpose_wallets",
                 columns: new[] { "UserId", "NormalizedName" },
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_source_wallets_ArchivedAt",
+                schema: "ledger",
+                table: "source_wallets",
+                column: "ArchivedAt");
 
             migrationBuilder.CreateIndex(
                 name: "IX_source_wallets_Provider_ProviderAccountId",
@@ -142,6 +184,12 @@ namespace Pumo.Ledger.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_transactions_UserId_CreatedAt",
+                schema: "ledger",
+                table: "transactions",
+                columns: new[] { "UserId", "CreatedAt" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_transactions_UserId_OccurredAt_Id",
                 schema: "ledger",
                 table: "transactions",
@@ -170,6 +218,10 @@ namespace Pumo.Ledger.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "bank_connections",
+                schema: "ledger");
+
             migrationBuilder.DropTable(
                 name: "transactions",
                 schema: "ledger");

@@ -70,9 +70,8 @@ public sealed class EfCoreModelIntegrityTests
 
         foreach (var (_, migrations) in migrationsBySchema)
         {
-            var ordered = migrations.ToArray();
-            Assert.NotEmpty(ordered);
-            Assert.StartsWith("20261121120", ordered[0]);
+            var single = Assert.Single(migrations);
+            Assert.Contains("_Initial", single);
         }
     }
 

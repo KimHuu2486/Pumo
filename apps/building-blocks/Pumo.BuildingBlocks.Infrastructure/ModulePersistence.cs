@@ -78,16 +78,6 @@ public static class ModulePersistence
                     continue;
                 }
 
-                if (key.Equals("supa", StringComparison.OrdinalIgnoreCase) ||
-                    key.Equals("connection_limit", StringComparison.OrdinalIgnoreCase) ||
-                    key.Equals("pool_timeout", StringComparison.OrdinalIgnoreCase) ||
-                    key.Equals("schema", StringComparison.OrdinalIgnoreCase) ||
-                    key.Equals("statement_cache_size", StringComparison.OrdinalIgnoreCase) ||
-                    key.Equals("prepared_statements", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
                 if (key.Equals("sslmode", StringComparison.OrdinalIgnoreCase) &&
                     Enum.TryParse<SslMode>(value, ignoreCase: true, out var sslMode))
                 {
@@ -101,7 +91,7 @@ public static class ModulePersistence
                     }
                     catch (ArgumentException)
                     {
-                        // Ignore non-Npgsql proxy/ORM query parameters on cloud PostgreSQL URIs.
+                        // Ignore non-Npgsql query parameters present in cloud PostgreSQL URIs.
                     }
                 }
             }
