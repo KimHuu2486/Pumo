@@ -553,6 +553,14 @@ hr {
     max-height: 190mm;
     width: auto;
   }
+  figure:has(img[alt*='Sơ đồ dữ liệu tổng thể']) {
+    margin: 2pt 0;
+  }
+  figure img[alt*='Sơ đồ dữ liệu tổng thể'] {
+    max-height: 215mm;
+    width: 100%;
+    height: auto;
+  }
   figure img[alt*='(U'] {
     max-height: 60mm;
     width: auto;
@@ -560,8 +568,9 @@ hr {
   p:has(+ figure) {
     break-after: avoid;
   }
-  /* Ảnh prototype: cho đoạn mô tả ở lại trang trước để bớt khoảng trống. */
-  p:has(+ figure img[alt*='(U']) {
+  /* Ảnh prototype và sơ đồ toàn trang: cho đoạn mô tả ở lại trang trước để bớt khoảng trống. */
+  p:has(+ figure img[alt*='(U']),
+  p:has(+ figure img[alt*='Sơ đồ dữ liệu tổng thể']) {
     break-after: auto;
   }
   #TOC a::after {
