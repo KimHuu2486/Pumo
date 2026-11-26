@@ -115,7 +115,7 @@ jobs:
         env:
           VITE_PUMO_API_MODE: 'true'
           VITE_BASE_PATH: '/'
-          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-prod.icyforest-5cc0a670.eastasia.azurecontainerapps.io' }}
+          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-prod.icyforest-d1c60ace.eastasia.azurecontainerapps.io' }}
         run: pnpm --filter @pumo/web build
 
       - name: Check Azure Static Web Apps token
