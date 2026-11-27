@@ -20,7 +20,7 @@ import type {
   Occurrence,
   FinancialSnapshot as PrototypeState,
 } from '../../app/models/index';
-import pumi from '../../assets/pumi-card.png';
+import pumi from '../../assets/pumi-mascot.webp';
 import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { CashflowChart } from '../reports/CashflowChart';

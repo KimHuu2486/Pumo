@@ -1,13 +1,13 @@
 /** Purpose: Drive the Pumo sandbox through real browser controls and inspect persisted evidence. */
 import { expect, type Locator, type Page } from '@playwright/test';
 import type {
-  FinancialSnapshot as PrototypeState,
   IdentityState,
   LedgerAllocation,
   LedgerPurpose,
   LedgerSource,
   LedgerState,
   LedgerTransaction,
+  PrototypeState,
 } from '../../apps/web/src/app/models/index';
 
 /** Pin the browser clock to the canonical demo timestamp for tests that assert 11/11 as today. @param page Isolated browser page. @param iso ISO timestamp with explicit offset. @returns Completed clock installation. */

@@ -1,308 +1,62 @@
-/** Purpose: Coordinate role-guarded routing, SPA page titles, lazy feature loading and global workspace dialogs. */
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import type { JSX, ReactNode } from 'react';
-import { AppShell } from '../../components/AppShell';
-import { Modal } from '../../components/Modal';
+/** Purpose: Coordinate role-guarded routing, SPA page titles, public auth gates and moderator or user shells. */
+import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { Phase2LoginPage } from '../../features/auth/Phase2LoginPage';
-import { AllocationDialog } from '../../features/budgets/AllocationDialog';
 import { ModLoginPage } from '../../features/mod/ModLoginPage';
-import { OverviewPage } from '../../features/overview/OverviewPage';
 import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
-import { ReportsPage } from '../../features/reports/ReportsPage';
-import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
 import { apiMode } from '../data/api-client';
-import type { TestScenario } from '../data/phase2-test-fixtures';
 import {
   projectModWorkspace,
   selectModWorkspace,
-} from '../domain/phase2-accounts';
-import type { FinanceCommand } from '../domain/phase2-finance';
+} from '../domain/mod-workspace-projection';
 import { isRoute, navigate } from '../hash-router';
 import { resolveRootRoute } from '../portal-host';
 import { useHashRoute } from '../use-hash-route';
 import { useWorkspace } from '../use-workspace';
-import { LogoutScopeDialog, ResetSandboxDialog } from './GlobalDialogs';
+import {
+  isPublicRoute,
+  pageTitleForPath,
+  resolveModView,
+  resolvePostAuthDestination,
+} from './routes';
+import { UserWorkspaceRoutes } from './UserWorkspaceRoutes';
+import { WorkspaceBootstrapGate } from './WorkspaceBootstrapGate';
 
 const RegistrationPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
+  /** Loads the account registration view lazily. @returns Lazy default component wrapper. */ async () => ({
     default: (await import('../../features/auth/RegistrationPage'))
       .RegistrationPage,
   }),
 );
 const RecoveryPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
+  /** Loads the password recovery view lazily. @returns Lazy default component wrapper. */ async () => ({
     default: (await import('../../features/auth/RecoveryPage')).RecoveryPage,
   }),
 );
-const AccountPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/auth/AccountPage')).AccountPage,
-  }),
-);
-const SettingsPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/settings/SettingsPage'))
-      .SettingsPage,
-  }),
-);
 const ModShell = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
+  /** Loads the moderator navigation shell lazily. @returns Lazy default component wrapper. */ async () => ({
     default: (await import('../../features/mod/ModShell')).ModShell,
   }),
 );
 const ModWorkspace = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
+  /** Loads the moderator workspace lazily. @returns Lazy default component wrapper. */ async () => ({
     default: (await import('../../features/mod/ModWorkspace')).ModWorkspace,
   }),
 );
-const WalletManager = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/wallets/WalletManager'))
-      .WalletManager,
-  }),
-);
-const PlanningWorkspace = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/budgets/PlanningWorkspace'))
-      .PlanningWorkspace,
-  }),
-);
-const RecurringPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/recurring/RecurringPage'))
-      .RecurringPage,
-  }),
-);
-const NotificationsPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/notifications/NotificationsPage'))
-      .NotificationsPage,
-  }),
-);
-const PumiPage = lazy(
-  /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
-    default: (await import('../../features/pumi/PumiPage')).PumiPage,
-  }),
-);
-
-/** Handles page title for path for the current view.
- * @param path Route or API path.
- * @returns Computed text.
- */
-function pageTitleForPath(path: string): string {
-  if (path === '/overview') return 'Tổng quan | Pumo';
-  if (path === '/wallets/transactions') return 'Lịch sử giao dịch | Pumo';
-  if (path === '/wallets/purposes') return 'Ví mục đích | Pumo';
-  if (path === '/wallets/pending') return 'Chờ phân loại | Pumo';
-  if (path === '/wallets/archived') return 'Ví lưu trữ | Pumo';
-  if (path.startsWith('/wallets')) return 'Ví & Giao dịch | Pumo';
-  if (path === '/goals') return 'Mục tiêu tiết kiệm | Pumo';
-  if (path === '/budgets/history') return 'Lịch sử phân bổ | Pumo';
-  if (path === '/budgets') return 'Kế hoạch ngân sách | Pumo';
-  if (path.startsWith('/recurring')) return 'Lịch định kỳ | Pumo';
-  if (path === '/reports') return 'Báo cáo thu chi | Pumo';
-  if (path === '/pumi') return 'Trợ lý Pumi | Pumo';
-  if (path === '/notifications') return 'Thông báo | Pumo';
-  if (path === '/account') return 'Tài khoản | Pumo';
-  if (path === '/settings') return 'Cài đặt | Pumo';
-  if (path.startsWith('/mod')) return 'Mod Portal | Pumo';
-  if (path === '/register') return 'Đăng ký tài khoản | Pumo';
-  if (path === '/recover' || path === '/recover-password')
-    return 'Khôi phục mật khẩu | Pumo';
-  return 'Đăng nhập | Pumo';
-}
 
 /** Guards initial loading, error recovery and legacy migration before rendering routes.
  * @returns Rendered interface.
  */
 export function PumoApplication(): JSX.Element {
-  const workspace = useWorkspace();
-  const [upgradePending, setUpgradePending] = useState(false);
-  const [upgradeError, setUpgradeError] = useState('');
-  const [recoverOpen, setRecoverOpen] = useState(false);
-
-  /** Handles upgrade.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function handleUpgrade(): Promise<void> {
-    if (upgradePending) {
-      return;
-    }
-    setUpgradePending(true);
-    setUpgradeError('');
-    try {
-      await workspace.upgrade();
-    } catch (failure) {
-      setUpgradeError(
-        failure instanceof Error
-          ? failure.message
-          : 'Chưa thể nâng cấp. Dữ liệu cũ được giữ nguyên.',
-      );
-    } finally {
-      setUpgradePending(false);
-    }
-  }
-
-  /** Confirms recovery.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function confirmRecovery(): Promise<void> {
-    if (upgradePending) {
-      return;
-    }
-    setUpgradePending(true);
-    try {
-      await workspace.reset('all');
-      setRecoverOpen(false);
-      await workspace.reload();
-    } catch (failure) {
-      setUpgradeError(
-        failure instanceof Error ? failure.message : 'Chưa thể khôi phục.',
-      );
-    } finally {
-      setUpgradePending(false);
-    }
-  }
-
-  /** Clears the local API session and returns to the appropriate login route.
-   * @returns Promise settling after session cleanup and navigation.
-   */
-  async function clearApiSessionAndReturn(): Promise<void> {
-    const modPortal = location.hash.startsWith('#/mod');
-    await workspace.clearSession();
-    navigate(modPortal ? '/mod-portal' : '/login', undefined, true);
-  }
-
-  if (workspace.loading) {
-    return (
-      <main className="status-page">
-        <h1>Pumo</h1>
-        <p>Đang tải dữ liệu…</p>
-      </main>
-    );
-  }
-
-  if (workspace.error) {
-    const isPostLoginFailure = apiMode && workspace.errorPhase === 'post-login';
-    return (
-      <main className="status-page">
-        <h1>
-          {isPostLoginFailure
-            ? 'Đã xác thực phiên nhưng chưa tải được dữ liệu'
-            : 'Chưa thể tải dữ liệu'}
-        </h1>
-        <p role="alert">{workspace.error}</p>
-        {apiMode && (
-          <p className="muted">
-            {isPostLoginFailure
-              ? 'Phiên đăng nhập của bạn đã được lưu. Bấm "Thử lại" để chỉ tải lại dữ liệu mà không cần gửi lại yêu cầu đăng nhập.'
-              : 'Bấm "Thử lại" để tải lại dữ liệu bằng phiên hiện có, hoặc xóa phiên cục bộ để quay về trang đăng nhập.'}
-          </p>
-        )}
-        <div>
-          <button
-            className="primary"
-            onClick={
-              /** Retries loading workspace data using the saved session. @returns No value. */ () =>
-                void workspace.reload()
-            }
-          >
-            Thử lại
-          </button>
-          {apiMode ? (
-            <button
-              className="secondary"
-              onClick={
-                /** Clears local session token and navigates to login. @returns No value. */ () =>
-                  void clearApiSessionAndReturn()
-              }
-            >
-              Xóa phiên và về đăng nhập
-            </button>
-          ) : (
-            <button
-              className="secondary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  setRecoverOpen(true)
-              }
-            >
-              Khôi phục dữ liệu
-            </button>
-          )}
-        </div>
-        {!apiMode && recoverOpen && (
-          <Modal
-            title="Khôi phục dữ liệu?"
-            onClose={
-              /** Closes the current dialog. @returns No value. */ () =>
-                setRecoverOpen(false)
-            }
-          >
-            <p>
-              Dữ liệu hiện tại của ứng dụng sẽ được thay bằng dữ liệu ban đầu.
-            </p>
-            {upgradeError && <p role="alert">{upgradeError}</p>}
-            <div className="dialog-actions">
-              <button
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    setRecoverOpen(false)
-                }
-              >
-                Hủy
-              </button>
-              <button
-                className="primary"
-                onClick={confirmRecovery}
-                disabled={upgradePending}
-              >
-                Khôi phục
-              </button>
-            </div>
-          </Modal>
-        )}
-      </main>
-    );
-  }
-
-  if (workspace.migrationRaw) {
-    return (
-      <main className="status-page">
-        <section className="card phase2-upgrade">
-          <h1>Tiếp tục với dữ liệu đang có</h1>
-          <p>
-            Nâng cấp để sử dụng đầy đủ các chức năng mới. Giao dịch, phân bổ và
-            số dư được giữ nguyên.
-          </p>
-          {upgradeError && (
-            <p role="alert" className="error-banner">
-              {upgradeError}
-            </p>
-          )}
-          <div className="dialog-actions">
-            <button
-              className="primary"
-              disabled={upgradePending}
-              onClick={handleUpgrade}
-            >
-              {upgradePending ? 'Đang nâng cấp…' : 'Nâng cấp dữ liệu'}
-            </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
   return (
-    <Suspense fallback={<main className="status-page">Đang mở trang…</main>}>
-      <PumoRoutes />
-    </Suspense>
+    <WorkspaceBootstrapGate>
+      <Suspense fallback={<main className="status-page">Đang mở trang…</main>}>
+        <PumoRoutes />
+      </Suspense>
+    </WorkspaceBootstrapGate>
   );
 }
 
-/** Renders the pumo routes component.
+/** Coordinates document title updates, session-keyed Pumi state and role-guarded route rendering.
  * @returns Rendered interface.
  */
 function PumoRoutes(): JSX.Element {
@@ -310,7 +64,7 @@ function PumoRoutes(): JSX.Element {
   const route = useHashRoute();
 
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Updates browser tab title whenever the active route path changes. @returns No value. */ () => {
       document.title = pageTitleForPath(route.path);
     },
     [route.path],
@@ -324,20 +78,27 @@ function PumoRoutes(): JSX.Element {
           : 'guest'
       }
     >
-      <GuardedRouteView key={route.key} path={route.path} query={route.query} />
+      <GuardedRouteView
+        path={route.path}
+        query={route.query}
+        routeKey={route.key}
+      />
     </PumiChatProvider>
   );
 }
 
-/** Renders the guarded route view component.
- * @returns Rendered interface.
+/** Evaluates authentication/role guards and renders public, moderator or user workspace views without remounting shells on query changes.
+ * @param props Parsed hash route path, query parameters and unique route key.
+ * @returns Rendered route view.
  */
 function GuardedRouteView({
   path,
   query,
+  routeKey,
 }: {
   path: string;
   query: URLSearchParams;
+  routeKey: string;
 }): JSX.Element {
   const {
     account,
@@ -346,38 +107,14 @@ function GuardedRouteView({
     token,
     stale,
     staleMessage,
-    pendingRecovery,
     reload,
-    reset,
     dispatchAccount,
-    dispatchFinance,
-    dispatchRecurring,
   } = useWorkspace();
 
-  const [dialog, setDialog] = useState<
-    'expense' | 'allocation' | 'reset' | 'logout' | null
-  >(
-    path === '/budgets' && query.get('action') === 'allocate'
-      ? 'allocation'
-      : null,
-  );
-  const [allocationTargetId, setAllocationTargetId] = useState<
-    string | undefined
-  >(query.get('purposeId') ?? undefined);
-  const [notice, setNotice] = useState('');
-
-  const testTools =
-    new URLSearchParams(location.search).get('demoTools') === '1';
-  const publicRoute =
-    path === '/login' ||
-    path === '/register' ||
-    path === '/recover' ||
-    path === '/recover-password' ||
-    path === '/mod/login' ||
-    path === '/mod-portal';
+  const publicRoute = isPublicRoute(path);
 
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Enforces portal redirects and authentication guards on route or account changes. @returns No value. */ () => {
       if (path === '/mod/login') {
         navigate('/mod-portal', query, true);
         return;
@@ -399,151 +136,15 @@ function GuardedRouteView({
           true,
         );
       } else if (account && (path === '/login' || path === '/mod-portal')) {
-        const desired = query.get('next') ?? '';
-        const [destination, search = ''] = desired.split('?');
-        const allowed =
-          destination &&
-          isRoute(destination) &&
-          (account.role === 'mod'
-            ? destination.startsWith('/mod/') && destination !== '/mod/login'
-            : !destination.startsWith('/mod/') &&
-              ![
-                '/login',
-                '/register',
-                '/recover',
-                '/mod-portal',
-                '/mod/login',
-              ].includes(destination));
-
-        navigate(
-          allowed
-            ? destination
-            : account.role === 'mod'
-              ? '/mod/users'
-              : '/overview',
-          new URLSearchParams(search),
-          true,
+        const target = resolvePostAuthDestination(
+          account.role,
+          query.get('next') ?? '',
         );
+        navigate(target.path, target.query, true);
       }
     },
     [account, path, publicRoute, query],
   );
-
-  const closeDialog = useCallback(
-    /** Runs the callback for the current operation. @returns No value. */ () =>
-      setDialog(null),
-    [],
-  );
-
-  /** Opens expense.
-   * @returns No value.
-   */
-  function openExpense(): void {
-    setNotice('');
-    setDialog('expense');
-  }
-
-  /** Opens allocation.
-   * @param purposeId Purpose wallet ID.
-   * @returns No value.
-   */
-  function openAllocation(purposeId?: string): void {
-    setNotice('');
-    setAllocationTargetId(purposeId ?? query.get('purposeId') ?? undefined);
-    setDialog('allocation');
-  }
-
-  /** Opens logout.
-   * @returns No value.
-   */
-  function openLogout(): void {
-    setDialog('logout');
-  }
-
-  /** Opens reset.
-   * @returns No value.
-   */
-  function openReset(): void {
-    if (testTools) {
-      setDialog('reset');
-    }
-  }
-
-  /** Handles dialog success.
-   * @param message Message to display.
-   * @returns No value.
-   */
-  function handleDialogSuccess(message: string): void {
-    setDialog(null);
-    setNotice(message);
-  }
-
-  /** Handles execute finance for the current view.
-   * @param command Requested operation.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function executeFinance(command: FinanceCommand): Promise<void> {
-    await dispatchFinance(command);
-  }
-
-  /** Handles confirm reset.
-   * @param scope Scope of the operation.
-   * @param scenario Sandbox fixture to load.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function handleConfirmReset(
-    scope: 'ledger' | 'all',
-    scenario: TestScenario,
-  ): Promise<void> {
-    await reset(scope, scenario);
-    setDialog(null);
-    navigate(scope === 'all' ? '/login' : '/overview');
-  }
-
-  /** Handles confirm logout.
-   * @param scope Scope of the operation.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function handleConfirmLogout(scope: 'current' | 'all'): Promise<void> {
-    const result = await dispatchAccount({ type: 'account.logout', scope });
-    if (result.error) {
-      throw new Error(result.error);
-    }
-    setDialog(null);
-    navigate(account?.role === 'mod' ? '/mod-portal' : '/login');
-  }
-
-  /** Handles notification navigate.
-   * @param route Current application route.
-   * @returns No value.
-   */
-  function handleNotificationNavigate(route: string): void {
-    const [candidate = '', search = ''] = route.replace(/^#/, '').split('?');
-    if (isRoute(candidate) && !candidate.startsWith('/mod/')) {
-      navigate(candidate, new URLSearchParams(search));
-    }
-  }
-
-  /** Handles open budget suggestion.
-   * @param suggestion Suggested value to review.
-   * @returns No value.
-   */
-  function handleOpenBudgetSuggestion(suggestion: {
-    purposeId: string;
-    amount: number;
-    actionKind?: 'allocate' | 'transfer';
-    fromPurposeId?: string;
-  }): void {
-    const params = new URLSearchParams({
-      action: suggestion.actionKind ?? 'allocate',
-      purposeId: suggestion.purposeId,
-      amount: String(suggestion.amount),
-    });
-    if (suggestion.fromPurposeId) {
-      params.set('fromPurposeId', suggestion.fromPurposeId);
-    }
-    navigate('/budgets', params);
-  }
 
   if (path === '/mod/login') {
     return <main className="status-page">Đang mở Mod Portal…</main>;
@@ -558,7 +159,7 @@ function GuardedRouteView({
         <RegistrationPage
           dispatch={dispatchAccount}
           onBack={
-            /** Handles the back interaction. @returns No value. */ () =>
+            /** Returns to the login page. @returns No value. */ () =>
               navigate('/login')
           }
         />
@@ -569,7 +170,7 @@ function GuardedRouteView({
         <RecoveryPage
           dispatch={dispatchAccount}
           onBack={
-            /** Handles the back interaction. @returns No value. */ () =>
+            /** Returns to the login page. @returns No value. */ () =>
               navigate('/login')
           }
         />
@@ -614,15 +215,6 @@ function GuardedRouteView({
       );
     }
 
-    const view =
-      path === '/mod/activity'
-        ? 'activity'
-        : path === '/mod/alerts'
-          ? 'alerts'
-          : path === '/mod/actions'
-            ? 'actions'
-            : 'users';
-
     return (
       <Suspense
         fallback={<main className="status-page">Đang mở Mod Portal…</main>}
@@ -652,7 +244,7 @@ function GuardedRouteView({
             <ModWorkspace
               data={modData}
               dispatch={dispatchAccount}
-              view={view}
+              view={resolveModView(path)}
             />
           </Suspense>
         </ModShell>
@@ -671,190 +263,13 @@ function GuardedRouteView({
     );
   }
 
-  let page: ReactNode;
-  if (path === '/overview') {
-    page = (
-      <OverviewPage
-        state={ledger}
-        onExpense={openExpense}
-        onAllocate={
-          /** Handles the allocate interaction. @returns No value. */ () =>
-            openAllocation()
-        }
-        phase2
-        query={query}
-      />
-    );
-  } else if (path.startsWith('/wallets/')) {
-    const walletSection = path.endsWith('/transactions')
-      ? 'transactions'
-      : path.endsWith('/purposes')
-        ? 'purposes'
-        : path.endsWith('/archived')
-          ? 'archived'
-          : path.endsWith('/pending')
-            ? 'pending'
-            : 'sources';
-    page = (
-      <WalletManager
-        ledger={ledger}
-        dispatch={executeFinance}
-        dispatchRecurring={dispatchRecurring}
-        query={query}
-        section={walletSection}
-      />
-    );
-  } else if (
-    path === '/budgets' ||
-    path === '/goals' ||
-    path === '/budgets/history'
-  ) {
-    page = (
-      <PlanningWorkspace
-        ledger={ledger}
-        dispatch={executeFinance}
-        section={
-          path === '/goals'
-            ? 'goals'
-            : path === '/budgets/history'
-              ? 'history'
-              : 'budgets'
-        }
-        initialPurposeId={query.get('purposeId') ?? undefined}
-        initialAction={
-          query.get('action') === 'transfer' ? 'transfer' : undefined
-        }
-        initialFromPurposeId={query.get('fromPurposeId') ?? undefined}
-        initialAmount={query.get('amount') ?? undefined}
-        onQuickAllocate={openAllocation}
-      />
-    );
-  } else if (path === '/reports') {
-    page = <ReportsPage state={ledger} query={query} phase2 />;
-  } else if (path === '/account') {
-    page = (
-      <AccountPage
-        account={account}
-        dispatch={dispatchAccount}
-        onSignedOut={
-          /** Handles the signed out interaction. @returns No value. */ () =>
-            navigate('/login')
-        }
-        onLogout={openLogout}
-        onRecover={
-          /** Handles the recover interaction. @returns No value. */ () =>
-            navigate('/recover')
-        }
-      />
-    );
-  } else if (path === '/settings') {
-    page = <SettingsPage />;
-  } else if (path.startsWith('/recurring')) {
-    page = (
-      <RecurringPage
-        ledger={ledger}
-        dispatch={dispatchRecurring}
-        history={path.endsWith('/history')}
-        initialOccurrenceId={query.get('occurrenceId') ?? undefined}
-      />
-    );
-  } else if (path === '/notifications') {
-    page = (
-      <NotificationsPage
-        ledger={ledger}
-        dispatch={dispatchRecurring}
-        onNavigate={handleNotificationNavigate}
-      />
-    );
-  } else if (path === '/pumi') {
-    page = (
-      <PumiPage
-        ledger={ledger}
-        dispatchFinance={executeFinance}
-        dispatchRecurring={dispatchRecurring}
-        query={query}
-        onOpenBudget={handleOpenBudgetSuggestion}
-        onOpenManual={openExpense}
-      />
-    );
-  } else {
-    page = <p role="status">Đang mở trang…</p>;
-  }
-
   return (
-    <AppShell
-      state={ledger}
+    <UserWorkspaceRoutes
+      account={account}
+      ledger={ledger}
       path={path}
-      onExpense={openExpense}
-      onReset={openReset}
-      onLogout={openLogout}
-      testTools={testTools}
-      phase2
-      avatarUrl={account.avatar}
-    >
-      {stale && (
-        <p role="alert" className="warning stale-banner">
-          <span>
-            {staleMessage ||
-              'Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.'}
-          </span>
-          <button
-            type="button"
-            className="secondary"
-            onClick={
-              /** Retries any pending post-write recovery step and reloads workspace data from server. @returns No value. */ () =>
-                void reload()
-            }
-          >
-            {pendingRecovery === 'generate-occurrences'
-              ? 'Sinh lại kỳ và tải lại dữ liệu'
-              : 'Tải lại dữ liệu'}
-          </button>
-        </p>
-      )}
-      {notice && (
-        <div className="success-notice" role="status">
-          <span>{notice}</span>
-          {notice.startsWith('Đã ghi') || notice.startsWith('Đã chuyển') ? (
-            <a href="#/wallets/transactions">Xem giao dịch →</a>
-          ) : null}
-        </div>
-      )}
-      <Suspense fallback={<p className="feature-loading">Đang mở trang…</p>}>
-        {page}
-      </Suspense>
-      {dialog === 'expense' && (
-        <ExpenseDialog
-          state={ledger}
-          onClose={closeDialog}
-          onSuccess={handleDialogSuccess}
-        />
-      )}
-      {dialog === 'allocation' && (
-        <AllocationDialog
-          state={ledger}
-          purposeId={allocationTargetId}
-          initialAmount={
-            query.get('action') === 'allocate'
-              ? (query.get('amount') ?? '')
-              : ''
-          }
-          onClose={closeDialog}
-          onSuccess={handleDialogSuccess}
-        />
-      )}
-      {dialog === 'reset' && (
-        <ResetSandboxDialog
-          onClose={closeDialog}
-          onConfirm={handleConfirmReset}
-        />
-      )}
-      {dialog === 'logout' && (
-        <LogoutScopeDialog
-          onClose={closeDialog}
-          onSelectScope={handleConfirmLogout}
-        />
-      )}
-    </AppShell>
+      query={query}
+      routeKey={routeKey}
+    />
   );
 }

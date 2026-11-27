@@ -1,5 +1,5 @@
 /** Purpose: Provide a single Strategy-driven WorkspaceProvider decoupling React UI from HTTP or Sandbox persistence. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX, ReactNode } from 'react';
 import {
   ApiError,
@@ -29,6 +29,8 @@ const EMPTY_SNAPSHOT: WorkspaceSnapshot = {
   token: '',
   migrationRaw: null,
 };
+
+const LIVE_POLL_INTERVAL_MS = 30_000;
 
 const DEFAULT_STALE_MESSAGE =
   'Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.';
@@ -60,36 +62,62 @@ export function WorkspaceProvider({
   const snapshotRef = useRef<WorkspaceSnapshot>(EMPTY_SNAPSHOT);
   const errorPhaseRef = useRef<'' | 'post-login' | 'reload'>('');
   const pendingRecoveryRef = useRef<PostWriteRecoveryAction | null>(null);
+  const staleRef = useRef(false);
+  const staleMessageRef = useRef('');
   const reloadPromiseRef = useRef<Promise<void> | null>(null);
   const mutationEpochRef = useRef(0);
 
-  /** Handles publish for the current view.
-   * @param next Value to apply after the update.
-   * @returns No value.
-   */
-  function publish(next: WorkspaceSnapshot): void {
-    mutationEpochRef.current += 1;
-    snapshotRef.current = next;
-    setSnapshot(next);
-  }
+  const publish = useCallback(
+    /** Handles publish for the current view.
+     * @param next Value to apply after the update.
+     * @returns No value.
+     */
+    (next: WorkspaceSnapshot): void => {
+      mutationEpochRef.current += 1;
+      snapshotRef.current = next;
+      setSnapshot(next);
+    },
+    [],
+  );
 
-  /** Updates both state and ref for the active fatal error phase.
-   * @param next Next error phase value.
-   * @returns No value.
-   */
-  function updateErrorPhase(next: '' | 'post-login' | 'reload'): void {
-    errorPhaseRef.current = next;
-    setErrorPhase(next);
-  }
+  const updateErrorPhase = useCallback(
+    /** Updates both state and ref for the active fatal error phase.
+     * @param next Next error phase value.
+     * @returns No value.
+     */
+    (next: '' | 'post-login' | 'reload'): void => {
+      errorPhaseRef.current = next;
+      setErrorPhase(next);
+    },
+    [],
+  );
 
-  /** Updates both state and ref for any pending post-write recovery action.
-   * @param next Pending recovery action or null.
-   * @returns No value.
-   */
-  function updatePendingRecovery(next: PostWriteRecoveryAction | null): void {
-    pendingRecoveryRef.current = next;
-    setPendingRecovery(next);
-  }
+  const updatePendingRecovery = useCallback(
+    /** Updates both state and ref for any pending post-write recovery action.
+     * @param next Pending recovery action or null.
+     * @returns No value.
+     */
+    (next: PostWriteRecoveryAction | null): void => {
+      pendingRecoveryRef.current = next;
+      setPendingRecovery(next);
+    },
+    [],
+  );
+
+  const updateStale = useCallback(
+    /** Updates stale flag and message together in state and refs.
+     * @param nextStale Whether the workspace snapshot is stale.
+     * @param nextMessage Banner message describing staleness.
+     * @returns No value.
+     */
+    (nextStale: boolean, nextMessage: string): void => {
+      staleRef.current = nextStale;
+      staleMessageRef.current = nextMessage;
+      setStale(nextStale);
+      setStaleMessage(nextMessage);
+    },
+    [],
+  );
 
   const clearSession = useCallback(
     /** Clears persisted session credentials and transitions to unauthenticated state.
@@ -109,11 +137,10 @@ export function WorkspaceProvider({
       }
       setError('');
       updateErrorPhase('');
-      setStale(false);
-      setStaleMessage('');
+      updateStale(false, '');
       updatePendingRecovery(null);
     },
-    [gateway],
+    [gateway, publish, updateErrorPhase, updatePendingRecovery, updateStale],
   );
 
   const reload = useCallback(
@@ -138,8 +165,7 @@ export function WorkspaceProvider({
                   )
                 : await gateway.load();
             publish(loaded);
-            setStale(false);
-            setStaleMessage('');
+            updateStale(false, '');
             updatePendingRecovery(null);
             updateErrorPhase('');
           } catch (failure) {
@@ -151,8 +177,7 @@ export function WorkspaceProvider({
               failure instanceof PostWriteRefreshError &&
               snapshotRef.current.state !== null
             ) {
-              setStale(true);
-              setStaleMessage(failure.message);
+              updateStale(true, failure.message);
               updatePendingRecovery(failure.recoveryAction ?? null);
               return;
             }
@@ -175,7 +200,14 @@ export function WorkspaceProvider({
       reloadPromiseRef.current = pendingReload;
       return pendingReload;
     },
-    [gateway, clearSession],
+    [
+      gateway,
+      clearSession,
+      publish,
+      updateErrorPhase,
+      updatePendingRecovery,
+      updateStale,
+    ],
   );
 
   const refreshAfterWrite = useCallback(
@@ -186,8 +218,7 @@ export function WorkspaceProvider({
       try {
         const loaded = await gateway.load();
         publish(loaded);
-        setStale(false);
-        setStaleMessage('');
+        updateStale(false, '');
         setError('');
         updateErrorPhase('');
       } catch (failure) {
@@ -195,11 +226,10 @@ export function WorkspaceProvider({
           await clearSession();
           return;
         }
-        setStale(true);
-        setStaleMessage(DEFAULT_PARTIAL_WRITE_MESSAGE);
+        updateStale(true, DEFAULT_PARTIAL_WRITE_MESSAGE);
       }
     },
-    [gateway, clearSession],
+    [gateway, clearSession, publish, updateErrorPhase, updateStale],
   );
 
   useEffect(
@@ -215,8 +245,7 @@ export function WorkspaceProvider({
          * @returns No value.
          */
         (externalState) => {
-          setStale(true);
-          setStaleMessage(DEFAULT_STALE_MESSAGE);
+          updateStale(true, DEFAULT_STALE_MESSAGE);
           const current = snapshotRef.current;
           publish({ ...current, state: externalState });
         },
@@ -230,7 +259,7 @@ export function WorkspaceProvider({
         },
       );
     },
-    [gateway, reload],
+    [gateway, reload, publish, updateErrorPhase, updateStale],
   );
 
   useEffect(
@@ -393,7 +422,7 @@ export function WorkspaceProvider({
         /** Triggers periodic live workspace polling. @returns No value. */ () => {
           void refreshLiveWorkspace();
         },
-        8000,
+        LIVE_POLL_INTERVAL_MS,
       );
 
       /** Triggers immediate live workspace polling when the window regains focus.
@@ -432,226 +461,284 @@ export function WorkspaceProvider({
     ],
   );
 
-  /** Handles ensure writable for the current view.
-   * @returns No value.
-   */
-  function ensureWritable(): void {
-    if (stale) {
-      throw new Error(staleMessage || DEFAULT_STALE_MESSAGE);
-    }
-  }
-
-  /** Handles upgrade for the current view.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function upgrade(): Promise<void> {
-    if (!snapshotRef.current.migrationRaw || !gateway.upgradeLegacy) {
-      return;
-    }
-    const next = await gateway.upgradeLegacy(snapshotRef.current.migrationRaw);
-    publish(next);
-    setError('');
-    updateErrorPhase('');
-  }
-
-  /** Dispatches account.
-   * @param command Requested operation.
-   * @returns Result of type `Promise<AccountResult>`.
-   */
-  async function dispatchAccount(
-    command: AccountCommand,
-  ): Promise<AccountResult> {
-    if (command.type !== 'account.logout') {
-      ensureWritable();
-    }
-    mutationEpochRef.current += 1;
-    try {
-      const { result, snapshot: next } = await gateway.dispatchAccount(
-        command,
-        snapshotRef.current,
-      );
-      publish(next);
-      if (command.type === 'account.logout') {
-        setStale(false);
-        setStaleMessage('');
-        updatePendingRecovery(null);
+  const ensureWritable = useCallback(
+    /** Handles ensure writable for the current view.
+     * @returns No value.
+     */
+    (): void => {
+      if (staleRef.current) {
+        throw new Error(staleMessageRef.current || DEFAULT_STALE_MESSAGE);
       }
-      return result;
-    } catch (failure) {
-      if (failure instanceof PostLoginHydrateError) {
-        publish({ ...snapshotRef.current, token: failure.token });
-        setError(failure.message);
-        updateErrorPhase('post-login');
-        return {
-          identities: snapshotRef.current.state?.identities ?? {
-            accounts: [],
-            sessions: [],
-            challenges: [],
-            activity: [],
-            modActions: [],
-            alerts: [],
-          },
-        };
-      }
-      if (failure instanceof PostWriteRefreshError) {
-        setStale(true);
-        setStaleMessage(failure.message);
-        updatePendingRecovery(failure.recoveryAction ?? null);
-        return {
-          identities: snapshotRef.current.state?.identities ?? {
-            accounts: [],
-            sessions: [],
-            challenges: [],
-            activity: [],
-            modActions: [],
-            alerts: [],
-          },
-          error: failure.message,
-        };
-      }
-      if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
-      }
-      throw failure;
-    }
-  }
-
-  /** Dispatches finance.
-   * @param command Requested operation.
-   * @returns Result of the operation.
-   */
-  async function dispatchFinance(
-    command: FinanceCommand,
-  ): Promise<LedgerState> {
-    ensureWritable();
-    mutationEpochRef.current += 1;
-    try {
-      const next = await gateway.dispatchFinance(command, snapshotRef.current);
-      publish(next);
-      if (!next.ledger) {
-        throw new Error('Không tìm thấy sổ tài chính.');
-      }
-      return next.ledger;
-    } catch (failure) {
-      if (failure instanceof PostWriteRefreshError) {
-        setStale(true);
-        setStaleMessage(failure.message);
-        updatePendingRecovery(failure.recoveryAction ?? null);
-      } else if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
-      }
-      throw failure;
-    }
-  }
-
-  /** Dispatches recurring.
-   * @param command Requested operation.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function dispatchRecurring(command: RecurringCommand): Promise<void> {
-    ensureWritable();
-    mutationEpochRef.current += 1;
-    try {
-      const next = await gateway.dispatchRecurring(
-        command,
-        snapshotRef.current,
-      );
-      publish(next);
-    } catch (failure) {
-      if (failure instanceof PostWriteRefreshError) {
-        setStale(true);
-        setStaleMessage(failure.message);
-        updatePendingRecovery(failure.recoveryAction ?? null);
-      } else if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
-      }
-      throw failure;
-    }
-  }
-
-  /** Records quick expense.
-   * @param input Input to validate or process.
-   * @returns Result of the operation.
-   */
-  function recordQuickExpense(input: ExpenseInput): Promise<LedgerState> {
-    return dispatchFinance({
-      type: 'recordExpense',
-      operationId: input.operationId,
-      amount: input.amount,
-      sourceId: input.sourceId,
-      purposeId: input.purposeId,
-      date: input.date,
-      note: input.note,
-    });
-  }
-
-  /** Records quick allocation.
-   * @param input Input to validate or process.
-   * @returns Result of the operation.
-   */
-  function recordQuickAllocation(input: AllocationInput): Promise<LedgerState> {
-    return dispatchFinance({
-      type: 'allocateBudget',
-      operationId: input.operationId,
-      amount: input.amount,
-      purposeId: input.purposeId,
-    });
-  }
-
-  /** Handles reset for the current view.
-   * @param scope Scope of the operation.
-   * @param scenario Sandbox fixture to load.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function reset(
-    scope: 'ledger' | 'all',
-    scenario?: TestScenario,
-  ): Promise<void> {
-    if (!gateway.resetSandbox) {
-      throw new Error(
-        'Thao tác này chỉ áp dụng cho môi trường bản mẫu cục bộ.',
-      );
-    }
-    const next = await gateway.resetSandbox(
-      scope,
-      snapshotRef.current.token,
-      scenario,
-    );
-    publish(next);
-    setError('');
-    updateErrorPhase('');
-    setStale(false);
-    setStaleMessage('');
-    updatePendingRecovery(null);
-  }
-
-  return (
-    <WorkspaceContext
-      value={{
-        state: snapshot.state,
-        account: snapshot.account,
-        ledger: snapshot.ledger,
-        token: snapshot.token,
-        loading,
-        error,
-        errorPhase,
-        stale,
-        staleMessage,
-        pendingRecovery,
-        migrationRaw: snapshot.migrationRaw,
-        reload,
-        refreshAfterWrite,
-        clearSession,
-        upgrade,
-        dispatchAccount,
-        dispatchFinance,
-        dispatchRecurring,
-        recordQuickExpense,
-        recordQuickAllocation,
-        reset,
-      }}
-    >
-      {children}
-    </WorkspaceContext>
+    },
+    [],
   );
+
+  const upgrade = useCallback(
+    /** Handles upgrade for the current view.
+     * @returns Promise that settles when the operation finishes.
+     */
+    async (): Promise<void> => {
+      if (!snapshotRef.current.migrationRaw || !gateway.upgradeLegacy) {
+        return;
+      }
+      const next = await gateway.upgradeLegacy(
+        snapshotRef.current.migrationRaw,
+      );
+      publish(next);
+      setError('');
+      updateErrorPhase('');
+    },
+    [gateway, publish, updateErrorPhase],
+  );
+
+  const dispatchAccount = useCallback(
+    /** Dispatches account.
+     * @param command Requested operation.
+     * @returns Result of type `Promise<AccountResult>`.
+     */
+    async (command: AccountCommand): Promise<AccountResult> => {
+      if (command.type !== 'account.logout') {
+        ensureWritable();
+      }
+      mutationEpochRef.current += 1;
+      try {
+        const { result, snapshot: next } = await gateway.dispatchAccount(
+          command,
+          snapshotRef.current,
+        );
+        publish(next);
+        if (command.type === 'account.logout') {
+          updateStale(false, '');
+          updatePendingRecovery(null);
+        }
+        return result;
+      } catch (failure) {
+        if (failure instanceof PostLoginHydrateError) {
+          publish({ ...snapshotRef.current, token: failure.token });
+          setError(failure.message);
+          updateErrorPhase('post-login');
+          return {
+            identities: snapshotRef.current.state?.identities ?? {
+              accounts: [],
+              sessions: [],
+              challenges: [],
+              activity: [],
+              modActions: [],
+              alerts: [],
+            },
+          };
+        }
+        if (failure instanceof PostWriteRefreshError) {
+          updateStale(true, failure.message);
+          updatePendingRecovery(failure.recoveryAction ?? null);
+          return {
+            identities: snapshotRef.current.state?.identities ?? {
+              accounts: [],
+              sessions: [],
+              challenges: [],
+              activity: [],
+              modActions: [],
+              alerts: [],
+            },
+            error: failure.message,
+          };
+        }
+        if (failure instanceof ApiError && failure.status === 401) {
+          await clearSession();
+        }
+        throw failure;
+      }
+    },
+    [
+      gateway,
+      ensureWritable,
+      publish,
+      clearSession,
+      updateErrorPhase,
+      updatePendingRecovery,
+      updateStale,
+    ],
+  );
+
+  const dispatchFinance = useCallback(
+    /** Dispatches finance.
+     * @param command Requested operation.
+     * @returns Result of the operation.
+     */
+    async (command: FinanceCommand): Promise<LedgerState> => {
+      ensureWritable();
+      mutationEpochRef.current += 1;
+      try {
+        const next = await gateway.dispatchFinance(
+          command,
+          snapshotRef.current,
+        );
+        publish(next);
+        if (!next.ledger) {
+          throw new Error('Không tìm thấy sổ tài chính.');
+        }
+        return next.ledger;
+      } catch (failure) {
+        if (failure instanceof PostWriteRefreshError) {
+          updateStale(true, failure.message);
+          updatePendingRecovery(failure.recoveryAction ?? null);
+        } else if (failure instanceof ApiError && failure.status === 401) {
+          await clearSession();
+        }
+        throw failure;
+      }
+    },
+    [
+      gateway,
+      ensureWritable,
+      publish,
+      clearSession,
+      updatePendingRecovery,
+      updateStale,
+    ],
+  );
+
+  const dispatchRecurring = useCallback(
+    /** Dispatches recurring.
+     * @param command Requested operation.
+     * @returns Promise that settles when the operation finishes.
+     */
+    async (command: RecurringCommand): Promise<void> => {
+      ensureWritable();
+      mutationEpochRef.current += 1;
+      try {
+        const next = await gateway.dispatchRecurring(
+          command,
+          snapshotRef.current,
+        );
+        publish(next);
+      } catch (failure) {
+        if (failure instanceof PostWriteRefreshError) {
+          updateStale(true, failure.message);
+          updatePendingRecovery(failure.recoveryAction ?? null);
+        } else if (failure instanceof ApiError && failure.status === 401) {
+          await clearSession();
+        }
+        throw failure;
+      }
+    },
+    [
+      gateway,
+      ensureWritable,
+      publish,
+      clearSession,
+      updatePendingRecovery,
+      updateStale,
+    ],
+  );
+
+  const recordQuickExpense = useCallback(
+    /** Records quick expense.
+     * @param input Input to validate or process.
+     * @returns Result of the operation.
+     */
+    (input: ExpenseInput): Promise<LedgerState> =>
+      dispatchFinance({
+        type: 'recordExpense',
+        operationId: input.operationId,
+        amount: input.amount,
+        sourceId: input.sourceId,
+        purposeId: input.purposeId,
+        date: input.date,
+        note: input.note,
+      }),
+    [dispatchFinance],
+  );
+
+  const recordQuickAllocation = useCallback(
+    /** Records quick allocation.
+     * @param input Input to validate or process.
+     * @returns Result of the operation.
+     */
+    (input: AllocationInput): Promise<LedgerState> =>
+      dispatchFinance({
+        type: 'allocateBudget',
+        operationId: input.operationId,
+        amount: input.amount,
+        purposeId: input.purposeId,
+      }),
+    [dispatchFinance],
+  );
+
+  const reset = useCallback(
+    /** Handles reset for the current view.
+     * @param scope Scope of the operation.
+     * @param scenario Sandbox fixture to load.
+     * @returns Promise that settles when the operation finishes.
+     */
+    async (scope: 'ledger' | 'all', scenario?: TestScenario): Promise<void> => {
+      if (!gateway.resetSandbox) {
+        throw new Error(
+          'Thao tác này chỉ áp dụng cho môi trường bản mẫu cục bộ.',
+        );
+      }
+      const next = await gateway.resetSandbox(
+        scope,
+        snapshotRef.current.token,
+        scenario,
+      );
+      publish(next);
+      setError('');
+      updateErrorPhase('');
+      updateStale(false, '');
+      updatePendingRecovery(null);
+    },
+    [gateway, publish, updateErrorPhase, updatePendingRecovery, updateStale],
+  );
+
+  const contextValue = useMemo(
+    /** Memoizes WorkspaceContext value so unrelated parent re-renders do not cascade through all consumers. @returns Workspace context snapshot and handlers. */ () => ({
+      state: snapshot.state,
+      account: snapshot.account,
+      ledger: snapshot.ledger,
+      token: snapshot.token,
+      loading,
+      error,
+      errorPhase,
+      stale,
+      staleMessage,
+      pendingRecovery,
+      migrationRaw: snapshot.migrationRaw,
+      reload,
+      refreshAfterWrite,
+      clearSession,
+      upgrade,
+      dispatchAccount,
+      dispatchFinance,
+      dispatchRecurring,
+      recordQuickExpense,
+      recordQuickAllocation,
+      reset,
+    }),
+    [
+      snapshot.state,
+      snapshot.account,
+      snapshot.ledger,
+      snapshot.token,
+      snapshot.migrationRaw,
+      loading,
+      error,
+      errorPhase,
+      stale,
+      staleMessage,
+      pendingRecovery,
+      reload,
+      refreshAfterWrite,
+      clearSession,
+      upgrade,
+      dispatchAccount,
+      dispatchFinance,
+      dispatchRecurring,
+      recordQuickExpense,
+      recordQuickAllocation,
+      reset,
+    ],
+  );
+
+  return <WorkspaceContext value={contextValue}>{children}</WorkspaceContext>;
 }

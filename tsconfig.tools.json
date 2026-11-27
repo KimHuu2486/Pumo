@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "noEmit": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "types": ["node"]
+  },
+  "include": [
+    "tests/e2e/**/*.ts",
+    "tests/e2e-api/**/*.ts",
+    "playwright.config.ts",
+    "playwright.api.config.ts",
+    "vitest.config.ts",
+    "apps/web/vite.config.ts",
+    "apps/web/capacitor.config.ts"
+  ]
+}

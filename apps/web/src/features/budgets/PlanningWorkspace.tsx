@@ -1,31 +1,31 @@
 /** Purpose: Unify budget monitoring, allocation operations, savings goals and period plan configuration in one cohesive workspace. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
-import { addCalendarDays, formatDate } from '../../app/domain/dates';
-import { formatMoney, parseMoney } from '../../app/domain/money';
-import {
-  applyFinance,
-  type FinanceCommand,
-} from '../../app/domain/phase2-finance';
-import {
-  getLedgerBudget,
-  getLedgerSummary,
-} from '../../app/domain/phase2-selectors';
-import { getWalletIconName } from '../../app/domain/wallet-appearance';
-import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
+import { addCalendarDays } from '../../app/domain/dates';
+import { formatMoney } from '../../app/domain/money';
+import type { FinanceCommand } from '../../app/domain/phase2-finance';
+import { getLedgerSummary } from '../../app/domain/phase2-selectors';
 import type { BudgetPlan, LedgerState } from '../../app/models/index';
+import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
+import { PageHeader, Tabs } from '../../components/FeatureUI';
+import { AllocationHistoryTab } from './AllocationHistoryTab';
+import { BudgetsTab } from './BudgetsTab';
+import { GoalsTab } from './GoalsTab';
 import {
-  Actions,
-  Card,
-  InfoRows,
-  PageHeader,
-  Tabs,
-} from '../../components/FeatureUI';
-import { Field } from '../../components/FormField';
-import { Modal } from '../../components/Modal';
+  buildEditablePlan,
+  buildPlanningCommand,
+  getNextPeriodStart,
+  isActiveGoal,
+  isExpensePurpose,
+  previewPlanningCommand,
+  type PlanningDraft,
+  type PlanningMode,
+  type PlanningPreviewResult,
+} from './planning-preview';
+import { PlanningModalForm } from './PlanningModalForm';
 
 interface PlanningProps {
   ledger: LedgerState;
@@ -37,38 +37,6 @@ interface PlanningProps {
   initialAmount?: string;
   onQuickAllocate?: (purposeId?: string) => void;
 }
-
-type PlanningMode =
-  | 'legacy-goal'
-  | 'goal-create'
-  | 'goal-edit'
-  | 'goal-fund'
-  | 'goal-withdraw'
-  | 'goal-complete'
-  | 'goal-cancel'
-  | 'allocate'
-  | 'transfer'
-  | 'reclaim'
-  | 'rebalance'
-  | 'process-period'
-  | 'plan'
-  | null;
-
-const MODE_LABELS: Record<Exclude<PlanningMode, null>, string> = {
-  'legacy-goal': 'Cài mốc khoản để dành',
-  'goal-create': 'Tạo mục tiêu mới',
-  'goal-edit': 'Sửa thông tin mục tiêu',
-  'goal-fund': 'Bổ sung tiền mục tiêu',
-  'goal-withdraw': 'Thu hồi tiền mục tiêu',
-  'goal-complete': 'Hoàn thành mục tiêu',
-  'goal-cancel': 'Hủy mục tiêu',
-  allocate: 'Phân bổ ngân sách',
-  transfer: 'Điều chuyển ngân sách',
-  reclaim: 'Thu hồi ngân sách',
-  rebalance: 'Cấp lại ngân sách',
-  'process-period': 'Xử lý đầu kỳ đến hạn',
-  plan: 'Thiết lập kế hoạch kỳ',
-};
 
 /** Render the unified Planning workspace across Budgets, Goals and Allocation History.
  * @returns Rendered interface.
@@ -87,7 +55,7 @@ export function PlanningWorkspace({
     initialAction === 'transfer' ? 'transfer' : null,
   );
   const [selected, setSelected] = useState('');
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState<PlanningDraft>({
     name: '',
     amount: initialAction === 'transfer' && initialAmount ? initialAmount : '',
     target:
@@ -106,34 +74,33 @@ export function PlanningWorkspace({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   const [selectedPeriodId, setPeriodId] = useState(ledger.period.id);
+  const [purposeId, setPurposeId] = useState(initialPurposeId ?? '');
+  const focusedPurposeRef = useRef<HTMLElement | null>(null);
+  const [operationId, setOperationId] = useState(
+    /** Seeds an initial operation UUID for idempotent submissions. @returns UUID string. */ () =>
+      crypto.randomUUID(),
+  );
+
   const periodId = ledger.periods.some(
-    /** Checks whether this entry meets the condition.
-     * @param period Budget period.
-     * @returns Whether the entry matches.
-     */
-    (period) => period.id === selectedPeriodId,
+    /** Checks whether the selected period exists in the ledger. @param period Budget period. @returns Match flag. */ (
+      period,
+    ) => period.id === selectedPeriodId,
   )
     ? selectedPeriodId
     : ledger.period.id;
+
   const viewedPeriod =
     ledger.periods.find(
-      /** Matches the currently selected budget period.
-       * @param period Budget period.
-       * @returns Whether the period matches.
-       */
-      (period) => period.id === periodId,
+      /** Matches the currently selected budget period. @param period Budget period. @returns Match flag. */ (
+        period,
+      ) => period.id === periodId,
     ) ?? ledger.period;
+
   const viewedPeriodStatus = viewedPeriod.closed
     ? { label: 'Kỳ đã đóng', tone: 'phase2-badge--closed' }
     : viewedPeriod.processed
       ? { label: 'Đã cấp đầu kỳ', tone: '' }
       : { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' };
-  const [purposeId, setPurposeId] = useState(initialPurposeId ?? '');
-  const focusedPurposeRef = useRef<HTMLElement | null>(null);
-  const [operationId, setOperationId] = useState(
-    /** Runs the callback for the current operation. @returns Result of the operation. */ () =>
-      crypto.randomUUID(),
-  );
 
   useEffect(
     /** Scrolls a deep-linked purpose budget row into view. @returns No value. */ () => {
@@ -147,123 +114,25 @@ export function PlanningWorkspace({
     [section, initialPurposeId],
   );
 
-  const summary = getLedgerSummary(ledger);
-  const goals = ledger.goals;
-  const activeGoalsCount = goals.filter(
-    /** Filters entries for this view.
-     * @param goal Savings goal.
-     * @returns Whether to keep the entry.
-     */
-    (goal) => goal.status === 'active',
-  ).length;
+  const summary = useMemo(
+    /** Derives ledger summary metrics once per ledger snapshot. @returns Ledger summary. */ () =>
+      getLedgerSummary(ledger),
+    [ledger],
+  );
+  const activeGoalsCount = ledger.goals.filter(isActiveGoal).length;
 
-  /** Handles expense purpose for the current view.
-   * @param purpose Purpose wallet.
-   * @returns Whether the condition holds.
-   */
-  function expensePurpose(purpose: LedgerState['purposes'][number]): boolean {
-    return purpose.active && purpose.kind === 'expense';
-  }
-
-  /** Handles active goal for the current view.
-   * @param goal Savings goal.
-   * @returns Whether the condition holds.
-   */
-  function activeGoal(goal: LedgerState['goals'][number]): boolean {
-    return goal.status === 'active';
-  }
-
-  /** Handles next period start for the current view.
-   * @returns Computed text.
-   */
-  function nextPeriodStart(): string {
-    const date = new Date(`${ledger.period.end}T00:00:00Z`);
-    date.setUTCDate(date.getUTCDate() + 1);
-    return date.toISOString().slice(0, 10);
-  }
-
-  /** Handles editable plan for the current view.
-   * @returns Result of the operation.
-   */
-  function editablePlan(): BudgetPlan['items'] {
-    const active = [
-      ...ledger.purposes.filter(expensePurpose).map(
-        /** Transforms one element for the caller. @param purpose Purpose wallet. @param index Zero-based position in the input array. @returns Transformed element. */ (
-          purpose,
-          index,
-        ) => ({
-          targetId: purpose.id,
-          targetType: 'purpose' as const,
-          amount: getLedgerBudget(ledger, purpose.id).limit,
-          priority: index,
-          auto: false,
-        }),
-      ),
-      ...ledger.goals.filter(activeGoal).map(
-        /** Transforms one element for the caller. @param goal Savings goal. @param index Zero-based position in the input array. @returns Transformed element. */ (
-          goal,
-          index,
-        ) => ({
-          targetId: goal.id,
-          targetType: 'goal' as const,
-          amount: goal.plannedAmount,
-          priority: ledger.purposes.filter(expensePurpose).length + index,
-          auto: goal.auto,
-        }),
-      ),
-    ];
-    const rows: BudgetPlan['items'] = [];
-    for (const saved of [...(ledger.budgetPlan?.items ?? [])].sort(
-      /** Compares entries for display order.
-       * @param left First item to compare.
-       * @param right Second item to compare.
-       * @returns Comparison result.
-       */
-      (left, right) => left.priority - right.priority,
-    )) {
-      for (const target of active) {
-        if (
-          saved.targetType === target.targetType &&
-          saved.targetId === target.targetId
-        ) {
-          rows.push({ ...saved });
-        }
-      }
-    }
-    for (const target of active) {
-      const retained = rows.some(
-        /** Checks whether this entry meets the condition.
-         * @param row Current record in the list.
-         * @returns Whether the entry matches.
-         */
-        (row) =>
-          row.targetType === target.targetType &&
-          row.targetId === target.targetId,
-      );
-      if (!retained) {
-        rows.push(target);
-      }
-    }
-    return rows.map(
-      /** Transforms one element for the caller. @param row Current record in the list. @param priority Order used when allocating funds. @returns Transformed element. */ (
-        row,
-        priority,
-      ) => ({ ...row, priority }),
-    );
-  }
-
-  /** Opens mode.
-   * @param next Value to apply after the update.
-   * @param id ID of the record being accessed.
+  /** Opens a planning modal pre-populated with relevant entity defaults.
+   * @param next Modal mode to open.
+   * @param id Optional target goal or purpose ID.
    * @returns No value.
    */
   function openMode(next: PlanningMode, id = ''): void {
-    const goal = goals.find(
-      /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+    const goal = ledger.goals.find(
+      /** Matches target savings goal. @param item Savings goal. @returns Match flag. */ (
         item,
       ) => item.id === id,
     );
-    const defaultPurpose = ledger.purposes.find(expensePurpose)?.id ?? '';
+    const defaultPurpose = ledger.purposes.find(isExpensePurpose)?.id ?? '';
     setMode(next);
     setSelected(id);
     setError('');
@@ -281,15 +150,15 @@ export function PlanningWorkspace({
           ? ledger.budgetPlan.effectiveFrom
           : apiMode && !ledger.period.processed
             ? ledger.demoNow.slice(0, 10)
-            : nextPeriodStart(),
+            : getNextPeriodStart(ledger.period.end),
       cadence: ledger.budgetPlan?.cadence ?? 'month',
       color: goal?.color ?? '#00583b',
       icon: goal?.icon ?? 'target',
     });
-    setPlanItems(editablePlan());
+    setPlanItems(buildEditablePlan(ledger));
   }
 
-  /** Handles close for the current view.
+  /** Closes the active planning modal when idle.
    * @returns No value.
    */
   function close(): void {
@@ -299,20 +168,26 @@ export function PlanningWorkspace({
     }
   }
 
-  /** Handles change for the current view.
-   * @param event Event dispatched by the current control.
+  /** Updates modal draft input values and refreshes the idempotency token.
+   * @param event Input or select change event.
    * @returns No value.
    */
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
-    setDraft({ ...draft, [event.target.name]: event.target.value });
+    const fieldName = event.target.name;
+    const fieldValue = event.target.value;
+    setDraft(
+      /** Updates one draft field cleanly. @param prev Previous draft. @returns Updated draft. */ (
+        prev,
+      ) => ({ ...prev, [fieldName]: fieldValue }),
+    );
     setError('');
     setOperationId(crypto.randomUUID());
   }
 
-  /** Handles edit plan for the current view.
-   * @param event Event dispatched by the current control.
+  /** Edits amount or auto-allocation toggle on one budget plan row.
+   * @param event Input change event from a plan row.
    * @returns No value.
    */
   function editPlan(event: ChangeEvent<HTMLInputElement>): void {
@@ -321,26 +196,29 @@ export function PlanningWorkspace({
     const value = event.target.value;
     const checked = event.target.checked;
     setPlanItems(
-      planItems.map(
-        /** Transforms one element for the caller. @param item Current item in the collection. @param position Position used by this operation. @returns Transformed element. */ (
-          item,
-          position,
-        ) =>
-          position === index
-            ? {
-                ...item,
-                ...(field === 'auto'
-                  ? { auto: checked }
-                  : { amount: value ? Number(value) : 0 }),
-              }
-            : item,
-      ),
+      /** Updates the targeted row inside the plan list. @param current Existing plan rows. @returns Updated plan rows. */ (
+        current,
+      ) =>
+        current.map(
+          /** Patches matching index row. @param item Plan item. @param position Row index. @returns Updated row. */ (
+            item,
+            position,
+          ) =>
+            position === index
+              ? {
+                  ...item,
+                  ...(field === 'auto'
+                    ? { auto: checked }
+                    : { amount: value ? Number(value) : 0 }),
+                }
+              : item,
+        ),
     );
   }
 
-  /** Handles move plan for the current view.
-   * @param index Zero-based position in the input array.
-   * @param step Step to apply.
+  /** Reorders a budget plan item up or down by one priority slot.
+   * @param index Current item index.
+   * @param step Priority delta (`-1` or `1`).
    * @returns No value.
    */
   function movePlan(index: number, step: number): void {
@@ -358,7 +236,7 @@ export function PlanningWorkspace({
     next[to] = item;
     setPlanItems(
       next.map(
-        /** Transforms one element for the caller. @param row Current record in the list. @param priority Order used when allocating funds. @returns Transformed element. */ (
+        /** Re-assigns zero-based priority indices. @param row Plan row. @param priority New priority index. @returns Re-indexed row. */ (
           row,
           priority,
         ) => ({ ...row, priority }),
@@ -366,121 +244,53 @@ export function PlanningWorkspace({
     );
   }
 
-  /** Handles command for the current view.
-   * @returns Result of type `FinanceCommand`.
-   */
-  function command(): FinanceCommand {
-    const identity = { operationId };
-    if (mode === 'process-period') {
-      return { type: 'processDuePeriods', ...identity };
-    }
-    if (mode === 'plan') {
-      return {
-        type: 'saveBudgetPlan',
-        plan: {
-          cadence: draft.cadence === 'week' ? 'week' : 'month',
-          effectiveFrom: draft.date,
-          items: planItems,
-        },
-        ...identity,
-      };
-    }
-    if (mode === 'rebalance') {
-      return { type: 'rebalanceBudget', ...identity };
-    }
-    if (mode === 'goal-complete' || mode === 'goal-cancel') {
-      return {
-        type: mode === 'goal-complete' ? 'completeGoal' : 'cancelGoal',
-        goalId: selected,
-        ...identity,
-      };
-    }
-    const amount = parseMoney(draft.amount);
-    if (mode === 'legacy-goal') {
-      return {
-        type: 'convertLegacyReserve',
-        id: `goal-${operationId}`,
-        name: draft.name,
-        target: amount,
-        ...identity,
-      };
-    }
-    if (mode === 'goal-create') {
-      return {
-        type: 'createGoal',
-        id: `goal-${operationId}`,
-        name: draft.name,
-        target: amount,
-        color: draft.color,
-        icon: draft.icon,
-        ...identity,
-      };
-    }
-    if (mode === 'goal-edit') {
-      return {
-        type: 'updateGoal',
-        goalId: selected,
-        name: draft.name,
-        target: amount,
-        color: draft.color,
-        icon: draft.icon,
-        ...identity,
-      };
-    }
-    if (mode === 'goal-fund' || mode === 'goal-withdraw') {
-      return {
-        type: mode === 'goal-fund' ? 'fundGoal' : 'withdrawGoal',
-        goalId: selected,
-        amount,
-        ...identity,
-      };
-    }
-    if (mode === 'transfer') {
-      return {
-        type: 'transferAllocation',
-        fromPurposeId: draft.source,
-        toPurposeId: draft.target,
-        amount,
-        ...identity,
-      };
-    }
-    return {
-      type: mode === 'reclaim' ? 'reclaimAllocation' : 'allocateBudget',
-      purposeId: draft.target,
-      amount,
-      ...identity,
-    };
-  }
-
-  let preview: ReturnType<typeof getLedgerSummary> | null = null;
-  let previewError = '';
-  if (mode) {
-    if (apiMode && mode === 'process-period') {
-      preview = summary;
-    } else {
-      try {
-        preview = getLedgerSummary(applyFinance(ledger, command()));
-      } catch (failure) {
-        if (!apiMode) {
-          previewError =
-            failure instanceof Error ? failure.message : 'Kiểm tra lại dữ liệu';
-        }
+  const previewResult: PlanningPreviewResult = useMemo(
+    /** Computes O(1) preview impact without cloning or Zod-validating the ledger. @returns Preview summary, period preview and optional error. */ () => {
+      if (!mode) {
+        return { summary: null, periodPreview: null, error: '' };
       }
-    }
-  }
+      try {
+        const command = buildPlanningCommand(
+          mode,
+          selected,
+          draft,
+          planItems,
+          operationId,
+        );
+        return previewPlanningCommand(ledger, summary, command);
+      } catch (failure) {
+        return {
+          summary: null,
+          periodPreview: null,
+          error: apiMode
+            ? ''
+            : failure instanceof Error
+              ? failure.message
+              : 'Kiểm tra lại dữ liệu',
+        };
+      }
+    },
+    [mode, selected, draft, planItems, operationId, ledger, summary],
+  );
 
-  /** Handles save for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns Promise that settles when the operation finishes.
+  /** Dispatches the active modal planning command.
+   * @param event Form submission event.
+   * @returns Promise settling after dispatch finishes.
    */
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (pending) {
+    if (pending || !mode) {
       return;
     }
     setError('');
     try {
-      const submitted = command();
+      const submitted = buildPlanningCommand(
+        mode,
+        selected,
+        draft,
+        planItems,
+        operationId,
+      );
       setPending(true);
       await dispatch(submitted);
       setMode(null);
@@ -514,7 +324,7 @@ export function PlanningWorkspace({
                 }
               >
                 {
-                  /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
+                  /** Renders advanced period-level budget actions. @param closeMenu Popover close callback. @returns Menu list. */ (
                     closeMenu,
                   ) => (
                     <div className="popover-action-list">
@@ -522,7 +332,7 @@ export function PlanningWorkspace({
                         type="button"
                         className="popover-action-item"
                         onClick={
-                          /** Handles activation of this control. @returns No value. */ () => {
+                          /** Opens automatic budget plan editor. @returns No value. */ () => {
                             closeMenu();
                             openMode('plan');
                           }
@@ -534,7 +344,7 @@ export function PlanningWorkspace({
                         type="button"
                         className="popover-action-item"
                         onClick={
-                          /** Handles activation of this control. @returns No value. */ () => {
+                          /** Opens budget transfer modal. @returns No value. */ () => {
                             closeMenu();
                             openMode('transfer');
                           }
@@ -546,7 +356,7 @@ export function PlanningWorkspace({
                         type="button"
                         className="popover-action-item"
                         onClick={
-                          /** Handles activation of this control. @returns No value. */ () => {
+                          /** Opens budget reclaim modal. @returns No value. */ () => {
                             closeMenu();
                             openMode('reclaim');
                           }
@@ -559,7 +369,7 @@ export function PlanningWorkspace({
                         type="button"
                         className="popover-action-item"
                         onClick={
-                          /** Handles activation of this control. @returns No value. */ () => {
+                          /** Opens due period processor modal. @returns No value. */ () => {
                             closeMenu();
                             openMode('process-period');
                           }
@@ -575,7 +385,7 @@ export function PlanningWorkspace({
                 type="button"
                 className="primary"
                 onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
+                  /** Opens quick allocation modal. @returns No value. */ () =>
                     onQuickAllocate ? onQuickAllocate() : openMode('allocate')
                 }
               >
@@ -587,7 +397,7 @@ export function PlanningWorkspace({
               type="button"
               className="primary"
               onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
+                /** Opens goal creation modal. @returns No value. */ () =>
                   openMode('goal-create')
               }
             >
@@ -642,7 +452,7 @@ export function PlanningWorkspace({
               type="button"
               className="primary"
               onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
+                /** Opens budget reclaim modal to resolve shortfall. @returns No value. */ () =>
                   openMode('reclaim')
               }
             >
@@ -653,7 +463,7 @@ export function PlanningWorkspace({
               type="button"
               className="primary"
               onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
+                /** Opens automatic rebalance modal in sandbox mode. @returns No value. */ () =>
                   openMode('rebalance')
               }
             >
@@ -664,849 +474,52 @@ export function PlanningWorkspace({
       )}
 
       {section === 'budgets' && (
-        <>
-          <section className="card kpi-strip-card">
-            <div className="kpi-strip-item">
-              <span className="caption">Tiền chưa phân bổ</span>
-              <strong className="large-money">
-                {formatMoney(summary.unallocated)}
-              </strong>
-            </div>
-            <div className="kpi-strip-item">
-              <span className="caption">Ngân sách còn lại kỳ này</span>
-              <strong>{formatMoney(summary.budgetRemaining)}</strong>
-            </div>
-            <div className="kpi-strip-item">
-              <span className="caption">Quỹ mục tiêu đang dành</span>
-              <strong>{formatMoney(ledger.reservedGoalAmount)}</strong>
-            </div>
-          </section>
-
-          <section className="card budget-list">
-            <div className="budget-list-heading">
-              <h2>Ngân sách theo mục đích</h2>
-              <div className="budget-period-select">
-                <span
-                  className={`phase2-badge ${viewedPeriodStatus.tone}`.trim()}
-                >
-                  {viewedPeriodStatus.label}
-                </span>
-                <label htmlFor="budget-period-choice" className="sr-only">
-                  Kỳ ngân sách
-                </label>
-                <select
-                  id="budget-period-choice"
-                  aria-label="Kỳ ngân sách"
-                  value={periodId}
-                  onChange={
-                    /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
-                      event,
-                    ) => setPeriodId(event.target.value)
-                  }
-                >
-                  {ledger.periods.map(periodOption)}
-                </select>
-              </div>
-            </div>
-
-            {ledger.purposes
-              .filter(
-                /** Filters entries for this view.
-                 * @param purpose Purpose wallet.
-                 * @returns Whether to keep the entry.
-                 */
-                (purpose) =>
-                  purpose.kind === 'expense' && purpose.status === 'active',
-              )
-              .map(
-                /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                  purpose,
-                ) => {
-                  const budget = getLedgerBudget(ledger, purpose.id, periodId);
-                  const statusLabel =
-                    budget.status === 'normal'
-                      ? 'Trong hạn mức'
-                      : budget.status === 'near'
-                        ? 'Gần hết'
-                        : budget.status === 'exhausted'
-                          ? 'Đã hết'
-                          : budget.status === 'over'
-                            ? 'Vượt hạn mức'
-                            : 'Chưa cấp';
-                  const isCurrentPeriod = periodId === ledger.period.id;
-
-                  const isFocused = purpose.id === initialPurposeId;
-                  return (
-                    <article
-                      ref={isFocused ? focusedPurposeRef : undefined}
-                      className={`budget-row ${budget.status}${isFocused ? ' is-focused-target' : ''}`}
-                      key={purpose.id}
-                    >
-                      <div className="budget-purpose-icon">
-                        <Icon name={getWalletIconName(purpose)} />
-                      </div>
-                      <div className="budget-row-main">
-                        <div className="budget-row-title">
-                          <h3>{purpose.name}</h3>
-                          {budget.status !== 'normal' && (
-                            <span className={`status-badge ${budget.status}`}>
-                              {statusLabel}
-                            </span>
-                          )}
-                        </div>
-                        <div className="budget-usage">
-                          <span>
-                            Đã dùng <strong>{formatMoney(budget.spent)}</strong>{' '}
-                            / {formatMoney(budget.limit)}
-                          </span>
-                        </div>
-                        <div className="progress">
-                          <i
-                            style={{
-                              width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
-                              background: purpose.color,
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div className="budget-row-end">
-                        <strong className={budget.over ? 'negative' : ''}>
-                          {budget.over
-                            ? `Vượt ${formatMoney(budget.over)}`
-                            : `Còn ${formatMoney(budget.remaining)}`}
-                        </strong>
-                        {isCurrentPeriod && purpose.active && (
-                          <div className="budget-row-actions">
-                            <button
-                              type="button"
-                              className="secondary compact-button"
-                              onClick={
-                                /** Handles activation of this control. @returns No value. */ () =>
-                                  onQuickAllocate
-                                    ? onQuickAllocate(purpose.id)
-                                    : openMode('allocate', purpose.id)
-                              }
-                            >
-                              + Phân bổ
-                            </button>
-                            <ActionPopover
-                              label={`Tùy chọn ngân sách ${purpose.name}`}
-                            >
-                              {
-                                /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
-                                  closeMenu,
-                                ) => (
-                                  <div className="popover-action-list">
-                                    <button
-                                      type="button"
-                                      className="popover-action-item"
-                                      onClick={
-                                        /** Handles activation of this control. @returns No value. */ () => {
-                                          closeMenu();
-                                          openMode('transfer', purpose.id);
-                                        }
-                                      }
-                                    >
-                                      Điều chuyển sang mục đích khác
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="popover-action-item"
-                                      onClick={
-                                        /** Handles activation of this control. @returns No value. */ () => {
-                                          closeMenu();
-                                          openMode('reclaim', purpose.id);
-                                        }
-                                      }
-                                    >
-                                      Thu hồi về chưa phân bổ
-                                    </button>
-                                  </div>
-                                )
-                              }
-                            </ActionPopover>
-                          </div>
-                        )}
-                      </div>
-                    </article>
-                  );
-                },
-              )}
-          </section>
-        </>
+        <BudgetsTab
+          ledger={ledger}
+          summary={summary}
+          periodId={periodId}
+          viewedPeriodStatus={viewedPeriodStatus}
+          initialPurposeId={initialPurposeId}
+          focusedPurposeRef={focusedPurposeRef}
+          onPeriodChange={setPeriodId}
+          onQuickAllocate={onQuickAllocate}
+          onOpenMode={openMode}
+        />
       )}
 
       {section === 'goals' && (
-        <>
-          {ledger.legacyReservedGoalAmount > 0 && (
-            <Card className="legacy-goal">
-              <div>
-                <h2>Khoản để dành chưa đặt mốc</h2>
-                <p className="caption">
-                  Chuyển khoản tích lũy cũ thành mục tiêu cụ thể để theo dõi
-                  tiến độ
-                </p>
-                <p className="large-money">
-                  {formatMoney(ledger.legacyReservedGoalAmount)}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openMode('legacy-goal')
-                }
-              >
-                Cài mốc mục tiêu
-              </button>
-            </Card>
-          )}
-          <div className="phase2-grid">{goals.map(goalCard)}</div>
-          {goals.length === 0 && (
-            <div className="phase2-empty">
-              <p>Chưa có mục tiêu tiết kiệm nào.</p>
-              <button
-                type="button"
-                className="primary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openMode('goal-create')
-                }
-              >
-                + Tạo mục tiêu đầu tiên
-              </button>
-            </div>
-          )}
-        </>
+        <GoalsTab ledger={ledger} onOpenMode={openMode} />
       )}
 
       {section === 'history' && (
-        <>
-          <div className="card filter-bar-card">
-            <Field label="Kỳ ngân sách" id="allocation-period">
-              <select
-                id="allocation-period"
-                value={periodId}
-                onChange={
-                  /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
-                    event,
-                  ) => setPeriodId(event.target.value)
-                }
-              >
-                {ledger.periods.map(periodOption)}
-              </select>
-            </Field>
-            <Field label="Mục đích hoặc mục tiêu" id="allocation-purpose">
-              <select
-                id="allocation-purpose"
-                value={purposeId}
-                onChange={
-                  /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
-                    event,
-                  ) => setPurposeId(event.target.value)
-                }
-              >
-                <option value="">Tất cả hạng mục</option>
-                {ledger.purposes.filter(expensePurpose).map(purposeOption)}
-                {goals.map(goalOption)}
-              </select>
-            </Field>
-          </div>
-          <div className="phase2-list">
-            {ledger.allocations.filter(historyMatch).map(historyRow)}
-          </div>
-          {!ledger.allocations.some(historyMatch) && (
-            <div className="phase2-empty">
-              Chưa có bản ghi phân bổ nào khớp bộ lọc này.
-            </div>
-          )}
-        </>
+        <AllocationHistoryTab
+          ledger={ledger}
+          periodId={periodId}
+          purposeId={purposeId}
+          onPeriodChange={setPeriodId}
+          onPurposeChange={setPurposeId}
+        />
       )}
 
       {mode && (
-        <Modal title={MODE_LABELS[mode]} onClose={close} wide={mode === 'plan'}>
-          <form className="phase2-form" onSubmit={save}>
-            {(mode === 'goal-create' ||
-              mode === 'goal-edit' ||
-              mode === 'legacy-goal') && (
-              <Field label="Tên mục tiêu" id="goal-name">
-                <input
-                  id="goal-name"
-                  name="name"
-                  autoFocus
-                  maxLength={80}
-                  value={draft.name}
-                  onChange={change}
-                  placeholder="Ví dụ: Quỹ dự phòng, Du lịch Đà Lạt…"
-                />
-              </Field>
-            )}
-            {mode === 'plan' ? (
-              <>
-                <div className="phase2-fields">
-                  <Field label="Ngày bắt đầu áp dụng" id="plan-date">
-                    <input
-                      id="plan-date"
-                      name="date"
-                      type="date"
-                      value={draft.date}
-                      onChange={change}
-                    />
-                  </Field>
-                  <Field label="Chu kỳ" id="plan-cadence">
-                    <select
-                      id="plan-cadence"
-                      name="cadence"
-                      value={draft.cadence}
-                      onChange={change}
-                    >
-                      <option value="month">Theo tháng</option>
-                      <option value="week">Theo tuần</option>
-                    </select>
-                  </Field>
-                </div>
-                <p className="caption">
-                  Kỳ hiện tại: {formatDate(ledger.period.start)} –{' '}
-                  {formatDate(ledger.period.end)}. Thay đổi áp dụng từ kỳ tiếp
-                  theo theo thứ tự ưu tiên bên dưới.
-                </p>
-                <div className="phase2-list">{planItems.map(planRow)}</div>
-              </>
-            ) : mode !== 'goal-complete' &&
-              mode !== 'goal-cancel' &&
-              mode !== 'rebalance' &&
-              mode !== 'process-period' ? (
-              <>
-                {mode === 'transfer' && (
-                  <Field label="Từ mục đích" id="adjust-source">
-                    <select
-                      id="adjust-source"
-                      name="source"
-                      value={draft.source}
-                      onChange={change}
-                    >
-                      {ledger.purposes
-                        .filter(expensePurpose)
-                        .map(purposeOption)}
-                    </select>
-                  </Field>
-                )}
-                {(mode === 'allocate' ||
-                  mode === 'reclaim' ||
-                  mode === 'transfer') && (
-                  <Field
-                    label={
-                      mode === 'transfer' ? 'Sang mục đích nhận' : 'Ví mục đích'
-                    }
-                    id="adjust-target"
-                  >
-                    <select
-                      id="adjust-target"
-                      name="target"
-                      value={draft.target}
-                      onChange={change}
-                    >
-                      {ledger.purposes
-                        .filter(expensePurpose)
-                        .map(purposeOption)}
-                    </select>
-                  </Field>
-                )}
-                <Field
-                  label={
-                    mode === 'goal-create' ||
-                    mode === 'goal-edit' ||
-                    mode === 'legacy-goal'
-                      ? 'Số tiền mục tiêu'
-                      : 'Số tiền'
-                  }
-                  id="plan-amount"
-                >
-                  <div className="money-input">
-                    <input
-                      id="plan-amount"
-                      name="amount"
-                      inputMode="numeric"
-                      value={draft.amount}
-                      onChange={change}
-                      placeholder="0"
-                    />
-                    <span>₫</span>
-                  </div>
-                </Field>
-                {(mode === 'goal-create' || mode === 'goal-edit') && (
-                  <div className="phase2-fields">
-                    <Field label="Màu nhận diện" id="goal-color">
-                      <input
-                        type="color"
-                        id="goal-color"
-                        name="color"
-                        value={draft.color}
-                        onChange={change}
-                      />
-                    </Field>
-                    <Field label="Biểu tượng" id="goal-icon">
-                      <select
-                        id="goal-icon"
-                        name="icon"
-                        value={draft.icon}
-                        onChange={change}
-                      >
-                        <option value="target">Mục tiêu</option>
-                        <option value="wallet">Ví</option>
-                        <option value="cash">Tiền mặt</option>
-                        <option value="bank">Ngân hàng</option>
-                        <option value="ewallet">Ví điện tử</option>
-                        <option value="food">Ăn uống</option>
-                        <option value="shopping">Mua sắm</option>
-                        <option value="home">Nhà ở</option>
-                        <option value="travel">Đi lại</option>
-                      </select>
-                    </Field>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="muted">
-                Kiểm tra ảnh hưởng dự kiến trước khi xác nhận. Thao tác này chỉ
-                điều chỉnh phân bổ, không làm thay đổi số dư ví nguồn.
-              </p>
-            )}
-
-            {preview && (
-              <div className="allocation-preview">
-                {mode === 'process-period' && periodPreview()}
-                <p>
-                  Ngân sách còn: {formatMoney(summary.budgetRemaining)} →{' '}
-                  <strong>{formatMoney(preview.budgetRemaining)}</strong>
-                </p>
-                <p>
-                  Tiền đang dành: {formatMoney(summary.reserved)} →{' '}
-                  <strong>{formatMoney(preview.reserved)}</strong>
-                </p>
-                <p>
-                  Chưa phân bổ: {formatMoney(summary.unallocated)} →{' '}
-                  <strong>{formatMoney(preview.unallocated)}</strong>
-                </p>
-              </div>
-            )}
-            {apiMode && !preview && mode !== 'process-period' && (
-              <p className="caption">
-                Máy chủ sẽ kiểm tra điều kiện và cập nhật số liệu chính thức khi
-                bạn xác nhận.
-              </p>
-            )}
-            {previewError && <p className="caption">{previewError}</p>}
-            {error && (
-              <p role="alert" className="error-banner">
-                {error}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={close}
-                disabled={pending}
-              >
-                Hủy
-              </button>
-              <button type="submit" className="primary" disabled={pending}>
-                {pending ? 'Đang lưu…' : 'Xác nhận'}
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <PlanningModalForm
+          ledger={ledger}
+          summary={summary}
+          mode={mode}
+          draft={draft}
+          planItems={planItems}
+          preview={previewResult.summary}
+          periodPreview={previewResult.periodPreview}
+          previewError={previewResult.error}
+          error={error}
+          pending={pending}
+          onChange={change}
+          onEditPlan={editPlan}
+          onMovePlan={movePlan}
+          onSubmit={save}
+          onClose={close}
+        />
       )}
     </section>
   );
-
-  /** Handles goal card for the current view.
-   * @param goal Savings goal.
-   * @returns Rendered interface.
-   */
-  function goalCard(goal: LedgerState['goals'][number]): JSX.Element {
-    const missing = Math.max(goal.target - goal.held - goal.used, 0);
-    const pct = goal.target
-      ? Math.min(100, Math.round(((goal.held + goal.used) / goal.target) * 100))
-      : 0;
-
-    return (
-      <article className="phase2-card goal-card" key={goal.id}>
-        <div className="goal-card-heading">
-          <div className="wallet-card-identity">
-            <span className="wallet-icon-pill" style={{ color: goal.color }}>
-              <Icon name={getWalletIconName(goal)} />
-            </span>
-            <div>
-              <h2>{goal.name}</h2>
-              <span
-                className={`phase2-badge ${goal.status === 'active' ? '' : 'phase2-badge--closed'}`}
-              >
-                {goal.status === 'active'
-                  ? `Đang tích lũy · ${pct}%`
-                  : goal.status === 'completed'
-                    ? 'Đã hoàn thành'
-                    : 'Đã hủy'}
-              </span>
-            </div>
-          </div>
-          {goal.status === 'active' && (
-            <ActionPopover label={`Tùy chọn mục tiêu ${goal.name}`}>
-              {
-                /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
-                  closeMenu,
-                ) => (
-                  <div className="popover-action-list">
-                    <button
-                      type="button"
-                      className="popover-action-item"
-                      onClick={
-                        /** Handles activation of this control. @returns No value. */ () => {
-                          closeMenu();
-                          openMode('goal-edit', goal.id);
-                        }
-                      }
-                    >
-                      Sửa tên / mốc mục tiêu
-                    </button>
-                    <button
-                      type="button"
-                      className="popover-action-item"
-                      onClick={
-                        /** Handles activation of this control. @returns No value. */ () => {
-                          closeMenu();
-                          openMode('goal-withdraw', goal.id);
-                        }
-                      }
-                    >
-                      Thu hồi tiền về chưa phân bổ
-                    </button>
-                    <button
-                      type="button"
-                      className="popover-action-item"
-                      onClick={
-                        /** Handles activation of this control. @returns No value. */ () => {
-                          closeMenu();
-                          openMode('goal-complete', goal.id);
-                        }
-                      }
-                    >
-                      Đánh dấu hoàn thành
-                    </button>
-                    <hr className="popover-divider" />
-                    <button
-                      type="button"
-                      className="popover-action-item popover-action-danger"
-                      onClick={
-                        /** Handles activation of this control. @returns No value. */ () => {
-                          closeMenu();
-                          openMode('goal-cancel', goal.id);
-                        }
-                      }
-                    >
-                      Hủy mục tiêu
-                    </button>
-                  </div>
-                )
-              }
-            </ActionPopover>
-          )}
-        </div>
-
-        <div
-          className="progress"
-          role="progressbar"
-          aria-label={`Tiến độ ${goal.name}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-        >
-          <i
-            style={{
-              width: `${pct}%`,
-              background: goal.color,
-            }}
-          />
-        </div>
-
-        <InfoRows
-          items={[
-            { label: 'Mốc mục tiêu', value: formatMoney(goal.target) },
-            { label: 'Đang dành', value: formatMoney(goal.held) },
-            { label: 'Đã chi', value: formatMoney(goal.used) },
-            { label: 'Còn thiếu', value: formatMoney(missing) },
-          ]}
-        />
-
-        {goal.status === 'active' && (
-          <Actions className="goal-actions-primary">
-            <button
-              type="button"
-              className="primary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  openMode('goal-fund', goal.id)
-              }
-            >
-              + Bổ sung tiền
-            </button>
-            <a
-              className="secondary"
-              href={`#/wallets/manage?action=expense&goalId=${goal.id}`}
-            >
-              Chi từ mục tiêu
-            </a>
-          </Actions>
-        )}
-      </article>
-    );
-  }
-
-  /** Handles period option for the current view.
-   * @param period Budget period.
-   * @returns Rendered interface.
-   */
-  function periodOption(period: LedgerState['period']): JSX.Element {
-    return (
-      <option key={period.id} value={period.id}>
-        {formatDate(period.start)} – {formatDate(period.end)}
-      </option>
-    );
-  }
-
-  /** Handles goal option for the current view.
-   * @param goal Savings goal.
-   * @returns Rendered interface.
-   */
-  function goalOption(goal: LedgerState['goals'][number]): JSX.Element {
-    return (
-      <option key={goal.id} value={goal.id}>
-        Mục tiêu · {goal.name}
-      </option>
-    );
-  }
-
-  /** Handles purpose option for the current view.
-   * @param purpose Purpose wallet.
-   * @returns Rendered interface.
-   */
-  function purposeOption(
-    purpose: LedgerState['purposes'][number],
-  ): JSX.Element {
-    return (
-      <option key={purpose.id} value={purpose.id}>
-        {purpose.name}
-      </option>
-    );
-  }
-
-  /** Handles period preview for the current view.
-   * @returns Rendered interface.
-   */
-  function periodPreview(): JSX.Element {
-    if (apiMode) {
-      return (
-        <p>
-          Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu. Xem số thực
-          cấp trong lịch sử phân bổ.
-        </p>
-      );
-    }
-    const candidate = applyFinance(ledger, command());
-    return (
-      <div>
-        <p>
-          Kỳ sau xử lý: {formatDate(candidate.period.start)} –{' '}
-          {formatDate(candidate.period.end)}
-        </p>
-        {candidate.allocations.slice(ledger.allocations.length).map(
-          /** Transforms one element for the caller. @param row Current record in the list. @returns Transformed element. */ (
-            row,
-          ) => {
-            let name = row.purposeId || row.goalId;
-            for (const purpose of ledger.purposes) {
-              if (purpose.id === row.purposeId) {
-                name = purpose.name;
-              }
-            }
-            for (const goal of goals) {
-              if (goal.id === row.goalId) {
-                name = goal.name;
-              }
-            }
-            return (
-              <p key={row.id}>
-                {name}: dự kiến {formatMoney(row.planned ?? row.amount)} · thực
-                cấp {formatMoney(row.actual ?? row.amount)} · còn thiếu{' '}
-                {formatMoney(row.missing ?? 0)}
-              </p>
-            );
-          },
-        )}
-      </div>
-    );
-  }
-
-  /** Handles history match for the current view.
-   * @param row Current record in the list.
-   * @returns Whether the condition holds.
-   */
-  function historyMatch(row: LedgerState['allocations'][number]): boolean {
-    return (
-      row.periodId === periodId &&
-      (!purposeId || row.purposeId === purposeId || row.goalId === purposeId)
-    );
-  }
-
-  /** Handles history row for the current view.
-   * @param row Current record in the list.
-   * @returns Rendered interface.
-   */
-  function historyRow(row: LedgerState['allocations'][number]): JSX.Element {
-    let name = 'Ví đã xóa';
-    for (const purpose of ledger.purposes) {
-      if (purpose.id === row.purposeId) {
-        name = purpose.status === 'deleted' ? 'Ví đã xóa' : purpose.name;
-      }
-    }
-    for (const goal of ledger.goals) {
-      if (goal.id === row.goalId) {
-        name = goal.name;
-      }
-    }
-    const period = ledger.periods.find(
-      /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
-        item,
-      ) => item.id === row.periodId,
-    );
-    const kindLabel =
-      {
-        initial: 'Đầu kỳ',
-        supplement: 'Bổ sung',
-        auto: 'Cấp tự động',
-        transfer: 'Điều chuyển',
-        reclaim: 'Thu hồi',
-        rebalance: 'Cấp lại',
-      }[row.kind] ?? row.kind;
-
-    return (
-      <details className="card phase2-card history-disclosure" key={row.id}>
-        <summary>
-          <span className="history-summary-title">
-            <strong>{name}</strong>
-            <span className="phase2-badge">{kindLabel}</span>
-          </span>
-          <strong className="history-summary-amount">
-            {formatMoney(row.amount)}
-          </strong>
-        </summary>
-        <div className="history-disclosure-body">
-          <p>
-            Kỳ áp dụng:{' '}
-            {period
-              ? `${formatDate(period.start)} – ${formatDate(period.end)}`
-              : 'Kỳ trước'}
-          </p>
-          {row.planned !== undefined && (
-            <p>
-              Dự kiến: {formatMoney(row.planned)} · Thực cấp:{' '}
-              {formatMoney(row.actual ?? 0)} · Còn thiếu:{' '}
-              {formatMoney(row.missing ?? 0)}
-            </p>
-          )}
-          <p className="caption">
-            Thời điểm ghi nhận:{' '}
-            {new Date(row.createdAt).toLocaleString('vi-VN', {
-              timeZone: 'Asia/Ho_Chi_Minh',
-            })}
-          </p>
-        </div>
-      </details>
-    );
-  }
-
-  /** Handles plan row for the current view.
-   * @param row Current record in the list.
-   * @param index Zero-based position in the input array.
-   * @returns Rendered interface.
-   */
-  function planRow(
-    row: BudgetPlan['items'][number],
-    index: number,
-  ): JSX.Element {
-    let name = row.targetId;
-    for (const purpose of ledger.purposes) {
-      if (purpose.id === row.targetId) {
-        name = purpose.name;
-      }
-    }
-    for (const goal of ledger.goals) {
-      if (goal.id === row.targetId) {
-        name = goal.name;
-      }
-    }
-    return (
-      <fieldset
-        className="phase2-plan-row"
-        key={`${row.targetType}:${row.targetId}`}
-      >
-        <legend>
-          Ưu tiên #{index + 1} · {name}
-        </legend>
-        <div className="plan-row-controls">
-          <label className="plan-row-amount">
-            Số tiền cấp mỗi kỳ
-            <input
-              name="amount"
-              aria-label={`Số tiền cấp ${name}`}
-              data-index={index}
-              type="number"
-              min="0"
-              value={row.amount}
-              onChange={editPlan}
-            />
-          </label>
-          <label className="phase2-checkbox">
-            <input
-              name="auto"
-              aria-label={`Tự động ${name}`}
-              data-index={index}
-              type="checkbox"
-              checked={row.auto}
-              onChange={editPlan}
-            />
-            Tự động cấp đầu kỳ
-          </label>
-          <div className="plan-row-priority">
-            <button
-              className="secondary compact-button"
-              type="button"
-              aria-label={`Tăng ưu tiên ${name}`}
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  movePlan(index, -1)
-              }
-              disabled={index === 0}
-            >
-              ↑ Lên
-            </button>
-            <button
-              className="secondary compact-button"
-              type="button"
-              aria-label={`Giảm ưu tiên ${name}`}
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  movePlan(index, 1)
-              }
-              disabled={index === planItems.length - 1}
-            >
-              ↓ Xuống
-            </button>
-          </div>
-        </div>
-      </fieldset>
-    );
-  }
 }

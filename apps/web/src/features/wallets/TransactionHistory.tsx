@@ -59,7 +59,17 @@ export function TransactionHistory({
     filter.to = getLatestReportDate(state);
   }
   const rows = filterTransactions(state, filter);
-  const [search, setSearch] = useState(filter.search ?? '');
+  const [searchDraft, setSearchDraft] = useState<{
+    querySearch: string;
+    value: string;
+  }>({
+    querySearch: filter.search ?? '',
+    value: filter.search ?? '',
+  });
+  const search =
+    searchDraft.querySearch === (filter.search ?? '')
+      ? searchDraft.value
+      : (filter.search ?? '');
   const detail = state.transactions.find(
     /** Find selected saved transaction. @param transaction Ledger row. @returns Whether selected. */ (
       transaction,
@@ -93,7 +103,10 @@ export function TransactionHistory({
   }
   /** Change the note search input. @param event Input event. @returns No value. */
   function changeSearch(event: React.ChangeEvent<HTMLInputElement>): void {
-    setSearch(event.target.value);
+    setSearchDraft({
+      querySearch: filter.search ?? '',
+      value: event.target.value,
+    });
   }
   /** Open a selected transaction. @param event Row button click. @returns No value. */
   function openDetail(event: MouseEvent<HTMLButtonElement>): void {
@@ -101,6 +114,7 @@ export function TransactionHistory({
   }
   /** Clear every history filter. @returns No value. */
   function clear(): void {
+    setSearchDraft({ querySearch: '', value: '' });
     navigate('/wallets/transactions');
   }
   return (

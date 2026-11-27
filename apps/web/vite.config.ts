@@ -38,8 +38,8 @@ export default defineConfig({
         'icons/icon-maskable-512.png',
       ],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
+        maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api\//, /sepay-callback/],
       },
     }),

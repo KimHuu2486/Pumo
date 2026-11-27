@@ -517,4 +517,90 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(updated?.transactions).toHaveLength(1);
     expect(updated?.transactions[0]?.amount).toBe(10_000);
   });
+
+  it('scopes markNotificationRead and markAllNotificationsRead to notifications endpoint without reloading full 10-endpoint ledger', /** Verifies notification mutations avoid redundant full-ledger hydrations and heal calls POST /sepay/heal. @returns Promise settling after assertions. */ async () => {
+    const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    const calls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Records HTTP requests and serves notifications + SePay heal responses. @param input URL. @param init Request options. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ) => {
+          const url = String(input);
+          const method = init?.method ?? 'GET';
+          calls.push(`${method} ${url}`);
+
+          if (method === 'PUT' && url === '/api/v1/notifications/read') {
+            return new Response(null, { status: 204 });
+          }
+          if (method === 'GET' && url === '/api/v1/notifications?limit=200') {
+            return new Response(
+              JSON.stringify([
+                {
+                  id: 'n-1',
+                  kind: 'budget-near',
+                  title: 'Sắp hết ngân sách',
+                  message: 'Ăn uống đạt 85%',
+                  targetType: 'purpose',
+                  targetId: 'pur-food',
+                  conditionActive: true,
+                  createdAt: '2026-11-25T10:00:00Z',
+                  readAt: '2026-11-25T10:05:00Z',
+                },
+              ]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (method === 'POST' && url === '/api/v1/sepay/heal') {
+            return new Response(
+              JSON.stringify({
+                oAuthEnabled: true,
+                xePayEnabled: false,
+                connected: true,
+                connectedAt: '2026-11-25T10:00:00Z',
+                webhookRegistered: true,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response('Unexpected endpoint', { status: 500 });
+        },
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const ledger = createEmptyLedger(USER_ACCOUNT, '2026-11-25T19:40:00+07:00');
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: USER_ACCOUNT,
+      ledger,
+      token,
+      migrationRaw: null,
+    };
+
+    const next = await gateway.dispatchRecurring(
+      { type: 'markNotificationRead', notificationId: 'n-1' },
+      snapshot,
+    );
+    expect(next.ledger?.notifications).toHaveLength(1);
+    expect(next.ledger?.notifications[0]?.read).toBe(true);
+    expect(calls).toEqual([
+      'PUT /api/v1/notifications/read',
+      'GET /api/v1/notifications?limit=200',
+    ]);
+
+    calls.length = 0;
+    await gateway.dispatchRecurring({ type: 'markAllNotificationsRead' }, next);
+    expect(calls).toEqual([
+      'PUT /api/v1/notifications/read',
+      'GET /api/v1/notifications?limit=200',
+    ]);
+
+    calls.length = 0;
+    await gateway.ensureBankWebhookHealth?.(token);
+    expect(calls).toEqual(['POST /api/v1/sepay/heal']);
+  });
 });

@@ -217,13 +217,13 @@ test('U506 stale toBlob callback does not stop a newly opened camera stream', /*
             win.__streamStops[idx] = 0;
             const track = {
               stop: /** Tracks stop calls for this stream instance. @returns No value. */ () => {
-                win.__streamStops[idx] += 1;
+                win.__streamStops[idx] = (win.__streamStops[idx] ?? 0) + 1;
               },
             };
             const s = new MediaStream();
             s.getTracks =
               /** Returns track array. @returns Array of one mock track. */ () => [
-                track,
+                track as unknown as MediaStreamTrack,
               ];
             return Promise.resolve(s);
           },

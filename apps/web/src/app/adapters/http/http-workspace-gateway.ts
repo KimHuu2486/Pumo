@@ -40,8 +40,8 @@ import {
   type ApiLedgerEntryDto,
   type ApiSourceWalletDto,
   fetchRecentLedgerEntries,
-  fetchSePayStatus,
   fetchSourceWallets,
+  healSePayConnection,
   sendLedgerCommand,
 } from './ledger-api';
 import { fetchNotifications, markNotificationsRead } from './notifications-api';
@@ -417,10 +417,10 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
     /** Ensures SePay webhook registration and initial backfill are healthy when active SePay wallets exist.
      * @param token Session token for the authenticated request.
-     * @returns Promise settling after status check completes.
+     * @returns Promise settling after explicit webhook heal completes.
      */
     async ensureBankWebhookHealth(token: string): Promise<void> {
-      await fetchSePayStatus(token);
+      await healSePayConnection(token);
     },
 
     /** Dispatches account.
@@ -788,11 +788,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         throw new Error('Vui lòng đăng nhập.');
       }
 
+      const isNotificationOnlyCommand =
+        command.type === 'markNotificationRead' ||
+        command.type === 'markAllNotificationsRead';
+
       try {
-        if (
-          command.type === 'markNotificationRead' ||
-          command.type === 'markAllNotificationsRead'
-        ) {
+        if (isNotificationOnlyCommand) {
           await markNotificationsRead(
             current.token,
             command.type === 'markNotificationRead'
@@ -819,10 +820,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       }
 
       try {
-        const nextLedger = await loadAssembledLedger(
-          current.token,
-          current.account,
-        );
+        const nextLedger = isNotificationOnlyCommand
+          ? {
+              ...current.ledger,
+              notifications: await fetchNotifications(current.token),
+            }
+          : await loadAssembledLedger(current.token, current.account);
         return {
           ...current,
           ledger: nextLedger,

@@ -89,6 +89,14 @@ export function fetchSePayStatus(token: string): Promise<ApiSePayStatusDto> {
   return api<ApiSePayStatusDto>(`${SEPAY_BASE}/status`, token);
 }
 
+/** Triggers explicit server-side SePay webhook registration healing and backfill for linked accounts.
+ * @param token Session token for the authenticated request.
+ * @returns Updated SePay connection status snapshot.
+ */
+export function healSePayConnection(token: string): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(`${SEPAY_BASE}/heal`, token, 'POST');
+}
+
 /** Starts a per-user SePay OAuth 2.0 authorization flow.
  * @param token Session token for the authenticated request.
  * @param redirectUri Registered OAuth callback URL.

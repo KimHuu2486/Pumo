@@ -8,7 +8,7 @@ import { GoogleLoginButton } from './GoogleLoginButton';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { Field } from '../../components/FormField';
 import { BrandLogo } from '../../components/BrandLogo';
-import pumi from '../../assets/pumi-login.png';
+import pumi from '../../assets/pumi-mascot.webp';
 interface LoginProps {
   dispatch: AccountDispatch;
   onAuthenticated?: () => void;

@@ -1,4 +1,5 @@
 /** Purpose: Present session-only conversational Pumi requests (U501-U506) with explicit, idempotent draft confirmation. */
+import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
 import { resolveOccurredAt } from '../../app/adapters/http/ledger-api';
 import {
   cancelPumiDraft,
@@ -6,33 +7,31 @@ import {
   fetchPumiDailyUsage,
   queryPumiAssistant,
   recognizeReceipt,
-  type ApiPumiAssistantResponseDto,
-  type ApiPumiDraftDto,
 } from '../../app/adapters/http/pumi-api';
 import { apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
-import { useWorkspace } from '../../app/use-workspace';
-import { useEffect, useRef, useState, type JSX, type FormEvent } from 'react';
-import type { LedgerState } from '../../app/models/index';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
-import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import {
-  formatAnswerFromPayload,
-  formatCompareFromPayload,
-  formatSuggestionFromPayload,
   prepareReceiptDraft,
   prepareTextDraft,
   type PumiDraftInput,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
-import { Icon } from '../../components/Button';
+import type { RecurringCommand } from '../../app/domain/phase2-recurring';
+import type { LedgerState } from '../../app/models/index';
+import { useWorkspace } from '../../app/use-workspace';
 import { PageHeader } from '../../components/FeatureUI';
+import type { PumiComparisonState, PumiTurn } from './pumi-chat-context';
+import {
+  API_SUGGESTIONS,
+  mapAssistantResponse,
+  mapServerDraftToResult,
+  SANDBOX_SUGGESTIONS,
+} from './pumi-mapper';
+import { PumiComposer, type ComposerMode } from './PumiComposer';
 import { PumiDraft } from './PumiDraft';
-import { ReceiptInput } from './ReceiptInput';
-import { CapturePreview } from './CapturePreview';
-import { PumiComparison } from './PumiComparison';
+import { PumiTurnCard } from './PumiTurnCard';
 import { usePumiChat } from './usePumiChat';
-import type { PumiTurn } from './pumi-chat-context';
 
 interface Props {
   ledger: LedgerState;
@@ -46,265 +45,6 @@ interface Props {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
-}
-
-const sandboxSuggestions = [
-  'Hôm nay chi 50.000 tiền mặt ăn trưa',
-  'Ví Tiền mặt còn bao nhiêu?',
-  'Gợi ý ngân sách Ăn uống',
-];
-const apiSuggestions = [
-  'Hôm nay chi 50.000 tiền mặt ăn trưa',
-  'Ví Tiền mặt còn bao nhiêu?',
-  'Tổng thu chi tháng này',
-  'So sánh chi 01–05/11 và 06–11/11',
-  'Gợi ý ngân sách Ăn uống',
-];
-
-/** Normalizes Vietnamese prompt whitespace and casing.
- * @param value Value supplied by the caller.
- * @returns Computed text.
- */
-function normalizePrompt(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
-}
-
-/** Infers draft targets locally when server metadata does not specify them.
- * @param ledger Current ledger snapshot.
- * @param rawText Original text entered by the user.
- * @returns Matched unique source and purpose IDs.
- */
-function inferDraftTargets(ledger: LedgerState, rawText: string) {
-  const lower = normalizePrompt(rawText);
-  const manualSources = ledger.sources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) => item.status === 'active' && item.mode === 'manual',
-  );
-  const matchedSources = manualSources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      lower.includes(normalizePrompt(item.name)) ||
-      (lower.includes('tiền mặt') && item.sourceType === 'cash'),
-  );
-  const sourceId =
-    matchedSources.length === 1
-      ? matchedSources[0]!.id
-      : matchedSources.length > 1
-        ? ''
-        : ledger.lastSourceId;
-
-  const activePurposes = ledger.purposes.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      item.status === 'active' && item.active && item.kind === 'expense',
-  );
-  const matchedPurposes = activePurposes.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      lower.includes(normalizePrompt(item.name)) ||
-      (/(?<![\p{L}\p{N}])(ăn|phở|cơm|bún|cà phê|trà sữa|bữa sáng|ăn sáng|ăn trưa|ăn tối)(?![\p{L}\p{N}])/u.test(
-        lower,
-      ) &&
-        normalizePrompt(item.name) === 'ăn uống'),
-  );
-  const purposeId =
-    matchedPurposes.length === 1 ? matchedPurposes[0]!.id : undefined;
-
-  return { sourceId, purposeId };
-}
-
-/** Maps a backend DraftSummary DTO into the UI draft result model.
- * @param ledger Current owner ledger snapshot.
- * @param draft Server draft DTO.
- * @param fallbackText Original text prompt or receipt label.
- * @param customMessage Optional override message from assistant.
- * @returns Mapped draft result.
- */
-function mapServerDraftToResult(
-  ledger: LedgerState,
-  draft: ApiPumiDraftDto,
-  fallbackText: string,
-  customMessage?: string,
-): Extract<PumiResult, { kind: 'draft' }> {
-  const inferred = inferDraftTargets(
-    ledger,
-    draft.merchant ?? draft.note ?? fallbackText,
-  );
-  const draftType =
-    draft.isExpense === true
-      ? ('recordExpense' as const)
-      : draft.isExpense === false
-        ? ('recordIncome' as const)
-        : undefined;
-  const candidateSources = draft.candidateSourceWallets ?? undefined;
-  const activeManualCount = ledger.sources.filter(
-    /** Counts active manual sources for ambiguity safety. @param item Source wallet. @returns Eligibility flag. */ (
-      item,
-    ) => item.status === 'active' && item.mode === 'manual',
-  ).length;
-  const explicitMissingSource =
-    draft.missingFields?.includes('ví nguồn') ?? false;
-  const resolvedSourceId = draft.sourceWalletId
-    ? draft.sourceWalletId
-    : explicitMissingSource ||
-        (candidateSources && candidateSources.length > 0) ||
-        (!draft.expiresAt && !draft.transactionId && activeManualCount > 1)
-      ? ''
-      : inferred.sourceId;
-  const missing =
-    draft.missingFields && draft.missingFields.length > 0
-      ? draft.missingFields
-      : ([
-          !draft.amountVnd && 'số tiền',
-          draftType === undefined && 'loại thu/chi',
-          !resolvedSourceId && 'ví nguồn',
-        ].filter(Boolean) as string[]);
-
-  const message =
-    customMessage ??
-    (missing.length > 0
-      ? `Pumi chưa nhận đủ ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi xác nhận, hoặc hủy nháp.`
-      : 'Kiểm tra giao dịch trước khi ghi sổ.');
-
-  return {
-    kind: 'draft',
-    message,
-    draft: {
-      ...(draftType ? { type: draftType } : {}),
-      amount: draft.amountVnd ?? 0,
-      date: draft.occurredDate ?? draft.receiptDate ?? getScenarioDate(),
-      sourceId: resolvedSourceId,
-      purposeId:
-        draftType === 'recordExpense'
-          ? (draft.purposeWalletId ??
-            (draft.goalId ? undefined : inferred.purposeId))
-          : undefined,
-      goalId:
-        draftType === 'recordExpense' ? (draft.goalId ?? undefined) : undefined,
-      note: draft.note ?? draft.merchant ?? fallbackText.slice(0, 200),
-      origin: 'pumi',
-      expiresAt: draft.expiresAt ?? null,
-      missingFields: missing,
-      candidateSources,
-      candidatePurposes: draft.candidatePurposeWallets ?? undefined,
-      candidateGoals: draft.candidateGoals ?? undefined,
-    },
-  };
-}
-
-/** Maps a unified backend PumiAssistantResponse into a frontend PumiResult.
- * @param ledger Current owner ledger snapshot.
- * @param response Backend assistant response DTO.
- * @param promptText Original user text.
- * @returns Mapped frontend result and optional prefilled comparison state.
- */
-function mapAssistantResponse(
-  ledger: LedgerState,
-  response: ApiPumiAssistantResponseDto,
-  promptText: string,
-): {
-  result: PumiResult;
-  remoteDraftId?: string;
-  comparisonMessage?: string;
-} {
-  if (response.kind === 'draft' && response.draft) {
-    return {
-      result: mapServerDraftToResult(
-        ledger,
-        response.draft,
-        promptText,
-        response.message,
-      ),
-      remoteDraftId: response.draft.id,
-    };
-  }
-
-  if (response.kind === 'compare' && response.compare) {
-    return {
-      result: {
-        kind: 'compare',
-        message: 'Kiểm tra hai khoảng ngày rồi chọn So sánh.',
-        first: {
-          from: response.compare.firstFrom,
-          to: response.compare.firstTo,
-        },
-        second: {
-          from: response.compare.secondFrom,
-          to: response.compare.secondTo,
-        },
-        sourceId: response.compare.sourceWalletId ?? undefined,
-        purposeId: response.compare.purposeWalletId ?? undefined,
-        scopeLabel: response.compare.scopeLabel,
-        compareFacts: response.compare,
-      },
-      comparisonMessage: formatCompareFromPayload(response.compare),
-    };
-  }
-
-  if (response.kind === 'suggestion' && response.suggestion) {
-    const sug = response.suggestion;
-    const canAllocate =
-      sug.canApply &&
-      Boolean(
-        sug.targetPurposeId &&
-        sug.suggestedAmountVnd &&
-        sug.suggestedAmountVnd > 0,
-      );
-    return {
-      result: {
-        kind: 'answer',
-        message: formatSuggestionFromPayload(sug),
-        canAllocate,
-        suggestionFacts: sug,
-        ...(canAllocate && sug.targetPurposeId && sug.suggestedAmountVnd
-          ? {
-              allocation: {
-                purposeId: sug.targetPurposeId,
-                amount: sug.suggestedAmountVnd,
-                actionKind: sug.actionKind ?? 'allocate',
-                ...(sug.fromPurposeId
-                  ? { fromPurposeId: sug.fromPurposeId }
-                  : {}),
-              },
-            }
-          : {}),
-      },
-    };
-  }
-
-  if (response.kind === 'clarify') {
-    return {
-      result: {
-        kind: 'clarify',
-        message: response.message,
-        candidateWallets: response.clarify?.candidateWallets,
-        candidatePurposes: response.clarify?.candidatePurposes,
-        candidateGoals: response.clarify?.candidateGoals,
-      },
-    };
-  }
-
-  return {
-    result: {
-      kind: 'answer',
-      message: response.answer
-        ? formatAnswerFromPayload(response.answer)
-        : response.message,
-      answerFacts: response.answer ?? undefined,
-    },
-  };
 }
 
 /** Render retained turns and an inline attachment composer.
@@ -324,14 +64,14 @@ export function PumiPage({
   const { turns, setTurns } = usePumiChat();
   const [text, setText] = useState('');
   const requestedAction = query?.get('action');
-  const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>(
+  const [mode, setMode] = useState<ComposerMode>(
     /** Resolves initial composer mode from route query. @returns Composer mode. */ () => {
       if (requestedAction === 'receipt') return 'receipt';
       if (requestedAction === 'capture') return 'capture';
       return 'text';
     },
   );
-  const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
+  const suggestions = apiMode ? API_SUGGESTIONS : SANDBOX_SUGGESTIONS;
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(
@@ -372,22 +112,22 @@ export function PumiPage({
   );
 
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Synchronizes daily Pumi quota count from backend in API mode. @returns Cleanup callback when needed. */ () => {
       if (!apiMode) return;
       let alive = true;
       void fetchPumiDailyUsage(token)
         .then(
-          /** Handles the resolved result. @param count Count used by this operation. @returns Value for the next step. */ (
+          /** Stores remote usage count when still mounted. @param count Today's usage count. @returns No value. */ (
             count,
           ) => {
             if (alive) setRemoteUsage(count);
           },
         )
         .catch(
-          /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
+          /** Ignores transient usage count fetch errors. @returns Recovery result, if any. */ () =>
             undefined,
         );
-      return /** Runs the callback for the current operation. @returns No value. */ () => {
+      return /** Cancels state assignment after unmount. @returns No value. */ () => {
         alive = false;
       };
     },
@@ -396,8 +136,9 @@ export function PumiPage({
 
   useEffect(
     /** Follow new turns only while reader stays near the bottom. @returns Nothing. */ () => {
-      if (nearBottom.current && thread.current)
+      if (nearBottom.current && thread.current) {
         thread.current.scrollTop = thread.current.scrollHeight;
+      }
     },
     [turns],
   );
@@ -443,18 +184,19 @@ export function PumiPage({
 
   /** Persist the same usage receipt on retry and expose only accepted results.
    * @param turn New or failed turn.
-   * @param prepared Prepared local response.
+   * @param prepared Optional local sandbox response (unused in API mode).
    * @returns Completion.
    */
-  async function process(turn: PumiTurn, prepared: PumiResult): Promise<void> {
+  async function process(turn: PumiTurn, prepared?: PumiResult): Promise<void> {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     update(turn.id, { status: 'pending', error: undefined });
     try {
       if (apiMode) {
-        if (turn.kind === 'receipt')
+        if (turn.kind === 'receipt') {
           throw new Error('Chọn lại ảnh hóa đơn để thử nhận diện.');
+        }
         const response = await queryPumiAssistant(token, turn.id, turn.text);
         const mapped = mapAssistantResponse(ledger, response, turn.text);
         setRemoteUsage(response.usageToday);
@@ -482,18 +224,20 @@ export function PumiPage({
         setMode('text');
         return;
       }
-      if (prepared.kind !== 'clarify' || turn.kind === 'receipt')
+      const sandboxResult = prepared ?? prepareTextDraft(ledger, turn.text);
+      if (sandboxResult.kind !== 'clarify' || turn.kind === 'receipt') {
         await dispatchRecurring({
           type: 'recordPumiUsage',
           kind: turn.kind,
           fingerprint: turn.fingerprint,
           requestId: turn.id,
         });
-      update(turn.id, { result: prepared, status: 'ready' });
+      }
+      update(turn.id, { result: sandboxResult, status: 'ready' });
       setMode('text');
     } catch (error) {
       update(turn.id, {
-        result: prepared,
+        ...(apiMode ? { result: undefined } : { result: prepared }),
         status: 'failed',
         error:
           error instanceof Error ? error.message : 'Chưa xử lý được yêu cầu',
@@ -506,14 +250,14 @@ export function PumiPage({
 
   /** Append one request without storing uploaded bytes.
    * @param label Visible user input.
-   * @param prepared Domain response.
+   * @param prepared Optional sandbox domain response.
    * @param fingerprint Request content identity.
    * @param kind Usage class.
    * @returns Completion.
    */
   async function append(
     label: string,
-    prepared: PumiResult,
+    prepared: PumiResult | undefined,
     fingerprint: string,
     kind: 'text' | 'receipt',
   ): Promise<void> {
@@ -522,7 +266,7 @@ export function PumiPage({
       id: crypto.randomUUID(),
       operationId: crypto.randomUUID(),
       text: label,
-      result: prepared,
+      ...(prepared ? { result: prepared } : {}),
       status: 'pending',
       fingerprint,
       kind,
@@ -547,7 +291,7 @@ export function PumiPage({
     setText('');
     await append(
       value,
-      prepareTextDraft(ledger, value),
+      apiMode ? undefined : prepareTextDraft(ledger, value),
       value.replace(/\s+/g, ' ').toLocaleLowerCase('vi'),
       'text',
     );
@@ -621,7 +365,7 @@ export function PumiPage({
         void fetchPumiDailyUsage(token)
           .then(setRemoteUsage)
           .catch(
-            /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
+            /** Ignores secondary usage refresh failures. @returns Recovery result, if any. */ () =>
               undefined,
           );
       } finally {
@@ -649,8 +393,9 @@ export function PumiPage({
       if (
         !id ||
         (command.type !== 'recordExpense' && command.type !== 'recordIncome')
-      )
+      ) {
         throw new Error('Không tìm thấy bản nháp trên máy chủ.');
+      }
       const confirmed = await confirmPumiDraft(token, id, {
         sourceWalletId: command.sourceId,
         purposeWalletId: command.purposeId || null,
@@ -685,19 +430,15 @@ export function PumiPage({
       update(turn.id, {
         status: 'saved',
         ...(turn.result?.kind === 'draft'
-          ? {
-              result: {
-                ...turn.result,
-                draft: recordedDraft,
-              },
-            }
+          ? { result: { ...turn.result, draft: recordedDraft } }
           : {}),
       });
       setEditing(undefined);
       setMode('text');
       await refreshAfterWrite();
       return;
-    } else await dispatchFinance({ ...command, operationId: turn.operationId });
+    }
+    await dispatchFinance({ ...command, operationId: turn.operationId });
     update(turn.id, {
       status: 'saved',
       ...(turn.result?.kind === 'draft' &&
@@ -748,6 +489,18 @@ export function PumiPage({
     });
   }
 
+  /** Persists updated comparison filter state on a retained conversation turn.
+   * @param turnId Target turn identifier.
+   * @param nextState Updated comparison state.
+   * @returns No value.
+   */
+  function handleUpdateComparison(
+    turnId: string,
+    nextState: PumiComparisonState,
+  ): void {
+    update(turnId, { comparisonState: nextState });
+  }
+
   return (
     <section className="phase2-page pumi-page pumi-chat" ref={chat}>
       <PageHeader
@@ -773,7 +526,6 @@ export function PumiPage({
         {!turns.length && (
           <div className="pumi-empty">
             <h2>Bạn muốn kiểm tra điều gì?</h2>
-
             <div className="pumi-samples" aria-label="Câu mẫu">
               {suggestions.map(
                 /** Offer concise supported prompts. @param sample Supported text. @returns Control. */ (
@@ -795,413 +547,45 @@ export function PumiPage({
           </div>
         )}
         {turns.map(
-          /** Render both sides of one request with retained state. @param turn Conversation turn. @returns Message pair. */ (
+          /** Renders each conversation turn card. @param turn Conversation turn. @returns Turn card JSX. */ (
             turn,
-          ) => {
-            const isExpired =
-              turn.result?.kind === 'draft' &&
-              Boolean(
-                turn.result.draft.expiresAt &&
-                Date.parse(turn.result.draft.expiresAt) <= nowMs,
-              );
-            return (
-              <div key={turn.id} className="pumi-turn">
-                <div className="pumi-message pumi-message--user">
-                  <span className="sr-only">Bạn: </span>
-                  {turn.text}
-                </div>
-                <div className="pumi-message pumi-message--assistant pumi-answer">
-                  <strong>Pumi</strong>
-                  {turn.status === 'pending' ? (
-                    <p role="status">Đang xử lý…</p>
-                  ) : turn.status === 'failed' ? (
-                    <>
-                      <p role="alert">{turn.error}</p>
-                      <button
-                        className="button-secondary"
-                        disabled={busy}
-                        onClick={
-                          /** Retry the same usage identity. @returns Nothing. */ () => {
-                            if (turn.result) void process(turn, turn.result);
-                          }
-                        }
-                      >
-                        Thử lại yêu cầu
-                      </button>
-                    </>
-                  ) : (
-                    turn.result && (
-                      <>
-                        <p>{turn.result.message}</p>
-                        {turn.result.kind === 'draft' && (
-                          <div className="pumi-draft">
-                            <h2>Giao dịch nháp</h2>
-                            <p>
-                              {!turn.result.draft.type
-                                ? 'Chưa xác định loại Thu/Chi · '
-                                : ''}
-                              {turn.result.draft.amount > 0
-                                ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
-                                : 'Chưa xác định số tiền'}{' '}
-                              · {turn.result.draft.note} ·{' '}
-                              {turn.result.draft.date}
-                            </p>
-                            {turn.result.draft.candidateSources &&
-                              turn.result.draft.candidateSources.length > 1 && (
-                                <div className="phase2-actions">
-                                  {turn.result.draft.candidateSources.map(
-                                    /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (
-                                      option,
-                                    ) => (
-                                      <button
-                                        key={option.id}
-                                        type="button"
-                                        className={
-                                          turn.result?.kind === 'draft' &&
-                                          turn.result.draft.sourceId ===
-                                            option.id
-                                            ? 'button-primary'
-                                            : 'button-secondary'
-                                        }
-                                        disabled={
-                                          turn.status !== 'ready' ||
-                                          busy ||
-                                          isExpired
-                                        }
-                                        onClick={
-                                          /** Picks the selected source wallet for this draft. @returns No value. */ () =>
-                                            pickDraftSource(turn, option.id)
-                                        }
-                                      >
-                                        Chọn ví: {option.name}
-                                      </button>
-                                    ),
-                                  )}
-                                </div>
-                              )}
-                            <p role="status">
-                              {turn.status === 'saved'
-                                ? 'Đã ghi giao dịch'
-                                : turn.status === 'cancelled'
-                                  ? 'Đã hủy nháp'
-                                  : isExpired
-                                    ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
-                                    : 'Chưa ghi vào sổ'}
-                            </p>
-                            <div className="phase2-actions">
-                              <button
-                                className="button-primary"
-                                disabled={
-                                  turn.status !== 'ready' || busy || isExpired
-                                }
-                                onClick={
-                                  /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
-                                    setEditing(turn.id)
-                                }
-                              >
-                                Kiểm tra và xác nhận
-                              </button>
-                              <button
-                                className="button-secondary"
-                                disabled={turn.status !== 'ready' || busy}
-                                onClick={
-                                  /** Discard only this draft. @returns Nothing. */ () =>
-                                    void cancel(turn)
-                                }
-                              >
-                                Hủy nháp
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                        {turn.result.kind === 'compare' && (
-                          <PumiComparison
-                            ledger={ledger}
-                            result={turn.result}
-                            token={token}
-                            onUsageUpdate={setRemoteUsage}
-                            state={
-                              turn.comparisonState ?? {
-                                first: turn.result.first,
-                                second: turn.result.second,
-                                comparisonPurpose: turn.result.purposeId ?? '',
-                                comparisonSource: turn.result.sourceId ?? '',
-                                scopeLabel: turn.result.scopeLabel ?? '',
-                                comparison: '',
-                                compareFacts: turn.result.compareFacts,
-                                error: '',
-                              }
-                            }
-                            onChange={
-                              /** Retain comparison edits with the conversation across route changes. @param patch Updated controls or result. @returns Nothing. */ (
-                                patch,
-                              ) => {
-                                if (turn.result?.kind === 'compare')
-                                  update(turn.id, {
-                                    comparisonState: {
-                                      first: turn.result.first,
-                                      second: turn.result.second,
-                                      comparisonPurpose:
-                                        turn.result.purposeId ?? '',
-                                      comparisonSource:
-                                        turn.result.sourceId ?? '',
-                                      scopeLabel: turn.result.scopeLabel ?? '',
-                                      comparison: '',
-                                      compareFacts: turn.result.compareFacts,
-                                      error: '',
-                                      ...turn.comparisonState,
-                                      ...patch,
-                                    },
-                                  });
-                              }
-                            }
-                          />
-                        )}
-                        {turn.result.kind === 'answer' &&
-                          turn.result.answerFacts && (
-                            <dl
-                              className="pumi-facts"
-                              aria-label="Dữ kiện tài chính"
-                            >
-                              <dt>Phạm vi</dt>
-                              <dd>{turn.result.answerFacts.scopeLabel}</dd>
-                              {turn.result.answerFacts.startOn &&
-                                turn.result.answerFacts.endOnInclusive && (
-                                  <>
-                                    <dt>Kỳ thống kê</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.startOn} →{' '}
-                                      {turn.result.answerFacts.endOnInclusive}
-                                    </dd>
-                                  </>
-                                )}
-                              {turn.result.answerFacts.totalIncomeVnd !==
-                                null &&
-                                turn.result.answerFacts.totalIncomeVnd !==
-                                  undefined && (
-                                  <>
-                                    <dt>Tổng thu</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.totalIncomeVnd.toLocaleString(
-                                        'vi-VN',
-                                      )}{' '}
-                                      ₫
-                                    </dd>
-                                  </>
-                                )}
-                              {turn.result.answerFacts.totalExpenseVnd !==
-                                null &&
-                                turn.result.answerFacts.totalExpenseVnd !==
-                                  undefined && (
-                                  <>
-                                    <dt>Tổng chi</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.totalExpenseVnd.toLocaleString(
-                                        'vi-VN',
-                                      )}{' '}
-                                      ₫
-                                    </dd>
-                                  </>
-                                )}
-                              {turn.result.answerFacts.wallets.map(
-                                /** Renders typed wallet balance or remaining fact. @param w Wallet balance fact DTO. @returns Definition pair. */ (
-                                  w,
-                                ) => (
-                                  <div
-                                    key={w.walletId}
-                                    className="pumi-fact-wallet"
-                                  >
-                                    <dt>{w.name}</dt>
-                                    <dd>
-                                      {w.isUnknown
-                                        ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
-                                        : w.walletKind === 'purpose'
-                                          ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫ · Đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫ · Còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
-                                          : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
-                                    </dd>
-                                  </div>
-                                ),
-                              )}
-                              {turn.result.answerFacts.hasUnknownData && (
-                                <>
-                                  <dt>Trạng thái dữ liệu</dt>
-                                  <dd>
-                                    {turn.result.answerFacts.unknownReason ??
-                                      'Dữ liệu chưa xác nhận đầy đủ'}
-                                  </dd>
-                                </>
-                              )}
-                            </dl>
-                          )}
-                        {turn.result.kind === 'answer' &&
-                          turn.result.suggestionFacts && (
-                            <dl
-                              className="pumi-facts"
-                              aria-label="Dữ kiện gợi ý ngân sách"
-                            >
-                              {turn.result.suggestionFacts.periodStart &&
-                                turn.result.suggestionFacts.periodEnd && (
-                                  <>
-                                    <dt>Kỳ ngân sách</dt>
-                                    <dd>
-                                      {turn.result.suggestionFacts.periodStart}{' '}
-                                      → {turn.result.suggestionFacts.periodEnd}
-                                    </dd>
-                                  </>
-                                )}
-                              <dt>Số dư xác nhận</dt>
-                              <dd>
-                                {turn.result.suggestionFacts.confirmedBalanceVnd.toLocaleString(
-                                  'vi-VN',
-                                )}{' '}
-                                ₫
-                              </dd>
-                              <dt>Chưa phân bổ khả dụng</dt>
-                              <dd>
-                                {turn.result.suggestionFacts.availableUnallocatedVnd.toLocaleString(
-                                  'vi-VN',
-                                )}{' '}
-                                ₫
-                              </dd>
-                              {turn.result.suggestionFacts.shortfallVnd > 0 && (
-                                <>
-                                  <dt>Thiếu hụt</dt>
-                                  <dd>
-                                    {turn.result.suggestionFacts.shortfallVnd.toLocaleString(
-                                      'vi-VN',
-                                    )}{' '}
-                                    ₫
-                                  </dd>
-                                </>
-                              )}
-                              <dt>Đề xuất áp dụng</dt>
-                              <dd>
-                                {turn.result.suggestionFacts.canApply &&
-                                turn.result.suggestionFacts.suggestedAmountVnd
-                                  ? `${turn.result.suggestionFacts.actionKind === 'transfer' ? 'Điều chuyển' : 'Phân bổ'} ${turn.result.suggestionFacts.suggestedAmountVnd.toLocaleString('vi-VN')} ₫${turn.result.suggestionFacts.fromPurposeName ? ` từ ${turn.result.suggestionFacts.fromPurposeName}` : ''} sang ${turn.result.suggestionFacts.targetPurposeName ?? ''}`
-                                  : `Không áp dụng (${turn.result.suggestionFacts.basis})`}
-                              </dd>
-                            </dl>
-                          )}
-                        {turn.result.kind === 'answer' &&
-                          turn.result.canAllocate &&
-                          turn.result.allocation &&
-                          onOpenBudget && (
-                            <button
-                              className="button-primary"
-                              onClick={
-                                /** Open existing editable allocation flow. @returns Nothing. */ () => {
-                                  if (
-                                    turn.result?.kind === 'answer' &&
-                                    turn.result.allocation
-                                  )
-                                    onOpenBudget(turn.result.allocation);
-                                }
-                              }
-                            >
-                              Mở Phân bổ để kiểm tra
-                            </button>
-                          )}
-                        {turn.result.kind === 'clarify' && onOpenManual && (
-                          <button
-                            className="button-secondary"
-                            onClick={onOpenManual}
-                          >
-                            Nhập giao dịch thủ công
-                          </button>
-                        )}
-                      </>
-                    )
-                  )}
-                </div>
-              </div>
-            );
-          },
+          ) => (
+            <PumiTurnCard
+              key={turn.id}
+              turn={turn}
+              ledger={ledger}
+              token={token}
+              busy={busy}
+              nowMs={nowMs}
+              onRetry={
+                /** Retries a failed turn preserving its request ID. @param target Turn to retry. @returns No value. */ (
+                  target,
+                ) => void process(target, target.result)
+              }
+              onEditDraft={setEditing}
+              onCancelDraft={
+                /** Cancels a draft turn. @param target Turn to cancel. @returns No value. */ (
+                  target,
+                ) => void cancel(target)
+              }
+              onPickDraftSource={pickDraftSource}
+              onUpdateComparison={handleUpdateComparison}
+              onUsageUpdate={setRemoteUsage}
+              onOpenBudget={onOpenBudget}
+              onOpenManual={onOpenManual}
+            />
+          ),
         )}
       </div>
-      <div className="pumi-composer">
-        {mode === 'receipt' && (
-          <ReceiptInput
-            onCancel={
-              /** Release attachment component and its object URL. @returns Nothing. */ () =>
-                setMode('text')
-            }
-            onRecognize={receipt}
-          />
-        )}
-        {mode === 'capture' && (
-          <CapturePreview
-            onCancel={
-              /** Leave capture preview. @returns Nothing. */ () =>
-                setMode('text')
-            }
-            onUpload={
-              /** Switch to upload. @returns Nothing. */ () =>
-                setMode('receipt')
-            }
-            onUse={
-              /** Prepare the reviewed receipt image. @param sample Known receipt. @param file Captured receipt blob. @returns Completion. */ (
-                sample,
-                file,
-              ) => receipt(sample, `capture:${sample}`, file)
-            }
-          />
-        )}
-        <form onSubmit={submit}>
-          <label className="sr-only" htmlFor="pumi-text">
-            Yêu cầu của bạn
-          </label>
-          <textarea
-            id="pumi-text"
-            rows={2}
-            maxLength={500}
-            value={text}
-            onChange={
-              /** Edit the current message. @param event Input event. @returns Nothing. */ (
-                event,
-              ) => setText(event.target.value)
-            }
-            placeholder={
-              apiMode
-                ? 'Hôm nay chi 50.000 tiền mặt ăn trưa'
-                : 'Ví Tiền mặt còn bao nhiêu?'
-            }
-          />
-          <div className="pumi-composer-actions">
-            <button
-              type="button"
-              className="pumi-attachment-button"
-              aria-label="Tải ảnh hóa đơn"
-              title="Tải ảnh hóa đơn"
-              aria-pressed={mode === 'receipt'}
-              disabled={busy}
-              onClick={
-                /** Attach a local image. @returns Nothing. */ () =>
-                  setMode(mode === 'receipt' ? 'text' : 'receipt')
-              }
-            >
-              <Icon name="layers" />
-            </button>
-            <button
-              type="button"
-              className="pumi-attachment-button"
-              aria-label="Chụp hóa đơn"
-              title="Chụp hóa đơn"
-              aria-pressed={mode === 'capture'}
-              disabled={busy}
-              onClick={
-                /** Open camera capture preview. @returns Nothing. */ () =>
-                  setMode(mode === 'capture' ? 'text' : 'capture')
-              }
-            >
-              <Icon name="camera" />
-            </button>
-            <button className="button-primary" disabled={busy || !text.trim()}>
-              {busy ? 'Đang xử lý…' : 'Gửi yêu cầu'}
-            </button>
-          </div>
-        </form>
-      </div>
+      <PumiComposer
+        mode={mode}
+        text={text}
+        busy={busy}
+        onModeChange={setMode}
+        onTextChange={setText}
+        onSubmit={submit}
+        onRecognizeReceipt={receipt}
+      />
       {active?.result?.kind === 'draft' && active.status === 'ready' && (
         <PumiDraft
           ledger={ledger}

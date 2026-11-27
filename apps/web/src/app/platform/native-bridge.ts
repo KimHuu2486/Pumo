@@ -70,6 +70,21 @@ export function initializeNativeMobileShell(): void {
       }
     },
   );
+
+  void CapacitorApp.getLaunchUrl()
+    .then(
+      /** Handles cold-start OS deep-link launches such as `vn.pumo.finance://oauth/sepay`. @param result Launch URL payload returned by Capacitor. @returns No value. */ (
+        result,
+      ) => {
+        if (result?.url && captureSePayOAuthCallbackFromUrl(result.url)) {
+          window.location.hash = '#/wallets/sources';
+        }
+      },
+    )
+    .catch(
+      /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
+        undefined,
+    );
 }
 
 /** Captures a receipt photo via the native device camera when running inside Capacitor.
