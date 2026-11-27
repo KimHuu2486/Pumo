@@ -236,7 +236,11 @@ public sealed class ScaffoldContractTests
             unconfiguredApp.UsePumoExceptionHandling();
             unconfiguredApp.UseAuthentication();
             unconfiguredApp.UseAuthorization();
-            unconfiguredApp.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-secret", publicWebhookBaseUrl: null);
+            unconfiguredApp.MapSePayEndpoints(
+                xePayEnabled: false,
+                stateSigningKey: "state-secret",
+                publicWebhookBaseUrl: null,
+                isDevelopment: true);
             unconfiguredApp.MapSePayWebhook();
             await unconfiguredApp.StartAsync();
 
@@ -263,7 +267,11 @@ public sealed class ScaffoldContractTests
         configuredApp.UsePumoExceptionHandling();
         configuredApp.UseAuthentication();
         configuredApp.UseAuthorization();
-        configuredApp.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-secret", publicWebhookBaseUrl: "https://api.pumo.vn");
+        configuredApp.MapSePayEndpoints(
+            xePayEnabled: false,
+            stateSigningKey: "state-secret",
+            publicWebhookBaseUrl: "https://api.pumo.vn",
+            isDevelopment: true);
         await configuredApp.StartAsync();
 
         using var configuredClient = configuredApp.GetTestClient();

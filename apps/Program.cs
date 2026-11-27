@@ -7,6 +7,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Pumo.BuildingBlocks.Infrastructure;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Identity;
@@ -54,10 +55,18 @@ var sePayPublicWebhookBaseUrl =
     !string.IsNullOrWhiteSpace(builder.Configuration["SePay:PublicWebhookBaseUrl"])
         ? builder.Configuration["SePay:PublicWebhookBaseUrl"]
         : builder.Configuration["RENDER_EXTERNAL_URL"];
+var sePayAllowedRedirectUris = (builder.Configuration["SePay:AllowedRedirectUris"] ?? "")
+    .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 var sePayTokenKey = builder.Configuration["SePay:TokenEncryptionKey"];
 var sePayConfigured = !string.IsNullOrWhiteSpace(sePayClientId) && !string.IsNullOrWhiteSpace(sePayClientSecret);
 var xePayEnabled = !string.IsNullOrWhiteSpace(xePayKey) && builder.Environment.IsDevelopment();
 var isDevelopmentEnv = builder.Environment.IsDevelopment();
+if (!isDevelopmentEnv &&
+    (string.IsNullOrWhiteSpace(connectionString) || string.IsNullOrWhiteSpace(identityKey)))
+{
+    throw new InvalidOperationException(
+        "ConnectionStrings:Pumo and Identity:SigningKey must be configured outside Development.");
+}
 var configuredOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
     .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 string[] devLocalOrigins = isDevelopmentEnv
@@ -403,7 +412,13 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
         app.Configuration["Identity:GoogleClientId"]);
     app.MapNotificationsEndpoints();
     app.MapLedgerEndpoints();
-    app.MapSePayEndpoints(xePayEnabled, identityKey, sePayPublicWebhookBaseUrl);
+    app.MapSePayEndpoints(
+        xePayEnabled,
+        identityKey,
+        sePayPublicWebhookBaseUrl,
+        allowedOrigins,
+        sePayAllowedRedirectUris,
+        isDevelopmentEnv);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();
     app.MapPumiEndpoints();
@@ -430,6 +445,34 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken ct) =>
+{
+    var dataSource = services.GetService<NpgsqlDataSource>();
+    if (dataSource is null || string.IsNullOrWhiteSpace(identityKey))
+    {
+        return Results.Json(
+            new { status = "unhealthy", database = "unconfigured" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    try
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        await using var conn = await dataSource.OpenConnectionAsync(timeout.Token);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1";
+        await cmd.ExecuteScalarAsync(timeout.Token);
+        return Results.Ok(new { status = "ok", database = "ok" });
+    }
+    catch
+    {
+        return Results.Json(
+            new { status = "unhealthy", database = "unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
 app.Run();
 
 /// <summary>The Pumo API entry point used by integration tests.</summary>

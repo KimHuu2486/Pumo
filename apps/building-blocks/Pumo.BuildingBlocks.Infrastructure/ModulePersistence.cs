@@ -15,6 +15,7 @@ public static class ModulePersistence
     {
         var normalized = NormalizeConnectionString(connectionString);
         services.AddSingleton(_ => NpgsqlDataSource.Create(normalized));
+        services.AddSingleton<PostgresWorkerLeaderLock>();
         services.AddScoped<ScopedDatabaseSession>();
         services.AddScoped<InProcessIntegrationEventBus>();
         services.AddScoped<IIntegrationEventPublisher>(sp => sp.GetRequiredService<InProcessIntegrationEventBus>());

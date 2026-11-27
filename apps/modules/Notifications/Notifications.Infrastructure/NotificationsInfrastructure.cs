@@ -314,11 +314,14 @@ public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<Em
 }
 
 /// <summary>Hosted background worker draining leased outbound email deliveries.</summary>
-public sealed class EmailDeliveryWorker(IServiceScopeFactory scopes, ILogger<EmailDeliveryWorker> logger) : BackgroundService
+public sealed class EmailDeliveryWorker(
+    IServiceScopeFactory scopes,
+    TimeProvider clock,
+    ILogger<EmailDeliveryWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10), clock);
         do
         {
             try
@@ -342,31 +345,44 @@ public sealed class EmailDeliveryWorker(IServiceScopeFactory scopes, ILogger<Ema
 }
 
 /// <summary>Hosted background worker generating daily unclassified transaction digests with per-owner fault isolation.</summary>
-public sealed class UnclassifiedDigestWorker(IServiceScopeFactory scopes, ILogger<UnclassifiedDigestWorker> logger) : BackgroundService
+public sealed class UnclassifiedDigestWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<UnclassifiedDigestWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15), clock);
         do
         {
             try
             {
+                await using var checkScope = scopes.CreateAsyncScope();
+                if (!checkScope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>().IsDigestWindowOpen)
+                {
+                    continue;
+                }
+
+                await using var lease = await leaderLock.TryAcquireAsync("worker:unclassified-digest", stoppingToken);
+                if (lease is null)
+                {
+                    continue;
+                }
+
                 await using var scope = scopes.CreateAsyncScope();
                 var processor = scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>();
-                if (processor.IsDigestWindowOpen)
+                foreach (var owner in await processor.ListOwnersAsync(stoppingToken))
                 {
-                    foreach (var owner in await processor.ListOwnersAsync(stoppingToken))
+                    await using var ownerScope = scopes.CreateAsyncScope();
+                    try
                     {
-                        await using var ownerScope = scopes.CreateAsyncScope();
-                        try
-                        {
-                            await ownerScope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>()
-                                .ProcessOwnerAsync(owner, stoppingToken);
-                        }
-                        catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-                        {
-                            logger.LogError(error, "Unable to generate unclassified transaction digest for {Owner}.", owner);
-                        }
+                        await ownerScope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>()
+                            .ProcessOwnerAsync(owner, stoppingToken);
+                    }
+                    catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+                    {
+                        logger.LogError(error, "Unable to generate unclassified transaction digest for {Owner}.", owner);
                     }
                 }
             }

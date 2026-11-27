@@ -52,6 +52,7 @@ public interface ISePayOAuthClient
 public interface ILedgerStore
 {
     Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct);
+    Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct);
     Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct);
     Task RemoveBankConnectionAsync(BankConnection connection, CancellationToken ct);
 

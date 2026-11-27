@@ -62,7 +62,12 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .FirstOrDefaultAsync(ct);
 
     public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct) =>
-        db.Plans.Where(x => x.EffectiveFrom <= today).Select(x => x.UserId).Distinct().ToListAsync(ct);
+        db.Plans
+            .Where(x => x.EffectiveFrom <= today &&
+                        !db.Periods.Any(p => p.UserId == x.UserId && p.StartOn <= today && p.EndOnExclusive > today))
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(ct);
 
     public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct) =>
         db.Periods.AnyAsync(x => x.UserId == userId && x.StartOn <= today && x.EndOnExclusive > effectiveFrom, ct);
@@ -246,15 +251,25 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
 }
 
 /// <summary>Hosted background worker automatically opening and funding due budget periods.</summary>
-public sealed class BudgetPlanWorker(IServiceScopeFactory scopes, ILogger<BudgetPlanWorker> logger) : BackgroundService
+public sealed class BudgetPlanWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<BudgetPlanWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), clock);
         do
         {
             try
             {
+                await using var lease = await leaderLock.TryAcquireAsync("worker:budget-plan", stoppingToken);
+                if (lease is null)
+                {
+                    continue;
+                }
+
                 await using var scope = scopes.CreateAsyncScope();
                 var services = scope.ServiceProvider;
                 var processor = services.GetRequiredService<BudgetPlanProcessor>();

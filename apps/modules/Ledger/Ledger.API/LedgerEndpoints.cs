@@ -1,5 +1,7 @@
 // Purpose: Expose HTTP Minimal API endpoints for wallets, transactions, internal transfers, XePay and multi-user SePay OAuth 2.0 banking sync.
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -277,9 +279,48 @@ public static class SePayEndpoints
         this IEndpointRouteBuilder app,
         bool xePayEnabled,
         string stateSigningKey,
-        string? publicWebhookBaseUrl)
+        string? publicWebhookBaseUrl,
+        IReadOnlyCollection<string>? allowedRedirectOrigins = null,
+        IReadOnlyCollection<string>? allowedRedirectUris = null,
+        bool isDevelopment = false)
     {
         var signingKeyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.sepay.oauth.state.v1:{stateSigningKey}"));
+        var normalizedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (allowedRedirectOrigins is not null)
+        {
+            foreach (var rawOrigin in allowedRedirectOrigins)
+            {
+                if (Uri.TryCreate(rawOrigin?.Trim(), UriKind.Absolute, out var parsedOrigin) &&
+                    (parsedOrigin.Scheme == Uri.UriSchemeHttps || parsedOrigin.Scheme == Uri.UriSchemeHttp))
+                {
+                    normalizedOrigins.Add(parsedOrigin.GetLeftPart(UriPartial.Authority));
+                }
+            }
+        }
+
+        var normalizedExplicitUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (allowedRedirectUris is not null)
+        {
+            foreach (var rawUri in allowedRedirectUris)
+            {
+                if (Uri.TryCreate(rawUri?.Trim(), UriKind.Absolute, out var parsedUri) &&
+                    (parsedUri.Scheme == Uri.UriSchemeHttps || parsedUri.Scheme == Uri.UriSchemeHttp) &&
+                    string.IsNullOrEmpty(parsedUri.Query) &&
+                    string.IsNullOrEmpty(parsedUri.Fragment))
+                {
+                    normalizedExplicitUris.Add(parsedUri.AbsoluteUri);
+                }
+            }
+        }
+
+        string? publicWebhookOrigin = null;
+        if (!string.IsNullOrWhiteSpace(publicWebhookBaseUrl) &&
+            Uri.TryCreate(publicWebhookBaseUrl.Trim(), UriKind.Absolute, out var webhookBaseUri) &&
+            (webhookBaseUri.Scheme == Uri.UriSchemeHttps || webhookBaseUri.Scheme == Uri.UriSchemeHttp))
+        {
+            publicWebhookOrigin = webhookBaseUri.GetLeftPart(UriPartial.Authority);
+        }
+
         var routes = app.MapGroup("/api/v1/sepay")
             .WithTags("SePay")
             .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
@@ -309,7 +350,7 @@ public static class SePayEndpoints
             CancellationToken ct) =>
         {
             var ownerId = RequestOwner.GetId(principal);
-            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request);
+            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment);
             using var healCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             healCts.CancelAfter(TimeSpan.FromSeconds(5));
             try
@@ -357,7 +398,12 @@ public static class SePayEndpoints
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            var redirectUri = ValidateRedirectUri(request.RedirectUri);
+            var redirectUri = ValidateRedirectUri(
+                request.RedirectUri,
+                normalizedOrigins,
+                normalizedExplicitUris,
+                publicWebhookOrigin,
+                isDevelopment);
             var ownerId = RequestOwner.GetId(principal);
             var state = BuildState(ownerId, redirectUri, signingKeyBytes, clock.GetUtcNow());
             var authorizeUrl = connections.BuildAuthorizeUrl(redirectUri, state);
@@ -379,14 +425,19 @@ public static class SePayEndpoints
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            var redirectUri = ValidateRedirectUri(request.RedirectUri);
+            var redirectUri = ValidateRedirectUri(
+                request.RedirectUri,
+                normalizedOrigins,
+                normalizedExplicitUris,
+                publicWebhookOrigin,
+                isDevelopment);
             var ownerId = RequestOwner.GetId(principal);
             if (!VerifyState(request.State, ownerId, redirectUri, signingKeyBytes, clock.GetUtcNow()))
             {
                 throw new LedgerRuleException("Phiên xác thực SePay không hợp lệ hoặc đã hết hạn. Vui lòng thử kết nối lại.");
             }
 
-            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request);
+            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment);
             try
             {
                 var status = await connections.CompleteOAuthAsync(
@@ -460,7 +511,7 @@ public static class SePayEndpoints
                 request.InitialBalanceVnd);
             await connections.EnsureWebhookRegisteredAsync(
                 ownerId,
-                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request),
+                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment),
                 ct,
                 forceRefresh: true);
             return TypedResults.Ok(linked);
@@ -484,7 +535,7 @@ public static class SePayEndpoints
             var ownerId = RequestOwner.GetId(principal);
             await connections.EnsureWebhookRegisteredAsync(
                 ownerId,
-                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request),
+                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment),
                 ct);
             var gateway = connections.CreateUserGateway(ownerId);
             try
@@ -599,14 +650,18 @@ public static class SePayEndpoints
         }
     }
 
-    private static string? ResolvePublicWebhookBaseUrl(string? configuredBaseUrl, HttpRequest request)
+    private static string? ResolvePublicWebhookBaseUrl(
+        string? configuredBaseUrl,
+        HttpRequest request,
+        bool allowRequestHostFallback)
     {
         if (!string.IsNullOrWhiteSpace(configuredBaseUrl))
         {
-            return configuredBaseUrl;
+            return configuredBaseUrl.Trim();
         }
 
-        if (request.IsHttps &&
+        if (allowRequestHostFallback &&
+            request.IsHttps &&
             request.Host.HasValue &&
             !string.Equals(request.Host.Host, "localhost", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(request.Host.Host, "127.0.0.1", StringComparison.Ordinal))
@@ -709,16 +764,76 @@ public static class SePayEndpoints
         return true;
     }
 
-    private static string ValidateRedirectUri(string? redirectUri)
+    private static string ValidateRedirectUri(
+        string? redirectUri,
+        HashSet<string> allowedOrigins,
+        HashSet<string> explicitUris,
+        string? publicWebhookOrigin,
+        bool isDevelopment)
     {
         if (string.IsNullOrWhiteSpace(redirectUri) ||
             !Uri.TryCreate(redirectUri.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            !string.IsNullOrEmpty(uri.Query) ||
+            !string.IsNullOrEmpty(uri.Fragment))
         {
             throw new LedgerRuleException("Redirect URI SePay không hợp lệ.");
         }
 
-        return uri.AbsoluteUri;
+        var schemeAllowed = isDevelopment
+            ? uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps
+            : uri.Scheme == Uri.UriSchemeHttps;
+        if (!schemeAllowed)
+        {
+            throw new LedgerRuleException("Redirect URI SePay không hợp lệ.");
+        }
+
+        if (explicitUris.Contains(uri.AbsoluteUri))
+        {
+            return uri.AbsoluteUri;
+        }
+
+        var origin = uri.GetLeftPart(UriPartial.Authority);
+        var isWebCallbackPath =
+            uri.AbsolutePath.EndsWith("/sepay-callback.html", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.EndsWith("/sepay-callback", StringComparison.OrdinalIgnoreCase);
+        if (isWebCallbackPath &&
+            (allowedOrigins.Contains(origin) || (isDevelopment && IsDevelopmentLocalOrigin(uri))))
+        {
+            return uri.AbsoluteUri;
+        }
+
+        var isMobileCallbackPath = string.Equals(
+            uri.AbsolutePath,
+            "/api/v1/sepay/oauth/mobile-callback",
+            StringComparison.OrdinalIgnoreCase);
+        if (isMobileCallbackPath &&
+            ((!string.IsNullOrWhiteSpace(publicWebhookOrigin) &&
+              string.Equals(origin, publicWebhookOrigin, StringComparison.OrdinalIgnoreCase)) ||
+             allowedOrigins.Contains(origin) ||
+             (isDevelopment && IsDevelopmentLocalOrigin(uri))))
+        {
+            return uri.AbsoluteUri;
+        }
+
+        throw new LedgerRuleException("Redirect URI SePay không được phép.");
+    }
+
+    private static bool IsDevelopmentLocalOrigin(Uri uri)
+    {
+        if (uri.Host is "localhost" or "127.0.0.1")
+        {
+            return true;
+        }
+
+        if (IPAddress.TryParse(uri.Host, out var hostIp) && hostIp.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var bytes = hostIp.GetAddressBytes();
+            return bytes[0] == 10 ||
+                   (bytes[0] == 192 && bytes[1] == 168) ||
+                   (bytes[0] == 172 && bytes[1] is >= 16 and <= 31);
+        }
+
+        return false;
     }
 
     private static string BuildState(Guid ownerId, string redirectUri, byte[] signingKey, DateTimeOffset now)

@@ -23,7 +23,7 @@ public sealed class SePayConnectionService(
     /// <summary>Reads the SePay connection status for the specified account.</summary>
     public async Task<SePayConnectionStatus> GetStatusAsync(Guid userId, bool xePayEnabled, CancellationToken ct = default)
     {
-        var connection = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var connection = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         return new SePayConnectionStatus(
             OAuthEnabled: IsConfigured,
             XePayEnabled: xePayEnabled,
@@ -47,7 +47,7 @@ public sealed class SePayConnectionService(
             return false;
         }
 
-        var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         if (existing is null)
         {
             return false;
@@ -131,7 +131,7 @@ public sealed class SePayConnectionService(
         // Perform external OAuth code exchange outside DB transactions/locks.
         var tokens = await oauthClient!.ExchangeCodeAsync(code.Trim(), redirectUri, ct);
 
-        var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         var webhookSecret = !string.IsNullOrWhiteSpace(existing?.WebhookSecret)
             ? existing.WebhookSecret
             : Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -209,7 +209,7 @@ public sealed class SePayConnectionService(
     {
         if (IsConfigured)
         {
-            var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+            var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
             if (existing is not null && !string.IsNullOrWhiteSpace(existing.RemoteWebhookId))
             {
                 try
@@ -256,7 +256,7 @@ public sealed class SePayConnectionService(
     public async Task<string> GetValidAccessTokenAsync(Guid userId, CancellationToken ct = default)
     {
         EnsureConfigured();
-        var connection = await store.FindBankConnectionAsync(userId, Provider, ct)
+        var connection = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct)
             ?? throw new LedgerRuleException("Bạn chưa kết nối tài khoản SePay. Hãy bấm Kết nối SePay trước.");
 
         var now = clock.GetUtcNow();
@@ -278,7 +278,7 @@ public sealed class SePayConnectionService(
         }
         catch (HttpRequestException)
         {
-            var latest = await store.FindBankConnectionAsync(userId, Provider, ct);
+            var latest = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
             var refreshedNow = clock.GetUtcNow();
             if (latest is not null &&
                 (latest.AccessTokenExpiresAt > refreshedNow.AddMinutes(1) ||
@@ -335,7 +335,7 @@ public sealed class SePayConnectionService(
             return false;
         }
 
-        var connection = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var connection = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         if (connection is null || string.IsNullOrWhiteSpace(connection.WebhookSecret))
         {
             return false;

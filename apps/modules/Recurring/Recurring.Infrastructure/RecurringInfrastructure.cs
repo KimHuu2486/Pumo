@@ -160,15 +160,25 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
 }
 
 /// <summary>Hosted background worker generating upcoming occurrences within the 7-day lookahead window.</summary>
-public sealed class RecurringWorker(IServiceScopeFactory scopes, ILogger<RecurringWorker> logger) : BackgroundService
+public sealed class RecurringWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<RecurringWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), clock);
         do
         {
             try
             {
+                await using var lease = await leaderLock.TryAcquireAsync("worker:recurring", stoppingToken);
+                if (lease is null)
+                {
+                    continue;
+                }
+
                 await using var scope = scopes.CreateAsyncScope();
                 var recurring = scope.ServiceProvider.GetRequiredService<RecurringService>();
                 foreach (var owner in await recurring.ListOwnersDueAsync(stoppingToken))

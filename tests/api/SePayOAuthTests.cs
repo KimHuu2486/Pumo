@@ -61,12 +61,43 @@ public sealed class SePayOAuthTests
         public List<BankConnection> Connections { get; } = [];
         public List<SourceWallet> Wallets { get; } = [];
         public List<LedgerEntry> Entries { get; } = [];
+        private int _trackedBankConnectionReads;
+        private int _readOnlyBankConnectionReads;
         public int SaveChangesCalls { get; private set; }
         public int AddEntriesCalls { get; private set; }
+        public int TrackedBankConnectionReads => Volatile.Read(ref _trackedBankConnectionReads);
+        public int ReadOnlyBankConnectionReads => Volatile.Read(ref _readOnlyBankConnectionReads);
         public Action? OnSaveChanges { get; set; }
 
-        public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
-            Task.FromResult(Connections.SingleOrDefault(x => x.UserId == userId && x.Provider == provider));
+        public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _trackedBankConnectionReads);
+            return Task.FromResult(Connections.SingleOrDefault(x => x.UserId == userId && x.Provider == provider));
+        }
+
+        public Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _readOnlyBankConnectionReads);
+            var found = Connections.SingleOrDefault(x => x.UserId == userId && x.Provider == provider);
+            if (found is null)
+            {
+                return Task.FromResult<BankConnection?>(null);
+            }
+
+            return Task.FromResult<BankConnection?>(new BankConnection
+            {
+                Id = found.Id,
+                UserId = found.UserId,
+                Provider = found.Provider,
+                ProtectedAccessToken = found.ProtectedAccessToken,
+                ProtectedRefreshToken = found.ProtectedRefreshToken,
+                AccessTokenExpiresAt = found.AccessTokenExpiresAt,
+                WebhookSecret = found.WebhookSecret,
+                RemoteWebhookId = found.RemoteWebhookId,
+                ConnectedAt = found.ConnectedAt,
+                UpdatedAt = found.UpdatedAt
+            });
+        }
 
         public Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct)
         {
@@ -564,7 +595,11 @@ public sealed class SePayOAuthTests
         app.UsePumoExceptionHandling();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapSePayEndpoints(xePayEnabled: true, stateSigningKey: "state-key-secret", publicWebhookBaseUrl: "https://api.pumo.vn");
+        app.MapSePayEndpoints(
+            xePayEnabled: true,
+            stateSigningKey: "state-key-secret",
+            publicWebhookBaseUrl: "https://api.pumo.vn",
+            isDevelopment: true);
         app.MapSePayWebhook();
         await app.StartAsync();
 
@@ -664,7 +699,11 @@ public sealed class SePayOAuthTests
         app.UsePumoExceptionHandling();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-key-secret", publicWebhookBaseUrl: null);
+        app.MapSePayEndpoints(
+            xePayEnabled: false,
+            stateSigningKey: "state-key-secret",
+            publicWebhookBaseUrl: null,
+            isDevelopment: true);
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -842,6 +881,9 @@ public sealed class SePayOAuthTests
                 builder.UseEnvironment("Production");
                 builder.UseSetting("HOST", "127.0.0.1");
                 builder.UseSetting("PORT", "3001");
+                builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+                builder.UseSetting("Database:MigrateOnStartup", "false");
+                builder.UseSetting("Identity:SigningKey", new string('k', 32));
                 builder.UseSetting("SePay:ClientId", "cid");
                 builder.UseSetting("SePay:ClientSecret", "secret-value-123456");
                 if (tokenKey is not null)
@@ -1077,6 +1119,123 @@ public sealed class SePayOAuthTests
             Task.Run(() => service.GetValidAccessTokenAsync(userId)),
             Task.Run(() => service.GetValidAccessTokenAsync(userId)));
         Assert.Equal(["fresh-access-winner", "fresh-access-winner"], results);
+        Assert.Equal(1, store.TrackedBankConnectionReads);
+        Assert.True(store.ReadOnlyBankConnectionReads >= 3);
+    }
+
+    /// <summary>Verifies Production SePay endpoints enforce RedirectUri allowlists and ignore untrusted Host headers for webhooks.</summary>
+    /// <returns>A task that completes after checking RedirectUri allowlist and webhook host isolation.</returns>
+    [Fact]
+    public async Task ProductionSePayEnforcesRedirectUriAllowlistAndDisablesRequestHostWebhookFallback()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 27, 15, 0, 0, TimeSpan.Zero));
+        var store = new StubLedgerStore();
+        var protector = new AesGcmTokenProtector("test-enc-key");
+        var webhookCalls = 0;
+        var handler = new StubHttpHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsoluteUri == "https://my.sepay.vn/oauth/token")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"access_token":"tok-prod","refresh_token":"ref-prod","expires_in":3600}""",
+                        Encoding.UTF8,
+                        "application/json")
+                });
+            }
+
+            if (req.RequestUri!.AbsoluteUri.Contains("/webhooks", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref webhookCalls);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"data":{"id":99}}""", Encoding.UTF8, "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        using var http = new HttpClient(handler);
+        var oauth = new SePayOAuthClient(http, new SePayOAuthOptions("cid-prod", "sec-prod"), clock);
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<IUnitOfWork, InMemoryUnitOfWork>();
+        builder.Services.AddSingleton<ILedgerStore>(store);
+        builder.Services.AddSingleton<INotificationPublisher, StubNotificationPublisher>();
+        builder.Services.AddSingleton<IIntegrationEventPublisher, StubIntegrationEventPublisher>();
+        builder.Services.AddSingleton<IWalletBudgetCalendar, StubWalletBudgetCalendar>();
+        builder.Services.AddSingleton<ITokenProtector>(protector);
+        builder.Services.AddSingleton<ISePayOAuthClient>(oauth);
+        builder.Services.AddScoped<WalletService>();
+        builder.Services.AddScoped<SePayConnectionService>();
+        builder.Services.AddScoped<BankSynchronization>();
+        builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestUserAuthHandler>("Test", _ => { });
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapSePayEndpoints(
+            xePayEnabled: false,
+            stateSigningKey: "prod-state-key",
+            publicWebhookBaseUrl: null,
+            allowedRedirectOrigins: ["https://pumo.uk"],
+            allowedRedirectUris: ["https://partner.pumo.uk/custom-cb"],
+            isDevelopment: false);
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        var userId = Guid.NewGuid();
+
+        async Task<HttpResponseMessage> PostStartAsync(string redirectUri)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/sepay/oauth/start")
+            {
+                Content = JsonContent.Create(new { redirectUri })
+            };
+            req.Headers.Add("X-Test-User", userId.ToString());
+            return await client.SendAsync(req);
+        }
+
+        // Rejected redirect URIs in Production: untrusted host, plain HTTP, query injection, wrong path
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostStartAsync("https://evil.example/sepay-callback.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostStartAsync("http://pumo.uk/sepay-callback.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostStartAsync("https://pumo.uk/sepay-callback.html?next=https://evil.example")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostStartAsync("https://pumo.uk/other-path")).StatusCode);
+
+        // Allowed explicit override URI
+        Assert.Equal(HttpStatusCode.OK, (await PostStartAsync("https://partner.pumo.uk/custom-cb")).StatusCode);
+
+        // Allowed configured web origin callback
+        using var okStart = await PostStartAsync("https://pumo.uk/sepay-callback.html");
+        Assert.Equal(HttpStatusCode.OK, okStart.StatusCode);
+        var started = await okStart.Content.ReadFromJsonAsync<JsonElement>();
+        var state = started.GetProperty("state").GetString()!;
+
+        // Complete OAuth over HTTPS with a spoofed Host header when publicWebhookBaseUrl is null:
+        // must NOT register any webhook pointing to attacker.example.
+        using var completeReq = new HttpRequestMessage(HttpMethod.Post, "https://attacker.example/api/v1/sepay/oauth/complete")
+        {
+            Content = JsonContent.Create(new
+            {
+                code = "auth-code-1",
+                state,
+                redirectUri = "https://pumo.uk/sepay-callback.html"
+            })
+        };
+        completeReq.Headers.Add("X-Test-User", userId.ToString());
+        using var completeResp = await client.SendAsync(completeReq);
+        Assert.Equal(HttpStatusCode.OK, completeResp.StatusCode);
+        var status = await completeResp.Content.ReadFromJsonAsync<SePayConnectionStatus>();
+        Assert.NotNull(status);
+        Assert.True(status!.Connected);
+        Assert.False(status.WebhookRegistered);
+        Assert.Equal(0, webhookCalls);
     }
 
     /// <summary>Verifies bank synchronization batches new movements in one save and skips duplicate event identifiers.</summary>

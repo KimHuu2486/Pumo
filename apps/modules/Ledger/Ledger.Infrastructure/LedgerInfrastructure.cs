@@ -68,6 +68,9 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
     public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
         db.BankConnections.SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
 
+    public Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct) =>
+        db.BankConnections.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
+
     public Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct)
     {
         db.BankConnections.Add(connection);
@@ -119,7 +122,12 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 
     public async Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct) =>
-        await db.SourceWallets.Select(x => x.UserId).Distinct().ToListAsync(ct);
+        await (from entry in db.Entries
+               join source in ActiveSources on new { entry.UserId, Id = entry.SourceWalletId } equals new { source.UserId, source.Id }
+               where entry.ProviderEventId != null && !entry.IsClassified && entry.TransferId == null
+               select entry.UserId)
+            .Distinct()
+            .ToListAsync(ct);
 
     public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct) =>
         (from entry in db.Entries
@@ -413,15 +421,25 @@ public static class LedgerModule
     }
 }
 
-internal sealed class ArchiveExpiryWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<ArchiveExpiryWorker> log) : BackgroundService
+internal sealed class ArchiveExpiryWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<ArchiveExpiryWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
         do
         {
             try
             {
+                await using var lease = await leaderLock.TryAcquireAsync("worker:archive-expiry", stoppingToken);
+                if (lease is null)
+                {
+                    continue;
+                }
+
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ILedgerStore>().ExpireArchivesAsync(clock.GetUtcNow().AddDays(-30), stoppingToken);
             }

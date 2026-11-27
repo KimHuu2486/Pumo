@@ -246,6 +246,9 @@ public sealed class SecurityHardeningTests
                 builder.UseEnvironment("Production");
                 builder.UseSetting("HOST", "127.0.0.1");
                 builder.UseSetting("PORT", "3001");
+                builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+                builder.UseSetting("Database:MigrateOnStartup", "false");
+                builder.UseSetting("Identity:SigningKey", new string('k', 32));
                 builder.UseSetting("SePay:ClientId", "cid");
                 builder.UseSetting("SePay:ClientSecret", "secret-value-123456");
                 if (tokenKey is not null)
@@ -279,6 +282,9 @@ public sealed class SecurityHardeningTests
             builder.UseEnvironment("Production");
             builder.UseSetting("HOST", "127.0.0.1");
             builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
         });
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
@@ -599,6 +605,9 @@ public sealed class SecurityHardeningTests
             builder.UseEnvironment("Production");
             builder.UseSetting("HOST", "127.0.0.1");
             builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
             builder.UseSetting("Cors:AllowedOrigins", "https://pumo.pages.dev");
         });
         using var client = factory.CreateClient();
@@ -623,5 +632,53 @@ public sealed class SecurityHardeningTests
     {
         Assert.False(Pumo.Shared.Validation.InputRules.Name.Validate("Ví\0tiền mặt").IsValid);
         Assert.False(Pumo.Shared.Validation.InputRules.Reason.Validate("Lý do\0khóa").IsValid);
+    }
+
+    /// <summary>Verifies Production fails fast when required database or JWT signing configuration is missing.</summary>
+    [Fact]
+    public async Task ProductionFailsFastWhenRequiredConfigurationIsMissing()
+    {
+        await using (var missingDbFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+        }))
+        {
+            Assert.Throws<InvalidOperationException>(() => missingDbFactory.CreateClient());
+        }
+
+        await using var missingKeyFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+        });
+        Assert.Throws<InvalidOperationException>(() => missingKeyFactory.CreateClient());
+    }
+
+    /// <summary>Verifies liveness endpoints return 200 while readiness returns 503 when PostgreSQL is unavailable.</summary>
+    /// <returns>A task that completes after verifying live and ready health responses.</returns>
+    [Fact]
+    public async Task HealthLiveReturns200AndHealthReadyReturns503WhenDatabaseUnavailable()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+        });
+        using var client = factory.CreateClient();
+
+        using var live = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+
+        using var ready = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        var body = await ready.Content.ReadAsStringAsync();
+        Assert.Contains("\"status\":\"unhealthy\"", body);
     }
 }
