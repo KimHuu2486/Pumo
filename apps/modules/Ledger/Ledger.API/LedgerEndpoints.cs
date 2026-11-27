@@ -310,26 +310,35 @@ public static class SePayEndpoints
         {
             var ownerId = RequestOwner.GetId(principal);
             var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request);
-            var newlyHealed = await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, ct);
-            if (newlyHealed)
+            using var healCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            healCts.CancelAfter(TimeSpan.FromSeconds(5));
+            try
             {
-                var userWallets = await wallets.ListWalletsAsync(ownerId, ct);
-                var gateway = connections.CreateUserGateway(ownerId);
-                foreach (var wallet in userWallets.Where(w =>
-                             w.ArchivedAt is null &&
-                             w.DeletedAt is null &&
-                             string.Equals(w.Provider, Provider, StringComparison.OrdinalIgnoreCase)))
+                var newlyHealed = await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
+                if (newlyHealed)
                 {
-                    try
+                    var userWallets = await wallets.ListWalletsAsync(ownerId, healCts.Token);
+                    var gateway = connections.CreateUserGateway(ownerId);
+                    foreach (var wallet in userWallets.Where(w =>
+                                 w.ArchivedAt is null &&
+                                 w.DeletedAt is null &&
+                                 string.Equals(w.Provider, Provider, StringComparison.OrdinalIgnoreCase)))
                     {
-                        await bank.SynchronizeAsync(ownerId, wallet.Id, Provider, gateway, ct);
-                    }
-                    catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
-                                                  (error is OperationCanceledException && !ct.IsCancellationRequested))
-                    {
-                        // Best-effort passive backfill after healing webhook registration.
+                        try
+                        {
+                            await bank.SynchronizeAsync(ownerId, wallet.Id, Provider, gateway, healCts.Token);
+                        }
+                        catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+                                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+                        {
+                            // Best-effort passive backfill after healing webhook registration.
+                        }
                     }
                 }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Keep GET /status responsive when upstream SePay healing exceeds the 5-second budget.
             }
 
             return await connections.GetStatusAsync(ownerId, xePayEnabled, ct);

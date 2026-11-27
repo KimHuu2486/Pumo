@@ -60,6 +60,10 @@ public sealed class SePayOAuthTests
     {
         public List<BankConnection> Connections { get; } = [];
         public List<SourceWallet> Wallets { get; } = [];
+        public List<LedgerEntry> Entries { get; } = [];
+        public int SaveChangesCalls { get; private set; }
+        public int AddEntriesCalls { get; private set; }
+        public Action? OnSaveChanges { get; set; }
 
         public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
             Task.FromResult(Connections.SingleOrDefault(x => x.UserId == userId && x.Provider == provider));
@@ -83,7 +87,12 @@ public sealed class SePayOAuthTests
             Task.FromResult(Wallets.Where(x => x.Provider == provider && x.ProviderAccountId != null)
                 .Select(x => x.ProviderAccountId!).ToHashSet(StringComparer.Ordinal));
 
-        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+        public Task SaveChangesAsync(CancellationToken ct)
+        {
+            SaveChangesCalls++;
+            OnSaveChanges?.Invoke();
+            return Task.CompletedTask;
+        }
 
         public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
         public Task<Dictionary<Guid, long>> SumPurposeSpendingAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct) => throw new NotImplementedException();
@@ -98,8 +107,10 @@ public sealed class SePayOAuthTests
         public Task<bool> PurposeNameExistsAsync(Guid userId, string normalizedName, Guid? excludeWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<bool> LinkedAccountOrNameExistsAsync(string provider, string providerAccountId, Guid userId, string normalizedName, Guid? excludeWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<Guid?> FindOwnerByLinkedAccountAsync(string provider, string providerAccountId, CancellationToken ct) => throw new NotImplementedException();
-        public Task<string?> FindLinkedAccountIdAsync(Guid userId, Guid walletId, string provider, CancellationToken ct) => throw new NotImplementedException();
-        public Task<SourceWallet?> FindSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<string?> FindLinkedAccountIdAsync(Guid userId, Guid walletId, string provider, CancellationToken ct) =>
+            Task.FromResult(Wallets.SingleOrDefault(x => x.UserId == userId && x.Id == walletId && x.Provider == provider)?.ProviderAccountId);
+        public Task<SourceWallet?> FindSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct) =>
+            Task.FromResult(Wallets.SingleOrDefault(x => x.UserId == userId && x.Id == walletId && x.ArchivedAt == null && x.DeletedAt == null));
         public Task<SourceWallet?> FindLifecycleWalletAsync(Guid owner, Guid id, CancellationToken ct) => throw new NotImplementedException();
         public Task<bool> HasSourceHistoryAsync(Guid owner, Guid id, CancellationToken ct) => throw new NotImplementedException();
         public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) => throw new NotImplementedException();
@@ -129,15 +140,26 @@ public sealed class SePayOAuthTests
         public Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct) => throw new NotImplementedException();
         public Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotImplementedException();
-        public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) =>
+            Task.FromResult(Entries.Any(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId));
         public Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<SpendingGroup>> AggregateReportAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<SpendingGroup>> AggregateScopedReportAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? sourceWalletId, Guid? purposeWalletId, CancellationToken ct) => throw new NotImplementedException();
-        public Task AddEntryAsync(LedgerEntry entry, CancellationToken ct) => throw new NotImplementedException();
-        public Task AddEntriesAsync(IEnumerable<LedgerEntry> entries, CancellationToken ct) => throw new NotImplementedException();
+        public Task AddEntryAsync(LedgerEntry entry, CancellationToken ct)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task AddEntriesAsync(IEnumerable<LedgerEntry> entries, CancellationToken ct)
+        {
+            AddEntriesCalls++;
+            Entries.AddRange(entries);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubNotificationPublisher : INotificationPublisher
@@ -997,5 +1019,103 @@ public sealed class SePayOAuthTests
         var failedDeleteResult = await client.EnsureWebhookAsync("tok", "https://api.pumo.vn/api/v1/sepay/webhook/u1", "rotated-key-blocked", default);
         Assert.Null(failedDeleteResult);
         Assert.Equal(1, postCalls);
+    }
+
+    /// <summary>Verifies concurrent single-use refresh token rotation returns the winner's persisted access token.</summary>
+    /// <returns>A task that completes after checking concurrent token refresh recovery.</returns>
+    [Fact]
+    public async Task ConcurrentTokenRefreshFallsBackToNewlyPersistedTokenWhenSecondExchangeFails()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 27, 6, 0, 0, TimeSpan.Zero));
+        var store = new StubLedgerStore();
+        var protector = new AesGcmTokenProtector("unit-test-token-key");
+        var userId = Guid.NewGuid();
+        store.Connections.Add(new BankConnection
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Provider = SePayConnectionService.Provider,
+            ProtectedAccessToken = protector.Protect("expired-access"),
+            ProtectedRefreshToken = protector.Protect("single-use-refresh-1"),
+            AccessTokenExpiresAt = clock.Current.AddSeconds(30),
+            ConnectedAt = clock.Current.AddHours(-2),
+            UpdatedAt = clock.Current.AddHours(-2)
+        });
+
+        var bothEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstSaved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.OnSaveChanges = () => firstSaved.TrySetResult();
+        var refreshAttempt = 0;
+        var handler = new StubHttpHandler(async (_, _) =>
+        {
+            var currentAttempt = Interlocked.Increment(ref refreshAttempt);
+            if (currentAttempt == 1)
+            {
+                await bothEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"access_token":"fresh-access-winner","refresh_token":"single-use-refresh-2","expires_in":3600}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            bothEntered.TrySetResult();
+            await firstSaved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            return new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"error":"invalid_grant"}""", Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        var oauthClient = new SePayOAuthClient(http, new SePayOAuthOptions("cid", "csec"), clock);
+        var service = new SePayConnectionService(new InMemoryUnitOfWork(), store, clock, protector, oauthClient);
+
+        var results = await Task.WhenAll(
+            Task.Run(() => service.GetValidAccessTokenAsync(userId)),
+            Task.Run(() => service.GetValidAccessTokenAsync(userId)));
+        Assert.Equal(["fresh-access-winner", "fresh-access-winner"], results);
+    }
+
+    /// <summary>Verifies bank synchronization batches new movements in one save and skips duplicate event identifiers.</summary>
+    /// <returns>A task that completes after checking batched synchronization.</returns>
+    [Fact]
+    public async Task SynchronizeBatchesMultipleMovementsOnceAndSkipsDuplicateEventIds()
+    {
+        var linkedAt = new DateTimeOffset(2026, 11, 27, 5, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(linkedAt.AddMinutes(30));
+        var store = new StubLedgerStore();
+        var owner = Guid.NewGuid();
+        var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = "OCB" };
+        wallet.Link("sepay", new LinkedAccount("OCB-01", "OCB", 0, linkedAt, HasAuthoritativeBalance: false), "bank", linkedAt, 500_000);
+        store.Wallets.Add(wallet);
+
+        var uow = new InMemoryUnitOfWork();
+        var events = new StubIntegrationEventPublisher();
+        var walletService = new WalletService(uow, store, events, clock, new StubWalletBudgetCalendar());
+        var sync = new BankSynchronization(uow, store, walletService, clock, new StubNotificationPublisher(), events);
+        var gateway = new BatchStubGateway(
+            new LinkedAccount("OCB-01", "OCB", 0, clock.Current, HasAuthoritativeBalance: false),
+            [
+                new BankMovement("pre-link", "OCB-01", 99_000, true, 0, linkedAt.AddMinutes(-1), "Ignored pre-link", false),
+                new BankMovement("m-1", "OCB-01", 100_000, false, 0, linkedAt.AddMinutes(5), "Top up", false),
+                new BankMovement("m-1", "OCB-01", 100_000, false, 0, linkedAt.AddMinutes(5), "Duplicate in batch", false),
+                new BankMovement("m-2", "OCB-01", 40_000, true, 0, linkedAt.AddMinutes(10), "Coffee", false)
+            ]);
+
+        var summary = await sync.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default);
+        Assert.Equal(560_000, summary.BalanceVnd);
+        Assert.Equal(2, store.Entries.Count);
+        Assert.Equal(1, store.AddEntriesCalls);
+        Assert.Equal(1, store.SaveChangesCalls);
+    }
+
+    private sealed class BatchStubGateway(LinkedAccount snapshot, IReadOnlyList<BankMovement> movements) : IBankGateway
+    {
+        public Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<LinkedAccount>>([snapshot]);
+        public Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct) => Task.FromResult(snapshot);
+        public Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) => Task.FromResult(movements);
     }
 }

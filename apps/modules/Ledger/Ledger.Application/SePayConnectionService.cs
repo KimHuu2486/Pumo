@@ -204,7 +204,7 @@ public sealed class SePayConnectionService(
             WebhookRegistered: !string.IsNullOrWhiteSpace(remoteWebhookId));
     }
 
-    /// <summary>Removes the user?s SePay connection and attempts to delete its remote webhook.</summary>
+    /// <summary>Removes the user's SePay connection and attempts to delete its remote webhook.</summary>
     public async Task DisconnectAsync(Guid userId, CancellationToken ct = default)
     {
         if (IsConfigured)
@@ -278,6 +278,16 @@ public sealed class SePayConnectionService(
         }
         catch (HttpRequestException)
         {
+            var latest = await store.FindBankConnectionAsync(userId, Provider, ct);
+            var refreshedNow = clock.GetUtcNow();
+            if (latest is not null &&
+                (latest.AccessTokenExpiresAt > refreshedNow.AddMinutes(1) ||
+                 (!string.Equals(latest.ProtectedRefreshToken, connection.ProtectedRefreshToken, StringComparison.Ordinal) &&
+                  latest.AccessTokenExpiresAt > refreshedNow)))
+            {
+                return UnprotectToken(latest.ProtectedAccessToken);
+            }
+
             throw new LedgerRuleException("Phiên SePay đã hết hạn hoặc bị thu hồi. Vui lòng kết nối lại SePay.");
         }
 
@@ -286,12 +296,19 @@ public sealed class SePayConnectionService(
             ? connection.ProtectedRefreshToken
             : protector.Protect(refreshed.RefreshToken);
 
+        string? winnerAccessToken = null;
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
             if (current is not null)
             {
+                if (current.AccessTokenExpiresAt > refreshed.ExpiresAt)
+                {
+                    winnerAccessToken = UnprotectToken(current.ProtectedAccessToken);
+                    return;
+                }
+
                 current.ProtectedAccessToken = protectedAccess;
                 current.ProtectedRefreshToken = protectedRefresh;
                 current.AccessTokenExpiresAt = refreshed.ExpiresAt;
@@ -300,7 +317,7 @@ public sealed class SePayConnectionService(
             }
         }, ct: ct);
 
-        return refreshed.AccessToken;
+        return winnerAccessToken ?? refreshed.AccessToken;
     }
 
     /// <summary>Creates a user-scoped bank gateway backed by that user's SePay OAuth tokens.</summary>
@@ -310,7 +327,7 @@ public sealed class SePayConnectionService(
         return new UserScopedSePayGateway(this, oauthClient!, userId);
     }
 
-    /// <summary>Verifies the user?s webhook API key with constant-time comparison.</summary>
+    /// <summary>Verifies the user's webhook API key with constant-time comparison.</summary>
     public async Task<bool> VerifyWebhookSecretAsync(Guid userId, string suppliedSecret, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(suppliedSecret))

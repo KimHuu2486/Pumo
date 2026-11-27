@@ -14,11 +14,11 @@ public sealed class WalletService(
     ILedgerStore store,
     IIntegrationEventPublisher events, TimeProvider clock, IWalletBudgetCalendar calendar)
 {
-    /// <summary>Lists the user?s source wallets, including their lifecycle and bank connection state.</summary>
+    /// <summary>Lists the user's source wallets, including their lifecycle and bank connection state.</summary>
     public Task<List<WalletSummary>> ListWalletsAsync(Guid userId, CancellationToken ct = default) =>
         store.ListSourceWalletsAsync(userId, ct);
 
-    /// <summary>Lists the user?s purpose wallets.</summary>
+    /// <summary>Lists the user's purpose wallets.</summary>
     public Task<List<PurposeSummary>> ListPurposesAsync(Guid userId, CancellationToken ct = default) =>
         store.ListPurposeWalletsAsync(userId, ct);
 
@@ -99,7 +99,7 @@ public sealed class WalletService(
             return Describe(purpose);
         }, ct: ct);
 
-    /// <summary>Updates a source wallet?s name, manual source type and appearance.</summary>
+    /// <summary>Updates a source wallet's name, manual source type and appearance.</summary>
     public Task<WalletSummary> UpdateSourceAsync(
         Guid owner,
         Guid id,
@@ -309,7 +309,7 @@ public sealed class LedgerService(
     public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) =>
         store.ResumeUnreconciledBalancesFromAsync(owner, start, ct);
 
-    /// <summary>Returns the user?s confirmed balance across source wallets.</summary>
+    /// <summary>Returns the user's confirmed balance across source wallets.</summary>
     public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) =>
         store.SumConfirmedBalanceAsync(userId, ct);
 
@@ -334,7 +334,7 @@ public sealed class LedgerService(
     public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
         store.ListWalletOwnersAsync(ct);
 
-    /// <summary>Counts the user?s unclassified ledger entries.</summary>
+    /// <summary>Counts the user's unclassified ledger entries.</summary>
     public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) =>
         store.CountUnclassifiedEntriesAsync(userId, ct);
 
@@ -377,7 +377,7 @@ public sealed class LedgerService(
         return await store.AggregateScopedReportAsync(userId, fromUtc, untilUtc, sourceWalletId, purposeWalletId, ct);
     }
 
-    /// <summary>Lists the user?s ledger entries with bounded pagination.</summary>
+    /// <summary>Lists the user's ledger entries with bounded pagination.</summary>
     public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0) =>
         store.ListEntriesAsync(userId, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct);
 
@@ -844,7 +844,7 @@ public sealed class BankSynchronization(
     public Task<HashSet<string>> LinkedAccountIdsAsync(string provider, CancellationToken ct = default) =>
         store.ListLinkedAccountIdsAsync(provider, ct);
 
-    /// <summary>Returns the provider account linked to the user?s wallet.</summary>
+    /// <summary>Returns the provider account linked to the user's wallet.</summary>
     public async Task<string> GetLinkedAccountIdAsync(Guid userId, Guid walletId, string provider, CancellationToken ct = default) =>
         await store.FindLinkedAccountIdAsync(userId, walletId, provider, ct)
         ?? throw new LedgerRuleException("Chọn ví đã liên kết.");
@@ -938,15 +938,64 @@ public sealed class BankSynchronization(
         var id = await GetLinkedAccountIdAsync(owner, walletId, provider, ct);
         var snapshot = await gateway.ReadAccountAsync(id, ct);
         var movements = await gateway.ListMovementsAsync(id, ct);
+        var orderedMovements = movements
+            .Where(x => x.AccountId == id)
+            .OrderBy(x => x.OccurredAt)
+            .ToArray();
+        var validator = new BankMovementInputValidator();
+        foreach (var movement in orderedMovements)
+        {
+            validator.ValidateAndThrow(movement);
+        }
+
         return await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
             var wallet = await store.FindSourceWalletAsync(owner, walletId, token);
             if (wallet?.Provider != provider || wallet.ProviderAccountId != id || wallet.LinkedAt > started || snapshot.Id != id)
+            {
                 throw new LedgerRuleException("Liên kết đã thay đổi. Hãy tải lại ví.");
-            foreach (var movement in movements.Where(x => x.AccountId == id).OrderBy(x => x.OccurredAt))
-                await ApplyMovementAsync(provider, movement, token);
-            return await ReconcileAsync(owner, provider, snapshot, token);
+            }
+
+            var now = clock.GetUtcNow();
+            var seenEventIds = new HashSet<string>(StringComparer.Ordinal);
+            var newEntries = new List<LedgerEntry>();
+            foreach (var movement in orderedMovements)
+            {
+                var occurredAt = movement.OccurredAt.ToUniversalTime();
+                if (occurredAt <= wallet.LinkedAt ||
+                    !seenEventIds.Add(movement.Id) ||
+                    await store.ProviderMovementExistsAsync(wallet.Id, movement.Id, token))
+                {
+                    continue;
+                }
+
+                newEntries.Add(new LedgerEntry(movement.AmountVnd, occurredAt, movement.Note)
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = wallet.UserId,
+                    SourceWalletId = wallet.Id,
+                    IsExpense = movement.IsExpense,
+                    CreatedAt = now,
+                    ProviderEventId = movement.Id
+                });
+                wallet.UpdateBalanceFromMovement(movement);
+            }
+
+            if (newEntries.Count > 0)
+            {
+                await store.AddEntriesAsync(newEntries, token);
+            }
+
+            wallet.ReconcileBalance(snapshot);
+            await store.SaveChangesAsync(token);
+            if (!wallet.AwaitingReconciliation)
+            {
+                await notices.ResolveAsync(owner, "source", wallet.Id, token);
+            }
+
+            events.Publish(new FinancialStateChangedEvent(owner));
+            return WalletService.Describe(wallet);
         }, ct: ct);
     }
 

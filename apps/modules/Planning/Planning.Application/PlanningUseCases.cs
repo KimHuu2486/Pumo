@@ -562,7 +562,6 @@ public sealed class PlanningWorkflow(
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
-            await planning.SavePlanAsync(ownerId, plan, processor.Today, token);
             foreach (var item in plan.Items)
             {
                 var eligible = item.TargetType == "purpose"
@@ -574,6 +573,7 @@ public sealed class PlanningWorkflow(
                 }
             }
 
+            await planning.SavePlanAsync(ownerId, plan, processor.Today, token);
             events.Publish(new FinancialStateChangedEvent(ownerId));
             return plan;
         }, ct: ct);
