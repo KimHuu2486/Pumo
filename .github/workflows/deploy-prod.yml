@@ -13,7 +13,9 @@ jobs:
   api-prod:
     name: Build API image & deploy Azure Container App
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: https://ambitious-bush-011a62100.6.azurestaticapps.net
     permissions:
       contents: read
       packages: write
@@ -90,7 +92,9 @@ jobs:
   web-prod:
     name: Build Web & deploy Azure Static Web App
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: https://ambitious-bush-011a62100.6.azurestaticapps.net
     permissions:
       contents: read
     steps:
