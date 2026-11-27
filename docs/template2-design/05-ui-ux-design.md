@@ -1,6 +1,39 @@
 # Thiết kế giao diện người dùng
 
-Mục này trình bày hệ thống thiết kế và các màn hình chính theo năm Epic của giao diện web Pumo hiện tại.
+Mục này trình bày sơ đồ màn hình, hệ thống thiết kế và các màn hình chính theo năm Epic của giao diện web Pumo hiện tại.
+
+## Sơ đồ màn hình
+
+Sơ đồ dưới đây thể hiện các màn hình của Pumo và đường đi giữa chúng. Người dùng vào hệ thống từ màn hình Đăng nhập, sau khi đăng nhập thì đến Tổng quan, rồi đi tới các nhóm chức năng qua thanh bên, chuông thông báo và menu tài khoản ở đầu trang. Kiểm duyệt viên (Mod) dùng màn hình đăng nhập riêng và chỉ thấy các trang của Mod Portal. Hộp thoại Ghi giao dịch mở được từ mọi trang của người dùng.
+
+![Sơ đồ màn hình Pumo gồm khu vực người dùng và khu vực Mod Portal](assets/screen-map.png)
+
+| STT | Màn hình                  | Mô tả                                                                                                                                                      |
+| --- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Đăng nhập                 | Đăng nhập bằng email và mật khẩu hoặc tiếp tục với Google. Có liên kết sang Đăng ký tài khoản và Khôi phục mật khẩu.                                       |
+| 2   | Đăng ký tài khoản         | Nhập email, mật khẩu và xác minh bằng mã OTP gửi tới email trước khi tạo tài khoản.                                                                        |
+| 3   | Khôi phục mật khẩu        | Nhập email để nhận mã OTP, sau đó đặt mật khẩu mới.                                                                                                        |
+| 4   | Tổng quan                 | Trang chính sau khi đăng nhập: ngân sách còn lại, tổng tài sản, tiền đang dành, tiền chưa phân bổ, thu chi trong khoảng ngày và biểu đồ biến động thu chi. |
+| 5   | Ghi giao dịch (hộp thoại) | Ghi khoản thu hoặc chi thủ công: số tiền, ví nguồn, mục đích hoặc mục tiêu, ngày giờ và ghi chú, kèm số dư dự kiến. Mở từ nút Ghi giao dịch ở đầu trang.   |
+| 6   | Ví nguồn                  | Tổng tài sản, tiền chưa phân bổ, tiền đang dành và danh sách ví nguồn thủ công hoặc liên kết.                                                              |
+| 7   | Ví mục đích               | Danh sách ví mục đích với số tiền còn lại trong kỳ; cho tạo, sửa, tạm ngưng, đổi biểu tượng và màu, xóa hoặc lưu trữ ví.                                   |
+| 8   | Lịch sử giao dịch         | Danh sách giao dịch theo khoảng ngày, tìm theo ghi chú và lọc. Chọn một giao dịch để mở hộp thoại Chi tiết giao dịch.                                      |
+| 9   | Chờ phân loại             | Các giao dịch đồng bộ từ ví liên kết chưa được gán mục đích, chờ người dùng phân loại.                                                                     |
+| 10  | Lưu trữ                   | Các ví đã lưu trữ trong 30 ngày; người dùng có thể khôi phục ví tại đây.                                                                                   |
+| 11  | Ngân sách                 | Kỳ ngân sách, tiền chưa phân bổ và mức sử dụng của từng ví mục đích. Nút Phân bổ thêm mở hộp thoại Phân bổ ngân sách.                                      |
+| 12  | Mục tiêu                  | Danh sách mục tiêu để dành với mốc, số tiền đang dành, đã dùng và còn thiếu; cho tạo, bổ sung, thu hồi và hoàn thành mục tiêu.                             |
+| 13  | Lịch sử phân bổ           | Tra cứu các lần cấp tự động, phân bổ thủ công, điều chuyển và thu hồi theo kỳ và theo mục đích.                                                            |
+| 14  | Chờ xử lý (Lịch định kỳ)  | Các kỳ quá hạn, đến hạn hôm nay hoặc sắp đến hạn. Hộp thoại Xử lý kỳ cho chọn giao dịch có sẵn, ghi giao dịch mới hoặc bỏ qua kỳ.                          |
+| 15  | Lịch sử kỳ                | Các kỳ định kỳ đã xử lý.                                                                                                                                   |
+| 16  | Danh sách lịch            | Các lịch thu chi định kỳ đang có; cho tạo, sửa, tạm dừng và xóa lịch.                                                                                      |
+| 17  | Báo cáo                   | Tổng thu, tổng chi, chênh lệch, biểu đồ biến động thu chi và cơ cấu chi theo mục đích trong khoảng ngày chọn; có so sánh hai khoảng thời gian.             |
+| 18  | Trợ lý Pumi               | Nhập yêu cầu bằng câu tiếng Việt hoặc ảnh hóa đơn. Giao dịch Pumi nhận diện được hiện trong hộp thoại Kiểm tra giao dịch Pumi để người dùng xác nhận.      |
+| 19  | Thông báo                 | Thông báo nhắc kỳ định kỳ và cảnh báo ngân sách; cho đánh dấu đã đọc và mở trang liên quan.                                                                |
+| 20  | Tài khoản                 | Hồ sơ cá nhân, bảo mật tài khoản và thiết bị đang đăng nhập; mở hộp thoại Đổi mật khẩu và Đăng xuất.                                                       |
+| 21  | Cài đặt                   | Chọn giao diện Theo hệ thống, Sáng hoặc Tối và bật tắt giảm chuyển động.                                                                                   |
+| 22  | Đăng nhập Mod Portal      | Màn hình đăng nhập riêng cho Mod, có liên kết quay về đăng nhập tài khoản cá nhân.                                                                         |
+| 23  | Tài khoản User (Mod)      | Tìm User theo tên hoặc email, xem trạng thái và khóa hoặc mở khóa tài khoản qua hộp thoại có nhập lý do.                                                   |
+| 24  | Lịch sử Mod               | Danh sách thao tác khóa và mở khóa mà Mod đã thực hiện; nút Xem chi tiết mở hộp thoại Chi tiết thao tác Mod.                                               |
 
 ## Design System
 
