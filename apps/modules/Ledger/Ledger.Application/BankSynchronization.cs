@@ -1,0 +1,476 @@
+// Purpose: Manage bank account linking, batch-deduplicated movement sync, reconciliation and provider webhook ingestion.
+using System.Text.Json;
+using FluentValidation;
+using Pumo.BuildingBlocks;
+using Pumo.Notifications;
+using Pumo.Shared;
+
+namespace Pumo.Ledger;
+
+/// <summary>Application service managing bank account linking, webhook ingestion and balance reconciliation.</summary>
+public sealed class BankSynchronization(
+    IUnitOfWork unitOfWork,
+    ILedgerStore store,
+    WalletService wallets,
+    TimeProvider clock,
+    INotificationPublisher notices,
+    IIntegrationEventPublisher events)
+{
+    private const int ProviderAccountLockNamespace = 13;
+    private const string XePayProvider = "xepay";
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Lists linked account identifiers for the specified provider.</summary>
+    public Task<HashSet<string>> LinkedAccountIdsAsync(string provider, CancellationToken ct = default) =>
+        store.ListLinkedAccountIdsAsync(provider, ct);
+
+    /// <summary>Returns the provider account linked to the user's wallet.</summary>
+    public async Task<string> GetLinkedAccountIdAsync(Guid userId, Guid walletId, string provider, CancellationToken ct = default) =>
+        await store.FindLinkedAccountIdAsync(userId, walletId, provider, ct)
+        ?? throw new LedgerRuleException("Chọn ví đã liên kết.");
+
+    /// <summary>Marks a linked wallet for reconciliation and publishes a deduplicated sync warning.</summary>
+    public Task NotifySyncFailureAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var wallet = await store.FindSourceWalletAsync(userId, walletId, token);
+            if (wallet is null || wallet.Provider is null)
+            {
+                throw new LedgerRuleException("Chọn ví đã liên kết.");
+            }
+
+            wallet.RequireReconciliation();
+            await store.SaveChangesAsync(token);
+            await notices.PublishAsync(new NotificationRequest(
+                userId,
+                NotificationKinds.SyncError,
+                $"sync:{walletId}:{BusinessCalendar.Today(clock):yyyy-MM-dd}",
+                "Đồng bộ ngân hàng cần kiểm tra",
+                $"Chưa đồng bộ được ví {wallet.Name}. Số dư đang hiển thị là lần xác nhận gần nhất.",
+                "source",
+                walletId), token);
+        }, ct: ct);
+
+    /// <summary>Restores an archived wallet and attempts best-effort bank reconciliation when it is linked.</summary>
+    public async Task<WalletSummary> RestoreAndSyncAsync(
+        Guid owner,
+        Guid walletId,
+        string? name,
+        SePayConnectionService sePayConnections,
+        IBankGateway? defaultGateway,
+        CancellationToken ct = default)
+    {
+        var wallet = await wallets.RestoreAsync(owner, walletId, name, ct);
+        if (wallet.ProviderAccountId is not null && wallet.Provider is not null)
+        {
+            IBankGateway? gateway = string.Equals(wallet.Provider, SePayConnectionService.Provider, StringComparison.OrdinalIgnoreCase)
+                ? (sePayConnections.IsConfigured ? sePayConnections.CreateUserGateway(owner) : null)
+                : defaultGateway;
+            try
+            {
+                if (gateway is null)
+                {
+                    throw new HttpRequestException("Cổng ngân hàng chưa được cấu hình.");
+                }
+
+                wallet = await SynchronizeAsync(owner, walletId, wallet.Provider, gateway, ct);
+            }
+            catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+                                          (error is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                await NotifySyncFailureAsync(owner, walletId, ct);
+            }
+        }
+
+        return wallet;
+    }
+
+    /// <summary>Lists unlinked XePay accounts visible to the caller.</summary>
+    public async Task<BankAccountSummary[]> ListAvailableXePayAccountsAsync(
+        Guid ownerId,
+        IBankGateway gateway,
+        CancellationToken ct = default)
+    {
+        var linked = await LinkedAccountIdsAsync(XePayProvider, ct);
+        var accounts = await gateway.ListAccountsAsync(ct);
+        return accounts
+            .Where(account => IsXePayAccountVisible(account.Id, ownerId) && !linked.Contains(account.Id))
+            .Select(ToAccountSummary)
+            .ToArray();
+    }
+
+    /// <summary>Opens a development simulator account in XePay and projects it for HTTP responses.</summary>
+    public static async Task<BankAccountSummary> OpenXePayAccountAsync(
+        Guid ownerId,
+        IBankSimulatorGateway simulator,
+        string institution,
+        string name,
+        long openingBalanceVnd,
+        CancellationToken ct = default) =>
+        ToAccountSummary(await simulator.OpenAccountAsync(ownerId, institution, name, openingBalanceVnd, ct));
+
+    /// <summary>Validates XePay visibility and expected provider balance, then links the account.</summary>
+    public async Task<WalletSummary> LinkXePayAccountAsync(
+        Guid ownerId,
+        IBankGateway gateway,
+        string accountId,
+        Guid? existingWalletId,
+        string? name,
+        long? expectedManualBalanceVnd,
+        long? expectedProviderBalanceVnd,
+        CancellationToken ct = default)
+    {
+        if (!IsXePayAccountVisible(accountId, ownerId))
+        {
+            throw new LedgerRuleException("Không tìm thấy tài khoản XePay có thể liên kết.");
+        }
+
+        var account = await gateway.ReadAccountAsync(accountId, ct);
+        if (expectedProviderBalanceVnd is long expected && account.BalanceVnd != expected)
+        {
+            throw new LedgerRuleException("Số dư XePay đã thay đổi. Mở lại liên kết để xác nhận số dư mới.");
+        }
+
+        return await LinkAsync(ownerId, XePayProvider, account, ct, existingWalletId, name, expectedManualBalanceVnd);
+    }
+
+    /// <summary>Deserializes and applies an HMAC-verified XePay webhook JSON payload.</summary>
+    public async Task<bool> ApplyXePayWebhookJsonAsync(string json, CancellationToken ct = default)
+    {
+        BankMovement? movement;
+        try
+        {
+            movement = JsonSerializer.Deserialize<BankMovement>(json, WebJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (movement is null)
+        {
+            return false;
+        }
+
+        await ApplyMovementAsync(XePayProvider, movement, ct);
+        return true;
+    }
+
+    /// <summary>Lists unlinked SePay accounts belonging to the caller's connected SePay profile.</summary>
+    public async Task<BankAccountSummary[]> ListAvailableSePayAccountsAsync(
+        Guid ownerId,
+        SePayConnectionService connections,
+        CancellationToken ct = default)
+    {
+        var linked = await LinkedAccountIdsAsync(SePayConnectionService.Provider, ct);
+        var gateway = connections.CreateUserGateway(ownerId);
+        var accounts = await gateway.ListAccountsAsync(ct);
+        return accounts
+            .Where(account => !linked.Contains(account.Id))
+            .Select(ToAccountSummary)
+            .ToArray();
+    }
+
+    /// <summary>Validates initial balance requirements and links a SePay bank account.</summary>
+    public async Task<WalletSummary> LinkSePayAccountAsync(
+        Guid ownerId,
+        SePayConnectionService connections,
+        string accountId,
+        Guid? existingWalletId,
+        string? name,
+        long? expectedManualBalanceVnd,
+        long? initialBalanceVnd,
+        CancellationToken ct = default)
+    {
+        if (existingWalletId is null && initialBalanceVnd is null)
+        {
+            throw new LedgerRuleException("Nhập số dư ban đầu hợp lệ khi liên kết tài khoản SePay.");
+        }
+
+        var gateway = connections.CreateUserGateway(ownerId);
+        var account = await gateway.ReadAccountAsync(accountId, ct);
+        return await LinkAsync(
+            ownerId,
+            SePayConnectionService.Provider,
+            account,
+            ct,
+            existingWalletId,
+            name,
+            expectedManualBalanceVnd,
+            initialBalanceVnd);
+    }
+
+    /// <summary>Explicitly heals a missing SePay webhook registration and runs best-effort backfill on linked wallets.</summary>
+    public async Task<SePayConnectionStatus> HealSePayConnectionAsync(
+        Guid ownerId,
+        SePayConnectionService connections,
+        string? effectiveWebhookBaseUrl,
+        bool xePayEnabled,
+        CancellationToken ct = default)
+    {
+        using var healCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        healCts.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var newlyHealed = await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
+            if (newlyHealed)
+            {
+                var userWallets = await wallets.ListWalletsAsync(ownerId, healCts.Token);
+                var gateway = connections.CreateUserGateway(ownerId);
+                foreach (var wallet in userWallets.Where(w =>
+                             w.ArchivedAt is null &&
+                             w.DeletedAt is null &&
+                             string.Equals(w.Provider, SePayConnectionService.Provider, StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        await SynchronizeAsync(ownerId, wallet.Id, SePayConnectionService.Provider, gateway, healCts.Token);
+                    }
+                    catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+                                                  (error is OperationCanceledException && !ct.IsCancellationRequested))
+                    {
+                        // Best-effort passive backfill after healing webhook registration.
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Keep POST /heal bounded when upstream SePay exceeds the 5-second budget.
+        }
+
+        return await connections.GetStatusAsync(ownerId, xePayEnabled, ct);
+    }
+
+    /// <summary>Parses and applies an authenticated SePay webhook payload for the owning account.</summary>
+    public async Task<bool> ApplySePayWebhookAsync(Guid userId, JsonElement root, CancellationToken ct = default)
+    {
+        if (!SePayWebhookParser.TryParseWebhookMovement(root, out var movement, out var subAccount))
+        {
+            return false;
+        }
+
+        await ApplyMovementAsync(SePayConnectionService.Provider, movement, ct, expectedOwnerId: userId);
+        if (!string.IsNullOrWhiteSpace(subAccount) &&
+            !string.Equals(subAccount, movement.AccountId, StringComparison.OrdinalIgnoreCase))
+        {
+            await ApplyMovementAsync(
+                SePayConnectionService.Provider,
+                movement with { AccountId = subAccount },
+                ct,
+                expectedOwnerId: userId);
+        }
+
+        return true;
+    }
+
+    /// <summary>Links a provider account to a new or existing manual wallet under account and owner locks.</summary>
+    public Task<WalletSummary> LinkAsync(
+        Guid userId,
+        string provider,
+        LinkedAccount account,
+        CancellationToken ct = default,
+        Guid? existingWalletId = null,
+        string? displayName = null,
+        long? expectedBalance = null,
+        long? initialBalanceVnd = null) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await unitOfWork.AcquireKeyLockAsync($"{provider}:{account.Id}", ProviderAccountLockNamespace, token);
+
+            SourceWallet? existing = null;
+            if (existingWalletId is Guid id)
+            {
+                existing = await store.FindSourceWalletAsync(userId, id, token);
+                if (existing is null || existing.Provider is not null)
+                {
+                    throw new LedgerRuleException("Chọn ví nguồn thủ công của bạn.");
+                }
+
+                if (expectedBalance != existing.BalanceVnd)
+                {
+                    throw new LedgerRuleException("Số dư ví thủ công đã thay đổi. Tải lại trước khi liên kết.");
+                }
+            }
+            else
+            {
+                await wallets.CheckWalletLimitAsync(userId, source: true, token);
+            }
+
+            var (name, normalized) = WalletService.WalletName(displayName ?? existing?.Name ?? account.Name);
+            if (await store.LinkedAccountOrNameExistsAsync(provider, account.Id, userId, normalized, existingWalletId, token))
+            {
+                throw new LedgerRuleException("Tài khoản hoặc tên ví đã được liên kết.");
+            }
+
+            var wallet = existing ?? new SourceWallet { Id = Guid.NewGuid(), UserId = userId };
+            wallet.Name = name;
+            wallet.NormalizedName = normalized;
+            var sourceType = account.Id.Split('-', 2)[0] is "nono" or "zolapay" or "shopipay" ? "ewallet" : "bank";
+            var effectiveInitialBalance = account.HasAuthoritativeBalance
+                ? (long?)null
+                : initialBalanceVnd ?? existing?.BalanceVnd;
+            wallet.Link(provider, account, sourceType, clock.GetUtcNow(), effectiveInitialBalance);
+            if (existing is null)
+            {
+                wallet.Icon = wallet.SourceType;
+                await store.AddSourceWalletAsync(wallet, token);
+            }
+
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+            return WalletService.Describe(wallet);
+        }, ct: ct);
+
+    /// <summary>Imports bank movements using one batch deduplication lookup and reconciles the linked wallet.</summary>
+    public async Task<WalletSummary> SynchronizeAsync(Guid owner, Guid walletId, string provider, IBankGateway gateway, CancellationToken ct)
+    {
+        var started = clock.GetUtcNow();
+        var id = await GetLinkedAccountIdAsync(owner, walletId, provider, ct);
+        var snapshot = await gateway.ReadAccountAsync(id, ct);
+        var movements = await gateway.ListMovementsAsync(id, ct);
+        var orderedMovements = movements
+            .Where(x => x.AccountId == id)
+            .OrderBy(x => x.OccurredAt)
+            .ToArray();
+        var validator = new BankMovementInputValidator();
+        foreach (var movement in orderedMovements)
+        {
+            validator.ValidateAndThrow(movement);
+        }
+
+        return await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
+            var wallet = await store.FindSourceWalletAsync(owner, walletId, token);
+            if (wallet?.Provider != provider || wallet.ProviderAccountId != id || wallet.LinkedAt > started || snapshot.Id != id)
+            {
+                throw new LedgerRuleException("Liên kết đã thay đổi. Hãy tải lại ví.");
+            }
+
+            var candidateMovements = orderedMovements
+                .Where(m => m.OccurredAt.ToUniversalTime() > wallet.LinkedAt)
+                .ToArray();
+            var candidateIds = candidateMovements
+                .Select(m => m.Id)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var existingEventIds = candidateIds.Length == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : await store.FindExistingProviderEventIdsAsync(wallet.Id, candidateIds, token);
+
+            var now = clock.GetUtcNow();
+            var seenEventIds = new HashSet<string>(existingEventIds, StringComparer.Ordinal);
+            var newEntries = new List<LedgerEntry>();
+            foreach (var movement in candidateMovements)
+            {
+                if (!seenEventIds.Add(movement.Id))
+                {
+                    continue;
+                }
+
+                newEntries.Add(new LedgerEntry(movement.AmountVnd, movement.OccurredAt.ToUniversalTime(), movement.Note)
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = wallet.UserId,
+                    SourceWalletId = wallet.Id,
+                    IsExpense = movement.IsExpense,
+                    CreatedAt = now,
+                    ProviderEventId = movement.Id
+                });
+                wallet.UpdateBalanceFromMovement(movement);
+            }
+
+            if (newEntries.Count > 0)
+            {
+                await store.AddEntriesAsync(newEntries, token);
+            }
+
+            wallet.ReconcileBalance(snapshot);
+            await store.SaveChangesAsync(token);
+            if (!wallet.AwaitingReconciliation)
+            {
+                await notices.ResolveAsync(owner, "source", wallet.Id, token);
+            }
+
+            events.Publish(new FinancialStateChangedEvent(owner));
+            return WalletService.Describe(wallet);
+        }, ct: ct);
+    }
+
+    /// <summary>Imports a new bank movement once, enforcing the link boundary and optional owner isolation.</summary>
+    public Task ApplyMovementAsync(string provider, BankMovement movement, CancellationToken ct = default, Guid? expectedOwnerId = null)
+    {
+        new BankMovementInputValidator().ValidateAndThrow(movement);
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            var owner = await store.FindOwnerByLinkedAccountAsync(provider, movement.AccountId, token);
+            if (owner is null || (expectedOwnerId.HasValue && owner.Value != expectedOwnerId.Value))
+            {
+                return;
+            }
+
+            await unitOfWork.AcquireOwnerLockAsync(owner.Value, 0, token);
+            var wallet = await store.FindLinkedWalletByAccountAsync(provider, movement.AccountId, token);
+            if (wallet is null)
+            {
+                return;
+            }
+
+            var occurredAt = movement.OccurredAt.ToUniversalTime();
+            if (occurredAt <= wallet.LinkedAt ||
+                await store.ProviderMovementExistsAsync(wallet.Id, movement.Id, token))
+            {
+                return;
+            }
+
+            await store.AddEntryAsync(new LedgerEntry(movement.AmountVnd, occurredAt, movement.Note)
+            {
+                Id = Guid.NewGuid(),
+                UserId = wallet.UserId,
+                SourceWalletId = wallet.Id,
+                IsExpense = movement.IsExpense,
+                CreatedAt = clock.GetUtcNow(),
+                ProviderEventId = movement.Id
+            }, token);
+
+            wallet.UpdateBalanceFromMovement(movement);
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(wallet.UserId));
+        }, ct: ct);
+    }
+
+    /// <summary>Reconciles a linked wallet and resolves synchronization warnings when its balance is healthy.</summary>
+    public Task<WalletSummary> ReconcileAsync(Guid userId, string provider, LinkedAccount account, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var wallet = await store.FindLinkedWalletByAccountAsync(provider, account.Id, token);
+            if (wallet is null || wallet.UserId != userId)
+            {
+                throw new LedgerRuleException("Chọn tài khoản đã liên kết.");
+            }
+
+            wallet.ReconcileBalance(account);
+            await store.SaveChangesAsync(token);
+            if (!wallet.AwaitingReconciliation)
+            {
+                await notices.ResolveAsync(userId, "source", wallet.Id, token);
+            }
+
+            events.Publish(new FinancialStateChangedEvent(userId));
+            return WalletService.Describe(wallet);
+        }, ct: ct);
+
+    private static BankAccountSummary ToAccountSummary(LinkedAccount account) =>
+        new(account.Id, account.Name, account.BalanceVnd, account.AsOf, account.HasAuthoritativeBalance);
+
+    private static bool IsXePayAccountVisible(string? id, Guid ownerId)
+    {
+        var parts = id?.Split('-');
+        return parts is { Length: 1 or 2 } ||
+               (parts is { Length: 3 } && parts[1] == ownerId.ToString("N"));
+    }
+}

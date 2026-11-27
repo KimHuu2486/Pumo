@@ -13,9 +13,10 @@ jobs:
   api-prod:
     name: Build API image & deploy Azure Container App
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: production
-      url: https://ambitious-bush-011a62100.6.azurestaticapps.net
+      url: https://pumo.uk
     permissions:
       contents: read
       packages: write
@@ -73,28 +74,45 @@ jobs:
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          # NOTE: Repo admin must add secrets.AZURE_SUBSCRIPTION_ID before removing this fallback.
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || '33874a01-5210-481b-bde6-7780e2dd1c00' }}
 
       - name: Update Azure Container App (pumo-api-prod)
         if: steps.check_azure.outputs.configured == 'true'
         run: |
-          az containerapp ingress update \
-            --name pumo-api-prod \
-            --resource-group rg-pumo-prod \
-            --target-port 8080
           az containerapp update \
             --name pumo-api-prod \
             --resource-group rg-pumo-prod \
-            --image "${{ steps.meta.outputs.image }}:${{ github.sha }}" \
-            --min-replicas 1 \
-            --max-replicas 1
+            --image "${{ steps.meta.outputs.image }}:${{ github.sha }}"
+
+      - name: Smoke check API readiness (/health/ready)
+        if: steps.check_azure.outputs.configured == 'true'
+        env:
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-prod.icyforest-d1c60ace.eastasia.azurecontainerapps.io' }}
+        run: |
+          READY_URL="${PROD_API_BASE_URL%/}/health/ready"
+          echo "Checking readiness at ${READY_URL}..."
+          for attempt in $(seq 1 12); do
+            STATUS=$(curl --silent --show-error --output /tmp/health-ready.json --write-out '%{http_code}' --max-time 10 "${READY_URL}" || echo "000")
+            if [ "$STATUS" = "200" ]; then
+              echo "API readiness check passed (HTTP 200): $(cat /tmp/health-ready.json)"
+              exit 0
+            fi
+            echo "Attempt ${attempt}/12 returned HTTP ${STATUS}; retrying in 5s..."
+            sleep 5
+          done
+          echo "API readiness check failed after 12 attempts. Last body:"
+          cat /tmp/health-ready.json || true
+          exit 1
 
   web-prod:
     name: Build Web & deploy Azure Static Web App
+    needs: api-prod
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: production
-      url: https://ambitious-bush-011a62100.6.azurestaticapps.net
+      url: https://pumo.uk
     permissions:
       contents: read
     steps:

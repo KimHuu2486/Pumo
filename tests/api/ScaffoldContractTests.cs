@@ -57,7 +57,7 @@ public sealed class ScaffoldContractTests
 
         await using var app = builder.Build();
         app.UsePumoExceptionHandling();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask, googleClientId: null);
+        app.MapLocalIdentityEndpoints(googleClientId: null);
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -108,6 +108,7 @@ public sealed class ScaffoldContractTests
             image = Convert.ToBase64String(new byte[] { 1, 2, 3, 4 })
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalidImage.StatusCode);
+        Assert.Equal("application/problem+json", invalidImage.Content.Headers.ContentType?.MediaType);
 
         var validPngHeader = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0 };
         using var missingGemini = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
@@ -159,6 +160,7 @@ public sealed class ScaffoldContractTests
         {
             capturedUrl = req.RequestUri!.AbsoluteUri;
             capturedKey = Assert.Single(req.Headers.GetValues("api-key"));
+            Assert.Contains("Pumo-Api/1.0", req.Headers.UserAgent.ToString(), StringComparison.Ordinal);
             capturedBody = await req.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
             return new HttpResponseMessage(HttpStatusCode.Created)
             {

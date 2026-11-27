@@ -6,8 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Notifications;
@@ -21,11 +24,11 @@ public sealed class NotificationsDbContext(
     public DbSet<NotificationPreference> Preferences => Set<NotificationPreference>();
     public DbSet<EmailDelivery> Deliveries => Set<EmailDelivery>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("notifications");
+        modelBuilder.HasDefaultSchema("notifications");
 
-        var notification = model.Entity<Notification>().ToTable("notifications");
+        var notification = modelBuilder.Entity<Notification>().ToTable("notifications");
         notification.HasIndex(x => new { x.UserId, x.DeduplicationKey }).IsUnique();
         notification.HasIndex(x => new { x.UserId, x.CreatedAt });
         notification.Property(x => x.Kind).HasMaxLength(50);
@@ -34,10 +37,10 @@ public sealed class NotificationsDbContext(
         notification.Property(x => x.Message).HasMaxLength(2000);
         notification.Property(x => x.TargetType).HasMaxLength(50);
 
-        model.Entity<NotificationPreference>().ToTable("notification_preferences").HasKey(x => new { x.UserId, x.Kind });
-        model.Entity<NotificationPreference>().Property(x => x.Kind).HasMaxLength(50);
+        modelBuilder.Entity<NotificationPreference>().ToTable("notification_preferences").HasKey(x => new { x.UserId, x.Kind });
+        modelBuilder.Entity<NotificationPreference>().Property(x => x.Kind).HasMaxLength(50);
 
-        var delivery = model.Entity<EmailDelivery>().ToTable("email_deliveries");
+        var delivery = modelBuilder.Entity<EmailDelivery>().ToTable("email_deliveries");
         delivery.HasIndex(x => x.NotificationId).IsUnique();
         delivery.HasIndex(x => new { x.Status, x.NextAttemptAt });
         delivery.HasOne<Notification>().WithMany().HasForeignKey(x => x.NotificationId).OnDelete(DeleteBehavior.Restrict);
@@ -303,12 +306,24 @@ public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<Em
         var client = httpClients.CreateClient(HttpClientName);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var response = await client.SendAsync(request, timeout.Token);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        try
         {
-            var body = await response.Content.ReadAsStringAsync(timeout.Token);
-            var snippet = body.Length <= 300 ? body : body[..300];
-            throw new HttpRequestException($"Brevo email API failed with HTTP {(int)response.StatusCode}: {snippet}");
+            response = await client.SendAsync(request, timeout.Token);
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            throw new HttpRequestException("Brevo email API timed out or circuit is open.", error);
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(timeout.Token);
+                var snippet = body.Length <= 300 ? body : body[..300];
+                throw new HttpRequestException($"Brevo email API failed with HTTP {(int)response.StatusCode}: {snippet}");
+            }
         }
     }
 }
@@ -408,7 +423,15 @@ public static class NotificationsModule
         services.Configure<EmailOptions>(configuration.GetSection("Notifications:Email"));
         services.AddHttpClient(BrevoEmailSender.HttpClientName, client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Pumo-Api/1.0");
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).AddStandardResilienceHandler(options =>
+        {
+            options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(15);
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(15);
+            options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
+            // Non-idempotent transactional email POST: durable backoff retries are owned by EmailDeliveryProcessor.
+            options.Retry.ShouldHandle = _ => ValueTask.FromResult(false);
         });
         services.AddSingleton<IEmailSender, BrevoEmailSender>();
         services.AddHostedService<EmailDeliveryWorker>();

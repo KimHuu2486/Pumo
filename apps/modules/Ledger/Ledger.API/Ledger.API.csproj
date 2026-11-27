@@ -1,8 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Pumo.Ledger.Api</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
@@ -10,7 +7,6 @@
     <ProjectReference Include="../../../building-blocks/Pumo.BuildingBlocks.Web/Pumo.BuildingBlocks.Web.csproj" />
     <ProjectReference Include="../../../shared/Pumo.Shared/Pumo.Shared.csproj" />
     <ProjectReference Include="../Ledger.Contracts/Ledger.Contracts.csproj" />
-    <ProjectReference Include="../Ledger.Domain/Ledger.Domain.csproj" />
     <ProjectReference Include="../Ledger.Application/Ledger.Application.csproj" />
   </ItemGroup>
 </Project>

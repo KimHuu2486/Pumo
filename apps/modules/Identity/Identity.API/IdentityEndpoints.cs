@@ -216,16 +216,16 @@ public static class IdentityEndpoints
             : Results.Ok(new TokenResponse(IdentityAuthentication.Sign(session, key), session.ExpiresAt));
     }
 
+    /// <summary>Maps local account registration, password recovery, login, Google OAuth, session and profile endpoints.</summary>
     public static void MapLocalIdentityEndpoints(
         this IEndpointRouteBuilder app,
-        Func<bool> isOtpEmailReady,
-        Func<VerificationCode, bool, CancellationToken, Task> sendOtp,
         string? googleClientId = null)
     {
         var routes = app.MapGroup("/api/v1/identity").WithTags("Tài khoản");
         var otpRequests = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
-            if (!isOtpEmailReady())
+            var otpSender = context.HttpContext.RequestServices.GetRequiredService<IOtpEmailSender>();
+            if (!otpSender.IsConfigured)
             {
                 return Results.Problem("Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -240,10 +240,10 @@ public static class IdentityEndpoints
         });
         routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
 
-        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,
-                (issued, token) => sendOtp(issued, false, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: false, token));
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
@@ -251,10 +251,10 @@ public static class IdentityEndpoints
             verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct))
             .RequireRateLimiting("auth");
 
-        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, null, null, true, ct,
-                (issued, token) => sendOtp(issued, true, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: true, token));
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
@@ -390,7 +390,6 @@ public static class IdentityEndpoints
 }
 
 internal sealed record RegisterAccountRequest(string Email, string Name, string Password);
-public sealed class OtpDeliveryException(Exception cause) : Exception("OTP email delivery failed.", cause);
 
 internal sealed record ConfirmOtpRequest(string Email, string Code, string? NewPassword);
 internal sealed record RequestResetRequest(string Email);

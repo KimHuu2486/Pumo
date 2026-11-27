@@ -22,33 +22,33 @@ public sealed class PlanningDbContext(
     public DbSet<GoalExpense> GoalExpenses => Set<GoalExpense>();
     public DbSet<GoalMovement> GoalMovements => Set<GoalMovement>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("planning");
-        model.Entity<BudgetPeriod>().ToTable("budget_periods");
-        model.Entity<BudgetPeriod>().HasIndex(x => new { x.UserId, x.StartOn }).IsUnique();
-        model.Entity<BudgetPlanVersion>().ToTable("budget_plan_versions");
-        model.Entity<BudgetPlanVersion>().HasKey(x => new { x.UserId, x.EffectiveFrom });
-        model.Entity<BudgetPlanVersion>().Property(x => x.ItemsJson).HasColumnType("jsonb");
-        model.Entity<AutomaticGrant>().ToTable("automatic_grants");
-        model.Entity<AutomaticGrant>().HasIndex(x => new { x.PeriodId, x.TargetId }).IsUnique();
-        model.Entity<AutomaticGrant>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
-        model.Entity<AllocationEntry>().ToTable("allocation_entries");
-        model.Entity<AllocationEntry>().HasIndex(x => new { x.PeriodId, x.RequestId, x.PurposeId }).IsUnique();
-        model.Entity<AllocationEntry>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
-        model.Entity<Goal>().ToTable("goals", table => table.HasCheckConstraint(
+        modelBuilder.HasDefaultSchema("planning");
+        modelBuilder.Entity<BudgetPeriod>().ToTable("budget_periods");
+        modelBuilder.Entity<BudgetPeriod>().HasIndex(x => new { x.UserId, x.StartOn }).IsUnique();
+        modelBuilder.Entity<BudgetPlanVersion>().ToTable("budget_plan_versions");
+        modelBuilder.Entity<BudgetPlanVersion>().HasKey(x => new { x.UserId, x.EffectiveFrom });
+        modelBuilder.Entity<BudgetPlanVersion>().Property(x => x.ItemsJson).HasColumnType("jsonb");
+        modelBuilder.Entity<AutomaticGrant>().ToTable("automatic_grants");
+        modelBuilder.Entity<AutomaticGrant>().HasIndex(x => new { x.PeriodId, x.TargetId }).IsUnique();
+        modelBuilder.Entity<AutomaticGrant>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
+        modelBuilder.Entity<AllocationEntry>().ToTable("allocation_entries");
+        modelBuilder.Entity<AllocationEntry>().HasIndex(x => new { x.PeriodId, x.RequestId, x.PurposeId }).IsUnique();
+        modelBuilder.Entity<AllocationEntry>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
+        modelBuilder.Entity<Goal>().ToTable("goals", table => table.HasCheckConstraint(
             "valid_goal",
             """ "TargetVnd" > 0 AND "SavedVnd" >= 0 AND "SpentVnd" >= 0 """));
-        model.Entity<Goal>().HasIndex(x => new { x.UserId, x.Status });
-        model.Entity<Goal>().Property(x => x.Status).HasConversion(
+        modelBuilder.Entity<Goal>().HasIndex(x => new { x.UserId, x.Status });
+        modelBuilder.Entity<Goal>().Property(x => x.Status).HasConversion(
             status => GoalStatusCodes.Format(status), code => GoalStatusCodes.Parse(code));
-        model.Entity<GoalExpense>().ToTable("goal_expenses", table => table.HasCheckConstraint(
+        modelBuilder.Entity<GoalExpense>().ToTable("goal_expenses", table => table.HasCheckConstraint(
             "valid_goal_expense",
             """ "FromSavedVnd" >= 0 AND "TopupVnd" >= 0 """)).HasKey(x => x.TransactionId);
-        model.Entity<GoalExpense>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
-        model.Entity<GoalMovement>().ToTable("goal_movements");
-        model.Entity<GoalMovement>().HasIndex(x => new { x.GoalId, x.RequestId }).IsUnique();
-        model.Entity<GoalMovement>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
+        modelBuilder.Entity<GoalExpense>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
+        modelBuilder.Entity<GoalMovement>().ToTable("goal_movements");
+        modelBuilder.Entity<GoalMovement>().HasIndex(x => new { x.GoalId, x.RequestId }).IsUnique();
+        modelBuilder.Entity<GoalMovement>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
     }
 }
 

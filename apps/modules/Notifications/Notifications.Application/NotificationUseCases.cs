@@ -1,5 +1,6 @@
 // Purpose: Implement application use cases for inbox management, deduplicated publishing, email delivery and digests.
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks;
 using Pumo.Identity;
 using Pumo.Ledger;
@@ -77,7 +78,8 @@ public sealed class EmailDeliveryProcessor(
     INotificationStore store,
     IEmailSender sender,
     IIdentityDirectory recipients,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<EmailDeliveryProcessor>? logger = null)
 {
     /// <summary>Leases and attempts one due email delivery, applying exponential backoff on transient failures.</summary>
     public async Task<bool> ProcessNextAsync(CancellationToken ct = default)
@@ -119,6 +121,14 @@ public sealed class EmailDeliveryProcessor(
         {
             status = claimed.Attempts >= 8 ? EmailDeliveryStatus.Failed : EmailDeliveryStatus.Pending;
             failure = error.GetType().Name;
+            var excerpt = error.Message.Length <= 300 ? error.Message : error.Message[..300];
+            logger?.LogWarning(
+                error,
+                "Email delivery {DeliveryId} failed on attempt {Attempt} ({ErrorType}): {Excerpt}",
+                deliveryId,
+                claimed.Attempts,
+                failure,
+                excerpt);
         }
 
         var completedAt = clock.GetUtcNow();

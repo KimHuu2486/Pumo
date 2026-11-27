@@ -66,7 +66,8 @@ public sealed class ArchitectureFitnessTests
     public void DomainAndContractsAssembliesHaveZeroInfrastructureOrWebDependencies()
     {
         var pureAssemblies = AllModuleAssemblies
-            .Where(a => a.GetName().Name!.EndsWith(".Domain") || a.GetName().Name!.EndsWith(".Contracts"))
+            .Where(a => a.GetName().Name!.EndsWith(".Domain", StringComparison.Ordinal) ||
+                        a.GetName().Name!.EndsWith(".Contracts", StringComparison.Ordinal))
             .ToArray();
 
         Assert.Equal(12, pureAssemblies.Length);
@@ -88,7 +89,7 @@ public sealed class ArchitectureFitnessTests
     public void ApplicationAssembliesNeverReferenceEfCoreAspNetCoreOrOtherModuleImplementations()
     {
         var appAssemblies = AllModuleAssemblies
-            .Where(a => a.GetName().Name!.EndsWith(".Application"))
+            .Where(a => a.GetName().Name!.EndsWith(".Application", StringComparison.Ordinal))
             .ToArray();
 
         Assert.Equal(6, appAssemblies.Length);
@@ -115,8 +116,8 @@ public sealed class ArchitectureFitnessTests
     [Fact]
     public void InfrastructureAndApiAssembliesRespectStrictBoundedContextAndLayerIsolation()
     {
-        var infraAssemblies = AllModuleAssemblies.Where(a => a.GetName().Name!.EndsWith(".Infrastructure")).ToArray();
-        var apiAssemblies = AllModuleAssemblies.Where(a => a.GetName().Name!.EndsWith(".API")).ToArray();
+        var infraAssemblies = AllModuleAssemblies.Where(a => a.GetName().Name!.EndsWith(".Infrastructure", StringComparison.Ordinal)).ToArray();
+        var apiAssemblies = AllModuleAssemblies.Where(a => a.GetName().Name!.EndsWith(".API", StringComparison.Ordinal)).ToArray();
 
         Assert.Equal(6, infraAssemblies.Length);
         Assert.Equal(6, apiAssemblies.Length);
@@ -141,6 +142,7 @@ public sealed class ArchitectureFitnessTests
         {
             var ownModule = api.GetName().Name!.Split('.')[0];
             var refs = api.GetReferencedAssemblies().Select(r => r.Name!).ToArray();
+            Assert.DoesNotContain(refs, r => r.EndsWith(".Domain", StringComparison.Ordinal));
             Assert.DoesNotContain(refs, r => r.EndsWith(".Infrastructure", StringComparison.Ordinal));
             Assert.DoesNotContain(refs, r => r.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
 
@@ -155,7 +157,8 @@ public sealed class ArchitectureFitnessTests
     public void ContractsAndApplicationTypesNeverExposeDbTransactionOrDbContext()
     {
         var checkedAssemblies = AllModuleAssemblies
-            .Where(a => a.GetName().Name!.EndsWith(".Contracts") || a.GetName().Name!.EndsWith(".Application"));
+            .Where(a => a.GetName().Name!.EndsWith(".Contracts", StringComparison.Ordinal) ||
+                        a.GetName().Name!.EndsWith(".Application", StringComparison.Ordinal));
 
         foreach (var assembly in checkedAssemblies)
         {

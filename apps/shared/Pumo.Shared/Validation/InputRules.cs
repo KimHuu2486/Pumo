@@ -10,8 +10,8 @@ public static class InputRules
     /// <summary>Maximum single monetary value in VND (10^15 VND, safely within IEEE-754 safe integer range and Int64 sum headroom).</summary>
     public const long MaxVnd = 1_000_000_000_000_000L;
 
-    public static IValidator<string?> Name { get; } = new RequiredTextValidator("Name", 100);
-    public static IValidator<string?> Reason { get; } = new RequiredTextValidator("Reason", 500);
+    public static IValidator<string?> Name { get; } = new RequiredTextValidator(nameof(Name), 100);
+    public static IValidator<string?> Reason { get; } = new RequiredTextValidator(nameof(Reason), 500);
     public static IValidator<string?> Email { get; } = new EmailInputValidator();
     public static IValidator<string?> Password { get; } = new PasswordInputValidator();
     public static IValidator<string?> CurrentPassword { get; } = new CurrentPasswordInputValidator();

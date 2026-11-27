@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Identity;
@@ -19,21 +20,21 @@ public sealed class IdentityDbContext(
     public DbSet<KnownDevice> KnownDevices => Set<KnownDevice>();
     public DbSet<ModAction> ModActions => Set<ModAction>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("identity");
-        model.Entity<KnownDevice>().ToTable("known_devices").HasIndex(x => new { x.AccountId, x.DeviceHash }).IsUnique();
-        model.Entity<KnownDevice>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
-        model.Entity<KnownDevice>().Property(x => x.DeviceHash).HasMaxLength(64);
-        model.Entity<Account>().ToTable("accounts").HasIndex(x => x.Email).IsUnique();
-        model.Entity<Account>().HasIndex(x => x.GoogleSubject).IsUnique();
-        model.Entity<Account>().Property(x => x.Role)
+        modelBuilder.HasDefaultSchema("identity");
+        modelBuilder.Entity<KnownDevice>().ToTable("known_devices").HasIndex(x => new { x.AccountId, x.DeviceHash }).IsUnique();
+        modelBuilder.Entity<KnownDevice>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
+        modelBuilder.Entity<KnownDevice>().Property(x => x.DeviceHash).HasMaxLength(64);
+        modelBuilder.Entity<Account>().ToTable("accounts").HasIndex(x => x.Email).IsUnique();
+        modelBuilder.Entity<Account>().HasIndex(x => x.GoogleSubject).IsUnique();
+        modelBuilder.Entity<Account>().Property(x => x.Role)
             .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
-        model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
-        model.Entity<Session>().Property(x => x.DeviceLabel).HasMaxLength(120);
-        model.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
-        model.Entity<ModAction>().ToTable("mod_actions");
-        model.Entity<ModAction>().HasIndex(x => x.CreatedAt);
+        modelBuilder.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
+        modelBuilder.Entity<Session>().Property(x => x.DeviceLabel).HasMaxLength(120);
+        modelBuilder.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
+        modelBuilder.Entity<ModAction>().ToTable("mod_actions");
+        modelBuilder.Entity<ModAction>().HasIndex(x => x.CreatedAt);
     }
 }
 
@@ -222,9 +223,11 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.RevokedAt, revokedAt), ct);
 
     public Task<List<AccountSummary>> SearchUsersAsync(string normalizedQuery, CancellationToken ct) =>
+#pragma warning disable CA1304, CA1311, CA1862 // EF Core translates .ToLower().Contains() to parameterized PostgreSQL SQL.
         db.Accounts.AsNoTracking()
             .Where(x => x.Role == AccountRole.User &&
                         (x.Email.Contains(normalizedQuery) || x.Name.ToLower().Contains(normalizedQuery)))
+#pragma warning restore CA1304, CA1311, CA1862
             .OrderBy(x => x.Email)
             .Take(100)
             .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked, x.GoogleSubject != null, x.PasswordHash != ""))
@@ -297,6 +300,7 @@ public static class IdentityModule
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
         services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        services.TryAddSingleton<IOtpEmailSender, UnconfiguredOtpEmailSender>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
         services.AddScoped<AccountService>();
@@ -304,4 +308,12 @@ public static class IdentityModule
         services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
         return services;
     }
+}
+
+internal sealed class UnconfiguredOtpEmailSender : IOtpEmailSender
+{
+    public bool IsConfigured => false;
+
+    public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
+        throw new OtpDeliveryException("OTP email transport is not configured.");
 }

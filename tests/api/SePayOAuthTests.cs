@@ -65,6 +65,8 @@ public sealed class SePayOAuthTests
         private int _readOnlyBankConnectionReads;
         public int SaveChangesCalls { get; private set; }
         public int AddEntriesCalls { get; private set; }
+        public int ProviderMovementExistsCalls { get; private set; }
+        public int BatchProviderEventLookupCalls { get; private set; }
         public int TrackedBankConnectionReads => Volatile.Read(ref _trackedBankConnectionReads);
         public int ReadOnlyBankConnectionReads => Volatile.Read(ref _readOnlyBankConnectionReads);
         public Action? OnSaveChanges { get; set; }
@@ -171,8 +173,21 @@ public sealed class SePayOAuthTests
         public Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct) => throw new NotImplementedException();
         public Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotImplementedException();
-        public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) =>
-            Task.FromResult(Entries.Any(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId));
+        public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct)
+        {
+            ProviderMovementExistsCalls++;
+            return Task.FromResult(Entries.Any(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId));
+        }
+
+        public Task<HashSet<string>> FindExistingProviderEventIdsAsync(Guid walletId, IReadOnlyCollection<string> providerEventIds, CancellationToken ct)
+        {
+            BatchProviderEventLookupCalls++;
+            var lookup = providerEventIds.ToHashSet(StringComparer.Ordinal);
+            return Task.FromResult(Entries
+                .Where(x => x.SourceWalletId == walletId && x.ProviderEventId is not null && lookup.Contains(x.ProviderEventId))
+                .Select(x => x.ProviderEventId!)
+                .ToHashSet(StringComparer.Ordinal));
+        }
         public Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct) => throw new NotImplementedException();
@@ -1088,12 +1103,12 @@ public sealed class SePayOAuthTests
         var firstSaved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         store.OnSaveChanges = () => firstSaved.TrySetResult();
         var refreshAttempt = 0;
-        var handler = new StubHttpHandler(async (_, _) =>
+        var handler = new StubHttpHandler(async (_, ct) =>
         {
             var currentAttempt = Interlocked.Increment(ref refreshAttempt);
             if (currentAttempt == 1)
             {
-                await bothEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await bothEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(
@@ -1104,7 +1119,7 @@ public sealed class SePayOAuthTests
             }
 
             bothEntered.TrySetResult();
-            await firstSaved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await firstSaved.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
             return new HttpResponseMessage(HttpStatusCode.BadRequest)
             {
                 Content = new StringContent("""{"error":"invalid_grant"}""", Encoding.UTF8, "application/json")
@@ -1250,6 +1265,15 @@ public sealed class SePayOAuthTests
         var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = "OCB" };
         wallet.Link("sepay", new LinkedAccount("OCB-01", "OCB", 0, linkedAt, HasAuthoritativeBalance: false), "bank", linkedAt, 500_000);
         store.Wallets.Add(wallet);
+        store.Entries.Add(new LedgerEntry(15_000, linkedAt.AddMinutes(2), "Already imported")
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            SourceWalletId = wallet.Id,
+            IsExpense = true,
+            CreatedAt = linkedAt.AddMinutes(3),
+            ProviderEventId = "m-existing"
+        });
 
         var uow = new InMemoryUnitOfWork();
         var events = new StubIntegrationEventPublisher();
@@ -1259,6 +1283,7 @@ public sealed class SePayOAuthTests
             new LinkedAccount("OCB-01", "OCB", 0, clock.Current, HasAuthoritativeBalance: false),
             [
                 new BankMovement("pre-link", "OCB-01", 99_000, true, 0, linkedAt.AddMinutes(-1), "Ignored pre-link", false),
+                new BankMovement("m-existing", "OCB-01", 15_000, true, 0, linkedAt.AddMinutes(2), "Already imported", false),
                 new BankMovement("m-1", "OCB-01", 100_000, false, 0, linkedAt.AddMinutes(5), "Top up", false),
                 new BankMovement("m-1", "OCB-01", 100_000, false, 0, linkedAt.AddMinutes(5), "Duplicate in batch", false),
                 new BankMovement("m-2", "OCB-01", 40_000, true, 0, linkedAt.AddMinutes(10), "Coffee", false)
@@ -1266,8 +1291,85 @@ public sealed class SePayOAuthTests
 
         var summary = await sync.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default);
         Assert.Equal(560_000, summary.BalanceVnd);
-        Assert.Equal(2, store.Entries.Count);
+        Assert.Equal(3, store.Entries.Count);
+        Assert.Equal(1, store.BatchProviderEventLookupCalls);
+        Assert.Equal(0, store.ProviderMovementExistsCalls);
         Assert.Equal(1, store.AddEntriesCalls);
+        Assert.Equal(1, store.SaveChangesCalls);
+    }
+
+    /// <summary>Verifies GET /api/v1/sepay/status is strictly read-only while POST /api/v1/sepay/heal registers missing webhooks.</summary>
+    [Fact]
+    public async Task SePayStatusIsReadOnlyAndPostHealRegistersMissingWebhook()
+    {
+        var now = new DateTimeOffset(2026, 11, 27, 8, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        var store = new StubLedgerStore();
+        var oauth = new FakeSePayOAuthClient();
+        var protector = new AesGcmTokenProtector("heal-test-key");
+        var userId = Guid.NewGuid();
+        store.Connections.Add(new BankConnection
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Provider = SePayConnectionService.Provider,
+            ProtectedAccessToken = protector.Protect("valid-access"),
+            ProtectedRefreshToken = protector.Protect("valid-refresh"),
+            AccessTokenExpiresAt = now.AddHours(1),
+            WebhookSecret = "sec-123",
+            RemoteWebhookId = null,
+            ConnectedAt = now.AddMinutes(-10),
+            UpdatedAt = now.AddMinutes(-10)
+        });
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<IUnitOfWork, InMemoryUnitOfWork>();
+        builder.Services.AddSingleton<ILedgerStore>(store);
+        builder.Services.AddSingleton<INotificationPublisher, StubNotificationPublisher>();
+        builder.Services.AddSingleton<IIntegrationEventPublisher, StubIntegrationEventPublisher>();
+        builder.Services.AddSingleton<IWalletBudgetCalendar, StubWalletBudgetCalendar>();
+        builder.Services.AddSingleton<ITokenProtector>(protector);
+        builder.Services.AddSingleton<ISePayOAuthClient>(oauth);
+        builder.Services.AddScoped<WalletService>();
+        builder.Services.AddScoped<SePayConnectionService>();
+        builder.Services.AddScoped<BankSynchronization>();
+        builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestUserAuthHandler>("Test", _ => { });
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapSePayEndpoints(
+            xePayEnabled: false,
+            stateSigningKey: "state-key-secret",
+            publicWebhookBaseUrl: "https://api.pumo.uk",
+            isDevelopment: false);
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+
+        using var statusReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/sepay/status");
+        statusReq.Headers.Add("X-Test-User", userId.ToString());
+        using var statusResp = await client.SendAsync(statusReq);
+        Assert.Equal(HttpStatusCode.OK, statusResp.StatusCode);
+        var beforeHeal = await statusResp.Content.ReadFromJsonAsync<SePayConnectionStatus>();
+        Assert.NotNull(beforeHeal);
+        Assert.True(beforeHeal!.Connected);
+        Assert.False(beforeHeal.WebhookRegistered);
+        Assert.Empty(oauth.WebhookCalls);
+        Assert.Equal(0, store.SaveChangesCalls);
+
+        using var healReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/sepay/heal");
+        healReq.Headers.Add("X-Test-User", userId.ToString());
+        using var healResp = await client.SendAsync(healReq);
+        Assert.Equal(HttpStatusCode.OK, healResp.StatusCode);
+        var afterHeal = await healResp.Content.ReadFromJsonAsync<SePayConnectionStatus>();
+        Assert.NotNull(afterHeal);
+        Assert.True(afterHeal!.WebhookRegistered);
+        Assert.Single(oauth.WebhookCalls);
         Assert.Equal(1, store.SaveChangesCalls);
     }
 

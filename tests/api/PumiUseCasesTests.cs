@@ -14,6 +14,7 @@ public sealed class PumiUseCasesTests
 {
     private static readonly Guid UserA = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     private static readonly Guid UserB = Guid.Parse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
 
     private sealed class MutableTimeProvider(DateTimeOffset initialUtc) : TimeProvider
     {
@@ -702,7 +703,7 @@ public sealed class PumiUseCasesTests
                 PumiInteractionKind.CashflowQuery,
                 Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("query:tổng thu chi ngày 10/11 replay"))),
                 "Tổng thu chi ngày 10/11 replay",
-                JsonSerializer.Serialize(poisonedResp, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                JsonSerializer.Serialize(poisonedResp, WebJsonOptions),
                 new DateOnly(2026, 11, 23),
                 h.Clock.GetUtcNow()),
             default);
@@ -719,9 +720,11 @@ public sealed class PumiUseCasesTests
             Task.FromResult(result);
     }
 
-    private sealed class InMemoryUnitOfWork(Func<Action>? beginSnapshot = null) : IUnitOfWork
+    private sealed class InMemoryUnitOfWork(Func<Action>? beginSnapshot = null) : IUnitOfWork, IDisposable
     {
         private readonly SemaphoreSlim _txLock = new(1, 1);
+
+        public void Dispose() => _txLock.Dispose();
 
         public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> operation, IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken ct = default) =>
             ExecuteInTransactionAsync(async token => { await operation(token); return true; }, isolationLevel, ct);
@@ -840,7 +843,7 @@ public sealed class PumiUseCasesTests
         }
 
         public long GetBalance(Guid walletId) => _wallets.Single(x => x.Wallet.Id == walletId).Wallet.BalanceVnd;
-        public IReadOnlyList<EntrySummary> EntriesFor(Guid userId) => _entries.Where(x => x.UserId == userId).Select(x => x.Entry).ToArray();
+        public EntrySummary[] EntriesFor(Guid userId) => _entries.Where(x => x.UserId == userId).Select(x => x.Entry).ToArray();
 
         public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult(_wallets.Where(x => x.UserId == userId).Sum(x => x.Wallet.BalanceVnd));

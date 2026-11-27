@@ -2,10 +2,13 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace Pumo.Pumi;
 
-internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, IReceiptRecognizer, IPumiAssistantAi
+internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer>? logger = null) : IPumiTextRecognizer, IReceiptRecognizer, IPumiAssistantAi
 {
     private static readonly string[] AcceptedDateFormats = ["yyyy-MM-dd", "dd/MM/yyyy", "dd-MM-yyyy"];
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -273,31 +276,67 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
 
     private async Task<string> SendGeminiAsync(object request, CancellationToken ct)
     {
-        using var response = await http.PostAsJsonAsync("", request, ct);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        try
         {
-            throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.");
+            response = await http.PostAsJsonAsync("", request, ct);
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            logger?.LogWarning(error, "Gemini API request timed out or tripped circuit breaker.");
+            throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.", error);
         }
 
-        using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
-        if (body is null || !body.RootElement.TryGetProperty("candidates", out var candidates) ||
-            candidates.GetArrayLength() == 0 || !candidates[0].TryGetProperty("content", out var content) ||
-            !content.TryGetProperty("parts", out var parts))
+        using (response)
         {
-            throw new DraftRuleException("Gemini không trả về kết quả nhận diện.");
+            if (!response.IsSuccessStatusCode)
+            {
+                var excerpt = await ReadErrorExcerptAsync(response, ct);
+                logger?.LogWarning(
+                    "Gemini API returned HTTP {StatusCode}{Excerpt}",
+                    (int)response.StatusCode,
+                    excerpt);
+                throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.");
+            }
+
+            using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            if (body is null || !body.RootElement.TryGetProperty("candidates", out var candidates) ||
+                candidates.GetArrayLength() == 0 || !candidates[0].TryGetProperty("content", out var content) ||
+                !content.TryGetProperty("parts", out var parts))
+            {
+                throw new DraftRuleException("Gemini không trả về kết quả nhận diện.");
+            }
+
+            var message = parts.EnumerateArray().LastOrDefault(p => p.TryGetProperty("text", out _) &&
+                !(p.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True));
+
+            if (message.ValueKind != JsonValueKind.Object ||
+                !message.TryGetProperty("text", out var textProp) ||
+                textProp.ValueKind != JsonValueKind.String)
+            {
+                throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
+            }
+
+            return textProp.GetString() ?? "";
         }
+    }
 
-        var message = parts.EnumerateArray().LastOrDefault(p => p.TryGetProperty("text", out _) &&
-            !(p.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True));
-
-        if (message.ValueKind != JsonValueKind.Object ||
-            !message.TryGetProperty("text", out var textProp) ||
-            textProp.ValueKind != JsonValueKind.String)
+    private static async Task<string> ReadErrorExcerptAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
         {
-            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-        }
+            var raw = (await response.Content.ReadAsStringAsync(ct)).Trim();
+            if (string.IsNullOrEmpty(raw))
+            {
+                return ".";
+            }
 
-        return textProp.GetString() ?? "";
+            return $": {(raw.Length <= 300 ? raw : raw[..300])}";
+        }
+        catch
+        {
+            return ".";
+        }
     }
 
     private static DateOnly? ParseReceiptDate(string? rawDate)

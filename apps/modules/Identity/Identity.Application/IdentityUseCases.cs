@@ -315,7 +315,7 @@ public sealed class VerificationService(
 
             var purpose = reset ? "reset" : "register";
             await store.InvalidateActiveChallengesAsync(email, purpose, token);
-            var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+            var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
             var challengeId = Guid.NewGuid();
             await store.AddChallengeAsync(new Otp
             {

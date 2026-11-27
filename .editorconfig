@@ -12,3 +12,21 @@ indent_size = 4
 
 [*.cs]
 indent_size = 4
+# Pumo.Shared is an established C#-only namespace; VB.NET reserved keyword rule does not apply.
+dotnet_diagnostic.CA1716.severity = none
+# Standard DDD integration event handler suffix (IIntegrationEventHandler, FinancialNotificationEventHandler).
+dotnet_diagnostic.CA1711.severity = none
+# Preserve existing public service method signatures with optional trailing parameters after CancellationToken.
+dotnet_diagnostic.CA1068.severity = none
+# Allow standard structured ILogger calls on cold/error paths without LoggerMessage boilerplate.
+dotnet_diagnostic.CA1848.severity = none
+
+[**/Migrations/*.cs]
+# EF Core generated migrations emit inline column-name arrays.
+dotnet_diagnostic.CA1861.severity = none
+
+[tests/**/*.cs]
+# xUnit test names intentionally use underscores for scenario clarity.
+dotnet_diagnostic.CA1707.severity = none
+# Test fixture base classes expose protected test helpers.
+dotnet_diagnostic.CA1051.severity = none

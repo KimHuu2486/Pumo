@@ -1,6 +1,7 @@
 // Purpose: Implement EF Core persistence, heuristic NLP recognizer adapter and DI registration for Pumi.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Pumi;
@@ -13,15 +14,15 @@ public sealed class PumiDbContext(
     public DbSet<Draft> Drafts => Set<Draft>();
     public DbSet<PumiInteraction> Interactions => Set<PumiInteraction>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("pumi");
-        var draft = model.Entity<Draft>().ToTable("drafts");
+        modelBuilder.HasDefaultSchema("pumi");
+        var draft = modelBuilder.Entity<Draft>().ToTable("drafts");
         draft.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         draft.HasIndex(x => x.TransactionId).IsUnique();
         draft.HasIndex(x => new { x.UserId, x.BusinessDate });
 
-        var interaction = model.Entity<PumiInteraction>().ToTable("interactions");
+        var interaction = modelBuilder.Entity<PumiInteraction>().ToTable("interactions");
         interaction.Property(x => x.Kind)
             .HasConversion(kind => PumiInteractionKindCodes.Format(kind), code => PumiInteractionKindCodes.Parse(code));
         interaction.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
@@ -100,7 +101,15 @@ public static class PumiModule
             {
                 client.BaseAddress = new Uri($"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(trimmedModel)}:generateContent");
                 client.DefaultRequestHeaders.Add("x-goog-api-key", trimmedKey);
-                client.Timeout = TimeSpan.FromSeconds(20);
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("Pumo-Api/1.0");
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            }).AddStandardResilienceHandler(options =>
+            {
+                options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(20);
+                options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(20);
+                options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(45);
+                // Non-idempotent billable AI POST: fail fast and let the caller retry with the same requestId.
+                options.Retry.ShouldHandle = _ => ValueTask.FromResult(false);
             });
             services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
             services.AddScoped<IReceiptRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());

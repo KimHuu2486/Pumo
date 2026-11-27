@@ -17,19 +17,19 @@ public sealed class RecurringDbContext(
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<Occurrence> Occurrences => Set<Occurrence>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("recurring");
-        model.Entity<Schedule>().ToTable("schedules").Property(x => x.Status)
+        modelBuilder.HasDefaultSchema("recurring");
+        modelBuilder.Entity<Schedule>().ToTable("schedules").Property(x => x.Status)
             .HasConversion(status => ScheduleStatusCodes.Format(status), code => ScheduleStatusCodes.Parse(code))
             .HasDefaultValue(ScheduleStatus.Active);
-        model.Entity<Schedule>().HasIndex(x => new { x.UserId, x.Status });
-        model.Entity<Schedule>().HasIndex(x => new { x.Status, x.NextDueOn });
-        model.Entity<Occurrence>().ToTable("occurrences");
-        model.Entity<Occurrence>().HasIndex(x => new { x.ScheduleId, x.DueOn }).IsUnique();
-        model.Entity<Occurrence>().HasIndex(x => new { x.UserId, x.DueOn });
-        model.Entity<Occurrence>().HasIndex(x => x.TransactionId).IsUnique();
-        model.Entity<Occurrence>().HasOne<Schedule>().WithMany().HasForeignKey(x => x.ScheduleId);
+        modelBuilder.Entity<Schedule>().HasIndex(x => new { x.UserId, x.Status });
+        modelBuilder.Entity<Schedule>().HasIndex(x => new { x.Status, x.NextDueOn });
+        modelBuilder.Entity<Occurrence>().ToTable("occurrences");
+        modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.ScheduleId, x.DueOn }).IsUnique();
+        modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.UserId, x.DueOn });
+        modelBuilder.Entity<Occurrence>().HasIndex(x => x.TransactionId).IsUnique();
+        modelBuilder.Entity<Occurrence>().HasOne<Schedule>().WithMany().HasForeignKey(x => x.ScheduleId);
     }
 }
 

@@ -2,9 +2,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
+using Polly;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Ledger;
@@ -19,11 +23,11 @@ public sealed class LedgerDbContext(
     public DbSet<LedgerEntry> Entries => Set<LedgerEntry>();
     public DbSet<BankConnection> BankConnections => Set<BankConnection>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("ledger");
+        modelBuilder.HasDefaultSchema("ledger");
 
-        var source = model.Entity<SourceWallet>();
+        var source = modelBuilder.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
         source.HasAlternateKey(x => new { x.UserId, x.Id });
@@ -31,12 +35,12 @@ public sealed class LedgerDbContext(
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
         source.HasIndex(x => new { x.Provider, x.ProviderAccountId }).IsUnique();
 
-        var purpose = model.Entity<PurposeWallet>();
+        var purpose = modelBuilder.Entity<PurposeWallet>();
         purpose.ToTable("purpose_wallets");
         purpose.HasAlternateKey(x => new { x.UserId, x.Id });
         purpose.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique();
 
-        var entry = model.Entity<LedgerEntry>();
+        var entry = modelBuilder.Entity<LedgerEntry>();
         entry.HasQueryFilter(x => !x.IsDeleted);
         entry.ToTable("transactions", table =>
         {
@@ -53,7 +57,7 @@ public sealed class LedgerDbContext(
         entry.HasOne<PurposeWallet>().WithMany().HasForeignKey(x => new { x.UserId, x.PurposeWalletId })
             .HasPrincipalKey(x => new { x.UserId, x.Id }).OnDelete(DeleteBehavior.Restrict);
 
-        var connection = model.Entity<BankConnection>();
+        var connection = modelBuilder.Entity<BankConnection>();
         connection.ToTable("bank_connections");
         connection.HasIndex(x => new { x.UserId, x.Provider }).IsUnique();
         connection.HasIndex(x => new { x.Provider, x.WebhookSecret }).IsUnique();
@@ -247,6 +251,26 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
     public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) =>
         db.Entries.AnyAsync(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId, ct);
 
+    public async Task<HashSet<string>> FindExistingProviderEventIdsAsync(
+        Guid walletId,
+        IReadOnlyCollection<string> providerEventIds,
+        CancellationToken ct)
+    {
+        if (providerEventIds.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var existing = await db.Entries.AsNoTracking()
+            .Where(x => x.SourceWalletId == walletId &&
+                        x.ProviderEventId != null &&
+                        providerEventIds.Contains(x.ProviderEventId))
+            .Select(x => x.ProviderEventId!)
+            .ToListAsync(ct);
+
+        return existing.ToHashSet(StringComparer.Ordinal);
+    }
+
     public Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct) =>
         db.Entries.AnyAsync(x => x.UserId == userId && x.TransferId == transferId && !x.IsExpense && x.SourceWalletId == toWalletId, ct);
 
@@ -334,10 +358,8 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
         long openingBalanceVnd,
         CancellationToken ct)
     {
-        using var response = await client.PostAsJsonAsync(
-            "/institutions/accounts",
-            new { institution, name, openingBalanceVnd, ownerId },
-            ct);
+        using var response = await SendResilientAsync(
+            () => client.PostAsJsonAsync("/institutions/accounts", new { institution, name, openingBalanceVnd, ownerId }, ct));
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             throw new LedgerRuleException("Kiểm tra tổ chức, tên và số dư ban đầu.");
@@ -348,8 +370,12 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
             ?? throw new HttpRequestException("XePay returned an empty account.");
     }
 
-    public async Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct) =>
-        await client.GetFromJsonAsync<List<LinkedAccount>>("/gateway/accounts", ct) ?? [];
+    public async Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct)
+    {
+        using var response = await SendResilientAsync(() => client.GetAsync("/gateway/accounts", ct));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<LinkedAccount>>(ct) ?? [];
+    }
 
     public async Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct)
     {
@@ -358,7 +384,7 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
             throw new LedgerRuleException("Chọn tài khoản XePay.");
         }
 
-        using var response = await client.GetAsync($"/gateway/accounts/{Uri.EscapeDataString(id)}", ct);
+        using var response = await SendResilientAsync(() => client.GetAsync($"/gateway/accounts/{Uri.EscapeDataString(id)}", ct));
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             throw new LedgerRuleException("Không tìm thấy tài khoản XePay.");
@@ -369,13 +395,32 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
             ?? throw new HttpRequestException("XePay returned an empty snapshot.");
     }
 
-    public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) =>
-        await client.GetFromJsonAsync<List<BankMovement>>($"/gateway/accounts/{Uri.EscapeDataString(id)}/movements", ct) ?? [];
+    public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct)
+    {
+        using var response = await SendResilientAsync(
+            () => client.GetAsync($"/gateway/accounts/{Uri.EscapeDataString(id)}/movements", ct));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<BankMovement>>(ct) ?? [];
+    }
+
+    private static async Task<HttpResponseMessage> SendResilientAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            throw new HttpRequestException("XePay upstream request failed or timed out.", error);
+        }
+    }
 }
 
 /// <summary>DI registration entry point for the Ledger bounded context.</summary>
 public static class LedgerModule
 {
+    private const string OutboundUserAgent = "Pumo-Api/1.0";
+
     public static IServiceCollection AddLedgerModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<LedgerDbContext>("ledger");
@@ -398,8 +443,12 @@ public static class LedgerModule
         services.AddHttpClient<XePayGateway>(client =>
         {
             client.BaseAddress = new Uri(resolvedBase);
-            client.Timeout = TimeSpan.FromSeconds(5);
-        });
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(OutboundUserAgent);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).AddStandardResilienceHandler(options => ConfigureIdempotentReadResilience(
+            options,
+            attemptTimeout: TimeSpan.FromSeconds(5),
+            totalTimeout: TimeSpan.FromSeconds(12)));
         services.AddTransient<IBankGateway>(sp => sp.GetRequiredService<XePayGateway>());
         services.AddTransient<IBankSimulatorGateway>(sp => sp.GetRequiredService<XePayGateway>());
         return services;
@@ -414,10 +463,34 @@ public static class LedgerModule
         services.AddSingleton<ITokenProtector>(_ => new AesGcmTokenProtector(tokenEncryptionKey));
         services.AddHttpClient<SePayOAuthClient>(client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(15);
-        });
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(OutboundUserAgent);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).AddStandardResilienceHandler(options => ConfigureIdempotentReadResilience(
+            options,
+            attemptTimeout: TimeSpan.FromSeconds(10),
+            totalTimeout: TimeSpan.FromSeconds(20)));
         services.AddTransient<ISePayOAuthClient>(sp => sp.GetRequiredService<SePayOAuthClient>());
         return services;
+    }
+
+    private static void ConfigureIdempotentReadResilience(
+        HttpStandardResilienceOptions options,
+        TimeSpan attemptTimeout,
+        TimeSpan totalTimeout)
+    {
+        options.AttemptTimeout.Timeout = attemptTimeout;
+        options.TotalRequestTimeout.Timeout = totalTimeout;
+        options.CircuitBreaker.SamplingDuration = TimeSpan.FromTicks(Math.Max(attemptTimeout.Ticks * 2, TimeSpan.FromSeconds(30).Ticks));
+        options.Retry.MaxRetryAttempts = 2;
+        options.Retry.Delay = TimeSpan.FromMilliseconds(300);
+        options.Retry.BackoffType = DelayBackoffType.Exponential;
+        options.Retry.UseJitter = true;
+        options.Retry.ShouldHandle = args =>
+        {
+            var method = args.Outcome.Result?.RequestMessage?.Method ?? args.Context.GetRequestMessage()?.Method;
+            var isIdempotentRead = method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options;
+            return ValueTask.FromResult(isIdempotentRead && HttpClientResiliencePredicates.IsTransient(args.Outcome));
+        };
     }
 }
 

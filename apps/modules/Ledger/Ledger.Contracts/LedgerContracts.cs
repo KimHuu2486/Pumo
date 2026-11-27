@@ -62,15 +62,26 @@ public sealed record RecordManualEntryCommand(
     string? Note,
     Guid? GoalId = null);
 
-/// <summary>Integration event raised whenever a user's wallet balances, entries, budgets or goals change.</summary>
+/// <summary>Public projection of an external bank or e-wallet account available for linking.</summary>
+public sealed record BankAccountSummary(
+    string Id,
+    string Name,
+    long BalanceVnd,
+    DateTimeOffset AsOf,
+    bool HasAuthoritativeBalance = true);
+
+/// <summary>Integration event raised when a source wallet is archived or deleted.</summary>
 public sealed record SourceWalletArchivedEvent(Guid UserId, Guid WalletId, bool RemovedBalance) : IIntegrationEvent;
 
+/// <summary>Port exposing the active budget period boundary to source-wallet reconciliation logic.</summary>
 public interface IWalletBudgetCalendar
 {
+    /// <summary>Returns the end timestamp of the owner's current or next budget period, if any.</summary>
     Task<DateTimeOffset?> CurrentPeriodEndAsync(Guid owner, CancellationToken ct);
 }
 
-public sealed record FinancialStateChangedEvent(Guid UserId) : IIntegrationEvent;
+/// <summary>Coalesced integration event raised whenever a user's wallet balances, entries, budgets or goals change.</summary>
+public sealed record FinancialStateChangedEvent(Guid UserId) : ICoalescedIntegrationEvent;
 
 /// <summary>Integration event raised when a manual ledger entry is soft-deleted so dependent links can be cleared.</summary>
 public sealed record LedgerEntryRemovedEvent(Guid UserId, Guid EntryId) : IIntegrationEvent;
