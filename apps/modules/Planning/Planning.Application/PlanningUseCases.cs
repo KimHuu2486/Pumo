@@ -438,8 +438,112 @@ public sealed class BudgetPlanProcessor(
 {
     public DateOnly Today => BusinessCalendar.Today(clock);
 
+    /// <summary>Opens the current planned period and grants available funds in priority order atomically.</summary>
     public Task<PeriodSummary?> ProcessAsync(Guid owner, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.BudgetPlanProcessor.ProcessAsync");
+        unitOfWork.ExecuteInTransactionAsync<PeriodSummary?>(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
+            var today = Today;
+            var plan = await planning.GetPlanAsync(owner, today, token);
+            if (plan is null)
+            {
+                return null;
+            }
+
+            var periods = await planning.ListPeriodsAsync(owner, token);
+            var current = periods.FirstOrDefault(x => x.StartOn <= today && today < x.EndOnExclusive);
+            if (current is not null)
+            {
+                return current;
+            }
+
+            var start = plan.EffectiveFrom;
+            var previous = periods.FirstOrDefault(x => x.EndOnExclusive <= today);
+            var cadence = plan.Cadence;
+            var offset = cadence == "week"
+                ? (today.DayNumber - start.DayNumber) / 7
+                : (today.Year - start.Year) * 12 + today.Month - start.Month;
+            if (cadence == "month" && start.AddMonths(offset) > today)
+            {
+                offset--;
+            }
+
+            var periodStart = cadence == "week" ? start.AddDays(offset * 7) : start.AddMonths(offset);
+            if (previous is not null && previous.EndOnExclusive > periodStart)
+            {
+                periodStart = previous.EndOnExclusive;
+            }
+
+            var end = cadence == "week" ? start.AddDays((offset + 1) * 7) : start.AddMonths(offset + 1);
+            var upcomingPlan = await planning.GetPlanAsync(owner, null, token);
+            if (upcomingPlan is not null && today < upcomingPlan.EffectiveFrom && upcomingPlan.EffectiveFrom < end)
+            {
+                end = upcomingPlan.EffectiveFrom;
+            }
+
+            var nextManualPeriod = periods.Where(x => x.StartOn > today).OrderBy(x => x.StartOn).FirstOrDefault();
+            if (nextManualPeriod is not null && nextManualPeriod.StartOn < end)
+            {
+                end = nextManualPeriod.StartOn;
+            }
+
+            var period = await planning.CreatePeriodAsync(owner, periodStart, end, token);
+            var balance = await ledgerQueries.GetConfirmedBalanceAsync(owner, token);
+            var spent = await ledgerQueries.GetPurposeSpendingAsync(owner, periodStart, end, token);
+
+            foreach (var rule in plan.Items.Where(x => x.Auto).OrderBy(x => x.Priority))
+            {
+                var planned = rule.Amount;
+                if (rule.TargetType == "purpose")
+                {
+                    if (!await ledgerQueries.IsPurposeActiveAsync(owner, rule.TargetId, token))
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    var goal = await goals.FindActiveSummaryAsync(owner, rule.TargetId, token);
+                    if (goal is null)
+                    {
+                        continue;
+                    }
+
+                    var remainingNeed = (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd;
+                    planned = remainingNeed <= 0 ? 0L : (long)Int128.Min(planned, remainingNeed);
+                }
+
+                var budget = await planning.SummarizeAsync(period, balance, await goals.ReservedAsync(owner, token), spent, token);
+                var granted = Math.Min(planned, budget.AvailableVnd);
+                var requestId = Guid.NewGuid();
+                if (granted > 0 && rule.TargetType == "purpose")
+                {
+                    await planning.ChangeAllocationAsync(budget, requestId, null, rule.TargetId, granted, token);
+                }
+
+                if (granted > 0 && rule.TargetType == "goal")
+                {
+                    await goals.ChangeSavingsAsync(owner, rule.TargetId, requestId, granted, budget.AvailableVnd, token);
+                }
+
+                await planning.RecordAutomaticGrantAsync(period.Id, requestId, rule, planned, granted, token);
+            }
+
+            var grants = await planning.AutomaticHistoryAsync(owner, period.Id, token);
+            var missing = grants.Sum(x => x.PlannedVnd - x.GrantedVnd);
+            await notifications.PublishAsync(new NotificationRequest(
+                owner,
+                NotificationKinds.AllocationShortfall,
+                $"allocation:{period.Id}",
+                "Phân bổ đầu kỳ thiếu tiền",
+                $"Kỳ này còn thiếu {missing:N0} đ so với kế hoạch.",
+                "budget-period",
+                period.Id,
+                missing > 0), token);
+
+            events.Publish(new FinancialStateChangedEvent(owner));
+            return period;
+        }, ct: ct);
 }
 
 /// <summary>Application workflow orchestrating cross-module budget and savings goal commands via Contracts.</summary>
@@ -453,17 +557,45 @@ public sealed class PlanningWorkflow(
     TimeProvider clock,
     IIntegrationEventPublisher events)
 {
+    /// <summary>Validates active plan targets and saves the plan within the owner transaction.</summary>
     public Task<BudgetPlan> SavePlanAsync(Guid ownerId, BudgetPlan plan, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.SavePlanAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await planning.SavePlanAsync(ownerId, plan, processor.Today, token);
+            foreach (var item in plan.Items)
+            {
+                var eligible = item.TargetType == "purpose"
+                    ? await ledgerQueries.IsPurposeActiveAsync(ownerId, item.TargetId, token)
+                    : await goals.IsGoalActiveAsync(ownerId, item.TargetId, token);
+                if (!eligible)
+                {
+                    throw new PlanningRuleException("Chọn ví mục đích hoặc mục tiêu đang hoạt động.");
+                }
+            }
 
-    public async Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default) =>
-        await unitOfWork.ExecuteInTransactionAsync(async token =>
+            events.Publish(new FinancialStateChangedEvent(ownerId));
+            return plan;
+        }, ct: ct);
+
+    /// <summary>Processes the current planned period or creates the requested period atomically.</summary>
+    public async Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default)
+    {
+        var end = PlanningService.PeriodEnd(startOn, cycle);
+        if (startOn <= processor.Today && processor.Today < end &&
+            await processor.ProcessAsync(ownerId, ct) is { } current)
+        {
+            return current;
+        }
+
+        return await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
             var created = await planning.CreatePeriodAsync(ownerId, startOn, cycle, token);
             events.Publish(new FinancialStateChangedEvent(ownerId));
             return created;
         }, ct: ct);
+    }
 
     public Task<BudgetSummary> ReadBudgetAsync(Guid ownerId, Guid periodId, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(
@@ -493,6 +625,7 @@ public sealed class PlanningWorkflow(
             return await SummarizePeriodAsync(ownerId, periodId, token);
         }, ct: ct);
 
+    /// <summary>Updates goal details while holding the owner lock.</summary>
     public Task<GoalSummary> UpdateGoalAsync(
         Guid ownerId,
         Guid goalId,
@@ -501,15 +634,41 @@ public sealed class PlanningWorkflow(
         CancellationToken ct = default,
         string? color = null,
         string? icon = null) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.UpdateGoalAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            return await goals.UpdateAsync(ownerId, goalId, name, targetVnd, token, color, icon);
+        }, ct: ct);
 
+    /// <summary>Changes goal savings using funds available after current budget reservations.</summary>
     public Task<GoalSummary> ChangeGoalSavingsAsync(
         Guid ownerId,
         Guid goalId,
         Guid requestId,
         long amountVnd,
         CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.ChangeGoalSavingsAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            var today = BusinessCalendar.Today(clock);
+            var periods = await planning.ListPeriodsAsync(ownerId, token);
+            var activePeriod = periods.SingleOrDefault(period => period.StartOn <= today && today < period.EndOnExclusive);
+
+            long availableVnd;
+            if (activePeriod is null)
+            {
+                var confirmedBalanceVnd = await ledgerQueries.GetConfirmedBalanceAsync(ownerId, token);
+                var reservedVnd = await goals.ReservedAsync(ownerId, token);
+                availableVnd = Math.Max(0, confirmedBalanceVnd - reservedVnd);
+            }
+            else
+            {
+                var budget = await SummarizePeriodAsync(ownerId, activePeriod.Id, token);
+                availableVnd = budget.AvailableVnd;
+            }
+
+            return await goals.ChangeSavingsAsync(ownerId, goalId, requestId, amountVnd, availableVnd, token);
+        }, ct: ct);
 
     public Task<GoalExpenseSummary> RecordGoalExpenseAsync(
         Guid ownerId,
@@ -529,12 +688,24 @@ public sealed class PlanningWorkflow(
             return await goals.ApplyGoalExpenseInTransactionAsync(ownerId, goalId, entry.Id, entry.AmountVnd, token);
         }, ct: ct);
 
+    /// <summary>Closes a goal and releases its remaining savings atomically.</summary>
     public Task<GoalSummary> CloseGoalAsync(Guid ownerId, Guid goalId, bool completed, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.CloseGoalAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            return await goals.CloseAsync(ownerId, goalId, completed, token);
+        }, ct: ct);
 
+    /// <summary>Assigns a linked ledger expense to a goal and records its savings split atomically.</summary>
     public Task<GoalExpenseSummary> AssignLinkedExpenseAsync(Guid ownerId, Guid goalId, Guid entryId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.AssignLinkedExpenseAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            var entry = await ledgerCommands.AssignGoalInTransactionAsync(ownerId, entryId, goalId, token);
+            return await goals.ApplyGoalExpenseInTransactionAsync(ownerId, goalId, entry.Id, entry.AmountVnd, token);
+        }, ct: ct);
 
+    /// <summary>Updates a manual goal expense and its ledger entry within one transaction.</summary>
     public Task<GoalExpenseSummary> UpdateGoalExpenseAsync(
         Guid ownerId,
         Guid goalId,
@@ -544,10 +715,22 @@ public sealed class PlanningWorkflow(
         Guid? sourceWalletId = null,
         DateTimeOffset? occurredAt = null,
         string? note = null) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.UpdateGoalExpenseAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await ledgerCommands.AdjustManualGoalExpenseInTransactionAsync(
+                ownerId, entryId, goalId, amountVnd, remove: false, token, sourceWalletId, occurredAt, note);
+            return await goals.AdjustExpenseAsync(ownerId, goalId, entryId, amountVnd, token);
+        }, ct: ct);
 
+    /// <summary>Removes a manual goal expense and refunds its savings within one transaction.</summary>
     public Task RemoveGoalExpenseAsync(Guid ownerId, Guid goalId, Guid entryId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Planning.PlanningWorkflow.RemoveGoalExpenseAsync");
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await ledgerCommands.AdjustManualGoalExpenseInTransactionAsync(ownerId, entryId, goalId, 0, remove: true, token);
+            await goals.AdjustExpenseAsync(ownerId, goalId, entryId, 0, token);
+        }, ct: ct);
 
     private async Task<BudgetSummary> SummarizePeriodAsync(Guid userId, Guid periodId, CancellationToken ct)
     {
@@ -569,12 +752,13 @@ public sealed class FinancialNotificationEventHandler(
     INotificationPublisher notifications,
     TimeProvider clock) : IIntegrationEventHandler<FinancialStateChangedEvent>
 {
+    /// <summary>Resolves unclassified notifications and publishes current budget threshold and shortfall notifications.</summary>
     public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
     {
         var userId = integrationEvent.UserId;
         if (await ledgerQueries.CountUnclassifiedEntriesAsync(userId, ct) == 0)
         {
-            await TryNotifyAsync(() => notifications.ResolveAsync(userId, "unclassified", userId, ct));
+            await notifications.ResolveAsync(userId, "unclassified", userId, ct);
         }
 
         var today = BusinessCalendar.Today(clock);
@@ -598,7 +782,7 @@ public sealed class FinancialNotificationEventHandler(
                            item.SpentVnd < item.AllocatedVnd;
                 var exceeded = item.SpentVnd > 0 && item.SpentVnd >= item.AllocatedVnd;
 
-                await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(
+                await notifications.PublishAsync(new NotificationRequest(
                     userId,
                     NotificationKinds.BudgetNear,
                     $"budget:{period.Id}:{item.PurposeId}:near",
@@ -606,9 +790,9 @@ public sealed class FinancialNotificationEventHandler(
                     $"{name}: đã dùng {item.SpentVnd:N0} đ / {item.AllocatedVnd:N0} đ.",
                     "purpose",
                     item.PurposeId,
-                    near), ct));
+                    near), ct);
 
-                await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(
+                await notifications.PublishAsync(new NotificationRequest(
                     userId,
                     NotificationKinds.BudgetExceeded,
                     $"budget:{period.Id}:{item.PurposeId}:exceeded",
@@ -616,10 +800,10 @@ public sealed class FinancialNotificationEventHandler(
                     $"{name}: đã dùng {item.SpentVnd:N0} đ / {item.AllocatedVnd:N0} đ.",
                     "purpose",
                     item.PurposeId,
-                    exceeded), ct));
+                    exceeded), ct);
             }
 
-            await TryNotifyAsync(() => notifications.PublishAsync(new NotificationRequest(
+            await notifications.PublishAsync(new NotificationRequest(
                 userId,
                 NotificationKinds.FundsShortfall,
                 $"funds:{period.Id}",
@@ -627,19 +811,7 @@ public sealed class FinancialNotificationEventHandler(
                 $"Kế hoạch hiện tại thiếu {budget.ShortfallVnd:N0} đ. Mở Ngân sách để điều chỉnh.",
                 "budget-period",
                 period.Id,
-                budget.ShortfallVnd > 0), ct));
-        }
-    }
-
-    private static async Task TryNotifyAsync(Func<Task> action)
-    {
-        try
-        {
-            await action();
-        }
-        catch (NotImplementedException)
-        {
-            // Notifications module may still be scaffolded on main; do not abort Ledger/Pumi commits for unimplemented notification handlers.
+                budget.ShortfallVnd > 0), ct);
         }
     }
 }
@@ -653,15 +825,72 @@ public sealed class ReclaimAllocationOnPurposePausedHandler(
     ILedgerQueryFacade ledgerQueries,
     TimeProvider clock) : IIntegrationEventHandler<PurposeWalletPausedEvent>
 {
-    public Task HandleAsync(PurposeWalletPausedEvent integrationEvent, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.ReclaimAllocationOnPurposePausedHandler.HandleAsync");
+    /// <summary>Reclaims unspent allocations from a paused purpose wallet in the current period.</summary>
+    public async Task HandleAsync(PurposeWalletPausedEvent integrationEvent, CancellationToken ct = default)
+    {
+        var userId = integrationEvent.UserId;
+        var today = BusinessCalendar.Today(clock);
+        var periods = await planning.ListPeriodsAsync(userId, ct);
+        var openPeriod = periods.FirstOrDefault(x => x.StartOn <= today && today < x.EndOnExclusive);
+        if (openPeriod is null)
+        {
+            return;
+        }
+
+        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
+        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
+        var reserved = await goals.ReservedAsync(userId, ct);
+        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        var remaining = budget.Lines.SingleOrDefault(x => x.PurposeId == integrationEvent.PurposeId)?.RemainingVnd ?? 0;
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        await planning.ChangeAllocationAsync(
+            budget,
+            Guid.NewGuid(),
+            from: integrationEvent.PurposeId,
+            to: null,
+            amount: remaining,
+            ct);
+    }
 }
 
+/// <summary>Rebalances budget and goal reservations when source wallet funds are archived.</summary>
 public sealed class RebalanceOnSourceArchive(PlanningService planning, GoalService goals,
     ILedgerQueryFacade ledger, TimeProvider clock) : IIntegrationEventHandler<SourceWalletArchivedEvent>
 {
-    public Task HandleAsync(SourceWalletArchivedEvent change, CancellationToken ct = default)
-    =>
-        throw new NotImplementedException("TODO: Pumo.Planning.RebalanceOnSourceArchive.HandleAsync");
+    /// <summary>Releases reservations in plan priority order when archived funds leave the confirmed balance.</summary>
+    public async Task HandleAsync(SourceWalletArchivedEvent change, CancellationToken ct = default)
+    {
+        if (!change.RemovedBalance) return;
+        var owner = change.UserId;
+        var today = BusinessCalendar.Today(clock);
+        var period = (await planning.ListPeriodsAsync(owner, ct)).FirstOrDefault(p => p.StartOn <= today && today < p.EndOnExclusive);
+        var balance = await ledger.GetConfirmedBalanceAsync(owner, ct);
+        var saved = await goals.ListAsync(owner, ct);
+        BudgetSummary? budget = null;
+        if (period is not null)
+        {
+            var spent = await ledger.GetPurposeSpendingAsync(owner, period.StartOn, period.EndOnExclusive, ct);
+            budget = await planning.SummarizeAsync(period, balance, saved.Sum(x => x.SavedVnd), spent, ct);
+        }
+
+        var plan = await planning.GetPlanAsync(owner, today, ct);
+        var priorities = plan?.Items.ToDictionary(x => x.TargetId, x => x.Priority) ?? [];
+        var reservations = saved.Where(x => x.SavedVnd > 0).Select(x => (x.Id, Amount: x.SavedVnd, Goal: true))
+            .Concat((budget?.Lines ?? []).Where(x => x.RemainingVnd > 0).Select(x => (Id: x.PurposeId, Amount: x.RemainingVnd, Goal: false)))
+            .OrderBy(x => priorities.GetValueOrDefault(x.Id, int.MaxValue)).ThenBy(x => x.Id);
+        foreach (var item in reservations)
+        {
+            var keep = Math.Min(item.Amount, Math.Max(0, balance));
+            balance -= keep;
+            if (keep == item.Amount) continue;
+            if (item.Goal)
+                await goals.ChangeSavingsAsync(owner, item.Id, Guid.NewGuid(), keep - item.Amount, 0, ct);
+            else
+                await planning.ChangeAllocationAsync(budget!, Guid.NewGuid(), item.Id, null, item.Amount - keep, ct);
+        }
+    }
 }
