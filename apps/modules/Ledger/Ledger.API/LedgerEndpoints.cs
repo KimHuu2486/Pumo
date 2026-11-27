@@ -300,8 +300,49 @@ public static class SePayEndpoints
             }
         });
 
-        routes.MapGet("/status", (ClaimsPrincipal principal, SePayConnectionService connections, CancellationToken ct) =>
-            connections.GetStatusAsync(RequestOwner.GetId(principal), xePayEnabled, ct));
+        routes.MapGet("/status", async (
+            HttpContext httpContext,
+            ClaimsPrincipal principal,
+            SePayConnectionService connections,
+            WalletService wallets,
+            BankSynchronization bank,
+            CancellationToken ct) =>
+        {
+            var ownerId = RequestOwner.GetId(principal);
+            var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request);
+            using var healCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            healCts.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                var newlyHealed = await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
+                if (newlyHealed)
+                {
+                    var userWallets = await wallets.ListWalletsAsync(ownerId, healCts.Token);
+                    var gateway = connections.CreateUserGateway(ownerId);
+                    foreach (var wallet in userWallets.Where(w =>
+                                 w.ArchivedAt is null &&
+                                 w.DeletedAt is null &&
+                                 string.Equals(w.Provider, Provider, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        try
+                        {
+                            await bank.SynchronizeAsync(ownerId, wallet.Id, Provider, gateway, healCts.Token);
+                        }
+                        catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+                                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+                        {
+                            // Best-effort passive backfill after healing webhook registration.
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Keep GET /status responsive when upstream SePay healing exceeds the 5-second budget.
+            }
+
+            return await connections.GetStatusAsync(ownerId, xePayEnabled, ct);
+        });
 
         routes.MapPost("/oauth/start", (
             ClaimsPrincipal principal,
@@ -390,6 +431,7 @@ public static class SePayEndpoints
         });
 
         routes.MapPost("/links", async (
+            HttpContext httpContext,
             ClaimsPrincipal principal,
             LinkXePayRequest request,
             SePayConnectionService connections,
@@ -412,13 +454,20 @@ public static class SePayEndpoints
             var gateway = connections.CreateUserGateway(ownerId);
             var account = await gateway.ReadAccountAsync(request.AccountId, ct);
 
-            return TypedResults.Ok(await bank.LinkAsync(
+            var linked = await bank.LinkAsync(
                 ownerId, Provider, account, ct,
                 request.ExistingWalletId, request.Name, request.ExpectedManualBalanceVnd,
-                request.InitialBalanceVnd));
+                request.InitialBalanceVnd);
+            await connections.EnsureWebhookRegisteredAsync(
+                ownerId,
+                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request),
+                ct,
+                forceRefresh: true);
+            return TypedResults.Ok(linked);
         });
 
         routes.MapPost("/links/{walletId:guid}/sync", async (
+            HttpContext httpContext,
             ClaimsPrincipal principal,
             Guid walletId,
             SePayConnectionService connections,
@@ -433,6 +482,10 @@ public static class SePayEndpoints
             }
 
             var ownerId = RequestOwner.GetId(principal);
+            await connections.EnsureWebhookRegisteredAsync(
+                ownerId,
+                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request),
+                ct);
             var gateway = connections.CreateUserGateway(ownerId);
             try
             {
