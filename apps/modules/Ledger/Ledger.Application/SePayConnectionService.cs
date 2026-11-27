@@ -1,4 +1,6 @@
-// Purpose: Define the application service contract for per-user SePay OAuth 2.0 connections, token refresh and webhook verification.
+// Purpose: Manage per-user SePay OAuth 2.0 connections, token refresh, user-scoped bank gateways and per-user webhook verification.
+using System.Security.Cryptography;
+using System.Text;
 using Pumo.BuildingBlocks;
 
 namespace Pumo.Ledger;
@@ -11,14 +13,98 @@ public sealed class SePayConnectionService(
     ITokenProtector? protector = null,
     ISePayOAuthClient? oauthClient = null)
 {
+    /// <summary>Identifies the SePay bank connection provider.</summary>
     public const string Provider = "sepay";
+    private const int ConnectionLockNamespace = 14;
 
     /// <summary>Gets whether server-side SePay OAuth 2.0 credentials and token encryption are configured.</summary>
     public bool IsConfigured => oauthClient is not null && protector is not null;
 
     /// <summary>Reads the SePay connection status for the specified account.</summary>
-    public Task<SePayConnectionStatus> GetStatusAsync(Guid userId, bool xePayEnabled, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.SePayConnectionService.GetStatusAsync");
+    public async Task<SePayConnectionStatus> GetStatusAsync(Guid userId, bool xePayEnabled, CancellationToken ct = default)
+    {
+        var connection = await store.FindBankConnectionAsync(userId, Provider, ct);
+        return new SePayConnectionStatus(
+            OAuthEnabled: IsConfigured,
+            XePayEnabled: xePayEnabled,
+            Connected: connection is not null,
+            ConnectedAt: connection?.ConnectedAt,
+            WebhookRegistered: !string.IsNullOrWhiteSpace(connection?.RemoteWebhookId));
+    }
+
+    /// <summary>Registers or refreshes an HTTPS webhook and reports whether a missing registration was healed.</summary>
+    public async Task<bool> EnsureWebhookRegisteredAsync(
+        Guid userId,
+        string? publicWebhookBaseUrl,
+        CancellationToken ct = default,
+        bool forceRefresh = false)
+    {
+        if (!IsConfigured ||
+            string.IsNullOrWhiteSpace(publicWebhookBaseUrl) ||
+            !Uri.TryCreate(publicWebhookBaseUrl.Trim(), UriKind.Absolute, out var baseUri) ||
+            !string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+        if (existing is null)
+        {
+            return false;
+        }
+
+        var wasMissing = string.IsNullOrWhiteSpace(existing.RemoteWebhookId);
+        if (!wasMissing && !forceRefresh)
+        {
+            return false;
+        }
+
+        string accessToken;
+        try
+        {
+            accessToken = await GetValidAccessTokenAsync(userId, ct);
+        }
+        catch (LedgerRuleException)
+        {
+            return false;
+        }
+
+        var webhookSecret = !string.IsNullOrWhiteSpace(existing.WebhookSecret)
+            ? existing.WebhookSecret
+            : Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var webhookUrl = $"{baseUri.AbsoluteUri.TrimEnd('/')}/api/v1/sepay/webhook/{userId}";
+
+        string? remoteWebhookId;
+        try
+        {
+            remoteWebhookId = await oauthClient!.EnsureWebhookAsync(accessToken, webhookUrl, webhookSecret, ct);
+        }
+        catch (Exception error) when (error is HttpRequestException ||
+                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(remoteWebhookId))
+        {
+            return false;
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            var current = await store.FindBankConnectionAsync(userId, Provider, token);
+            if (current is not null)
+            {
+                current.WebhookSecret = webhookSecret;
+                current.RemoteWebhookId = remoteWebhookId;
+                current.UpdatedAt = clock.GetUtcNow();
+                await store.SaveChangesAsync(token);
+            }
+        }, ct: ct);
+
+        return wasMissing;
+    }
 
     /// <summary>Builds the SePay OAuth 2.0 authorization URL for the popup flow.</summary>
     public string BuildAuthorizeUrl(string redirectUri, string state)
@@ -28,22 +114,194 @@ public sealed class SePayConnectionService(
     }
 
     /// <summary>Exchanges an OAuth authorization code for encrypted per-user tokens and registers a per-user webhook when HTTPS base URL is configured.</summary>
-    public Task<SePayConnectionStatus> CompleteOAuthAsync(
+    public async Task<SePayConnectionStatus> CompleteOAuthAsync(
         Guid userId,
         string code,
         string redirectUri,
         string? publicWebhookBaseUrl,
         bool xePayEnabled,
-        CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.SePayConnectionService.CompleteOAuthAsync");
+        CancellationToken ct = default)
+    {
+        EnsureConfigured();
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            throw new LedgerRuleException("Thiếu mã xác thực OAuth từ SePay.");
+        }
 
-    /// <summary>Removes the stored SePay OAuth 2.0 connection for the specified user.</summary>
-    public Task DisconnectAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.SePayConnectionService.DisconnectAsync");
+        // Perform external OAuth code exchange outside DB transactions/locks.
+        var tokens = await oauthClient!.ExchangeCodeAsync(code.Trim(), redirectUri, ct);
 
-    /// <summary>Returns a valid decrypted access token for the user, refreshing automatically when near expiry.</summary>
-    public Task<string> GetValidAccessTokenAsync(Guid userId, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.SePayConnectionService.GetValidAccessTokenAsync");
+        var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var webhookSecret = !string.IsNullOrWhiteSpace(existing?.WebhookSecret)
+            ? existing.WebhookSecret
+            : Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+        string? remoteWebhookId = existing?.RemoteWebhookId;
+        if (!string.IsNullOrWhiteSpace(publicWebhookBaseUrl) &&
+            Uri.TryCreate(publicWebhookBaseUrl.Trim(), UriKind.Absolute, out var baseUri) &&
+            string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            var webhookUrl = $"{baseUri.AbsoluteUri.TrimEnd('/')}/api/v1/sepay/webhook/{userId}";
+            try
+            {
+                remoteWebhookId = await oauthClient.EnsureWebhookAsync(tokens.AccessToken, webhookUrl, webhookSecret, ct);
+            }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                // Best-effort webhook auto-setup; clear stale remote ID if webhook registration failed.
+                remoteWebhookId = null;
+            }
+        }
+
+        var now = clock.GetUtcNow();
+        var protectedAccess = protector!.Protect(tokens.AccessToken);
+        var protectedRefresh = string.IsNullOrWhiteSpace(tokens.RefreshToken)
+            ? existing?.ProtectedRefreshToken
+            : protector.Protect(tokens.RefreshToken);
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            var current = await store.FindBankConnectionAsync(userId, Provider, token);
+            if (current is null)
+            {
+                await store.AddBankConnectionAsync(new BankConnection
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    Provider = Provider,
+                    ProtectedAccessToken = protectedAccess,
+                    ProtectedRefreshToken = protectedRefresh,
+                    AccessTokenExpiresAt = tokens.ExpiresAt,
+                    WebhookSecret = webhookSecret,
+                    RemoteWebhookId = remoteWebhookId,
+                    ConnectedAt = now,
+                    UpdatedAt = now
+                }, token);
+            }
+            else
+            {
+                current.ProtectedAccessToken = protectedAccess;
+                if (protectedRefresh is not null)
+                {
+                    current.ProtectedRefreshToken = protectedRefresh;
+                }
+
+                current.AccessTokenExpiresAt = tokens.ExpiresAt;
+                current.WebhookSecret = webhookSecret;
+                current.RemoteWebhookId = remoteWebhookId;
+                current.UpdatedAt = now;
+            }
+
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+
+        return new SePayConnectionStatus(
+            OAuthEnabled: true,
+            XePayEnabled: xePayEnabled,
+            Connected: true,
+            ConnectedAt: existing?.ConnectedAt ?? now,
+            WebhookRegistered: !string.IsNullOrWhiteSpace(remoteWebhookId));
+    }
+
+    /// <summary>Removes the user?s SePay connection and attempts to delete its remote webhook.</summary>
+    public async Task DisconnectAsync(Guid userId, CancellationToken ct = default)
+    {
+        if (IsConfigured)
+        {
+            var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+            if (existing is not null && !string.IsNullOrWhiteSpace(existing.RemoteWebhookId))
+            {
+                try
+                {
+                    string? accessToken = null;
+                    if (existing.AccessTokenExpiresAt > clock.GetUtcNow())
+                    {
+                        accessToken = protector!.Unprotect(existing.ProtectedAccessToken);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(existing.ProtectedRefreshToken))
+                    {
+                        var refreshed = await oauthClient!.RefreshTokenAsync(
+                            protector!.Unprotect(existing.ProtectedRefreshToken),
+                            ct);
+                        accessToken = refreshed.AccessToken;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(accessToken))
+                    {
+                        await oauthClient!.DeleteWebhookAsync(accessToken, existing.RemoteWebhookId, ct);
+                    }
+                }
+                catch (Exception error) when (error is HttpRequestException or CryptographicException ||
+                                              (error is OperationCanceledException && !ct.IsCancellationRequested))
+                {
+                    // Best-effort remote webhook cleanup; EnsureWebhookAsync also rotates api_key on reconnect.
+                }
+            }
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            var current = await store.FindBankConnectionAsync(userId, Provider, token);
+            if (current is not null)
+            {
+                await store.RemoveBankConnectionAsync(current, token);
+                await store.SaveChangesAsync(token);
+            }
+        }, ct: ct);
+    }
+
+    /// <summary>Returns a decrypted access token, refreshing expiring tokens when possible.</summary>
+    public async Task<string> GetValidAccessTokenAsync(Guid userId, CancellationToken ct = default)
+    {
+        EnsureConfigured();
+        var connection = await store.FindBankConnectionAsync(userId, Provider, ct)
+            ?? throw new LedgerRuleException("Bạn chưa kết nối tài khoản SePay. Hãy bấm Kết nối SePay trước.");
+
+        var now = clock.GetUtcNow();
+        if (connection.AccessTokenExpiresAt > now.AddMinutes(2))
+        {
+            return UnprotectToken(connection.ProtectedAccessToken);
+        }
+
+        if (string.IsNullOrWhiteSpace(connection.ProtectedRefreshToken))
+        {
+            throw new LedgerRuleException("Phiên SePay đã hết hạn. Vui lòng kết nối lại SePay.");
+        }
+
+        var refreshToken = UnprotectToken(connection.ProtectedRefreshToken);
+        OAuthTokenSet refreshed;
+        try
+        {
+            refreshed = await oauthClient!.RefreshTokenAsync(refreshToken, ct);
+        }
+        catch (HttpRequestException)
+        {
+            throw new LedgerRuleException("Phiên SePay đã hết hạn hoặc bị thu hồi. Vui lòng kết nối lại SePay.");
+        }
+
+        var protectedAccess = protector!.Protect(refreshed.AccessToken);
+        var protectedRefresh = string.IsNullOrWhiteSpace(refreshed.RefreshToken)
+            ? connection.ProtectedRefreshToken
+            : protector.Protect(refreshed.RefreshToken);
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            var current = await store.FindBankConnectionAsync(userId, Provider, token);
+            if (current is not null)
+            {
+                current.ProtectedAccessToken = protectedAccess;
+                current.ProtectedRefreshToken = protectedRefresh;
+                current.AccessTokenExpiresAt = refreshed.ExpiresAt;
+                current.UpdatedAt = clock.GetUtcNow();
+                await store.SaveChangesAsync(token);
+            }
+        }, ct: ct);
+
+        return refreshed.AccessToken;
+    }
 
     /// <summary>Creates a user-scoped bank gateway backed by that user's SePay OAuth tokens.</summary>
     public IBankGateway CreateUserGateway(Guid userId)
@@ -52,9 +310,36 @@ public sealed class SePayConnectionService(
         return new UserScopedSePayGateway(this, oauthClient!, userId);
     }
 
-    /// <summary>Verifies the per-user webhook API key sent by SePay using constant-time comparison.</summary>
-    public Task<bool> VerifyWebhookSecretAsync(Guid userId, string suppliedSecret, CancellationToken ct = default) =>
-        throw new NotImplementedException("TODO: Pumo.Ledger.SePayConnectionService.VerifyWebhookSecretAsync");
+    /// <summary>Verifies the user?s webhook API key with constant-time comparison.</summary>
+    public async Task<bool> VerifyWebhookSecretAsync(Guid userId, string suppliedSecret, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(suppliedSecret))
+        {
+            return false;
+        }
+
+        var connection = await store.FindBankConnectionAsync(userId, Provider, ct);
+        if (connection is null || string.IsNullOrWhiteSpace(connection.WebhookSecret))
+        {
+            return false;
+        }
+
+        var expected = Encoding.UTF8.GetBytes(connection.WebhookSecret);
+        var actual = Encoding.UTF8.GetBytes(suppliedSecret.Trim());
+        return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
+    }
+
+    private string UnprotectToken(string protectedValue)
+    {
+        try
+        {
+            return protector!.Unprotect(protectedValue);
+        }
+        catch (CryptographicException)
+        {
+            throw new LedgerRuleException("Khóa mã hóa SePay đã thay đổi. Vui lòng kết nối lại SePay.");
+        }
+    }
 
     private void EnsureConfigured()
     {
