@@ -18,6 +18,7 @@ import {
 } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
 import { isRoute, navigate } from '../hash-router';
+import { resolveRootRoute } from '../portal-host';
 import { useHashRoute } from '../use-hash-route';
 import { useWorkspace } from '../use-workspace';
 import { LogoutScopeDialog, ResetSandboxDialog } from './GlobalDialogs';
@@ -383,11 +384,7 @@ function GuardedRouteView({
       }
       if (!path) {
         navigate(
-          account?.role === 'mod'
-            ? '/mod/users'
-            : account
-              ? '/overview'
-              : '/login',
+          resolveRootRoute(account?.role, window.location.hostname),
           undefined,
           true,
         );
