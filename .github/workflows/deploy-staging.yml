@@ -18,6 +18,9 @@ jobs:
   api-staging:
     name: Build API image & trigger Render
     runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://pumo-staging.pages.dev
     permissions:
       contents: read
       packages: write
@@ -69,6 +72,9 @@ jobs:
   web-staging:
     name: Build Web & deploy Cloudflare Pages
     runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://pumo-staging.pages.dev
     permissions:
       contents: read
       deployments: write
