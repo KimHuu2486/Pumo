@@ -2,8 +2,6 @@
 
 ## Sơ đồ kiến trúc
 
-Mục này trình bày cây phân rã hệ thống, sơ đồ kiến trúc theo tầng, sau đó mô tả từng tầng, công nghệ sử dụng và mô hình C4 của Pumo.
-
 Pumo gồm ứng dụng Web, API nghiệp vụ, các thư viện dùng chung và cơ sở dữ liệu PostgreSQL. Nhánh Web dùng chung mã React cho trình duyệt, PWA và ứng dụng di động đóng gói bằng Capacitor. Dưới nhánh API, mỗi module nghiệp vụ quản lý một schema cùng tên trong cơ sở dữ liệu `pumo`.
 
 ![Cây phân rã Pumo theo chiều dọc từ hệ thống đến thành phần và schema](assets/vn-38-decomposition.png)
@@ -117,8 +115,6 @@ Mỗi module quản lý bộ migration riêng bằng EF Core theo từng schema 
 | Điều phối và kiểm thử | .NET Aspire điều phối cục bộ; xUnit cho kiểm thử tích hợp & kiểm thử kiến trúc (`ArchitectureFitnessTests`).                                                                                    |
 
 ### Mô hình C4
-
-Theo gợi ý tham khảo C4 Model của biểu mẫu, kiến trúc được mô tả thêm ở ba mức: ngữ cảnh hệ thống, các khối triển khai và thành phần bên trong API.
 
 #### Ngữ cảnh hệ thống (Context)
 
