@@ -4,8 +4,6 @@ Mục này trình bày hệ thống thiết kế và các màn hình chính theo
 
 ## Design System
 
-Phần này mô tả giao diện web Pumo hiện tại.
-
 ### Màu sắc
 
 Trong Cài đặt, người dùng có thể chọn **Theo hệ thống**, **Sáng** hoặc **Tối**. Chế độ Tối dùng nền trang và nền thẻ tối hơn, kết hợp với màu chữ, màu nhấn và chữ báo lỗi sáng hơn.
