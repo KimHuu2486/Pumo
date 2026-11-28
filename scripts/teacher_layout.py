@@ -9,6 +9,8 @@ from pathlib import Path
 from reporting import ast_nodes, load_config, local_path
 
 
+SCREEN_MAP_HEADERS = ("STT", "Màn hình", "Mô tả")
+
 TEMPLATE2_TABLE_WIDTHS = {
     ("Thực thể", "Loại", "Thuộc tính chính", "Ý nghĩa nghiệp vụ"): (27, 9, 30, 34),
     ("Quan hệ", "Thực thể tham gia", "Bản số", "Diễn giải ngữ nghĩa & Ràng buộc"): (19, 23, 16, 42),
@@ -20,6 +22,7 @@ TEMPLATE2_TABLE_WIDTHS = {
     ("STT", "Tên", "Phạm vi", "Ràng buộc", "Mô tả"): (7, 23, 11, 29, 30),
     ("Schema", "Bảng", "Dữ liệu lưu trữ"): (18, 32, 50),
     ("STT", "Tên thuộc tính", "Kiểu dữ liệu", "Khóa", "Ràng buộc và giá trị", "Diễn giải"): (7, 25, 16, 7, 23, 22),
+    SCREEN_MAP_HEADERS: (7, 28, 65),
     ("Vai trò", "Từ 768 px", "Dưới 768 px", "Độ đậm"): (40, 22, 22, 16),
 }
 
@@ -205,6 +208,8 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
             caption_number += 1
             attrs, caption, colspec, head, bodies, foot = node["c"]
             headers = plain_text(head)
+            header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
+            template2_report = template_key == "template2" and stem == "report"
             if "Git username" in headers:
                 variant = "table-git-members"
                 title = "Thông tin thành viên và Git username"
@@ -231,6 +236,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                   and "Công nghệ và ràng buộc" in headers):
                 variant = "table-design-constraints"
                 title = section.partition(" ")[2]
+            elif template2_report and header_cells == SCREEN_MAP_HEADERS:
+                variant = "table-screen-map"
+                title = section.partition(" ")[2]
             elif len(colspec) == 3 and ("User Story" in headers or "STT" in headers):
                 variant = "table-functions"
                 title = section.partition(" ")[2]
@@ -241,12 +249,7 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                 title = section.partition(" ")[2] or section
             else:
                 variant = "table-data"
-                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
-                custom_caption = (
-                    TEMPLATE2_TABLE_CAPTIONS.get(header_cells)
-                    if template_key == "template2" and stem == "report"
-                    else None
-                )
+                custom_caption = TEMPLATE2_TABLE_CAPTIONS.get(header_cells) if template2_report else None
                 title = custom_caption or section.partition(" ")[2] or section
             attrs[1].append(variant)
             if not caption[1]:
@@ -287,8 +290,7 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                               for width in (0.07, 0.52, 0.16, 0.25)]
                 colspec[0][0] = {"t": "AlignCenter"}
                 colspec[2][0] = {"t": "AlignCenter"}
-            if template_key == "template2" and stem == "report" and len(head[1]) == 1:
-                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1])
+            if template2_report:
                 widths = TEMPLATE2_TABLE_WIDTHS.get(header_cells)
                 if widths and len(widths) == len(colspec):
                     colspec[:] = [[alignment, {"t": "ColWidth", "c": nextafter(width / 100, inf)}]

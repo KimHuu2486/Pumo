@@ -120,11 +120,15 @@ class ReportToolsTest(unittest.TestCase):
             "| 1 | `GoogleSubject` | `text` | | Nullable; Unique | Mã tài khoản Google. |\n\n"
             "| Vai trò | Sáng | Tối |\n"
             "| --- | --- | --- |\n"
-            "| Màu nhấn | `#00583B` | `#4FD694` |\n"
+            "| Màu nhấn | `#00583B` | `#4FD694` |\n\n"
+            "| STT | Màn hình | Mô tả |\n"
+            "| --- | --- | --- |\n"
+            "| 1 | Đăng nhập | Đăng nhập bằng email và mật khẩu. |\n"
         )
         for key, section, expected in (
-            ("template2", "03-architecture-design.md", [[7, 29, 11, 20, 33], [7, 25, 16, 7, 23, 22], []]),
-            ("template1", "03-requirements-overview.md", [[], [], []]),
+            ("template2", "03-architecture-design.md",
+             [[7, 29, 11, 20, 33], [7, 25, 16, 7, 23, 22], [], [7, 28, 65]]),
+            ("template1", "03-requirements-overview.md", [[], [], [], [7, 62, 31]]),
         ):
             with self.subTest(template=key):
                 settings = self.config["templates"][key]
@@ -134,10 +138,12 @@ class ReportToolsTest(unittest.TestCase):
                 result = self.run_cli("scripts/docs/report.py", "build", "--template", key)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = (self.root / "build/reports" / key / "report.html").read_text(encoding="utf-8")
-                rendered_tables = re.findall(r"<table\b[^>]*>(.*?)</table>", report, re.S)
+                rendered_tables = re.findall(r"<table\b[^>]*>.*?</table>", report, re.S)
                 widths = [list(map(int, re.findall(r'<col style="width: (\d+)%"', table)))
                           for table in rendered_tables]
                 self.assertEqual(widths, expected)
+                if key == "template2":
+                    self.assertNotIn("table-functions", rendered_tables[-1])
 
     def test_manifest_cannot_escape_template(self):
         """Từ chối include ngoài thư mục báo cáo; input: none; Returns: None."""
