@@ -33,6 +33,25 @@ TEMPLATE2_TABLE_CAPTIONS = {
     ("Schema", "Bảng", "Dữ liệu lưu trữ"): "Danh sách các bảng dữ liệu theo schema",
 }
 
+TEMPLATE2_SCREENSHOT_GROUPS = (
+    ("ui-screenshot-comparison", ("design-system-overview-light.png", "design-system-overview-dark.png")),
+    ("ui-screenshot-group", ("design-system-pumi-disabled-light.png", "design-system-form-states-light.png",
+                             "design-system-allocation-table-light.png")),
+    ("ui-screenshot-comparison", ("screen-epic1-login.png", "screen-epic1-account.png")),
+    ("ui-screenshot-comparison", ("screen-mod-login.png", "screen-mod-accounts.png", "screen-mod-history.png")),
+    ("ui-screenshot-group", ("screen-epic2-sources.png", "screen-epic2-transactions.png")),
+    ("ui-screenshot-group", ("screen-epic3-budgets.png", "screen-epic3-overview.png")),
+    ("ui-screenshot-group", ("screen-epic4-recurring.png", "screen-epic4-notifications.png")),
+    ("ui-screenshot-group", ("screen-epic5-pumi.png", "screen-epic5-pumi-request.png")),
+)
+
+TEMPLATE2_SCREENSHOT_VARIANTS = {
+    "design-system-mobile-light.png": "ui-screenshot-mobile",
+    "screen-epic2-transactions.png": "ui-screenshot-wide",
+    "screen-epic3-budgets.png": "ui-screenshot-wide",
+    "screen-epic5-pumi-request.png": "ui-screenshot-wide",
+}
+
 
 def document_metadata(root: Path, stem: str, content: str, *, template_key: str = "template0") -> str:
     """Add trusted cover data without losing existing front matter.
@@ -164,6 +183,74 @@ def decorate_requirements_table(table: list) -> None:
                 group_cell[0][1].append('requirement-group')
 
 
+def group_template2_screenshots(blocks: list) -> None:
+    """Style UI screenshots and group them with their original descriptions.
+
+    Args:
+        blocks: Top-level blocks from the numbered report.
+    Returns:
+        None. Adds HTML wrappers and figure classes in place.
+    """
+    positions = {}
+    in_ui_section = False
+    heading_index = 0
+    previous_screenshot = -1
+    for index, block in enumerate(blocks):
+        if block["t"] == "Header":
+            level, _, label = block["c"]
+            if level == 1:
+                in_ui_section = plain_text(label).partition(" ")[2] == "Thiết kế giao diện người dùng"
+            heading_index = index
+        if not in_ui_section or block["t"] != "Figure":
+            continue
+        attrs, _, content = block["c"]
+        image = next((node for node in ast_nodes(content) if node["t"] == "Image"), None)
+        if image is None:
+            continue
+        filename = Path(image["c"][-1][0]).name
+        if filename == "screen-map.png" or not filename.startswith(("design-system-", "screen-")):
+            continue
+        attrs[1].append("ui-screenshot")
+        variant = TEMPLATE2_SCREENSHOT_VARIANTS.get(filename)
+        if variant:
+            attrs[1].append(variant)
+        positions[filename] = (max(heading_index, previous_screenshot + 1), index)
+        previous_screenshot = index
+
+    screenshots = tuple(positions)
+    groups = []
+    for style, filenames in TEMPLATE2_SCREENSHOT_GROUPS:
+        if filenames[0] not in positions:
+            continue
+        offset = screenshots.index(filenames[0])
+        if screenshots[offset:offset + len(filenames)] != filenames:
+            continue
+        start, first_figure = positions[filenames[0]]
+        _, last_figure = positions[filenames[-1]]
+        columns = []
+        if style == "ui-screenshot-comparison":
+            if last_figure - first_figure + 1 == len(filenames):
+                start = first_figure
+            else:
+                columns = [positions[filename][0] - start for filename in filenames]
+                if any(blocks[start + offset]["t"] != "Header" for offset in columns):
+                    continue
+        groups.append((start, last_figure + 1, style, columns))
+
+    for start, end, style, columns in sorted(groups, key=lambda group: group[0], reverse=True):
+        # Keep headers visible to Pandoc's HTML table of contents.
+        close = {"t": "RawBlock", "c": ["html", "</div>"]}
+        content = blocks[start:end]
+        if columns:
+            column = {"t": "RawBlock", "c": ["html", '<div class="ui-screenshot-column">']}
+            column_blocks = []
+            for left, right in zip(columns, [*columns[1:], len(content)]):
+                column_blocks.extend([column, *content[left:right], close])
+            content = column_blocks
+        opening = {"t": "RawBlock", "c": ["html", f'<div class="{style}">']}
+        blocks[start:end] = [opening, *content, close]
+
+
 def decorate_document(document: dict, stem: str, *, headings: bool = True, template_key: str | None = None) -> None:
     """Decorate headings, tables and figures in document for stem. Returns: None; edits AST in place.
 
@@ -173,6 +260,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
     caption_number = 0
     figure_number = 0
     section = "Bảng dữ liệu"
+    template2_report = template_key == "template2" and stem == "report"
+    if headings and template2_report:
+        group_template2_screenshots(document["blocks"])
     if headings and stem == 'report':
         active_section = ''
         for index, block in enumerate(document['blocks']):
@@ -209,7 +299,6 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
             attrs, caption, colspec, head, bodies, foot = node["c"]
             headers = plain_text(head)
             header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
-            template2_report = template_key == "template2" and stem == "report"
             if "Git username" in headers:
                 variant = "table-git-members"
                 title = "Thông tin thành viên và Git username"
