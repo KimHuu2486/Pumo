@@ -120,11 +120,15 @@ class ReportToolsTest(unittest.TestCase):
             "| 1 | `GoogleSubject` | `text` | | Nullable; Unique | Mã tài khoản Google. |\n\n"
             "| Vai trò | Sáng | Tối |\n"
             "| --- | --- | --- |\n"
-            "| Màu nhấn | `#00583B` | `#4FD694` |\n"
+            "| Màu nhấn | `#00583B` | `#4FD694` |\n\n"
+            "| STT | Màn hình | Mô tả |\n"
+            "| --- | --- | --- |\n"
+            "| 1 | Đăng nhập | Đăng nhập bằng email và mật khẩu. |\n"
         )
         for key, section, expected in (
-            ("template2", "03-architecture-design.md", [[7, 29, 11, 20, 33], [7, 25, 16, 7, 23, 22], []]),
-            ("template1", "03-requirements-overview.md", [[], [], []]),
+            ("template2", "03-architecture-design.md",
+             [[7, 29, 11, 20, 33], [7, 25, 16, 7, 23, 22], [], [7, 28, 65]]),
+            ("template1", "03-requirements-overview.md", [[], [], [], [7, 62, 31]]),
         ):
             with self.subTest(template=key):
                 settings = self.config["templates"][key]
@@ -134,10 +138,67 @@ class ReportToolsTest(unittest.TestCase):
                 result = self.run_cli("scripts/docs/report.py", "build", "--template", key)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = (self.root / "build/reports" / key / "report.html").read_text(encoding="utf-8")
-                rendered_tables = re.findall(r"<table\b[^>]*>(.*?)</table>", report, re.S)
+                rendered_tables = re.findall(r"<table\b[^>]*>.*?</table>", report, re.S)
                 widths = [list(map(int, re.findall(r'<col style="width: (\d+)%"', table)))
                           for table in rendered_tables]
                 self.assertEqual(widths, expected)
+                if key == "template2":
+                    self.assertNotIn("table-functions", rendered_tables[-1])
+
+    def test_template2_groups_screenshots_and_preserves_figure_order(self):
+        """Check the exported groups, captions and links. Returns: None."""
+        import base64
+
+        image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=")
+        figures = (
+            ("## Sơ đồ màn hình", "Sơ đồ màn hình", "screen-map.png"),
+            ("## Màu sắc", "Giao diện Sáng", "design-system-overview-light.png"),
+            ("", "Giao diện Tối", "design-system-overview-dark.png"),
+            ("## Khoảng cách", "Giao diện điện thoại", "design-system-mobile-light.png"),
+            ("## Màn hình chính\n\n### Quản lý tài khoản\n\n#### Đăng nhập",
+             "Đăng nhập", "screen-epic1-login.png"),
+            ("#### Tài khoản", "Tài khoản", "screen-epic1-account.png"),
+            ("### Ví và giao dịch\n\n#### Ví nguồn", "Ví nguồn", "screen-epic2-sources.png"),
+            ("#### Lịch sử giao dịch", "Lịch sử giao dịch", "screen-epic2-transactions.png"),
+        )
+        for key, section in (("template2", "05-ui-ux-design.md"), ("template1", "05-prototype.md")):
+            with self.subTest(template=key):
+                settings = self.config["templates"][key]
+                settings["presentation"] = "teacher"
+                self.save_config()
+                folder = self.root / settings["directory"]
+                (folder / "assets").mkdir()
+                markdown = ["# Thiết kế giao diện người dùng"]
+                for heading, caption, filename in figures:
+                    if heading:
+                        markdown.append(heading)
+                    (folder / "assets" / filename).write_bytes(image)
+                    markdown.append(f"![{caption}](assets/{filename})")
+                (folder / section).write_text("\n\n".join(markdown), encoding="utf-8")
+                result = self.run_cli("scripts/docs/report.py", "build", "--template", key)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = (self.root / "build/reports" / key / "report.html").read_text(encoding="utf-8")
+                self.assertEqual(re.findall(r"<figcaption><strong>Hình (\d+)\.</strong>", report),
+                                 ["1", "2", "3", "4", "5", "6", "7", "8"])
+                self.assertIn('href="#section-5-lịch-sử-giao-dịch"', report)
+                self.assertIn('href="#section-5-tài-khoản"', report)
+                self.assertRegex(report, r'<figure>\s*<img[^>]+alt="Sơ đồ màn hình"')
+                comparisons = re.findall(r'<div class="ui-screenshot-comparison">(.*?)</div>', report, re.S)
+                stacked = re.findall(r'<div class="ui-screenshot-group">(.*?)</div>', report, re.S)
+                if key == "template1":
+                    self.assertEqual(comparisons, [])
+                    self.assertEqual(stacked, [])
+                    continue
+                self.assertEqual(len(comparisons), 2)
+                self.assertEqual(re.findall(r'alt="([^"]+)"', comparisons[0]),
+                                 ["Giao diện Sáng", "Giao diện Tối"])
+                columns = re.findall(r'<div class="ui-screenshot-column">(.*?)</div>', report, re.S)
+                self.assertEqual([re.findall(r'alt="([^"]+)"', column) for column in columns],
+                                 [["Đăng nhập"], ["Tài khoản"]])
+                self.assertEqual([re.findall(r'alt="([^"]+)"', group) for group in stacked],
+                                 [["Ví nguồn", "Lịch sử giao dịch"]])
+                self.assertIn('<figure class="ui-screenshot ui-screenshot-mobile">', report)
+                self.assertIn('<figure class="ui-screenshot ui-screenshot-wide">', report)
 
     def test_manifest_cannot_escape_template(self):
         """Từ chối include ngoài thư mục báo cáo; input: none; Returns: None."""

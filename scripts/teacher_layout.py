@@ -9,6 +9,8 @@ from pathlib import Path
 from reporting import ast_nodes, load_config, local_path
 
 
+SCREEN_MAP_HEADERS = ("STT", "Màn hình", "Mô tả")
+
 TEMPLATE2_TABLE_WIDTHS = {
     ("Thực thể", "Loại", "Thuộc tính chính", "Ý nghĩa nghiệp vụ"): (27, 9, 30, 34),
     ("Quan hệ", "Thực thể tham gia", "Bản số", "Diễn giải ngữ nghĩa & Ràng buộc"): (19, 23, 16, 42),
@@ -20,6 +22,7 @@ TEMPLATE2_TABLE_WIDTHS = {
     ("STT", "Tên", "Phạm vi", "Ràng buộc", "Mô tả"): (7, 23, 11, 29, 30),
     ("Schema", "Bảng", "Dữ liệu lưu trữ"): (18, 32, 50),
     ("STT", "Tên thuộc tính", "Kiểu dữ liệu", "Khóa", "Ràng buộc và giá trị", "Diễn giải"): (7, 25, 16, 7, 23, 22),
+    SCREEN_MAP_HEADERS: (7, 28, 65),
     ("Vai trò", "Từ 768 px", "Dưới 768 px", "Độ đậm"): (40, 22, 22, 16),
 }
 
@@ -28,6 +31,25 @@ TEMPLATE2_TABLE_CAPTIONS = {
     ("Module", "Epic", "Trách nhiệm"): "Trách nhiệm các module nghiệp vụ theo Epic",
     ("Mẫu thiết kế", "Vị trí áp dụng trong Pumo", "Lý do chọn"): "Các mẫu thiết kế áp dụng ở tầng server",
     ("Schema", "Bảng", "Dữ liệu lưu trữ"): "Danh sách các bảng dữ liệu theo schema",
+}
+
+TEMPLATE2_SCREENSHOT_GROUPS = (
+    ("ui-screenshot-comparison", ("design-system-overview-light.png", "design-system-overview-dark.png")),
+    ("ui-screenshot-group", ("design-system-pumi-disabled-light.png", "design-system-form-states-light.png",
+                             "design-system-allocation-table-light.png")),
+    ("ui-screenshot-comparison", ("screen-epic1-login.png", "screen-epic1-account.png")),
+    ("ui-screenshot-comparison", ("screen-mod-login.png", "screen-mod-accounts.png", "screen-mod-history.png")),
+    ("ui-screenshot-group", ("screen-epic2-sources.png", "screen-epic2-transactions.png")),
+    ("ui-screenshot-group", ("screen-epic3-budgets.png", "screen-epic3-overview.png")),
+    ("ui-screenshot-group", ("screen-epic4-recurring.png", "screen-epic4-notifications.png")),
+    ("ui-screenshot-group", ("screen-epic5-pumi.png", "screen-epic5-pumi-request.png")),
+)
+
+TEMPLATE2_SCREENSHOT_VARIANTS = {
+    "design-system-mobile-light.png": "ui-screenshot-mobile",
+    "screen-epic2-transactions.png": "ui-screenshot-wide",
+    "screen-epic3-budgets.png": "ui-screenshot-wide",
+    "screen-epic5-pumi-request.png": "ui-screenshot-wide",
 }
 
 
@@ -161,6 +183,74 @@ def decorate_requirements_table(table: list) -> None:
                 group_cell[0][1].append('requirement-group')
 
 
+def group_template2_screenshots(blocks: list) -> None:
+    """Style UI screenshots and group them with their original descriptions.
+
+    Args:
+        blocks: Top-level blocks from the numbered report.
+    Returns:
+        None. Adds HTML wrappers and figure classes in place.
+    """
+    positions = {}
+    in_ui_section = False
+    heading_index = 0
+    previous_screenshot = -1
+    for index, block in enumerate(blocks):
+        if block["t"] == "Header":
+            level, _, label = block["c"]
+            if level == 1:
+                in_ui_section = plain_text(label).partition(" ")[2] == "Thiết kế giao diện người dùng"
+            heading_index = index
+        if not in_ui_section or block["t"] != "Figure":
+            continue
+        attrs, _, content = block["c"]
+        image = next((node for node in ast_nodes(content) if node["t"] == "Image"), None)
+        if image is None:
+            continue
+        filename = Path(image["c"][-1][0]).name
+        if filename == "screen-map.png" or not filename.startswith(("design-system-", "screen-")):
+            continue
+        attrs[1].append("ui-screenshot")
+        variant = TEMPLATE2_SCREENSHOT_VARIANTS.get(filename)
+        if variant:
+            attrs[1].append(variant)
+        positions[filename] = (max(heading_index, previous_screenshot + 1), index)
+        previous_screenshot = index
+
+    screenshots = tuple(positions)
+    groups = []
+    for style, filenames in TEMPLATE2_SCREENSHOT_GROUPS:
+        if filenames[0] not in positions:
+            continue
+        offset = screenshots.index(filenames[0])
+        if screenshots[offset:offset + len(filenames)] != filenames:
+            continue
+        start, first_figure = positions[filenames[0]]
+        _, last_figure = positions[filenames[-1]]
+        columns = []
+        if style == "ui-screenshot-comparison":
+            if last_figure - first_figure + 1 == len(filenames):
+                start = first_figure
+            else:
+                columns = [positions[filename][0] - start for filename in filenames]
+                if any(blocks[start + offset]["t"] != "Header" for offset in columns):
+                    continue
+        groups.append((start, last_figure + 1, style, columns))
+
+    for start, end, style, columns in sorted(groups, key=lambda group: group[0], reverse=True):
+        # Keep headers visible to Pandoc's HTML table of contents.
+        close = {"t": "RawBlock", "c": ["html", "</div>"]}
+        content = blocks[start:end]
+        if columns:
+            column = {"t": "RawBlock", "c": ["html", '<div class="ui-screenshot-column">']}
+            column_blocks = []
+            for left, right in zip(columns, [*columns[1:], len(content)]):
+                column_blocks.extend([column, *content[left:right], close])
+            content = column_blocks
+        opening = {"t": "RawBlock", "c": ["html", f'<div class="{style}">']}
+        blocks[start:end] = [opening, *content, close]
+
+
 def decorate_document(document: dict, stem: str, *, headings: bool = True, template_key: str | None = None) -> None:
     """Decorate headings, tables and figures in document for stem. Returns: None; edits AST in place.
 
@@ -170,6 +260,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
     caption_number = 0
     figure_number = 0
     section = "Bảng dữ liệu"
+    template2_report = template_key == "template2" and stem == "report"
+    if headings and template2_report:
+        group_template2_screenshots(document["blocks"])
     if headings and stem == 'report':
         active_section = ''
         for index, block in enumerate(document['blocks']):
@@ -205,6 +298,7 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
             caption_number += 1
             attrs, caption, colspec, head, bodies, foot = node["c"]
             headers = plain_text(head)
+            header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
             if "Git username" in headers:
                 variant = "table-git-members"
                 title = "Thông tin thành viên và Git username"
@@ -231,6 +325,9 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                   and "Công nghệ và ràng buộc" in headers):
                 variant = "table-design-constraints"
                 title = section.partition(" ")[2]
+            elif template2_report and header_cells == SCREEN_MAP_HEADERS:
+                variant = "table-screen-map"
+                title = section.partition(" ")[2]
             elif len(colspec) == 3 and ("User Story" in headers or "STT" in headers):
                 variant = "table-functions"
                 title = section.partition(" ")[2]
@@ -241,12 +338,7 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                 title = section.partition(" ")[2] or section
             else:
                 variant = "table-data"
-                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1]) if len(head[1]) == 1 else ()
-                custom_caption = (
-                    TEMPLATE2_TABLE_CAPTIONS.get(header_cells)
-                    if template_key == "template2" and stem == "report"
-                    else None
-                )
+                custom_caption = TEMPLATE2_TABLE_CAPTIONS.get(header_cells) if template2_report else None
                 title = custom_caption or section.partition(" ")[2] or section
             attrs[1].append(variant)
             if not caption[1]:
@@ -287,8 +379,7 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                               for width in (0.07, 0.52, 0.16, 0.25)]
                 colspec[0][0] = {"t": "AlignCenter"}
                 colspec[2][0] = {"t": "AlignCenter"}
-            if template_key == "template2" and stem == "report" and len(head[1]) == 1:
-                header_cells = tuple(plain_text(cell[-1]) for cell in head[1][0][1])
+            if template2_report:
                 widths = TEMPLATE2_TABLE_WIDTHS.get(header_cells)
                 if widths and len(widths) == len(colspec):
                     colspec[:] = [[alignment, {"t": "ColWidth", "c": nextafter(width / 100, inf)}]
