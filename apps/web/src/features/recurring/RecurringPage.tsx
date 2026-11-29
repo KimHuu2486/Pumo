@@ -175,7 +175,7 @@ export function RecurringPage({
         </div>
       )}
 
-      <div className="phase2-list">
+      <div className="phase2-list recurring-list">
         {tab === 'schedules'
           ? activeSchedules.map(
               /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (

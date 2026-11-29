@@ -1166,7 +1166,9 @@ export function WalletManager({
           query={query ?? new URLSearchParams()}
         />
       ) : (
-        <div className="phase2-grid">
+        <div
+          className={`phase2-grid${section === 'pending' ? ' pending-grid' : ''}`}
+        >
           {section === 'sources' &&
             (sources.length ? (
               sources.map(sourceCard)

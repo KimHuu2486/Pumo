@@ -301,3 +301,10 @@ html[data-theme='dark'] {
     --button-height: var(--control-h);
   }
 }
+
+/* Tier D1 (1000-1279px) tightens the page side padding; it follows the density block so it wins there too. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  :root {
+    --page-pad-x: 24px;
+  }
+}

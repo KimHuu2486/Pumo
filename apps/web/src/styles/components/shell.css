@@ -201,10 +201,12 @@
   max-width: none;
 }
 
+/* Content hugs the sidebar and fills the rest up to 1600px; any extra width stays on the right (spec 13.2). */
 .page-frame {
-  max-width: 1120px;
+  max-width: 1600px;
   width: 100%;
-  margin: 0 auto;
+  min-width: 0;
+  margin: 0;
 }
 
 .route-page-content {

@@ -66,3 +66,36 @@ div.empty-notice p {
     height: 94px;
   }
 }
+
+/* Desktop tiers (spec 13.2): D1 stacks side panels under the main one, D2 and D3 split two to one. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .page-frame .overview-grid,
+  .page-frame .plan-grid,
+  .page-frame .report-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1280px) {
+  .page-frame .overview-grid,
+  .page-frame .plan-grid,
+  .page-frame .report-charts {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--gap-section);
+  }
+}
+
+/* D3 turns the recurring and pending lists into card grids. */
+@media (min-width: 1600px) {
+  .page-frame .recurring-list,
+  .page-frame .phase2-grid.pending-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+    align-items: start;
+  }
+
+  .page-frame .recurring-list > .phase2-empty,
+  .page-frame .pending-grid > .phase2-empty {
+    grid-column: 1 / -1;
+  }
+}
