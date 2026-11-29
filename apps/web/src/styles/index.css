@@ -8,6 +8,7 @@
 @import './components/shell.css' layer(app-components);
 @import './components/chart.css' layer(app-components);
 @import './components/dialog.css' layer(app-components);
+@import './components/avatar.css' layer(app-components);
 @import './features/overview.css' layer(features);
 @import './features/wallets.css' layer(features);
 @import './features/planning.css' layer(features);

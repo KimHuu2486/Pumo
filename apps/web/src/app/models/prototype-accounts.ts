@@ -20,6 +20,7 @@ export const localAccountSchema = z
     hasPassword: z.boolean().optional(),
     sessionGeneration: z.number().int().nonnegative(),
     avatar: z.string().optional(),
+    avatarUpdatedAt: z.string().nullable().optional(),
     phone: z.string().max(20).optional(),
     currency: z.literal('VND'),
     locale: z.literal('vi'),

@@ -2949,12 +2949,6 @@ svg text {
   padding: 0 8px;
   color: var(--green);
 }
-.phase2-avatar {
-  width: 72px;
-  height: 72px;
-  object-fit: cover;
-  border-radius: 50%;
-}
 .phase2-profile {
   display: grid;
   gap: 16px;

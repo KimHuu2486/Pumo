@@ -84,6 +84,7 @@ export function createMockStore(
     scenario: initialScenario,
     fixedNowMs: fixedNowIso ? Date.parse(fixedNowIso) : null,
     accounts: new Map(),
+    avatars: new Map(),
     sessions: new Map(),
     otpChallenges: [],
     knownDevices: new Map(),
@@ -242,6 +243,7 @@ export function createMockStore(
       store.scenario = scenario;
       store.fixedNowMs = nextNowIso ? Date.parse(nextNowIso) : null;
       store.accounts.clear();
+      store.avatars.clear();
       store.sessions.clear();
       store.otpChallenges.length = 0;
       store.knownDevices.clear();
@@ -463,6 +465,7 @@ export function toAccountSummary(account) {
     locked: account.locked,
     google: false,
     hasPassword: Boolean(account.password),
+    avatarUpdatedAt: account.avatarUpdatedAt ?? null,
   };
 }
 

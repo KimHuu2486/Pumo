@@ -4,7 +4,7 @@ import type { JSX, ReactNode } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import type { LocalAccount } from '../../app/models/index';
-import avatar from '../../assets/avatar.png';
+import { Avatar } from '../../components/Avatar';
 import { BrandLogo } from '../../components/BrandLogo';
 import { Icon } from '../../components/Button';
 import { Modal } from '../../components/Modal';
@@ -130,13 +130,7 @@ export function ModShell({
         </div>
         <div className="header-controls">
           <div className="mod-user-chip">
-            <img
-              src={account.avatar || avatar}
-              className="phase2-mod-avatar"
-              alt=""
-              width={32}
-              height={32}
-            />
+            <Avatar account={account} size={34} className="phase2-mod-avatar" />
             <span>{account.name}</span>
           </div>
           <button type="button" className="secondary" onClick={logout}>

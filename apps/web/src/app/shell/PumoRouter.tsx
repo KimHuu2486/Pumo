@@ -919,7 +919,7 @@ function GuardedRouteView({
       onLogout={openLogout}
       testTools={testTools}
       phase2
-      avatarUrl={account.avatar}
+      account={account}
       dispatchFinance={executeFinance}
       dispatchRecurring={dispatchRecurring}
       onOpenBudgetSuggestion={handleOpenBudgetSuggestion}

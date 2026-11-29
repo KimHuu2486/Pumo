@@ -7,6 +7,7 @@ import {
   type PostWriteRecoveryAction,
   PostWriteRefreshError,
 } from './data/api-client';
+import { clearAvatarCache } from './platform/avatar-cache';
 import type { AccountCommand, AccountResult } from './domain/phase2-accounts';
 import type { FinanceCommand } from './domain/phase2-finance';
 import type { RecurringCommand } from './domain/phase2-recurring';
@@ -69,6 +70,9 @@ export function WorkspaceProvider({
    */
   function publish(next: WorkspaceSnapshot): void {
     mutationEpochRef.current += 1;
+    if (next.token !== snapshotRef.current.token) {
+      clearAvatarCache();
+    }
     snapshotRef.current = next;
     setSnapshot(next);
   }

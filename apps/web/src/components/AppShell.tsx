@@ -12,18 +12,20 @@ import type { FinanceCommand } from '../app/domain/phase2-finance';
 import type { RecurringCommand } from '../app/domain/phase2-recurring';
 import type {
   LedgerState,
+  LocalAccount,
   FinancialSnapshot as PrototypeState,
 } from '../app/models/index';
 import {
   setPumiLauncher,
   useUiPreferences,
 } from '../app/platform/ui-preferences';
-import avatar from '../assets/avatar.png';
+import { AvatarDialog } from '../features/auth/AvatarDialog';
 import { PumiChatPanel } from '../features/pumi/PumiChatPanel';
 import { PumiLauncher } from '../features/pumi/PumiLauncher';
 import { PumiPanelContext } from '../features/pumi/pumi-panel-context';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { ActionPopover } from './ActionPopover';
+import { Avatar } from './Avatar';
 import { BrandLogo } from './BrandLogo';
 import { Icon, Unavailable } from './Button';
 import { InstallAppButton } from './InstallAppButton';
@@ -39,7 +41,7 @@ interface ShellProps {
   testTools: boolean;
   children: ReactNode;
   phase2?: boolean;
-  avatarUrl?: string;
+  account: LocalAccount;
   dispatchFinance?: (command: FinanceCommand) => Promise<void>;
   dispatchRecurring?: (command: RecurringCommand) => Promise<void>;
   onOpenBudgetSuggestion?: (suggestion: {
@@ -101,7 +103,7 @@ export function AppShell({
   testTools,
   children,
   phase2 = false,
-  avatarUrl,
+  account,
   dispatchFinance,
   dispatchRecurring,
   onOpenBudgetSuggestion,
@@ -116,6 +118,7 @@ export function AppShell({
   const sidebarNavRef = useRef<HTMLElement>(null);
   const launcherButtonRef = useRef<HTMLButtonElement>(null);
   const [launcherHiddenToast, setLauncherHiddenToast] = useState(false);
+  const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
   const [panelState, setPanelState] = useState<{
     open: boolean;
     prefill?: string;
@@ -293,10 +296,13 @@ export function AppShell({
         closeOnKey={path}
         triggerContent={
           compact ? (
-            <img src={avatarUrl || avatar} alt="" width={34} height={34} />
+            <>
+              <Avatar account={account} size={34} />
+              <span className="sr-only">Tài khoản</span>
+            </>
           ) : (
             <>
-              <img src={avatarUrl || avatar} alt="" width={34} height={34} />
+              <Avatar account={account} size={34} />
               <span className="sidebar-account-meta">
                 <span className="account-name">{state.profile.name}</span>
                 <span className="account-email">{state.profile.email}</span>
@@ -311,7 +317,7 @@ export function AppShell({
           ) => (
             <div className="account-popover-content">
               <div className="account-popover-header">
-                <img src={avatarUrl || avatar} alt="" width={44} height={44} />
+                <Avatar account={account} size={44} />
                 <div>
                   <strong>{state.profile.name}</strong>
                   <p className="caption">{state.profile.email}</p>
@@ -353,6 +359,20 @@ export function AppShell({
                     )}
                     <hr className="popover-divider" />
                   </>
+                )}
+                {phase2 && (
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Open the avatar dialog from the account menu. @returns No value. */ () => {
+                        closeMenu();
+                        setAvatarDialogOpen(true);
+                      }
+                    }
+                  >
+                    Đổi ảnh đại diện
+                  </button>
                 )}
                 {phase2 && (
                   <a
@@ -657,6 +677,16 @@ export function AppShell({
                 }
               />
             )}
+
+          {avatarDialogOpen && (
+            <AvatarDialog
+              account={account}
+              onClose={
+                /** Dismiss the avatar dialog. @returns Nothing. */ () =>
+                  setAvatarDialogOpen(false)
+              }
+            />
+          )}
 
           {launcherHiddenToast && (
             <Toast
