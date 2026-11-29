@@ -53,6 +53,7 @@ import { ColorSwatchRow } from '../../components/ColorSwatchRow';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
+import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { Sparkline } from '../../components/Sparkline';
 import { TransactionEditor } from './TransactionEditor';
 import { TransactionHistory } from './TransactionHistory';
@@ -1109,21 +1110,18 @@ export function WalletManager({
       )}
 
       {section !== 'transactions' && (
-        <section className="card kpi-strip-card">
-          <div className="kpi-strip-item">
-            <span className="caption">Tổng tài sản ví nguồn</span>
-            <strong className="large-money">
-              {formatMoney(summary.assets)}
-            </strong>
-          </div>
-          <div className="kpi-strip-item">
-            <span className="caption">Tiền chưa phân bổ</span>
-            <strong>{formatMoney(summary.unallocated)}</strong>
-          </div>
-          <div className="kpi-strip-item">
-            <span className="caption">Tiền đang dành</span>
-            <strong>{formatMoney(summary.reserved)}</strong>
-          </div>
+        <section className="wallet-summary">
+          <FigureRow
+            hero={
+              <MoneyHero
+                label="Tổng tài sản ví nguồn"
+                amount={summary.assets}
+              />
+            }
+          >
+            <KpiFigure label="Tiền chưa phân bổ" amount={summary.unallocated} />
+            <KpiFigure label="Tiền đang dành" amount={summary.reserved} />
+          </FigureRow>
           {summary.shortfall > 0 && (
             <p role="alert" className="warning">
               Thiếu hụt: {formatMoney(summary.shortfall)}

@@ -34,6 +34,7 @@ import {
   Tabs,
 } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
+import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { Modal } from '../../components/Modal';
 
 interface PlanningProps {
@@ -746,44 +747,37 @@ export function PlanningWorkspace({
                 g,
               ) => g.status === 'active',
             );
-            const numFmt = new Intl.NumberFormat('vi-VN', {
-              maximumFractionDigits: 0,
-            });
             return (
               <>
-                <section
-                  className="plan-hero"
-                  aria-labelledby="plan-budget-hero-label"
-                >
-                  <div className="plan-hero-main">
-                    <p className="hero-label" id="plan-budget-hero-label">
-                      {daysRemaining > 0
-                        ? `Ngân sách còn lại cho ${daysRemaining} ngày cuối kỳ`
-                        : 'Ngân sách còn lại'}
-                    </p>
-                    <p className="hero-amount">
-                      <span>{numFmt.format(totalRemaining)}</span>
-                      <span className="cur">₫</span>
-                    </p>
-                    {daysRemaining > 0 && (
-                      <p className="plan-hero-sub">
-                        {formatMoney(
-                          Math.round(totalRemaining / daysRemaining),
-                        )}{' '}
-                        mỗi ngày
-                      </p>
-                    )}
-                  </div>
-                  <dl className="hero-kpis">
-                    <div>
-                      <dt>Tổng hạn mức</dt>
-                      <dd>{formatMoney(totalLimit)}</dd>
-                    </div>
-                    <div>
-                      <dt>Chưa phân bổ</dt>
-                      <dd>{formatMoney(summary.unallocated)}</dd>
-                    </div>
-                  </dl>
+                <section className="plan-hero" aria-label="Ngân sách còn lại">
+                  <FigureRow
+                    hero={
+                      <MoneyHero
+                        label={
+                          daysRemaining > 0
+                            ? `Ngân sách còn lại cho ${daysRemaining} ngày cuối kỳ`
+                            : 'Ngân sách còn lại'
+                        }
+                        amount={totalRemaining}
+                      />
+                    }
+                    note={
+                      daysRemaining > 0 && (
+                        <p className="plan-hero-sub">
+                          {formatMoney(
+                            Math.round(totalRemaining / daysRemaining),
+                          )}{' '}
+                          mỗi ngày
+                        </p>
+                      )
+                    }
+                  >
+                    <KpiFigure label="Tổng hạn mức" amount={totalLimit} />
+                    <KpiFigure
+                      label="Chưa phân bổ"
+                      amount={summary.unallocated}
+                    />
+                  </FigureRow>
                 </section>
 
                 <div className="plan-grid">

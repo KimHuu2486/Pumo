@@ -102,14 +102,16 @@ test('pumi composer is fully visible on the page and in the panel', /** Checks t
   await expectUnclipped(page.getByRole('dialog').locator('.pumi-composer'));
 });
 
-test('report totals share one left edge on a phone', /** Checks the three stacked report totals line up. @param context Isolated page. @returns Completion. */ async ({
+test('report totals share one left edge on a phone', /** Checks the main report figure and the secondary figures stacked under it line up. @param context Isolated page. @returns Completion. */ async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await pinDemoClock(page);
   await login(page, '/reports');
-  const labels = page.locator('.report-summary > * > .caption');
-  await expect(labels).toHaveCount(3);
+  const labels = page.locator(
+    '.report-summary .money-hero-label, .report-summary [data-kpi]:first-child .kpi-label',
+  );
+  await expect(labels).toHaveCount(2);
   const lefts = await labels.evaluateAll(
     /** Read each label's left edge. @param nodes Total labels. @returns Rounded positions. */ (
       nodes,
@@ -121,6 +123,14 @@ test('report totals share one left edge on a phone', /** Checks the three stacke
       ),
   );
   expect(new Set(lefts).size, lefts.join(',')).toBe(1);
+  const hero = (await page
+    .locator('.report-summary [data-money-hero]')
+    .boundingBox())!;
+  const kpi = (await page
+    .locator('.report-summary [data-kpi]')
+    .first()
+    .boundingBox())!;
+  expect(kpi.y).toBeGreaterThanOrEqual(hero.y + hero.height);
 });
 
 test('the phone login heading stays clear of the mascot in two lines', /** Checks the welcome heading is neither covered nor broken into many lines. @param context Isolated page. @returns Completion. */ async ({

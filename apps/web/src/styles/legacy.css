@@ -693,36 +693,6 @@ img {
   white-space: nowrap;
   font-weight: 400;
 }
-.report-summary {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.1fr;
-  min-height: 112px;
-  margin-bottom: 20px;
-  padding: 18px;
-  box-shadow: none;
-}
-.report-summary > * {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 14px;
-  padding: 0 20px;
-  border-right: 1px solid var(--border);
-}
-.report-summary > :first-child {
-  padding-left: 0;
-}
-.report-summary > :last-child {
-  border-right: 0;
-}
-.report-summary > * > span {
-  color: var(--muted);
-}
-.report-summary > * > strong:not(.large-money) {
-  font-size: var(--card-title-size);
-  line-height: var(--card-title-leading);
-}
 .report-charts {
   display: grid;
   grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr);
@@ -1233,10 +1203,6 @@ tbody tr {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     gap: 20px;
   }
-  .report-summary .large-money {
-    font-size: var(--money-size);
-    line-height: var(--money-leading);
-  }
   .composition-legend button {
     gap: 8px;
     font-size: 14px;
@@ -1309,26 +1275,6 @@ tbody tr {
   .report-charts {
     grid-template-columns: 1fr;
     gap: 16px;
-  }
-  .report-summary {
-    grid-template-columns: 1fr;
-    padding: 20px;
-    gap: 16px;
-    margin-bottom: 16px;
-  }
-  .report-summary > * {
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 0 0 16px;
-    gap: 10px;
-  }
-  .report-summary > :last-child {
-    padding-bottom: 0;
-    border-bottom: 0;
-  }
-  .report-summary .large-money {
-    font-size: 36px;
-    line-height: 44px;
   }
   .composition-legend button {
     font-size: 14px;
@@ -2735,9 +2681,7 @@ li {
 .transaction-money,
 .recurring-amount,
 .wallet-card-balance,
-.history-summary-amount,
-.kpi-strip-item strong,
-.report-summary strong {
+.history-summary-amount {
   font-variant-numeric: tabular-nums;
 }
 
@@ -3356,33 +3300,6 @@ li {
   gap: 10px;
 }
 
-/* Shared KPI Strip & Decluttered Wallet / Planning Cards */
-.kpi-strip-card {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  padding: 18px 22px;
-  align-items: center;
-}
-
-.kpi-strip-item {
-  display: grid;
-  gap: 6px;
-  padding-inline-end: 16px;
-  border-inline-end: 1px solid var(--border-subtle);
-}
-
-.kpi-strip-item:last-of-type {
-  border-inline-end: 0;
-  padding-inline-end: 0;
-}
-
-.kpi-strip-item > strong:not(.large-money) {
-  font-size: 22px;
-  line-height: 30px;
-  color: var(--text-strong);
-}
-
 .wallet-card-clean {
   display: flex;
   flex-direction: column;
@@ -3584,24 +3501,6 @@ li {
   margin-bottom: 0;
 }
 
-.report-drill-card,
-.report-net-card {
-  border-radius: var(--radius-card);
-  padding: 12px 16px;
-  text-align: left;
-  transition: background-color 140ms ease-out;
-}
-
-.report-drill-card:hover {
-  background: var(--surface-tint);
-}
-
-.drill-hint {
-  color: var(--green);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .notification-row {
   display: flex;
   align-items: center;
@@ -3682,22 +3581,6 @@ li {
   .account-button {
     padding: 3px;
     min-height: 40px;
-  }
-
-  .kpi-strip-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .kpi-strip-item {
-    border-inline-end: 0;
-    padding-inline-end: 0;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .kpi-strip-item:last-of-type {
-    padding-bottom: 0;
-    border-bottom: 0;
   }
 
   .notification-row {

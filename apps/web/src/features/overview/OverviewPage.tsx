@@ -36,6 +36,7 @@ import pumi from '../../assets/pumi-card.png';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
+import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { useCountUp } from '../../hooks/useCountUp';
 import { CashflowChart } from '../reports/CashflowChart';
 import { chartVariantFor } from '../reports/chart-scale';
@@ -352,43 +353,19 @@ export function OverviewPage({
         </p>
       )}
 
-      <section className="overview-hero" aria-labelledby="overview-hero-label">
-        <div className="overview-hero-top">
-          <div className="overview-hero-main">
-            <p className="hero-label" id="overview-hero-label">
-              Tổng tài sản
-            </p>
-            <p className="hero-amount">
-              <span>{formatAmountNumber(animatedAssets)}</span>
-              <span className="cur">₫</span>
-            </p>
-          </div>
-          <dl className="hero-kpis">
-            <div>
-              <dt>Thu</dt>
-              <dd className="amt-in">
-                +{formatAmountNumber(animatedIncome)}
-                <span className="cur">₫</span>
-              </dd>
-            </div>
-            <div>
-              <dt>Chi</dt>
-              <dd>
-                {animatedExpense > 0 ? '−' : ''}
-                {formatAmountNumber(animatedExpense)}
-                <span className="cur">₫</span>
-              </dd>
-            </div>
-            <div>
-              <dt>Thu trừ chi</dt>
-              <dd className={animatedNet > 0 ? 'amt-in' : undefined}>
-                {animatedNet > 0 ? '+' : animatedNet < 0 ? '−' : ''}
-                {formatAmountNumber(Math.abs(animatedNet))}
-                <span className="cur">₫</span>
-              </dd>
-            </div>
-          </dl>
-        </div>
+      <section className="overview-hero" aria-label="Tổng tài sản">
+        <FigureRow
+          className="overview-hero-top"
+          hero={<MoneyHero label="Tổng tài sản" amount={animatedAssets} />}
+        >
+          <KpiFigure label="Thu" amount={animatedIncome} tone="pos" />
+          <KpiFigure label="Chi" amount={animatedExpense} tone="neg" />
+          <KpiFigure
+            label="Thu trừ chi"
+            amount={animatedNet}
+            tone={animatedNet > 0 ? 'pos' : animatedNet < 0 ? 'neg' : 'ink'}
+          />
+        </FigureRow>
 
         <AllocationStrip
           accountId={accountId ?? (state.profile.email || 'default')}

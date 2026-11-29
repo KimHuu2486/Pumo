@@ -157,7 +157,7 @@ test('huge amount fits', /** Records a 9.999.999.999 income and checks the hero 
   }
 
   const total = (before + 9_999_999_999).toLocaleString('vi-VN');
-  const hero = page.locator('.hero-amount').first();
+  const hero = page.locator('[data-money-hero] .money-hero-value');
   await expect(hero).toContainText(total);
   const fits = await hero.evaluate(
     /** Check the hero number is fully on screen. @param node Hero element. @returns Whether nothing is cut. */ (
