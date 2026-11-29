@@ -1,8 +1,101 @@
-/* Purpose: Load the bundled Inter variable font and define base typography, focus ring and reduced-motion rules. */
+/* Purpose: Load the bundled Inter variable font and define base typography, scrollbar stability, focus ring and reduced-motion rules. */
 @font-face {
   font-family: Inter;
   src: url('../assets/fonts/inter-latin-vietnamese.woff2') format('woff2');
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
+}
+
+html {
+  scrollbar-gutter: stable;
+  background: var(--paper);
+  color: var(--ink);
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: 0;
+}
+
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex='-1'])
+):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.tabular,
+.amount,
+.currency-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.currency-unit {
+  font-size: 0.62em;
+  color: var(--ink-3);
+  font-weight: 500;
+  margin-left: 0.14em;
+  vertical-align: baseline;
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* Reduced motion: disable all animations and transitions (Spec 5.4) */
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

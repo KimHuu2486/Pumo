@@ -16,8 +16,8 @@ export interface UiPreferencesSnapshot extends UiPreferences {
 }
 
 export const UI_PREFERENCES_STORAGE_KEY = 'pumo.ui.preferences.v1';
-export const LIGHT_THEME_COLOR = '#00583b';
-export const DARK_THEME_COLOR = '#0c1310';
+export const LIGHT_THEME_COLOR = '#f5f6f4';
+export const DARK_THEME_COLOR = '#0d1210';
 
 const DEFAULT_PREFERENCES: UiPreferences = {
   theme: 'system',

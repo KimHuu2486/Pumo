@@ -1,1 +1,278 @@
-/* Purpose: Hold design-system color, surface, semantic and data palette tokens for light and dark themes. */
+/* Purpose: Define design-system color, surface, semantic, chart, radius, spacing and motion tokens for light and dark themes, bridging legacy CSS variables to the new tokens.
+ *
+ * Legacy-to-new token bridge:
+ *   --surface-bg -> var(--paper)
+ *   --surface-card / --surface-elevated -> var(--surface)
+ *   --surface-subtle / --surface-hover / --surface-input / --surface-track / --surface-segmented / --surface-paused / --surface-closed -> var(--surface-2)
+ *   --surface-tint / --surface-tint-hover / --surface-tint-strong / --surface-tint-deep / --surface-focus-target / --surface-login-welcome -> var(--brand-soft)
+ *   --border / --card-border / --border-subtle / --border-accent / --border-popover / --border-dialog -> var(--line)
+ *   --border-control / --border-control-hover / --border-input -> var(--line-strong)
+ *   --text-primary / --text-strong -> var(--ink)
+ *   --text-secondary / --text-tab -> var(--ink-2)
+ *   --muted / --text-placeholder / --text-disabled -> var(--ink-3)
+ *   --green / --green-link -> var(--brand-text)
+ *   --green-strong -> var(--brand) (#00583b / rgb(0, 88, 59) in light mode)
+ *   --green-strong-hover / --green-link-hover -> var(--brand-hover)
+ *   --focus-ring -> var(--ring)
+ *   --money-positive -> var(--pos)
+ *   --money-negative -> var(--ink) (red reserved for errors/overdue/exceeded)
+ *   --status-warn-bg -> var(--warn-bg), --status-warn-text -> var(--warn)
+ *   --status-danger-bg -> var(--danger-bg), --status-danger-text / --status-danger-solid / --status-dot-bg -> var(--neg)
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Core Design Tokens (Spec 5.1) */
+  --paper: #f5f6f4;
+  --surface: #ffffff;
+  --surface-2: #eef1ee;
+  --line: #e1e6e2;
+  --line-strong: #c9d1cb;
+  --ink: #101914;
+  --ink-2: #4b5a51;
+  --ink-3: #6f7d74;
+  --brand: #00583b;
+  --brand-hover: #00442d;
+  --brand-text: #00583b;
+  --brand-soft: #e3f0e8;
+  --pos: #006b45;
+  --neg: #b42318;
+  --warn: #855600;
+  --warn-bg: #fff3d6;
+  --danger-bg: #fdecea;
+  --ring: #00583b;
+  --hatch-a: #e4e8e4;
+  --hatch-b: #f5f6f4;
+
+  /* Chart Series Tokens (Spec 5.1) */
+  --chart-series-income: #12884f;
+  --chart-series-expense: #3c4a42;
+
+  /* Radius Scale (Spec 5.2) */
+  --radius-chip: 6px;
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-dialog: 18px;
+  --radius-pill: 999px;
+
+  /* Motion Curves (Spec 5.4) */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  /* Floating Layer Elevation (Spec 5.2: cards have border only, no shadow) */
+  --shadow-float:
+    0 12px 32px rgb(16 25 20 / 0.12), 0 2px 6px rgb(16 25 20 / 0.06);
+  --shadow-modal:
+    0 20px 48px rgb(16 25 20 / 0.18), 0 4px 12px rgb(16 25 20 / 0.08);
+
+  /* Legacy Variable Bridges */
+  --green: var(--brand-text);
+  --green-strong: var(--brand);
+  --green-strong-hover: var(--brand-hover);
+  --green-link: var(--brand-text);
+  --green-link-hover: var(--brand-hover);
+  --on-primary: #ffffff;
+  --brand-wordmark: var(--ink);
+  --focus-ring: var(--ring);
+  --fab-gradient: var(--brand);
+
+  --text-primary: var(--ink);
+  --text-strong: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-tab: var(--ink-2);
+  --muted: var(--ink-3);
+  --text-placeholder: var(--ink-3);
+  --text-disabled: var(--ink-3);
+
+  --surface-bg: var(--paper);
+  --surface-card: var(--surface);
+  --surface-elevated: var(--surface);
+  --surface-subtle: var(--surface-2);
+  --surface-hover: var(--surface-2);
+  --surface-tint: var(--brand-soft);
+  --surface-tint-hover: var(--brand-soft);
+  --surface-tint-strong: var(--brand-soft);
+  --surface-tint-deep: var(--brand-soft);
+  --surface-input: var(--surface);
+  --surface-track: var(--surface-2);
+  --surface-track-hero: var(--surface-2);
+  --surface-segmented: var(--surface-2);
+  --surface-paused: var(--surface-2);
+  --surface-closed: var(--surface-2);
+  --surface-tooltip: var(--ink);
+  --surface-header: var(--paper);
+  --surface-bottom-nav: var(--surface);
+  --surface-pumi-gradient: var(--surface);
+  --surface-hero-gradient: var(--surface);
+  --surface-login-welcome: var(--surface);
+  --surface-focus-target: var(--brand-soft);
+
+  --border: var(--line);
+  --card-border: var(--line);
+  --border-subtle: var(--line);
+  --border-control: var(--line-strong);
+  --border-control-hover: var(--ink-3);
+  --border-input: var(--line-strong);
+  --border-accent: var(--line);
+  --border-popover: var(--line);
+  --border-dialog: var(--line);
+
+  --nav-active-bg: var(--surface);
+  --nav-active-text: var(--brand-text);
+  --nav-active-ring: var(--line);
+  --mobile-nav-active-bg: var(--brand-soft);
+
+  --money-positive: var(--pos);
+  --money-negative: var(--ink);
+  --status-ok-bg: var(--brand-soft);
+  --status-ok-text: var(--brand-text);
+  --status-warn-bg: var(--warn-bg);
+  --status-warn-border: var(--line);
+  --status-warn-text: var(--warn);
+  --status-danger-bg: var(--danger-bg);
+  --status-danger-border: var(--line);
+  --status-danger-border-hover: var(--neg);
+  --status-danger-text: var(--neg);
+  --status-danger-text-hover: var(--neg);
+  --status-danger-solid: var(--neg);
+  --status-danger-solid-hover: var(--neg);
+  --status-dot-bg: var(--neg);
+  --unread-stripe: var(--brand);
+
+  --chart-grid: var(--line);
+  --chart-income: var(--chart-series-income);
+  --chart-expense: var(--chart-series-expense);
+  --chart-crosshair: var(--ink-3);
+
+  --card-shadow: none;
+  --shadow-popover: var(--shadow-float);
+  --shadow-dialog: var(--shadow-modal);
+  --shadow-auth: none;
+  --shadow-primary: none;
+  --shadow-segmented: none;
+  --shadow-bottom-nav: 0 -1px 0 var(--line);
+  --shadow-fab: var(--shadow-float);
+  --dialog-backdrop: rgb(16 25 20 / 0.42);
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Core Design Tokens (Spec 5.1 Dark) */
+  --paper: #0d1210;
+  --surface: #151c18;
+  --surface-2: #1c2520;
+  --line: #26312b;
+  --line-strong: #36443c;
+  --ink: #e9f0ec;
+  --ink-2: #aebdb4;
+  --ink-3: #85948b;
+  --brand: #1a8457;
+  --brand-hover: #22996a;
+  --brand-text: #66d9a1;
+  --brand-soft: #173326;
+  --pos: #66d9a1;
+  --neg: #f4897c;
+  --warn: #f3c561;
+  --warn-bg: #3a2c0d;
+  --danger-bg: #3b1916;
+  --ring: #66d9a1;
+  --hatch-a: #232d28;
+  --hatch-b: #18201c;
+
+  /* Chart Series Tokens (Spec 5.1 Dark) */
+  --chart-series-income: #1faa62;
+  --chart-series-expense: #c4d1c9;
+
+  --shadow-float: 0 14px 36px rgb(0 0 0 / 0.48), 0 2px 8px rgb(0 0 0 / 0.28);
+  --shadow-modal: 0 24px 56px rgb(0 0 0 / 0.58), 0 4px 14px rgb(0 0 0 / 0.34);
+
+  /* Dark-specific Legacy Overrides */
+  --green: var(--brand-text);
+  --green-strong: var(--brand);
+  --green-strong-hover: var(--brand-hover);
+  --green-link: var(--brand-text);
+  --green-link-hover: var(--brand-hover);
+  --brand-wordmark: var(--ink);
+  --focus-ring: var(--ring);
+  --fab-gradient: var(--brand);
+
+  --text-primary: var(--ink);
+  --text-strong: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-tab: var(--ink-2);
+  --muted: var(--ink-3);
+  --text-placeholder: var(--ink-3);
+  --text-disabled: var(--ink-3);
+
+  --surface-bg: var(--paper);
+  --surface-card: var(--surface);
+  --surface-elevated: var(--surface);
+  --surface-subtle: var(--surface-2);
+  --surface-hover: var(--surface-2);
+  --surface-tint: var(--brand-soft);
+  --surface-tint-hover: var(--brand-soft);
+  --surface-tint-strong: var(--brand-soft);
+  --surface-tint-deep: var(--brand-soft);
+  --surface-input: var(--surface);
+  --surface-track: var(--surface-2);
+  --surface-track-hero: var(--surface-2);
+  --surface-segmented: var(--surface-2);
+  --surface-paused: var(--surface-2);
+  --surface-closed: var(--surface-2);
+  --surface-tooltip: var(--surface-2);
+  --surface-header: var(--paper);
+  --surface-bottom-nav: var(--surface);
+  --surface-pumi-gradient: var(--surface);
+  --surface-hero-gradient: var(--surface);
+  --surface-login-welcome: var(--surface);
+  --surface-focus-target: var(--brand-soft);
+
+  --border: var(--line);
+  --card-border: var(--line);
+  --border-subtle: var(--line);
+  --border-control: var(--line-strong);
+  --border-control-hover: var(--ink-3);
+  --border-input: var(--line-strong);
+  --border-accent: var(--line);
+  --border-popover: var(--line);
+  --border-dialog: var(--line);
+
+  --nav-active-bg: var(--surface);
+  --nav-active-text: var(--brand-text);
+  --nav-active-ring: var(--line);
+  --mobile-nav-active-bg: var(--brand-soft);
+
+  --money-positive: var(--pos);
+  --money-negative: var(--ink);
+  --status-ok-bg: var(--brand-soft);
+  --status-ok-text: var(--brand-text);
+  --status-warn-bg: var(--warn-bg);
+  --status-warn-border: var(--line);
+  --status-warn-text: var(--warn);
+  --status-danger-bg: var(--danger-bg);
+  --status-danger-border: var(--line);
+  --status-danger-border-hover: var(--neg);
+  --status-danger-text: var(--neg);
+  --status-danger-text-hover: var(--neg);
+  --status-danger-solid: #c93328;
+  --status-danger-solid-hover: #df4438;
+  --status-dot-bg: var(--neg);
+  --unread-stripe: var(--brand-text);
+
+  --chart-grid: var(--line);
+  --chart-income: var(--chart-series-income);
+  --chart-expense: var(--chart-series-expense);
+  --chart-crosshair: var(--ink-3);
+
+  --card-shadow: none;
+  --shadow-popover: var(--shadow-float);
+  --shadow-dialog: var(--shadow-modal);
+  --shadow-auth: none;
+  --shadow-primary: none;
+  --shadow-segmented: none;
+  --shadow-bottom-nav: 0 -1px 0 var(--line);
+  --shadow-fab: var(--shadow-float);
+  --dialog-backdrop: rgb(4 10 8 / 0.68);
+}

@@ -5453,40 +5453,6 @@ input[type='color'] {
   }
 }
 
-/* === Dark Mode Icon Legibility === */
-html[data-theme='dark'] .icon[data-icon='bell'],
-html[data-theme='dark'] .icon[data-icon='chat'],
-html[data-theme='dark'] .icon[data-icon='down'],
-html[data-theme='dark'] .icon[data-icon='info'],
-html[data-theme='dark'] .icon[data-icon='search'] {
-  filter: brightness(0) invert(0.92);
-}
-
-html[data-theme='dark'] .icon[data-icon='arrow'],
-html[data-theme='dark'] .icon[data-icon='bank'],
-html[data-theme='dark'] .icon[data-icon='bars'],
-html[data-theme='dark'] .icon[data-icon='calendar'],
-html[data-theme='dark'] .icon[data-icon='camera'],
-html[data-theme='dark'] .icon[data-icon='home'],
-html[data-theme='dark'] .icon[data-icon='income'],
-html[data-theme='dark'] .icon[data-icon='layers'],
-html[data-theme='dark'] .icon[data-icon='lock'],
-html[data-theme='dark'] .icon[data-icon='sparkles'],
-html[data-theme='dark'] .icon[data-icon='target'],
-html[data-theme='dark'] .icon[data-icon='wallet'] {
-  filter: brightness(0) saturate(100%) invert(78%) sepia(26%) saturate(580%)
-    hue-rotate(102deg) brightness(98%) contrast(94%);
-}
-
-html[data-theme='dark'] .icon[data-icon='expense'] {
-  filter: brightness(1.35) saturate(1.15);
-}
-
-html[data-theme='dark'] .primary .icon,
-html[data-theme='dark'] .button-primary .icon {
-  filter: brightness(0) invert(1);
-}
-
 /* === Purposeful Interaction Motion (120-200ms, Compositor Only) === */
 .primary:active:not(:disabled),
 .button-primary:active:not(:disabled),

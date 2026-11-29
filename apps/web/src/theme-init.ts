@@ -40,7 +40,7 @@ function applyInitialTheme(): void {
   root.style.colorScheme = resolved;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#0c1310' : '#00583b');
+    meta.setAttribute('content', resolved === 'dark' ? '#0d1210' : '#f5f6f4');
   }
 }
 
