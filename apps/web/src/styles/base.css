@@ -104,9 +104,18 @@ html[data-reduced-motion='true'] *::after {
   }
 }
 
-/* Keyboard focus scrolls clear of the bottom navigation and the floating Pumi button (spec 11). */
+/* Keyboard focus in page content scrolls clear of the bottom navigation and floating button (spec 11). Popover items are excluded: scrolling the page under an anchored popover makes it move. */
 @media (max-width: 900px) {
-  html {
-    scroll-padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+  main
+    :where(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      summary,
+      [tabindex]:not([tabindex='-1'])
+    ):focus-visible:not([popover] *) {
+    scroll-margin-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
   }
 }

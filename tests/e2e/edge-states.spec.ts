@@ -234,3 +234,102 @@ test('empty ledger', /** Registers a new account and checks the overview shows o
   await empty.getByRole('link', { name: 'Mở ví nguồn', exact: true }).click();
   await expect(page).toHaveURL(/#\/wallets\/sources/);
 });
+
+/** Measure how much of an element the bottom navigation or the floating Pumi button hides. @param page Browser page. @returns Largest hidden share of the focused control, or zero when focus is outside page content. */
+async function coveredFocusShare(page: Page): Promise<number> {
+  return page.evaluate(
+    /** Intersect the focused control with the floating layers. @returns Hidden share from 0 to 1. */ () => {
+      const focused = document.activeElement;
+      if (!focused || !focused.closest('main')) return 0;
+      const box = focused.getBoundingClientRect();
+      if (!box.width || !box.height) return 0;
+      return Math.max(
+        0,
+        ...[
+          ...document.querySelectorAll('.mobile-bottom-nav, .pumi-launcher'),
+        ].map(
+          /** Compute the overlap with one floating layer. @param layer Floating element. @returns Overlap share. */ (
+            layer,
+          ) => {
+            const other = layer.getBoundingClientRect();
+            const width = Math.max(
+              0,
+              Math.min(box.right, other.right) - Math.max(box.left, other.left),
+            );
+            const height = Math.max(
+              0,
+              Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top),
+            );
+            return (width * height) / (box.width * box.height);
+          },
+        ),
+      );
+    },
+  );
+}
+
+test('keyboard focus stays visible above the floating layers', /** Tabs through the tallest phone screens and checks no focused control is mostly hidden. @param context Isolated page. @returns Completion. */ async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize(PHONE);
+  await pinDemoClock(page);
+  await login(page);
+  for (const route of ['/wallets/sources', '/recurring', '/account']) {
+    await page.goto(`./#${route}`);
+    await expect(page.locator('[data-page-header] h1')).toBeVisible();
+    for (let step = 0; step < 60; step += 1) {
+      await page.keyboard.press('Tab');
+      expect(
+        await coveredFocusShare(page),
+        `focus ${step + 1} on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+    }
+  }
+});
+
+test('the last row stays tappable at the end of a page', /** Scrolls to the bottom of long phone screens and checks the final control is not under the floating button. @param context Isolated page. @returns Completion. */ async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await pinDemoClock(page);
+  await login(page);
+  for (const route of ['/wallets/sources', '/recurring', '/account']) {
+    await page.goto(`./#${route}`);
+    await expect(page.locator('.pumi-launcher')).toBeVisible();
+    await expect
+      .poll(
+        /** Scroll to the end and hit-test the last visible control. @returns Whether the control receives its own tap. */ () =>
+          page.evaluate(
+            /** Hit-test the last control in the page content. @returns Hit result. */ () => {
+              window.scrollTo(0, document.documentElement.scrollHeight);
+              const controls = [
+                ...document.querySelectorAll<HTMLElement>(
+                  'main a[href], main button:not([disabled])',
+                ),
+              ].filter(
+                /** Keep rendered controls. @param node Control. @returns Whether it has a box. */ (
+                  node,
+                ) => node.checkVisibility() && !node.closest('[popover]'),
+              );
+              const last = controls.at(-1);
+              if (!last) return false;
+              const box = last.getBoundingClientRect();
+              return [0.1, 0.5, 0.9].every(
+                /** Test one point across the control. @param share Horizontal position. @returns Whether the control is on top. */ (
+                  share,
+                ) =>
+                  last.contains(
+                    document.elementFromPoint(
+                      box.left + box.width * share,
+                      box.top + box.height / 2,
+                    ),
+                  ),
+              );
+            },
+          ),
+        { message: `last control on ${route}` },
+      )
+      .toBe(true);
+  }
+});
