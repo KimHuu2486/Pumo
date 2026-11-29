@@ -78,6 +78,47 @@
   flex-wrap: wrap;
 }
 
+.budget-bar {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: visible;
+}
+
+.budget-bar > i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--c, var(--brand));
+  transform-origin: left;
+  transform: scaleX(var(--r, 0));
+  transition: transform 800ms var(--ease-out);
+}
+
+.budget-bar.is-intro > i {
+  animation: budget-bar-grow 800ms var(--ease-out) var(--d, 0ms) backwards;
+}
+
+@keyframes budget-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.budget-bar-pace {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: var(--p, 0%);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
 .primary:active:not(:disabled),
 .button-primary:active:not(:disabled),
 .secondary:active:not(:disabled),

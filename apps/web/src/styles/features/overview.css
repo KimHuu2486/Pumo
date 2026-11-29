@@ -363,6 +363,13 @@
   min-width: 0;
 }
 
+.overview-budget-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .overview-budget-top strong {
   font-weight: 550;
   color: var(--ink);
@@ -372,39 +379,18 @@
   white-space: nowrap;
 }
 
-.overview-budget-top span {
+.overview-budget-top > span {
   color: var(--ink-3);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.overview-budget-bar {
-  position: relative;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  overflow: visible;
-}
-
-.overview-budget-bar i {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--c, var(--brand));
-  transform-origin: left;
-  transform: scaleX(var(--r, 0));
-  transition: transform 800ms var(--ease-out);
-}
-
-.overview-budget-bar.is-intro i {
-  animation: overview-bar-grow 800ms var(--ease-out) var(--d, 0ms) backwards;
-}
-
-@keyframes overview-bar-grow {
-  from {
-    transform: scaleX(0);
-  }
+.overview-budget-note {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Recent transactions grouped by day ---------- */

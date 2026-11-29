@@ -2,6 +2,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import {
+  budgetChip,
+  getPaceRatio,
+  paceAmount,
+} from '../../app/domain/budget-pace';
+import {
   formatDate,
   getLatestReportDate,
   getScenarioDate,
@@ -28,6 +33,7 @@ import type {
 } from '../../app/models/index';
 import { shouldPlayIntro } from '../../app/platform/intro-once';
 import pumi from '../../assets/pumi-card.png';
+import { BudgetBar } from '../../components/BudgetBar';
 import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { useCountUp } from '../../hooks/useCountUp';
@@ -290,6 +296,7 @@ export function OverviewPage({
 
   const periodMonth = Number(state.period.start.slice(5, 7));
   const today = getScenarioDate();
+  const paceRatio = getPaceRatio(state.period, today);
   const quickPrompt = 'Hôm nay chi 50.000 tiền mặt ăn trưa';
   let totalBudgetLimit = 0;
   for (const purpose of activeBudgets) {
@@ -412,44 +419,54 @@ export function OverviewPage({
           {activeBudgets.length > 0 ? (
             <div className="overview-budget-list">
               {activeBudgets.map(
-                /** Render one budget progress bar row. @param purpose Active expense purpose. @param index Row index for intro stagger. @returns Budget row element. */ (
+                /** Render one budget row with pace marker and prioritized status chip. @param purpose Active expense purpose. @param index Row index for intro stagger. @returns Budget row element. */ (
                   purpose,
                   index,
                 ) => {
                   const budget = getBudget(state, purpose.id);
-                  const ratio =
-                    budget.limit > 0
-                      ? Math.min(1, budget.spent / budget.limit)
-                      : 0;
-                  const pct = Math.round(ratio * 100);
+                  const chip = budgetChip(
+                    budget.spent,
+                    budget.limit,
+                    paceRatio,
+                  );
                   const color = displayColor(purpose.color, activeTheme);
+                  const expected =
+                    paceRatio !== null && budget.limit > 0
+                      ? paceAmount(budget.limit, paceRatio)
+                      : null;
                   return (
                     <div className="overview-budget-row" key={purpose.id}>
                       <div className="overview-budget-top">
-                        <strong>{purpose.name}</strong>
+                        <div className="overview-budget-name">
+                          <strong>{purpose.name}</strong>
+                          {chip && (
+                            <span
+                              className={`chip ${chip.tone === 'bad' ? 'chip-bad' : 'chip-warn'}`}
+                            >
+                              {chip.label}
+                            </span>
+                          )}
+                        </div>
                         <span>
                           {formatAmountNumber(budget.spent)} /{' '}
                           {formatAmountNumber(budget.limit)}
                         </span>
                       </div>
-                      <div
-                        className={`overview-budget-bar${intro ? ' is-intro' : ''}`}
-                        role="progressbar"
-                        aria-label={`Đã dùng ${purpose.name}`}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={pct}
-                      >
-                        <i
-                          style={
-                            {
-                              '--c': color,
-                              '--r': ratio,
-                              '--d': intro ? `${index * 70}ms` : '0ms',
-                            } as CSSProperties
-                          }
-                        />
-                      </div>
+                      <BudgetBar
+                        label={`Đã dùng ${purpose.name}`}
+                        spent={budget.spent}
+                        limit={budget.limit}
+                        color={color}
+                        pace={paceRatio}
+                        intro={intro}
+                        delayMs={index * 70}
+                      />
+                      {expected !== null &&
+                        chip?.label === 'Chi nhanh hơn nhịp' && (
+                          <small className="overview-budget-note">
+                            Nhịp hiện tại: {formatAmountNumber(expected)} ₫
+                          </small>
+                        )}
                     </div>
                   );
                 },
