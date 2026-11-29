@@ -48,6 +48,7 @@ function contrast(first: string, second: string): number {
 
 const PAIRS: ReadonlyArray<[string, string]> = [
   ['--ink-3', '--paper'],
+  ['--ink-3', '--surface-2'],
   ['--brand-text', '--surface'],
   ['#ffffff', '--brand'],
   ['--neg', '--danger-bg'],

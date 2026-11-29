@@ -252,3 +252,65 @@ test('no horizontal overflow and stable chrome from 320 to 1280px', /** Walks ev
     }
   }
 });
+
+test.describe('phone chrome', /** Runs phone navigation checks with real phone emulation, which uses overlay scrollbars. @returns Nothing. */ () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test('bottom nav columns are equal and the add button is centered', /** Enlarges the root font size and measures the five phone navigation columns and the add button. @param args Playwright fixtures. @returns Promise settling after the geometry checks. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/overview');
+    for (const fontSize of ['14px', '20px']) {
+      await page.evaluate(
+        /** Simulate a large phone text setting. @param size Root font size. @returns Nothing. */ (
+          size,
+        ) => {
+          document.documentElement.style.fontSize = size;
+          for (const label of document.querySelectorAll<HTMLElement>(
+            '.mobile-bottom-nav > * > span:last-child',
+          )) {
+            label.style.fontSize = size === '20px' ? '1rem' : '';
+          }
+        },
+        fontSize,
+      );
+      const geometry = await page.evaluate(
+        /** Read column widths and the add button offset. @returns Widths and distance from the screen center. */ () => {
+          const columns = [
+            ...document.querySelector('.mobile-bottom-nav')!.children,
+          ].map(
+            /** Measure one column. @param node Column. @returns Width. */ (
+              node,
+            ) => node.getBoundingClientRect().width,
+          );
+          const circle = document
+            .querySelector('.mobile-bottom-fab-circle')!
+            .getBoundingClientRect();
+          return {
+            columns,
+            offset: Math.abs(
+              circle.left + circle.width / 2 - window.innerWidth / 2,
+            ),
+            overflow:
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          };
+        },
+      );
+      expect(geometry.columns).toHaveLength(5);
+      expect(
+        Math.max(...geometry.columns) - Math.min(...geometry.columns),
+        `column widths at ${fontSize}: ${geometry.columns.join(', ')}`,
+      ).toBeLessThanOrEqual(1);
+      expect(geometry.offset, `add button at ${fontSize}`).toBeLessThanOrEqual(
+        1,
+      );
+      expect(geometry.overflow).toBeLessThanOrEqual(0);
+    }
+  });
+});
