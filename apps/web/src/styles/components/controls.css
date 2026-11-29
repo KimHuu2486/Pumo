@@ -119,6 +119,43 @@
   pointer-events: none;
 }
 
+.color-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-swatch-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-swatch-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+
+.color-swatch-btn:active {
+  transform: scale(0.94);
+}
+
+.color-swatch-btn.is-selected {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
 .primary:active:not(:disabled),
 .button-primary:active:not(:disabled),
 .secondary:active:not(:disabled),

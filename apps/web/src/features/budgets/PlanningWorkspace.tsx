@@ -4,6 +4,7 @@ import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { addCalendarDays, formatDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
+import { displayColor, nextPaletteColor } from '../../app/domain/palette';
 import {
   applyFinance,
   type FinanceCommand,
@@ -17,6 +18,7 @@ import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import type { BudgetPlan, LedgerState } from '../../app/models/index';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
+import { ColorSwatchRow } from '../../components/ColorSwatchRow';
 import {
   Actions,
   Card,
@@ -283,7 +285,32 @@ export function PlanningWorkspace({
             ? ledger.demoNow.slice(0, 10)
             : nextPeriodStart(),
       cadence: ledger.budgetPlan?.cadence ?? 'month',
-      color: goal?.color ?? '#00583b',
+      color:
+        goal?.color ??
+        nextPaletteColor([
+          ...ledger.purposes
+            .filter(
+              /** Keep active purposes. @param item Purpose wallet. @returns Active flag. */ (
+                item,
+              ) => item.active && item.status === 'active',
+            )
+            .map(
+              /** Read purpose color. @param item Purpose wallet. @returns Color hex. */ (
+                item,
+              ) => item.color,
+            ),
+          ...ledger.goals
+            .filter(
+              /** Keep active goals. @param item Savings goal. @returns Active flag. */ (
+                item,
+              ) => item.status === 'active',
+            )
+            .map(
+              /** Read goal color. @param item Savings goal. @returns Color hex. */ (
+                item,
+              ) => item.color,
+            ),
+        ]),
       icon: goal?.icon ?? 'target',
     });
     setPlanItems(editablePlan());
@@ -764,7 +791,14 @@ export function PlanningWorkspace({
                           <i
                             style={{
                               width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
-                              background: purpose.color,
+                              background: displayColor(
+                                purpose.color,
+                                typeof document !== 'undefined' &&
+                                  document.documentElement.dataset.theme ===
+                                    'dark'
+                                  ? 'dark'
+                                  : 'light',
+                              ),
                             }}
                           />
                         </div>
@@ -1038,13 +1072,28 @@ export function PlanningWorkspace({
                 {(mode === 'goal-create' || mode === 'goal-edit') && (
                   <div className="phase2-fields">
                     <Field label="Màu nhận diện" id="goal-color">
-                      <input
-                        type="color"
-                        id="goal-color"
-                        name="color"
-                        value={draft.color}
-                        onChange={change}
-                      />
+                      <div className="color-picker-row">
+                        <input
+                          type="color"
+                          id="goal-color"
+                          name="color"
+                          value={draft.color}
+                          onChange={change}
+                        />
+                        <ColorSwatchRow
+                          value={draft.color}
+                          onSelect={
+                            /** Update draft goal color from palette swatch. @param hex Selected light hex. @returns Nothing. */ (
+                              hex,
+                            ) =>
+                              setDraft(
+                                /** Merge selected color into draft. @param prev Previous draft. @returns Updated draft. */ (
+                                  prev,
+                                ) => ({ ...prev, color: hex }),
+                              )
+                          }
+                        />
+                      </div>
                     </Field>
                     <Field label="Biểu tượng" id="goal-icon">
                       <select
@@ -1226,7 +1275,13 @@ export function PlanningWorkspace({
           <i
             style={{
               width: `${pct}%`,
-              background: goal.color,
+              background: displayColor(
+                goal.color,
+                typeof document !== 'undefined' &&
+                  document.documentElement.dataset.theme === 'dark'
+                  ? 'dark'
+                  : 'light',
+              ),
             }}
           />
         </div>

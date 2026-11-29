@@ -14,6 +14,7 @@ import {
 import { apiMode, businessNow, businessTime } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
+import { displayColor } from '../../app/domain/palette';
 import {
   applyFinance,
   type FinanceCommand,
@@ -48,6 +49,7 @@ import { useWorkspace } from '../../app/use-workspace';
 import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
+import { ColorSwatchRow } from '../../components/ColorSwatchRow';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
@@ -1827,17 +1829,27 @@ function CustomizeForm({
     }
   }
 
+  const activeTheme =
+    typeof document !== 'undefined' &&
+    document.documentElement.dataset.theme === 'dark'
+      ? 'dark'
+      : 'light';
+  const shownColor = displayColor(color, activeTheme);
+
   return (
     <form className="phase2-form" onSubmit={submit}>
       <div className="phase2-fields">
         <Field label="Màu nhận diện" id="wallet-color">
-          <input
-            type="color"
-            id="wallet-color"
-            name="color"
-            value={color}
-            onChange={change}
-          />
+          <div className="color-picker-row">
+            <input
+              type="color"
+              id="wallet-color"
+              name="color"
+              value={color}
+              onChange={change}
+            />
+            <ColorSwatchRow value={color} onSelect={setColor} />
+          </div>
         </Field>
         <Field label="Biểu tượng" id="wallet-icon">
           <select id="wallet-icon" name="icon" value={icon} onChange={change}>
@@ -1858,10 +1870,10 @@ function CustomizeForm({
         <article
           aria-label={`Xem trước ví ${wallet.name}`}
           className={`card phase2-wallet wallet-card-clean${'kind' in wallet && !wallet.active ? ' phase2-wallet--paused' : ''}`}
-          style={{ '--wallet-color': color } as CSSProperties}
+          style={{ '--wallet-color': shownColor } as CSSProperties}
         >
           <div className="wallet-card-identity">
-            <span className="wallet-icon-pill" style={{ color }}>
+            <span className="wallet-icon-pill" style={{ color: shownColor }}>
               <Icon name={walletIcon(icon)} />
             </span>
             <h2>{wallet.name}</h2>

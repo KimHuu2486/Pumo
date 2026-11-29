@@ -1,6 +1,7 @@
 /** Purpose: Apply named finance operations atomically to an owner ledger without storage or UI dependencies. */
 import { dateSchema, moneySchema } from '../models/index';
 import { apiMode, businessNow } from '../data/api-client';
+import { INCOME_PURPOSE_COLOR, nextPaletteColor } from './palette';
 import {
   apiLedgerStateSchema,
   ledgerStateSchema,
@@ -365,7 +366,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
         auto: command.auto ?? false,
         priority: command.priority ?? state.goals.length,
         plannedAmount: command.plannedAmount ?? 0,
-        color: command.color ?? '#b38cec',
+        color: command.color ?? nextPaletteColor(activePaletteColors(state)),
         icon: command.icon ?? 'target',
         ...(command.dueDate ? { dueDate: command.dueDate } : {}),
       });
@@ -1012,6 +1013,16 @@ function reconcileOccurrenceLinks(state: LedgerState): void {
       }
     }
 }
+/** Collect hex colors currently assigned to active purpose wallets and active goals. @param state Ledger candidate. @returns Active palette color list. */
+function activePaletteColors(state: LedgerState): string[] {
+  const colors: string[] = [];
+  for (const purpose of state.purposes)
+    if (purpose.active && purpose.status === 'active')
+      colors.push(purpose.color);
+  for (const goal of state.goals)
+    if (goal.status === 'active') colors.push(goal.color);
+  return colors;
+}
 /** Create a manual source without manufacturing income. @param state Candidate. @param command Source details. @returns Nothing. */
 function createSource(
   state: LedgerState,
@@ -1038,7 +1049,7 @@ function createSource(
     mode: 'manual',
     status: 'active',
     sourceType: command.sourceType ?? 'cash',
-    color: command.color ?? '#24a57f',
+    color: command.color ?? nextPaletteColor(activePaletteColors(state)),
     icon: command.icon ?? 'wallet',
     syncBatchIds: [],
   });
@@ -1074,7 +1085,11 @@ function createPurpose(
     name: name(command.name),
     kind: command.kind,
     active: true,
-    color: command.color ?? '#24a57f',
+    color:
+      command.color ??
+      (command.kind === 'income'
+        ? INCOME_PURPOSE_COLOR
+        : nextPaletteColor(activePaletteColors(state))),
     icon: command.icon ?? 'wallet',
     status: 'active',
   });

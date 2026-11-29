@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoFixture } from '../data/demo-fixture';
 import { createPhase2Ledger } from '../data/phase2-fixture';
 import { createLedger } from '../models/prototype-ledger';
+import { nextPaletteColor } from './palette';
 import { applyFinance } from './phase2-finance';
 import {
   getLedgerBudget,
@@ -995,4 +996,44 @@ it('unlink preserves the confirmed balance, totals and imported rows', /** Verif
   expect(getLedgerSourceBalance(result, wallet.id)).toBe(balance);
   expect(getLedgerSummary(result)).toEqual(getLedgerSummary(state));
   expect(result.transactions).toEqual(state.transactions);
+});
+
+it('assigns next unused data palette color when creating purpose or goal without explicit color', /** Verifies default wallet color uses nextPaletteColor instead of legacy #24a57f. @returns Nothing. */ () => {
+  const initial = createPhase2Ledger();
+  const used = [
+    ...initial.purposes
+      .filter(
+        /** Filter active purposes. @param p Purpose wallet. @returns Active flag. */ (
+          p,
+        ) => p.active && p.status === 'active',
+      )
+      .map(
+        /** Extract purpose color. @param p Purpose wallet. @returns Color hex. */ (
+          p,
+        ) => p.color,
+      ),
+    ...initial.goals
+      .filter(
+        /** Filter active goals. @param g Goal. @returns Active flag. */ (g) =>
+          g.status === 'active',
+      )
+      .map(
+        /** Extract goal color. @param g Goal. @returns Color hex. */ (g) =>
+          g.color,
+      ),
+  ];
+  const expectedColor = nextPaletteColor(used);
+  const next = applyFinance(initial, {
+    type: 'createPurpose',
+    id: 'purpose-palette-test',
+    name: 'Giải trí',
+    kind: 'expense',
+  });
+  const created = next.purposes.find(
+    /** Locate created purpose. @param p Purpose wallet. @returns Match flag. */ (
+      p,
+    ) => p.id === 'purpose-palette-test',
+  )!;
+  expect(created.color).toBe(expectedColor);
+  expect(created.color).not.toBe('#24a57f');
 });
