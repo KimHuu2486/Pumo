@@ -575,3 +575,19 @@
     transparent
   );
 }
+
+/* Compact fields keep their height from the token, so legacy vertical padding must not squeeze the text line. */
+@media (pointer: fine) and (min-width: 1000px) {
+  select,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+      [type='color']
+    ):not([type='file']) {
+    padding-block: 0;
+  }
+}
+
+/* The recurring filter lines up with the cards and keeps room above them. */
+.page-frame .phase2-toolbar {
+  margin: 0 0 var(--gap-section);
+  padding: 0;
+}

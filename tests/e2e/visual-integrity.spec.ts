@@ -180,3 +180,76 @@ test('the phone login heading stays clear of the mascot in two lines', /** Check
     )
     .toEqual({ lines: 2, covered: 0 });
 });
+
+/** List visible elements under a selector whose text is cut with an ellipsis. @param page Browser page. @param selector Elements to check. @returns Text of truncated elements. */
+function truncatedTexts(page: Page, selector: string): Promise<string[]> {
+  return page
+    .locator(selector)
+    .evaluateAll(
+      /** Find horizontally clipped text. @param nodes Candidates. @returns Their text. */ (
+        nodes,
+      ) =>
+        nodes
+          .filter(
+            /** Keep rendered, clipped elements. @param node Element. @returns Whether clipped. */ (
+              node,
+            ) =>
+              node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1,
+          )
+          .map(
+            /** Describe a clipped element. @param node Element. @returns Text. */ (
+              node,
+            ) => node.textContent!.trim(),
+          ),
+    );
+}
+
+test('phone and laptop rows keep names whole and money on one line', /** Checks the demo names, wallet labels, account email and history amounts are not cut or broken at the widths used for acceptance. @param context Isolated page. @returns Completion after every width. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/overview');
+  for (const width of [390, 1366, 1490]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/overview');
+    await expect(page.locator('.overview-budget-name').first()).toBeVisible();
+    expect(
+      await truncatedTexts(page, '.overview-budget-name strong'),
+      `budget names at ${width}`,
+    ).toEqual([]);
+    expect(
+      await truncatedTexts(
+        page,
+        '.overview-tx-list .recent-tx-row strong, .overview-tx-list .recent-tx-row small, .overview-pumi-ask > span:first-child',
+      ),
+      `recent rows at ${width}`,
+    ).toEqual([]);
+    if (width > 900) {
+      expect(
+        await truncatedTexts(page, '.sidebar-account-meta .account-email'),
+        `account email at ${width}`,
+      ).toEqual([]);
+    }
+    await page.goto('./#/wallets/transactions');
+    await expect(page.locator('.history-row-main').first()).toBeVisible();
+    expect(
+      await truncatedTexts(
+        page,
+        '.history-row-main strong, .history-row-main small',
+      ),
+      `history rows at ${width}`,
+    ).toEqual([]);
+  }
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('./#/budgets/history');
+    const amounts = page.locator('.history-summary-amount');
+    await expect(amounts.first()).toBeVisible();
+    for (const amount of await amounts.all()) {
+      expect(
+        (await amount.boundingBox())!.height,
+        `history amount at ${width}`,
+      ).toBeLessThanOrEqual(30);
+    }
+  }
+});

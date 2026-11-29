@@ -84,6 +84,96 @@ test.describe('mouse desktop', /** Groups compact density checks on a fine point
   });
 });
 
+/** Find single-line fields whose content box is shorter than one line of their text. @param page Browser page. @returns Descriptions of clipped fields. */
+function clippedFields(page: Page): Promise<string[]> {
+  return page
+    .locator(
+      'select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"])',
+    )
+    .evaluateAll(
+      /** Compare each field's content height with its line height. @param nodes Fields. @returns Clipped field descriptions. */ (
+        nodes,
+      ) =>
+        nodes
+          .filter(
+            /** Keep rendered fields without room for a line. @param node Field. @returns Whether clipped. */ (
+              node,
+            ) => {
+              if (!node.checkVisibility()) return false;
+              const style = getComputedStyle(node);
+              const line =
+                style.lineHeight === 'normal'
+                  ? parseFloat(style.fontSize) * 1.2
+                  : parseFloat(style.lineHeight);
+              const content =
+                node.clientHeight -
+                parseFloat(style.paddingTop) -
+                parseFloat(style.paddingBottom);
+              return content < line - 0.5;
+            },
+          )
+          .map(
+            /** Name a clipped field. @param node Field. @returns Identifier. */ (
+              node,
+            ) =>
+              node.id ||
+              node.getAttribute('aria-label') ||
+              node.outerHTML.slice(0, 80),
+          ),
+    );
+}
+
+test.describe('mouse desktop fields', /** Groups text-fit checks for compact fields. @returns Nothing. */ () => {
+  test.use({
+    viewport: { width: 1490, height: 900 },
+    isMobile: false,
+    hasTouch: false,
+  });
+
+  test('compact fields leave room for a full line of text', /** Walks pages and dialogs with form fields and checks none clips its text; also checks the recurring filter keeps space below it. @param args Playwright fixtures. @returns Promise settling after every surface. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/overview');
+    for (const route of [
+      '/wallets/transactions',
+      '/budgets',
+      '/budgets/history',
+      '/recurring',
+      '/reports',
+    ]) {
+      await page.goto(`./#${route}`);
+      await expect(page.locator('[data-page-header] h1')).toBeVisible();
+      await page.waitForTimeout(150);
+      expect(await clippedFields(page), route).toEqual([]);
+    }
+    await page.goto('./#/recurring');
+    const filter = (await page.locator('.phase2-toolbar').boundingBox())!;
+    const firstRow = (await page
+      .locator('.recurring-row')
+      .first()
+      .boundingBox())!;
+    expect(firstRow.y - (filter.y + filter.height)).toBeGreaterThanOrEqual(12);
+    expect(
+      Math.abs(
+        (await page.locator('.phase2-toolbar label').boundingBox())!.x -
+          firstRow.x,
+      ),
+    ).toBeLessThanOrEqual(1);
+
+    await page.goto('./#/account');
+    await page
+      .getByRole('button', { name: 'Chỉnh sửa hồ sơ', exact: true })
+      .click();
+    expect(await clippedFields(page), 'profile form').toEqual([]);
+    await page
+      .getByRole('button', { name: 'Ghi giao dịch', exact: true })
+      .click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await clippedFields(page), 'transaction dialog').toEqual([]);
+  });
+});
+
 test.describe('touch desktop', /** Groups hit-area checks on a wide touch screen. @returns Nothing. */ () => {
   test.use({
     viewport: { width: 1366, height: 900 },

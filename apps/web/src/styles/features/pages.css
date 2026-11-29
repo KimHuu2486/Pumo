@@ -111,3 +111,40 @@ div.empty-notice p {
     transparent 2px 4px
   );
 }
+
+/* Names and row subtitles wrap instead of being cut; a status chip drops under the name when needed. */
+.page-frame .overview-budget-name {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.page-frame .overview-budget-top strong {
+  overflow: visible;
+  white-space: normal;
+}
+
+.page-frame .overview-tx-list .recent-tx-row strong,
+.page-frame .overview-tx-list .recent-tx-row small,
+.page-frame .history-row-main strong,
+.page-frame .history-row-main small,
+.page-frame .overview-pumi-ask > span:first-child {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.page-frame .overview-pumi-ask {
+  padding-block: 4px;
+}
+
+/* An allocation history amount never breaks away from its currency mark. */
+.page-frame .history-summary-amount {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The compact sidebar leaves a short account email room to show whole. */
+.application.app-shell .sidebar-foot .account-button {
+  gap: 8px;
+  padding-inline: 4px;
+}
