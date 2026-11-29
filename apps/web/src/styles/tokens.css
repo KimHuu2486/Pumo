@@ -56,6 +56,15 @@
   --radius-dialog: 18px;
   --radius-pill: 999px;
 
+  /* Density (Spec 13.2): roomy touch sizes by default, compact on mouse desktops below. */
+  --control-h: 40px;
+  --nav-item-h: 40px;
+  --gap-section: 24px;
+  --pad-card: 24px;
+  --sidebar-w: 236px;
+  --page-pad-x: 40px;
+  --page-pad-top: 26px;
+
   /* Motion Curves (Spec 5.4) */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
@@ -275,4 +284,20 @@ html[data-theme='dark'] {
   --shadow-bottom-nav: 0 -1px 0 var(--line);
   --shadow-fab: var(--shadow-float);
   --dialog-backdrop: rgb(4 10 8 / 0.68);
+}
+
+/* Compact density for mouse and trackpad desktops (Spec 13.2). The legacy control height follows the token here. */
+@media (pointer: fine) and (min-width: 1000px) {
+  :root {
+    --control-h: 36px;
+    --nav-item-h: 36px;
+    --gap-section: 16px;
+    --pad-card: 20px;
+    --radius-card: 12px;
+    --sidebar-w: 216px;
+    --page-pad-x: 32px;
+    --page-pad-top: 20px;
+    --control-height: var(--control-h);
+    --button-height: var(--control-h);
+  }
 }

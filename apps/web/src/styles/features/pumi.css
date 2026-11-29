@@ -95,7 +95,7 @@
 }
 
 .pumi-samples button {
-  min-height: 38px;
+  min-height: var(--control-h);
   padding: 8px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);

@@ -2,7 +2,7 @@
 
 .application.app-shell {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: 100dvh;
   background: var(--paper);
 }
@@ -16,7 +16,7 @@
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   height: calc(100dvh - env(safe-area-inset-top, 0px));
-  width: 236px;
+  width: var(--sidebar-w);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -50,7 +50,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: var(--h, 40px);
+  height: var(--h, var(--nav-item-h));
   border-radius: var(--radius-control);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -77,7 +77,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 40px;
+  height: var(--nav-item-h);
+  min-height: var(--nav-item-h);
   padding: 0 12px;
   border-radius: var(--radius-control);
   color: var(--ink-2);
@@ -193,7 +194,9 @@
 .application.app-shell main.page-content {
   min-width: 0;
   width: 100%;
-  padding: 26px max(40px, env(safe-area-inset-right, 0px)) 64px 40px;
+  padding: var(--page-pad-top)
+    max(var(--page-pad-x), env(safe-area-inset-right, 0px)) 64px
+    var(--page-pad-x);
   margin: 0;
   max-width: none;
 }
@@ -229,14 +232,14 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  min-height: 40px;
-  margin: 0 0 24px;
+  min-height: var(--control-h);
+  margin: 0 0 var(--gap-section);
   padding: 0;
   view-transition-name: page-header;
 }
 
 .page-frame [data-page-header] h1 {
-  margin: 3px 0 0;
+  margin: calc((var(--control-h) - 34px) / 2) 0 0;
   font-size: 28px;
   line-height: 34px;
   font-weight: 650;
@@ -263,7 +266,7 @@
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
-  min-height: 40px;
+  min-height: var(--control-h);
 }
 
 .page-frame .page-shared-chrome {
@@ -274,8 +277,8 @@
 }
 
 .page-frame .header-quick-add {
-  height: 40px;
-  min-height: 40px;
+  height: var(--control-h);
+  min-height: var(--control-h);
   padding: 0 16px;
   border-radius: var(--radius-control);
   background: var(--brand);
@@ -295,8 +298,8 @@
 .page-frame .header-round,
 .mobile-top-bar .header-round {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: var(--control-h);
+  height: var(--control-h);
   border-radius: var(--radius-control);
   border: 0;
   background: transparent;
@@ -428,8 +431,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: var(--control-h);
+    height: var(--control-h);
     padding: 0;
     border: 0;
     border-radius: var(--radius-pill);
@@ -447,7 +450,7 @@
   }
 
   .page-frame [data-page-header] h1 {
-    margin-top: 5px;
+    margin-top: calc((var(--control-h) - 30px) / 2);
     font-size: 24px;
     line-height: 30px;
   }
@@ -527,7 +530,7 @@
 /* Narrow desktops keep the shared controls on the title row by collapsing the label, which stays available to screen readers. */
 @media (min-width: 901px) and (max-width: 999px) {
   .page-frame .header-quick-add {
-    width: 40px;
+    width: var(--control-h);
     padding: 0;
     justify-content: center;
   }
@@ -546,5 +549,12 @@
 @media (max-width: 900px) {
   .application.app-shell:has(.pumi-launcher) main.page-content {
     padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 40px menu rows need 4px between them on touch screens so their 44px tap areas do not overlap. */
+@media (pointer: coarse) {
+  .application.app-shell .sidebar nav {
+    gap: 4px;
   }
 }

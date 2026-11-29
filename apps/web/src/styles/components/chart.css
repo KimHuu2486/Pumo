@@ -4,7 +4,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  padding: 20px;
+  padding: var(--pad-card);
   min-width: 0;
   box-shadow: none;
 }

@@ -11,7 +11,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: var(--control-h);
   padding: 0 16px;
   border-radius: var(--radius-control);
   font-size: 14px;
@@ -258,8 +258,8 @@
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--control-h);
+  height: var(--control-h);
   border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
@@ -328,7 +328,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  padding: 20px;
+  padding: var(--pad-card);
   box-shadow: none;
 }
 
@@ -357,7 +357,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: var(--control-h);
   padding: 0 12px 10px;
   border: 0;
   border-radius: var(--radius-chip) var(--radius-chip) 0 0;
@@ -479,4 +479,80 @@
 .segmented-control > button.active {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* Lists and grids of cards share the section gap. */
+.page-frame .phase2-list,
+.page-frame .phase2-grid {
+  gap: var(--gap-section);
+}
+
+/* Touch pointers keep a 44px tap area around smaller controls and menu rows without changing their size (Spec 13.2). */
+@media (pointer: coarse) {
+  :where(
+    .primary,
+    .button-primary,
+    .secondary,
+    .button-secondary,
+    .subtle-button,
+    .text-button,
+    .range-pill-button,
+    .header-quick-add,
+    .header-round,
+    .icon-button,
+    .popover-more-button,
+    .round-button,
+    .popover-action-item,
+    .sidebar nav a,
+    .phase2-tabs > a,
+    .phase2-tabs > button
+  ) {
+    position: relative;
+  }
+
+  :where(
+    .primary,
+    .button-primary,
+    .secondary,
+    .button-secondary,
+    .subtle-button,
+    .text-button,
+    .range-pill-button,
+    .header-quick-add,
+    .header-round,
+    .icon-button,
+    .popover-more-button,
+    .round-button,
+    .popover-action-item,
+    .sidebar nav a,
+    .phase2-tabs > a,
+    .phase2-tabs > button
+  )::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+  }
+
+  /* The scrolling tab bar clips overflow, so tabs grow their tap area upward inside 4px of bar padding. */
+  .phase2-tabs.feature-tabs {
+    margin-top: -4px;
+    padding-top: 4px;
+  }
+
+  .phase2-tabs.feature-tabs > a::before,
+  .phase2-tabs.feature-tabs > button::before {
+    inset: -4px 0 0;
+  }
+
+  /* Stacked rows need 4px between them so neighbouring 44px areas do not overlap. */
+  .popover-action-list {
+    gap: 4px;
+  }
+
+  /* Text fields cannot grow a hit area, so on touch screens the field itself stays 44px. */
+  .field input,
+  .field select,
+  .page-frame select {
+    min-height: 44px;
+  }
 }

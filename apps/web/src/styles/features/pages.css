@@ -3,7 +3,7 @@
 /* Spec 5.2: blocks are separated by 16px. */
 .page-frame .account-page > .phase2-card,
 .page-frame .settings-page > .phase2-card {
-  margin: 0 0 16px;
+  margin: 0 0 var(--gap-section);
 }
 
 .session-device-meta {

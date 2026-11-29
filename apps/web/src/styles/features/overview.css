@@ -2,7 +2,7 @@
 
 .overview-page {
   display: grid;
-  gap: 16px;
+  gap: var(--gap-section);
 }
 
 .overview-hero {
@@ -16,7 +16,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 20px 40px;
-  margin-bottom: 24px;
+  margin-bottom: var(--gap-section);
 }
 
 .overview-hero-main {
@@ -332,7 +332,7 @@
 .overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--gap-section);
   align-items: start;
 }
 
@@ -340,7 +340,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  padding: 20px;
+  padding: var(--pad-card);
   min-width: 0;
   box-shadow: none;
 }
@@ -363,7 +363,7 @@
 
 .overview-side-stack {
   display: grid;
-  gap: 16px;
+  gap: var(--gap-section);
   align-content: start;
   min-width: 0;
 }
@@ -643,7 +643,7 @@
   align-items: center;
   gap: 10px;
   margin-top: 8px;
-  min-height: 44px;
+  min-height: var(--control-h);
   padding: 0 6px 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
