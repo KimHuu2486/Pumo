@@ -802,6 +802,7 @@ function GuardedRouteView({
   if (path === '/overview') {
     page = (
       <OverviewPage
+        accountId={account.id}
         state={ledger}
         onExpense={openExpense}
         onAllocate={

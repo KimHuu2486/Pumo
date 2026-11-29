@@ -1,27 +1,23 @@
-/** Purpose: Render the Overview allocation strip with proportional brackets, container-queried labels, hover focus dimming and shortfall messaging. */
-import { useState, useSyncExternalStore } from 'react';
+/** Purpose: Render the Overview allocation strip with proportional brackets, container-queried labels, hover focus dimming, limit mode and per-account configurator. */
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import { displayColor } from '../../app/domain/palette';
-import type {
-  AllocationItemId,
-  AllocationSegment,
-  getAllocationSegments,
-} from '../../app/domain/phase2-selectors';
+import type { getAllocationSegments } from '../../app/domain/phase2-selectors';
+import {
+  applyAllocationConfig,
+  readAllocationConfig,
+  writeAllocationConfig,
+  type AllocationConfig,
+  type VisibleAllocationSegment,
+} from '../../app/platform/allocation-preferences';
 import { Icon } from '../../components/Button';
+import { usePageChrome } from '../../components/page-chrome-context';
 import { useCountUp } from '../../hooks/useCountUp';
-
-export interface AllocationConfig {
-  order: AllocationItemId[];
-  hidden: AllocationItemId[];
-  groupSmall: boolean;
-  thresholdPct: 3 | 5 | 10;
-  metric: 'reserved' | 'limit';
-}
+import { AllocationConfigurator } from './AllocationConfigurator';
 
 interface AllocationStripProps {
+  accountId: string;
   data: ReturnType<typeof getAllocationSegments>;
-  config?: AllocationConfig;
-  onConfigure?: () => void;
   onAllocate?: () => void;
   intro: boolean;
 }
@@ -29,6 +25,17 @@ interface AllocationStripProps {
 const numberFormatter = new Intl.NumberFormat('vi-VN', {
   maximumFractionDigits: 0,
 });
+
+/** Return browser localStorage safely or null in restricted environments.
+ * @returns Storage reference or null.
+ */
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Format a whole VND integer with Vietnamese grouping separators and no currency symbol.
  * @param value Whole VND amount.
@@ -66,7 +73,7 @@ function readTheme(): 'light' | 'dark' {
 }
 
 /** Format one animated segment amount label without breaking React hook order.
- * @param props Value, intro flag and optional limit/spent suffix.
+ * @param props Value and intro animation flag.
  * @returns Animated formatted amount markup.
  */
 function AnimatedMoney({
@@ -85,29 +92,88 @@ function AnimatedMoney({
   );
 }
 
-/** Render the interactive asset allocation strip and summary footer.
- * @param props Segment data, optional configuration, callbacks and intro flag.
+/** Compute segment weight used for flex-grow in the selected display metric.
+ * @param seg Visible segment.
+ * @param metric Active metric mode.
+ * @returns Non-negative weight value.
+ */
+function segmentWeight(
+  seg: VisibleAllocationSegment,
+  metric: 'remaining' | 'limit',
+): number {
+  if (metric === 'limit' && seg.limit !== undefined) return seg.limit;
+  return seg.value;
+}
+
+/** Render the interactive asset allocation strip, configurator trigger and summary footer.
+ * @param props Account identifier, segment data, allocation callback and intro flag.
  * @returns Rendered allocation strip block.
  */
 export function AllocationStrip({
+  accountId,
   data,
-  config,
-  onConfigure,
   onAllocate,
   intro,
 }: AllocationStripProps): JSX.Element {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  const isMobile = usePageChrome()?.isMobile ?? false;
   const [hotId, setHotId] = useState<string | null>(null);
-  const metric = config?.metric ?? 'reserved';
+  const [configOpen, setConfigOpen] = useState(false);
+  const [storedState, setStoredState] = useState<{
+    accountId: string;
+    config: AllocationConfig;
+  }>(
+    /** Load initial allocation config for the active account. @returns Stored account config pair. */ () => ({
+      accountId,
+      config: readAllocationConfig(accountId, safeLocalStorage()),
+    }),
+  );
 
-  const visibleSegments: AllocationSegment[] = data.segments.filter(
+  if (storedState.accountId !== accountId) {
+    setStoredState({
+      accountId,
+      config: readAllocationConfig(accountId, safeLocalStorage()),
+    });
+  }
+
+  const config = storedState.config;
+  const configTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const handleConfigChange = useCallback(
+    /** Update in-memory allocation config and persist to per-account storage. @param next Updated configuration. @returns Nothing. */ (
+      next: AllocationConfig,
+    ) => {
+      setStoredState({ accountId, config: next });
+      writeAllocationConfig(accountId, next, safeLocalStorage());
+    },
+    [accountId],
+  );
+
+  const closeConfig = useCallback(
+    /** Close the allocation configurator popover or bottom sheet. @returns Nothing. */ () =>
+      setConfigOpen(false),
+    [],
+  );
+
+  const metric = config.metric;
+  const applied = applyAllocationConfig(data.segments, config);
+
+  const visibleSegments: VisibleAllocationSegment[] = applied.visible.filter(
     /** Keep segments with positive proportional width in the active metric. @param seg Allocation segment. @returns True when rendered on the strip. */ (
       seg,
-    ) => {
-      if (metric === 'limit' && seg.limit !== undefined) return seg.limit > 0;
-      return seg.value > 0;
-    },
+    ) => segmentWeight(seg, metric) > 0,
   );
+
+  let reservedWeight = 0;
+  let unallocatedWeight = 0;
+  for (const seg of visibleSegments) {
+    const w = segmentWeight(seg, metric);
+    if (seg.id === 'unallocated') {
+      unallocatedWeight += w;
+    } else {
+      reservedWeight += w;
+    }
+  }
 
   const reservedPct = Math.round(data.reservedShare * 100);
   const hasAny = visibleSegments.length > 0;
@@ -121,6 +187,13 @@ export function AllocationStrip({
       seg,
     ) => seg.id === hotId,
   );
+  const tipRows = hotSegment?.merged
+    ? hotSegment.merged.map(
+        /** Project merged segment into tooltip row. @param item Merged segment. @returns Label/value pair. */ (
+          item,
+        ) => ({ label: item.label, value: item.value }),
+      )
+    : hotSegment?.parts;
 
   return (
     <div
@@ -133,22 +206,22 @@ export function AllocationStrip({
     >
       {hasAny && (
         <div className="alloc-brackets" aria-hidden="true">
-          {data.reserved > 0 && (
-            <div className="alloc-bracket" style={{ flexGrow: data.reserved }}>
+          {reservedWeight > 0 && (
+            <div className="alloc-bracket" style={{ flexGrow: reservedWeight }}>
               <span>{reservedLabel}</span>
               <strong>
-                <AnimatedMoney value={data.reserved} intro={intro} />
+                <AnimatedMoney value={reservedWeight} intro={intro} />
               </strong>
             </div>
           )}
-          {data.unallocated > 0 && (
+          {unallocatedWeight > 0 && (
             <div
               className="alloc-bracket"
-              style={{ flexGrow: data.unallocated }}
+              style={{ flexGrow: unallocatedWeight }}
             >
               <span>Chưa phân bổ</span>
               <strong>
-                <AnimatedMoney value={data.unallocated} intro={intro} />
+                <AnimatedMoney value={unallocatedWeight} intro={intro} />
               </strong>
             </div>
           )}
@@ -164,24 +237,34 @@ export function AllocationStrip({
           /** Render one proportional allocation bar segment. @param seg Segment data. @returns Interactive listitem element. */ (
             seg,
           ) => {
-            const weight =
-              metric === 'limit' && seg.limit !== undefined
-                ? seg.limit
-                : seg.value;
+            const weight = segmentWeight(seg, metric);
             const isFree = seg.id === 'unallocated';
-            const isOther = seg.id === 'other-reserved';
+            const isOtherReserved = seg.id === 'other-reserved';
+            const isMergedOther = seg.id === 'other';
+            const isLimitBudget =
+              metric === 'limit' && seg.limit !== undefined && seg.limit > 0;
+            const spentPct = isLimitBudget
+              ? Math.min(
+                  100,
+                  Math.max(0, ((seg.spent ?? 0) / seg.limit!) * 100),
+                )
+              : 0;
             const segColor = seg.color
               ? displayColor(seg.color, theme)
               : 'var(--ink-3)';
             const isHot = hotId === seg.id;
+            const ariaLabel = isLimitBudget
+              ? `${seg.label}: còn ${formatAmountNumber(seg.value)} / ${formatAmountNumber(seg.limit!)} đồng`
+              : `${seg.label}: ${formatAmountNumber(seg.value)} đồng`;
+
             return (
               <div
                 key={seg.id}
-                className={`alloc-seg${isFree ? ' alloc-seg--free' : ''}${isOther ? ' alloc-seg--other' : ''}${isHot ? ' is-hot' : ''}`}
+                className={`alloc-seg${isFree ? ' alloc-seg--free' : ''}${isOtherReserved ? ' alloc-seg--other' : ''}${isMergedOther ? ' alloc-seg--merged' : ''}${isLimitBudget ? ' alloc-seg--limit' : ''}${isHot ? ' is-hot' : ''}`}
                 role="listitem"
                 tabIndex={0}
                 data-seg={seg.id}
-                aria-label={`${seg.label}: ${formatAmountNumber(seg.value)} đồng`}
+                aria-label={ariaLabel}
                 style={
                   {
                     flexGrow: weight,
@@ -200,18 +283,29 @@ export function AllocationStrip({
                   /** Clear highlight when keyboard focus leaves. @returns Nothing. */ () =>
                     setHotId(null)
                 }
-              />
+              >
+                {isLimitBudget && (
+                  <>
+                    <span
+                      className="alloc-seg-spent"
+                      style={{ width: `${spentPct}%` }}
+                      aria-hidden="true"
+                    />
+                    <span className="alloc-seg-rem" aria-hidden="true" />
+                  </>
+                )}
+              </div>
             );
           },
         )}
       </div>
 
-      {hotSegment?.parts && hotSegment.parts.length > 0 && (
+      {hotSegment && tipRows && tipRows.length > 0 && (
         <div className="alloc-parts-tip" role="status">
           <strong>{hotSegment.label}</strong>
           <ul>
-            {hotSegment.parts.map(
-              /** Render one inactive reservation component row. @param part Label and VND value. @param idx Row index. @returns Breakdown list item. */ (
+            {tipRows.map(
+              /** Render one breakdown row inside the segment tooltip. @param part Label and VND value. @param idx Row index. @returns Breakdown list item. */ (
                 part,
                 idx,
               ) => (
@@ -234,11 +328,10 @@ export function AllocationStrip({
             /** Render one proportional desktop label aligned under its segment. @param seg Segment data. @returns Container-queried label cell. */ (
               seg,
             ) => {
-              const weight =
-                metric === 'limit' && seg.limit !== undefined
-                  ? seg.limit
-                  : seg.value;
+              const weight = segmentWeight(seg, metric);
               const isHot = hotId === seg.id;
+              const isLimitBudget =
+                metric === 'limit' && seg.limit !== undefined && seg.limit > 0;
               return (
                 <div
                   key={seg.id}
@@ -247,7 +340,15 @@ export function AllocationStrip({
                 >
                   <span>{seg.label}</span>
                   <strong>
-                    <AnimatedMoney value={seg.value} intro={intro} />
+                    {isLimitBudget ? (
+                      <>
+                        còn {formatAmountNumber(seg.value)} /{' '}
+                        {formatAmountNumber(seg.limit!)}
+                        <span className="cur">₫</span>
+                      </>
+                    ) : (
+                      <AnimatedMoney value={seg.value} intro={intro} />
+                    )}
                   </strong>
                 </div>
               );
@@ -263,18 +364,35 @@ export function AllocationStrip({
               seg,
             ) => {
               const isFree = seg.id === 'unallocated';
+              const isMergedOther = seg.id === 'other';
+              const isLimitBudget =
+                metric === 'limit' && seg.limit !== undefined && seg.limit > 0;
               const segColor = seg.color
                 ? displayColor(seg.color, theme)
                 : 'var(--ink-3)';
               return (
                 <li
                   key={seg.id}
-                  className={isFree ? 'alloc-list-free' : undefined}
+                  className={
+                    isFree
+                      ? 'alloc-list-free'
+                      : isMergedOther
+                        ? 'alloc-list-merged'
+                        : undefined
+                  }
                 >
                   <i style={{ '--c': segColor } as CSSProperties} />
                   <span>{seg.label}</span>
                   <strong>
-                    <AnimatedMoney value={seg.value} intro={intro} />
+                    {isLimitBudget ? (
+                      <>
+                        còn {formatAmountNumber(seg.value)} /{' '}
+                        {formatAmountNumber(seg.limit!)}
+                        <span className="cur">₫</span>
+                      </>
+                    ) : (
+                      <AnimatedMoney value={seg.value} intro={intro} />
+                    )}
                   </strong>
                 </li>
               );
@@ -284,28 +402,49 @@ export function AllocationStrip({
       )}
 
       <div className="alloc-foot">
-        {data.shortfall > 0 ? (
-          <p className="alloc-foot-shortfall" role="status">
-            Thiếu {formatAmountNumber(data.shortfall)} ₫ để bảo đảm phần đang
-            dành.
-          </p>
-        ) : hasAny ? (
-          <p>{reservedPct}% số tiền đã có chỗ dành.</p>
-        ) : (
-          <p>Chưa có số dư trên ví nguồn.</p>
-        )}
-
-        <div className="alloc-foot-actions">
-          {onConfigure && (
+        <div className="alloc-foot-status">
+          {data.shortfall > 0 ? (
+            <p className="alloc-foot-shortfall" role="status">
+              Thiếu {formatAmountNumber(data.shortfall)} ₫ để bảo đảm phần đang
+              dành.
+            </p>
+          ) : hasAny ? (
+            <p>{reservedPct}% số tiền đã có chỗ dành.</p>
+          ) : (
+            <p>Chưa có số dư trên ví nguồn.</p>
+          )}
+          {applied.hiddenCount > 0 && (
             <button
               type="button"
-              className="secondary compact-button"
-              onClick={onConfigure}
+              className="chip alloc-hidden-chip"
+              onClick={
+                /** Open configurator to review hidden segments. @returns Nothing. */ () =>
+                  setConfigOpen(true)
+              }
             >
-              <Icon name="sliders" />
-              <span>Tùy chỉnh</span>
+              Đang ẩn {applied.hiddenCount} mục
             </button>
           )}
+        </div>
+
+        <div className="alloc-foot-actions">
+          <button
+            ref={configTriggerRef}
+            type="button"
+            className="secondary compact-button"
+            aria-expanded={configOpen}
+            onClick={
+              /** Toggle allocation strip configurator. @returns Nothing. */ () =>
+                setConfigOpen(
+                  /** Flip open state. @param open Previous flag. @returns Next flag. */ (
+                    open,
+                  ) => !open,
+                )
+            }
+          >
+            <Icon name="sliders" />
+            <span>Tùy chỉnh</span>
+          </button>
           {onAllocate && (
             <button
               type="button"
@@ -317,6 +456,17 @@ export function AllocationStrip({
           )}
         </div>
       </div>
+
+      <AllocationConfigurator
+        open={configOpen}
+        onClose={closeConfig}
+        anchorRef={configTriggerRef}
+        isMobile={isMobile}
+        segments={data.segments}
+        config={config}
+        onChange={handleConfigChange}
+        theme={theme}
+      />
     </div>
   );
 }

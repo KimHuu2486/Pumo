@@ -49,6 +49,7 @@ const numberFormatter = new Intl.NumberFormat('vi-VN', {
 });
 
 interface OverviewProps {
+  accountId?: string;
   phase2?: boolean;
   query?: URLSearchParams;
   state: PrototypeState;
@@ -155,6 +156,7 @@ function groupRecentByDay(transactions: LedgerTransaction[]): {
  * @returns Rendered overview page.
  */
 export function OverviewPage({
+  accountId,
   state,
   onExpense,
   onAllocate,
@@ -389,6 +391,7 @@ export function OverviewPage({
         </div>
 
         <AllocationStrip
+          accountId={accountId ?? (state.profile.email || 'default')}
           data={allocationData}
           onAllocate={onAllocate}
           intro={intro}
