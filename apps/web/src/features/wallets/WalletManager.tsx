@@ -53,8 +53,10 @@ import { ColorSwatchRow } from '../../components/ColorSwatchRow';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
+import { Sparkline } from '../../components/Sparkline';
 import { TransactionEditor } from './TransactionEditor';
 import { TransactionHistory } from './TransactionHistory';
+import { getSourceDailyBalances } from './wallet-series';
 
 type Wallet = LedgerSource | LedgerPurpose;
 export type WalletSection =
@@ -519,27 +521,47 @@ export function WalletManager({
   function sourceCard(source: LedgerSource): JSX.Element {
     const balance = getLedgerSourceBalance(ledger, source.id);
     const isFocused = source.id === focusedSourceId;
+    const activeTheme =
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.theme === 'dark'
+        ? 'dark'
+        : 'light';
+    const walletColor = displayColor(source.color, activeTheme);
+    const txCount = ledger.transactions.filter(
+      /** Count transactions belonging to this source wallet. @param tx Transaction row. @returns Match flag. */ (
+        tx,
+      ) => tx.sourceId === source.id,
+    ).length;
+    const sparkValues =
+      txCount > 0
+        ? getSourceDailyBalances(
+            ledger,
+            source.id,
+            ledger.period,
+            getScenarioDate(),
+          )
+        : [];
     return (
       <article
         ref={isFocused ? focusedSourceRef : undefined}
         className={`card phase2-wallet wallet-card-clean${isFocused ? ' is-focused-target' : ''}`}
-        style={{ '--wallet-color': source.color } as CSSProperties}
+        style={{ '--wallet-color': walletColor } as CSSProperties}
         key={source.id}
       >
         <div className="wallet-card-top">
           <div className="wallet-card-identity">
-            <span className="wallet-icon-pill" style={{ color: source.color }}>
+            <span className="wallet-icon-pill">
               <Icon name={walletIcon(source.icon)} />
             </span>
             <div>
               <h2>{source.name}</h2>
               <p className="caption">
-                {sourceTypeLabel(source.sourceType)} ·{' '}
+                {sourceTypeLabel(source.sourceType)},{' '}
                 {source.mode === 'linked'
                   ? source.awaitingReconciliation
                     ? 'Chờ đối soát'
                     : 'Đã liên kết'
-                  : 'Thủ công'}
+                  : 'Ghi thủ công'}
               </p>
             </div>
           </div>
@@ -594,6 +616,16 @@ export function WalletManager({
 
         <p className="wallet-card-balance">{formatMoney(balance)}</p>
 
+        {txCount > 0 ? (
+          <Sparkline
+            values={sparkValues}
+            color={walletColor}
+            label={`Biến động số dư ${source.name}`}
+          />
+        ) : (
+          <p className="wallet-empty-note">Chưa có giao dịch</p>
+        )}
+
         {source.balanceConfirmedAt && (
           <p className="caption">
             Xác nhận gần nhất:{' '}
@@ -604,63 +636,82 @@ export function WalletManager({
         )}
 
         <div className="wallet-card-footer">
-          {source.mode === 'manual' ? (
-            <button
-              type="button"
-              className="secondary compact-button"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  openDialog('link', source)
-              }
-            >
-              Liên kết tài khoản
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="secondary compact-button"
-              disabled={pending}
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  void syncSource(source)
-              }
-            >
-              {apiMode
-                ? source.provider === 'sepay'
-                  ? 'Đồng bộ SePay'
-                  : 'Đồng bộ XePay'
-                : 'Đồng bộ mô phỏng'}
-            </button>
+          {txCount > 0 && (
+            <span className="wallet-tx-count">{txCount} giao dịch</span>
           )}
-          {source.mode === 'linked' && source.linkedAccountId && (
-            <button
-              type="button"
-              className="secondary compact-button"
-              disabled={pending || source.awaitingReconciliation}
-              title={
-                source.awaitingReconciliation
-                  ? 'Đồng bộ thành công trước khi ngắt liên kết'
-                  : undefined
-              }
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  setReview({
-                    type: 'unlinkSource',
-                    walletId: source.id,
-                    accountId: source.linkedAccountId!,
-                    balance: source.linkedBalance ?? 0,
-                  })
-              }
-            >
-              Ngắt liên kết
-            </button>
-          )}
-          <a
-            className="subtle-link"
-            href={`#/wallets/transactions?sourceId=${encodeURIComponent(source.id)}`}
-          >
-            Giao dịch →
-          </a>
+          <div className="wallet-card-footer-actions">
+            {txCount === 0 && (
+              <button
+                type="button"
+                className="secondary compact-button"
+                onClick={
+                  /** Open transfer dialog to fund an empty wallet. @returns Nothing. */ () =>
+                    openDialog('transfer')
+                }
+              >
+                Chuyển tiền vào
+              </button>
+            )}
+            {source.mode === 'manual' ? (
+              <button
+                type="button"
+                className="secondary compact-button"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    openDialog('link', source)
+                }
+              >
+                Liên kết tài khoản
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary compact-button"
+                disabled={pending}
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    void syncSource(source)
+                }
+              >
+                {apiMode
+                  ? source.provider === 'sepay'
+                    ? 'Đồng bộ SePay'
+                    : 'Đồng bộ XePay'
+                  : 'Đồng bộ mô phỏng'}
+              </button>
+            )}
+            {source.mode === 'linked' && source.linkedAccountId && (
+              <button
+                type="button"
+                className="secondary compact-button"
+                disabled={pending || source.awaitingReconciliation}
+                title={
+                  source.awaitingReconciliation
+                    ? 'Đồng bộ thành công trước khi ngắt liên kết'
+                    : undefined
+                }
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    setReview({
+                      type: 'unlinkSource',
+                      walletId: source.id,
+                      accountId: source.linkedAccountId!,
+                      balance: source.linkedBalance ?? 0,
+                    })
+                }
+              >
+                Ngắt liên kết
+              </button>
+            )}
+            {txCount > 0 && (
+              <a
+                className="subtle-link"
+                href={`#/wallets/transactions?sourceId=${encodeURIComponent(source.id)}`}
+              >
+                Xem giao dịch
+              </a>
+            )}
+          </div>
         </div>
       </article>
     );
