@@ -214,3 +214,53 @@ test.describe('touch desktop', /** Groups hit-area checks on a wide touch screen
     ).toBeGreaterThanOrEqual(44);
   });
 });
+
+/** Read a root custom property's computed value. @param page Browser page. @param name Property name. @returns Trimmed value. */
+function rootToken(page: Page, name: string): Promise<string> {
+  return page.evaluate(
+    /** Resolve one custom property on the root. @param token Property name. @returns Value. */ (
+      token,
+    ) =>
+      getComputedStyle(document.documentElement).getPropertyValue(token).trim(),
+    name,
+  );
+}
+
+test.describe('phone spacing', /** Groups the touch spacing check with real phone emulation. @returns Nothing. */ () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test('touch density keeps the original spacing', /** Checks phones use 16px between blocks and 20px inside cards while mouse desktops are unchanged. @param args Playwright fixtures. @returns Promise settling after both pointer types. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/wallets/sources');
+    expect(await rootToken(page, '--gap-section')).toBe('16px');
+    expect(await rootToken(page, '--pad-card')).toBe('20px');
+    await expect(page.locator('.phase2-wallet').first()).toHaveCSS(
+      'padding',
+      '20px',
+    );
+  });
+});
+
+test.describe('mouse spacing', /** Groups the unchanged mouse desktop spacing check. @returns Nothing. */ () => {
+  test.use({
+    viewport: { width: 1490, height: 900 },
+    isMobile: false,
+    hasTouch: false,
+  });
+
+  test('mouse desktop spacing is unchanged', /** Checks the compact spacing tokens on a mouse desktop. @param args Playwright fixtures. @returns Promise settling after reads. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/overview');
+    expect(await rootToken(page, '--gap-section')).toBe('16px');
+    expect(await rootToken(page, '--pad-card')).toBe('20px');
+    expect(await rootToken(page, '--control-h')).toBe('36px');
+  });
+});

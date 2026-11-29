@@ -126,4 +126,77 @@ test.describe('phone', /** Groups phone row checks with real phone emulation. @r
     expect(Math.abs(chip.x - income.x)).toBeLessThanOrEqual(1);
     expect(chip.width).toBeLessThan(frame.width / 1.5);
   });
+
+  test('wallet tabs keep actions in one row', /** Checks every wallet tab with the quota chip puts its actions on one equal-width row and the chip on its own line. @param args Playwright fixtures. @returns Completion after every tab and width. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/wallets/sources');
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [route, buttonCount] of [
+        ['/wallets/sources', 3],
+        ['/wallets/purposes', 1],
+        ['/wallets/transactions', 2],
+        ['/wallets/pending', 0],
+        ['/wallets/archived', 0],
+      ] as const) {
+        await page.goto(`./#${route}`);
+        const row = page.locator('.page-actions-mobile');
+        const chip = row.getByText('thao tác hôm nay');
+        await expect(chip).toBeVisible();
+        const label = `${route} at ${width}`;
+        const buttons = row.locator('button');
+        await expect(buttons, label).toHaveCount(buttonCount);
+        const frame = (await row.boundingBox())!;
+        const chipBox = (await chip.boundingBox())!;
+        expect(Math.abs(chipBox.x - frame.x), label).toBeLessThanOrEqual(1);
+        expect(chipBox.width, label).toBeLessThan(frame.width / 1.5);
+        if (buttonCount === 0) continue;
+        const boxes = await Promise.all(
+          (await buttons.all()).map(
+            /** Measure one action. @param button Button locator. @returns Its box. */ async (
+              button,
+            ) => (await button.boundingBox())!,
+          ),
+        );
+        for (const box of boxes) {
+          expect(Math.abs(box.y - boxes[0]!.y), label).toBeLessThanOrEqual(0.5);
+          expect(
+            Math.abs(box.width - boxes[0]!.width),
+            label,
+          ).toBeLessThanOrEqual(1);
+          expect(box.x + box.width, label).toBeLessThanOrEqual(
+            frame.x + frame.width + 0.5,
+          );
+          expect(
+            chipBox.y >= box.y + box.height ||
+              chipBox.y + chipBox.height <= box.y,
+            `chip line ${label}`,
+          ).toBe(true);
+        }
+        const last = boxes.at(-1)!;
+        expect(last.x + last.width - boxes[0]!.x, label).toBeGreaterThanOrEqual(
+          frame.width - 1,
+        );
+        const clipped = await buttons.evaluateAll(
+          /** Find labels spilling out of their button. @param nodes Buttons. @returns Spilling labels. */ (
+            nodes,
+          ) =>
+            nodes
+              .filter(
+                /** Detect inner overflow. @param node Button. @returns Whether it spills. */ (
+                  node,
+                ) => node.scrollWidth > node.clientWidth + 1,
+              )
+              .map(
+                /** Describe a button. @param node Button. @returns Text. */ (
+                  node,
+                ) => node.textContent,
+              ),
+        );
+        expect(clipped, label).toEqual([]);
+      }
+    }
+  });
 });

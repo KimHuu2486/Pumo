@@ -1,11 +1,16 @@
 /** Purpose: Compute safe-area clamped floating Pumi launcher coordinates, edge snapping, dismiss hit-testing and tap threshold. */
-import type { PumiLauncherPreference } from '../../app/platform/ui-preferences';
+import {
+  DEFAULT_PUMI_LAUNCHER,
+  type PumiLauncherPreference,
+} from '../../app/platform/ui-preferences';
 
 export const LAUNCHER_SIZE = 56;
 export const DISMISS_ZONE_RADIUS = 64;
 export const DISMISS_ZONE_BOTTOM_OFFSET = 96;
 const DESKTOP_MARGIN = 24;
 const MOBILE_MARGIN = 16;
+const MOBILE_NAV_HEIGHT = 72;
+const CONTENT_GAP = 16;
 const TOP_MARGIN = 16;
 
 export interface ViewportSize {
@@ -26,6 +31,33 @@ export interface SafeAreaInsets {
  */
 function edgeMargin(width: number): number {
   return width > 900 ? DESKTOP_MARGIN : MOBILE_MARGIN;
+}
+
+/** Height kept free under the docked button: the phone bottom navigation plus a 16px gap, or the 24px desktop margin.
+ * @param width Viewport width in CSS pixels.
+ * @returns Reserved pixels below the button.
+ */
+export function launcherBottomReserved(width: number): number {
+  return width > 900 ? DESKTOP_MARGIN : MOBILE_NAV_HEIGHT + MOBILE_MARGIN;
+}
+
+/** Bottom padding a page needs so its last row can scroll above the docked button with a 16px gap.
+ * @param width Viewport width in CSS pixels.
+ * @returns Distance from the screen bottom to the button top, plus 16px.
+ */
+export function launcherClearance(width: number): number {
+  return launcherBottomReserved(width) + LAUNCHER_SIZE + CONTENT_GAP;
+}
+
+/** Check whether the user has docked the button somewhere other than the default bottom-right corner.
+ * @param pref Persisted launcher preference.
+ * @returns True after a move to the left edge or to another height.
+ */
+export function isMovedFromDefault(pref: PumiLauncherPreference): boolean {
+  return (
+    pref.side !== DEFAULT_PUMI_LAUNCHER.side ||
+    pref.y !== DEFAULT_PUMI_LAUNCHER.y
+  );
 }
 
 /** Clamp a numeric value inclusively between min and max.

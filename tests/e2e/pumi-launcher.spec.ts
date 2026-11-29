@@ -136,3 +136,117 @@ test.describe('Pumi launcher on a scrolling phone', /** Groups the hide-while-sc
     await expect(launcher).toHaveCSS('opacity', '0');
   });
 });
+
+test.describe('Pumi launcher on a mouse desktop', /** Groups desktop scroll and end-of-page behavior. @returns Nothing. */ () => {
+  test.use({
+    viewport: { width: 1490, height: 900 },
+    isMobile: false,
+    hasTouch: false,
+  });
+
+  /** Jump the window to a scroll offset. @param page Browser page. @param top Target offset. @returns Completion. */
+  async function scrollTo(page: Page, top: number): Promise<void> {
+    await page.evaluate(
+      /** Scroll the window. @param offset Target offset. @returns Nothing. */ (
+        offset,
+      ) => window.scrollTo(0, offset),
+      top,
+    );
+  }
+
+  test('launcher steps aside on desktop too', /** Hides while scrolling down on a wide screen, and stays put once the user has moved it. @param fixtures Playwright page fixture. @returns Completion after both dock positions. */ async ({
+    page,
+  }) => {
+    await login(page, '/overview');
+    const launcher = page.locator('.pumi-launcher');
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+    await scrollTo(page, 300);
+    await expect(launcher).toHaveAttribute('data-hidden', 'true');
+    await expect(launcher).toHaveCSS('opacity', '0');
+    await expect(launcher).toHaveCSS('transition-duration', '0.16s, 0.16s');
+    await scrollTo(page, 260);
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+
+    await scrollTo(page, 0);
+    await expect(launcher).toHaveCSS('opacity', '1');
+    const box = (await launcher.boundingBox())!;
+    await page.mouse.move(box.x + 28, box.y + 28);
+    await page.mouse.down();
+    await page.mouse.move(100, 300, { steps: 8 });
+    await page.mouse.up();
+    await expect
+      .poll(
+        /** Wait for the button to dock on the left. @returns Left edge. */ async () =>
+          Math.round((await launcher.boundingBox())!.x),
+      )
+      .toBe(24);
+    await scrollTo(page, 300);
+    await page.waitForTimeout(200);
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+    await expect(launcher).toHaveCSS('opacity', '1');
+  });
+
+  for (const width of [1490, 1880]) {
+    test(`launcher never covers the end of the page at ${width}`, /** Scrolls long pages to the bottom and checks no link or button sits under the resting button. @param fixtures Playwright page fixture. @returns Completion after both routes. */ async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await login(page, '/overview');
+      for (const route of ['/overview', '/recurring']) {
+        await page.goto(`./#${route}`);
+        const launcher = page.locator('.pumi-launcher');
+        await expect(launcher).toBeVisible();
+        await expect(page.locator('main a, main button').first()).toBeVisible();
+        await page.waitForTimeout(400);
+        await scrollTo(page, 100_000);
+        await page.waitForTimeout(700);
+        await expect(launcher).toHaveAttribute('data-hidden', 'false');
+        await expect(launcher).toHaveCSS('opacity', '1');
+        const result = await page.evaluate(
+          /** Intersect page controls with the button and measure the bottom padding. @returns Overlapping control names and padding facts. */ () => {
+            const button = document.querySelector('.pumi-launcher')!;
+            const area = button.getBoundingClientRect();
+            return {
+              overlapping: [
+                ...document.querySelectorAll<HTMLElement>(
+                  'main a[href], main button',
+                ),
+              ]
+                .filter(
+                  /** Keep rendered controls outside popovers that touch the button. @param node Control. @returns Whether it overlaps. */ (
+                    node,
+                  ) => {
+                    if (
+                      !node.checkVisibility() ||
+                      node === button ||
+                      node.closest('[popover]')
+                    )
+                      return false;
+                    const box = node.getBoundingClientRect();
+                    return (
+                      box.left < area.right &&
+                      box.right > area.left &&
+                      box.top < area.bottom &&
+                      box.bottom > area.top
+                    );
+                  },
+                )
+                .map(
+                  /** Name a covered control. @param node Control. @returns Its text. */ (
+                    node,
+                  ) => node.textContent!.trim(),
+                ),
+              padding: parseFloat(
+                getComputedStyle(document.querySelector('main.page-content')!)
+                  .paddingBottom,
+              ),
+              needed: window.innerHeight - area.top + 16,
+            };
+          },
+        );
+        expect(result.overlapping, route).toEqual([]);
+        expect(result.padding, route).toBeGreaterThanOrEqual(result.needed);
+      }
+    });
+  }
+});

@@ -3,7 +3,10 @@ import { describe, expect, test } from 'vitest';
 import {
   isInDismissZone,
   isTap,
+  isMovedFromDefault,
   LAUNCHER_SIZE,
+  launcherBottomReserved,
+  launcherClearance,
   launcherPosition,
   snapFromDrop,
 } from './launcher-geometry';
@@ -78,5 +81,31 @@ describe('launcher-geometry', /** Groups floating Pumi launcher geometry calcula
     expect(
       isInDismissZone({ x: 50, y: 100 }, { width: 390, height: 844 }),
     ).toBe(false);
+  });
+
+  test('reserves room from the screen bottom to above the button', /** Verifies the page padding covers the docked button plus 16px on desktop and phone widths. @returns Nothing. */ () => {
+    expect(launcherBottomReserved(1440)).toBe(24);
+    expect(launcherBottomReserved(390)).toBe(88);
+    expect(launcherClearance(1440)).toBe(24 + LAUNCHER_SIZE + 16);
+    expect(launcherClearance(900)).toBe(88 + LAUNCHER_SIZE + 16);
+    const docked = launcherPosition(
+      { visible: true, side: 'right', y: 1 },
+      { width: 1440, height: 900 },
+      ZERO_INSETS,
+      launcherBottomReserved(1440),
+    );
+    expect(launcherClearance(1440)).toBe(900 - docked.y + 16);
+  });
+
+  test('treats any dock other than bottom right as moved', /** Verifies only the untouched default position counts as not moved. @returns Nothing. */ () => {
+    expect(isMovedFromDefault({ visible: true, side: 'right', y: 1 })).toBe(
+      false,
+    );
+    expect(isMovedFromDefault({ visible: true, side: 'left', y: 1 })).toBe(
+      true,
+    );
+    expect(isMovedFromDefault({ visible: true, side: 'right', y: 0.4 })).toBe(
+      true,
+    );
   });
 });

@@ -1,6 +1,7 @@
 /** Purpose: Render the draggable 56px floating Pumi launcher button with edge snapping, dismiss drop zone and viewport resize clamping. */
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -16,8 +17,11 @@ import pumiLauncherArt from '../../assets/pumi-launcher.webp';
 import { Icon } from '../../components/Button';
 import {
   isInDismissZone,
+  isMovedFromDefault,
   isTap,
   LAUNCHER_SIZE,
+  launcherBottomReserved,
+  launcherClearance,
   launcherPosition,
   snapFromDrop,
   type ViewportSize,
@@ -54,14 +58,6 @@ function isHiddenRoute(path: string): boolean {
 function readViewport(): ViewportSize {
   if (typeof window === 'undefined') return { width: 1440, height: 900 };
   return { width: window.innerWidth, height: window.innerHeight };
-}
-
-/** Compute bottom reserved clearance (bottom nav + 16px on mobile, 24px on desktop).
- * @param width Current viewport width.
- * @returns Bottom reserved clearance in pixels.
- */
-function bottomClearance(width: number): number {
-  return width <= 900 ? 72 + 16 : 24;
 }
 
 /** Render the floating draggable Pumi button with edge snapping and bottom-center dismiss zone.
@@ -107,15 +103,30 @@ export function PumiLauncher({
 
   const shown = !hidden && pumiLauncher.visible && !isHiddenRoute(path);
   const steppedAside = useHideOnScroll(
-    shown && viewport.width <= 900 && !dragPos,
+    shown && !dragPos && !isMovedFromDefault(pumiLauncher),
     resolvedRef,
+  );
+
+  useLayoutEffect(
+    /** Publish the page padding the docked button needs, from the same geometry that places it. @returns Cleanup removing the property. */ () => {
+      if (!shown) return;
+      const root = document.documentElement.style;
+      root.setProperty(
+        '--launcher-clearance',
+        `${launcherClearance(viewport.width)}px`,
+      );
+      return /** Drop the property when the button leaves the page. @returns Nothing. */ () => {
+        root.removeProperty('--launcher-clearance');
+      };
+    },
+    [shown, viewport.width],
   );
 
   if (!shown) {
     return null;
   }
 
-  const reserved = bottomClearance(viewport.width);
+  const reserved = launcherBottomReserved(viewport.width);
   const docked = launcherPosition(
     pumiLauncher,
     viewport,
@@ -247,7 +258,6 @@ export function PumiLauncher({
         className={`pumi-launcher${dragPos ? ' is-dragging' : ''}${snapping ? ' is-snapping' : ''}`}
         aria-label="Mở chat với Pumi"
         data-hidden={steppedAside ? 'true' : 'false'}
-        data-side={pumiLauncher.side}
         style={
           {
             '--lx': `${pos.x}px`,
@@ -272,6 +282,10 @@ export function PumiLauncher({
           }
         }
         onClick={handleClick}
+        onTransitionEnd={
+          /** Drop the snap easing once docked so later scroll motion uses its own timing. @returns Nothing. */ () =>
+            setSnapping(false)
+        }
       >
         <img src={pumiLauncherArt} alt="" width={40} height={45} />
       </button>

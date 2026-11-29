@@ -118,7 +118,9 @@ html[data-reduced-motion='true'] *::after {
       summary,
       [tabindex]:not([tabindex='-1'])
     ):focus-visible:not([popover] *) {
-    scroll-margin-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+    scroll-margin-bottom: calc(
+      var(--launcher-clearance, 160px) + env(safe-area-inset-bottom, 0px)
+    );
   }
 }
 

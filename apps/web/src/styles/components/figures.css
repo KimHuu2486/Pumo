@@ -125,7 +125,46 @@
     align-items: start;
   }
 
+  /* Three equal columns; label, number and link rows line up across columns. */
   .figure-row-kpis {
-    gap: 12px 24px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 8px;
+  }
+
+  .figure-row-kpis > .kpi-figure {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    justify-items: start;
+    align-content: start;
+  }
+
+  /* One figure per row when a number cannot fit its column (set by FigureRow). */
+  .figure-row-kpis[data-layout='list'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .figure-row-kpis[data-layout='list'] > .kpi-figure {
+    grid-row: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: baseline;
+    column-gap: 12px;
+  }
+
+  .figure-row-kpis[data-layout='list'] .kpi-value {
+    justify-self: end;
+  }
+
+  .figure-row-kpis[data-layout='list'] .kpi-link {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 480px) {
+  .kpi-value,
+  .kpi-digits {
+    font-size: 16px;
   }
 }

@@ -980,8 +980,10 @@ export function WalletManager({
   }
 
   const sandboxQuotaBadge = apiMode ? null : (
-    <span className="phase2-badge header-quota-badge">
-      {getManualUsage(ledger, getScenarioDate())}/200 thao tác hôm nay
+    <span className="header-quota-line">
+      <span className="phase2-badge header-quota-badge">
+        {getManualUsage(ledger, getScenarioDate())}/200 thao tác hôm nay
+      </span>
     </span>
   );
 
@@ -990,9 +992,6 @@ export function WalletManager({
       <PageHeader
         title="Ví & Giao dịch"
         inlineActionsFrom={1360}
-        actionsRowClassName={
-          section === 'transactions' ? 'history-actions' : undefined
-        }
         actions={
           section === 'sources' ? (
             <>
@@ -1044,6 +1043,7 @@ export function WalletManager({
             </>
           ) : section === 'transactions' ? (
             <>
+              {sandboxQuotaBadge}
               <button
                 type="button"
                 className="secondary"
@@ -1064,7 +1064,6 @@ export function WalletManager({
               >
                 Chuyển giữa ví
               </button>
-              {sandboxQuotaBadge}
             </>
           ) : (
             sandboxQuotaBadge

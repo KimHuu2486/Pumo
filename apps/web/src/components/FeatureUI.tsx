@@ -10,8 +10,6 @@ interface HeaderProps {
   actions?: ReactNode;
   /** Narrowest viewport width at which the page actions still fit on the title row. */
   inlineActionsFrom?: number;
-  /** Extra class for the action row shown below the header on narrow screens. */
-  actionsRowClassName?: string;
 }
 
 /** Track whether the viewport is narrower than a width.
@@ -48,7 +46,6 @@ export function PageHeader({
   title,
   actions,
   inlineActionsFrom = 0,
-  actionsRowClassName = '',
 }: HeaderProps): JSX.Element {
   const chrome = usePageChrome();
   const isMobile = chrome?.isMobile ?? false;
@@ -74,9 +71,7 @@ export function PageHeader({
         )}
       </header>
       {actionsBelow && actions && (
-        <div className={`page-actions-mobile ${actionsRowClassName}`.trim()}>
-          {actions}
-        </div>
+        <div className="page-actions-mobile">{actions}</div>
       )}
     </>
   );

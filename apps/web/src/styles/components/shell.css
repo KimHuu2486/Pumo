@@ -547,11 +547,12 @@
   }
 }
 
-/* While the floating Pumi button is on screen, the end of a page scrolls above it so it never traps the last row's actions. */
-@media (max-width: 900px) {
-  .application.app-shell:has(.pumi-launcher) main.page-content {
-    padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
-  }
+/* While the floating Pumi button is on screen, the end of a page scrolls above it so it never traps the last row's
+   actions. The distance comes from launcher-geometry.ts. */
+.application.app-shell:has(.pumi-launcher) main.page-content {
+  padding-bottom: calc(
+    var(--launcher-clearance) + env(safe-area-inset-bottom, 0px)
+  );
 }
 
 /* 40px menu rows need 4px between them on touch screens so their 44px tap areas do not overlap. */

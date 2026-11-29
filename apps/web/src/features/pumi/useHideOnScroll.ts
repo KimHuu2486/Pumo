@@ -1,11 +1,11 @@
-/** Purpose: Move the floating Pumi button out of the way while the page scrolls down on narrow screens (spec 13.4 point 6). */
+/** Purpose: Move the floating Pumi button out of the way while the page scrolls down (spec 13.4 point 6 and 13.7 point 2). */
 import { useEffect, useState, type RefObject } from 'react';
 
 const SCROLL_THRESHOLD_PX = 24;
 const REST_DELAY_MS = 600;
 
 /** Report whether the button should step aside: true after scrolling down more than 24px, false on scrolling up or after 600ms of rest.
- * @param enabled Whether the behavior applies (narrow screen with the button on screen).
+ * @param enabled Whether the behavior applies: the button is on screen at its default dock and is not being dragged.
  * @param buttonRef Button that must stay visible while it has keyboard focus.
  * @returns True while the button should be hidden.
  */

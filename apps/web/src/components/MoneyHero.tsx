@@ -1,5 +1,7 @@
 /** Purpose: Render the single main money figure of a summary page and its secondary figures with one shared type scale (spec 13.3). */
+import { useRef } from 'react';
 import type { CSSProperties, JSX, ReactNode } from 'react';
+import { useKpiColumnsFit } from './useKpiColumnsFit';
 
 const NUMBER_FORMAT = new Intl.NumberFormat('vi-VN', {
   maximumFractionDigits: 0,
@@ -122,13 +124,17 @@ export function FigureRow({
   note?: ReactNode;
   className?: string;
 }): JSX.Element {
+  const kpisRef = useRef<HTMLDivElement>(null);
+  useKpiColumnsFit(kpisRef);
   return (
     <div className={`figure-row ${className}`.trim()}>
       <div className="figure-row-main">
         {hero}
         {note}
       </div>
-      <div className="figure-row-kpis">{children}</div>
+      <div className="figure-row-kpis" ref={kpisRef}>
+        {children}
+      </div>
     </div>
   );
 }

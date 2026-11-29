@@ -59,8 +59,8 @@
   /* Density (Spec 13.2): roomy touch sizes by default, compact on mouse desktops below. */
   --control-h: 40px;
   --nav-item-h: 40px;
-  --gap-section: 24px;
-  --pad-card: 24px;
+  --gap-section: 16px;
+  --pad-card: 20px;
   --sidebar-w: 236px;
   --page-pad-x: 40px;
   --page-pad-top: 26px;
