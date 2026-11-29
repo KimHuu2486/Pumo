@@ -208,3 +208,47 @@ test('switching section scrolls to top', /** Scrolls down on Overview, switches 
   );
   expect(scrollY).toBe(0);
 });
+
+test('no horizontal overflow and stable chrome from 320 to 1280px', /** Walks every primary route at three extra widths and checks nothing widens the document. @param args Playwright fixtures. @returns Promise settling after all widths are checked. */ async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await pinDemoClock(page);
+  await login(page, '/overview');
+  for (const width of [320, 768, 901, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    let chromeBox: Box | null = null;
+    let tabsY: number | null = null;
+    for (const { path: route, title } of ROUTES) {
+      await page.goto(`./#${route}`);
+      await expect(page.locator('[data-page-header] h1')).toHaveText(title);
+      await expect
+        .poll(
+          /** Measure how far the document exceeds the viewport. @returns Extra pixels. */ () =>
+            page.evaluate(
+              /** Read document overflow. @returns Extra pixels. */ () =>
+                document.documentElement.scrollWidth -
+                document.documentElement.clientWidth,
+            ),
+          { message: `overflow on ${route} at ${width}px` },
+        )
+        .toBeLessThanOrEqual(0);
+      if (width > 900) {
+        const current = await measure(page, title);
+        chromeBox ??= current.quickAdd!;
+        expect(
+          Math.abs(current.quickAdd!.x - chromeBox.x) +
+            Math.abs(current.quickAdd!.y - chromeBox.y),
+          `quickAdd position on ${route} at ${width}px`,
+        ).toBeLessThanOrEqual(1);
+        if (current.tabs) {
+          tabsY ??= current.tabs.y;
+          expect(
+            Math.abs(current.tabs.y - tabsY),
+            `tabs.y on ${route} at ${width}px`,
+          ).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  }
+});
