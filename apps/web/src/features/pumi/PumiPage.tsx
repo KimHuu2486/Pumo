@@ -46,6 +46,7 @@ interface Props {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
+  testTools?: boolean;
 }
 
 const sandboxSuggestions = [
@@ -318,6 +319,7 @@ export function PumiPage({
   query,
   onOpenBudget,
   onOpenManual,
+  testTools = false,
 }: Props): JSX.Element {
   const { token, refreshAfterWrite } = useWorkspace();
   const [remoteUsage, setRemoteUsage] = useState(0);
@@ -1131,6 +1133,7 @@ export function PumiPage({
         )}
         {mode === 'capture' && (
           <CapturePreview
+            testTools={testTools}
             onCancel={
               /** Leave capture preview. @returns Nothing. */ () =>
                 setMode('text')

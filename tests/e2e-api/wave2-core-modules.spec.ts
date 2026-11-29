@@ -308,7 +308,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     await resetMockAndClock(page, 'seeded');
     await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
     await expect(page).toHaveURL(/#\/overview/);
-    await page.goto('#/pumi');
+    await page.goto('#/pumi?demoTools=1');
 
     // U502 clarify when unclear (missing amount)
     await page.getByLabel('Yêu cầu của bạn').fill('mua một cái gì đó');

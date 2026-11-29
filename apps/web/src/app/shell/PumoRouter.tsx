@@ -367,7 +367,8 @@ function GuardedRouteView({
   const [notice, setNotice] = useState('');
 
   const testTools =
-    new URLSearchParams(location.search).get('demoTools') === '1';
+    new URLSearchParams(location.search).get('demoTools') === '1' ||
+    query.get('demoTools') === '1';
   const publicRoute =
     path === '/login' ||
     path === '/register' ||
@@ -775,6 +776,7 @@ function GuardedRouteView({
         query={query}
         onOpenBudget={handleOpenBudgetSuggestion}
         onOpenManual={openExpense}
+        testTools={testTools}
       />
     );
   } else {
