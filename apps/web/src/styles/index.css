@@ -9,3 +9,4 @@
 @import './components/chart.css' layer(app-components);
 @import './features/overview.css' layer(features);
 @import './features/wallets.css' layer(features);
+@import './features/planning.css' layer(features);

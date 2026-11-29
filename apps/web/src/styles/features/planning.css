@@ -1,0 +1,284 @@
+/* Purpose: Style the redesigned Planning Budgets tab hero, paced budget rows, goal ProgressRing panel and Goals tab polish. */
+
+.plan-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 40px;
+  margin-bottom: 20px;
+}
+
+.plan-hero-main {
+  min-width: 0;
+}
+
+.plan-hero .hero-amount {
+  font-size: clamp(34px, 4.4vw, 48px);
+}
+
+.plan-hero-sub {
+  margin: 6px 0 0;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.plan-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 20px;
+  min-width: 0;
+  box-shadow: none;
+}
+
+.plan-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  margin-bottom: 16px;
+}
+
+.plan-panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.plan-rows {
+  display: grid;
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'ic name right'
+    'ic body right';
+  gap: 8px 16px;
+  align-items: center;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-radius: 0;
+}
+
+.plan-row:first-child {
+  padding-top: 4px;
+}
+
+.plan-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.plan-row.is-focused-target {
+  background: var(--brand-soft);
+  padding-inline: 12px;
+  margin-inline: -12px;
+  border-radius: var(--radius-control);
+}
+
+.plan-row-icon {
+  grid-area: ic;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  align-self: start;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--c, var(--brand)) 14%, var(--surface));
+  color: var(--c, var(--brand));
+}
+
+.plan-row-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.plan-row-name {
+  grid-area: name;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.plan-row-name h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.plan-row-body {
+  grid-area: body;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.plan-row-usage {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-row-right {
+  grid-area: right;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  text-align: right;
+}
+
+.plan-row-remaining {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.plan-row-remaining.negative {
+  color: var(--neg);
+}
+
+.plan-row-sub {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.plan-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Goal rings sidebar ---------- */
+.plan-goals-list {
+  display: grid;
+  gap: 18px;
+}
+
+.plan-goal-item {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-goal-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.plan-goal-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plan-goal-meta strong {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.plan-goal-amounts {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.plan-goal-amounts span {
+  color: var(--ink-3);
+}
+
+.plan-goal-meta button {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.progress-ring {
+  width: 88px;
+  height: 88px;
+  display: block;
+}
+
+.progress-ring circle {
+  fill: none;
+  stroke-width: 9;
+}
+
+.progress-ring-bg {
+  stroke: var(--surface-2);
+}
+
+.progress-ring-fg {
+  stroke: var(--ring-color, var(--brand));
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  stroke-dasharray: 1;
+  stroke-dashoffset: var(--ring-offset, 1);
+  transition: stroke-dashoffset 900ms var(--ease-out);
+}
+
+.progress-ring text {
+  fill: var(--ink);
+  font-size: 18px;
+  font-weight: 650;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 960px) {
+  .plan-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .plan-row {
+    grid-template-columns: 36px minmax(0, 1fr);
+    grid-template-areas:
+      'ic name'
+      'body body'
+      'right right';
+  }
+
+  .plan-row-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .plan-row-right {
+    justify-items: start;
+    grid-auto-flow: column;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+  }
+}
