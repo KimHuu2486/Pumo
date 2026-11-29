@@ -414,12 +414,7 @@ export function CashflowChart({
                 </span>
               </div>
             </div>
-          ) : (
-            <p className="chart-inspector-placeholder">
-              Chạm, rê chuột hoặc dùng phím mũi tên trên biểu đồ để xem thu chi
-              trong ngày và lũy kế.
-            </p>
-          )}
+          ) : null}
         </div>
       </div>
       <p id={`${id}-keyboard-hint`} className="chart-keyboard-hint">

@@ -1,30 +1,44 @@
-/** Purpose: Render the financial overview dashboard with scannable KPIs, cashflow chart and dual-wallet summaries. */
-import { useCallback, useState } from 'react';
-import type { JSX } from 'react';
-import { formatDate, getLatestReportDate } from '../../app/domain/dates';
+/** Purpose: Render the redesigned financial overview centered on total assets, allocation strip, cashflow, budgets, recent transactions and Pumi quick-ask. */
+import { useCallback, useEffect, useState } from 'react';
+import type { CSSProperties, JSX } from 'react';
+import {
+  formatDate,
+  getLatestReportDate,
+  getScenarioDate,
+} from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
+import { displayColor } from '../../app/domain/palette';
+import {
+  getAllocationSegments,
+  type AllocationSegment,
+} from '../../app/domain/phase2-selectors';
 import {
   getBudget,
   getDefaultReportRange,
   getReport,
-  getSourceBalance,
   getSummary,
   validateRange,
 } from '../../app/domain/prototype-selectors';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
-  LedgerGoal,
   LedgerTransaction,
-  Notification,
   Occurrence,
   FinancialSnapshot as PrototypeState,
 } from '../../app/models/index';
+import { shouldPlayIntro } from '../../app/platform/intro-once';
 import pumi from '../../assets/pumi-card.png';
 import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
+import { useCountUp } from '../../hooks/useCountUp';
 import { CashflowChart } from '../reports/CashflowChart';
 import { ReportRangeDialog } from '../reports/ReportRangeDialog';
+import { AllocationStrip } from './AllocationStrip';
+
+const OVERVIEW_INTRO_KEY = 'pumo.overview.intro';
+const numberFormatter = new Intl.NumberFormat('vi-VN', {
+  maximumFractionDigits: 0,
+});
 
 interface OverviewProps {
   phase2?: boolean;
@@ -34,8 +48,103 @@ interface OverviewProps {
   onAllocate: () => void;
 }
 
-/** Render all overview figures from the current persisted snapshot.
- * @returns Rendered interface.
+/** Format an integer VND amount with grouping separators and no currency symbol.
+ * @param value Whole VND amount.
+ * @returns Formatted numeric string.
+ */
+function formatAmountNumber(value: number): string {
+  return numberFormatter.format(Math.round(value));
+}
+
+/** Check whether the overview intro key has not yet been recorded in sessionStorage.
+ * @returns True if this is the first overview visit in the current session.
+ */
+function canPlayOverviewIntro(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(OVERVIEW_INTRO_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** Build allocation strip segments from either a phase-2 ledger or phase-1 prototype snapshot.
+ * @param state Active financial snapshot.
+ * @returns Allocation strip dataset compatible with AllocationStrip.
+ */
+function buildAllocationData(
+  state: PrototypeState,
+): ReturnType<typeof getAllocationSegments> {
+  if ('goals' in state) return getAllocationSegments(state);
+  const summary = getSummary(state);
+  const segments: AllocationSegment[] = [];
+  for (const purpose of state.purposes) {
+    if (purpose.kind !== 'expense' || !purpose.active) continue;
+    const budget = getBudget(state, purpose.id);
+    segments.push({
+      id: `purpose:${purpose.id}`,
+      label: purpose.name,
+      color: purpose.color,
+      value: budget.remaining,
+      limit: budget.limit,
+      spent: budget.spent,
+    });
+  }
+  if (state.reservedGoalAmount > 0) {
+    segments.push({
+      id: 'other-reserved',
+      label: 'Khoản giữ khác',
+      color: null,
+      value: state.reservedGoalAmount,
+      parts: [{ label: 'Mục tiêu tiết kiệm', value: state.reservedGoalAmount }],
+    });
+  }
+  if (summary.unallocated > 0) {
+    segments.push({
+      id: 'unallocated',
+      label: 'Chưa phân bổ',
+      color: null,
+      value: summary.unallocated,
+    });
+  }
+  const denom = summary.reserved + summary.unallocated;
+  return {
+    segments,
+    reserved: summary.reserved,
+    unallocated: summary.unallocated,
+    shortfall: summary.shortfall,
+    reservedShare: denom > 0 ? summary.reserved / denom : 0,
+  };
+}
+
+/** Group up to six recent transactions by calendar day (YYYY-MM-DD) with daily net totals.
+ * @param transactions Sorted transactions (newest first).
+ * @returns Day groups preserving descending chronology.
+ */
+function groupRecentByDay(transactions: LedgerTransaction[]): {
+  day: string;
+  net: number;
+  items: LedgerTransaction[];
+}[] {
+  const groups: { day: string; net: number; items: LedgerTransaction[] }[] = [];
+  for (const tx of transactions) {
+    const day = tx.occurredAt.slice(0, 10);
+    let group = groups[groups.length - 1];
+    if (!group || group.day !== day) {
+      group = { day, net: 0, items: [] };
+      groups.push(group);
+    }
+    group.items.push(tx);
+    if (!tx.internal) {
+      group.net += tx.type === 'income' ? tx.amount : -tx.amount;
+    }
+  }
+  return groups;
+}
+
+/** Render the redesigned Overview dashboard centered on total assets and the allocation strip.
+ * @param props Snapshot, query range and modal action callbacks.
+ * @returns Rendered overview page.
  */
 export function OverviewPage({
   state,
@@ -44,7 +153,19 @@ export function OverviewPage({
   phase2 = false,
   query,
 }: OverviewProps): JSX.Element {
+  const [intro] = useState<boolean>(canPlayOverviewIntro);
+  useEffect(
+    /** Persist session intro flag after mount. @returns Nothing. */ () => {
+      shouldPlayIntro(
+        OVERVIEW_INTRO_KEY,
+        typeof window !== 'undefined' ? window.sessionStorage : null,
+      );
+    },
+    [],
+  );
+
   const summary = getSummary(state);
+  const allocationData = buildAllocationData(state);
   const defaults = getDefaultReportRange(state);
   let from = query?.get('from') ?? defaults.from;
   let to = query?.get('to') ?? defaults.to;
@@ -59,102 +180,152 @@ export function OverviewPage({
   const report = getReport(state, { from, to });
   const [rangeOpen, setRangeOpen] = useState(false);
 
+  const animatedAssets = useCountUp(summary.assets, {
+    from: intro ? 0 : undefined,
+    durationMs: 800,
+  });
+  const animatedIncome = useCountUp(report.income, {
+    from: intro ? 0 : undefined,
+    durationMs: 750,
+  });
+  const animatedExpense = useCountUp(report.expense, {
+    from: intro ? 0 : undefined,
+    durationMs: 750,
+  });
+  const animatedNet = useCountUp(report.net, {
+    from: intro ? 0 : undefined,
+    durationMs: 750,
+  });
+
   const closeRange = useCallback(
-    /** Runs the callback for the current operation. @returns No value. */ () =>
+    /** Close the date range dialog. @returns Nothing. */ () =>
       setRangeOpen(false),
     [],
   );
 
-  /** Applies range.
-   * @param start Start of the date range.
-   * @param end End of the date range.
-   * @returns No value.
+  /** Apply a newly chosen date range via hash query params.
+   * @param start Range start YYYY-MM-DD.
+   * @param end Range end YYYY-MM-DD.
+   * @returns Nothing.
    */
   function applyRange(start: string, end: string): void {
     navigate('/overview', new URLSearchParams({ from: start, to: end }));
     setRangeOpen(false);
   }
 
-  let limit = 0;
-  for (const purpose of state.purposes) {
-    if (purpose.kind === 'expense') {
-      limit += getBudget(state, purpose.id).limit;
+  const recentTransactions: LedgerTransaction[] =
+    phase2 && 'goals' in state
+      ? [...state.transactions]
+          .sort(
+            /** Order newest transactions first with stable sequence tie-break. @param left First transaction. @param right Second transaction. @returns Comparator value. */ (
+              left,
+              right,
+            ) =>
+              right.occurredAt.localeCompare(left.occurredAt) ||
+              right.sequence - left.sequence,
+          )
+          .slice(0, 6)
+      : [];
+
+  const recentIds = recentTransactions.map(
+    /** Extract transaction id. @param tx Transaction row. @returns Transaction id. */ (
+      tx,
+    ) => tx.id,
+  );
+  const recentKey = recentIds.join(',');
+  const [seenKey, setSeenKey] = useState<string>(recentKey);
+  const [knownIds, setKnownIds] = useState<Set<string>>(
+    /** Seed initial known transaction IDs. @returns Initial ID set. */ () =>
+      new Set(recentIds),
+  );
+  const [newIds, setNewIds] = useState<Set<string>>(
+    /** Seed empty new-transaction set. @returns Empty set. */ () => new Set(),
+  );
+  if (recentKey !== seenKey) {
+    const added = new Set<string>();
+    for (const id of recentIds) {
+      if (!knownIds.has(id)) added.add(id);
     }
+    const merged = new Set(knownIds);
+    for (const id of recentIds) merged.add(id);
+    setSeenKey(recentKey);
+    setKnownIds(merged);
+    setNewIds(added);
   }
-  const remainingPct = limit
-    ? Math.max(
-        0,
-        Math.min(100, Math.round((summary.budgetRemaining / limit) * 100)),
-      )
-    : 0;
 
-  const preferredOrder = ['source-bank', 'source-cash', 'source-ewallet'];
-  const sourceOrder = state.sources
-    .filter(
-      /** Filters entries for this view. @param source Source wallet. @returns Whether to keep the entry. */ (
-        source,
-      ) => source.active && source.id !== 'source-reserve',
-    )
-    .map(
-      /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
-        source,
-      ) => source.id,
-    )
-    .sort(
-      /** Compares entries for display order.
-       * @param left First item to compare.
-       * @param right Second item to compare.
-       * @returns Comparison result.
-       */
-      (left, right) =>
-        (preferredOrder.includes(left) ? preferredOrder.indexOf(left) : 3) -
-        (preferredOrder.includes(right) ? preferredOrder.indexOf(right) : 3),
-    );
+  const recentGroups = groupRecentByDay(recentTransactions);
 
-  const pendingOccurrencesCount =
+  const pendingOccurrences: Occurrence[] =
     'occurrences' in state
-      ? state.occurrences.filter(
-          /** Filters entries for this view.
-           * @param item Current item in the collection.
-           * @returns Whether to keep the entry.
-           */
-          (item: Occurrence) => item.status === 'pending',
-        ).length
-      : 0;
-  const unreadNotificationsCount =
-    'notifications' in state
-      ? state.notifications.filter(
-          /** Filters entries for this view. @param item Current item in the collection. @returns Whether to keep the entry. */ (
-            item: Notification,
-          ) => !item.read,
-        ).length
-      : 0;
+      ? state.occurrences
+          .filter(
+            /** Select pending recurring occurrences. @param item Occurrence record. @returns True when pending. */ (
+              item,
+            ) => item.status === 'pending',
+          )
+          .sort(
+            /** Order due occurrences chronologically. @param a First occurrence. @param b Second occurrence. @returns Comparator value. */ (
+              a,
+              b,
+            ) => a.dueDate.localeCompare(b.dueDate),
+          )
+          .slice(0, 4)
+      : [];
+
+  const activeTheme =
+    typeof document !== 'undefined' &&
+    document.documentElement.dataset.theme === 'dark'
+      ? 'dark'
+      : 'light';
+
+  const activeBudgets = state.purposes.filter(
+    /** Keep active expense purpose wallets for the budget summary panel. @param purpose Purpose wallet. @returns True when active expense purpose. */ (
+      purpose,
+    ) =>
+      purpose.kind === 'expense' &&
+      purpose.active &&
+      (!('status' in purpose) || purpose.status === 'active'),
+  );
+
+  const periodMonth = Number(state.period.start.slice(5, 7));
+  const today = getScenarioDate();
+  const quickPrompt = 'Hôm nay chi 50.000 tiền mặt ăn trưa';
+
+  const sourceNames = new Map(
+    state.sources.map(
+      /** Map source id to name. @param source Source wallet. @returns Entry tuple. */ (
+        source,
+      ) => [source.id, source.name],
+    ),
+  );
+  const purposeMap = new Map(
+    state.purposes.map(
+      /** Map purpose id to record. @param purpose Purpose wallet. @returns Entry tuple. */ (
+        purpose,
+      ) => [purpose.id, purpose],
+    ),
+  );
 
   return (
     <div className="overview-page">
       <PageHeader
         title="Tổng quan"
         actions={
-          <>
-            <button
-              type="button"
-              className="secondary range-pill-button"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  setRangeOpen(true)
-              }
-              aria-label="Chọn khoảng ngày tổng quan"
-            >
-              <Icon name="calendar" />
-              <span>
-                {formatDate(from)} – {formatDate(to)}
-              </span>
-              <Icon name="down" />
-            </button>
-            <button type="button" className="secondary" onClick={onAllocate}>
-              Phân bổ ngân sách
-            </button>
-          </>
+          <button
+            type="button"
+            className="secondary range-pill-button"
+            onClick={
+              /** Open date range dialog. @returns Nothing. */ () =>
+                setRangeOpen(true)
+            }
+            aria-label="Chọn khoảng ngày tổng quan"
+          >
+            <Icon name="calendar" />
+            <span>
+              {formatDate(from)} – {formatDate(to)}
+            </span>
+            <Icon name="down" />
+          </button>
         }
       />
 
@@ -164,336 +335,308 @@ export function OverviewPage({
         </p>
       )}
 
-      <div className="overview-top">
-        <section className="card budget-summary budget-summary--hero">
-          <div className="card-header-inline">
-            <div className="budget-hero-title">
-              <h2>Ngân sách còn lại</h2>
-              <span className="caption budget-hero-period">
-                Kỳ {formatDate(state.period.start)} –{' '}
-                {formatDate(state.period.end)}
-              </span>
+      <section className="overview-hero" aria-labelledby="overview-hero-label">
+        <div className="overview-hero-top">
+          <div className="overview-hero-main">
+            <p className="hero-label" id="overview-hero-label">
+              Tổng tài sản
+            </p>
+            <p className="hero-amount">
+              <span>{formatAmountNumber(animatedAssets)}</span>
+              <span className="cur">₫</span>
+            </p>
+          </div>
+          <dl className="hero-kpis">
+            <div>
+              <dt>Thu</dt>
+              <dd className="amt-in">
+                +{formatAmountNumber(animatedIncome)}
+                <span className="cur">₫</span>
+              </dd>
             </div>
+            <div>
+              <dt>Chi</dt>
+              <dd>
+                {animatedExpense > 0 ? '−' : ''}
+                {formatAmountNumber(animatedExpense)}
+                <span className="cur">₫</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Thu trừ chi</dt>
+              <dd className={animatedNet > 0 ? 'amt-in' : undefined}>
+                {animatedNet > 0 ? '+' : animatedNet < 0 ? '−' : ''}
+                {formatAmountNumber(Math.abs(animatedNet))}
+                <span className="cur">₫</span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <AllocationStrip
+          data={allocationData}
+          onAllocate={onAllocate}
+          intro={intro}
+        />
+      </section>
+
+      <div className="overview-grid">
+        <CashflowChart report={report} overview />
+
+        <section
+          className="overview-panel"
+          aria-labelledby="overview-budgets-heading"
+        >
+          <div className="overview-panel-head">
+            <h2 id="overview-budgets-heading">Ngân sách tháng {periodMonth}</h2>
             <a className="subtle-link" href="#/budgets">
-              Kế hoạch →
+              Mở Kế hoạch
             </a>
           </div>
-          <p className="large-money">{formatMoney(summary.budgetRemaining)}</p>
-          <div className="progress progress--hero" aria-hidden="true">
-            <i
-              style={{
-                width: `${remainingPct}%`,
-                background: 'var(--green)',
-              }}
-            />
-          </div>
-          <div className="budget-strip">
-            <span>
-              Còn khoảng {remainingPct}% trên tổng hạn mức {formatMoney(limit)}
-            </span>
-          </div>
-        </section>
-
-        <section className="card asset-summary">
-          <div className="asset-row">
-            <span className="asset-icon-wrap">
-              <Icon name="wallet" />
-            </span>
-            <span>Tổng tài sản</span>
-            <strong>{formatMoney(summary.assets)}</strong>
-          </div>
-          <div className="asset-row">
-            <span className="asset-icon-wrap">
-              <Icon name="lock" />
-            </span>
-            <span title="Ngân sách chưa chi và quỹ để dành">
-              Tiền đang dành
-            </span>
-            <strong>{formatMoney(summary.reserved)}</strong>
-          </div>
-          <div className="asset-row asset-row--highlight">
-            <span className="asset-icon-wrap">
-              <Icon name="layers" />
-            </span>
-            <span>Chưa phân bổ</span>
-            <strong>{formatMoney(summary.unallocated)}</strong>
-          </div>
-          {summary.shortfall > 0 && (
-            <p className="warning">
-              Thiếu {formatMoney(summary.shortfall)} để bảo đảm phần đang dành.
-            </p>
-          )}
-        </section>
-
-        <section className="pumi-card">
-          <div className="pumi-card-body">
-            <img src={pumi} alt="Trợ lý Pumi" width={64} height={78} />
-            <div>
-              <h2>Trợ lý Pumi</h2>
-              <p>
-                Ghi thu chi bằng tiếng Việt tự nhiên hoặc kiểm tra ngân sách
-                trước khi chi.
-              </p>
+          {activeBudgets.length > 0 ? (
+            <div className="overview-budget-list">
+              {activeBudgets.map(
+                /** Render one budget progress bar row. @param purpose Active expense purpose. @param index Row index for intro stagger. @returns Budget row element. */ (
+                  purpose,
+                  index,
+                ) => {
+                  const budget = getBudget(state, purpose.id);
+                  const ratio =
+                    budget.limit > 0
+                      ? Math.min(1, budget.spent / budget.limit)
+                      : 0;
+                  const pct = Math.round(ratio * 100);
+                  const color = displayColor(purpose.color, activeTheme);
+                  return (
+                    <div className="overview-budget-row" key={purpose.id}>
+                      <div className="overview-budget-top">
+                        <strong>{purpose.name}</strong>
+                        <span>
+                          {formatAmountNumber(budget.spent)} /{' '}
+                          {formatAmountNumber(budget.limit)}
+                        </span>
+                      </div>
+                      <div
+                        className={`overview-budget-bar${intro ? ' is-intro' : ''}`}
+                        role="progressbar"
+                        aria-label={`Đã dùng ${purpose.name}`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={pct}
+                      >
+                        <i
+                          style={
+                            {
+                              '--c': color,
+                              '--r': ratio,
+                              '--d': intro ? `${index * 70}ms` : '0ms',
+                            } as CSSProperties
+                          }
+                        />
+                      </div>
+                    </div>
+                  );
+                },
+              )}
             </div>
-          </div>
-          <div className="pumi-card-actions">
-            {phase2 ? (
-              <>
-                <a className="primary" href="#/pumi">
-                  Hỏi Pumi <span>→</span>
-                </a>
-                <a className="secondary" href="#/pumi?action=receipt">
-                  <Icon name="camera" />
-                  <span>Quét hóa đơn</span>
-                </a>
-              </>
-            ) : (
-              <Unavailable>
-                Xem gợi ý chi tiêu <span>→</span>
-              </Unavailable>
-            )}
-          </div>
+          ) : (
+            <div className="panel-empty">
+              <p className="muted">Chưa có ngân sách trong kỳ.</p>
+              <a className="secondary compact-button" href="#/budgets">
+                Thiết lập ngân sách
+              </a>
+            </div>
+          )}
         </section>
       </div>
 
       {phase2 && (
-        <section
-          className="card overview-period-bar"
-          aria-label="Tóm tắt thu chi theo kỳ"
-        >
-          <div className="period-kpi">
-            <span className="caption">Thu trong khoảng chọn</span>
-            <strong className="money-positive">
-              {formatMoney(report.income)}
-            </strong>
-          </div>
-          <div className="period-kpi">
-            <span className="caption">Chi trong khoảng chọn</span>
-            <strong className="money-negative">
-              {formatMoney(report.expense)}
-            </strong>
-          </div>
-          <div className="period-kpi">
-            <span className="caption">Chênh lệch Thu − Chi</span>
-            <strong>{formatMoney(report.net)}</strong>
-          </div>
-          <div className="period-kpi-actions">
-            <a className="subtle-link" href={`#/reports?from=${from}&to=${to}`}>
-              Xem báo cáo chi tiết →
-            </a>
-          </div>
-        </section>
-      )}
-
-      <CashflowChart report={report} overview />
-
-      <div className="overview-grid-2x2">
-        <section className="card dashboard-panel">
-          <div className="panel-heading">
-            <h2>Ví nguồn</h2>
-            <a className="subtle-link" href="#/wallets/sources">
-              Quản lý ví →
-            </a>
-          </div>
-          <div className="panel-list">
-            {sourceOrder.map(
-              /** Transforms one element for the caller. @param id ID of the record being accessed. @returns Transformed element. */ (
-                id,
-              ) => {
-                const source = state.sources.find(
-                  /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
-                    item,
-                  ) => item.id === id,
-                );
-                return source ? (
-                  <div className="source-mini" key={id}>
-                    <span className="mini-icon-badge">
-                      <Icon name={getWalletIconName(source)} />
-                    </span>
-                    <span>{source.name}</span>
-                    <strong>{formatMoney(getSourceBalance(state, id))}</strong>
-                  </div>
-                ) : null;
-              },
-            )}
-          </div>
-        </section>
-
-        <section className="card dashboard-panel">
-          <div className="panel-heading">
-            <h2>Ví mục đích</h2>
-            <a className="subtle-link" href="#/budgets">
-              Xem ngân sách →
-            </a>
-          </div>
-          <div className="panel-list">
-            {state.purposes
-              .filter(
-                /** Filters entries for this view. @param purpose Purpose wallet. @returns Whether to keep the entry. */ (
-                  purpose,
-                ) => purpose.kind === 'expense' && purpose.active,
-              )
-              .sort(comparePurposeOrder)
-              .map(
-                /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                  purpose,
-                ) => {
-                  const budget = getBudget(state, purpose.id);
-                  return (
-                    <a
-                      href="#/budgets"
-                      className="purpose-mini"
-                      key={purpose.id}
-                    >
-                      <span className="mini-icon-badge">
-                        <Icon name={getWalletIconName(purpose)} />
-                      </span>
-                      <span className="purpose-mini-name">{purpose.name}</span>
-                      <span className="progress">
-                        <i
-                          style={{
-                            width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
-                            background: purpose.color,
-                          }}
-                        />
-                      </span>
-                      <small>
-                        {budget.ratio === null
-                          ? '—'
-                          : `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(budget.ratio * 100)}%`}
-                      </small>
-                    </a>
-                  );
-                },
-              )}
-          </div>
-        </section>
-
-        {phase2 && 'goals' in state && (
-          <>
-            <section className="card dashboard-panel">
-              <div className="panel-heading">
-                <h2>Giao dịch gần đây</h2>
-                <a className="subtle-link" href="#/wallets/transactions">
-                  Xem lịch sử →
-                </a>
-              </div>
-              {state.transactions.length > 0 ? (
-                <div className="recent-tx-list">
-                  {[...state.transactions]
-                    .sort(
-                      /** Orders transactions newest-first across both API and sandbox snapshots.
-                       * @param left First transaction.
-                       * @param right Second transaction.
-                       * @returns Sort comparator value.
-                       */
-                      (left, right) =>
-                        right.occurredAt.localeCompare(left.occurredAt) ||
-                        right.sequence - left.sequence,
-                    )
-                    .slice(0, 4)
-                    .map(
-                      /** Transforms one element for the caller. @param tx Ledger transaction. @returns Transformed element. */ (
-                        tx: LedgerTransaction,
-                      ) => (
-                        <a
-                          key={tx.id}
-                          className="recent-tx-row"
-                          href={`#/wallets/manage?transactionId=${tx.id}`}
-                        >
-                          <span className="mini-icon-badge">
-                            <Icon
-                              name={tx.type === 'income' ? 'income' : 'expense'}
-                            />
-                          </span>
-                          <span className="recent-tx-meta">
-                            <strong>{tx.note || 'Giao dịch'}</strong>
-                            <small>{formatDate(tx.occurredAt)}</small>
-                          </span>
-                          <strong className={`transaction-money ${tx.type}`}>
-                            {tx.type === 'income' ? '+' : '−'}
-                            {formatMoney(tx.amount)}
-                          </strong>
-                        </a>
-                      ),
-                    )}
-                </div>
-              ) : (
-                <div className="panel-empty">
-                  <p className="muted">Chưa có giao dịch nào.</p>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={onExpense}
-                  >
-                    Ghi giao dịch đầu tiên
-                  </button>
-                </div>
-              )}
-            </section>
-
-            <section className="card dashboard-panel">
-              <div className="panel-heading">
-                <h2>Mục tiêu & Cần chú ý</h2>
-                <a className="subtle-link" href="#/goals">
-                  Mục tiêu →
-                </a>
-              </div>
-              <div className="panel-list">
-                {state.goals.slice(0, 2).map(
-                  /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
-                    goal: LedgerGoal,
-                  ) => {
-                    const pct = goal.target
-                      ? Math.min(
-                          100,
-                          Math.round(
-                            ((goal.held + goal.used) / goal.target) * 100,
-                          ),
-                        )
-                      : 0;
-                    return (
-                      <a href="#/goals" className="goal-mini-row" key={goal.id}>
-                        <div className="goal-mini-top">
-                          <strong>{goal.name}</strong>
-                          <span className="caption">
-                            {formatMoney(goal.held + goal.used)} /{' '}
-                            {formatMoney(goal.target)}
-                          </span>
-                        </div>
-                        <span className="progress">
-                          <i
-                            style={{
-                              width: `${pct}%`,
-                              background: goal.color,
-                            }}
-                          />
+        <div className="overview-grid">
+          <section
+            className="overview-panel"
+            aria-labelledby="overview-recent-heading"
+          >
+            <div className="overview-panel-head">
+              <h2 id="overview-recent-heading">Giao dịch gần đây</h2>
+              <a className="subtle-link" href="#/wallets/transactions">
+                Xem tất cả
+              </a>
+            </div>
+            {recentGroups.length > 0 ? (
+              <div className="overview-tx-groups">
+                {recentGroups.map(
+                  /** Render one day group of recent transactions. @param group Day date, net and rows. @returns Day group markup. */ (
+                    group,
+                  ) => (
+                    <div key={group.day}>
+                      <div className="overview-tx-day">
+                        <span>{formatDate(group.day)}</span>
+                        <span>
+                          {group.net > 0 ? '+' : group.net < 0 ? '−' : ''}
+                          {formatAmountNumber(Math.abs(group.net))} ₫
                         </span>
-                      </a>
-                    );
-                  },
+                      </div>
+                      <ul className="overview-tx-list">
+                        {group.items.map(
+                          /** Render one recent transaction row. @param tx Transaction record. @returns Interactive transaction list row. */ (
+                            tx,
+                          ) => {
+                            const purpose = purposeMap.get(tx.purposeId);
+                            const iconName = tx.internal
+                              ? 'swap'
+                              : purpose
+                                ? getWalletIconName(purpose)
+                                : tx.type === 'income'
+                                  ? 'income'
+                                  : 'expense';
+                            const color = tx.internal
+                              ? 'var(--ink-3)'
+                              : tx.type === 'income'
+                                ? 'var(--pos)'
+                                : purpose
+                                  ? displayColor(purpose.color, activeTheme)
+                                  : 'var(--brand)';
+                            const sourceLabel =
+                              sourceNames.get(tx.sourceId) ?? '';
+                            const subLabel = tx.internal
+                              ? sourceLabel
+                              : [purpose?.name, sourceLabel]
+                                  .filter(Boolean)
+                                  .join(', ');
+                            return (
+                              <li key={tx.id}>
+                                <a
+                                  className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
+                                  href={`#/wallets/manage?transactionId=${tx.id}`}
+                                >
+                                  <span
+                                    className="overview-tx-icon"
+                                    style={{ '--c': color } as CSSProperties}
+                                  >
+                                    <Icon name={iconName} />
+                                  </span>
+                                  <span className="overview-tx-meta">
+                                    <strong>{tx.note || 'Giao dịch'}</strong>
+                                    {subLabel && <small>{subLabel}</small>}
+                                  </span>
+                                  <strong
+                                    className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                  >
+                                    {tx.internal
+                                      ? ''
+                                      : tx.type === 'income'
+                                        ? '+'
+                                        : '−'}
+                                    {formatMoney(tx.amount)}
+                                  </strong>
+                                </a>
+                              </li>
+                            );
+                          },
+                        )}
+                      </ul>
+                    </div>
+                  ),
                 )}
-                <div className="attention-tiles">
-                  <a className="attention-tile" href="#/recurring">
-                    <Icon name="calendar" />
-                    <div>
-                      <strong>{pendingOccurrencesCount} kỳ định kỳ</strong>
-                      <small>Chờ xác nhận hoặc bỏ qua</small>
-                    </div>
-                  </a>
-                  <a className="attention-tile" href="#/notifications">
-                    <Icon name="bell" />
-                    <div>
-                      <strong>{unreadNotificationsCount} thông báo</strong>
-                      <small>Chưa đọc trong hộp thư</small>
-                    </div>
-                  </a>
-                </div>
               </div>
+            ) : (
+              <div className="panel-empty">
+                <p className="muted">Chưa có giao dịch nào.</p>
+                <button type="button" className="secondary" onClick={onExpense}>
+                  Ghi giao dịch đầu tiên
+                </button>
+              </div>
+            )}
+          </section>
+
+          <div className="overview-side-stack">
+            <section
+              className="overview-panel"
+              aria-labelledby="overview-recurring-heading"
+            >
+              <div className="overview-panel-head">
+                <h2 id="overview-recurring-heading">Lịch định kỳ chờ xử lý</h2>
+                <a className="subtle-link" href="#/recurring">
+                  Xử lý
+                </a>
+              </div>
+              {pendingOccurrences.length > 0 ? (
+                <ul className="overview-todo-list">
+                  {pendingOccurrences.map(
+                    /** Render one pending recurring occurrence item. @param item Occurrence record. @returns List item element. */ (
+                      item,
+                    ) => {
+                      const overdue = item.dueDate < today;
+                      const sourceLabel = sourceNames.get(item.sourceId) ?? '';
+                      return (
+                        <li key={item.id}>
+                          <strong>{item.name}</strong>
+                          <span
+                            className={`overview-todo-amount${item.kind === 'income' ? ' income' : ''}`}
+                          >
+                            {item.kind === 'income' ? '+' : '−'}
+                            {formatMoney(item.amount)}
+                          </span>
+                          <small>
+                            {formatDate(item.dueDate)}
+                            {sourceLabel ? `, ${sourceLabel}` : ''}
+                          </small>
+                          <span
+                            className={`chip overview-todo-chip ${overdue ? 'chip-bad' : 'chip-warn'}`}
+                          >
+                            {overdue ? 'Quá hạn' : 'Đến hạn'}
+                          </span>
+                        </li>
+                      );
+                    },
+                  )}
+                </ul>
+              ) : (
+                <p className="muted">Không có khoản chờ xử lý.</p>
+              )}
             </section>
-          </>
-        )}
-      </div>
+
+            <section
+              className="overview-panel overview-pumi-card"
+              aria-labelledby="overview-pumi-heading"
+            >
+              <img src={pumi} alt="" width={56} height={68} />
+              <div className="overview-pumi-head">
+                <h2 id="overview-pumi-heading">Trợ lý Pumi</h2>
+                {phase2 && (
+                  <a
+                    className="subtle-link overview-pumi-scan"
+                    href="#/pumi?action=receipt"
+                  >
+                    <Icon name="camera" />
+                    <span>Quét hóa đơn</span>
+                  </a>
+                )}
+              </div>
+              {phase2 ? (
+                <button
+                  type="button"
+                  className="overview-pumi-ask"
+                  onClick={
+                    /** Navigate to Pumi assistant with the quick prompt prefilled. @returns Nothing. */ () =>
+                      navigate(
+                        '/pumi',
+                        new URLSearchParams({ prompt: quickPrompt }),
+                      )
+                  }
+                >
+                  <span>{quickPrompt}</span>
+                  <span className="overview-pumi-send" aria-hidden="true">
+                    <Icon name="send" />
+                  </span>
+                </button>
+              ) : (
+                <Unavailable>Hỏi Pumi</Unavailable>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
 
       {rangeOpen && (
         <ReportRangeDialog
@@ -506,19 +649,4 @@ export function OverviewPage({
       )}
     </div>
   );
-}
-
-/** Handles compare purpose order for the current view.
- * @param first First used by this operation.
- * @param second Second used by this operation.
- * @returns Computed numeric value.
- */
-function comparePurposeOrder(
-  first: PrototypeState['purposes'][number],
-  second: PrototypeState['purposes'][number],
-): number {
-  const order = ['purpose-home', 'purpose-food', 'purpose-transport'];
-  const firstIdx = order.includes(first.id) ? order.indexOf(first.id) : 99;
-  const secondIdx = order.includes(second.id) ? order.indexOf(second.id) : 99;
-  return firstIdx - secondIdx;
 }
