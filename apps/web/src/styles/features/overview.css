@@ -1008,3 +1008,16 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.alloc-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.alloc-empty p {
+  margin: 0;
+  color: var(--ink-2);
+}

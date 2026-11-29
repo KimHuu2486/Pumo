@@ -984,6 +984,7 @@ export function WalletManager({
     <div className="phase2-workspace">
       <PageHeader
         title="Ví & Giao dịch"
+        inlineActionsFrom={1360}
         actions={
           section === 'sources' ? (
             <>

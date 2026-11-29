@@ -2,8 +2,31 @@
 
 .phase2-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 16px;
+}
+
+.phase2-grid > * {
+  min-width: 0;
+}
+
+/* Long wallet names wrap inside the card instead of widening it (spec 5.8). */
+.wallet-card-identity,
+.wallet-card-identity > div {
+  min-width: 0;
+}
+
+.phase2-wallet {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wallet-card-top {
+  min-width: 0;
+}
+
+.phase2-wallet .wallet-card-identity h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .phase2-wallet {
@@ -351,4 +374,13 @@
 
 .history-row-amount.income {
   color: var(--pos);
+}
+
+.page-frame .kpi-strip-card {
+  margin-bottom: 16px;
+}
+
+.page-frame .kpi-strip-card .large-money {
+  font-size: clamp(22px, 2.4vw, 32px);
+  white-space: nowrap;
 }

@@ -195,6 +195,25 @@ export function AllocationStrip({
       )
     : hotSegment?.parts;
 
+  const isEmptyLedger =
+    data.shortfall === 0 &&
+    data.segments.every(
+      /** Check that a segment carries no money under the chosen metric. @param seg Segment. @returns True when empty. */ (
+        seg,
+      ) => segmentWeight(seg, metric) <= 0,
+    );
+
+  if (isEmptyLedger) {
+    return (
+      <div className="alloc alloc-empty">
+        <p>Chưa có số dư trên ví nguồn.</p>
+        <a className="secondary compact-button" href="#/wallets/sources">
+          Mở ví nguồn
+        </a>
+      </div>
+    );
+  }
+
   return (
     <div
       className="alloc"
@@ -411,7 +430,7 @@ export function AllocationStrip({
           ) : hasAny ? (
             <p>{reservedPct}% số tiền đã có chỗ dành.</p>
           ) : (
-            <p>Chưa có số dư trên ví nguồn.</p>
+            <p>Mọi mục đang được ẩn.</p>
           )}
           {applied.hiddenCount > 0 && (
             <button

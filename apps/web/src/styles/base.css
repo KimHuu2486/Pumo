@@ -25,7 +25,6 @@ html {
 
 body {
   margin: 0;
-  min-width: 320px;
   background: var(--paper);
   color: var(--ink);
 }
@@ -85,6 +84,8 @@ html[data-reduced-motion='true'] *,
 html[data-reduced-motion='true'] *::before,
 html[data-reduced-motion='true'] *::after {
   animation-duration: 0.01ms !important;
+  animation-delay: 0ms !important;
+  transition-delay: 0ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
@@ -95,8 +96,17 @@ html[data-reduced-motion='true'] *::after {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Keyboard focus scrolls clear of the bottom navigation and the floating Pumi button (spec 11). */
+@media (max-width: 900px) {
+  html {
+    scroll-padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
   }
 }

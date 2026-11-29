@@ -1,5 +1,5 @@
 /** Purpose: Share fixed-baseline page headers, single-row sliding-indicator tabs, cards, info rows and action bars across features. */
-import { useRef } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { JSX, KeyboardEvent, ReactNode } from 'react';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { usePageChrome } from './page-chrome-context';
@@ -7,15 +7,49 @@ import { usePageChrome } from './page-chrome-context';
 interface HeaderProps {
   title: string;
   actions?: ReactNode;
+  /** Narrowest viewport width at which the page actions still fit on the title row. */
+  inlineActionsFrom?: number;
+}
+
+/** Track whether the viewport is narrower than a width.
+ * @param width Breakpoint in CSS pixels; 0 disables the check.
+ * @returns True while the viewport is narrower than the breakpoint.
+ */
+function useNarrowerThan(width: number): boolean {
+  const subscribe = useCallback(
+    /** Listen for breakpoint crossings. @param listener React store listener. @returns Unsubscribe callback. */ (
+      listener: () => void,
+    ) => {
+      const query = window.matchMedia?.(`(max-width: ${width - 1}px)`);
+      query?.addEventListener('change', listener);
+      return /** Remove the media listener. @returns Nothing. */ () =>
+        query?.removeEventListener('change', listener);
+    },
+    [width],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    /** Read the current match. @returns Whether the viewport is narrower. */ () =>
+      width > 0 &&
+      (window.matchMedia?.(`(max-width: ${width - 1}px)`).matches ?? false),
+    /** Assume a wide viewport without a browser. @returns False. */ () =>
+      false,
+  );
 }
 
 /** Render a fixed-baseline page header with shared desktop chrome controls and mobile action relocation.
- * @param props Page title and optional page-specific actions.
+ * @param props Page title, optional page-specific actions and the width from which they fit on the title row.
  * @returns Rendered header (plus mobile action row when viewport is narrow).
  */
-export function PageHeader({ title, actions }: HeaderProps): JSX.Element {
+export function PageHeader({
+  title,
+  actions,
+  inlineActionsFrom = 0,
+}: HeaderProps): JSX.Element {
   const chrome = usePageChrome();
   const isMobile = chrome?.isMobile ?? false;
+  const crowded = useNarrowerThan(inlineActionsFrom);
+  const actionsBelow = isMobile || crowded;
 
   return (
     <>
@@ -23,7 +57,9 @@ export function PageHeader({ title, actions }: HeaderProps): JSX.Element {
         <h1>{title}</h1>
         {!isMobile && (actions || chrome) && (
           <div className="feature-header-actions">
-            {actions}
+            {!actionsBelow && actions && (
+              <div className="page-own-actions">{actions}</div>
+            )}
             {chrome && (
               <div className="page-shared-chrome">
                 {chrome.bell}
@@ -33,7 +69,7 @@ export function PageHeader({ title, actions }: HeaderProps): JSX.Element {
           </div>
         )}
       </header>
-      {isMobile && actions && (
+      {actionsBelow && actions && (
         <div className="page-actions-mobile">{actions}</div>
       )}
     </>
