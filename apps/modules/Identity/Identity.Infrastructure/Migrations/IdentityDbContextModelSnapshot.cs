@@ -68,6 +68,28 @@ namespace Pumo.Identity.Migrations
                     b.ToTable("accounts", "identity");
                 });
 
+            modelBuilder.Entity("Pumo.Identity.AccountAvatar", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<byte[]>("Image")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AccountId");
+
+                    b.ToTable("account_avatars", "identity");
+                });
+
             modelBuilder.Entity("Pumo.Identity.KnownDevice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -196,6 +218,15 @@ namespace Pumo.Identity.Migrations
                     b.HasIndex("AccountId");
 
                     b.ToTable("sessions", "identity");
+                });
+
+            modelBuilder.Entity("Pumo.Identity.AccountAvatar", b =>
+                {
+                    b.HasOne("Pumo.Identity.Account", null)
+                        .WithOne()
+                        .HasForeignKey("Pumo.Identity.AccountAvatar", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Pumo.Identity.KnownDevice", b =>

@@ -65,6 +65,11 @@ public interface IIdentityStore
     Task AddModActionAsync(ModAction action, CancellationToken ct);
     Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct);
 
+    Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct);
+    Task<DateTimeOffset?> FindAvatarStampAsync(Guid accountId, CancellationToken ct);
+    Task UpsertAvatarAsync(AccountAvatar avatar, CancellationToken ct);
+    Task<bool> DeleteAvatarAsync(Guid accountId, CancellationToken ct);
+
     Task SaveChangesAsync(CancellationToken ct);
 }
 
@@ -448,19 +453,56 @@ public sealed class VerificationService(
         return normalized!;
     }
 
-    internal static AccountSummary ToSummary(Account account) =>
-        new(account.Id, account.Email, account.Name, AccountRoleCodes.Format(account.Role), account.Locked, account.GoogleSubject is not null, account.PasswordHash.Length > 0);
+    internal static AccountSummary ToSummary(Account account, DateTimeOffset? avatarUpdatedAt = null) =>
+        new(
+            account.Id,
+            account.Email,
+            account.Name,
+            AccountRoleCodes.Format(account.Role),
+            account.Locked,
+            account.GoogleSubject is not null,
+            account.PasswordHash.Length > 0,
+            avatarUpdatedAt);
 }
 
-/// <summary>Application service managing user profile updates and authenticated password changes.</summary>
+/// <summary>Application service managing user profile updates, avatar images and authenticated password changes.</summary>
 public sealed class AccountService(
     IUnitOfWork unitOfWork,
     IIdentityStore store,
     INotificationPublisher notifications,
     IPasswordHasherPort hasher,
-    SessionService sessions)
+    SessionService sessions,
+    TimeProvider? clock = null)
 {
     private const int EmailLockNamespace = 11;
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
+
+    /// <summary>Detects supported image MIME types solely from file magic bytes.</summary>
+    /// <param name="bytes">Raw uploaded file bytes.</param>
+    /// <returns>Detected MIME type (<c>image/jpeg</c>, <c>image/png</c>, <c>image/webp</c>) or <c>null</c>.</returns>
+    public static string? DetectImageContentType(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+        {
+            return "image/jpeg";
+        }
+
+        if (bytes.Length >= 8 &&
+            bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+            bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+        {
+            return "image/png";
+        }
+
+        if (bytes.Length >= 12 &&
+            bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F' &&
+            bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P')
+        {
+            return "image/webp";
+        }
+
+        return null;
+    }
 
     /// <summary>Returns the caller's profile and optionally updates the display name.</summary>
     public async Task<AccountSummary> ProfileAsync(Guid id, string? name, CancellationToken ct = default)
@@ -475,7 +517,59 @@ public sealed class AccountService(
             await store.SaveChangesAsync(ct);
         }
 
-        return VerificationService.ToSummary(account);
+        var avatarUpdatedAt = await store.FindAvatarStampAsync(id, ct);
+        return VerificationService.ToSummary(account, avatarUpdatedAt);
+    }
+
+    /// <summary>Validates image bytes and stores or replaces the caller's avatar.</summary>
+    /// <param name="id">Authenticated account identifier.</param>
+    /// <param name="bytes">Raw uploaded image bytes.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Updated account summary with new <c>AvatarUpdatedAt</c> timestamp.</returns>
+    public async Task<AccountSummary> SetAvatarAsync(Guid id, byte[] bytes, CancellationToken ct = default)
+    {
+        if (bytes.Length > AccountAvatar.MaxBytes)
+        {
+            throw new AvatarTooLargeException("Ảnh vượt quá 128 KiB sau khi nén.");
+        }
+
+        var contentType = DetectImageContentType(bytes);
+        if (contentType is null)
+        {
+            throw new AvatarFormatException("Chọn ảnh JPG, PNG hoặc WebP.");
+        }
+
+        var account = await store.FindAccountByIdAsync(id, ct)
+            ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+
+        var now = time.GetUtcNow();
+        await store.UpsertAvatarAsync(
+            new AccountAvatar
+            {
+                AccountId = id,
+                ContentType = contentType,
+                Image = bytes,
+                UpdatedAt = now
+            },
+            ct);
+        await store.SaveChangesAsync(ct);
+        return VerificationService.ToSummary(account, now);
+    }
+
+    /// <summary>Loads the stored binary avatar for the specified account, or null if absent.</summary>
+    /// <param name="id">Authenticated account identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Stored <see cref="AccountAvatar"/> or null.</returns>
+    public Task<AccountAvatar?> GetAvatarAsync(Guid id, CancellationToken ct = default) =>
+        store.FindAvatarAsync(id, ct);
+
+    /// <summary>Removes the stored avatar for the specified account if present.</summary>
+    /// <param name="id">Authenticated account identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Completion task.</returns>
+    public async Task DeleteAvatarAsync(Guid id, CancellationToken ct = default)
+    {
+        await store.DeleteAvatarAsync(id, ct);
     }
 
     /// <summary>Verifies the current password, updates it and revokes all sessions atomically.</summary>

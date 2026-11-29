@@ -99,6 +99,7 @@ public sealed class SecurityHardeningTests
         public List<Otp> Challenges { get; } = [];
         public List<KnownDevice> KnownDevices { get; } = [];
         public List<ModAction> ModActions { get; } = [];
+        public Dictionary<Guid, AccountAvatar> Avatars { get; } = [];
 
         public Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct) =>
             Task.FromResult(Accounts.SingleOrDefault(x => x.GoogleSubject == subject));
@@ -232,6 +233,21 @@ public sealed class SecurityHardeningTests
                 .OrderByDescending(x => x.CreatedAt)
                 .Select(x => new ModerationEntry(x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt))
                 .ToList());
+
+        public Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct) =>
+            Task.FromResult(Avatars.TryGetValue(accountId, out var avatar) ? avatar : null);
+
+        public Task<DateTimeOffset?> FindAvatarStampAsync(Guid accountId, CancellationToken ct) =>
+            Task.FromResult(Avatars.TryGetValue(accountId, out var avatar) ? (DateTimeOffset?)avatar.UpdatedAt : null);
+
+        public Task UpsertAvatarAsync(AccountAvatar avatar, CancellationToken ct)
+        {
+            Avatars[avatar.AccountId] = avatar;
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> DeleteAvatarAsync(Guid accountId, CancellationToken ct) =>
+            Task.FromResult(Avatars.Remove(accountId));
 
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
