@@ -1,0 +1,124 @@
+/** Purpose: Guard layouts that functional tests miss: money in goal cards stays on one line and the Pumi composer is never clipped. */
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { login, pinDemoClock } from './prototype-helpers';
+
+/** Create one goal through the planning dialog. @param page Signed-in page on the goals tab. @param name Goal name. @returns Completion once the dialog closes. */
+async function createGoal(page: Page, name: string): Promise<void> {
+  await page
+    .getByRole('button', { name: '+ Tạo mục tiêu', exact: true })
+    .click();
+  await page.getByLabel('Tên mục tiêu', { exact: true }).fill(name);
+  await page.getByLabel('Số tiền mục tiêu', { exact: true }).fill('999999999');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+/** Check that every goal figure renders on a single line. @param page Page showing the goals tab. @param label Context for failure messages. @returns Completion. */
+async function expectSingleLineFigures(
+  page: Page,
+  label: string,
+): Promise<void> {
+  const figures = page.locator('.goal-card .info-rows dd');
+  await expect(page.locator('.goal-card').first()).toBeVisible();
+  await expect(figures.first()).toBeAttached();
+  const wrapped = await figures.evaluateAll(
+    /** Find values taller than one text line. @param nodes Definition values. @returns Text of wrapped values. */ (
+      nodes,
+    ) =>
+      nodes
+        .filter(
+          /** Detect collapsed or wrapped values. @param node Value element. @returns Whether it is unreadable. */ (
+            node,
+          ) => {
+            const box = node.getBoundingClientRect();
+            return box.width < 1 || box.height > 30;
+          },
+        )
+        .map(
+          /** Describe a wrapped value. @param node Value element. @returns Its text. */ (
+            node,
+          ) => node.textContent,
+        ),
+  );
+  expect(wrapped, label).toEqual([]);
+}
+
+test('goal figures stay on one line with one or several goals', /** Checks the goals tab at phone and desktop widths before and after adding two large goals. @param context Isolated page. @returns Completion. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/goals');
+  const original = page.viewportSize()!;
+  await expectSingleLineFigures(page, 'one goal');
+  await createGoal(page, 'Kỳ nghỉ dài ngày');
+  await createGoal(page, 'Máy tính mới');
+  for (const width of [original.width, 1280, 1024]) {
+    await page.setViewportSize({ width, height: original.height });
+    await expectSingleLineFigures(page, `three goals at ${width}px`);
+  }
+});
+
+/** Check the composer shows all of its controls without inner clipping. @param composer Composer container. @returns Completion. */
+async function expectUnclipped(composer: Locator): Promise<void> {
+  const send = composer.getByRole('button', {
+    name: 'Gửi yêu cầu',
+    exact: true,
+  });
+  await expect(send).toBeVisible();
+  await expect
+    .poll(
+      /** Measure how much composer content is hidden. @returns Hidden pixels. */ () =>
+        composer.evaluate(
+          /** Read the inner overflow. @param node Composer. @returns Hidden pixels. */ (
+            node,
+          ) => node.scrollHeight - node.clientHeight,
+        ),
+    )
+    .toBeLessThanOrEqual(1);
+  const outer = (await composer.boundingBox())!;
+  const inner = (await send.boundingBox())!;
+  expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+  const frame = (await composer.locator('xpath=..').boundingBox())!;
+  expect(outer.x).toBeGreaterThanOrEqual(frame.x - 0.5);
+  expect(outer.x + outer.width).toBeLessThanOrEqual(
+    frame.x + frame.width + 0.5,
+  );
+  expect(outer.y + outer.height).toBeLessThanOrEqual(
+    composer.page().viewportSize()!.height,
+  );
+}
+
+test('pumi composer is fully visible on the page and in the panel', /** Checks the empty-conversation composer on /pumi and in the floating panel. @param context Isolated page. @returns Completion. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/pumi');
+  await expectUnclipped(page.locator('.pumi-composer'));
+  await page.goto('./#/overview');
+  await page.locator('.pumi-launcher').click();
+  await expectUnclipped(page.getByRole('dialog').locator('.pumi-composer'));
+});
+
+test('report totals share one left edge on a phone', /** Checks the three stacked report totals line up. @param context Isolated page. @returns Completion. */ async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pinDemoClock(page);
+  await login(page, '/reports');
+  const labels = page.locator('.report-summary > * > .caption');
+  await expect(labels).toHaveCount(3);
+  const lefts = await labels.evaluateAll(
+    /** Read each label's left edge. @param nodes Total labels. @returns Rounded positions. */ (
+      nodes,
+    ) =>
+      nodes.map(
+        /** Round one position. @param node Label. @returns Left edge. */ (
+          node,
+        ) => Math.round(node.getBoundingClientRect().left),
+      ),
+  );
+  expect(new Set(lefts).size, lefts.join(',')).toBe(1);
+});
