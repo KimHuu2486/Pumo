@@ -9,6 +9,7 @@
 
 html {
   scrollbar-gutter: stable;
+  overflow-y: scroll;
   background: var(--paper);
   color: var(--ink);
   font-family:

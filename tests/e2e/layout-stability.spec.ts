@@ -1,0 +1,210 @@
+/** Purpose: Verify header, shared action controls, tab baselines, viewport width and scroll restoration stay stable across routes. */
+import { expect, test, type Page } from '@playwright/test';
+import { login, pinDemoClock } from './prototype-helpers';
+
+const ROUTES: readonly { path: string; title: string }[] = [
+  { path: '/overview', title: 'Tổng quan' },
+  { path: '/wallets/sources', title: 'Ví & Giao dịch' },
+  { path: '/wallets/transactions', title: 'Ví & Giao dịch' },
+  { path: '/budgets', title: 'Kế hoạch' },
+  { path: '/goals', title: 'Kế hoạch' },
+  { path: '/recurring', title: 'Lịch định kỳ' },
+  { path: '/reports', title: 'Báo cáo thu chi' },
+  { path: '/notifications', title: 'Thông báo' },
+  { path: '/settings', title: 'Cài đặt' },
+  { path: '/account', title: 'Tài khoản' },
+  { path: '/pumi', title: 'Trợ lý Pumi' },
+];
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface PageMetrics {
+  h1: Box | null;
+  quickAdd: Box | null;
+  bell: Box | null;
+  tabs: Box | null;
+  clientWidth: number;
+}
+
+/** Measure shared header, primary action, bell, tab row and viewport client width on the active route.
+ * @param page Active Playwright page.
+ * @param expectedTitle Expected h1 heading text for the destination route.
+ * @returns Bounding boxes and clientWidth for layout stability assertions.
+ */
+async function measure(
+  page: Page,
+  expectedTitle: string,
+): Promise<PageMetrics> {
+  const h1Loc = page.locator('[data-page-header] h1');
+  await expect(h1Loc).toHaveText(expectedTitle);
+  await expect(h1Loc).toBeVisible();
+  const isDesktop = (page.viewportSize()?.width ?? 1440) > 900;
+  if (isDesktop) {
+    await expect(page.locator('.header-quick-add')).toBeVisible();
+    await expect(
+      page.locator('[data-page-header] .header-round'),
+    ).toBeVisible();
+  }
+  await page.evaluate(
+    /** Waits two animation frames so any route View Transition settles before measuring geometry. @returns Promise resolving after paint. */ () =>
+      new Promise<void>(
+        /** Schedules two RAF ticks. @param resolve Promise resolver. @returns Nothing. */ (
+          resolve,
+        ) =>
+          requestAnimationFrame(
+            /** Schedules the second RAF tick. @returns Nothing. */ () =>
+              requestAnimationFrame(
+                /** Resolves after paint settles. @returns Nothing. */ () =>
+                  resolve(),
+              ),
+          ),
+      ),
+  );
+  const h1 = await h1Loc.boundingBox();
+  const quickAdd = isDesktop
+    ? await page.locator('.header-quick-add').boundingBox()
+    : null;
+  const bell = isDesktop
+    ? await page.locator('[data-page-header] .header-round').boundingBox()
+    : null;
+  const tabsLoc = page.locator('[data-page-tabs]');
+  const tabs = (await tabsLoc.count()) > 0 ? await tabsLoc.boundingBox() : null;
+  const clientWidth = await page.evaluate(
+    /** Reads documentElement.clientWidth to verify scrollbar gutter stability. @returns Viewport client width in CSS pixels. */ () =>
+      document.documentElement.clientWidth,
+  );
+  return { h1, quickAdd, bell, tabs, clientWidth };
+}
+
+test('shared chrome does not move between routes', /** Visits every primary route and verifies title, shared actions and clientWidth stay within 0.5px. @param args Playwright fixtures. @returns Promise settling when stability assertions pass. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/overview');
+  const isDesktop = (page.viewportSize()?.width ?? 1440) > 900;
+
+  const baseline = await measure(page, ROUTES[0]!.title);
+  expect(baseline.h1).not.toBeNull();
+  if (isDesktop) {
+    expect(baseline.quickAdd).not.toBeNull();
+    expect(baseline.bell).not.toBeNull();
+  }
+
+  for (const { path: route, title } of ROUTES.slice(1)) {
+    await page.goto(`./#${route}`);
+    const current = await measure(page, title);
+    expect(current.clientWidth, `clientWidth on ${route}`).toBe(
+      baseline.clientWidth,
+    );
+    expect(current.h1, `h1 on ${route}`).not.toBeNull();
+    expect(
+      Math.abs(current.h1!.x - baseline.h1!.x),
+      `h1.x on ${route}`,
+    ).toBeLessThanOrEqual(0.5);
+    expect(
+      Math.abs(current.h1!.y - baseline.h1!.y),
+      `h1.y on ${route}`,
+    ).toBeLessThanOrEqual(0.5);
+    expect(
+      Math.abs(current.h1!.height - baseline.h1!.height),
+      `h1.height on ${route}`,
+    ).toBeLessThanOrEqual(0.5);
+
+    if (isDesktop) {
+      expect(current.quickAdd, `quickAdd on ${route}`).not.toBeNull();
+      expect(
+        Math.abs(current.quickAdd!.x - baseline.quickAdd!.x),
+        `quickAdd.x on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(current.quickAdd!.y - baseline.quickAdd!.y),
+        `quickAdd.y on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(current.quickAdd!.height - baseline.quickAdd!.height),
+        `quickAdd.height on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+
+      expect(current.bell, `bell on ${route}`).not.toBeNull();
+      expect(
+        Math.abs(current.bell!.x - baseline.bell!.x),
+        `bell.x on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(current.bell!.y - baseline.bell!.y),
+        `bell.y on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(current.bell!.height - baseline.bell!.height),
+        `bell.height on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+    }
+  }
+});
+
+test('tab rows share one baseline', /** Verifies every tabbed route renders its tab bar at the exact same vertical offset. @param args Playwright fixtures. @returns Promise settling when tab y coordinates match. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/wallets/sources');
+  const tabbedRoutes: readonly { path: string; title: string }[] = [
+    { path: '/wallets/sources', title: 'Ví & Giao dịch' },
+    { path: '/wallets/transactions', title: 'Ví & Giao dịch' },
+    { path: '/budgets', title: 'Kế hoạch' },
+    { path: '/goals', title: 'Kế hoạch' },
+    { path: '/recurring', title: 'Lịch định kỳ' },
+  ];
+
+  let baselineTabY: number | null = null;
+  for (const { path: route, title } of tabbedRoutes) {
+    await page.goto(`./#${route}`);
+    const current = await measure(page, title);
+    expect(current.tabs, `tabs on ${route}`).not.toBeNull();
+    if (baselineTabY === null) {
+      baselineTabY = current.tabs!.y;
+    } else {
+      expect(
+        Math.abs(current.tabs!.y - baselineTabY),
+        `tabs.y on ${route}`,
+      ).toBeLessThanOrEqual(0.5);
+    }
+  }
+});
+
+test('switching section scrolls to top', /** Scrolls down on Overview, switches to Wallets via primary navigation and verifies scrollY resets to 0. @param args Playwright fixtures. @returns Promise settling when scroll position resets. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page, '/overview');
+  await page.evaluate(
+    /** Scrolls Overview down to simulate a long reading position before section switch. @returns Nothing. */ () => {
+      window.scrollTo(0, 700);
+    },
+  );
+  const isDesktop = (page.viewportSize()?.width ?? 1440) > 900;
+  if (isDesktop) {
+    await page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: /Ví & Giao dịch/ })
+      .click();
+  } else {
+    await page
+      .getByRole('navigation', { name: 'Điều hướng nhanh di động' })
+      .getByRole('link', { name: /Ví/ })
+      .click();
+  }
+  await expect(page).toHaveURL(/#\/wallets\/sources/);
+  await expect(page.locator('[data-page-header] h1')).toHaveText(
+    'Ví & Giao dịch',
+  );
+  const scrollY = await page.evaluate(
+    /** Reads current window.scrollY after section navigation. @returns Vertical scroll offset in CSS pixels. */ () =>
+      window.scrollY,
+  );
+  expect(scrollY).toBe(0);
+});

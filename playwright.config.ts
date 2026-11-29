@@ -23,6 +23,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
+      testIgnore: /layout-stability/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1672, height: 941 },
@@ -31,7 +32,33 @@ export default defineConfig({
     },
     {
       name: 'mobile-chromium',
+      testIgnore: /layout-stability/,
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+    },
+    {
+      name: 'stability-desktop',
+      testMatch: /layout-stability/,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+          ignoreDefaultArgs: ['--hide-scrollbars'],
+        },
+      },
+    },
+    {
+      name: 'stability-mobile',
+      testMatch: /layout-stability/,
+      use: {
+        ...devices['Pixel 7'],
+        viewport: { width: 390, height: 844 },
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+          ignoreDefaultArgs: ['--hide-scrollbars'],
+        },
+      },
     },
   ],
   webServer: {

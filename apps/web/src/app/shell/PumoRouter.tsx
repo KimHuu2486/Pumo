@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -352,8 +353,8 @@ function PumoRoutes(): JSX.Element {
     [],
   );
 
-  useEffect(
-    /** Updates document title and applies route scroll policy whenever the active path changes. @returns Nothing. */ () => {
+  useLayoutEffect(
+    /** Updates document title and applies route scroll policy before paint whenever the active path changes. @returns Nothing. */ () => {
       document.title = pageTitleForPath(route.path);
       const action = scrollActionOnNavigate(
         prevPathRef.current,
@@ -951,7 +952,7 @@ function GuardedRouteView({
         key={routeKey}
         fallback={<p className="feature-loading">Đang mở trang…</p>}
       >
-        {page}
+        <div className="route-page-content">{page}</div>
       </Suspense>
       {dialog === 'expense' && (
         <ExpenseDialog

@@ -1,0 +1,495 @@
+/* Purpose: Style the flush 236px desktop sidebar, fixed-baseline page header, mobile sticky top bar, 5-item bottom nav and View Transitions. */
+
+.application.app-shell {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--paper);
+}
+
+.application.app-shell > .app-layout {
+  display: contents;
+}
+
+/* Flush desktop sidebar (Spec 5.3) */
+.application.app-shell .sidebar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  height: calc(100dvh - env(safe-area-inset-top, 0px));
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 22px 14px 18px max(14px, env(safe-area-inset-left, 0px));
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.application.app-shell .sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  text-decoration: none;
+}
+
+.application.app-shell .sidebar-brand .brand-logo {
+  width: 118px;
+  height: 40px;
+}
+
+.application.app-shell .sidebar nav {
+  position: relative;
+  display: grid;
+  gap: 2px;
+}
+
+.sidebar-nav-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--h, 40px);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transform: translateY(var(--y, 0px));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sidebar-nav-indicator[data-visible='true'] {
+  opacity: 1;
+}
+
+.sidebar-nav-indicator[data-ready='true'] {
+  transition:
+    transform 320ms var(--ease-spring),
+    opacity 160ms var(--ease-out);
+}
+
+.application.app-shell .sidebar nav a,
+.application.app-shell .sidebar nav .unavailable {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  transition: color 160ms var(--ease-out);
+}
+
+.application.app-shell .sidebar nav a:hover {
+  color: var(--ink);
+  background: transparent;
+}
+
+.application.app-shell .sidebar nav a.active,
+.application.app-shell .sidebar nav a[aria-current='page'] {
+  color: var(--brand-text);
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+}
+
+.application.app-shell .sidebar nav .nav-badge {
+  margin-left: auto;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.sidebar-foot .account-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out);
+}
+
+.sidebar-foot .account-button:hover {
+  background: var(--surface-2);
+}
+
+.sidebar-foot .account-button img,
+.mobile-top-bar .account-button img {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.sidebar-account-meta {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.sidebar-account-meta .account-name {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-account-meta .account-email {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Account Popover */
+.account-popover {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  padding: 12px;
+  min-width: 248px;
+}
+
+/* Main Work Area (Spec 5.7) */
+.application.app-shell main.page-content {
+  min-width: 0;
+  width: 100%;
+  padding: 26px max(40px, env(safe-area-inset-right, 0px)) 64px 40px;
+  margin: 0;
+  max-width: none;
+}
+
+.page-frame {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.route-page-content {
+  view-transition-name: page-content;
+}
+
+/* Consistent Page Template Ordering (Spec 5.7) */
+.page-frame .phase2-page,
+.page-frame .phase2-workspace,
+.page-frame .overview-page,
+.page-frame .reports-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  max-width: none;
+  width: 100%;
+}
+
+.page-frame [data-page-header] {
+  order: -2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  margin: 0 0 24px;
+  padding: 0;
+  view-transition-name: page-header;
+}
+
+.page-frame [data-page-header] h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.page-frame .feature-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.page-frame .page-shared-chrome {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.page-frame .header-quick-add {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  background: var(--brand);
+  color: #ffffff;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-frame .header-quick-add:hover {
+  background: var(--brand-hover);
+}
+
+.page-frame .header-round,
+.mobile-top-bar .header-round {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-control);
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  display: inline-grid;
+  place-items: center;
+}
+
+.page-frame .header-round:hover,
+.mobile-top-bar .header-round:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.notification-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--neg);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.page-frame [data-page-tabs] {
+  order: -1;
+}
+
+.page-actions-mobile {
+  order: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+/* Mobile Top Bar & Bottom Nav hidden on desktop */
+.mobile-top-bar,
+.application.app-shell .mobile-bottom-nav {
+  display: none;
+}
+
+/* View Transitions (Spec 5.4 & 5.7) */
+::view-transition-group(page-header) {
+  animation-duration: 0s;
+}
+::view-transition-old(page-header) {
+  animation: pumo-vt-fade-out 120ms both;
+}
+::view-transition-new(page-header) {
+  animation: pumo-vt-fade-in 120ms both;
+}
+::view-transition-old(page-content) {
+  animation: pumo-vt-out 160ms ease-in both;
+}
+::view-transition-new(page-content) {
+  animation: pumo-vt-in 300ms var(--ease-out) both;
+}
+
+@keyframes pumo-vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pumo-vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pumo-vt-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes pumo-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Mobile Layout (<= 900px, Spec 5.3) */
+@media (max-width: 900px) {
+  .application.app-shell {
+    display: block;
+    min-height: 100dvh;
+  }
+
+  .application.app-shell .sidebar {
+    display: none;
+  }
+
+  .mobile-top-bar {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 56px;
+    padding: 0 max(12px, env(safe-area-inset-right, 0px)) 0
+      max(12px, env(safe-area-inset-left, 0px));
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .mobile-top-bar .brand {
+    margin-right: auto;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .mobile-top-bar .brand-logo {
+    width: 100px;
+    height: 34px;
+  }
+
+  .mobile-top-bar .account-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+  }
+
+  .application.app-shell main.page-content {
+    padding: 18px max(16px, env(safe-area-inset-right, 0px))
+      calc(96px + env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+  }
+
+  .page-frame [data-page-header] {
+    margin: 0 0 16px;
+  }
+
+  .page-frame [data-page-header] h1 {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .application.app-shell .mobile-bottom-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: end;
+    padding: 6px max(8px, env(safe-area-inset-right, 0px))
+      calc(6px + env(safe-area-inset-bottom, 0px))
+      max(8px, env(safe-area-inset-left, 0px));
+    background: color-mix(in srgb, var(--surface) 96%, transparent);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line);
+    box-shadow: none;
+  }
+
+  .application.app-shell .mobile-bottom-item,
+  .application.app-shell .mobile-bottom-fab {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink-3);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 550;
+    text-decoration: none;
+  }
+
+  .application.app-shell .mobile-bottom-item.is-active,
+  .application.app-shell .mobile-bottom-item[aria-current='page'] {
+    color: var(--brand-text);
+    background: transparent;
+  }
+
+  .application.app-shell .mobile-bottom-fab-circle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-top: -18px;
+    border-radius: 14px;
+    background: var(--brand);
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: 500;
+    box-shadow: var(--shadow-float);
+    transition: transform 120ms var(--ease-out);
+  }
+
+  .application.app-shell .mobile-bottom-fab:active .mobile-bottom-fab-circle {
+    transform: scale(0.94);
+  }
+}

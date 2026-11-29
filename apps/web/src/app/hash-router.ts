@@ -50,12 +50,24 @@ export function isRoute(path: string): path is RoutePath {
   );
 }
 let lastProgrammaticNavigateAt = 0;
+let suppressNextViewTransition = false;
 
 /** Return timestamp of the most recent programmatic navigate() call for scroll restoration detection.
  * @returns Epoch milliseconds of the last navigate() call.
  */
 export function getLastProgrammaticNavigateAt(): number {
   return lastProgrammaticNavigateAt;
+}
+
+/** Consume and clear the one-shot flag suppressing View Transitions during synchronous replace redirects.
+ * @returns True when the current hashchange came from a replace redirect.
+ */
+export function consumeSuppressViewTransition(): boolean {
+  if (!suppressNextViewTransition) {
+    return false;
+  }
+  suppressNextViewTransition = false;
+  return true;
 }
 
 /** Navigate within the prototype. @param path Declared destination. @param query Optional filters. @param replace Whether to replace history. @returns No value. */
@@ -67,6 +79,7 @@ export function navigate(
   lastProgrammaticNavigateAt = Date.now();
   const destination = `#${path}${query?.size ? `?${query.toString()}` : ''}`;
   if (replace) {
+    suppressNextViewTransition = true;
     window.history.replaceState(null, '', destination);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   } else window.location.hash = destination;
