@@ -578,3 +578,28 @@
   overflow: hidden;
   background: var(--paper);
 }
+
+/* A cancelled draft keeps its content as a muted record without actions (spec 13.4). */
+.pumi-draft--cancelled h2,
+.pumi-draft--cancelled p {
+  color: var(--ink-3);
+}
+
+/* On narrow screens the floating button slides toward its docked edge while the page scrolls down. */
+@media (max-width: 900px) {
+  .pumi-launcher {
+    transition:
+      transform 160ms var(--ease-out),
+      opacity 160ms var(--ease-out);
+  }
+
+  .pumi-launcher[data-hidden='true'] {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(calc(var(--lx, 0px) + 80px), var(--ly, 0px), 0);
+  }
+
+  .pumi-launcher[data-hidden='true'][data-side='left'] {
+    transform: translate3d(calc(var(--lx, 0px) - 80px), var(--ly, 0px), 0);
+  }
+}

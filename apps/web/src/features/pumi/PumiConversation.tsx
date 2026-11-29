@@ -852,7 +852,9 @@ export function PumiConversation({
                         <>
                           <p>{turn.result.message}</p>
                           {turn.result.kind === 'draft' && (
-                            <div className="pumi-draft">
+                            <div
+                              className={`pumi-draft${turn.status === 'cancelled' ? ' pumi-draft--cancelled' : ''}`}
+                            >
                               <h2>Giao dịch nháp</h2>
                               <p>
                                 {!turn.result.draft.type
@@ -864,7 +866,8 @@ export function PumiConversation({
                                 , {turn.result.draft.note},{' '}
                                 {turn.result.draft.date}
                               </p>
-                              {turn.result.draft.candidateSources &&
+                              {turn.status !== 'cancelled' &&
+                                turn.result.draft.candidateSources &&
                                 turn.result.draft.candidateSources.length >
                                   1 && (
                                   <div className="phase2-actions">
@@ -898,39 +901,49 @@ export function PumiConversation({
                                     )}
                                   </div>
                                 )}
-                              <p role="status">
-                                {turn.status === 'saved'
-                                  ? 'Đã ghi giao dịch'
-                                  : turn.status === 'cancelled'
-                                    ? 'Đã hủy nháp'
-                                    : isExpired
-                                      ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
-                                      : 'Chưa ghi vào sổ'}
-                              </p>
-                              <div className="phase2-actions">
-                                <button
-                                  className="button-primary"
-                                  disabled={
-                                    turn.status !== 'ready' || busy || isExpired
-                                  }
-                                  onClick={
-                                    /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
-                                      setEditing(turn.id)
-                                  }
-                                >
-                                  Kiểm tra và xác nhận
-                                </button>
-                                <button
-                                  className="button-secondary"
-                                  disabled={turn.status !== 'ready' || busy}
-                                  onClick={
-                                    /** Discard only this draft. @returns Nothing. */ () =>
-                                      void cancel(turn)
-                                  }
-                                >
-                                  Hủy nháp
-                                </button>
-                              </div>
+                              {turn.status === 'cancelled' ? (
+                                <p role="status">
+                                  <span className="phase2-badge phase2-badge--closed">
+                                    Đã hủy
+                                  </span>
+                                </p>
+                              ) : (
+                                <>
+                                  <p role="status">
+                                    {turn.status === 'saved'
+                                      ? 'Đã ghi giao dịch'
+                                      : isExpired
+                                        ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
+                                        : 'Chưa ghi vào sổ'}
+                                  </p>
+                                  <div className="phase2-actions">
+                                    <button
+                                      className="button-primary"
+                                      disabled={
+                                        turn.status !== 'ready' ||
+                                        busy ||
+                                        isExpired
+                                      }
+                                      onClick={
+                                        /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
+                                          setEditing(turn.id)
+                                      }
+                                    >
+                                      Kiểm tra và xác nhận
+                                    </button>
+                                    <button
+                                      className="button-secondary"
+                                      disabled={turn.status !== 'ready' || busy}
+                                      onClick={
+                                        /** Discard only this draft. @returns Nothing. */ () =>
+                                          void cancel(turn)
+                                      }
+                                    >
+                                      Hủy nháp
+                                    </button>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           )}
                           {turn.result.kind === 'compare' && (

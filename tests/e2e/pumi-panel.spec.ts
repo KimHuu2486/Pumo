@@ -1,5 +1,5 @@
 /** Purpose: Verify the floating Pumi chat panel opens in place, shares conversation state with /pumi, survives desktop navigation, prefills without sending and restores focus on Escape. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { login } from './prototype-helpers';
 
 test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2E tests. @returns Nothing. */ () => {
@@ -117,4 +117,57 @@ test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2
     await expect(dialog).toHaveCount(0);
     await expect(launcher).toBeFocused();
   });
+});
+
+/** Create a receipt draft from the bundled sample inside the given conversation, cancel it and check the card. @param scope Conversation container. @returns Completion after assertions. */
+async function cancelSampleDraft(scope: Locator): Promise<void> {
+  await scope
+    .getByRole('button', { name: 'Tải ảnh hóa đơn', exact: true })
+    .click();
+  await scope
+    .getByLabel('Chọn ảnh hóa đơn')
+    .setInputFiles('apps/web/src/assets/receipts/meal-sample.png');
+  await scope
+    .getByRole('button', { name: 'Nhận diện mẫu', exact: true })
+    .click();
+  const draft = scope.locator('.pumi-draft').last();
+  await draft.getByRole('button', { name: 'Hủy nháp', exact: true }).click();
+  await expect(draft.getByText('Đã hủy', { exact: true })).toBeVisible();
+  await expect(
+    draft.getByRole('button', { name: 'Kiểm tra và xác nhận', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    draft.getByRole('button', { name: 'Hủy nháp', exact: true }),
+  ).toHaveCount(0);
+  const muted = await draft.evaluate(
+    /** Compare the card text color with the muted ink token. @param node Draft card. @returns Whether the card uses the muted ink. */ (
+      node,
+    ) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--ink-3)';
+      node.append(probe);
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+      return [...node.querySelectorAll('h2, p')].every(
+        /** Check one text block. @param text Heading or paragraph. @returns Match flag. */ (
+          text,
+        ) => getComputedStyle(text).color === expected,
+      );
+    },
+  );
+  expect(muted).toBe(true);
+}
+
+test('cancelled draft hides its actions', /** Cancels a sample receipt draft on the Pumi page and in the floating panel. @param fixtures Playwright page fixture. @returns Completion after both surfaces. */ async ({
+  page,
+}) => {
+  await login(page, '/pumi');
+  await cancelSampleDraft(page.locator('main'));
+  await page.goto('./#/overview');
+  await page
+    .getByRole('button', { name: 'Mở chat với Pumi', exact: true })
+    .click();
+  await cancelSampleDraft(
+    page.getByRole('dialog', { name: 'Pumi', exact: true }),
+  );
 });

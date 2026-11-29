@@ -384,3 +384,23 @@
 .wallet-summary > .warning {
   margin: 12px 0 0;
 }
+
+/* The wallet type line only wraps between phrases (spec 13.4). */
+.wallet-card-identity .meta-phrase {
+  white-space: nowrap;
+}
+
+/* Phone history actions share one row; the daily quota sits on its own line above the list. */
+@media (max-width: 900px) {
+  .page-actions-mobile.history-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .history-actions > .header-quota-badge {
+    grid-row: 2;
+    grid-column: 1 / span 2;
+    justify-self: start;
+  }
+}

@@ -1,5 +1,5 @@
 /** Purpose: Verify draggable floating Pumi launcher hide-by-drag, Settings restore, viewport resize clamping and route visibility rules. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { login } from './prototype-helpers';
 
 test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E scenarios. @returns Nothing. */ () => {
@@ -72,5 +72,67 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     await expect(
       page.getByRole('button', { name: 'Mở chat với Pumi', exact: true }),
     ).toHaveCount(0);
+  });
+});
+
+test.describe('Pumi launcher on a scrolling phone', /** Groups the hide-while-scrolling behavior on a phone. @returns Nothing. */ () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  /** Jump the window to a scroll offset. @param page Browser page. @param top Target offset. @returns Completion. */
+  async function scrollTo(page: Page, top: number): Promise<void> {
+    await page.evaluate(
+      /** Scroll the window. @param offset Target offset. @returns Nothing. */ (
+        offset,
+      ) => window.scrollTo(0, offset),
+      top,
+    );
+  }
+
+  test('launcher steps aside while scrolling down', /** Hides on a downward scroll past 24px and returns on an upward scroll or after the page rests. @param fixtures Playwright page fixture. @returns Completion after the three transitions. */ async ({
+    page,
+  }) => {
+    await login(page, '/overview');
+    const launcher = page.locator('.pumi-launcher');
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+    await scrollTo(page, 20);
+    await page.waitForTimeout(100);
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+
+    await scrollTo(page, 200);
+    await expect(launcher).toHaveAttribute('data-hidden', 'true');
+    await expect(launcher).toHaveCSS('opacity', '0');
+    await expect(launcher).toHaveCSS('pointer-events', 'none');
+    await scrollTo(page, 170);
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+
+    await scrollTo(page, 400);
+    await expect(launcher).toHaveAttribute('data-hidden', 'true');
+    const started = Date.now();
+    await expect(launcher).toHaveAttribute('data-hidden', 'false');
+    expect(Date.now() - started).toBeGreaterThan(300);
+    await expect(launcher).toHaveCSS('opacity', '1');
+    await expect(launcher).toHaveCSS('transition-duration', '0.16s, 0.16s');
+  });
+
+  test('launcher hides without motion when motion is reduced', /** Checks reduced motion removes every launcher transition. @param fixtures Playwright page fixture. @returns Completion after assertions. */ async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      /** Enable the app's reduced motion preference. @returns Nothing. */ () =>
+        localStorage.setItem(
+          'pumo.ui.preferences.v1',
+          JSON.stringify({ theme: 'light', reducedMotion: true }),
+        ),
+    );
+    await login(page, '/overview');
+    const launcher = page.locator('.pumi-launcher');
+    await scrollTo(page, 300);
+    await expect(launcher).toHaveAttribute('data-hidden', 'true');
+    await expect(launcher).toHaveCSS('transition-duration', '0s');
+    await expect(launcher).toHaveCSS('opacity', '0');
   });
 });

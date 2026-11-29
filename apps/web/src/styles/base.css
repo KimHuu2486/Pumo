@@ -80,6 +80,7 @@ textarea {
 }
 
 /* Reduced motion: disable all animations and transitions (Spec 5.4) */
+html[data-reduced-motion='true'],
 html[data-reduced-motion='true'] *,
 html[data-reduced-motion='true'] *::before,
 html[data-reduced-motion='true'] *::after {
@@ -92,6 +93,7 @@ html[data-reduced-motion='true'] *::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html,
   *,
   *::before,
   *::after {
@@ -117,5 +119,17 @@ html[data-reduced-motion='true'] *::after {
       [tabindex]:not([tabindex='-1'])
     ):focus-visible:not([popover] *) {
     scroll-margin-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* The floating button appears and disappears instantly under reduced motion. This sits in the base layer because
+   earlier layers win among !important declarations. */
+html[data-reduced-motion='true'] .pumi-launcher {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html .pumi-launcher {
+    transition: none !important;
   }
 }

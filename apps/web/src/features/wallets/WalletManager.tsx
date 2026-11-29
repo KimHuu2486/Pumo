@@ -557,12 +557,16 @@ export function WalletManager({
             <div>
               <h2>{source.name}</h2>
               <p className="caption">
-                {sourceTypeLabel(source.sourceType)},{' '}
-                {source.mode === 'linked'
-                  ? source.awaitingReconciliation
-                    ? 'Chờ đối soát'
-                    : 'Đã liên kết'
-                  : 'Ghi thủ công'}
+                <span className="meta-phrase">
+                  {sourceTypeLabel(source.sourceType)},
+                </span>{' '}
+                <span className="meta-phrase">
+                  {source.mode === 'linked'
+                    ? source.awaitingReconciliation
+                      ? 'Chờ đối soát'
+                      : 'Đã liên kết'
+                    : 'Ghi thủ công'}
+                </span>
               </p>
             </div>
           </div>
@@ -986,6 +990,9 @@ export function WalletManager({
       <PageHeader
         title="Ví & Giao dịch"
         inlineActionsFrom={1360}
+        actionsRowClassName={
+          section === 'transactions' ? 'history-actions' : undefined
+        }
         actions={
           section === 'sources' ? (
             <>
@@ -1037,7 +1044,6 @@ export function WalletManager({
             </>
           ) : section === 'transactions' ? (
             <>
-              {sandboxQuotaBadge}
               <button
                 type="button"
                 className="secondary"
@@ -1058,6 +1064,7 @@ export function WalletManager({
               >
                 Chuyển giữa ví
               </button>
+              {sandboxQuotaBadge}
             </>
           ) : (
             sandboxQuotaBadge

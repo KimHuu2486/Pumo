@@ -556,3 +556,22 @@
     min-height: 44px;
   }
 }
+
+/* A 24px fade marks the side of a tab bar that still hides tabs (spec 13.4). */
+.phase2-tabs.feature-tabs[data-fade='left'] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+
+.phase2-tabs.feature-tabs[data-fade='right'] {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+
+.phase2-tabs.feature-tabs[data-fade='both'] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}

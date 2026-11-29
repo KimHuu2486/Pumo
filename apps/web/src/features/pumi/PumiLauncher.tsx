@@ -22,6 +22,7 @@ import {
   snapFromDrop,
   type ViewportSize,
 } from './launcher-geometry';
+import { useHideOnScroll } from './useHideOnScroll';
 
 interface PumiLauncherProps {
   path: string;
@@ -104,7 +105,13 @@ export function PumiLauncher({
     [],
   );
 
-  if (hidden || !pumiLauncher.visible || isHiddenRoute(path)) {
+  const shown = !hidden && pumiLauncher.visible && !isHiddenRoute(path);
+  const steppedAside = useHideOnScroll(
+    shown && viewport.width <= 900 && !dragPos,
+    resolvedRef,
+  );
+
+  if (!shown) {
     return null;
   }
 
@@ -239,6 +246,8 @@ export function PumiLauncher({
         type="button"
         className={`pumi-launcher${dragPos ? ' is-dragging' : ''}${snapping ? ' is-snapping' : ''}`}
         aria-label="Mở chat với Pumi"
+        data-hidden={steppedAside ? 'true' : 'false'}
+        data-side={pumiLauncher.side}
         style={
           {
             '--lx': `${pos.x}px`,
