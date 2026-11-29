@@ -163,13 +163,16 @@ export function TransactionEditor({
           </select>
         </Field>
         <Field label="Số tiền" id="tx-amount">
-          <input
-            id="tx-amount"
-            name="amount"
-            inputMode="numeric"
-            value={draft.amount}
-            onChange={change}
-          />
+          <div className="money-input money-input--hero">
+            <input
+              id="tx-amount"
+              name="amount"
+              inputMode="numeric"
+              value={draft.amount}
+              onChange={change}
+            />
+            <span>₫</span>
+          </div>
         </Field>
         <Field label="Ví nguồn" id="tx-source">
           <select

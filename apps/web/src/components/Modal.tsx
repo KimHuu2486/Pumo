@@ -1,6 +1,7 @@
-/** Purpose: Manage native top-layer modal dialogs with safe backdrop light-dismiss and StrictMode resilience. */
+/** Purpose: Manage native top-layer modal dialogs and mobile bottom sheets with animated open/close and StrictMode resilience. */
 import { useEffect, useEffectEvent, useId, useRef } from 'react';
 import type { JSX, ReactNode } from 'react';
+import { isReducedMotion } from '../hooks/useCountUp';
 
 interface ModalProps {
   title: string;
@@ -10,8 +11,9 @@ interface ModalProps {
   variant?: 'center' | 'drawer';
 }
 
-/** Open a native modal dialog, delegating focus trap, inert background and Esc to the browser.
- * @returns Rendered interface.
+/** Open a native modal dialog, delegating focus trap, inert background and Esc to the browser with animated dismiss.
+ * @param props Dialog title, body, close callback and optional size/variant.
+ * @returns Rendered native dialog element.
  */
 export function Modal({
   title,
@@ -22,24 +24,88 @@ export function Modal({
 }: ModalProps): JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const dismissedRef = useRef(false);
+  const closingRef = useRef(false);
   const titleId = useId();
   const handleDismiss = useEffectEvent(onClose);
 
+  /** Run the exit animation (or close immediately under reduced motion) before closing the dialog and notifying the parent.
+   * @param dialog Open HTMLDialogElement instance.
+   * @param onDone Dismiss callback invoked after closing.
+   * @returns Nothing.
+   */
+  function runAnimatedClose(
+    dialog: HTMLDialogElement,
+    onDone: () => void,
+  ): void {
+    if (dismissedRef.current || closingRef.current) return;
+    if (isReducedMotion() || !dialog.open) {
+      dismissedRef.current = true;
+      if (dialog.open && typeof dialog.close === 'function') {
+        dialog.returnValue = '';
+        dialog.close();
+      }
+      onDone();
+      return;
+    }
+
+    closingRef.current = true;
+    dialog.classList.add('closing');
+    let finished = false;
+
+    /** Finalize closing after animation completes or safety timer elapses. @returns Nothing. */
+    function finish(): void {
+      if (finished) return;
+      finished = true;
+      dialog.removeEventListener('animationend', onAnimEnd);
+      window.clearTimeout(timer);
+      dialog.classList.remove('closing');
+      closingRef.current = false;
+      dismissedRef.current = true;
+      if (dialog.open && typeof dialog.close === 'function') {
+        dialog.returnValue = '';
+        dialog.close();
+      }
+      onDone();
+    }
+
+    /** Finish closing when the dialog's own exit animation completes. @param event Animation event. @returns Nothing. */
+    function onAnimEnd(event: AnimationEvent): void {
+      if (event.target === dialog) finish();
+    }
+
+    dialog.addEventListener('animationend', onAnimEnd);
+    const timer = window.setTimeout(finish, 180);
+  }
+
+  const animatedCloseFromEffect = useEffectEvent(
+    /** Trigger animated close from effect event listeners. @param dialog Dialog element. @returns Nothing. */ (
+      dialog: HTMLDialogElement,
+    ): void => {
+      runAnimatedClose(dialog, handleDismiss);
+    },
+  );
+
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Open the native dialog and wire Escape cancel, native close and backdrop dismiss handlers. @returns Event listener cleanup. */ () => {
       const dialog = dialogRef.current;
       if (!dialog) {
         return;
       }
 
       dismissedRef.current = false;
+      closingRef.current = false;
       if (!dialog.open && typeof dialog.showModal === 'function') {
         dialog.showModal();
       }
 
-      /** Handles native close.
-       * @returns No value.
-       */
+      /** Intercept Esc cancel so the dialog animates out smoothly. @param event Cancel event. @returns Nothing. */
+      function handleCancel(event: Event): void {
+        if (!dialog || isReducedMotion()) return;
+        event.preventDefault();
+        animatedCloseFromEffect(dialog);
+      }
+
+      /** Notify parent when the native dialog closes without going through animatedClose. @returns Nothing. */
       function handleNativeClose(): void {
         if (!dialog || dialog.open || dismissedRef.current) {
           return;
@@ -49,13 +115,12 @@ export function Modal({
         handleDismiss();
       }
 
+      dialog.addEventListener('cancel', handleCancel);
       dialog.addEventListener('close', handleNativeClose);
 
       let pressedBackdrop = false;
-      /** Handles is outside box for the current view.
-       * @param event Event dispatched by the current control.
-       * @returns Whether the condition holds.
-       */
+
+      /** Detect clicks strictly outside the dialog box (on its backdrop). @param event Pointer event. @returns True if outside box. */
       const isOutsideBox = (event: PointerEvent): boolean => {
         if (event.clientX === 0 && event.clientY === 0) {
           return false;
@@ -68,20 +133,16 @@ export function Modal({
           event.clientY > rect.bottom
         );
       };
-      /** Handles on pointer down for the current view.
-       * @param event Event dispatched by the current control.
-       * @returns No value.
-       */
+
+      /** Track backdrop pointer down. @param event Pointer event. @returns Nothing. */
       const onPointerDown = (event: PointerEvent): void => {
         pressedBackdrop = event.target === dialog && isOutsideBox(event);
       };
-      /** Handles on pointer up for the current view.
-       * @param event Event dispatched by the current control.
-       * @returns No value.
-       */
+
+      /** Dismiss dialog when backdrop click completes outside box. @param event Pointer event. @returns Nothing. */
       const onPointerUp = (event: PointerEvent): void => {
         if (pressedBackdrop && event.target === dialog && isOutsideBox(event)) {
-          dialog.close();
+          animatedCloseFromEffect(dialog);
         }
         pressedBackdrop = false;
       };
@@ -89,7 +150,8 @@ export function Modal({
       dialog.addEventListener('pointerdown', onPointerDown);
       dialog.addEventListener('pointerup', onPointerUp);
 
-      return /** Runs the callback for the current operation. @returns No value. */ () => {
+      return /** Detach modal listeners on unmount. @returns Nothing. */ () => {
+        dialog.removeEventListener('cancel', handleCancel);
         dialog.removeEventListener('close', handleNativeClose);
         dialog.removeEventListener('pointerdown', onPointerDown);
         dialog.removeEventListener('pointerup', onPointerUp);
@@ -98,20 +160,15 @@ export function Modal({
     [],
   );
 
-  /** Handles request close for the current view.
-   * @returns No value.
-   */
+  /** Handle explicit close button click with exit animation. @returns Nothing. */
   function requestClose(): void {
-    if (dismissedRef.current) {
-      return;
-    }
-    dismissedRef.current = true;
     const dialog = dialogRef.current;
-    if (dialog?.open && typeof dialog.close === 'function') {
-      dialog.returnValue = '';
-      dialog.close();
+    if (dialog) {
+      runAnimatedClose(dialog, onClose);
+    } else if (!dismissedRef.current) {
+      dismissedRef.current = true;
+      onClose();
     }
-    onClose();
   }
 
   const classes = [
