@@ -56,6 +56,13 @@ div.empty-notice p {
 /* The mobile login mascot sits beside the heading without covering its text. */
 @media (max-width: 767px) {
   .login-page .login-welcome h1 {
-    padding-right: 76px;
+    padding-right: 60px;
+    font-size: clamp(18px, 5.6vw, 22px);
+    line-height: 1.35;
+  }
+
+  .login-page .login-welcome > img {
+    width: 76px;
+    height: 94px;
   }
 }

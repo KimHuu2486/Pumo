@@ -122,3 +122,51 @@ test('report totals share one left edge on a phone', /** Checks the three stacke
   );
   expect(new Set(lefts).size, lefts.join(',')).toBe(1);
 });
+
+test('the phone login heading stays clear of the mascot in two lines', /** Checks the welcome heading is neither covered nor broken into many lines. @param context Isolated page. @returns Completion. */ async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./#/login');
+  const heading = page.locator('.login-welcome h1');
+  await expect(heading).toBeVisible();
+  await expect
+    .poll(
+      /** Measure the heading's text lines against the mascot. @returns Line count and covered line count. */ () =>
+        heading.evaluate(
+          /** Intersect text boxes with the image. @param node Heading. @returns Layout facts. */ (
+            node,
+          ) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const boxes = [...range.getClientRects()].filter(
+              /** Skip empty boxes from the line break. @param box Text box. @returns Whether it has text. */ (
+                box,
+              ) => box.width > 2,
+            );
+            const mascot = node
+              .parentElement!.querySelector('img')!
+              .getBoundingClientRect();
+            return {
+              lines: new Set(
+                boxes.map(
+                  /** Group boxes by row. @param box Text box. @returns Row position. */ (
+                    box,
+                  ) => Math.round(box.top),
+                ),
+              ).size,
+              covered: boxes.filter(
+                /** Detect overlap. @param box Text box. @returns Whether the mascot covers it. */ (
+                  box,
+                ) =>
+                  box.right > mascot.left &&
+                  box.left < mascot.right &&
+                  box.bottom > mascot.top &&
+                  box.top < mascot.bottom,
+              ).length,
+            };
+          },
+        ),
+    )
+    .toEqual({ lines: 2, covered: 0 });
+});
