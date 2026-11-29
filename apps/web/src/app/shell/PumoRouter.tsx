@@ -919,6 +919,9 @@ function GuardedRouteView({
       testTools={testTools}
       phase2
       avatarUrl={account.avatar}
+      dispatchFinance={executeFinance}
+      dispatchRecurring={dispatchRecurring}
+      onOpenBudgetSuggestion={handleOpenBudgetSuggestion}
     >
       {stale && (
         <p role="alert" className="warning stale-banner">

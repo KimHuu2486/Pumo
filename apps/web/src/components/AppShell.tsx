@@ -8,10 +8,20 @@ import {
 } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { navigate } from '../app/hash-router';
-import type { FinancialSnapshot as PrototypeState } from '../app/models/index';
-import { setPumiLauncher } from '../app/platform/ui-preferences';
+import type { FinanceCommand } from '../app/domain/phase2-finance';
+import type { RecurringCommand } from '../app/domain/phase2-recurring';
+import type {
+  LedgerState,
+  FinancialSnapshot as PrototypeState,
+} from '../app/models/index';
+import {
+  setPumiLauncher,
+  useUiPreferences,
+} from '../app/platform/ui-preferences';
 import avatar from '../assets/avatar.png';
+import { PumiChatPanel } from '../features/pumi/PumiChatPanel';
 import { PumiLauncher } from '../features/pumi/PumiLauncher';
+import { PumiPanelContext } from '../features/pumi/pumi-panel-context';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { ActionPopover } from './ActionPopover';
 import { BrandLogo } from './BrandLogo';
@@ -30,6 +40,14 @@ interface ShellProps {
   children: ReactNode;
   phase2?: boolean;
   avatarUrl?: string;
+  dispatchFinance?: (command: FinanceCommand) => Promise<void>;
+  dispatchRecurring?: (command: RecurringCommand) => Promise<void>;
+  onOpenBudgetSuggestion?: (suggestion: {
+    purposeId: string;
+    amount: number;
+    actionKind?: 'allocate' | 'transfer';
+    fromPurposeId?: string;
+  }) => void;
 }
 
 const MOBILE_QUERY = '(max-width: 900px)';
@@ -84,6 +102,9 @@ export function AppShell({
   children,
   phase2 = false,
   avatarUrl,
+  dispatchFinance,
+  dispatchRecurring,
+  onOpenBudgetSuggestion,
 }: ShellProps): JSX.Element {
   const isMobile = useSyncExternalStore(
     subscribeMobileViewport,
@@ -91,13 +112,73 @@ export function AppShell({
     /** Server/test fallback assuming desktop layout. @returns False. */ () =>
       false,
   );
+  const { pumiLauncher } = useUiPreferences();
   const sidebarNavRef = useRef<HTMLElement>(null);
+  const launcherButtonRef = useRef<HTMLButtonElement>(null);
   const [launcherHiddenToast, setLauncherHiddenToast] = useState(false);
+  const [panelState, setPanelState] = useState<{
+    open: boolean;
+    prefill?: string;
+    focusTarget: 'input' | 'send';
+    origin: { x: number; y: number };
+  }>({
+    open: false,
+    focusTarget: 'input',
+    origin: { x: 1380, y: 840 },
+  });
 
   const dismissLauncherToast = useCallback(
     /** Hide the floating launcher undo toast. @returns Nothing. */ () =>
       setLauncherHiddenToast(false),
     [],
+  );
+
+  const openPumiPanel = useCallback(
+    /** Open the floating Pumi chat panel with optional prefilled text and origin coordinates. @param prefill Optional prompt prefill. @param origin Optional trigger point. @returns Nothing. */ (
+      prefill?: string,
+      origin?: { x: number; y: number },
+    ) => {
+      const fallbackOrigin =
+        typeof window !== 'undefined'
+          ? { x: window.innerWidth - 52, y: window.innerHeight - 52 }
+          : { x: 1380, y: 840 };
+      setPanelState({
+        open: true,
+        prefill,
+        focusTarget: prefill ? 'send' : 'input',
+        origin: origin ?? fallbackOrigin,
+      });
+    },
+    [],
+  );
+
+  const closePumiPanel = useCallback(
+    /** Close the floating Pumi panel and restore focus to the floating launcher button. @returns Nothing. */ () => {
+      setPanelState(
+        /** Mark panel closed. @param prev Previous panel state. @returns Closed panel state. */ (
+          prev,
+        ) => ({ ...prev, open: false }),
+      );
+      requestAnimationFrame(
+        /** Restore keyboard focus to the launcher button once visible again. @returns Nothing. */ () => {
+          launcherButtonRef.current?.focus();
+        },
+      );
+    },
+    [],
+  );
+
+  const isPanelVisible = panelState.open && path !== '/pumi';
+
+  const panelContextValue = useMemo(
+    /** Provide Pumi panel open/close controller to nested pages. @returns Panel context object. */ () => ({
+      open: /** Open panel optionally prefilled with text. @param prefill Prompt text. @returns Nothing. */ (
+        prefill?: string,
+      ) => openPumiPanel(prefill),
+      close: closePumiPanel,
+      isOpen: isPanelVisible,
+    }),
+    [openPumiPanel, closePumiPanel, isPanelVisible],
   );
 
   const planningActive =
@@ -326,216 +407,270 @@ export function AppShell({
     );
   }
 
+  const ledgerState: LedgerState | null =
+    'goals' in state ? (state as LedgerState) : null;
+
   return (
-    <PageChromeContext.Provider value={pageChromeValue}>
-      <div className="application app-shell">
-        <a href="#main-content" className="skip-link visually-hidden">
-          Chuyển đến nội dung chính
-        </a>
+    <PumiPanelContext.Provider value={panelContextValue}>
+      <PageChromeContext.Provider value={pageChromeValue}>
+        <div className="application app-shell">
+          <a href="#main-content" className="skip-link visually-hidden">
+            Chuyển đến nội dung chính
+          </a>
 
-        {isMobile && (
-          <header className="mobile-top-bar">
-            <a href="#/overview" className="brand" aria-label="Pumo Tổng quan">
-              <BrandLogo className="brand-logo" width={100} height={34} />
-            </a>
-            {bellControl}
-            {renderAccountMenu(true)}
-          </header>
-        )}
-
-        <div className="app-layout">
-          <aside className="sidebar">
-            <a
-              href="#/overview"
-              className="sidebar-brand"
-              aria-label="Pumo Tổng quan"
-            >
-              <BrandLogo className="brand-logo" width={118} height={40} />
-            </a>
-
-            <nav ref={sidebarNavRef} aria-label="Điều hướng chính">
-              <span
-                className="sidebar-nav-indicator"
-                data-sliding-indicator=""
-                aria-hidden="true"
-              />
+          {isMobile && (
+            <header className="mobile-top-bar">
               <a
-                className={path === '/overview' ? 'active' : ''}
-                aria-current={path === '/overview' ? 'page' : undefined}
                 href="#/overview"
+                className="brand"
+                aria-label="Pumo Tổng quan"
               >
-                <Icon name="home" />
-                <span>Tổng quan</span>
+                <BrandLogo className="brand-logo" width={100} height={34} />
               </a>
+              {bellControl}
+              {renderAccountMenu(true)}
+            </header>
+          )}
+
+          <div className="app-layout">
+            <aside className="sidebar">
               <a
-                className={walletsActive ? 'active' : ''}
-                aria-current={walletsActive ? 'page' : undefined}
-                href="#/wallets/sources"
+                href="#/overview"
+                className="sidebar-brand"
+                aria-label="Pumo Tổng quan"
               >
-                <Icon name="wallet" />
-                <span>Ví & Giao dịch</span>
-                {pendingClassifications > 0 && (
-                  <span className="nav-badge" title="Giao dịch chờ phân loại">
-                    {pendingClassifications}
-                  </span>
-                )}
+                <BrandLogo className="brand-logo" width={118} height={40} />
               </a>
-              <a
-                className={planningActive ? 'active' : ''}
-                aria-current={planningActive ? 'page' : undefined}
-                href="#/budgets"
-              >
-                <Icon name="target" />
-                <span>Kế hoạch</span>
-              </a>
-              {phase2 ? (
+
+              <nav ref={sidebarNavRef} aria-label="Điều hướng chính">
+                <span
+                  className="sidebar-nav-indicator"
+                  data-sliding-indicator=""
+                  aria-hidden="true"
+                />
                 <a
-                  className={recurringActive ? 'active' : ''}
-                  aria-current={recurringActive ? 'page' : undefined}
-                  href="#/recurring"
+                  className={path === '/overview' ? 'active' : ''}
+                  aria-current={path === '/overview' ? 'page' : undefined}
+                  href="#/overview"
                 >
-                  <Icon name="calendar" />
-                  <span>Lịch định kỳ</span>
-                  {pendingOccurrences > 0 && (
-                    <span className="nav-badge" title="Kỳ chờ xử lý">
-                      {pendingOccurrences}
+                  <Icon name="home" />
+                  <span>Tổng quan</span>
+                </a>
+                <a
+                  className={walletsActive ? 'active' : ''}
+                  aria-current={walletsActive ? 'page' : undefined}
+                  href="#/wallets/sources"
+                >
+                  <Icon name="wallet" />
+                  <span>Ví & Giao dịch</span>
+                  {pendingClassifications > 0 && (
+                    <span className="nav-badge" title="Giao dịch chờ phân loại">
+                      {pendingClassifications}
                     </span>
                   )}
                 </a>
-              ) : (
-                <Unavailable>
-                  <Icon name="calendar" />
-                  <span>Lịch định kỳ</span>
-                </Unavailable>
+                <a
+                  className={planningActive ? 'active' : ''}
+                  aria-current={planningActive ? 'page' : undefined}
+                  href="#/budgets"
+                >
+                  <Icon name="target" />
+                  <span>Kế hoạch</span>
+                </a>
+                {phase2 ? (
+                  <a
+                    className={recurringActive ? 'active' : ''}
+                    aria-current={recurringActive ? 'page' : undefined}
+                    href="#/recurring"
+                  >
+                    <Icon name="calendar" />
+                    <span>Lịch định kỳ</span>
+                    {pendingOccurrences > 0 && (
+                      <span className="nav-badge" title="Kỳ chờ xử lý">
+                        {pendingOccurrences}
+                      </span>
+                    )}
+                  </a>
+                ) : (
+                  <Unavailable>
+                    <Icon name="calendar" />
+                    <span>Lịch định kỳ</span>
+                  </Unavailable>
+                )}
+                <a
+                  className={path === '/reports' ? 'active' : ''}
+                  aria-current={path === '/reports' ? 'page' : undefined}
+                  href="#/reports"
+                >
+                  <Icon name="bars" />
+                  <span>Báo cáo</span>
+                </a>
+                {phase2 ? (
+                  <a
+                    className={path === '/pumi' ? 'active' : ''}
+                    aria-current={path === '/pumi' ? 'page' : undefined}
+                    href="#/pumi"
+                  >
+                    <Icon name="sparkles" />
+                    <span>Trợ lý Pumi</span>
+                  </a>
+                ) : (
+                  <Unavailable>
+                    <Icon name="sparkles" />
+                    <span>Trợ lý Pumi</span>
+                  </Unavailable>
+                )}
+              </nav>
+
+              {!isMobile && (
+                <div className="sidebar-foot">{renderAccountMenu(false)}</div>
               )}
+            </aside>
+
+            <main id="main-content" className="page-content" tabIndex={-1}>
+              <div className="page-frame">{children}</div>
+            </main>
+          </div>
+
+          <nav
+            className="mobile-bottom-nav"
+            aria-label="Điều hướng nhanh di động"
+          >
+            <a
+              className={`mobile-bottom-item ${path === '/overview' ? 'is-active' : ''}`}
+              aria-current={path === '/overview' ? 'page' : undefined}
+              href="#/overview"
+            >
+              <Icon name="home" />
+              <span>Tổng quan</span>
+            </a>
+            <a
+              className={`mobile-bottom-item ${walletsActive ? 'is-active' : ''}`}
+              aria-current={walletsActive ? 'page' : undefined}
+              href="#/wallets/sources"
+            >
+              <span className="mobile-bottom-icon-wrap">
+                <Icon name="wallet" />
+                {pendingClassifications > 0 && (
+                  <span className="mobile-bottom-dot" aria-hidden="true">
+                    {pendingClassifications > 9 ? '9+' : pendingClassifications}
+                  </span>
+                )}
+              </span>
+              <span>Ví</span>
+            </a>
+            <button
+              type="button"
+              className="mobile-bottom-fab"
+              aria-label="Ghi giao dịch mới"
+              onClick={onExpense}
+            >
+              <span className="mobile-bottom-fab-circle" aria-hidden="true">
+                +
+              </span>
+              <span>Ghi sổ</span>
+            </button>
+            <a
+              className={`mobile-bottom-item ${planningActive ? 'is-active' : ''}`}
+              aria-current={planningActive ? 'page' : undefined}
+              href="#/budgets"
+            >
+              <Icon name="target" />
+              <span>Kế hoạch</span>
+            </a>
+            {phase2 ? (
               <a
-                className={path === '/reports' ? 'active' : ''}
+                className={`mobile-bottom-item ${path === '/pumi' ? 'is-active' : ''}`}
+                aria-current={path === '/pumi' ? 'page' : undefined}
+                href="#/pumi"
+              >
+                <Icon name="sparkles" />
+                <span>Pumi</span>
+              </a>
+            ) : (
+              <a
+                className={`mobile-bottom-item ${path === '/reports' ? 'is-active' : ''}`}
                 aria-current={path === '/reports' ? 'page' : undefined}
                 href="#/reports"
               >
                 <Icon name="bars" />
                 <span>Báo cáo</span>
               </a>
-              {phase2 ? (
-                <a
-                  className={path === '/pumi' ? 'active' : ''}
-                  aria-current={path === '/pumi' ? 'page' : undefined}
-                  href="#/pumi"
-                >
-                  <Icon name="sparkles" />
-                  <span>Trợ lý Pumi</span>
-                </a>
-              ) : (
-                <Unavailable>
-                  <Icon name="sparkles" />
-                  <span>Trợ lý Pumi</span>
-                </Unavailable>
-              )}
-            </nav>
-
-            {!isMobile && (
-              <div className="sidebar-foot">{renderAccountMenu(false)}</div>
             )}
-          </aside>
+          </nav>
 
-          <main id="main-content" className="page-content" tabIndex={-1}>
-            <div className="page-frame">{children}</div>
-          </main>
-        </div>
-
-        <nav
-          className="mobile-bottom-nav"
-          aria-label="Điều hướng nhanh di động"
-        >
-          <a
-            className={`mobile-bottom-item ${path === '/overview' ? 'is-active' : ''}`}
-            aria-current={path === '/overview' ? 'page' : undefined}
-            href="#/overview"
-          >
-            <Icon name="home" />
-            <span>Tổng quan</span>
-          </a>
-          <a
-            className={`mobile-bottom-item ${walletsActive ? 'is-active' : ''}`}
-            aria-current={walletsActive ? 'page' : undefined}
-            href="#/wallets/sources"
-          >
-            <span className="mobile-bottom-icon-wrap">
-              <Icon name="wallet" />
-              {pendingClassifications > 0 && (
-                <span className="mobile-bottom-dot" aria-hidden="true">
-                  {pendingClassifications > 9 ? '9+' : pendingClassifications}
-                </span>
-              )}
-            </span>
-            <span>Ví</span>
-          </a>
-          <button
-            type="button"
-            className="mobile-bottom-fab"
-            aria-label="Ghi giao dịch mới"
-            onClick={onExpense}
-          >
-            <span className="mobile-bottom-fab-circle" aria-hidden="true">
-              +
-            </span>
-            <span>Ghi sổ</span>
-          </button>
-          <a
-            className={`mobile-bottom-item ${planningActive ? 'is-active' : ''}`}
-            aria-current={planningActive ? 'page' : undefined}
-            href="#/budgets"
-          >
-            <Icon name="target" />
-            <span>Kế hoạch</span>
-          </a>
-          {phase2 ? (
-            <a
-              className={`mobile-bottom-item ${path === '/pumi' ? 'is-active' : ''}`}
-              aria-current={path === '/pumi' ? 'page' : undefined}
-              href="#/pumi"
-            >
-              <Icon name="sparkles" />
-              <span>Pumi</span>
-            </a>
-          ) : (
-            <a
-              className={`mobile-bottom-item ${path === '/reports' ? 'is-active' : ''}`}
-              aria-current={path === '/reports' ? 'page' : undefined}
-              href="#/reports"
-            >
-              <Icon name="bars" />
-              <span>Báo cáo</span>
-            </a>
+          {phase2 && (
+            <PumiLauncher
+              path={path}
+              hidden={isPanelVisible}
+              buttonRef={launcherButtonRef}
+              onOpen={
+                /** Open the floating Pumi chat panel anchored to the launcher. @param origin Launcher center coordinates. @returns Nothing. */ (
+                  origin,
+                ) => openPumiPanel(undefined, origin)
+              }
+              onDismissed={
+                /** Show undo toast after dragging launcher into dismiss zone. @returns Nothing. */ () =>
+                  setLauncherHiddenToast(true)
+              }
+            />
           )}
-        </nav>
 
-        {phase2 && (
-          <PumiLauncher
-            path={path}
-            onOpen={
-              /** Navigate to Pumi page when launcher is tapped (upgraded to floating panel in Task 17). @returns Nothing. */ () =>
-                navigate('/pumi')
-            }
-            onDismissed={
-              /** Show undo toast after dragging launcher into dismiss zone. @returns Nothing. */ () =>
-                setLauncherHiddenToast(true)
-            }
-          />
-        )}
+          {phase2 &&
+            isPanelVisible &&
+            ledgerState &&
+            dispatchFinance &&
+            dispatchRecurring && (
+              <PumiChatPanel
+                side={pumiLauncher.side}
+                origin={panelState.origin}
+                isMobile={isMobile}
+                ledger={ledgerState}
+                dispatchFinance={dispatchFinance}
+                dispatchRecurring={dispatchRecurring}
+                prefill={panelState.prefill}
+                focusTarget={panelState.focusTarget}
+                onOpenBudget={
+                  /** Close panel and forward budget suggestion. @param suggestion Allocation suggestion. @returns Nothing. */ (
+                    suggestion,
+                  ) => {
+                    setPanelState(
+                      /** Hide panel on budget jump. @param prev Previous panel state. @returns Closed panel state. */ (
+                        prev,
+                      ) => ({ ...prev, open: false }),
+                    );
+                    onOpenBudgetSuggestion?.(suggestion);
+                  }
+                }
+                onOpenManual={onExpense}
+                testTools={testTools}
+                onClose={closePumiPanel}
+                onOpenFullPage={
+                  /** Close floating panel and open full /pumi route. @returns Nothing. */ () => {
+                    setPanelState(
+                      /** Hide panel before routing to /pumi. @param prev Previous panel state. @returns Closed panel state. */ (
+                        prev,
+                      ) => ({ ...prev, open: false }),
+                    );
+                    navigate('/pumi');
+                  }
+                }
+              />
+            )}
 
-        {launcherHiddenToast && (
-          <Toast
-            message="Đã ẩn Pumi"
-            actionLabel="Hoàn tác"
-            onAction={
-              /** Restore floating launcher visibility. @returns Nothing. */ () =>
-                setPumiLauncher({ visible: true })
-            }
-            onDismiss={dismissLauncherToast}
-          />
-        )}
-      </div>
-    </PageChromeContext.Provider>
+          {launcherHiddenToast && (
+            <Toast
+              message="Đã ẩn Pumi"
+              actionLabel="Hoàn tác"
+              onAction={
+                /** Restore floating launcher visibility. @returns Nothing. */ () =>
+                  setPumiLauncher({ visible: true })
+              }
+              onDismiss={dismissLauncherToast}
+            />
+          )}
+        </div>
+      </PageChromeContext.Provider>
+    </PumiPanelContext.Provider>
   );
 }

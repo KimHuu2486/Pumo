@@ -40,6 +40,7 @@ import { useCountUp } from '../../hooks/useCountUp';
 import { CashflowChart } from '../reports/CashflowChart';
 import { chartVariantFor } from '../reports/chart-scale';
 import { ReportRangeDialog } from '../reports/ReportRangeDialog';
+import { usePumiPanel } from '../pumi/pumi-panel-context';
 import { AllocationStrip } from './AllocationStrip';
 
 const OVERVIEW_INTRO_KEY = 'pumo.overview.intro';
@@ -297,6 +298,7 @@ export function OverviewPage({
   const periodMonth = Number(state.period.start.slice(5, 7));
   const today = getScenarioDate();
   const paceRatio = getPaceRatio(state.period, today);
+  const pumiPanel = usePumiPanel();
   const quickPrompt = 'Hôm nay chi 50.000 tiền mặt ăn trưa';
   let totalBudgetLimit = 0;
   for (const purpose of activeBudgets) {
@@ -651,11 +653,16 @@ export function OverviewPage({
                   type="button"
                   className="overview-pumi-ask"
                   onClick={
-                    /** Navigate to Pumi assistant with the quick prompt prefilled. @returns Nothing. */ () =>
-                      navigate(
-                        '/pumi',
-                        new URLSearchParams({ prompt: quickPrompt }),
-                      )
+                    /** Open the floating Pumi panel with the quick prompt prefilled, or fall back to /pumi route. @returns Nothing. */ () => {
+                      if (pumiPanel) {
+                        pumiPanel.open(quickPrompt);
+                      } else {
+                        navigate(
+                          '/pumi',
+                          new URLSearchParams({ prompt: quickPrompt }),
+                        );
+                      }
+                    }
                   }
                 >
                   <span>{quickPrompt}</span>
