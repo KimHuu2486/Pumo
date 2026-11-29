@@ -39,11 +39,14 @@ export function SettingsPage(): JSX.Element {
     resolvedTheme,
     reducedMotion,
     systemReducedMotion,
+    pumiLauncher,
     setTheme,
     setReducedMotion,
+    setPumiLauncher,
   } = useUiPreferences();
   const themeGroupId = useId();
   const motionSwitchId = useId();
+  const launcherSwitchId = useId();
 
   const resolvedLabel = resolvedTheme === 'dark' ? 'Tối' : 'Sáng';
 
@@ -125,6 +128,78 @@ export function SettingsPage(): JSX.Element {
             <span className="sr-only">
               {reducedMotion ? 'Đang bật' : 'Đang tắt'}
             </span>
+          </button>
+        </div>
+      </div>
+
+      <div className="phase2-card settings-card">
+        <div className="settings-row settings-row--toggle">
+          <div className="settings-row-copy">
+            <h2 id={launcherSwitchId}>Nút Pumi nổi</h2>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={pumiLauncher.visible}
+            aria-labelledby={launcherSwitchId}
+            className={`settings-switch${pumiLauncher.visible ? ' is-on' : ''}`}
+            onClick={
+              /** Toggle floating Pumi launcher visibility. @returns Nothing. */ () =>
+                setPumiLauncher({ visible: !pumiLauncher.visible })
+            }
+          >
+            <span className="settings-switch-thumb" aria-hidden="true" />
+            <span className="sr-only">
+              {pumiLauncher.visible ? 'Đang hiện' : 'Đang ẩn'}
+            </span>
+          </button>
+        </div>
+        <div className="settings-launcher-controls">
+          <div
+            className="settings-side-group"
+            role="group"
+            aria-label="Vị trí nút Pumi nổi"
+          >
+            <button
+              type="button"
+              className={
+                pumiLauncher.side === 'left'
+                  ? 'primary compact-button'
+                  : 'secondary compact-button'
+              }
+              aria-pressed={pumiLauncher.side === 'left'}
+              onClick={
+                /** Dock launcher on the left edge. @returns Nothing. */ () =>
+                  setPumiLauncher({ side: 'left' })
+              }
+            >
+              Trái
+            </button>
+            <button
+              type="button"
+              className={
+                pumiLauncher.side === 'right'
+                  ? 'primary compact-button'
+                  : 'secondary compact-button'
+              }
+              aria-pressed={pumiLauncher.side === 'right'}
+              onClick={
+                /** Dock launcher on the right edge. @returns Nothing. */ () =>
+                  setPumiLauncher({ side: 'right' })
+              }
+            >
+              Phải
+            </button>
+          </div>
+          <button
+            type="button"
+            className="secondary compact-button"
+            onClick={
+              /** Restore default launcher visibility and bottom-right position. @returns Nothing. */ () =>
+                setPumiLauncher({ visible: true, side: 'right', y: 1 })
+            }
+          >
+            Đặt lại vị trí
           </button>
         </div>
       </div>

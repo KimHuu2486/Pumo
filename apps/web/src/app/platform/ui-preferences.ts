@@ -3,10 +3,18 @@ import { useSyncExternalStore } from 'react';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
+export type PumiLauncherSide = 'left' | 'right';
+
+export interface PumiLauncherPreference {
+  visible: boolean;
+  side: PumiLauncherSide;
+  y: number;
+}
 
 export interface UiPreferences {
   theme: ThemePreference;
   reducedMotion: boolean;
+  pumiLauncher: PumiLauncherPreference;
 }
 
 export interface UiPreferencesSnapshot extends UiPreferences {
@@ -19,9 +27,16 @@ export const UI_PREFERENCES_STORAGE_KEY = 'pumo.ui.preferences.v1';
 export const LIGHT_THEME_COLOR = '#f5f6f4';
 export const DARK_THEME_COLOR = '#0d1210';
 
+export const DEFAULT_PUMI_LAUNCHER: PumiLauncherPreference = {
+  visible: true,
+  side: 'right',
+  y: 1,
+};
+
 const DEFAULT_PREFERENCES: UiPreferences = {
   theme: 'system',
   reducedMotion: false,
+  pumiLauncher: { ...DEFAULT_PUMI_LAUNCHER },
 };
 
 const listeners = new Set<() => void>();
@@ -83,26 +98,55 @@ export function resolveTheme(
   return systemDark ? 'dark' : 'light';
 }
 
+/** Normalizes a partial or untrusted launcher preference payload into clamped safe values.
+ * @param raw Candidate launcher field from storage or patch.
+ * @returns Sanitized PumiLauncherPreference.
+ */
+function normalizeLauncher(raw: unknown): PumiLauncherPreference {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_PUMI_LAUNCHER };
+  }
+  const obj = raw as Record<string, unknown>;
+  const visible = typeof obj.visible === 'boolean' ? obj.visible : true;
+  const side: PumiLauncherSide =
+    obj.side === 'left' || obj.side === 'right' ? obj.side : 'right';
+  const y =
+    typeof obj.y === 'number' && Number.isFinite(obj.y)
+      ? Math.max(0, Math.min(1, obj.y))
+      : 1;
+  return { visible, side, y };
+}
+
 /** Parses stored UI preferences safely without throwing on malformed payloads.
  * @param raw Serialized localStorage string.
  * @returns Validated UI preferences with safe defaults.
  */
 export function parseUiPreferences(raw: string | null): UiPreferences {
   if (!raw) {
-    return { ...DEFAULT_PREFERENCES };
+    return {
+      ...DEFAULT_PREFERENCES,
+      pumiLauncher: { ...DEFAULT_PUMI_LAUNCHER },
+    };
   }
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') {
-      return { ...DEFAULT_PREFERENCES };
+      return {
+        ...DEFAULT_PREFERENCES,
+        pumiLauncher: { ...DEFAULT_PUMI_LAUNCHER },
+      };
     }
     const candidate = parsed as Record<string, unknown>;
     return {
       theme: isThemePreference(candidate.theme) ? candidate.theme : 'system',
       reducedMotion: candidate.reducedMotion === true,
+      pumiLauncher: normalizeLauncher(candidate.pumiLauncher),
     };
   } catch {
-    return { ...DEFAULT_PREFERENCES };
+    return {
+      ...DEFAULT_PREFERENCES,
+      pumiLauncher: { ...DEFAULT_PUMI_LAUNCHER },
+    };
   }
 }
 
@@ -155,6 +199,10 @@ function computeSnapshot(): UiPreferencesSnapshot {
     cachedSnapshot &&
     cachedSnapshot.theme === currentPreferences.theme &&
     cachedSnapshot.reducedMotion === currentPreferences.reducedMotion &&
+    cachedSnapshot.pumiLauncher.visible ===
+      currentPreferences.pumiLauncher.visible &&
+    cachedSnapshot.pumiLauncher.side === currentPreferences.pumiLauncher.side &&
+    cachedSnapshot.pumiLauncher.y === currentPreferences.pumiLauncher.y &&
     cachedSnapshot.resolvedTheme === resolvedTheme &&
     cachedSnapshot.systemReducedMotion === systemReducedMotion &&
     cachedSnapshot.effectiveReducedMotion === effectiveReducedMotion
@@ -164,6 +212,7 @@ function computeSnapshot(): UiPreferencesSnapshot {
   cachedSnapshot = {
     theme: currentPreferences.theme,
     reducedMotion: currentPreferences.reducedMotion,
+    pumiLauncher: { ...currentPreferences.pumiLauncher },
     resolvedTheme,
     systemReducedMotion,
     effectiveReducedMotion,
@@ -303,6 +352,20 @@ export function setReducedMotionPreference(reducedMotion: boolean): void {
   notifyListeners();
 }
 
+/** Updates floating Pumi launcher visibility, edge side or vertical ratio and notifies subscribers.
+ * @param patch Partial launcher preference fields to merge.
+ * @returns No value.
+ */
+export function setPumiLauncher(patch: Partial<PumiLauncherPreference>): void {
+  const next = normalizeLauncher({
+    ...currentPreferences.pumiLauncher,
+    ...patch,
+  });
+  currentPreferences = { ...currentPreferences, pumiLauncher: next };
+  persistUiPreferences(currentPreferences);
+  notifyListeners();
+}
+
 /** Reports whether reduced motion is active via either the app toggle or the OS preference.
  * @returns True when animations and smooth scrolling should be suppressed.
  */
@@ -342,6 +405,7 @@ function subscribeUiPreferences(listener: () => void): () => void {
 export function useUiPreferences(): UiPreferencesSnapshot & {
   setTheme: (theme: ThemePreference) => void;
   setReducedMotion: (reducedMotion: boolean) => void;
+  setPumiLauncher: (patch: Partial<PumiLauncherPreference>) => void;
 } {
   const snapshot = useSyncExternalStore(
     subscribeUiPreferences,
@@ -352,6 +416,7 @@ export function useUiPreferences(): UiPreferencesSnapshot & {
     ...snapshot,
     setTheme: setThemePreference,
     setReducedMotion: setReducedMotionPreference,
+    setPumiLauncher,
   };
 }
 
@@ -371,7 +436,10 @@ export function resetUiPreferencesForTests(): void {
     window.removeEventListener('storage', handleStorageChange);
   }
   initialized = false;
-  currentPreferences = { ...DEFAULT_PREFERENCES };
+  currentPreferences = {
+    ...DEFAULT_PREFERENCES,
+    pumiLauncher: { ...DEFAULT_PUMI_LAUNCHER },
+  };
   cachedSnapshot = null;
   listeners.clear();
 }

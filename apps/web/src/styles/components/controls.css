@@ -156,6 +156,90 @@
   box-shadow: 0 0 0 2px var(--ink);
 }
 
+/* ---------- Shared bottom Toast ---------- */
+.pumo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 12px 10px 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--shadow-float);
+  font-size: 14px;
+  line-height: 20px;
+  animation: pumo-toast-in 260ms var(--ease-out);
+}
+
+@keyframes pumo-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+
+.pumo-toast-action {
+  border: 0;
+  background: transparent;
+  color: var(--brand-soft);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+}
+
+.pumo-toast-action:hover {
+  text-decoration: underline;
+}
+
+.pumo-toast-close {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: inherit;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.pumo-toast-close .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.settings-launcher-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-side-group {
+  display: inline-flex;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .pumo-toast {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .primary:active:not(:disabled),
 .button-primary:active:not(:disabled),
 .secondary:active:not(:disabled),

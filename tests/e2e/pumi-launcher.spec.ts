@@ -1,0 +1,76 @@
+/** Purpose: Verify draggable floating Pumi launcher hide-by-drag, Settings restore, viewport resize clamping and route visibility rules. */
+import { expect, test } from '@playwright/test';
+import { login } from './prototype-helpers';
+
+test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E scenarios. @returns Nothing. */ () => {
+  test('launcher hides by drag and returns from settings', /** Verifies dragging into the bottom-center dismiss zone hides the launcher with an undo toast and Settings restores it on the right edge. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+    page,
+  }) => {
+    await login(page, '/overview');
+    const launcher = page.getByRole('button', {
+      name: 'Mở chat với Pumi',
+      exact: true,
+    });
+    await expect(launcher).toBeVisible();
+
+    const box = (await launcher.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(viewport.width / 2, viewport.height - 96, {
+      steps: 10,
+    });
+    await page.mouse.up();
+
+    await expect(launcher).toHaveCount(0);
+    await expect(page.getByText('Đã ẩn Pumi')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Hoàn tác', exact: true }),
+    ).toBeVisible();
+
+    await page.goto('./#/settings');
+    const toggle = page.getByRole('switch', {
+      name: 'Nút Pumi nổi',
+      exact: true,
+    });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(launcher).toBeVisible();
+    const restored = (await launcher.boundingBox())!;
+    expect(restored.x + restored.width / 2).toBeGreaterThan(viewport.width / 2);
+  });
+
+  test('launcher stays within viewport after resize', /** Verifies shrinking the viewport clamps the launcher fully inside visible bounds. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+    page,
+  }) => {
+    await login(page, '/overview');
+    const launcher = page.getByRole('button', {
+      name: 'Mở chat với Pumi',
+      exact: true,
+    });
+    await expect(launcher).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 600 });
+    await expect(launcher).toBeVisible();
+    const box = (await launcher.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(600);
+  });
+
+  test('launcher absent on /pumi and /login', /** Verifies floating launcher is suppressed on /pumi and public auth routes. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+    page,
+  }) => {
+    await page.goto('./#/login');
+    await expect(
+      page.getByRole('button', { name: 'Mở chat với Pumi', exact: true }),
+    ).toHaveCount(0);
+
+    await login(page, '/pumi');
+    await expect(
+      page.getByRole('button', { name: 'Mở chat với Pumi', exact: true }),
+    ).toHaveCount(0);
+  });
+});

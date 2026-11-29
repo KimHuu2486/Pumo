@@ -1,14 +1,24 @@
 /** Purpose: Render the flush 236px desktop sidebar, mobile sticky top bar, 5-item bottom nav, account menu and shared PageChromeContext. */
-import { useMemo, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { JSX, ReactNode } from 'react';
+import { navigate } from '../app/hash-router';
 import type { FinancialSnapshot as PrototypeState } from '../app/models/index';
+import { setPumiLauncher } from '../app/platform/ui-preferences';
 import avatar from '../assets/avatar.png';
+import { PumiLauncher } from '../features/pumi/PumiLauncher';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { ActionPopover } from './ActionPopover';
 import { BrandLogo } from './BrandLogo';
 import { Icon, Unavailable } from './Button';
 import { InstallAppButton } from './InstallAppButton';
 import { PageChromeContext } from './page-chrome-context';
+import { Toast } from './Toast';
 
 interface ShellProps {
   state: PrototypeState;
@@ -82,6 +92,13 @@ export function AppShell({
       false,
   );
   const sidebarNavRef = useRef<HTMLElement>(null);
+  const [launcherHiddenToast, setLauncherHiddenToast] = useState(false);
+
+  const dismissLauncherToast = useCallback(
+    /** Hide the floating launcher undo toast. @returns Nothing. */ () =>
+      setLauncherHiddenToast(false),
+    [],
+  );
 
   const planningActive =
     path === '/budgets' || path === '/goals' || path === '/budgets/history';
@@ -492,6 +509,32 @@ export function AppShell({
             </a>
           )}
         </nav>
+
+        {phase2 && (
+          <PumiLauncher
+            path={path}
+            onOpen={
+              /** Navigate to Pumi page when launcher is tapped (upgraded to floating panel in Task 17). @returns Nothing. */ () =>
+                navigate('/pumi')
+            }
+            onDismissed={
+              /** Show undo toast after dragging launcher into dismiss zone. @returns Nothing. */ () =>
+                setLauncherHiddenToast(true)
+            }
+          />
+        )}
+
+        {launcherHiddenToast && (
+          <Toast
+            message="Đã ẩn Pumi"
+            actionLabel="Hoàn tác"
+            onAction={
+              /** Restore floating launcher visibility. @returns Nothing. */ () =>
+                setPumiLauncher({ visible: true })
+            }
+            onDismiss={dismissLauncherToast}
+          />
+        )}
       </div>
     </PageChromeContext.Provider>
   );

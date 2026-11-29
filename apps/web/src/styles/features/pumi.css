@@ -363,3 +363,90 @@
     max-width: 94%;
   }
 }
+
+/* ---------- Floating Pumi Launcher ---------- */
+.pumi-launcher {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 45;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transform: translate3d(var(--lx, 0px), var(--ly, 0px), 0);
+  animation: pumi-launcher-in 200ms var(--ease-out);
+}
+
+.pumi-launcher.is-snapping {
+  transition: transform 300ms var(--ease-spring);
+}
+
+.pumi-launcher.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.pumi-launcher:active:not(.is-dragging) img {
+  transform: scale(0.94);
+}
+
+.pumi-launcher img {
+  width: 40px;
+  height: auto;
+  pointer-events: none;
+  transition: transform 120ms var(--ease-out);
+}
+
+@keyframes pumi-launcher-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--lx, 0px), var(--ly, 0px), 0) scale(0.6);
+  }
+}
+
+.pumi-dismiss-zone {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 44;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  font-weight: 550;
+  pointer-events: none;
+  transition:
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+
+.pumi-dismiss-zone.is-active {
+  background: var(--danger-bg);
+  border-color: var(--neg);
+  color: var(--neg);
+  transform: translateX(-50%) scale(1.04);
+}
+
+.pumi-dismiss-zone .icon {
+  width: 16px;
+  height: 16px;
+}
