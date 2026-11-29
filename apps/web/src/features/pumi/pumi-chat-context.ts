@@ -1,7 +1,8 @@
-/** Purpose: Define session-only Pumi conversation state without ledger or image payloads. */
+/** Purpose: Define session-only Pumi conversation state shared between the Pumi page and floating chat panel. */
 import { createContext, type Dispatch, type SetStateAction } from 'react';
 import type { ApiPumiCompareDto } from '../../app/adapters/http/pumi-api';
 import type { PumiResult } from '../../app/domain/phase2-pumi';
+
 export interface PumiComparisonState {
   first: { from: string; to: string };
   second: { from: string; to: string };
@@ -13,6 +14,7 @@ export interface PumiComparisonState {
   error: string;
   requestId?: string;
 }
+
 export interface PumiTurn {
   remoteDraftId?: string;
   comparisonState?: PumiComparisonState;
@@ -25,10 +27,23 @@ export interface PumiTurn {
   fingerprint: string;
   kind: 'text' | 'receipt';
 }
+
+export interface PumiRemoteUsage {
+  used: number;
+  limit: number;
+}
+
 export interface PumiChatState {
   turns: PumiTurn[];
   setTurns: Dispatch<SetStateAction<PumiTurn[]>>;
+  busy: boolean;
+  setBusy: Dispatch<SetStateAction<boolean>>;
+  remoteUsage: PumiRemoteUsage | null;
+  setRemoteUsage: Dispatch<SetStateAction<PumiRemoteUsage | null>>;
+  draftText: string;
+  setDraftText: Dispatch<SetStateAction<string>>;
 }
+
 export const PumiChatContext = createContext<PumiChatState | undefined>(
   undefined,
 );
