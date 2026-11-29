@@ -1,6 +1,7 @@
 /* Purpose: Style redesigned source wallet cards with balance sparklines and day-grouped transaction history with sliding filter controls. */
 
-.phase2-grid {
+/* Only wallet cards use the narrow auto-fill columns; other grids keep their own track size. */
+.phase2-grid:has(> .phase2-wallet) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 16px;

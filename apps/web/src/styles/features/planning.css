@@ -282,3 +282,16 @@
     text-align: left;
   }
 }
+
+/* Goal figures use two columns only when each keeps room for a label and an amount on one line. */
+.page-frame .goal-card .info-rows {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+
+.page-frame .goal-card .info-rows > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.page-frame .goal-card .info-rows dd {
+  white-space: nowrap;
+}

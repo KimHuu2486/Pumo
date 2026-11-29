@@ -269,6 +269,9 @@
 .pumi-composer {
   position: sticky;
   bottom: 16px;
+  /* Tall attachments scroll inside; the empty composer must never be cut by the old percentage cap. */
+  max-height: min(70dvh, 520px);
+  overflow-y: auto;
   display: grid;
   gap: 8px;
   padding: 10px 12px;
@@ -283,6 +286,7 @@
   position: static;
   margin: 0 12px 12px;
   box-shadow: none;
+  width: auto;
 }
 
 .pumi-composer:focus-within {
