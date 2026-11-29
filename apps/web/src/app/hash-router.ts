@@ -49,12 +49,22 @@ export function isRoute(path: string): path is RoutePath {
     ) => route === path,
   );
 }
+let lastProgrammaticNavigateAt = 0;
+
+/** Return timestamp of the most recent programmatic navigate() call for scroll restoration detection.
+ * @returns Epoch milliseconds of the last navigate() call.
+ */
+export function getLastProgrammaticNavigateAt(): number {
+  return lastProgrammaticNavigateAt;
+}
+
 /** Navigate within the prototype. @param path Declared destination. @param query Optional filters. @param replace Whether to replace history. @returns No value. */
 export function navigate(
   path: RoutePath,
   query?: URLSearchParams,
   replace = false,
 ): void {
+  lastProgrammaticNavigateAt = Date.now();
   const destination = `#${path}${query?.size ? `?${query.toString()}` : ''}`;
   if (replace) {
     window.history.replaceState(null, '', destination);

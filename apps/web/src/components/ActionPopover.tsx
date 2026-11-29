@@ -1,5 +1,5 @@
 /** Purpose: Reveal secondary action groups in a top-layer popover tethered to a trigger button. */
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { JSX, ReactNode, ToggleEvent } from 'react';
 
 interface ActionPopoverProps {
@@ -8,6 +8,7 @@ interface ActionPopoverProps {
   triggerClassName?: string;
   panelClassName?: string;
   align?: 'start' | 'end';
+  closeOnKey?: string;
   children: (closePopover: () => void) => ReactNode;
 }
 
@@ -20,6 +21,7 @@ export function ActionPopover({
   triggerClassName = 'popover-more-button',
   panelClassName = '',
   align = 'end',
+  closeOnKey,
   children,
 }: ActionPopoverProps): JSX.Element {
   const rawId = useId();
@@ -42,6 +44,27 @@ export function ActionPopover({
       }
     },
     [panelId],
+  );
+
+  useEffect(
+    /** Hides the native top-layer popover DOM element whenever closeOnKey (such as route path) changes. @returns Nothing. */ () => {
+      if (closeOnKey === undefined) {
+        return;
+      }
+      const panel = panelRef.current;
+      if (
+        panel &&
+        typeof panel.hidePopover === 'function' &&
+        panel.matches(':popover-open')
+      ) {
+        try {
+          panel.hidePopover();
+        } catch {
+          // Ignore when popover is already closed.
+        }
+      }
+    },
+    [closeOnKey],
   );
 
   /** Handles toggle.

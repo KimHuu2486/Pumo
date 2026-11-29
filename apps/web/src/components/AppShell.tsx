@@ -35,7 +35,8 @@ export function AppShell({
   phase2 = false,
   avatarUrl,
 }: ShellProps): JSX.Element {
-  const [drawer, setDrawer] = useState(false);
+  const [drawerPath, setDrawerPath] = useState<string | null>(null);
+  const drawer = drawerPath === path;
 
   const planningActive =
     path === '/budgets' || path === '/goals' || path === '/budgets/history';
@@ -71,7 +72,7 @@ export function AppShell({
    * @returns No value.
    */
   function closeDrawer(): void {
-    setDrawer(false);
+    setDrawerPath(null);
   }
 
   /** Renders navigation.
@@ -176,7 +177,7 @@ export function AppShell({
             aria-expanded={drawer}
             onClick={
               /** Handles activation of this control. @returns No value. */ () =>
-                setDrawer(true)
+                setDrawerPath(path)
             }
           >
             ☰
@@ -227,6 +228,7 @@ export function AppShell({
             triggerClassName="account-button"
             panelClassName="account-popover"
             align="end"
+            closeOnKey={path}
             triggerContent={
               <>
                 <img src={avatarUrl || avatar} alt="" width={36} height={36} />
