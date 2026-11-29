@@ -190,9 +190,11 @@ export function AllocationDialog({
   return (
     <Modal title="Phân bổ ngân sách" onClose={cancel} wide>
       <form noValidate onSubmit={submit}>
-        <p className="muted dialog-lead">
-          Cấp từ nguồn chưa phân bổ ({formatMoney(summary.unallocated)}) · Kỳ{' '}
-          {formatDate(state.period.start)} – {formatDate(state.period.end)}
+        <p className="dialog-lead dialog-facts">
+          <span>Chưa phân bổ: {formatMoney(summary.unallocated)}</span>
+          <span>
+            Kỳ {formatDate(state.period.start)} – {formatDate(state.period.end)}
+          </span>
         </p>
         <div className="form-grid">
           <Field label="Ví mục đích nhận" id="allocation-purpose">

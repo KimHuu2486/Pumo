@@ -328,7 +328,7 @@ export function ExpenseDialog({
           note: draft.note.trim(),
         });
         onSuccess(
-          `Đã ghi khoản chi · Số dư mới ${formatMoney(getSourceBalance(next, draft.sourceId))}`,
+          `Đã ghi khoản chi. Số dư mới: ${formatMoney(getSourceBalance(next, draft.sourceId))}`,
         );
       } else if (kind === 'transfer') {
         const submitTime =

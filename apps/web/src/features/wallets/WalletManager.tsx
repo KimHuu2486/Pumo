@@ -850,7 +850,7 @@ export function WalletManager({
             className="subtle-link"
             href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
           >
-            Giao dịch →
+            Giao dịch
           </a>
         </div>
       </article>
@@ -873,8 +873,8 @@ export function WalletManager({
         </h2>
         <p className="muted">
           {recoverable
-            ? `Đang lưu trữ · Còn ${days} ngày để khôi phục`
-            : 'Đã hết hạn hoặc đã xóa vĩnh viễn · Lịch sử giao dịch vẫn được giữ'}
+            ? `Còn ${days} ngày để khôi phục`
+            : 'Đã hết hạn khôi phục. Lịch sử giao dịch vẫn được giữ.'}
         </p>
         {recoverable && (
           <div className="wallet-card-footer">
@@ -926,8 +926,7 @@ export function WalletManager({
           </strong>
         </div>
         <p className="caption">
-          {source?.name ?? 'Ví liên kết'} ·{' '}
-          {transaction.occurredAt.slice(0, 10)} · Chưa gán ví mục đích
+          {source?.name ?? 'Ví liên kết'}, {transaction.occurredAt.slice(0, 10)}
         </p>
         <div className="wallet-card-footer">
           <button
@@ -1309,7 +1308,7 @@ export function WalletManager({
                       : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
                   </p>
                   <p>
-                    <strong>{selectedTransaction.note || 'Giao dịch'}</strong> ·{' '}
+                    <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
                     {formatMoney(selectedTransaction.amount)}
                   </p>
                   {selectedTransaction.classification === 'pending' && (
@@ -1441,7 +1440,7 @@ function ImpactPreview({
     pausedPurpose && !before.period.closed && pausedPurpose.kind === 'expense'
       ? getLedgerBudget(before, pausedPurpose.id).remaining
       : 0;
-  let explanation = 'Dữ liệu chỉ thay đổi sau khi bạn xác nhận.';
+  let explanation = '';
   if (command.type === 'updatePurpose' && command.active === false)
     explanation =
       'Ví mục đích tạm ngưng sẽ ẩn khỏi danh sách ghi chi mới nhưng vẫn giữ nguyên lịch sử giao dịch.';
@@ -1478,14 +1477,14 @@ function ImpactPreview({
         : 'Ghép hai giao dịch đã có và loại cả hai phía khỏi báo cáo thu chi.';
   if (command.type === 'linkSource')
     explanation = !apiMode
-      ? 'MÔ PHỎNG CỤC BỘ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.'
+      ? 'Mô phỏng cục bộ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.'
       : command.initialBalance !== undefined
         ? `Liên kết SePay với số dư khởi tạo ${formatMoney(command.initialBalance)} (chỉ thiết lập một lần lúc liên kết). Các giao dịch mới sau thời điểm này sẽ tự cộng/trừ vào số dư ví.`
         : 'Liên kết tài khoản ngân hàng: thay số dư hiện tại bằng số dư xác nhận từ ngân hàng, không tạo thu nhập. Lịch sử thủ công cũ được giữ và chỉ đọc.';
   if (command.type === 'receiveSyncBatch')
     explanation = apiMode
       ? 'Đồng bộ biến động và số dư mới nhất từ XePay.'
-      : `MÔ PHỎNG CỤC BỘ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
+      : `Mô phỏng cục bộ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
   if (command.type === 'classifyTransaction')
     explanation =
       'Giữ nguyên số dư nguồn đồng bộ; phân loại đúng kỳ của ngày giao dịch.';
@@ -1532,12 +1531,9 @@ function ImpactPreview({
           tự động thu hồi về quỹ <strong>Chưa phân bổ</strong>.
         </p>
       )}
-      <p className="muted">{explanation}</p>
+      {explanation && <p className="muted">{explanation}</p>}
       {apiMode && !after ? (
-        <p className="caption">
-          Ảnh hưởng chính thức sẽ được máy chủ tính toán và xác nhận khi bạn
-          lưu.
-        </p>
+        <p className="caption">Số liệu chính thức được tính khi bạn lưu.</p>
       ) : (
         <>
           <p>
@@ -1782,7 +1778,7 @@ function WalletForm({
           )}
           <p className="expense-preview">
             {wallet
-              ? 'Số dư không sửa trực tiếp. Ghi thu/chi hoặc chuyển tiền để phản ánh biến động thực tế.'
+              ? 'Số dư không sửa trực tiếp.'
               : `Tài sản sau lưu: ${formatMoney(getLedgerSummary(ledger).assets + opening)}. Số dư ban đầu không tính là thu nhập.`}
           </p>
         </>
@@ -1801,11 +1797,11 @@ function WalletForm({
               </select>
             </Field>
           )}
-          <p className="expense-preview">
-            {wallet
-              ? 'Chỉ đổi loại nếu chưa có giao dịch hoặc phân bổ. Sửa tên không làm thay đổi số tiền.'
-              : 'Tạo mục đích mới ở trạng thái đang sử dụng. Bạn có thể cấp ngân sách ngay tại mục Kế hoạch.'}
-          </p>
+          {wallet && (
+            <p className="expense-preview">
+              Chỉ đổi loại được khi chưa có giao dịch hoặc phân bổ.
+            </p>
+          )}
         </>
       )}
       {error && (
@@ -2610,11 +2606,11 @@ function LinkForm({
     );
     return (
       <option key={item.id} value={item.id} disabled={linked}>
-        {item.name} ·{' '}
+        {item.name},{' '}
         {item.hasAuthoritativeBalance
           ? formatMoney(item.balance)
           : 'Nhập số dư ban đầu'}
-        {linked ? ' · Đã liên kết' : ''}
+        {linked ? ' (đã liên kết)' : ''}
       </option>
     );
   }
@@ -2643,7 +2639,7 @@ function LinkForm({
                 void switchProvider('sepay')
             }
           >
-            SePay · Ngân hàng thật
+            SePay (ngân hàng thật)
           </button>
           <button
             type="button"
@@ -2658,18 +2654,14 @@ function LinkForm({
                 void switchProvider('xepay')
             }
           >
-            XePay · Tài khoản mẫu
+            XePay (tài khoản mẫu)
           </button>
         </div>
       )}
 
-      <p className="caption">
-        {!apiMode
-          ? 'MÔ PHỎNG CỤC BỘ · Dùng tài khoản mẫu xác định.'
-          : provider === 'sepay'
-            ? 'Kết nối trực tiếp tài khoản SePay cá nhân của bạn qua OAuth 2.0 để đồng bộ biến động ngân hàng thật.'
-            : 'Tài khoản mẫu đồng bộ qua cổng giả lập XePay.'}
-      </p>
+      {!apiMode && (
+        <p className="caption">Mô phỏng cục bộ, dùng tài khoản mẫu.</p>
+      )}
 
       {apiMode && provider === 'sepay' && (
         <div className="link-simulator-box">
@@ -2734,10 +2726,10 @@ function LinkForm({
               }}
             >
               <span className="caption">
-                Đã kết nối tài khoản SePay của bạn
+                Đã kết nối SePay
                 {sePayStatus.webhookRegistered
-                  ? ' · Đã bật đồng bộ realtime'
-                  : ' · Đồng bộ thủ công'}
+                  ? ', đồng bộ realtime'
+                  : ', đồng bộ thủ công'}
               </span>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
@@ -2967,7 +2959,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
   function option(source: LedgerSource): JSX.Element {
     return (
       <option key={source.id} value={source.id}>
-        {source.name} · {formatMoney(getLedgerSourceBalance(ledger, source.id))}
+        {source.name} ({formatMoney(getLedgerSourceBalance(ledger, source.id))})
       </option>
     );
   }
@@ -3258,7 +3250,7 @@ function EditTransactionForm({
                       goal,
                     ) => (
                       <option key={goal.id} value={`goal:${goal.id}`}>
-                        Mục tiêu · {goal.name}
+                        Mục tiêu: {goal.name}
                       </option>
                     ),
                   )}
@@ -3523,8 +3515,8 @@ function ClassificationForm({
     );
     return (
       <option key={row.id} value={row.id}>
-        {source?.name ?? ''} · {row.type === 'income' ? 'Thu' : 'Chi'}{' '}
-        {formatMoney(row.amount)} · {row.occurredAt.slice(0, 10)} · {row.note}
+        {source?.name ?? ''}, {row.type === 'income' ? 'Thu' : 'Chi'}{' '}
+        {formatMoney(row.amount)}, {row.occurredAt.slice(0, 10)}, {row.note}
       </option>
     );
   }
@@ -3564,19 +3556,9 @@ function ClassificationForm({
               : 'Không có biến động ngân hàng ngược chiều cùng số tiền';
 
   const modeHelperText =
-    mode === 'income'
-      ? 'Ghi nhận đây là khoản thu thực tế vào tổng tài sản trên Pumo (không gắn ví mục đích hay mục tiêu).'
-      : mode === 'purpose'
-        ? transaction.type === 'income'
-          ? 'Ghi nhận khoản thu thực tế vào ví mục đích thu tương ứng.'
-          : 'Tính khoản chi thực tế này vào ngân sách của một Ví mục đích trong kỳ.'
-        : mode === 'goal'
-          ? 'Tính khoản chi này vào phần giải ngân của một Mục tiêu tiết kiệm.'
-          : mode === 'manual'
-            ? 'Chuyển tiền nội bộ giữa ví ngân hàng này và một Ví nguồn thủ công (như Tiền mặt, MoMo tự ghi). Không gắn với Ví mục đích hay Mục tiêu, và không tính vào báo cáo thu/chi.'
-            : mode === 'existing-manual'
-              ? 'Ghép với giao dịch ngược chiều cùng số tiền bạn đã ghi tay trước đó trên Ví nguồn thủ công. Không gắn với Ví mục đích hay Mục tiêu.'
-              : 'Ghép với biến động ngược chiều cùng số tiền trên một Ví ngân hàng liên kết khác (ví dụ chuyển giữa MBBank và OCB). Không gắn với Ví mục đích hay Mục tiêu.';
+    mode === 'manual' || mode === 'existing-manual' || mode === 'linked'
+      ? 'Chuyển nội bộ không tính vào thu chi.'
+      : '';
 
   const otherLinkedNames = linkedSources
     .filter(
@@ -3598,8 +3580,8 @@ function ClassificationForm({
   return (
     <form className="phase2-form" onSubmit={submit}>
       <p>
-        <strong>{transaction.note || 'Biến động đồng bộ'}</strong> ·{' '}
-        {currentSource ? `${currentSource.name} · ` : ''}
+        <strong>{transaction.note || 'Biến động đồng bộ'}</strong>:{' '}
+        {currentSource ? `${currentSource.name}, ` : ''}
         {transaction.type === 'income' ? 'Thu' : 'Chi'}{' '}
         <strong>{formatMoney(transaction.amount)}</strong>
       </p>
@@ -3619,24 +3601,24 @@ function ClassificationForm({
           </optgroup>
           <optgroup label="Chuyển tiền nội bộ giữa các ví nguồn (không gắn mục đích/mục tiêu)">
             <option value="manual">
-              Giao dịch nội bộ · Tạo đối ứng ở ví nguồn thủ công
+              Giao dịch nội bộ: tạo đối ứng ở ví nguồn thủ công
               {manualSources.length === 0
                 ? ' (chưa có ví thủ công)'
                 : ` (${manualSources.length} ví)`}
             </option>
             {apiMode && (
               <option value="existing-manual">
-                Giao dịch nội bộ · Ghép giao dịch thủ công có sẵn (
+                Giao dịch nội bộ: ghép giao dịch thủ công có sẵn (
                 {eligibleManualRows.length} khớp)
               </option>
             )}
             <option value="linked">
-              Giao dịch nội bộ · Ghép biến động ngân hàng liên kết (
+              Giao dịch nội bộ: ghép biến động ngân hàng liên kết (
               {eligibleLinkedRows.length} khớp)
             </option>
           </optgroup>
         </select>
-        <p className="caption">{modeHelperText}</p>
+        {modeHelperText && <p className="caption">{modeHelperText}</p>}
       </Field>
       {mode !== 'income' && (
         <Field
@@ -3675,7 +3657,7 @@ function ClassificationForm({
                   goal,
                 ) => (
                   <option key={goal.id} value={goal.id}>
-                    {goal.name} · Đang dành {formatMoney(goal.held)}
+                    {goal.name}, đang dành {formatMoney(goal.held)}
                   </option>
                 ),
               )}
@@ -3685,7 +3667,7 @@ function ClassificationForm({
                   source,
                 ) => (
                   <option key={source.id} value={source.id}>
-                    {source.name} ·{' '}
+                    {source.name},{' '}
                     {formatMoney(getLedgerSourceBalance(ledger, source.id))}
                   </option>
                 ),

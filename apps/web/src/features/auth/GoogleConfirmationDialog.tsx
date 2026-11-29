@@ -5,6 +5,7 @@ import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
 interface GoogleConfirmationDialogProps {
   pending: boolean;
+  testTools?: boolean;
   onChoose: (
     email: string,
     outcome: 'confirm' | 'cancel' | 'fail',
@@ -14,16 +15,14 @@ interface GoogleConfirmationDialogProps {
 /** Render the bounded Google mock identity chooser. @param props Integration result and cancellation handlers. @returns Confirmation dialog. */
 export function GoogleConfirmationDialog({
   pending,
+  testTools = false,
   onChoose,
   onClose,
 }: GoogleConfirmationDialogProps): JSX.Element {
   const [email, setEmail] = useState('newgoogle@example.com');
   return (
     <Modal title="Tiếp tục với Google" onClose={onClose}>
-      <p>
-        Đăng nhập Google mô phỏng. Chọn email để xác nhận tài khoản trong trình
-        duyệt này.
-      </p>
+      <p>Đăng nhập Google mô phỏng.</p>
       <Field id="google-email" label="Tài khoản Google">
         <input
           id="google-email"
@@ -49,18 +48,20 @@ export function GoogleConfirmationDialog({
         >
           Hủy
         </button>
-        <button
-          className="secondary"
-          disabled={pending}
-          onClick={
-            /** Return the provider failure fixture. @returns Completion. */ async () => {
-              await onChoose(email, 'fail');
-              onClose();
+        {testTools && (
+          <button
+            className="secondary"
+            disabled={pending}
+            onClick={
+              /** Return the provider failure fixture. @returns Completion. */ async () => {
+                await onChoose(email, 'fail');
+                onClose();
+              }
             }
-          }
-        >
-          Mô phỏng lỗi kết nối
-        </button>
+          >
+            Mô phỏng lỗi kết nối
+          </button>
+        )}
         <button
           className="primary"
           disabled={pending || !email.trim()}

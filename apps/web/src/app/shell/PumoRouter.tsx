@@ -206,13 +206,7 @@ export function PumoApplication(): JSX.Element {
             : 'Chưa thể tải dữ liệu'}
         </h1>
         <p role="alert">{workspace.error}</p>
-        {apiMode && (
-          <p className="muted">
-            {isPostLoginFailure
-              ? 'Phiên đăng nhập của bạn đã được lưu. Bấm "Thử lại" để chỉ tải lại dữ liệu mà không cần gửi lại yêu cầu đăng nhập.'
-              : 'Bấm "Thử lại" để tải lại dữ liệu bằng phiên hiện có, hoặc xóa phiên cục bộ để quay về trang đăng nhập.'}
-          </p>
-        )}
+
         <div>
           <button
             className="primary"
@@ -700,7 +694,13 @@ function GuardedRouteView({
     if (path === '/mod-portal') {
       return <ModLoginPage key={routeKey} dispatch={dispatchAccount} />;
     }
-    return <Phase2LoginPage key={routeKey} dispatch={dispatchAccount} />;
+    return (
+      <Phase2LoginPage
+        key={routeKey}
+        dispatch={dispatchAccount}
+        testTools={testTools}
+      />
+    );
   }
 
   if (!account) {
@@ -948,7 +948,7 @@ function GuardedRouteView({
         <div className="success-notice" role="status">
           <span>{notice}</span>
           {notice.startsWith('Đã ghi') || notice.startsWith('Đã chuyển') ? (
-            <a href="#/wallets/transactions">Xem giao dịch →</a>
+            <a href="#/wallets/transactions">Xem giao dịch</a>
           ) : null}
         </div>
       )}

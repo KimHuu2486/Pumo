@@ -20,10 +20,7 @@ export function PumiDraft({
 }: Props): JSX.Element {
   return (
     <Modal title="Kiểm tra giao dịch Pumi" onClose={onClose} wide>
-      <p>
-        Giao dịch chưa được ghi. Hãy kiểm tra nội dung và chọn mục đích hoặc mục
-        tiêu trước khi xác nhận.
-      </p>
+      <p>Giao dịch chưa được ghi.</p>
       <TransactionEditor
         ledger={ledger}
         initial={draft}

@@ -135,7 +135,8 @@
 .pumi-message--user {
   align-self: flex-end;
   padding: 10px 14px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--radius-card) var(--radius-card) var(--radius-chip)
+    var(--radius-card);
   background: var(--brand);
   color: #ffffff;
   font-size: 14px;
@@ -164,7 +165,8 @@
 .pumi-bubble {
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--radius-chip) var(--radius-card) var(--radius-card)
+    var(--radius-card);
   background: var(--surface);
   color: var(--ink);
   display: grid;
@@ -189,7 +191,7 @@
 .pumi-typing i {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--ink-3);
   display: block;
   animation: pumi-blink 1s infinite;

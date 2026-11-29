@@ -13,12 +13,14 @@ interface LoginProps {
   dispatch: AccountDispatch;
   onAuthenticated?: () => void;
   portal?: 'user' | 'mod';
+  testTools?: boolean;
 }
 /** Render the Version 2 login screen. @param props Successful login callback. @returns Login screen. */
 export function Phase2LoginPage({
   dispatch,
   onAuthenticated,
   portal = 'user',
+  testTools = false,
 }: LoginProps): JSX.Element {
   const [googleOpen, setGoogleOpen] = useState(false);
   const [draft, setDraft] = useState({ email: '', password: '' });
@@ -89,7 +91,7 @@ export function Phase2LoginPage({
             <br />
             chi tiêu chủ động.
           </h1>
-          <p>Cùng Pumi theo dõi tài chính mỗi ngày.</p>
+
           <img src={pumi} alt="Pumi, trợ lý tài chính màu xanh" />
         </section>
         <section className="login-form-area">
@@ -191,6 +193,7 @@ export function Phase2LoginPage({
       {!apiMode && googleOpen && (
         <GoogleConfirmationDialog
           pending={pending}
+          testTools={testTools}
           onClose={
             /** Close provider confirmation. @returns No value. */ () =>
               setGoogleOpen(false)

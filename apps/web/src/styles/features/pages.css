@@ -1,0 +1,45 @@
+/* Purpose: Apply design-system spacing and semantic colors to the screens that keep their layout: account, settings, recurring, reports and the Mod Portal. */
+
+/* Spec 5.2: blocks are separated by 16px. */
+.page-frame .account-page > .phase2-card,
+.page-frame .settings-page > .phase2-card {
+  margin: 0 0 16px;
+}
+
+.session-device-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+/* Spec 5.1: spending uses the ink color; only income is tinted. */
+.recurring-row .recurring-amount {
+  color: var(--ink);
+}
+
+.recurring-row .recurring-amount.money-positive {
+  color: var(--pos);
+}
+
+.dialog-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+div.empty-notice {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+div.empty-notice p {
+  margin: 0;
+}
+
+/* The Mod header keeps only the sign-out action on phones. */
+@media (max-width: 767px) {
+  .header-controls .mod-user-chip {
+    display: none;
+  }
+}

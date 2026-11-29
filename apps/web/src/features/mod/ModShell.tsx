@@ -119,11 +119,7 @@ export function ModShell({
           >
             ☰
           </button>
-          <a
-            href="#/mod/users"
-            className="brand"
-            aria-label="Pumo · Mod Portal"
-          >
+          <a href="#/mod/users" className="brand" aria-label="Pumo Mod Portal">
             <BrandLogo className="brand-logo" width={140} height={44} />
           </a>
           <span className="mod-portal-pill">Mod Portal</span>

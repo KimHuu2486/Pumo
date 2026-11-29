@@ -113,7 +113,7 @@
   left: var(--p, 0%);
   width: 2px;
   margin-left: -1px;
-  border-radius: 1px;
+  border-radius: var(--radius-chip);
   background: var(--ink);
   opacity: 0.75;
   pointer-events: none;
@@ -407,7 +407,7 @@
   height: 2px;
   width: var(--w, 0px);
   background: var(--brand-text);
-  border-radius: 2px;
+  border-radius: var(--radius-chip);
   transform: translateX(var(--x, 0px));
   opacity: 0;
   pointer-events: none;
@@ -441,7 +441,7 @@
   left: 0;
   width: var(--w, 0px);
   height: var(--h, 34px);
-  border-radius: 7px;
+  border-radius: var(--radius-chip);
   background: var(--surface);
   border: 1px solid var(--line);
   transform: translate(var(--x, 0px), var(--y, 0px));
@@ -465,7 +465,7 @@
   min-height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-chip);
   background: transparent;
   color: var(--ink-2);
   font-size: 13px;

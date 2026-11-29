@@ -856,12 +856,12 @@ export function PumiConversation({
                               <h2>Giao dịch nháp</h2>
                               <p>
                                 {!turn.result.draft.type
-                                  ? 'Chưa xác định loại Thu/Chi · '
+                                  ? 'Chưa xác định loại Thu/Chi, '
                                   : ''}
                                 {turn.result.draft.amount > 0
                                   ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
-                                  : 'Chưa xác định số tiền'}{' '}
-                                · {turn.result.draft.note} ·{' '}
+                                  : 'Chưa xác định số tiền'}
+                                , {turn.result.draft.note},{' '}
                                 {turn.result.draft.date}
                               </p>
                               {turn.result.draft.candidateSources &&
@@ -1045,7 +1045,7 @@ export function PumiConversation({
                                         {w.isUnknown
                                           ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
                                           : w.walletKind === 'purpose'
-                                            ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫ · Đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫ · Còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
+                                            ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫, đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫, còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
                                             : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
                                       </dd>
                                     </div>

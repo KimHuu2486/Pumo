@@ -1,7 +1,6 @@
 /** Purpose: Provide device-local appearance, reduced-motion controls and quick navigation to notification preferences. */
 import { useId } from 'react';
 import type { JSX } from 'react';
-import { apiMode } from '../../app/data/api-client';
 import {
   useUiPreferences,
   type ThemePreference,
@@ -11,22 +10,18 @@ import { PageHeader } from '../../components/FeatureUI';
 const THEME_OPTIONS: ReadonlyArray<{
   value: ThemePreference;
   label: string;
-  description: string;
 }> = [
   {
     value: 'system',
     label: 'Theo hệ thống',
-    description: 'Tự đổi theo giao diện thiết bị',
   },
   {
     value: 'light',
     label: 'Sáng',
-    description: 'Nền sáng rõ nét',
   },
   {
     value: 'dark',
     label: 'Tối',
-    description: 'Dịu mắt trong môi trường tối',
   },
 ];
 
@@ -57,11 +52,9 @@ export function SettingsPage(): JSX.Element {
       <div className="phase2-card settings-card">
         <div className="settings-section-head">
           <h2 id={themeGroupId}>Giao diện</h2>
-          <p className="caption">
-            {theme === 'system'
-              ? `Đang áp dụng: ${resolvedLabel} theo cài đặt thiết bị`
-              : `Đang áp dụng: ${resolvedLabel} trên thiết bị này`}
-          </p>
+          {theme === 'system' && (
+            <p className="caption">Đang áp dụng: {resolvedLabel}</p>
+          )}
         </div>
 
         <fieldset
@@ -91,7 +84,6 @@ export function SettingsPage(): JSX.Element {
                     }
                   />
                   <span className="theme-option-title">{option.label}</span>
-                  <span className="caption">{option.description}</span>
                 </label>
               );
             },
@@ -103,10 +95,7 @@ export function SettingsPage(): JSX.Element {
         <div className="settings-row settings-row--toggle">
           <div className="settings-row-copy">
             <h2 id={motionSwitchId}>Giảm chuyển động</h2>
-            <p className="caption">
-              Tắt hiệu ứng mở hộp thoại, chuyển tab và cuộn mượt trên thiết bị
-              này.
-            </p>
+
             {systemReducedMotion && !reducedMotion && (
               <p className="caption settings-system-note">
                 Thiết bị đang bật chế độ giảm chuyển động của hệ điều hành.
@@ -208,14 +197,9 @@ export function SettingsPage(): JSX.Element {
         <div className="settings-row">
           <div className="settings-row-copy">
             <h2>Thông báo</h2>
-            <p className="caption">
-              {apiMode
-                ? 'Xem hộp thư thông báo và tùy chỉnh mục nhận thêm qua email.'
-                : 'Xem danh sách thông báo và trạng thái đã đọc trong ứng dụng.'}
-            </p>
           </div>
           <a className="secondary" href="#/notifications">
-            Mở thông báo →
+            Mở thông báo
           </a>
         </div>
       </div>

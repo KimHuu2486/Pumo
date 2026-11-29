@@ -374,7 +374,7 @@ export function TransactionHistory({
         ) : (
           <div className="empty-state">
             <h3>Không có giao dịch phù hợp</h3>
-            <p>Thử thay đổi khoảng ngày hoặc bộ lọc.</p>
+
             <button type="button" className="secondary" onClick={openFilters}>
               Đổi bộ lọc
             </button>

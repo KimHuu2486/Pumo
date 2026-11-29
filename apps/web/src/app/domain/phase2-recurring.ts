@@ -163,7 +163,7 @@ export function refreshPlanningNotifications(
         key: `due:${occurrence.id}`,
         type: 'due',
         title: 'Khoản định kỳ đến hạn',
-        message: `${occurrence.name} · ${occurrence.dueDate} · ${occurrence.amount.toLocaleString('vi-VN')} ₫`,
+        message: `${occurrence.name}, đến hạn ${occurrence.dueDate.split('-').reverse().join('/')}, ${occurrence.amount.toLocaleString('vi-VN')} ₫`,
         referenceId: occurrence.id,
       });
   for (const purpose of ledger.purposes) {

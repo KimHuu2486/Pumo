@@ -479,10 +479,7 @@ export function AccountPage({
             </button>
           ) : (
             <>
-              <p>
-                Tài khoản Google chưa có mật khẩu. Đặt mật khẩu bằng xác minh
-                OTP.
-              </p>
+              <p>Tài khoản Google chưa có mật khẩu.</p>
               <button className="secondary" onClick={onRecover}>
                 Đặt mật khẩu qua OTP
               </button>
@@ -499,8 +496,8 @@ export function AccountPage({
             <h2>Thiết bị đang đăng nhập</h2>
             <p className="session-card-subtitle">
               {sessionsLoading && activeSessions.length === 0
-                ? 'Đang tải danh sách phiên hoạt động…'
-                : `${activeSessions.length} thiết bị đang có phiên hợp lệ`}
+                ? 'Đang tải…'
+                : `${activeSessions.length} thiết bị`}
             </p>
           </div>
           <div className="session-header-actions">
@@ -609,8 +606,12 @@ export function AccountPage({
                           )}
                         </div>
                         <div className="session-device-meta">
-                          Đăng nhập: {formatSessionTime(session.createdAt)} ·
-                          Hết hạn: {formatSessionTime(session.expiresAt)}
+                          <span>
+                            Đăng nhập: {formatSessionTime(session.createdAt)}
+                          </span>
+                          <span>
+                            Hết hạn: {formatSessionTime(session.expiresAt)}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -695,7 +696,6 @@ export function AccountPage({
               />
             </Field>
             <p>
-              Ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.{' '}
               {apiMode
                 ? 'Sau khi lưu, mọi thiết bị sẽ bị đăng xuất.'
                 : 'Sau khi lưu, mọi phiên cục bộ sẽ bị thu hồi.'}

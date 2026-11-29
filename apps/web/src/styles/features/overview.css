@@ -160,7 +160,7 @@
 .alloc-seg {
   flex-basis: 0;
   min-width: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-chip);
   background: var(--c);
   transition:
     flex-grow 700ms var(--ease-out),
@@ -170,15 +170,17 @@
 }
 
 .alloc-seg:first-child {
-  border-radius: 10px 3px 3px 10px;
+  border-radius: var(--radius-control) var(--radius-chip) var(--radius-chip)
+    var(--radius-control);
 }
 
 .alloc-seg:last-child {
-  border-radius: 3px 10px 10px 3px;
+  border-radius: var(--radius-chip) var(--radius-control) var(--radius-control)
+    var(--radius-chip);
 }
 
 .alloc-seg:only-child {
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 
 .alloc-seg--free {
@@ -677,7 +679,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   background: var(--brand);
   color: var(--on-primary);
   flex: none;
@@ -726,7 +728,7 @@
   .alloc-list i {
     width: 12px;
     height: 12px;
-    border-radius: 3px;
+    border-radius: var(--radius-chip);
     background: var(--c);
     display: block;
   }
@@ -875,7 +877,7 @@
 .alloc-config-swatch {
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-chip);
   background: var(--c);
   flex: 0 0 auto;
 }

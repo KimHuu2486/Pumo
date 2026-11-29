@@ -47,7 +47,7 @@ export function LogoutScopeDialog({
 
   return (
     <Modal title="Đăng xuất" onClose={onClose}>
-      <p>Chọn phiên cần kết thúc. Dữ liệu tài chính vẫn được giữ.</p>
+      <p>Dữ liệu tài chính vẫn được giữ.</p>
       {failure && <p role="alert">{failure}</p>}
       <div className="dialog-actions">
         <button className="secondary" disabled={pending} onClick={onClose}>
@@ -146,7 +146,7 @@ export function ResetSandboxDialog({
             value={scenario}
             onChange={handleScenarioChange}
           >
-            <option value="default">Mặc định · 24 giao dịch</option>
+            <option value="default">Mặc định (24 giao dịch)</option>
             <option value="first-period">Kỳ đầu chờ cấp</option>
             <option value="rollover">Chuyển kỳ</option>
             <option value="expired-wallets">Ví hết hạn</option>

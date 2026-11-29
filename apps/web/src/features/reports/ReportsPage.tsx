@@ -252,7 +252,7 @@ export function ReportsPage({
           <strong className="money-positive">
             {formatMoney(report.income)}
           </strong>
-          <small className="drill-hint">Xem giao dịch thu →</small>
+          <small className="drill-hint">Xem giao dịch thu</small>
         </button>
         <button
           type="button"
@@ -264,22 +264,30 @@ export function ReportsPage({
           <strong className="money-negative">
             {formatMoney(report.expense)}
           </strong>
-          <small className="drill-hint">Xem giao dịch chi →</small>
+          <small className="drill-hint">Xem giao dịch chi</small>
         </button>
         <div className="report-net-card">
           <span className="caption">Chênh lệch Thu − Chi</span>
           <strong className="large-money">{formatMoney(report.net)}</strong>
-          <small className="caption">Không bao gồm chuyển nội bộ</small>
         </div>
       </section>
 
       {report.transactions.length === 0 &&
         report.income === 0 &&
         report.expense === 0 && (
-          <p className="empty-notice" role="status">
-            Không có giao dịch thu chi trong khoảng ngày này. Bạn có thể chọn
-            khoảng ngày khác ở góc trên.
-          </p>
+          <div className="empty-notice" role="status">
+            <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Open the report range picker from the empty state. @returns No value. */ () =>
+                  setRangeOpen(true)
+              }
+            >
+              Đổi khoảng ngày
+            </button>
+          </div>
         )}
 
       {hitEntryCap && (

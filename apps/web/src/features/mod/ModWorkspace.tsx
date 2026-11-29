@@ -62,8 +62,8 @@ function ActivityList({
                 /** Resolve display name. @param user Public user. @returns Match flag. */ (
                   user,
                 ) => user.id === event.accountId,
-              )?.name ?? event.accountId}{' '}
-              · {time(event.at)}
+              )?.name ?? event.accountId}
+              , {time(event.at)}
             </p>
             <InfoRows
               items={[
@@ -225,7 +225,7 @@ export function ModWorkspace({
       {view === 'activity' &&
         (apiMode ? (
           <p role="status" className="phase2-empty">
-            Nhật ký hoạt động người dùng đang chờ endpoint phía máy chủ.
+            Máy chủ chưa cung cấp nhật ký hoạt động.
           </p>
         ) : (
           <>
@@ -282,7 +282,7 @@ export function ModWorkspace({
       {view === 'alerts' &&
         (apiMode ? (
           <p role="status" className="phase2-empty">
-            Cảnh báo hành vi bất thường đang chờ endpoint phía máy chủ.
+            Máy chủ chưa cung cấp cảnh báo bất thường.
           </p>
         ) : (
           <div className="phase2-list">
@@ -300,7 +300,7 @@ export function ModWorkspace({
                     <article className="phase2-card" key={alert.id}>
                       <h2>Nhiều lần đăng nhập thất bại</h2>
                       <p>
-                        {user?.name ?? alert.accountId} · {time(alert.at)}
+                        {user?.name ?? alert.accountId}, {time(alert.at)}
                       </p>
                       <p>
                         Trạng thái:{' '}
@@ -392,8 +392,8 @@ export function ModWorkspace({
                         /** Resolve target name. @param user Public user. @returns Match flag. */ (
                           user,
                         ) => user.id === action.targetId,
-                      )?.name ?? action.targetId}{' '}
-                      · {time(action.at)}
+                      )?.name ?? action.targetId}
+                      , {time(action.at)}
                     </p>
                     <button
                       className="secondary"

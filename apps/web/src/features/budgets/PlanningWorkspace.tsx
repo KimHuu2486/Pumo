@@ -1024,10 +1024,7 @@ export function PlanningWorkspace({
             <Card className="legacy-goal">
               <div>
                 <h2>Khoản để dành chưa đặt mốc</h2>
-                <p className="caption">
-                  Chuyển khoản tích lũy cũ thành mục tiêu cụ thể để theo dõi
-                  tiến độ
-                </p>
+
                 <p className="large-money">
                   {formatMoney(ledger.legacyReservedGoalAmount)}
                 </p>
@@ -1151,7 +1148,7 @@ export function PlanningWorkspace({
                 <p className="caption">
                   Kỳ hiện tại: {formatDate(ledger.period.start)} –{' '}
                   {formatDate(ledger.period.end)}. Thay đổi áp dụng từ kỳ tiếp
-                  theo theo thứ tự ưu tiên bên dưới.
+                  theo.
                 </p>
                 <div className="phase2-list">{planItems.map(planRow)}</div>
               </>
@@ -1265,10 +1262,7 @@ export function PlanningWorkspace({
                 )}
               </>
             ) : (
-              <p className="muted">
-                Kiểm tra ảnh hưởng dự kiến trước khi xác nhận. Thao tác này chỉ
-                điều chỉnh phân bổ, không làm thay đổi số dư ví nguồn.
-              </p>
+              <p className="muted">Số dư ví nguồn không đổi.</p>
             )}
 
             {preview && (
@@ -1290,8 +1284,7 @@ export function PlanningWorkspace({
             )}
             {apiMode && !preview && mode !== 'process-period' && (
               <p className="caption">
-                Máy chủ sẽ kiểm tra điều kiện và cập nhật số liệu chính thức khi
-                bạn xác nhận.
+                Số liệu chính thức được cập nhật khi xác nhận.
               </p>
             )}
             {previewError && <p className="caption">{previewError}</p>}
@@ -1342,7 +1335,7 @@ export function PlanningWorkspace({
                 className={`phase2-badge ${goal.status === 'active' ? '' : 'phase2-badge--closed'}`}
               >
                 {goal.status === 'active'
-                  ? `Đang tích lũy · ${pct}%`
+                  ? `Đang tích lũy ${pct}%`
                   : goal.status === 'completed'
                     ? 'Đã hoàn thành'
                     : 'Đã hủy'}
@@ -1486,7 +1479,7 @@ export function PlanningWorkspace({
   function goalOption(goal: LedgerState['goals'][number]): JSX.Element {
     return (
       <option key={goal.id} value={goal.id}>
-        Mục tiêu · {goal.name}
+        Mục tiêu: {goal.name}
       </option>
     );
   }
@@ -1510,12 +1503,7 @@ export function PlanningWorkspace({
    */
   function periodPreview(): JSX.Element {
     if (apiMode) {
-      return (
-        <p>
-          Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu. Xem số thực
-          cấp trong lịch sử phân bổ.
-        </p>
-      );
+      return <p>Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu.</p>;
     }
     const candidate = applyFinance(ledger, command());
     return (
@@ -1541,8 +1529,8 @@ export function PlanningWorkspace({
             }
             return (
               <p key={row.id}>
-                {name}: dự kiến {formatMoney(row.planned ?? row.amount)} · thực
-                cấp {formatMoney(row.actual ?? row.amount)} · còn thiếu{' '}
+                {name}: dự kiến {formatMoney(row.planned ?? row.amount)}, thực
+                cấp {formatMoney(row.actual ?? row.amount)}, còn thiếu{' '}
                 {formatMoney(row.missing ?? 0)}
               </p>
             );
@@ -1614,8 +1602,8 @@ export function PlanningWorkspace({
           </p>
           {row.planned !== undefined && (
             <p>
-              Dự kiến: {formatMoney(row.planned)} · Thực cấp:{' '}
-              {formatMoney(row.actual ?? 0)} · Còn thiếu:{' '}
+              Dự kiến: {formatMoney(row.planned)}, thực cấp:{' '}
+              {formatMoney(row.actual ?? 0)}, còn thiếu:{' '}
               {formatMoney(row.missing ?? 0)}
             </p>
           )}
@@ -1656,7 +1644,7 @@ export function PlanningWorkspace({
         key={`${row.targetType}:${row.targetId}`}
       >
         <legend>
-          Ưu tiên #{index + 1} · {name}
+          Ưu tiên {index + 1}: {name}
         </legend>
         <div className="plan-row-controls">
           <label className="plan-row-amount">

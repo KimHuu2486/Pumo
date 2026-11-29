@@ -198,7 +198,7 @@ export function ScheduleDialog({
                     item,
                   ) => (
                     <option key={item.id} value={`goal:${item.id}`}>
-                      Mục tiêu · {item.name}
+                      Mục tiêu: {item.name}
                     </option>
                   ),
                 )}
@@ -254,9 +254,7 @@ export function ScheduleDialog({
             </select>
           </Field>
         </div>
-        <p className="muted">
-          Lịch chỉ là dự kiến. Không tự trừ tiền khi đến hạn.
-        </p>
+        <p className="muted">Không tự trừ tiền khi đến hạn.</p>
         {error && (
           <p role="alert" className="field-error">
             {error}

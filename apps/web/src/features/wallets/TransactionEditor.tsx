@@ -321,7 +321,7 @@ export function TransactionEditor({
   function goalOption(goal: LedgerState['goals'][number]): JSX.Element {
     return (
       <option key={goal.id} value={`goal:${goal.id}`}>
-        Mục tiêu · {goal.name} ({formatMoney(goal.held)})
+        Mục tiêu: {goal.name} ({formatMoney(goal.held)})
       </option>
     );
   }

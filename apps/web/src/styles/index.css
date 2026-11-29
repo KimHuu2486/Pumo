@@ -13,3 +13,4 @@
 @import './features/wallets.css' layer(features);
 @import './features/planning.css' layer(features);
 @import './features/pumi.css' layer(features);
+@import './features/pages.css' layer(features);

@@ -108,7 +108,7 @@ export function ReportComparison({
             Chênh lệch chi: {formatMoney(current.expense - previous.expense)}
             {previous.expense > 0
               ? ` (${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(((current.expense - previous.expense) / previous.expense) * 100)}%)`
-              : ' · Kỳ gốc bằng 0, không tính tỷ lệ'}
+              : ', kỳ gốc bằng 0 nên không tính tỷ lệ'}
           </p>
         </div>
       )}

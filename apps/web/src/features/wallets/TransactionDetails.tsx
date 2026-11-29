@@ -75,7 +75,7 @@ export function TransactionDetails({
         <div>
           <dt>Thời điểm</dt>
           <dd>
-            {formatDate(transaction.occurredAt)} ·{' '}
+            {formatDate(transaction.occurredAt)},{' '}
             {transaction.occurredAt.slice(11, 16)}
           </dd>
         </div>
