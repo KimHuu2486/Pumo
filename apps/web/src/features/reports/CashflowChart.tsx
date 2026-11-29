@@ -1,166 +1,342 @@
-/** Purpose: Draw cumulative report series with responsive axes and accessible pointer/keyboard inspection. Input: derived report intervals. Output: SVG chart and exact data table. */
+/** Purpose: Draw two-mode (period and date-range) cumulative cashflow charts with direct labels, interactive crosshair and accessible data table. */
 import { useEffect, useId, useRef, useState } from 'react';
-import type { JSX, KeyboardEvent, PointerEvent } from 'react';
+import type { CSSProperties, JSX, KeyboardEvent, PointerEvent } from 'react';
 import { formatMoney } from '../../app/domain/money';
 import { getReport } from '../../app/domain/prototype-selectors';
+import { niceMoneyTicks } from './chart-scale';
 import { createMonotonePath } from './monotone-path';
+
 type Report = ReturnType<typeof getReport>;
-interface TrendProps {
-  report: Report;
-  overview?: boolean;
+
+export interface CashflowPeriodContext {
+  start: string;
+  end: string;
+  today: string;
+  limitTotal: number;
 }
-/** Format a ledger date without timezone conversion. @param date ISO date. @param year Whether to include the year. @returns Display date. */
+
+export interface TrendProps {
+  report: Report;
+  variant?: 'period' | 'range';
+  period?: CashflowPeriodContext;
+  intro?: boolean;
+}
+
+const millionFormatter = new Intl.NumberFormat('vi-VN', {
+  maximumFractionDigits: 2,
+});
+
+const numberFormatter = new Intl.NumberFormat('vi-VN', {
+  maximumFractionDigits: 0,
+});
+
+/** Format a YYYY-MM-DD date as DD/MM or DD/MM/YYYY without timezone drift.
+ * @param date ISO date string.
+ * @param year Whether to append the four-digit year.
+ * @returns Compact Vietnamese date label.
+ */
 function chartDate(date: string, year = false): string {
   return `${date.slice(8, 10)}/${date.slice(5, 7)}${year ? `/${date.slice(0, 4)}` : ''}`;
 }
-/** Describe the actual report period. @param intervals Ordered report intervals. @returns Compact date range or empty text. */
-function chartRange(intervals: Report['intervals']): string {
-  const first = intervals[0]?.from;
-  const last = intervals.at(-1)?.to;
-  if (!first || !last) return '';
-  if (first === last) return chartDate(first);
-  if (first.slice(0, 7) === last.slice(0, 7))
-    return `${first.slice(8, 10)}–${chartDate(last)}`;
-  const includeYear = first.slice(0, 4) !== last.slice(0, 4);
-  return `${chartDate(first, includeYear)}–${chartDate(last, includeYear)}`;
+
+/** Format a VND amount in millions for compact Y-axis ticks and direct endpoint labels.
+ * @param value Whole VND amount.
+ * @returns Localized million string (e.g. "2,45" or "0").
+ */
+function formatMillions(value: number): string {
+  if (value === 0) return '0';
+  return millionFormatter.format(value / 1_000_000);
 }
-/** Choose a readable money-axis step from the actual maximum. @param maximum Largest cumulative value. @returns Positive step using one, two, or five times a power of ten. */
-function chartStep(maximum: number): number {
-  const rawStep = (maximum || 1000) / 5;
-  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
-  const fraction = rawStep / magnitude;
-  return Math.max(
-    1,
-    (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) *
-      magnitude,
-  );
+
+/** Compute whole UTC calendar days between two YYYY-MM-DD dates.
+ * @param start Start ISO date.
+ * @param end End ISO date.
+ * @returns Day difference (end - start).
+ */
+function diffDays(start: string, end: string): number {
+  return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
 }
-/** Draw income/expense totals accumulated from the selected range start. @param props Derived report and layout. @returns Responsive chart with a single keyboard selection and exact data table. */
+
+/** Add whole calendar days to a YYYY-MM-DD date string.
+ * @param iso Base ISO date.
+ * @param days Days to add.
+ * @returns Resulting YYYY-MM-DD date string.
+ */
+function addDays(iso: string, days: number): string {
+  return new Date(Date.parse(iso) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** Render cumulative income and expense series in period or custom date-range mode.
+ * @param props Derived report, chart variant, optional period metadata and intro animation flag.
+ * @returns Accessible SVG chart, floating tooltip and collapsible data table.
+ */
 export function CashflowChart({
   report,
-  overview = false,
+  variant = 'range',
+  period,
+  intro = false,
 }: TrendProps): JSX.Element {
   const id = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const [canvasWidth, setCanvasWidth] = useState<number | null>(null);
+  const [stageWidth, setStageWidth] = useState<number>(640);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+
   useEffect(
-    /** Measure the rendered chart so ticks keep readable spacing. @returns Observer cleanup. */ () => {
-      const container = containerRef.current;
-      if (!container) return;
-      const observer = new ResizeObserver(observeSize);
-      /** Read the available chart content width. @param entries Resize measurements. @returns Nothing. */
-      function observeSize(entries: ResizeObserverEntry[]): void {
-        const entry = entries[0];
-        if (entry) setCanvasWidth(entry.contentRect.width);
-      }
-      observer.observe(container);
-      return /** Release the chart observer. @returns Nothing. */ () =>
+    /** Observe stage width so ticks and tooltip positioning stay responsive. @returns ResizeObserver cleanup. */ () => {
+      const node = stageRef.current;
+      if (!node || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(
+        /** Capture latest container width. @param entries Resize measurements. @returns Nothing. */ (
+          entries,
+        ) => {
+          const width = entries[0]?.contentRect.width;
+          if (width && width > 0) setStageWidth(width);
+        },
+      );
+      observer.observe(node);
+      return /** Disconnect chart resize observer. @returns Nothing. */ () =>
         observer.disconnect();
     },
     [],
   );
-  const width = Math.max(canvasWidth ?? (overview ? 1000 : 740), 180);
-  const compact = width < 520;
-  const height = compact ? 220 : 216;
-  const left = 56;
-  const right = width - 14;
-  const top = 20;
-  const bottom = height - 34;
-  const lastIndex = report.intervals.length - 1;
+
+  const isPeriod = variant === 'period' && Boolean(period);
+  const plotted =
+    isPeriod && period
+      ? report.intervals.filter(
+          /** Keep intervals up through today in period mode. @param item Daily report interval. @returns True when on or before today. */ (
+            item,
+          ) => item.from <= period.today,
+        )
+      : report.intervals;
+  const intervals = plotted.length > 0 ? plotted : report.intervals;
+  const lastIndex = intervals.length - 1;
   const activeIndex = Math.max(
     0,
-    Math.min(selectedIndex ?? lastIndex, lastIndex),
+    Math.min(selectedIndex ?? lastIndex, Math.max(0, lastIndex)),
   );
-  const activeInterval = report.intervals[activeIndex];
-  const isInspecting = selectedIndex !== null && (isHovered || isFocused);
-  const range = chartRange(report.intervals);
-  let maximum = 0;
-  for (const interval of report.intervals)
-    maximum = Math.max(
-      maximum,
-      interval.cumulativeIncome,
-      interval.cumulativeExpense,
+  const activeInterval = intervals[activeIndex];
+  const isInspecting =
+    selectedIndex !== null &&
+    (isHovered || isFocused) &&
+    Boolean(activeInterval);
+
+  const width = Math.max(Math.round(stageWidth), 280);
+  const compact = width < 460;
+  const height = compact ? 236 : 254;
+  const marginLeft = 36;
+  const marginRight = compact ? 68 : 88;
+  const marginTop = 16;
+  const marginBottom = 26;
+  const innerWidth = Math.max(120, width - marginLeft - marginRight);
+  const innerHeight = height - marginTop - marginBottom;
+
+  let peakValue = 0;
+  for (const item of intervals) {
+    peakValue = Math.max(
+      peakValue,
+      item.cumulativeIncome,
+      item.cumulativeExpense,
     );
-  const step = chartStep(maximum);
-  const tickCount = Math.ceil((maximum * 1.1 || 1000) / step);
-  const ceiling = tickCount * step;
-  const dateTickCount = Math.min(
-    report.intervals.length,
-    compact ? (width < 360 ? 3 : 4) : width < 760 ? 4 : 5,
+  }
+  if (isPeriod && period && period.limitTotal > 0) {
+    peakValue = Math.max(peakValue, period.limitTotal);
+  }
+  const yTicks = niceMoneyTicks(peakValue);
+  const yMax = yTicks[yTicks.length - 1] ?? 100_000;
+
+  const periodTotalDays =
+    isPeriod && period ? Math.max(1, diffDays(period.start, period.end)) : 1;
+
+  /** Map a plotted interval index to its SVG x coordinate.
+   * @param index Index inside intervals.
+   * @returns Horizontal SVG coordinate.
+   */
+  function xAt(index: number): number {
+    if (isPeriod && period) {
+      const day = intervals[index]?.from ?? period.start;
+      const offset = Math.max(
+        0,
+        Math.min(periodTotalDays, diffDays(period.start, day)),
+      );
+      return marginLeft + (offset / periodTotalDays) * innerWidth;
+    }
+    return marginLeft + (index / Math.max(1, lastIndex)) * innerWidth;
+  }
+
+  /** Map a calendar date string inside the current period to its SVG x coordinate.
+   * @param iso Date string YYYY-MM-DD.
+   * @returns Horizontal SVG coordinate.
+   */
+  function xForPeriodDate(iso: string): number {
+    if (!period) return marginLeft;
+    const offset = Math.max(
+      0,
+      Math.min(periodTotalDays, diffDays(period.start, iso)),
+    );
+    return marginLeft + (offset / periodTotalDays) * innerWidth;
+  }
+
+  /** Map a VND value to its SVG y coordinate.
+   * @param value Amount in VND.
+   * @returns Vertical SVG coordinate.
+   */
+  function yAt(value: number): number {
+    return marginTop + innerHeight - (value / yMax) * innerHeight;
+  }
+
+  const incomePoints = intervals.map(
+    /** Convert daily cumulative income to SVG point. @param item Interval. @param idx Index. @returns SVG coordinate. */ (
+      item,
+      idx,
+    ) => ({ x: xAt(idx), y: yAt(item.cumulativeIncome) }),
   );
+  const expensePoints = intervals.map(
+    /** Convert daily cumulative expense to SVG point. @param item Interval. @param idx Index. @returns SVG coordinate. */ (
+      item,
+      idx,
+    ) => ({ x: xAt(idx), y: yAt(item.cumulativeExpense) }),
+  );
+
+  const incomePath = createMonotonePath(incomePoints);
+  const expensePath = createMonotonePath(expensePoints);
+  const firstX = incomePoints[0]?.x ?? marginLeft;
+  const lastX = incomePoints[incomePoints.length - 1]?.x ?? marginLeft;
+  const baselineY = yAt(0);
+  const incomeAreaPath =
+    incomePath && incomePoints.length > 0
+      ? `${incomePath} L${lastX},${baselineY} L${firstX},${baselineY} Z`
+      : '';
+
+  const lastInterval = intervals[lastIndex];
+  let yIncomeEnd = lastInterval
+    ? yAt(lastInterval.cumulativeIncome)
+    : baselineY;
+  let yExpenseEnd = lastInterval
+    ? yAt(lastInterval.cumulativeExpense)
+    : baselineY;
+  if (Math.abs(yIncomeEnd - yExpenseEnd) < 24) {
+    const mid = (yIncomeEnd + yExpenseEnd) / 2;
+    if (yIncomeEnd <= yExpenseEnd) {
+      yIncomeEnd = Math.max(marginTop + 10, mid - 12);
+      yExpenseEnd = Math.min(marginTop + innerHeight - 4, mid + 12);
+    } else {
+      yExpenseEnd = Math.max(marginTop + 10, mid - 12);
+      yIncomeEnd = Math.min(marginTop + innerHeight - 4, mid + 12);
+    }
+  }
+
+  const xTickCount = compact ? 4 : 5;
+  const xTicks: { key: string; x: number; label: string }[] = [];
+  if (isPeriod && period) {
+    for (let t = 0; t < xTickCount; t += 1) {
+      const dayOffset = Math.round((t / (xTickCount - 1)) * periodTotalDays);
+      const iso = addDays(period.start, dayOffset);
+      xTicks.push({
+        key: iso,
+        x: xForPeriodDate(iso),
+        label: chartDate(iso),
+      });
+    }
+  } else if (intervals.length > 0) {
+    const count = Math.min(intervals.length, xTickCount);
+    for (let t = 0; t < count; t += 1) {
+      const idx =
+        count === 1
+          ? 0
+          : Math.round((t / (count - 1)) * Math.max(0, lastIndex));
+      const item = intervals[idx];
+      if (item) {
+        xTicks.push({
+          key: `${item.from}-${idx}`,
+          x: xAt(idx),
+          label: chartDate(item.from),
+        });
+      }
+    }
+  }
+
+  const todayX = isPeriod && period ? xForPeriodDate(period.today) : null;
+  const futureWidth =
+    todayX !== null ? Math.max(0, marginLeft + innerWidth - todayX) : 0;
+  const showLimit = isPeriod && period && period.limitTotal > 0;
+  const limitY = showLimit && period ? yAt(period.limitTotal) : null;
+
   const selectedDate = activeInterval
-    ? activeInterval.from === activeInterval.to
-      ? `Ngày ${chartDate(activeInterval.from, true)}`
-      : `${chartDate(activeInterval.from, true)} – ${chartDate(activeInterval.to, true)}`
+    ? `Ngày ${chartDate(activeInterval.from, true)}`
     : '';
   const selectedSummary = activeInterval
-    ? `${selectedDate}; Trong ngày: Thu ${formatMoney(activeInterval.income)}; Chi ${formatMoney(activeInterval.expense)}; Lũy kế: Thu ${formatMoney(activeInterval.cumulativeIncome)}; Chi ${formatMoney(activeInterval.cumulativeExpense)}`
+    ? `${selectedDate}; Thu ngày ${formatMoney(activeInterval.income)}; Chi ngày ${formatMoney(activeInterval.expense)}; Cộng dồn Thu ${formatMoney(activeInterval.cumulativeIncome)}; Chi ${formatMoney(activeInterval.cumulativeExpense)}`
     : 'Chưa có số liệu';
-  const markerIndices =
-    isInspecting && activeIndex !== lastIndex
-      ? [lastIndex, activeIndex]
-      : [lastIndex];
-  /** Convert an interval index to a horizontal coordinate. @param index Interval index. @returns SVG x coordinate. */
-  function x(index: number): number {
-    return left + (index * (right - left)) / Math.max(lastIndex, 1);
-  }
-  /** Convert a monetary total to a vertical coordinate. @param value Monetary total. @returns SVG y coordinate. */
-  function y(value: number): number {
-    return bottom - (value / ceiling) * (bottom - top);
-  }
-  /** Interpolate every cumulative daily point without overshoot. @param type Cumulative income or expense. @returns Shape-preserving SVG path. */
-  function seriesPath(type: 'cumulativeIncome' | 'cumulativeExpense'): string {
-    return createMonotonePath(
-      report.intervals.map(
-        /** Map one day to one plotted point. @param interval Daily totals. @param index Day index. @returns Coordinate pair. */ (
-          interval,
-          index,
-        ) => ({ x: x(index), y: y(interval[type]) }),
-      ),
-    );
-  }
-  const incomePath = seriesPath('cumulativeIncome');
-  const expensePath = seriesPath('cumulativeExpense');
-  /** Select the date nearest a pointer, preserving vertical touch scrolling. @param event Pointer position in the chart. @returns Nothing. */
+
+  /** Select the nearest plotted interval to the pointer horizontal position.
+   * @param event Pointer move or pointer down event.
+   * @returns Nothing.
+   */
   function selectPointer(event: PointerEvent<HTMLDivElement>): void {
     const bounds = svgRef.current?.getBoundingClientRect();
-    if (!bounds || !bounds.width || lastIndex < 0) return;
-    const position = ((event.clientX - bounds.left) / bounds.width) * width;
+    if (!bounds || bounds.width <= 0 || lastIndex < 0) return;
+    const vx = ((event.clientX - bounds.left) / bounds.width) * width;
+    let bestIndex = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i <= lastIndex; i += 1) {
+      const dist = Math.abs(xAt(i) - vx);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIndex = i;
+      }
+    }
     setIsHovered(true);
-    setSelectedIndex(
-      Math.max(
-        0,
-        Math.min(
-          lastIndex,
-          Math.round(((position - left) / (right - left)) * lastIndex),
-        ),
-      ),
-    );
+    setSelectedIndex(bestIndex);
   }
-  /** Focus the shared chart control and inspect a clicked or touched day. @param event Pointer press. @returns Nothing. */
+
+  /** Focus the chart region and inspect the tapped day.
+   * @param event Pointer down event.
+   * @returns Nothing.
+   */
   function handlePointerDown(event: PointerEvent<HTMLDivElement>): void {
     event.currentTarget.focus({ preventScroll: true });
     selectPointer(event);
   }
-  /** Reveal the current date when keyboard focus enters the chart. @returns Nothing. */
+
+  /** Enable keyboard inspection starting from the latest day.
+   * @returns Nothing.
+   */
   function handleFocus(): void {
     setIsFocused(true);
     if (selectedIndex === null && lastIndex >= 0) setSelectedIndex(lastIndex);
   }
-  /** Keep keyboard inspection visible only while the chart retains focus. @returns Nothing. */
+
+  /** Clear keyboard inspection when focus leaves.
+   * @returns Nothing.
+   */
   function handleBlur(): void {
     setIsFocused(false);
   }
-  /** End pointer inspection while preserving an active keyboard or touch selection. @returns Nothing. */
+
+  /** Clear pointer hover tooltip when pointer exits.
+   * @returns Nothing.
+   */
   function handlePointerLeave(): void {
     setIsHovered(false);
   }
-  /** Navigate dates through one tab stop. @param event Arrow, Home, or End keyboard input. @returns Nothing. */
+
+  /** Move selected date using arrow, Home, End or Escape keys.
+   * @param event Keyboard event.
+   * @returns Nothing.
+   */
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Escape') {
+      setIsHovered(false);
+      setIsFocused(false);
+      setSelectedIndex(null);
+      return;
+    }
     let next = activeIndex;
     switch (event.key) {
       case 'ArrowLeft':
@@ -181,270 +357,327 @@ export function CashflowChart({
         return;
     }
     event.preventDefault();
-    if (lastIndex >= 0)
+    if (lastIndex >= 0) {
+      setIsFocused(true);
       setSelectedIndex(Math.max(0, Math.min(lastIndex, next)));
+    }
   }
+
+  const activeX = activeInterval ? xAt(activeIndex) : marginLeft;
+  const tipLeft =
+    activeX + 216 <= width ? activeX + 14 : Math.max(4, activeX - 210);
+  const tipTop = activeInterval
+    ? Math.max(
+        4,
+        Math.min(
+          height - 110,
+          Math.min(
+            yAt(activeInterval.cumulativeIncome),
+            yAt(activeInterval.cumulativeExpense),
+          ) - 24,
+        ),
+      )
+    : 8;
+
+  const heading = isPeriod
+    ? 'Thu và chi cộng dồn trong kỳ'
+    : 'Thu và chi cộng dồn';
+
   return (
-    <section className={`card trend-card ${overview ? 'overview-chart' : ''}`}>
-      <div className="chart-heading">
-        <h2>
-          {overview ? 'Biến động thu chi' : 'Biến động thu/chi'}
-          {range ? ` · ${range}` : ''}
-        </h2>
-        {overview && (
-          <span className="caption chart-context">
-            Lũy kế trong kỳ · Nghìn ₫
-          </span>
-        )}
-        <div className="chart-legend">
+    <section className="cashflow-panel" aria-labelledby={`${id}-heading`}>
+      <div className="cashflow-head">
+        <div>
+          <h2 id={`${id}-heading`}>{heading}</h2>
+          <p className="cashflow-unit">Đơn vị: triệu đồng</p>
+        </div>
+        <div className="cashflow-legend" aria-hidden="true">
           <span>
-            <i className="income-dot" />
+            <i
+              className="cashflow-sw"
+              style={{ '--c': 'var(--chart-series-income)' } as CSSProperties}
+            />
             Thu
           </span>
           <span>
-            <i className="expense-dot" />
+            <i
+              className="cashflow-sw"
+              style={{ '--c': 'var(--chart-series-expense)' } as CSSProperties}
+            />
             Chi
           </span>
+          {showLimit && (
+            <span>
+              <i className="cashflow-sw-dash" />
+              Tổng hạn mức
+            </span>
+          )}
         </div>
       </div>
-      {!overview && (
-        <>
-          <p className="caption">Lũy kế trong kỳ</p>
-          <p className="chart-unit caption">Nghìn ₫</p>
-        </>
-      )}
-      <div className="chart-inspection-layout">
-        <div
-          ref={containerRef}
-          className="chart-interaction"
-          tabIndex={lastIndex >= 0 ? 0 : -1}
-          role="slider"
-          aria-label="Biểu đồ thu chi lũy kế trong kỳ"
-          aria-orientation="horizontal"
-          aria-valuemin={1}
-          aria-valuemax={Math.max(1, report.intervals.length)}
-          aria-valuenow={activeIndex + 1}
-          aria-valuetext={selectedSummary}
-          aria-disabled={lastIndex < 0}
-          aria-describedby={`${id}-keyboard-hint`}
-          onPointerMove={selectPointer}
-          onPointerDown={handlePointerDown}
-          onPointerLeave={handlePointerLeave}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-        >
-          <svg
-            ref={svgRef}
-            className={`trend-svg ${compact ? 'compact-chart' : ''}`}
-            style={{ height }}
-            viewBox={`0 0 ${width} ${height}`}
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient id={`${id}-income`} x1="0" y1="0" x2="0" y2="1">
-                <stop
-                  offset="0%"
-                  stopColor="var(--chart-income-fill-start)"
-                  stopOpacity=".17"
-                />
-                <stop
-                  offset="100%"
-                  stopColor="var(--chart-income-fill-end)"
-                  stopOpacity=".08"
-                />
-              </linearGradient>
-              <linearGradient id={`${id}-expense`} x1="0" y1="0" x2="0" y2="1">
-                <stop
-                  offset="0%"
-                  stopColor="var(--chart-expense-fill-start)"
-                  stopOpacity=".27"
-                />
-                <stop
-                  offset="100%"
-                  stopColor="var(--chart-expense-fill-end)"
-                  stopOpacity=".15"
-                />
-              </linearGradient>
-            </defs>
-            {Array.from(
-              { length: tickCount + 1 },
-              /** Draw one actual-scale money tick. @param _unused Unused entry. @param index Tick index. @returns Grid and monetary label in thousands. */ (
-                _unused,
-                index,
-              ) => (
-                <g key={index}>
-                  <line
-                    x1={left}
-                    x2={right}
-                    y1={y(index * step)}
-                    y2={y(index * step)}
-                    stroke="var(--chart-grid)"
-                  />
-                  <text x={left - 10} y={y(index * step) + 5} textAnchor="end">
-                    {new Intl.NumberFormat('vi-VN', {
-                      maximumFractionDigits: 3,
-                    }).format((index * step) / 1000)}
-                  </text>
-                </g>
-              ),
-            )}
-            {lastIndex >= 0 && (
-              <>
-                <path
-                  data-area="expense"
-                  d={`${expensePath} L${x(lastIndex)},${bottom} L${left},${bottom} Z`}
-                  fill={`url(#${id}-expense)`}
-                />
-                <path
-                  data-area="income"
-                  d={`${incomePath} L${x(lastIndex)},${bottom} L${left},${bottom} Z`}
-                  fill={`url(#${id}-income)`}
-                />
-                <path
-                  data-series="income"
-                  data-points={report.intervals.length}
-                  d={incomePath}
-                  fill="none"
-                  stroke="var(--chart-income)"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                />
-                <path
-                  data-series="expense"
-                  data-points={report.intervals.length}
-                  d={expensePath}
-                  fill="none"
-                  stroke="var(--chart-expense)"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                />
-                {isInspecting && (
-                  <line
-                    data-chart-crosshair={activeIndex + 1}
-                    x1={x(activeIndex)}
-                    x2={x(activeIndex)}
-                    y1={top}
-                    y2={bottom}
-                    stroke="var(--chart-crosshair)"
-                    strokeDasharray="3 4"
-                  />
-                )}
-                {markerIndices.map(
-                  /** Mark only the end and inspected day. @param index Daily interval index. @returns Distinct series markers. */ (
-                    index,
-                  ) => (
-                    <g key={index} data-chart-point={index + 1}>
-                      <circle
-                        cx={x(index)}
-                        cy={y(report.intervals[index]?.cumulativeIncome ?? 0)}
-                        r="5"
-                        fill="var(--chart-income)"
-                        stroke="var(--surface-card)"
-                        strokeWidth="2"
-                      />
-                      <rect
-                        x={x(index) - 5}
-                        y={
-                          y(report.intervals[index]?.cumulativeExpense ?? 0) - 5
-                        }
-                        width="10"
-                        height="10"
-                        fill="var(--chart-expense)"
-                        stroke="var(--surface-card)"
-                        strokeWidth="2"
-                      />
-                    </g>
-                  ),
-                )}
-              </>
-            )}
-            {Array.from(
-              { length: dateTickCount },
-              /** Space date labels evenly while preserving all plotted days. @param _unused Unused entry. @param tick Tick index. @returns Date label. */ (
-                _unused,
-                tick,
-              ) => {
-                const index = Math.round(
-                  (tick * lastIndex) / Math.max(dateTickCount - 1, 1),
-                );
-                const interval = report.intervals[index];
-                return interval ? (
-                  <text
-                    key={interval.from}
-                    x={x(index)}
-                    y={height - 9}
-                    textAnchor={tick === dateTickCount - 1 ? 'end' : 'middle'}
-                  >
-                    {chartDate(interval.from)}
-                  </text>
-                ) : null;
-              },
-            )}
-          </svg>
-        </div>
-        <div className="chart-inspector">
-          {isInspecting && activeInterval ? (
-            <div className="chart-selection">
-              <strong className="chart-selection-date">{selectedDate}</strong>
-              <div className="chart-selection-group">
-                <strong>Trong ngày</strong>
-                <span className="chart-selection-values">
-                  <span>
-                    <i className="income-dot" aria-hidden="true" />
-                    Thu: {formatMoney(activeInterval.income)}
-                  </span>
-                  <span>
-                    <i className="expense-dot" aria-hidden="true" />
-                    Chi: {formatMoney(activeInterval.expense)}
-                  </span>
-                </span>
-              </div>
-              <div className="chart-selection-group">
-                <strong>Lũy kế</strong>
-                <span className="chart-cumulative-values">
-                  <span>
-                    <i className="income-dot" aria-hidden="true" />
-                    Thu: {formatMoney(activeInterval.cumulativeIncome)}
-                  </span>
-                  <span>
-                    <i className="expense-dot" aria-hidden="true" />
-                    Chi: {formatMoney(activeInterval.cumulativeExpense)}
-                  </span>
-                </span>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
-      <p id={`${id}-keyboard-hint`} className="chart-keyboard-hint">
-        Dùng phím mũi tên để chọn ngày, Home về ngày đầu, End đến ngày cuối. Có
-        thể chạm hoặc rê chuột để xem thu chi.
-      </p>
-      <span
-        className="chart-keyboard-hint"
-        aria-live="polite"
-        aria-atomic="true"
+
+      <div
+        ref={stageRef}
+        className="cashflow-stage"
+        tabIndex={lastIndex >= 0 ? 0 : -1}
+        role="slider"
+        aria-label="Biểu đồ thu và chi cộng dồn. Dùng phím mũi tên để xem từng ngày."
+        aria-orientation="horizontal"
+        aria-valuemin={1}
+        aria-valuemax={Math.max(1, intervals.length)}
+        aria-valuenow={activeIndex + 1}
+        aria-valuetext={selectedSummary}
+        aria-disabled={lastIndex < 0}
+        onPointerMove={selectPointer}
+        onPointerDown={handlePointerDown}
+        onPointerLeave={handlePointerLeave}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
       >
+        <svg
+          ref={svgRef}
+          className="cashflow-svg"
+          viewBox={`0 0 ${width} ${height}`}
+          aria-hidden="true"
+        >
+          {isPeriod && todayX !== null && futureWidth > 0 && (
+            <rect
+              className="cashflow-future"
+              x={todayX}
+              y={marginTop}
+              width={futureWidth}
+              height={innerHeight}
+            />
+          )}
+
+          {yTicks.map(
+            /** Render one horizontal gridline and million-VND Y tick label. @param tick Tick value in VND. @returns SVG gridline group. */ (
+              tick,
+            ) => (
+              <g key={tick}>
+                <line
+                  className="cashflow-grid-line"
+                  x1={marginLeft}
+                  x2={marginLeft + innerWidth}
+                  y1={yAt(tick)}
+                  y2={yAt(tick)}
+                />
+                <text
+                  className="cashflow-axis-t"
+                  x={marginLeft - 8}
+                  y={yAt(tick) + 4}
+                  textAnchor="end"
+                >
+                  {formatMillions(tick)}
+                </text>
+              </g>
+            ),
+          )}
+
+          {xTicks.map(
+            /** Render one X-axis calendar date tick label. @param tick Tick coordinate and label. @returns SVG text element. */ (
+              tick,
+            ) => (
+              <text
+                key={tick.key}
+                className="cashflow-axis-t"
+                x={tick.x}
+                y={height - 6}
+                textAnchor="middle"
+              >
+                {tick.label}
+              </text>
+            ),
+          )}
+
+          {showLimit && limitY !== null && period && (
+            <>
+              <line
+                className="cashflow-limit"
+                x1={marginLeft}
+                x2={marginLeft + innerWidth}
+                y1={limitY}
+                y2={limitY}
+              />
+              <text
+                className="cashflow-end-s"
+                x={marginLeft + innerWidth + 8}
+                y={limitY + 4}
+              >
+                Hạn mức {formatMillions(period.limitTotal)}
+              </text>
+            </>
+          )}
+
+          {isPeriod && todayX !== null && (
+            <>
+              <line
+                className="cashflow-today-line"
+                x1={todayX}
+                x2={todayX}
+                y1={marginTop}
+                y2={marginTop + innerHeight}
+              />
+              <text
+                className="cashflow-axis-t"
+                x={
+                  todayX + 54 <= marginLeft + innerWidth
+                    ? todayX + 6
+                    : todayX - 6
+                }
+                y={marginTop + 12}
+                textAnchor={
+                  todayX + 54 <= marginLeft + innerWidth ? 'start' : 'end'
+                }
+              >
+                Hôm nay
+              </text>
+            </>
+          )}
+
+          {incomeAreaPath && (
+            <path
+              className={`cashflow-area${intro ? ' is-draw' : ''}`}
+              d={incomeAreaPath}
+              fill="var(--chart-series-income)"
+            />
+          )}
+
+          {incomePath && (
+            <path
+              className={`cashflow-ln${intro ? ' is-draw' : ''}`}
+              pathLength={intro ? 1 : undefined}
+              d={incomePath}
+              stroke="var(--chart-series-income)"
+            />
+          )}
+
+          {expensePath && (
+            <path
+              className={`cashflow-ln${intro ? ' is-draw' : ''}`}
+              pathLength={intro ? 1 : undefined}
+              d={expensePath}
+              stroke="var(--chart-series-expense)"
+            />
+          )}
+
+          {lastInterval && (
+            <>
+              <circle
+                className="cashflow-mk"
+                cx={lastX}
+                cy={yAt(lastInterval.cumulativeIncome)}
+                r={4.5}
+                fill="var(--chart-series-income)"
+              />
+              <circle
+                className="cashflow-mk"
+                cx={lastX}
+                cy={yAt(lastInterval.cumulativeExpense)}
+                r={4.5}
+                fill="var(--chart-series-expense)"
+              />
+              <text className="cashflow-end-t" x={lastX + 8} y={yIncomeEnd + 4}>
+                Thu {formatMillions(lastInterval.cumulativeIncome)}
+              </text>
+              <text
+                className="cashflow-end-t"
+                x={lastX + 8}
+                y={yExpenseEnd + 4}
+              >
+                Chi {formatMillions(lastInterval.cumulativeExpense)}
+              </text>
+            </>
+          )}
+
+          {isInspecting && activeInterval && (
+            <g>
+              <line
+                className="cashflow-xh"
+                x1={activeX}
+                x2={activeX}
+                y1={marginTop}
+                y2={marginTop + innerHeight}
+              />
+              <circle
+                className="cashflow-mk"
+                cx={activeX}
+                cy={yAt(activeInterval.cumulativeIncome)}
+                r={5}
+                fill="var(--chart-series-income)"
+              />
+              <circle
+                className="cashflow-mk"
+                cx={activeX}
+                cy={yAt(activeInterval.cumulativeExpense)}
+                r={5}
+                fill="var(--chart-series-expense)"
+              />
+            </g>
+          )}
+        </svg>
+
+        {isInspecting && activeInterval && (
+          <div
+            className="cashflow-tip"
+            role="presentation"
+            style={{ left: tipLeft, top: tipTop }}
+          >
+            <strong>{selectedDate}</strong>
+            <div className="cashflow-tip-row">
+              <span>
+                <i
+                  className="cashflow-tip-dot"
+                  style={
+                    { '--c': 'var(--chart-series-income)' } as CSSProperties
+                  }
+                />
+                Thu ngày
+              </span>
+              <span>{numberFormatter.format(activeInterval.income)}</span>
+            </div>
+            <div className="cashflow-tip-row">
+              <span>
+                <i
+                  className="cashflow-tip-dot"
+                  style={
+                    { '--c': 'var(--chart-series-expense)' } as CSSProperties
+                  }
+                />
+                Chi ngày
+              </span>
+              <span>{numberFormatter.format(activeInterval.expense)}</span>
+            </div>
+            <div className="cashflow-tip-row cashflow-tip-row--cum">
+              <span>Cộng dồn</span>
+              <span>
+                {numberFormatter.format(activeInterval.cumulativeIncome)} /{' '}
+                {numberFormatter.format(activeInterval.cumulativeExpense)}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
         {isInspecting ? selectedSummary : ''}
       </span>
-      {!overview && <p className="caption chart-axis">Ngày</p>}
-      <details className="chart-data">
-        <summary>Xem số liệu biểu đồ</summary>
-        <div className="table-scroll">
+
+      <details className="cashflow-data">
+        <summary>Xem bảng số liệu</summary>
+        <div className="cashflow-table-scroll">
           <table>
             <thead>
               <tr>
                 <th>Ngày</th>
                 <th>Thu trong ngày</th>
                 <th>Chi trong ngày</th>
-                <th>Thu lũy kế</th>
-                <th>Chi lũy kế</th>
+                <th>Thu cộng dồn</th>
+                <th>Chi cộng dồn</th>
               </tr>
             </thead>
             <tbody>
-              {report.intervals.map(
-                /** Render exact daily and cumulative totals for accessible inspection. @param interval Daily totals. @returns Table row. */ (
+              {intervals.map(
+                /** Render exact daily and cumulative figures for accessible inspection. @param interval Daily totals. @returns Table row. */ (
                   interval,
                 ) => (
                   <tr key={interval.from}>

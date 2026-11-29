@@ -32,6 +32,7 @@ import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { useCountUp } from '../../hooks/useCountUp';
 import { CashflowChart } from '../reports/CashflowChart';
+import { chartVariantFor } from '../reports/chart-scale';
 import { ReportRangeDialog } from '../reports/ReportRangeDialog';
 import { AllocationStrip } from './AllocationStrip';
 
@@ -290,6 +291,11 @@ export function OverviewPage({
   const periodMonth = Number(state.period.start.slice(5, 7));
   const today = getScenarioDate();
   const quickPrompt = 'Hôm nay chi 50.000 tiền mặt ăn trưa';
+  let totalBudgetLimit = 0;
+  for (const purpose of activeBudgets) {
+    totalBudgetLimit += getBudget(state, purpose.id).limit;
+  }
+  const chartVariant = chartVariantFor({ from, to }, state.period, today);
 
   const sourceNames = new Map(
     state.sources.map(
@@ -381,7 +387,17 @@ export function OverviewPage({
       </section>
 
       <div className="overview-grid">
-        <CashflowChart report={report} overview />
+        <CashflowChart
+          report={report}
+          variant={chartVariant}
+          period={{
+            start: state.period.start,
+            end: state.period.end,
+            today,
+            limitTotal: totalBudgetLimit,
+          }}
+          intro={intro}
+        />
 
         <section
           className="overview-panel"

@@ -293,7 +293,7 @@ export function ReportsPage({
       {phase2 && <ReportComparison state={state} from={from} to={to} />}
 
       <div className="report-charts">
-        <CashflowChart report={report} />
+        <CashflowChart report={report} variant="range" />
         <ExpenseBreakdown report={report} onPurpose={purpose} />
       </div>
 

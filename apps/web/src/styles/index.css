@@ -6,4 +6,5 @@
 @import './base.css' layer(app-base);
 @import './components/controls.css' layer(app-components);
 @import './components/shell.css' layer(app-components);
+@import './components/chart.css' layer(app-components);
 @import './features/overview.css' layer(features);
