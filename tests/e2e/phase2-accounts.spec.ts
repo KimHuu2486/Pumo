@@ -171,6 +171,8 @@ async function profileAndAlerts({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Email', { exact: true }).fill('mod@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill('PumoMod!2026');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  // The post-login redirect must finish first, or it overrides the next navigation.
+  await expect(page.getByLabel('Tìm theo tên hoặc email')).toBeVisible();
   await page.goto('./#/mod/alerts');
   await page
     .getByRole('button', { name: 'Bỏ qua cảnh báo', exact: true })
