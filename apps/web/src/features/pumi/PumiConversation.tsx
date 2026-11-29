@@ -32,6 +32,7 @@ import {
   type PumiDraftInput,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
+import pumiMascot from '../../assets/pumi-card.png';
 import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
 import { ReceiptInput } from './ReceiptInput';
@@ -768,6 +769,13 @@ export function PumiConversation({
       >
         {!turns.length && (
           <div className="pumi-empty">
+            <img
+              className="pumi-empty-mascot"
+              src={pumiMascot}
+              alt=""
+              width={104}
+              height={126}
+            />
             <h2>Bạn muốn kiểm tra điều gì?</h2>
 
             <div className="pumi-samples" aria-label="Câu mẫu">
@@ -777,6 +785,7 @@ export function PumiConversation({
                 ) => (
                   <button
                     key={sample}
+                    type="button"
                     className="button-secondary"
                     onClick={
                       /** Fill an editable prompt. @returns Nothing. */ () =>
@@ -807,323 +816,347 @@ export function PumiConversation({
                   {turn.text}
                 </div>
                 <div className="pumi-message pumi-message--assistant pumi-answer">
-                  <strong>Pumi</strong>
-                  {turn.status === 'pending' ? (
-                    <p role="status">Đang xử lý…</p>
-                  ) : turn.status === 'failed' ? (
-                    <>
-                      <p role="alert">{turn.error}</p>
-                      <button
-                        className="button-secondary"
-                        disabled={busy}
-                        onClick={
-                          /** Retry the same usage identity. @returns Nothing. */ () => {
-                            if (turn.result) void process(turn, turn.result);
-                          }
-                        }
-                      >
-                        Thử lại yêu cầu
-                      </button>
-                    </>
-                  ) : (
-                    turn.result && (
+                  <img
+                    className="pumi-bot-avatar"
+                    src={pumiMascot}
+                    alt=""
+                    width={30}
+                    height={36}
+                  />
+                  <div className="pumi-bubble">
+                    <span className="sr-only">Pumi: </span>
+                    {turn.status === 'pending' ? (
+                      <div className="pumi-typing" role="status">
+                        <i aria-hidden="true" />
+                        <i aria-hidden="true" />
+                        <i aria-hidden="true" />
+                        <span className="sr-only">Đang xử lý…</span>
+                      </div>
+                    ) : turn.status === 'failed' ? (
                       <>
-                        <p>{turn.result.message}</p>
-                        {turn.result.kind === 'draft' && (
-                          <div className="pumi-draft">
-                            <h2>Giao dịch nháp</h2>
-                            <p>
-                              {!turn.result.draft.type
-                                ? 'Chưa xác định loại Thu/Chi · '
-                                : ''}
-                              {turn.result.draft.amount > 0
-                                ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
-                                : 'Chưa xác định số tiền'}{' '}
-                              · {turn.result.draft.note} ·{' '}
-                              {turn.result.draft.date}
-                            </p>
-                            {turn.result.draft.candidateSources &&
-                              turn.result.draft.candidateSources.length > 1 && (
-                                <div className="phase2-actions">
-                                  {turn.result.draft.candidateSources.map(
-                                    /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (
-                                      option,
-                                    ) => (
-                                      <button
-                                        key={option.id}
-                                        type="button"
-                                        className={
-                                          turn.result?.kind === 'draft' &&
-                                          turn.result.draft.sourceId ===
-                                            option.id
-                                            ? 'button-primary'
-                                            : 'button-secondary'
-                                        }
-                                        disabled={
-                                          turn.status !== 'ready' ||
-                                          busy ||
-                                          isExpired
-                                        }
-                                        onClick={
-                                          /** Picks the selected source wallet for this draft. @returns No value. */ () =>
-                                            pickDraftSource(turn, option.id)
-                                        }
-                                      >
-                                        Chọn ví: {option.name}
-                                      </button>
-                                    ),
+                        <p role="alert">{turn.error}</p>
+                        <button
+                          className="button-secondary"
+                          disabled={busy}
+                          onClick={
+                            /** Retry the same usage identity. @returns Nothing. */ () => {
+                              if (turn.result) void process(turn, turn.result);
+                            }
+                          }
+                        >
+                          Thử lại yêu cầu
+                        </button>
+                      </>
+                    ) : (
+                      turn.result && (
+                        <>
+                          <p>{turn.result.message}</p>
+                          {turn.result.kind === 'draft' && (
+                            <div className="pumi-draft">
+                              <h2>Giao dịch nháp</h2>
+                              <p>
+                                {!turn.result.draft.type
+                                  ? 'Chưa xác định loại Thu/Chi · '
+                                  : ''}
+                                {turn.result.draft.amount > 0
+                                  ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
+                                  : 'Chưa xác định số tiền'}{' '}
+                                · {turn.result.draft.note} ·{' '}
+                                {turn.result.draft.date}
+                              </p>
+                              {turn.result.draft.candidateSources &&
+                                turn.result.draft.candidateSources.length >
+                                  1 && (
+                                  <div className="phase2-actions">
+                                    {turn.result.draft.candidateSources.map(
+                                      /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (
+                                        option,
+                                      ) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          className={
+                                            turn.result?.kind === 'draft' &&
+                                            turn.result.draft.sourceId ===
+                                              option.id
+                                              ? 'button-primary'
+                                              : 'button-secondary'
+                                          }
+                                          disabled={
+                                            turn.status !== 'ready' ||
+                                            busy ||
+                                            isExpired
+                                          }
+                                          onClick={
+                                            /** Picks the selected source wallet for this draft. @returns No value. */ () =>
+                                              pickDraftSource(turn, option.id)
+                                          }
+                                        >
+                                          Chọn ví: {option.name}
+                                        </button>
+                                      ),
+                                    )}
+                                  </div>
+                                )}
+                              <p role="status">
+                                {turn.status === 'saved'
+                                  ? 'Đã ghi giao dịch'
+                                  : turn.status === 'cancelled'
+                                    ? 'Đã hủy nháp'
+                                    : isExpired
+                                      ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
+                                      : 'Chưa ghi vào sổ'}
+                              </p>
+                              <div className="phase2-actions">
+                                <button
+                                  className="button-primary"
+                                  disabled={
+                                    turn.status !== 'ready' || busy || isExpired
+                                  }
+                                  onClick={
+                                    /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
+                                      setEditing(turn.id)
+                                  }
+                                >
+                                  Kiểm tra và xác nhận
+                                </button>
+                                <button
+                                  className="button-secondary"
+                                  disabled={turn.status !== 'ready' || busy}
+                                  onClick={
+                                    /** Discard only this draft. @returns Nothing. */ () =>
+                                      void cancel(turn)
+                                  }
+                                >
+                                  Hủy nháp
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          {turn.result.kind === 'compare' && (
+                            <PumiComparison
+                              ledger={ledger}
+                              result={turn.result}
+                              token={token}
+                              onUsageUpdate={
+                                /** Update remote usage count from comparison requests. @param count Updated usage count. @returns Nothing. */ (
+                                  count,
+                                ) =>
+                                  setRemoteUsage({
+                                    used: count,
+                                    limit: PUMI_DAILY_LIMIT,
+                                  })
+                              }
+                              state={
+                                turn.comparisonState ?? {
+                                  first: turn.result.first,
+                                  second: turn.result.second,
+                                  comparisonPurpose:
+                                    turn.result.purposeId ?? '',
+                                  comparisonSource: turn.result.sourceId ?? '',
+                                  scopeLabel: turn.result.scopeLabel ?? '',
+                                  comparison: '',
+                                  compareFacts: turn.result.compareFacts,
+                                  error: '',
+                                }
+                              }
+                              onChange={
+                                /** Retain comparison edits with the conversation across route changes. @param patch Updated controls or result. @returns Nothing. */ (
+                                  patch,
+                                ) => {
+                                  if (turn.result?.kind === 'compare')
+                                    update(turn.id, {
+                                      comparisonState: {
+                                        first: turn.result.first,
+                                        second: turn.result.second,
+                                        comparisonPurpose:
+                                          turn.result.purposeId ?? '',
+                                        comparisonSource:
+                                          turn.result.sourceId ?? '',
+                                        scopeLabel:
+                                          turn.result.scopeLabel ?? '',
+                                        comparison: '',
+                                        compareFacts: turn.result.compareFacts,
+                                        error: '',
+                                        ...turn.comparisonState,
+                                        ...patch,
+                                      },
+                                    });
+                                }
+                              }
+                            />
+                          )}
+                          {turn.result.kind === 'answer' &&
+                            turn.result.answerFacts && (
+                              <dl
+                                className="pumi-facts"
+                                aria-label="Dữ kiện tài chính"
+                              >
+                                <dt>Phạm vi</dt>
+                                <dd>{turn.result.answerFacts.scopeLabel}</dd>
+                                {turn.result.answerFacts.startOn &&
+                                  turn.result.answerFacts.endOnInclusive && (
+                                    <>
+                                      <dt>Kỳ thống kê</dt>
+                                      <dd>
+                                        {turn.result.answerFacts.startOn} →{' '}
+                                        {turn.result.answerFacts.endOnInclusive}
+                                      </dd>
+                                    </>
                                   )}
-                                </div>
-                              )}
-                            <p role="status">
-                              {turn.status === 'saved'
-                                ? 'Đã ghi giao dịch'
-                                : turn.status === 'cancelled'
-                                  ? 'Đã hủy nháp'
-                                  : isExpired
-                                    ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
-                                    : 'Chưa ghi vào sổ'}
-                            </p>
-                            <div className="phase2-actions">
+                                {turn.result.answerFacts.totalIncomeVnd !==
+                                  null &&
+                                  turn.result.answerFacts.totalIncomeVnd !==
+                                    undefined && (
+                                    <>
+                                      <dt>Tổng thu</dt>
+                                      <dd>
+                                        {turn.result.answerFacts.totalIncomeVnd.toLocaleString(
+                                          'vi-VN',
+                                        )}{' '}
+                                        ₫
+                                      </dd>
+                                    </>
+                                  )}
+                                {turn.result.answerFacts.totalExpenseVnd !==
+                                  null &&
+                                  turn.result.answerFacts.totalExpenseVnd !==
+                                    undefined && (
+                                    <>
+                                      <dt>Tổng chi</dt>
+                                      <dd>
+                                        {turn.result.answerFacts.totalExpenseVnd.toLocaleString(
+                                          'vi-VN',
+                                        )}{' '}
+                                        ₫
+                                      </dd>
+                                    </>
+                                  )}
+                                {turn.result.answerFacts.wallets.map(
+                                  /** Renders typed wallet balance or remaining fact. @param w Wallet balance fact DTO. @returns Definition pair. */ (
+                                    w,
+                                  ) => (
+                                    <div
+                                      key={w.walletId}
+                                      className="pumi-fact-wallet"
+                                    >
+                                      <dt>{w.name}</dt>
+                                      <dd>
+                                        {w.isUnknown
+                                          ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
+                                          : w.walletKind === 'purpose'
+                                            ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫ · Đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫ · Còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
+                                            : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
+                                      </dd>
+                                    </div>
+                                  ),
+                                )}
+                                {turn.result.answerFacts.hasUnknownData && (
+                                  <>
+                                    <dt>Trạng thái dữ liệu</dt>
+                                    <dd>
+                                      {turn.result.answerFacts.unknownReason ??
+                                        'Dữ liệu chưa xác nhận đầy đủ'}
+                                    </dd>
+                                  </>
+                                )}
+                              </dl>
+                            )}
+                          {turn.result.kind === 'answer' &&
+                            turn.result.suggestionFacts && (
+                              <dl
+                                className="pumi-facts"
+                                aria-label="Dữ kiện gợi ý ngân sách"
+                              >
+                                {turn.result.suggestionFacts.periodStart &&
+                                  turn.result.suggestionFacts.periodEnd && (
+                                    <>
+                                      <dt>Kỳ ngân sách</dt>
+                                      <dd>
+                                        {
+                                          turn.result.suggestionFacts
+                                            .periodStart
+                                        }{' '}
+                                        →{' '}
+                                        {turn.result.suggestionFacts.periodEnd}
+                                      </dd>
+                                    </>
+                                  )}
+                                <dt>Số dư xác nhận</dt>
+                                <dd>
+                                  {turn.result.suggestionFacts.confirmedBalanceVnd.toLocaleString(
+                                    'vi-VN',
+                                  )}{' '}
+                                  ₫
+                                </dd>
+                                <dt>Chưa phân bổ khả dụng</dt>
+                                <dd>
+                                  {turn.result.suggestionFacts.availableUnallocatedVnd.toLocaleString(
+                                    'vi-VN',
+                                  )}{' '}
+                                  ₫
+                                </dd>
+                                {turn.result.suggestionFacts.shortfallVnd >
+                                  0 && (
+                                  <>
+                                    <dt>Thiếu hụt</dt>
+                                    <dd>
+                                      {turn.result.suggestionFacts.shortfallVnd.toLocaleString(
+                                        'vi-VN',
+                                      )}{' '}
+                                      ₫
+                                    </dd>
+                                  </>
+                                )}
+                                <dt>Đề xuất áp dụng</dt>
+                                <dd>
+                                  {turn.result.suggestionFacts.canApply &&
+                                  turn.result.suggestionFacts.suggestedAmountVnd
+                                    ? `${turn.result.suggestionFacts.actionKind === 'transfer' ? 'Điều chuyển' : 'Phân bổ'} ${turn.result.suggestionFacts.suggestedAmountVnd.toLocaleString('vi-VN')} ₫${turn.result.suggestionFacts.fromPurposeName ? ` từ ${turn.result.suggestionFacts.fromPurposeName}` : ''} sang ${turn.result.suggestionFacts.targetPurposeName ?? ''}`
+                                    : `Không áp dụng (${turn.result.suggestionFacts.basis})`}
+                                </dd>
+                              </dl>
+                            )}
+                          {turn.result.kind === 'answer' &&
+                            turn.result.canAllocate &&
+                            turn.result.allocation &&
+                            onOpenBudget && (
                               <button
                                 className="button-primary"
-                                disabled={
-                                  turn.status !== 'ready' || busy || isExpired
-                                }
                                 onClick={
-                                  /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
-                                    setEditing(turn.id)
+                                  /** Open existing editable allocation flow. @returns Nothing. */ () => {
+                                    if (
+                                      turn.result?.kind === 'answer' &&
+                                      turn.result.allocation
+                                    )
+                                      onOpenBudget(turn.result.allocation);
+                                  }
                                 }
                               >
-                                Kiểm tra và xác nhận
+                                Mở Phân bổ để kiểm tra
                               </button>
-                              <button
-                                className="button-secondary"
-                                disabled={turn.status !== 'ready' || busy}
-                                onClick={
-                                  /** Discard only this draft. @returns Nothing. */ () =>
-                                    void cancel(turn)
-                                }
-                              >
-                                Hủy nháp
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                        {turn.result.kind === 'compare' && (
-                          <PumiComparison
-                            ledger={ledger}
-                            result={turn.result}
-                            token={token}
-                            onUsageUpdate={
-                              /** Update remote usage count from comparison requests. @param count Updated usage count. @returns Nothing. */ (
-                                count,
-                              ) =>
-                                setRemoteUsage({
-                                  used: count,
-                                  limit: PUMI_DAILY_LIMIT,
-                                })
-                            }
-                            state={
-                              turn.comparisonState ?? {
-                                first: turn.result.first,
-                                second: turn.result.second,
-                                comparisonPurpose: turn.result.purposeId ?? '',
-                                comparisonSource: turn.result.sourceId ?? '',
-                                scopeLabel: turn.result.scopeLabel ?? '',
-                                comparison: '',
-                                compareFacts: turn.result.compareFacts,
-                                error: '',
-                              }
-                            }
-                            onChange={
-                              /** Retain comparison edits with the conversation across route changes. @param patch Updated controls or result. @returns Nothing. */ (
-                                patch,
-                              ) => {
-                                if (turn.result?.kind === 'compare')
-                                  update(turn.id, {
-                                    comparisonState: {
-                                      first: turn.result.first,
-                                      second: turn.result.second,
-                                      comparisonPurpose:
-                                        turn.result.purposeId ?? '',
-                                      comparisonSource:
-                                        turn.result.sourceId ?? '',
-                                      scopeLabel: turn.result.scopeLabel ?? '',
-                                      comparison: '',
-                                      compareFacts: turn.result.compareFacts,
-                                      error: '',
-                                      ...turn.comparisonState,
-                                      ...patch,
-                                    },
-                                  });
-                              }
-                            }
-                          />
-                        )}
-                        {turn.result.kind === 'answer' &&
-                          turn.result.answerFacts && (
-                            <dl
-                              className="pumi-facts"
-                              aria-label="Dữ kiện tài chính"
-                            >
-                              <dt>Phạm vi</dt>
-                              <dd>{turn.result.answerFacts.scopeLabel}</dd>
-                              {turn.result.answerFacts.startOn &&
-                                turn.result.answerFacts.endOnInclusive && (
-                                  <>
-                                    <dt>Kỳ thống kê</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.startOn} →{' '}
-                                      {turn.result.answerFacts.endOnInclusive}
-                                    </dd>
-                                  </>
-                                )}
-                              {turn.result.answerFacts.totalIncomeVnd !==
-                                null &&
-                                turn.result.answerFacts.totalIncomeVnd !==
-                                  undefined && (
-                                  <>
-                                    <dt>Tổng thu</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.totalIncomeVnd.toLocaleString(
-                                        'vi-VN',
-                                      )}{' '}
-                                      ₫
-                                    </dd>
-                                  </>
-                                )}
-                              {turn.result.answerFacts.totalExpenseVnd !==
-                                null &&
-                                turn.result.answerFacts.totalExpenseVnd !==
-                                  undefined && (
-                                  <>
-                                    <dt>Tổng chi</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.totalExpenseVnd.toLocaleString(
-                                        'vi-VN',
-                                      )}{' '}
-                                      ₫
-                                    </dd>
-                                  </>
-                                )}
-                              {turn.result.answerFacts.wallets.map(
-                                /** Renders typed wallet balance or remaining fact. @param w Wallet balance fact DTO. @returns Definition pair. */ (
-                                  w,
-                                ) => (
-                                  <div
-                                    key={w.walletId}
-                                    className="pumi-fact-wallet"
-                                  >
-                                    <dt>{w.name}</dt>
-                                    <dd>
-                                      {w.isUnknown
-                                        ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
-                                        : w.walletKind === 'purpose'
-                                          ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫ · Đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫ · Còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
-                                          : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
-                                    </dd>
-                                  </div>
-                                ),
-                              )}
-                              {turn.result.answerFacts.hasUnknownData && (
-                                <>
-                                  <dt>Trạng thái dữ liệu</dt>
-                                  <dd>
-                                    {turn.result.answerFacts.unknownReason ??
-                                      'Dữ liệu chưa xác nhận đầy đủ'}
-                                  </dd>
-                                </>
-                              )}
-                            </dl>
-                          )}
-                        {turn.result.kind === 'answer' &&
-                          turn.result.suggestionFacts && (
-                            <dl
-                              className="pumi-facts"
-                              aria-label="Dữ kiện gợi ý ngân sách"
-                            >
-                              {turn.result.suggestionFacts.periodStart &&
-                                turn.result.suggestionFacts.periodEnd && (
-                                  <>
-                                    <dt>Kỳ ngân sách</dt>
-                                    <dd>
-                                      {turn.result.suggestionFacts.periodStart}{' '}
-                                      → {turn.result.suggestionFacts.periodEnd}
-                                    </dd>
-                                  </>
-                                )}
-                              <dt>Số dư xác nhận</dt>
-                              <dd>
-                                {turn.result.suggestionFacts.confirmedBalanceVnd.toLocaleString(
-                                  'vi-VN',
-                                )}{' '}
-                                ₫
-                              </dd>
-                              <dt>Chưa phân bổ khả dụng</dt>
-                              <dd>
-                                {turn.result.suggestionFacts.availableUnallocatedVnd.toLocaleString(
-                                  'vi-VN',
-                                )}{' '}
-                                ₫
-                              </dd>
-                              {turn.result.suggestionFacts.shortfallVnd > 0 && (
-                                <>
-                                  <dt>Thiếu hụt</dt>
-                                  <dd>
-                                    {turn.result.suggestionFacts.shortfallVnd.toLocaleString(
-                                      'vi-VN',
-                                    )}{' '}
-                                    ₫
-                                  </dd>
-                                </>
-                              )}
-                              <dt>Đề xuất áp dụng</dt>
-                              <dd>
-                                {turn.result.suggestionFacts.canApply &&
-                                turn.result.suggestionFacts.suggestedAmountVnd
-                                  ? `${turn.result.suggestionFacts.actionKind === 'transfer' ? 'Điều chuyển' : 'Phân bổ'} ${turn.result.suggestionFacts.suggestedAmountVnd.toLocaleString('vi-VN')} ₫${turn.result.suggestionFacts.fromPurposeName ? ` từ ${turn.result.suggestionFacts.fromPurposeName}` : ''} sang ${turn.result.suggestionFacts.targetPurposeName ?? ''}`
-                                  : `Không áp dụng (${turn.result.suggestionFacts.basis})`}
-                              </dd>
-                            </dl>
-                          )}
-                        {turn.result.kind === 'answer' &&
-                          turn.result.canAllocate &&
-                          turn.result.allocation &&
-                          onOpenBudget && (
+                            )}
+                          {turn.result.kind === 'clarify' && onOpenManual && (
                             <button
-                              className="button-primary"
-                              onClick={
-                                /** Open existing editable allocation flow. @returns Nothing. */ () => {
-                                  if (
-                                    turn.result?.kind === 'answer' &&
-                                    turn.result.allocation
-                                  )
-                                    onOpenBudget(turn.result.allocation);
-                                }
-                              }
+                              className="button-secondary"
+                              onClick={onOpenManual}
                             >
-                              Mở Phân bổ để kiểm tra
+                              Nhập giao dịch thủ công
                             </button>
                           )}
-                        {turn.result.kind === 'clarify' && onOpenManual && (
-                          <button
-                            className="button-secondary"
-                            onClick={onOpenManual}
-                          >
-                            Nhập giao dịch thủ công
-                          </button>
-                        )}
-                      </>
-                    )
-                  )}
+                        </>
+                      )
+                    )}
+                  </div>
                 </div>
               </div>
             );
           },
         )}
       </div>
-      <div className="pumi-composer">
+      <div
+        className={`pumi-composer${variant === 'panel' ? ' pumi-composer--panel' : ''}`}
+      >
         {mode === 'receipt' && (
           <ReceiptInput
             onCancel={
@@ -1185,7 +1218,7 @@ export function PumiConversation({
                   setMode(mode === 'receipt' ? 'text' : 'receipt')
               }
             >
-              <Icon name="layers" />
+              <Icon name="image" />
             </button>
             <button
               type="button"

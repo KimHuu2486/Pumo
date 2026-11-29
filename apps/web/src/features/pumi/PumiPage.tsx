@@ -84,22 +84,25 @@ export function PumiPage({
       <PageHeader
         title="Trợ lý Pumi"
         actions={
-          <span className="phase2-badge">
-            {used}/{limit} lượt hôm nay
+          <span className="pumi-quota-badge">
+            {used}/{limit}
+            <span className="sr-only"> lượt hôm nay</span>
           </span>
         }
       />
-      <PumiConversation
-        variant="page"
-        ledger={ledger}
-        dispatchFinance={dispatchFinance}
-        dispatchRecurring={dispatchRecurring}
-        initialMode={initialMode}
-        prefill={prefill}
-        onOpenBudget={onOpenBudget}
-        onOpenManual={onOpenManual}
-        testTools={testTools}
-      />
+      <div className="pumi-column">
+        <PumiConversation
+          variant="page"
+          ledger={ledger}
+          dispatchFinance={dispatchFinance}
+          dispatchRecurring={dispatchRecurring}
+          initialMode={initialMode}
+          prefill={prefill}
+          onOpenBudget={onOpenBudget}
+          onOpenManual={onOpenManual}
+          testTools={testTools}
+        />
+      </div>
     </section>
   );
 }

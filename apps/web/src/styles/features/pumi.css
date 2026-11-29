@@ -1,0 +1,365 @@
+/* Purpose: Style the redesigned 760px Pumi conversation column, bobbing empty mascot, dashed drafts, 3-dot typing indicator and sticky composer. */
+
+.pumi-page.pumi-chat {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  min-height: calc(var(--pumi-viewport-height, 100dvh) - 112px);
+}
+
+.pumi-column {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  min-height: 0;
+}
+
+.pumi-quota-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pumi-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 0 20px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.pumi-thread--panel {
+  padding: 12px 16px 16px;
+}
+
+.pumi-empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 36px 0 24px;
+  text-align: center;
+  margin: auto 0;
+}
+
+.pumi-empty-mascot {
+  width: 104px;
+  height: auto;
+  display: block;
+  animation: pumi-bob 4.2s ease-in-out infinite;
+}
+
+.pumi-thread--panel .pumi-empty {
+  padding: 20px 0 12px;
+}
+
+.pumi-thread--panel .pumi-empty-mascot {
+  width: 76px;
+}
+
+@keyframes pumi-bob {
+  50% {
+    transform: translateY(-6px) rotate(-1.5deg);
+  }
+}
+
+.pumi-empty h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.pumi-thread--panel .pumi-empty h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.pumi-samples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pumi-samples button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    border-color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.pumi-samples button:hover {
+  border-color: var(--brand-text);
+  background: var(--surface);
+}
+
+.pumi-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pumi-message {
+  max-width: 84%;
+  animation: pumi-msg-in 260ms var(--ease-out) both;
+}
+
+@keyframes pumi-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.pumi-message--user {
+  align-self: flex-end;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.pumi-message--assistant {
+  align-self: flex-start;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.pumi-bot-avatar {
+  width: 30px;
+  height: auto;
+  display: block;
+  margin-top: 2px;
+}
+
+.pumi-bubble {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px 16px 16px 16px;
+  background: var(--surface);
+  color: var(--ink);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.pumi-bubble > p {
+  margin: 0;
+}
+
+.pumi-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  margin: 0;
+}
+
+.pumi-typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  display: block;
+  animation: pumi-blink 1s infinite;
+}
+
+.pumi-typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.pumi-typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes pumi-blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: none;
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.pumi-draft {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.pumi-draft h2 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pumi-draft p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.pumi-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pumi-facts dt {
+  color: var(--ink-3);
+}
+
+.pumi-facts dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: right;
+}
+
+.pumi-fact-wallet {
+  display: contents;
+}
+
+/* ---------- Sticky bottom composer ---------- */
+.pumi-composer {
+  position: sticky;
+  bottom: 16px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  z-index: 2;
+}
+
+.pumi-composer--panel {
+  position: static;
+  margin: 0 12px 12px;
+  box-shadow: none;
+}
+
+.pumi-composer:focus-within {
+  border-color: var(--ring);
+}
+
+.pumi-composer form {
+  display: grid;
+  gap: 8px;
+}
+
+.pumi-composer textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 140px;
+  resize: none;
+  padding: 4px 4px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: none;
+}
+
+.pumi-composer textarea:focus {
+  outline: none;
+}
+
+.pumi-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pumi-attachment-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.pumi-attachment-button:hover:not(:disabled),
+.pumi-attachment-button[aria-pressed='true'] {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.pumi-attachment-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.pumi-composer-actions .button-primary {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .pumi-page.pumi-chat {
+    min-height: calc(var(--pumi-viewport-height, 100dvh) - 168px);
+  }
+
+  .pumi-composer:not(.pumi-composer--panel) {
+    bottom: 8px;
+  }
+
+  .pumi-message {
+    max-width: 94%;
+  }
+}
