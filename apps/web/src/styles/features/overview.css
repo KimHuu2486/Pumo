@@ -34,10 +34,14 @@
 }
 
 .alloc-brackets,
-.alloc-strip,
-.alloc-labels {
+.alloc-strip {
   display: flex;
   gap: 3px;
+}
+
+.alloc-labels {
+  position: relative;
+  height: 40px;
 }
 
 .alloc-bracket {
@@ -173,14 +177,13 @@
   transform: scaleY(1.06);
 }
 
+/* Labels flow left to right under their segments (spec 13.4); positions come from useStripLabelPositions. */
 .alloc-lab {
-  flex-basis: 0;
-  min-width: 0;
-  container-type: inline-size;
+  position: absolute;
+  top: 0;
+  width: max-content;
   padding: 2px 2px 0;
-  transition:
-    flex-grow 700ms var(--ease-out),
-    opacity 200ms var(--ease-out);
+  transition: opacity 200ms var(--ease-out);
 }
 
 .alloc-lab > span {
@@ -189,8 +192,6 @@
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .alloc-lab strong {
@@ -203,17 +204,63 @@
   color: var(--ink);
 }
 
-@container (max-width: 84px) {
-  .alloc-lab strong .cur {
-    display: none;
-  }
+.alloc-overflow-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 18px;
 }
 
-@container (max-width: 60px) {
-  .alloc-lab > span,
-  .alloc-lab strong {
-    visibility: hidden;
-  }
+.alloc-overflow-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.alloc-overflow-list i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--c);
+}
+
+.alloc-overflow-list i.is-free {
+  background: var(--hatch-a);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.alloc-overflow-list strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Equal neighbouring colors get 45-degree stripes in the page color at 35% opacity. */
+.alloc-seg[data-texture='true'] {
+  position: relative;
+}
+
+.alloc-seg[data-texture='true']::after,
+.alloc-list i[data-texture='true']::after,
+.alloc-overflow-list i[data-texture='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--paper) 35%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.alloc-list i[data-texture='true'],
+.alloc-overflow-list i[data-texture='true'] {
+  position: relative;
 }
 
 .alloc-parts-tip {
@@ -644,7 +691,8 @@
 
 @media (max-width: 900px) {
   .alloc-brackets,
-  .alloc-labels {
+  .alloc-labels,
+  .alloc-overflow-list {
     display: none;
   }
 

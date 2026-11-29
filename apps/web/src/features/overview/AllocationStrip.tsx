@@ -1,7 +1,7 @@
-/** Purpose: Render the Overview allocation strip with proportional brackets, container-queried labels, hover focus dimming, limit mode and per-account configurator. */
+/** Purpose: Render the Overview allocation strip with proportional brackets, flowed labels, hover focus dimming, limit mode and per-account configurator. */
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, JSX } from 'react';
-import { displayColor } from '../../app/domain/palette';
+import { displayColor, textureFlags } from '../../app/domain/palette';
 import type { getAllocationSegments } from '../../app/domain/phase2-selectors';
 import {
   applyAllocationConfig,
@@ -14,6 +14,7 @@ import { Icon } from '../../components/Button';
 import { usePageChrome } from '../../components/page-chrome-context';
 import { useCountUp } from '../../hooks/useCountUp';
 import { AllocationConfigurator } from './AllocationConfigurator';
+import { useStripLabelPositions } from './useStripLabelPositions';
 
 interface AllocationStripProps {
   accountId: string;
@@ -175,6 +176,29 @@ export function AllocationStrip({
     }
   }
 
+  const stripRef = useRef<HTMLDivElement>(null);
+  const labelRowRef = useRef<HTMLDivElement>(null);
+  const labelPositions = useStripLabelPositions(
+    stripRef,
+    labelRowRef,
+    visibleSegments
+      .map(
+        /** Identify one segment. @param seg Segment. @returns Id. */ (seg) =>
+          seg.id,
+      )
+      .join('|'),
+  );
+  /** Resolve the painted color of a segment. @param seg Segment. @returns Displayed hex, or empty for hatched and neutral segments. */
+  const paintedColor = (seg: VisibleAllocationSegment): string =>
+    seg.id !== 'unallocated' && seg.color ? displayColor(seg.color, theme) : '';
+  const textured = textureFlags(visibleSegments.map(paintedColor));
+  const hiddenLabels = visibleSegments.filter(
+    /** Keep segments whose label did not fit. @param _seg Segment. @param index Position. @returns Whether hidden. */ (
+      _seg,
+      index,
+    ) => labelPositions[index] === null,
+  );
+
   const reservedPct = Math.round(data.reservedShare * 100);
   const hasAny = visibleSegments.length > 0;
   const reservedLabel =
@@ -193,7 +217,10 @@ export function AllocationStrip({
           item,
         ) => ({ label: item.label, value: item.value }),
       )
-    : hotSegment?.parts;
+    : (hotSegment?.parts ??
+      (hotSegment && hiddenLabels.includes(hotSegment)
+        ? [{ label: hotSegment.label, value: hotSegment.value }]
+        : undefined));
 
   const isEmptyLedger =
     data.shortfall === 0 &&
@@ -248,13 +275,15 @@ export function AllocationStrip({
       )}
 
       <div
+        ref={stripRef}
         className={`alloc-strip${intro ? ' is-reveal' : ''}`}
         role="list"
         aria-label="Tổng tài sản chia theo nơi tiền đang được dành"
       >
         {visibleSegments.map(
-          /** Render one proportional allocation bar segment. @param seg Segment data. @returns Interactive listitem element. */ (
+          /** Render one proportional allocation bar segment. @param seg Segment data. @param position Index in the strip. @returns Interactive listitem element. */ (
             seg,
+            position,
           ) => {
             const weight = segmentWeight(seg, metric);
             const isFree = seg.id === 'unallocated';
@@ -283,6 +312,7 @@ export function AllocationStrip({
                 role="listitem"
                 tabIndex={0}
                 data-seg={seg.id}
+                data-texture={textured[position] ? 'true' : undefined}
                 aria-label={ariaLabel}
                 style={
                   {
@@ -342,20 +372,26 @@ export function AllocationStrip({
       )}
 
       {hasAny && (
-        <div className="alloc-labels" aria-hidden="true">
+        <div className="alloc-labels" ref={labelRowRef} aria-hidden="true">
           {visibleSegments.map(
-            /** Render one proportional desktop label aligned under its segment. @param seg Segment data. @returns Container-queried label cell. */ (
+            /** Render one desktop label flowing under its segment. @param seg Segment data. @param position Index in the strip. @returns Label block. */ (
               seg,
+              position,
             ) => {
-              const weight = segmentWeight(seg, metric);
               const isHot = hotId === seg.id;
               const isLimitBudget =
                 metric === 'limit' && seg.limit !== undefined && seg.limit > 0;
+              const left = labelPositions[position];
               return (
                 <div
                   key={seg.id}
                   className={`alloc-lab${isHot ? ' is-hot' : ''}`}
-                  style={{ flexGrow: weight }}
+                  data-strip-label={seg.id}
+                  style={
+                    left === null || left === undefined
+                      ? { left: 0, visibility: 'hidden' }
+                      : { left }
+                  }
                 >
                   <span>{seg.label}</span>
                   <strong>
@@ -376,11 +412,41 @@ export function AllocationStrip({
         </div>
       )}
 
+      {hiddenLabels.length > 0 && (
+        <ul className="alloc-overflow-list" aria-hidden="true">
+          {hiddenLabels.map(
+            /** List a segment whose label did not fit under the strip. @param seg Segment data. @returns Legend row. */ (
+              seg,
+            ) => (
+              <li key={seg.id}>
+                <i
+                  className={seg.id === 'unallocated' ? 'is-free' : undefined}
+                  data-texture={
+                    textured[visibleSegments.indexOf(seg)] ? 'true' : undefined
+                  }
+                  style={
+                    {
+                      '--c': paintedColor(seg) || 'var(--ink-3)',
+                    } as CSSProperties
+                  }
+                />
+                <span>{seg.label}</span>
+                <strong>
+                  {formatAmountNumber(seg.value)}
+                  <span className="cur">₫</span>
+                </strong>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+
       {hasAny && (
         <ul className="alloc-list" aria-hidden="true">
           {visibleSegments.map(
-            /** Render one mobile allocation list row with color swatch. @param seg Segment data. @returns Mobile list row. */ (
+            /** Render one mobile allocation list row with color swatch. @param seg Segment data. @param position Index in the strip. @returns Mobile list row. */ (
               seg,
+              position,
             ) => {
               const isFree = seg.id === 'unallocated';
               const isMergedOther = seg.id === 'other';
@@ -400,7 +466,10 @@ export function AllocationStrip({
                         : undefined
                   }
                 >
-                  <i style={{ '--c': segColor } as CSSProperties} />
+                  <i
+                    data-texture={textured[position] ? 'true' : undefined}
+                    style={{ '--c': segColor } as CSSProperties}
+                  />
                   <span>{seg.label}</span>
                   <strong>
                     {isLimitBudget ? (

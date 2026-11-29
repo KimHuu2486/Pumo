@@ -90,3 +90,24 @@ div.empty-notice p {
     grid-column: 1 / -1;
   }
 }
+
+/* Expense legend: plain 10px color dots, striped like their matching ring segment (spec 13.4). */
+.composition-legend .legend-dot {
+  position: relative;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+}
+
+.donut-stripe {
+  fill: color-mix(in srgb, var(--surface) 35%, transparent);
+}
+
+.composition-legend .legend-dot[data-texture='true'] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--surface) 35%, transparent) 0 2px,
+    transparent 2px 4px
+  );
+}

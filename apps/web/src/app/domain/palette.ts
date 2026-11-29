@@ -60,3 +60,80 @@ export function displayColor(hex: string, theme: 'light' | 'dark'): string {
   }
   return DARK_VARIANT_BY_LIGHT.get(hex.trim().toLowerCase()) ?? hex;
 }
+
+/** Colors closer than this OKLab distance (×100) read as the same color. */
+const TEXTURE_DISTANCE = 8;
+
+/** Convert a six-digit hex color to OKLab coordinates.
+ * @param hex Color such as `#00583b`.
+ * @returns Lightness, green-red and blue-yellow values, or null when the value is not a hex color.
+ */
+function toOklab(hex: string): [number, number, number] | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return null;
+  const [red, green, blue] = [0, 2, 4].map(
+    /** Linearize one sRGB channel. @param offset Channel offset. @returns Linear value. */ (
+      offset,
+    ) => {
+      const channel = parseInt(match[1]!.slice(offset, offset + 2), 16) / 255;
+      return channel <= 0.04045
+        ? channel / 12.92
+        : ((channel + 0.055) / 1.055) ** 2.4;
+    },
+  ) as [number, number, number];
+  const long = Math.cbrt(
+    0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue,
+  );
+  const medium = Math.cbrt(
+    0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue,
+  );
+  const short = Math.cbrt(
+    0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue,
+  );
+  return [
+    0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
+    1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short,
+    0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short,
+  ];
+}
+
+/** Decide whether two neighbouring data colors are too alike to tell apart.
+ * @param a First hex color.
+ * @param b Second hex color.
+ * @returns True when their OKLab distance ×100 is below 8; false for non-hex values.
+ */
+export function needsTexture(a: string, b: string): boolean {
+  const first = toOklab(a);
+  const second = toOklab(b);
+  if (!first || !second) return false;
+  return (
+    100 *
+      Math.hypot(
+        first[0] - second[0],
+        first[1] - second[1],
+        first[2] - second[2],
+      ) <
+    TEXTURE_DISTANCE
+  );
+}
+
+/** Mark which segments need stripes so that equal neighbours stay distinct, alternating along a run.
+ * @param colors Displayed colors in order.
+ * @returns One flag per color; the first is never textured.
+ */
+export function textureFlags(colors: readonly string[]): boolean[] {
+  const flags: boolean[] = [];
+  colors.forEach(
+    /** Texture a color that matches an untextured predecessor. @param color Current color. @param index Position. @returns Nothing. */ (
+      color,
+      index,
+    ) => {
+      flags.push(
+        index > 0 &&
+          !flags[index - 1] &&
+          needsTexture(colors[index - 1]!, color),
+      );
+    },
+  );
+  return flags;
+}
