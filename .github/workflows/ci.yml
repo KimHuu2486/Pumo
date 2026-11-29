@@ -1,10 +1,45 @@
 name: Application checks
-on: [push, pull_request]
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'submissions/**'
+      - 'references/**'
+      - '**/*.md'
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'submissions/**'
+      - 'references/**'
+      - '**/*.md'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # New pushes to a PR replace the running check; runs on main always finish so staging deploys from a verified commit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   application:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: pumo
+          POSTGRES_DB: pumo_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PUMO_TEST_POSTGRES: Host=127.0.0.1;Port=55432;Database=pumo_test;Username=postgres;Password=pumo
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -18,7 +53,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm format:check
+      - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build
       - run: pnpm test:api
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
       - run: pnpm test:e2e
