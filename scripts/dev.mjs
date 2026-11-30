@@ -54,12 +54,13 @@ if (!viteBin) {
   process.exit(1);
 }
 
-const mockPort = process.env.PUMO_MOCK_PORT || '3101';
+const mockPort =
+  process.env.MOCK_API_PORT || process.env.PUMO_MOCK_PORT || '3101';
 const webPort = process.env.PUMO_WEB_PORT || '4174';
 const apiTarget =
   mode === 'mock'
     ? `http://127.0.0.1:${mockPort}`
-    : process.env.PUMO_API_TARGET || `http://127.0.0.1:${mockPort}`;
+    : process.env.PUMO_API_TARGET || 'http://127.0.0.1:3001';
 
 const children = [];
 let shuttingDown = false;
@@ -96,7 +97,11 @@ if (mode === 'mock') {
     spawn(process.execPath, [mockServer], {
       cwd: rootDir,
       stdio: 'inherit',
-      env: { ...process.env, PUMO_MOCK_PORT: mockPort },
+      env: {
+        ...process.env,
+        MOCK_API_PORT: String(mockPort),
+        PUMO_MOCK_PORT: String(mockPort),
+      },
     }),
   );
 }
