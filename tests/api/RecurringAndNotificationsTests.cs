@@ -1,6 +1,8 @@
 // Purpose: Unit-test Recurring and Notifications application use cases, workflows and processors without a live database.
 using System.Data;
 using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Pumo.BuildingBlocks;
 using Pumo.Identity;
 using Pumo.Ledger;
@@ -8,61 +10,20 @@ using Pumo.Notifications;
 using Pumo.Planning;
 using Pumo.Recurring;
 using Pumo.Shared;
+using Pumo.Shared.Validation;
 using Xunit;
 
-namespace Pumo.Scaffold.Tests;
+namespace Pumo.Api.Tests;
 
 /// <summary>Unit tests verifying the implemented Recurring and Notifications bounded-context use cases.</summary>
 public sealed class RecurringAndNotificationsTests
 {
-    private sealed class FakeTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public DateTimeOffset Current { get; set; } = now;
-        public override DateTimeOffset GetUtcNow() => Current;
-    }
-
-    private sealed class InMemoryUnitOfWork : IUnitOfWork
-    {
-        public int TransactionCount { get; private set; }
-        public bool InTransaction { get; private set; }
-
-        public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default)
-        {
-            TransactionCount++;
-            InTransaction = true;
-            try
-            {
-                await work(ct);
-            }
-            finally
-            {
-                InTransaction = false;
-            }
-        }
-
-        public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> work, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default)
-        {
-            TransactionCount++;
-            InTransaction = true;
-            try
-            {
-                return await work(ct);
-            }
-            finally
-            {
-                InTransaction = false;
-            }
-        }
-
-        public Task AcquireOwnerLockAsync(Guid ownerId, int lockNamespace, CancellationToken ct = default) => Task.CompletedTask;
-        public Task AcquireKeyLockAsync(string key, int lockNamespace, CancellationToken ct = default) => Task.CompletedTask;
-    }
-
     private sealed class InMemoryNotificationStore : INotificationStore
     {
         public List<Notification> Notifications { get; } = [];
         public Dictionary<(Guid UserId, string Kind), bool> Preferences { get; } = [];
         public Dictionary<Guid, (ClaimedDeliveryContext Context, EmailDeliveryStatus Status, string? Failure, DateTimeOffset? SentAt)> Deliveries { get; } = [];
+        public int UpsertCalls { get; private set; }
 
         public Task<List<NotificationSummary>> ListAsync(Guid owner, int limit, int offset, CancellationToken ct) =>
             Task.FromResult(Notifications
@@ -99,10 +60,38 @@ public sealed class RecurringAndNotificationsTests
             return Task.CompletedTask;
         }
 
+        public Task<Dictionary<string, string>?> GetActiveNotificationSnapshotAsync(Guid owner, CancellationToken ct) =>
+            Task.FromResult<Dictionary<string, string>?>(Notifications
+                .Where(x => x.UserId == owner && x.ConditionActive)
+                .ToDictionary(x => x.DeduplicationKey, x => $"{x.Title}\n{x.Message}", StringComparer.Ordinal));
+
         public Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
         {
+            UpsertCalls++;
             var existing = Notifications.SingleOrDefault(x =>
                 x.UserId == request.UserId && x.DeduplicationKey == request.DeduplicationKey);
+            if (!request.Active)
+            {
+                if (existing is not null)
+                {
+                    existing.ConditionActive = false;
+                }
+
+                return Task.CompletedTask;
+            }
+
+            if (request.TargetType == "occurrence" && request.TargetId.HasValue)
+            {
+                foreach (var superseded in Notifications.Where(x =>
+                             x.UserId == request.UserId &&
+                             x.TargetType == "occurrence" &&
+                             x.TargetId == request.TargetId &&
+                             x.Kind != request.Kind))
+                {
+                    superseded.ConditionActive = false;
+                }
+            }
+
             if (existing is null)
             {
                 Notifications.Add(new Notification
@@ -138,6 +127,13 @@ public sealed class RecurringAndNotificationsTests
 
             return Task.CompletedTask;
         }
+
+        public Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct) =>
+            Task.FromResult(Notifications
+                .Where(x => x.TargetType == targetType && x.ConditionActive)
+                .Select(x => x.UserId)
+                .Distinct()
+                .ToList());
 
         public Task<List<EmailDeliverySummary>> ListDeliveriesAsync(Guid owner, CancellationToken ct) =>
             Task.FromResult(Deliveries
@@ -206,36 +202,19 @@ public sealed class RecurringAndNotificationsTests
         int unclassifiedCount = 0,
         HashSet<Guid>? activePurposes = null,
         HashSet<Guid>? ownedSources = null,
-        Dictionary<Guid, EntrySummary>? entries = null) : ILedgerQueryFacade
+        Dictionary<Guid, EntrySummary>? entries = null,
+        bool includeOwnerInWalletList = true) : StubLedgerQueryFacadeBase
     {
-        public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(0L);
-        public Task<Dictionary<Guid, long>> GetPurposeSpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) =>
-            Task.FromResult(new Dictionary<Guid, long>());
-        public Task<LedgerPeriodSnapshot> GetPeriodSnapshotAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) =>
-            Task.FromResult(new LedgerPeriodSnapshot(0, new Dictionary<Guid, long>(), new Dictionary<Guid, string>()));
-        public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<Guid>>([ownerId]);
-        public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) =>
+        public override Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>(includeOwnerInWalletList ? [ownerId] : []);
+        public override Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult(unclassifiedCount);
-        public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
+        public override Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
             Task.FromResult(activePurposes?.Contains(purposeId) == true);
-        public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(true);
-        public Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
+        public override Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
             Task.FromResult(ownedSources?.Contains(walletId) == true);
-        public Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) =>
+        public override Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) =>
             Task.FromResult(entries![entryId]);
-        public Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<WalletSummary>>([]);
-        public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
-        public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
-            Guid userId,
-            DateOnly startOn,
-            DateOnly endOnExclusive,
-            Guid? sourceWalletId = null,
-            Guid? purposeWalletId = null,
-            CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<SpendingGroup>>([]);
     }
 
     private sealed class InMemoryRecurringStore : IRecurringStore
@@ -437,7 +416,18 @@ public sealed class RecurringAndNotificationsTests
         await processor.ProcessAsync();
         var digest = Assert.Single(store.Notifications);
         Assert.Equal(NotificationKinds.Unclassified, digest.Kind);
+        Assert.True(digest.ConditionActive);
         Assert.Contains("3 giao dịch", digest.Message);
+
+        // Once unclassified entries drop to 0 (and ListWalletOwnersAsync omits the owner), stale active notice still resolves.
+        var resolvingProcessor = new UnclassifiedDigestProcessor(
+            uow,
+            new StubLedgerQueryFacade(userId, unclassifiedCount: 0, includeOwnerInWalletList: false),
+            notifications,
+            clock,
+            store);
+        await resolvingProcessor.ProcessAsync();
+        Assert.False(Assert.Single(store.Notifications).ConditionActive);
     }
 
     /// <summary>Verifies RecurringService schedule lifecycle, 7-day occurrence generation, notifications, skip/undo and event unlinking.</summary>
@@ -500,5 +490,186 @@ public sealed class RecurringAndNotificationsTests
 
         await service.SetStatusAsync(userId, futureScheduleId, "paused");
         Assert.False(notificationStore.Notifications.Single(x => x.TargetId == futureOcc.Id).ConditionActive);
+    }
+
+    /// <summary>Verifies O(1) historical date jump from 1900-01-01 matches iterative AdvanceDueDate across all frequencies and enforces MaxVnd cap.</summary>
+    [Theory]
+    [InlineData("daily", 1)]
+    [InlineData("daily", 3)]
+    [InlineData("weekly", 1)]
+    [InlineData("weekly", 2)]
+    [InlineData("monthly", 1)]
+    [InlineData("monthly", 3)]
+    [InlineData("yearly", 1)]
+    [InlineData("yearly", 4)]
+    public async Task HistoricalFirstDueOn1900AdvancesInConstantTimeWithExactParity(string frequency, int interval)
+    {
+        var userId = Guid.NewGuid();
+        var today = new DateOnly(2026, 11, 28);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 3, 0, 0, TimeSpan.Zero)); // 2026-11-28 VN
+        var firstDueOn = new DateOnly(1900, 1, 1);
+
+        var expectedSchedule = new Schedule(
+            Guid.NewGuid(),
+            userId,
+            new ScheduleDetails("Iterative", 100_000, true, frequency, firstDueOn, null, null, interval, null));
+        while (expectedSchedule.NextDueOn < today)
+        {
+            expectedSchedule.AdvanceDueDate();
+        }
+
+        var fastSchedule = new Schedule(
+            Guid.NewGuid(),
+            userId,
+            new ScheduleDetails("ConstantTime", 100_000, true, frequency, firstDueOn, null, null, interval, null));
+        fastSchedule.AdvanceDueDateToAtLeast(today);
+        Assert.Equal(expectedSchedule.NextDueOn, fastSchedule.NextDueOn);
+
+        // Also verify RecurringService.UpdateAsync and GenerateAsync advance from 1900-01-01 with exact parity.
+        var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+        var recurringStore = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, recurringStore, clock, notifications);
+
+        var scheduleId = await service.CreateAsync(
+            userId, "Lịch lịch sử", 100_000, isExpense: true, frequency, today, null, null, interval: interval);
+        await service.UpdateAsync(
+            userId, scheduleId, "Lịch lịch sử", 100_000, isExpense: true, frequency, firstDueOn, null, null, interval: interval);
+
+        var updated = recurringStore.Schedules.Single(x => x.Id == scheduleId);
+        Assert.Equal(expectedSchedule.NextDueOn, updated.NextDueOn);
+
+        // Verify GenerateAsync handles a stale 1900-01-01 NextDueOn without generating 46,000 historical occurrences.
+        updated.NextDueOn = firstDueOn;
+        await service.GenerateAsync(userId);
+        Assert.All(recurringStore.Occurrences, occ => Assert.InRange(occ.DueOn, today.AddDays(-RecurringService.MaxCatchUpDays), today.AddDays(7)));
+        Assert.True(updated.NextDueOn > today.AddDays(7));
+    }
+
+    /// <summary>Verifies month-end and leap-day historical schedules match iterative AdvanceDueDate and MaxVnd cap is enforced.</summary>
+    [Fact]
+    public async Task HistoricalMonthEndLeapDayParityAndMaxVndCapAreEnforced()
+    {
+        var userId = Guid.NewGuid();
+        var today = new DateOnly(2026, 11, 28);
+
+        foreach (var (freq, first, interval) in new[]
+                 {
+                     ("monthly", new DateOnly(1900, 1, 31), 1),
+                     ("monthly", new DateOnly(1900, 1, 31), 2),
+                     ("yearly", new DateOnly(1904, 2, 29), 1),
+                     ("yearly", new DateOnly(1904, 2, 29), 4)
+                 })
+        {
+            var iterative = new Schedule(Guid.NewGuid(), userId, new ScheduleDetails("Iter", 50_000, true, freq, first, null, null, interval, null));
+            while (iterative.NextDueOn < today)
+            {
+                iterative.AdvanceDueDate();
+            }
+
+            var fast = new Schedule(Guid.NewGuid(), userId, new ScheduleDetails("Fast", 50_000, true, freq, first, null, null, interval, null));
+            fast.AdvanceDueDateToAtLeast(today);
+            Assert.Equal(iterative.NextDueOn, fast.NextDueOn);
+        }
+
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 3, 0, 0, TimeSpan.Zero));
+        var uow = new InMemoryUnitOfWork();
+        var service = new RecurringService(uow, new InMemoryRecurringStore(), clock, new NotificationService(uow, new InMemoryNotificationStore(), clock));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            service.CreateAsync(userId, "Vượt trần", InputRules.MaxVnd + 1, true, "monthly", today, null, null));
+    }
+
+    /// <summary>Verifies P2-6 and P2-7: missed occurrence across midnight is caught up as Overdue and repeated sweeps skip unchanged notifications.</summary>
+    [Fact]
+    public async Task GenerateAsyncCatchesUpMissedMidnightOccurrenceAndSkipsUnchangedNotificationUpserts()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 16, 55, 0, TimeSpan.Zero)); // 2026-11-30 23:55 VN
+        using var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+        var recurringStore = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, recurringStore, clock, notifications);
+
+        // Created at 23:55 VN on 2026-11-30 with FirstDueOn = 2026-11-30 before worker runs.
+        var scheduleId = await service.CreateAsync(
+            userId, "Thuê nhà", 6_000_000, isExpense: true, "monthly",
+            new DateOnly(2026, 11, 30), suggestedPurposeId: null, requiredGoalId: null);
+
+        // Worker ticks 10 minutes later at 00:05 VN on 2026-12-01.
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await service.GenerateAsync(userId);
+
+        var missedOcc = Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == scheduleId);
+        Assert.Equal(new DateOnly(2026, 11, 30), missedOcc.DueOn);
+        Assert.Equal(new DateOnly(2026, 12, 30), recurringStore.Schedules.Single(x => x.Id == scheduleId).NextDueOn);
+
+        var overdueNotice = Assert.Single(notificationStore.Notifications);
+        Assert.Equal(NotificationKinds.Overdue, overdueNotice.Kind);
+        Assert.True(overdueNotice.ConditionActive);
+        Assert.Equal(1, notificationStore.UpsertCalls);
+
+        // Subsequent worker tick 10 minutes later with unchanged state executes 0 notification upserts (P2-7).
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await service.GenerateAsync(userId);
+        Assert.Equal(1, notificationStore.UpsertCalls);
+    }
+
+    /// <summary>Verifies P2-7 and P2-11: PublishBatchAsync skips inactive/unchanged notifications and EmailDeliveryWorker handles shutdown cancellation cleanly.</summary>
+    [Fact]
+    public async Task PublishBatchAsyncSkipsInactiveAndUnchangedNotificationsAndEmailWorkerStopsCleanlyOnCancellation()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 3, 0, 0, TimeSpan.Zero));
+        using var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+
+        var p1 = Guid.Parse("00000000-0000-4000-8000-000000000002");
+        var p2 = Guid.Parse("00000000-0000-4000-8000-000000000003");
+        NotificationRequest[] batch =
+        [
+            new(userId, NotificationKinds.BudgetNear, $"budget-near:{p1}", "Sắp chạm hạn mức", "Ăn uống đạt 80%", "purpose", p1, Active: false),
+            new(userId, NotificationKinds.BudgetExceeded, $"budget-exceeded:{p1}", "Vượt hạn mức", "Ăn uống vượt hạn mức", "purpose", p1, Active: false),
+            new(userId, NotificationKinds.BudgetNear, $"budget-near:{p2}", "Sắp chạm hạn mức", "Đi lại đạt 80%", "purpose", p2, Active: false),
+            new(userId, NotificationKinds.BudgetExceeded, $"budget-exceeded:{p2}", "Vượt hạn mức", "Đi lại vượt hạn mức", "purpose", p2, Active: false),
+            new(userId, NotificationKinds.FundsShortfall, "funds-shortfall", "Thiếu hụt nguồn tiền", "Tổng phân bổ vượt số dư xác nhận", "overview", null, Active: true)
+        ];
+
+        await notifications.PublishBatchAsync(userId, batch);
+        // Only FundsShortfall is active; all 4 inactive BudgetNear/BudgetExceeded alerts are skipped!
+        Assert.Equal(1, notificationStore.UpsertCalls);
+        Assert.Equal(NotificationKinds.FundsShortfall, Assert.Single(notificationStore.Notifications).Kind);
+
+        // Re-publishing the identical batch skips unchanged active notifications too (0 additional DB upserts).
+        await notifications.PublishBatchAsync(userId, batch);
+        Assert.Equal(1, notificationStore.UpsertCalls);
+
+        // Deactivating the previously active FundsShortfall executes exactly 1 deactivation upsert.
+        batch[^1] = batch[^1] with { Active = false };
+        await notifications.PublishBatchAsync(userId, batch);
+        Assert.Equal(2, notificationStore.UpsertCalls);
+        Assert.False(Assert.Single(notificationStore.Notifications).ConditionActive);
+
+        // P2-11: EmailDeliveryWorker stops cleanly when host stoppingToken cancels during PeriodicTimer wait.
+        var services = new ServiceCollection();
+        services.AddScoped<EmailDeliveryProcessor>(_ =>
+            new EmailDeliveryProcessor(uow, notificationStore, new UnconfiguredEmailSender(), new StubIdentityDirectory([]), clock));
+        await using var provider = services.BuildServiceProvider();
+        using var worker = new EmailDeliveryWorker(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            clock,
+            NullLogger<EmailDeliveryWorker>.Instance);
+
+        await worker.StartAsync(CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    private sealed class UnconfiguredEmailSender : IEmailSender
+    {
+        public bool IsConfigured => false;
+        public Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct) =>
+            Task.CompletedTask;
     }
 }

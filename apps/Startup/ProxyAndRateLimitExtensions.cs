@@ -1,0 +1,219 @@
+// Purpose: Configure trusted reverse-proxy forwarded headers and per-client/per-user rate limiting policies.
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
+
+namespace Pumo.Api.Startup;
+
+/// <summary>Forwarded header and rate limiting configuration extensions for the Pumo API host.</summary>
+public static class ProxyAndRateLimitExtensions
+{
+    private const int MaxTrackedBuckets = 10_000;
+
+    private static readonly string[] DefaultInternalProxyCidrs =
+    [
+        // Loopback, RFC-1918 private container networks, and RFC-6598 CGNAT (Azure Container Apps Envoy, Render, Docker)
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10"
+    ];
+
+    private static readonly string[] CloudflareEdgeProxyCidrs =
+    [
+        // Official Cloudflare edge IPv4 & IPv6 ranges (opt-in via Security:TrustCloudflareProxies for 2-hop setups)
+        "173.245.48.0/20",
+        "103.21.244.0/22",
+        "103.22.200.0/22",
+        "103.31.4.0/22",
+        "141.101.64.0/18",
+        "108.162.192.0/18",
+        "190.93.240.0/20",
+        "188.114.96.0/20",
+        "197.234.240.0/22",
+        "198.41.128.0/17",
+        "162.158.0.0/15",
+        "104.16.0.0/13",
+        "104.24.0.0/14",
+        "172.64.0.0/13",
+        "131.0.72.0/22",
+        "2400:cb00::/32",
+        "2606:4700::/32",
+        "2803:f800::/32",
+        "2405:b500::/32",
+        "2405:8100::/32",
+        "2a06:98c0::/29",
+        "2c0f:f248::/32"
+    ];
+
+    /// <summary>Configures X-Forwarded-For / X-Forwarded-Proto trust boundaries for cloud ingress and optional Cloudflare proxies.</summary>
+    public static IServiceCollection AddPumoForwardedHeaders(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var forwardLimit = configuration.GetValue<int?>("Security:ForwardLimit") ?? 1;
+        var replaceDefaultProxies = configuration.GetValue<bool>("Security:ReplaceDefaultProxyNetworks");
+        var trustCloudflareProxies = configuration.GetValue<bool>("Security:TrustCloudflareProxies");
+        var extraProxyCidrs = (configuration["Security:KnownProxyNetworks"] ?? "")
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        string[] baseTrustedProxyCidrs = replaceDefaultProxies
+            ? []
+            : trustCloudflareProxies
+                ? [..DefaultInternalProxyCidrs, ..CloudflareEdgeProxyCidrs]
+                : DefaultInternalProxyCidrs;
+        string[] effectiveTrustedProxyCidrs = [..baseTrustedProxyCidrs, ..extraProxyCidrs];
+
+        services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = Math.Max(1, forwardLimit);
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+            foreach (var cidr in effectiveTrustedProxyCidrs)
+            {
+                if (System.Net.IPNetwork.TryParse(cidr, out var network))
+                {
+                    options.KnownIPNetworks.Add(network);
+                }
+                else if (IPAddress.TryParse(cidr, out var proxyIp))
+                {
+                    options.KnownProxies.Add(proxyIp);
+                }
+            }
+        });
+
+        return services;
+    }
+
+    /// <summary>Configures bounded fixed-window rate limiting policies for authentication and Pumi AI endpoints.</summary>
+    public static IServiceCollection AddPumoRateLimiting(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        bool isDevelopment)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var authRateLimit = configuration.GetValue<int?>("Security:AuthRateLimitPerMinute")
+            ?? (isDevelopment ? 1000 : 10);
+        var pumiRateLimit = configuration.GetValue<int?>("Security:PumiRateLimitPerMinute")
+            ?? (isDevelopment ? 200 : 12);
+        var authTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "overflow");
+        var pumiTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "pumi-overflow");
+
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, ct) =>
+            {
+                context.HttpContext.Response.Headers.RetryAfter = "60";
+                context.HttpContext.Response.ContentType = "application/problem+json; charset=utf-8";
+                await context.HttpContext.Response.WriteAsJsonAsync(new
+                {
+                    title = "Quá nhiều yêu cầu",
+                    status = StatusCodes.Status429TooManyRequests,
+                    detail = "Bạn thao tác quá nhanh. Vui lòng thử lại sau 1 phút."
+                }, ct);
+            };
+            options.AddPolicy("auth", context =>
+            {
+                var partitionKey = authTracker.Resolve(ResolveClientIpPartitionKey(context));
+                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = Math.Max(1, authRateLimit),
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+            });
+            options.AddPolicy("pumi-ai", context =>
+            {
+                var userSubject = context.User.FindFirst("sub")?.Value;
+                var candidateKey = !string.IsNullOrWhiteSpace(userSubject)
+                    ? $"sub:{userSubject}"
+                    : $"ip:{ResolveClientIpPartitionKey(context)}";
+                var partitionKey = pumiTracker.Resolve(candidateKey);
+
+                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = Math.Max(1, pumiRateLimit),
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+            });
+        });
+
+        return services;
+    }
+
+    private sealed class BoundedWindowPartitionTracker(int maxBuckets, string overflowKey)
+    {
+        private readonly Lock _windowLock = new();
+        private readonly ConcurrentDictionary<string, byte> _buckets = new(StringComparer.Ordinal);
+        private long _currentWindow = Environment.TickCount64 / 60_000;
+        private int _bucketCount;
+
+        public string Resolve(string candidateKey)
+        {
+            var nowWindow = Environment.TickCount64 / 60_000;
+            if (nowWindow > Volatile.Read(ref _currentWindow))
+            {
+                lock (_windowLock)
+                {
+                    if (nowWindow > _currentWindow)
+                    {
+                        _buckets.Clear();
+                        Volatile.Write(ref _bucketCount, 0);
+                        Volatile.Write(ref _currentWindow, nowWindow);
+                    }
+                }
+            }
+
+            if (_buckets.ContainsKey(candidateKey))
+            {
+                return candidateKey;
+            }
+
+            if (Volatile.Read(ref _bucketCount) >= maxBuckets)
+            {
+                return overflowKey;
+            }
+
+            if (_buckets.TryAdd(candidateKey, 0))
+            {
+                Interlocked.Increment(ref _bucketCount);
+            }
+
+            return candidateKey;
+        }
+    }
+
+    private static string ResolveClientIpPartitionKey(HttpContext context)
+    {
+        var remoteIp = context.Connection.RemoteIpAddress;
+        if (remoteIp is { IsIPv4MappedToIPv6: true })
+        {
+            remoteIp = remoteIp.MapToIPv4();
+        }
+
+        if (remoteIp is null)
+        {
+            return "unknown";
+        }
+
+        if (remoteIp.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            var bytes = remoteIp.GetAddressBytes();
+            return $"v6:{Convert.ToHexString(bytes.AsSpan(0, 8))}";
+        }
+
+        return remoteIp.ToString();
+    }
+}

@@ -65,6 +65,16 @@ public interface INotificationPublisher
     /// <summary>Publishes or updates a deduplicated notification and queues email delivery if enabled.</summary>
     Task PublishAsync(NotificationRequest request, CancellationToken ct = default);
 
+    /// <summary>Publishes or resolves multiple deduplicated notifications for one owner inside a single lock and snapshot pass.</summary>
+    async Task PublishBatchAsync(Guid userId, IReadOnlyList<NotificationRequest> requests, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        foreach (var request in requests)
+        {
+            await PublishAsync(request, ct);
+        }
+    }
+
     /// <summary>Marks notifications targeting a specific domain entity as resolved and cancels pending emails.</summary>
     Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default);
 }

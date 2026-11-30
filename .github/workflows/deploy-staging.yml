@@ -1,23 +1,24 @@
 name: Deploy Staging
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'docs/**'
-      - 'submissions/**'
-      - 'references/**'
-      - '**/*.md'
+  workflow_run:
+    workflows: ['Application checks']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
 
+env:
+  TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
 jobs:
   api-staging:
     name: Build API image & trigger Render
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment:
       name: staging
       url: https://pumo-staging.pages.dev
@@ -27,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -40,19 +43,20 @@ jobs:
 
       - name: Resolve lowercase image name
         id: meta
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          OWNER_LOWER=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
           echo "image=ghcr.io/${OWNER_LOWER}/pumo-api" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push staging Docker image
+      - name: Build and push immutable staging Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
           tags: |
-            ${{ steps.meta.outputs.image }}:staging
-            ${{ steps.meta.outputs.image }}:${{ github.sha }}
+            ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
@@ -61,17 +65,63 @@ jobs:
       - name: Trigger Render Deploy Hook
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
         run: |
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
-            echo "RENDER_DEPLOY_HOOK_URL secret is not set yet; skipping webhook trigger."
+            echo "ERROR: RENDER_DEPLOY_HOOK_URL secret is not configured."
+            exit 1
+          fi
+          ENCODED_IMG=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$TARGET_IMAGE")
+          case "$RENDER_DEPLOY_HOOK_URL" in
+            *\?*) HOOK_URL="${RENDER_DEPLOY_HOOK_URL}&imgURL=${ENCODED_IMG}" ;;
+            *) HOOK_URL="${RENDER_DEPLOY_HOOK_URL}?imgURL=${ENCODED_IMG}" ;;
+          esac
+          HTTP_CODE=$(curl --silent --show-error --output /tmp/render-hook.txt --write-out '%{http_code}' -X POST "$HOOK_URL")
+          if [ "$HTTP_CODE" = "400" ]; then
+            echo "Render deploy hook returned HTTP 400 with imgURL; retrying plain deploy hook..."
+            curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL"
+          elif [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            cat /tmp/render-hook.txt || true
+            echo "ERROR: Render deploy hook failed with HTTP ${HTTP_CODE}."
+            exit 1
+          fi
+          echo "Triggered Render staging deploy for ${TARGET_IMAGE}."
+
+      - name: Smoke check Staging API readiness (/health/ready)
+        env:
+          STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+        run: |
+          if [ -z "${STAGING_API_BASE_URL:-}" ]; then
+            echo "STAGING_API_BASE_URL variable is empty; skipping staging /health/ready poll."
             exit 0
           fi
-          curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL"
-          echo "Triggered Render staging deploy."
+          READY_URL="${STAGING_API_BASE_URL%/}/health/ready"
+          echo "Checking staging readiness at ${READY_URL} (up to 180s)..."
+          for attempt in $(seq 1 36); do
+            STATUS=$(curl --silent --show-error --output /tmp/staging-health-ready.json --write-out '%{http_code}' --max-time 10 "${READY_URL}" || echo "000")
+            if [ "$STATUS" = "200" ]; then
+              echo "Staging API readiness check passed (HTTP 200): $(cat /tmp/staging-health-ready.json)"
+              exit 0
+            fi
+            echo "Attempt ${attempt}/36 returned HTTP ${STATUS}; retrying in 5s..."
+            sleep 5
+          done
+          echo "Staging API readiness check failed after 36 attempts (180s). Last body:"
+          cat /tmp/staging-health-ready.json || true
+          exit 1
+
+      - name: Promote verified image to :staging tag
+        env:
+          SOURCE_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
+          STAGING_TAG: ${{ steps.meta.outputs.image }}:staging
+        run: |
+          docker buildx imagetools create --tag "$STAGING_TAG" "$SOURCE_IMAGE"
 
   web-staging:
     name: Build Web & deploy Cloudflare Pages
+    needs: api-staging
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: staging
       url: https://pumo-staging.pages.dev
@@ -81,6 +131,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -103,13 +155,21 @@ jobs:
           VITE_PUMO_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL || 'https://pumo-api-staging.onrender.com' }}
         run: pnpm --filter @pumo/web build
 
+      - name: Verify zero sandbox leaks in staging Web bundle
+        run: |
+          if grep -rnE "PumoDemo!2026|PumoMod!2026" apps/web/dist/; then
+            echo "ERROR: Sandbox demo credentials leaked into staging Web bundle!"
+            exit 1
+          fi
+
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_PAGES_PROJECT: ${{ vars.STAGING_CF_PAGES_PROJECT || 'pumo-staging' }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "Cloudflare secrets are not set yet; skipping Pages deploy."
-            exit 0
+            echo "ERROR: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not configured."
+            exit 1
           fi
-          pnpm dlx wrangler@4 pages deploy apps/web/dist --project-name=pumo-staging --branch=main --commit-dirty=true
+          pnpm dlx wrangler@4.14.0 pages deploy apps/web/dist --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true

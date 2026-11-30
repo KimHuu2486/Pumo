@@ -21,7 +21,7 @@ public interface IUnitOfWork
         CancellationToken ct = default);
 
     /// <summary>Serializes concurrent mutations for a given account owner inside the active transaction.</summary>
-    Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = 0, CancellationToken ct = default);
+    Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default);
 
     /// <summary>Serializes concurrent mutations for an arbitrary business key inside the active transaction.</summary>
     Task AcquireKeyLockAsync(string key, int namespaceId, CancellationToken ct = default);

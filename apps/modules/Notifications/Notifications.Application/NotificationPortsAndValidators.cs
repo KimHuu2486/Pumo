@@ -38,8 +38,11 @@ public interface INotificationStore
     Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, string? targetType, DateTimeOffset readAt, CancellationToken ct);
     Task<Dictionary<string, bool>> GetSavedPreferencesAsync(Guid ownerId, CancellationToken ct);
     Task UpsertPreferenceAsync(Guid ownerId, string kind, bool enabled, CancellationToken ct);
+    Task<Dictionary<string, string>?> GetActiveNotificationSnapshotAsync(Guid ownerId, CancellationToken ct) =>
+        Task.FromResult<Dictionary<string, string>?>(null);
     Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct);
     Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct);
+    Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct);
     Task<List<EmailDeliverySummary>> ListDeliveriesAsync(Guid ownerId, CancellationToken ct);
     Task<Guid?> ClaimNextDueDeliveryAsync(Guid leaseToken, DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken ct);
     Task<ClaimedDeliveryContext> GetClaimedDeliveryContextAsync(Guid deliveryId, CancellationToken ct);

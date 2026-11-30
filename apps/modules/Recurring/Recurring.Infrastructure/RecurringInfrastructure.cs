@@ -17,19 +17,19 @@ public sealed class RecurringDbContext(
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<Occurrence> Occurrences => Set<Occurrence>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("recurring");
-        model.Entity<Schedule>().ToTable("schedules").Property(x => x.Status)
+        modelBuilder.HasDefaultSchema("recurring");
+        modelBuilder.Entity<Schedule>().ToTable("schedules").Property(x => x.Status)
             .HasConversion(status => ScheduleStatusCodes.Format(status), code => ScheduleStatusCodes.Parse(code))
             .HasDefaultValue(ScheduleStatus.Active);
-        model.Entity<Schedule>().HasIndex(x => new { x.UserId, x.Status });
-        model.Entity<Schedule>().HasIndex(x => new { x.Status, x.NextDueOn });
-        model.Entity<Occurrence>().ToTable("occurrences");
-        model.Entity<Occurrence>().HasIndex(x => new { x.ScheduleId, x.DueOn }).IsUnique();
-        model.Entity<Occurrence>().HasIndex(x => new { x.UserId, x.DueOn });
-        model.Entity<Occurrence>().HasIndex(x => x.TransactionId).IsUnique();
-        model.Entity<Occurrence>().HasOne<Schedule>().WithMany().HasForeignKey(x => x.ScheduleId);
+        modelBuilder.Entity<Schedule>().HasIndex(x => new { x.UserId, x.Status });
+        modelBuilder.Entity<Schedule>().HasIndex(x => new { x.Status, x.NextDueOn });
+        modelBuilder.Entity<Occurrence>().ToTable("occurrences");
+        modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.ScheduleId, x.DueOn }).IsUnique();
+        modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.UserId, x.DueOn });
+        modelBuilder.Entity<Occurrence>().HasIndex(x => x.TransactionId).IsUnique();
+        modelBuilder.Entity<Occurrence>().HasOne<Schedule>().WithMany().HasForeignKey(x => x.ScheduleId);
     }
 }
 
@@ -129,6 +129,8 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
     public Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct) =>
         db.Occurrences.AsNoTracking()
             .Where(x => x.UserId == userId && !x.IsSkipped && x.TransactionId == null && x.DueOn <= until)
+            .OrderBy(x => x.DueOn)
+            .Take(500)
             .ToListAsync(ct);
 
     public Task<List<OccurrenceSummary>> ListOccurrencesAsync(Guid userId, CancellationToken ct) =>
@@ -160,37 +162,22 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
 }
 
 /// <summary>Hosted background worker generating upcoming occurrences within the 7-day lookahead window.</summary>
-public sealed class RecurringWorker(IServiceScopeFactory scopes, ILogger<RecurringWorker> logger) : BackgroundService
+public sealed class RecurringWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<RecurringWorker> logger)
+    : LeaderPeriodicWorker(scopes, leaderLock, clock, logger, "worker:recurring", TimeSpan.FromMinutes(10))
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <inheritdoc />
+    protected override async Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        do
-        {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var recurring = scope.ServiceProvider.GetRequiredService<RecurringService>();
-                foreach (var owner in await recurring.ListOwnersDueAsync(stoppingToken))
-                {
-                    await using var ownerScope = scopes.CreateAsyncScope();
-                    try
-                    {
-                        await ownerScope.ServiceProvider.GetRequiredService<RecurringService>()
-                            .GenerateAsync(owner, stoppingToken);
-                    }
-                    catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-                    {
-                        logger.LogError(error, "Unable to generate recurring occurrences for {Owner}.", owner);
-                    }
-                }
-            }
-            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogError(error, "Unable to generate recurring occurrences.");
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        ArgumentNullException.ThrowIfNull(services);
+        var owners = await services.GetRequiredService<RecurringService>().ListOwnersDueAsync(stoppingToken);
+        await ExecutePerOwnerAsync(
+            owners,
+            (sp, owner, ct) => sp.GetRequiredService<RecurringService>().GenerateAsync(owner, ct),
+            stoppingToken);
     }
 }
 

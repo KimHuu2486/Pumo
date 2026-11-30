@@ -296,7 +296,9 @@ export async function createMockApiServer(options = {}) {
   const port =
     options.port !== undefined
       ? Number(options.port)
-      : Number(process.env.MOCK_API_PORT ?? '3101');
+      : Number(
+          process.env.MOCK_API_PORT ?? process.env.PUMO_MOCK_PORT ?? '3101',
+        );
   const scenario =
     options.scenario ?? process.env.MOCK_API_SCENARIO ?? 'seeded';
   const now = options.now ?? process.env.MOCK_API_NOW ?? null;

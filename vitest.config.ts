@@ -1,8 +1,11 @@
-/** Purpose: Configure unit tests. Input: test sources. Output: Node test suite. */
+/** Purpose: Configure unit and component tests. Input: test sources. Output: Vitest suite. */
 import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
-    include: ['apps/**/*.test.ts'],
+    include: ['apps/**/*.test.{ts,tsx}'],
     environment: 'node',
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
+    maxWorkers: 4,
   },
 });

@@ -6,8 +6,14 @@ apps/web
 apps/xepay
 tests
 test-results
+playwright-report
+coverage
+references
+docs
+submissions
 build
 scripts
+*.md
 **/bin
 **/obj
 *.user

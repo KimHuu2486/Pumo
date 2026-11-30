@@ -12,8 +12,13 @@ namespace Pumo.BuildingBlocks.Infrastructure;
 public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncDisposable, IDisposable
 {
     private readonly List<DbContext> _trackedContexts = [];
+    private readonly HashSet<(int NamespaceId, string Key)> _heldAdvisoryLocks = [];
     public DbConnection Connection { get; } = dataSource.CreateConnection();
     public DbTransaction? CurrentTransaction { get; private set; }
+    public IsolationLevel? CurrentIsolationLevel { get; private set; }
+
+    /// <summary>Gets the number of distinct transaction-scoped advisory locks currently held in the active transaction.</summary>
+    public int HeldAdvisoryLockCount => _heldAdvisoryLocks.Count;
 
     /// <summary>Registers a module DbContext in this scope and enlists it if a transaction is already active.</summary>
     public void Track(DbContext context)
@@ -42,8 +47,10 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
             await Connection.OpenAsync(ct);
         }
 
+        _heldAdvisoryLocks.Clear();
         var transaction = await Connection.BeginTransactionAsync(isolationLevel, ct);
         CurrentTransaction = transaction;
+        CurrentIsolationLevel = isolationLevel;
         foreach (var context in _trackedContexts)
         {
             if (context.Database.CurrentTransaction is null)
@@ -58,7 +65,10 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
     /// <summary>Detaches all tracked DbContexts, clears aborted state on rollback, disposes the transaction and returns the connection to the pool.</summary>
     public async Task EndTransactionAsync(DbTransaction transaction, bool clearTrackedState = false)
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         CurrentTransaction = null;
+        CurrentIsolationLevel = null;
+        _heldAdvisoryLocks.Clear();
         foreach (var context in _trackedContexts)
         {
             try
@@ -93,12 +103,18 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
         }
     }
 
-    /// <summary>Acquires a transaction-scoped PostgreSQL advisory lock using hashtextextended.</summary>
+    /// <summary>Acquires a transaction-scoped PostgreSQL advisory lock using hashtextextended, skipping redundant SQL roundtrips when already held in the active transaction.</summary>
     public async Task AcquireAdvisoryLockAsync(string key, int namespaceId, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(key);
         if (CurrentTransaction is null)
         {
             throw new InvalidOperationException("PostgreSQL transaction-scoped advisory locks require an active transaction.");
+        }
+
+        if (_heldAdvisoryLocks.Contains((namespaceId, key)))
+        {
+            return;
         }
 
         await using var command = Connection.CreateCommand();
@@ -117,11 +133,20 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
         command.Parameters.Add(nsParam);
 
         await command.ExecuteNonQueryAsync(ct);
+        _heldAdvisoryLocks.Add((namespaceId, key));
     }
 
     /// <inheritdoc />
-    public void Dispose() => Connection.Dispose();
+    public void Dispose()
+    {
+        _heldAdvisoryLocks.Clear();
+        Connection.Dispose();
+    }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => Connection.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        _heldAdvisoryLocks.Clear();
+        return Connection.DisposeAsync();
+    }
 }
