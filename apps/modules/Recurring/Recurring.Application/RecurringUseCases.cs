@@ -44,20 +44,38 @@ internal sealed class ScheduleStatusValidator : TextInputValidator
 
 internal sealed class ScheduleInputValidator : AbstractValidator<ScheduleDetails>
 {
-    public ScheduleInputValidator(DateOnly minimumDate)
+    private const string MinimumDateContextKey = "MinimumDate";
+
+    public ScheduleInputValidator()
     {
         RuleFor(input => input.Name).Cascade(CascadeMode.Stop).NotEmpty()
             .Must(name => !name!.Contains('\0'))
             .WithMessage("Tên lịch chứa ký tự không hợp lệ.")
             .Must(name => name!.Trim().Length <= ScheduleDetails.MaxNameLength);
-        RuleFor(input => input.ExpectedAmountVnd).GreaterThan(0);
-        RuleFor(input => input.FirstDueOn).GreaterThanOrEqualTo(minimumDate)
+        RuleFor(input => input.ExpectedAmountVnd).GreaterThan(0).LessThanOrEqualTo(InputRules.MaxVnd);
+        RuleFor(input => input.FirstDueOn)
+            .Must((_, firstDueOn, context) =>
+                !context.RootContextData.TryGetValue(MinimumDateContextKey, out var rawMinimum) ||
+                rawMinimum is not DateOnly minimumDate ||
+                firstDueOn >= minimumDate)
+            .WithMessage("Ngày đến hạn đầu tiên không hợp lệ.")
             .LessThan(new DateOnly(9501, 1, 1));
         RuleFor(input => input.Interval).InclusiveBetween(1, ScheduleDetails.MaxInterval);
         RuleFor(input => input.Frequency).Must(ScheduleDetails.SupportsFrequency);
         RuleFor(input => input.SuggestedPurposeId)
             .Must((input, _) => input.HasValidTarget())
             .WithMessage("Khoản thu không chọn mục đích/mục tiêu; khoản chi không chọn cả hai.");
+    }
+
+    public void ValidateWithMinimumDate(ScheduleDetails details, DateOnly minimumDate)
+    {
+        var context = new ValidationContext<ScheduleDetails>(details);
+        context.RootContextData[MinimumDateContextKey] = minimumDate;
+        var result = Validate(context);
+        if (!result.IsValid)
+        {
+            throw new ValidationException(result.Errors);
+        }
     }
 }
 
@@ -68,13 +86,20 @@ public sealed class RecurringService(
     TimeProvider clock,
     INotificationPublisher notifications) : IRecurringQueryFacade
 {
+    /// <summary>Maximum lookback window in days used to materialize missed occurrences if the background worker was offline.</summary>
+    public const int MaxCatchUpDays = 14;
+
+    internal static readonly ScheduleInputValidator ScheduleValidator = new();
+    internal static readonly DateOnly MinHistoricalFirstDueOn = new(1900, 1, 1);
+    private static readonly ScheduleStatusValidator StatusValidator = new();
+
     public Task<List<Guid>> ListOwnersDueAsync(CancellationToken ct = default) =>
         store.ListOwnersDueAsync(BusinessCalendar.Today(clock).AddDays(7), ct);
 
     public Task<List<ScheduleSummary>> ListSchedulesAsync(Guid userId, CancellationToken ct = default) =>
         store.ListSchedulesAsync(userId, ct);
 
-    public async Task<Guid> CreateAsync(
+    public Task<Guid> CreateAsync(
         Guid userId,
         string name,
         long amount,
@@ -85,18 +110,15 @@ public sealed class RecurringService(
         Guid? requiredGoalId,
         CancellationToken ct = default,
         int interval = 1,
-        Guid? expectedSourceId = null)
-    {
-        var today = BusinessCalendar.Today(clock);
-        var details = new ScheduleDetails(
-            name, amount, isExpense, frequency, firstDueOn,
-            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
-        new ScheduleInputValidator(today).ValidateAndThrow(details);
-        var schedule = new Schedule(Guid.NewGuid(), userId, details);
-        await store.AddScheduleAsync(schedule, ct);
-        await store.SaveChangesAsync(ct);
-        return schedule.Id;
-    }
+        Guid? expectedSourceId = null) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var details = new ScheduleDetails(
+                name, amount, isExpense, frequency, firstDueOn,
+                suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
+            return await CreateInTransactionAsync(userId, details, token);
+        }, ct: ct);
 
     public Task UpdateAsync(
         Guid userId,
@@ -115,11 +137,11 @@ public sealed class RecurringService(
         var details = new ScheduleDetails(
             name, amount, isExpense, frequency, firstDueOn,
             suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
-        new ScheduleInputValidator(new DateOnly(1900, 1, 1)).ValidateAndThrow(details);
+        ScheduleValidator.ValidateWithMinimumDate(details, MinHistoricalFirstDueOn);
 
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             await UpdateInTransactionAsync(userId, id, details, token);
         }, ct: ct);
     }
@@ -130,8 +152,9 @@ public sealed class RecurringService(
         CancellationToken ct)
     {
         var today = BusinessCalendar.Today(clock);
-        new ScheduleInputValidator(today).ValidateAndThrow(details);
+        ScheduleValidator.ValidateWithMinimumDate(details, today);
         var schedule = new Schedule(Guid.NewGuid(), userId, details);
+        schedule.AdvanceDueDateToAtLeast(today);
         await store.AddScheduleAsync(schedule, ct);
         await store.SaveChangesAsync(ct);
         return schedule.Id;
@@ -154,10 +177,7 @@ public sealed class RecurringService(
         }
 
         schedule.Revise(details);
-        while (schedule.NextDueOn < today)
-        {
-            schedule.AdvanceDueDate();
-        }
+        schedule.AdvanceDueDateToAtLeast(today);
 
         var retained = retainedDates.ToHashSet();
         while (retained.Contains(schedule.NextDueOn))
@@ -172,13 +192,15 @@ public sealed class RecurringService(
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             var today = BusinessCalendar.Today(clock);
-            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            var catchUpFloor = today.AddDays(-MaxCatchUpDays);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             var until = today.AddDays(7);
             var existing = await store.FindScheduledDatesWithinAsync(userId, until, token);
             var dueSchedules = await store.FindDueActiveSchedulesAsync(userId, until, token);
 
             foreach (var schedule in dueSchedules)
             {
+                schedule.AdvanceDueDateToAtLeast(catchUpFloor);
                 while (schedule.NextDueOn <= until)
                 {
                     if (existing.Add((schedule.Id, schedule.NextDueOn)))
@@ -205,6 +227,7 @@ public sealed class RecurringService(
             await store.SaveChangesAsync(token);
 
             var notices = await store.ListPendingOccurrencesDueUntilAsync(userId, until, token);
+            var batch = new List<NotificationRequest>(notices.Count);
             foreach (var occurrence in notices)
             {
                 var kind = occurrence.DueOn < today ? NotificationKinds.Overdue
@@ -212,15 +235,17 @@ public sealed class RecurringService(
                 var title = kind == NotificationKinds.Overdue ? "Khoản định kỳ đã quá hạn"
                     : kind == NotificationKinds.Due ? "Khoản định kỳ đến hạn hôm nay" : "Khoản định kỳ sắp đến hạn";
 
-                await notifications.PublishAsync(new NotificationRequest(
+                batch.Add(new NotificationRequest(
                     userId,
                     kind,
                     $"occurrence:{occurrence.Id}:{kind}",
                     title,
                     $"{occurrence.Name} · {occurrence.ExpectedAmountVnd:N0} đ · đến hạn {occurrence.DueOn:dd/MM/yyyy}",
                     "occurrence",
-                    occurrence.Id), token);
+                    occurrence.Id));
             }
+
+            await notifications.PublishBatchAsync(userId, batch, token);
         }, ct: ct);
 
     public Task<List<OccurrenceSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
@@ -228,10 +253,10 @@ public sealed class RecurringService(
 
     public Task SetStatusAsync(Guid userId, Guid id, string status, CancellationToken ct = default)
     {
-        new ScheduleStatusValidator().ValidateAndThrow(status);
+        StatusValidator.ValidateAndThrow(status);
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             var schedule = await store.FindScheduleAsync(userId, id, excludeDeleted: false, token)
                 ?? throw new RecurringRuleException("Không tìm thấy lịch.");
 
@@ -244,10 +269,7 @@ public sealed class RecurringService(
             var today = BusinessCalendar.Today(clock);
             if (requested == ScheduleStatus.Active)
             {
-                while (schedule.NextDueOn < today)
-                {
-                    schedule.AdvanceDueDate();
-                }
+                schedule.AdvanceDueDateToAtLeast(today);
             }
             else
             {
@@ -295,7 +317,7 @@ public sealed class RecurringService(
     public Task UndoAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             var occurrence = await store.FindOccurrenceAsync(userId, id, token)
                 ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
             occurrence.UndoConfirmation();
@@ -305,7 +327,7 @@ public sealed class RecurringService(
     public Task SkipAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             var occurrence = await store.FindOccurrenceAsync(userId, id, token)
                 ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
             occurrence.Skip();
@@ -366,7 +388,7 @@ public sealed class OccurrenceWorkflow(
         Guid? expectedSourceId = null) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
             var details = new ScheduleDetails(
                 name, amount, isExpense, frequency, firstDueOn,
@@ -391,11 +413,11 @@ public sealed class OccurrenceWorkflow(
         var details = new ScheduleDetails(
             name, amount, isExpense, frequency, firstDueOn,
             suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
-        new ScheduleInputValidator(new DateOnly(1900, 1, 1)).ValidateAndThrow(details);
+        RecurringService.ScheduleValidator.ValidateWithMinimumDate(details, RecurringService.MinHistoricalFirstDueOn);
 
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
             await recurring.UpdateInTransactionAsync(ownerId, id, details, token);
         }, ct: ct);
@@ -409,7 +431,7 @@ public sealed class OccurrenceWorkflow(
         CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             var entry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
             if (entry.TransferId.HasValue)
             {
@@ -439,7 +461,7 @@ public sealed class OccurrenceWorkflow(
         CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             var entryCommand = new RecordManualEntryCommand(
                 ownerId, requestId, sourceWalletId, purposeWalletId, isExpense, amountVnd, occurredAt, note, goalId);
             var entry = await ledgerCommands.RecordManualEntryInTransactionAsync(entryCommand, token);

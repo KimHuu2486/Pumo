@@ -129,6 +129,65 @@ public sealed class Schedule
         };
     }
 
+    /// <summary>Advances <see cref="NextDueOn"/> in O(1) arithmetic until it reaches or exceeds <paramref name="targetDate"/>.</summary>
+    public void AdvanceDueDateToAtLeast(DateOnly targetDate)
+    {
+        if (NextDueOn >= targetDate)
+        {
+            return;
+        }
+
+        var current = NextDueOn;
+        var first = FirstDueOn;
+        switch (Frequency)
+        {
+            case "daily":
+            {
+                var daysBehind = (long)(targetDate.DayNumber - current.DayNumber);
+                var jumps = (daysBehind + Interval - 1) / Interval;
+                NextDueOn = current.AddDays((int)(jumps * Interval));
+                break;
+            }
+            case "weekly":
+            {
+                var stepDays = 7L * Interval;
+                var daysBehind = (long)(targetDate.DayNumber - current.DayNumber);
+                var jumps = (daysBehind + stepDays - 1) / stepDays;
+                NextDueOn = current.AddDays((int)(jumps * stepDays));
+                break;
+            }
+            case "monthly":
+            {
+                var elapsedMonths = (current.Year - first.Year) * 12 + current.Month - first.Month;
+                var targetElapsedMonths = (targetDate.Year - first.Year) * 12 + targetDate.Month - first.Month;
+                var monthDiff = targetElapsedMonths - elapsedMonths;
+                var jumps = Math.Max(1, monthDiff / Interval);
+                var candidate = first.AddMonths(elapsedMonths + jumps * Interval);
+                if (candidate < targetDate)
+                {
+                    candidate = first.AddMonths(elapsedMonths + (jumps + 1) * Interval);
+                }
+
+                NextDueOn = candidate;
+                break;
+            }
+            default:
+            {
+                var elapsedYears = current.Year - first.Year;
+                var yearDiff = targetDate.Year - current.Year;
+                var jumps = Math.Max(1, yearDiff / Interval);
+                var candidate = first.AddYears(elapsedYears + jumps * Interval);
+                if (candidate < targetDate)
+                {
+                    candidate = first.AddYears(elapsedYears + (jumps + 1) * Interval);
+                }
+
+                NextDueOn = candidate;
+                break;
+            }
+        }
+    }
+
     public bool ChangeStatus(ScheduleStatus status)
     {
         if (Status == status)
