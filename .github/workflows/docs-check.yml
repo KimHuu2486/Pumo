@@ -1,19 +1,23 @@
 name: Documentation checks
 on:
   push:
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
 permissions:
   contents: read
 
 concurrency:
   group: docs-check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   documentation:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -28,4 +32,5 @@ jobs:
           python-version: '3.12'
       - run: pnpm install --frozen-lockfile
       - run: sudo apt-get update && sudo apt-get install -y pandoc
+      - run: pnpm format:check
       - run: pnpm docs:check && pnpm test:python

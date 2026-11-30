@@ -1,27 +1,22 @@
 name: Deploy Staging
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'docs/**'
-      - 'submissions/**'
-      - 'references/**'
-      - '**/*.md'
+  workflow_run:
+    workflows: ['Application checks']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
 
-jobs:
-  verify:
-    name: Run CI quality gates
-    uses: ./.github/workflows/ci.yml
+env:
+  TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
+jobs:
   api-staging:
     name: Build API image & trigger Render
-    needs: verify
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -33,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -59,7 +56,7 @@ jobs:
           file: ./Dockerfile
           push: true
           tags: |
-            ${{ steps.meta.outputs.image }}:${{ github.sha }}
+            ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
@@ -68,7 +65,7 @@ jobs:
       - name: Trigger Render Deploy Hook
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
         run: |
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
             echo "ERROR: RENDER_DEPLOY_HOOK_URL secret is not configured."
@@ -115,14 +112,14 @@ jobs:
 
       - name: Promote verified image to :staging tag
         env:
-          SOURCE_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          SOURCE_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
           STAGING_TAG: ${{ steps.meta.outputs.image }}:staging
         run: |
           docker buildx imagetools create --tag "$STAGING_TAG" "$SOURCE_IMAGE"
 
   web-staging:
     name: Build Web & deploy Cloudflare Pages
-    needs: [verify, api-staging]
+    needs: api-staging
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -134,6 +131,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
