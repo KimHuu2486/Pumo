@@ -1,10 +1,20 @@
 name: Documentation checks
-on: [push, pull_request]
+on:
+  # No path filter: the checks cover JSDoc in source files and Prettier formatting of every file, not only docs.
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   documentation:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -13,9 +23,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: pnpm
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pnpm install --frozen-lockfile
       - run: sudo apt-get update && sudo apt-get install -y pandoc
+      - run: pnpm format:check
       - run: pnpm docs:check && pnpm test:python
