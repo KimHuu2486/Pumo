@@ -842,6 +842,9 @@ public sealed class SePayOAuthTests
                 builder.UseEnvironment("Production");
                 builder.UseSetting("HOST", "127.0.0.1");
                 builder.UseSetting("PORT", "3001");
+                builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+                builder.UseSetting("Database:MigrateOnStartup", "false");
+                builder.UseSetting("Identity:SigningKey", new string('k', 32));
                 builder.UseSetting("SePay:ClientId", "cid");
                 builder.UseSetting("SePay:ClientSecret", "secret-value-123456");
                 if (tokenKey is not null)

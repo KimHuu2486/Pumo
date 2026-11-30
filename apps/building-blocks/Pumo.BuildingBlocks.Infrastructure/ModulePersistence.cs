@@ -11,10 +11,27 @@ namespace Pumo.BuildingBlocks.Infrastructure;
 public static class ModulePersistence
 {
     /// <summary>Registers the PostgreSQL connection pool, scoped session, unit of work and in-process event bus.</summary>
-    public static IServiceCollection AddModulePostgres(this IServiceCollection services, string connectionString)
+    public static IServiceCollection AddModulePostgres(
+        this IServiceCollection services,
+        string connectionString,
+        string? directConnectionString = null)
     {
-        var normalized = NormalizeConnectionString(connectionString);
+        var normalized = NormalizeConnectionString(connectionString, out var isTransactionPooler);
+        string lockNormalized;
+        bool lockUsesTransactionPooler;
+        if (!string.IsNullOrWhiteSpace(directConnectionString))
+        {
+            lockNormalized = NormalizeConnectionString(directConnectionString, out lockUsesTransactionPooler);
+        }
+        else
+        {
+            lockNormalized = normalized;
+            lockUsesTransactionPooler = isTransactionPooler;
+        }
+
         services.AddSingleton(_ => NpgsqlDataSource.Create(normalized));
+        services.AddSingleton(_ => new PostgresAdvisoryLockConnectionFactory(lockNormalized, lockUsesTransactionPooler));
+        services.AddSingleton<PostgresWorkerLeaderLock>();
         services.AddScoped<ScopedDatabaseSession>();
         services.AddScoped<InProcessIntegrationEventBus>();
         services.AddScoped<IIntegrationEventPublisher>(sp => sp.GetRequiredService<InProcessIntegrationEventBus>());
@@ -23,13 +40,19 @@ public static class ModulePersistence
     }
 
     /// <summary>Accepts both standard Npgsql key-value strings and postgres:// or postgresql:// URIs from cloud hosts.</summary>
-    public static string NormalizeConnectionString(string connectionString)
+    public static string NormalizeConnectionString(string connectionString) =>
+        NormalizeConnectionString(connectionString, out _);
+
+    /// <summary>Normalizes a PostgreSQL connection string or URI and reports whether it targets a transaction-mode pooler (port 6543 or pgbouncer=true).</summary>
+    public static string NormalizeConnectionString(string connectionString, out bool isTransactionPooler)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         var trimmed = connectionString.Trim();
         if (!trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
             !trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
         {
-            return trimmed;
+            isTransactionPooler = IsKeyValueTransactionPooler(trimmed, out var poolerNormalized);
+            return poolerNormalized;
         }
 
         var uri = new Uri(trimmed);
@@ -54,7 +77,7 @@ public static class ModulePersistence
             }
         }
 
-        var isTransactionPooler = builder.Port == 6543;
+        isTransactionPooler = builder.Port == 6543;
         var query = uri.Query.TrimStart('?');
         if (!string.IsNullOrEmpty(query))
         {
@@ -104,6 +127,48 @@ public static class ModulePersistence
         }
 
         return builder.ConnectionString;
+    }
+
+    private static bool IsKeyValueTransactionPooler(string raw, out string normalized)
+    {
+        var hasPgBouncerHint = false;
+        var filteredParts = new List<string>();
+        foreach (var segment in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = segment.IndexOf('=');
+            if (eq > 0 && segment[..eq].Trim().Equals("pgbouncer", StringComparison.OrdinalIgnoreCase))
+            {
+                var val = segment[(eq + 1)..].Trim();
+                if (val.Equals("true", StringComparison.OrdinalIgnoreCase) || val == "1")
+                {
+                    hasPgBouncerHint = true;
+                }
+
+                continue;
+            }
+
+            filteredParts.Add(segment);
+        }
+
+        var candidate = hasPgBouncerHint ? string.Join(';', filteredParts) : raw;
+        try
+        {
+            var builder = new NpgsqlConnectionStringBuilder(candidate);
+            if (hasPgBouncerHint || builder.Port == 6543)
+            {
+                builder.MaxAutoPrepare = 0;
+                builder.NoResetOnClose = true;
+                normalized = builder.ConnectionString;
+                return true;
+            }
+        }
+        catch (ArgumentException)
+        {
+            // Keep caller-supplied raw string untouched so Npgsql surfaces standard configuration diagnostics.
+        }
+
+        normalized = candidate;
+        return hasPgBouncerHint;
     }
 
     /// <summary>Registers a module's DbContext using the shared scoped connection and schema-isolated migration history.</summary>

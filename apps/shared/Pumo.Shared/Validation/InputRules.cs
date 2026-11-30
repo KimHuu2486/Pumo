@@ -1,17 +1,25 @@
 // Purpose: Share pure FluentValidation rules across module services without database or HTTP dependencies.
+using System.Collections.Frozen;
 using System.Net.Mail;
+using System.Text.RegularExpressions;
 using FluentValidation;
 using FluentValidation.Results;
 
 namespace Pumo.Shared.Validation;
 
-public static class InputRules
+/// <summary>Shared input validation constants, compiled predicates and reusable FluentValidation rules.</summary>
+public static partial class InputRules
 {
     /// <summary>Maximum single monetary value in VND (10^15 VND, safely within IEEE-754 safe integer range and Int64 sum headroom).</summary>
     public const long MaxVnd = 1_000_000_000_000_000L;
 
-    public static IValidator<string?> Name { get; } = new RequiredTextValidator("Name", 100);
-    public static IValidator<string?> Reason { get; } = new RequiredTextValidator("Reason", 500);
+    /// <summary>Canonical allowlist of icon identifiers shared by source wallets, purpose wallets and savings goals.</summary>
+    public static IReadOnlySet<string> AllowedAppearanceIcons { get; } = FrozenSet.ToFrozenSet(
+        ["wallet", "cash", "bank", "ewallet", "food", "shopping", "home", "travel", "target"],
+        StringComparer.Ordinal);
+
+    public static IValidator<string?> Name { get; } = new RequiredTextValidator(nameof(Name), 100);
+    public static IValidator<string?> Reason { get; } = new RequiredTextValidator(nameof(Reason), 500);
     public static IValidator<string?> Email { get; } = new EmailInputValidator();
     public static IValidator<string?> Password { get; } = new PasswordInputValidator();
     public static IValidator<string?> CurrentPassword { get; } = new CurrentPasswordInputValidator();
@@ -31,12 +39,23 @@ public static class InputRules
             .OverridePropertyName("OpeningBalanceVnd")
     };
 
+    /// <summary>Checks whether a color string matches the strict 6-digit hexadecimal #RRGGBB format.</summary>
+    public static bool IsValidHexColor(string? color) =>
+        color is { Length: 7 } && HexColorRegex().IsMatch(color);
+
+    /// <summary>Checks whether an appearance icon identifier is in the shared wallet/goal allowlist.</summary>
+    public static bool IsValidAppearanceIcon(string? icon) =>
+        icon is not null && AllowedAppearanceIcons.Contains(icon);
+
     /// <summary>Returns field errors and removes duplicate messages without retaining the submitted values.</summary>
     /// <param name="exception">The rejected input rules.</param>
     /// <returns>Errors keyed by request property name.</returns>
     public static Dictionary<string, string[]> Errors(ValidationException exception) => exception.Errors
         .GroupBy(error => error.PropertyName)
         .ToDictionary(group => group.Key, group => group.Select(error => error.ErrorMessage).Distinct().ToArray());
+
+    [GeneratedRegex("^#[0-9a-fA-F]{6}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
+    private static partial Regex HexColorRegex();
 }
 
 public abstract class TextInputValidator(string propertyName) : AbstractValidator<string?>

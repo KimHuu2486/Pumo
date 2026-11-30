@@ -1,11 +1,24 @@
 // Purpose: Verify Production SePay key separation, OWASP headers, auth rate limiting and Identity use-case security invariants.
 using System.Data;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using Pumo.Api.Startup;
 using Pumo.BuildingBlocks;
+using Pumo.BuildingBlocks.Web;
 using Pumo.Identity;
+using Pumo.Identity.Api;
 using Pumo.Notifications;
 using Xunit;
 
@@ -14,55 +27,20 @@ namespace Pumo.Api.Tests;
 /// <summary>Regression tests for API security hardening controls and Identity use cases.</summary>
 public sealed class SecurityHardeningTests
 {
-    private sealed class InMemoryUnitOfWork : IUnitOfWork
+    private static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key)
     {
-        public int ActiveTransactions { get; private set; }
-        public int ActiveLocks { get; private set; }
+        var token = new JwtSecurityToken(
+            "Pumo",
+            "Pumo",
+            [
+                new Claim("sub", session.AccountId.ToString()),
+                new Claim("sid", session.Id.ToString()),
+                new Claim("role", session.Role)
+            ],
+            expires: session.ExpiresAt.UtcDateTime,
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
-        public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default)
-        {
-            ActiveTransactions++;
-            try
-            {
-                await action(ct);
-            }
-            finally
-            {
-                ActiveTransactions--;
-            }
-        }
-
-        public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, IsolationLevel isolation = IsolationLevel.ReadCommitted, CancellationToken ct = default)
-        {
-            ActiveTransactions++;
-            try
-            {
-                return await action(ct);
-            }
-            finally
-            {
-                ActiveTransactions--;
-            }
-        }
-
-        public Task AcquireOwnerLockAsync(Guid ownerId, int lockNamespace, CancellationToken ct = default)
-        {
-            ActiveLocks++;
-            return Task.CompletedTask;
-        }
-
-        public Task AcquireKeyLockAsync(string key, int lockNamespace, CancellationToken ct = default)
-        {
-            ActiveLocks++;
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class AdjustableClock(DateTimeOffset initial) : TimeProvider
-    {
-        private DateTimeOffset now = initial;
-        public override DateTimeOffset GetUtcNow() => now;
-        public void Advance(TimeSpan delta) => now = now.Add(delta);
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
     private sealed class SpyPasswordHasher : IPasswordHasherPort
@@ -80,18 +58,6 @@ public sealed class SecurityHardeningTests
         }
     }
 
-    private sealed class NoopNotificationPublisher : INotificationPublisher
-    {
-        public List<NotificationRequest> Published { get; } = [];
-        public Task PublishAsync(NotificationRequest request, CancellationToken ct = default)
-        {
-            Published.Add(request);
-            return Task.CompletedTask;
-        }
-
-        public Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default) => Task.CompletedTask;
-    }
-
     private sealed class InMemoryIdentityStore : IIdentityStore
     {
         public List<Account> Accounts { get; } = [];
@@ -99,6 +65,7 @@ public sealed class SecurityHardeningTests
         public List<Otp> Challenges { get; } = [];
         public List<KnownDevice> KnownDevices { get; } = [];
         public List<ModAction> ModActions { get; } = [];
+        public int IsSessionActiveCalls { get; private set; }
 
         public Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct) =>
             Task.FromResult(Accounts.SingleOrDefault(x => x.GoogleSubject == subject));
@@ -173,13 +140,16 @@ public sealed class SecurityHardeningTests
                 .OrderByDescending(x => x.ExpiresAt)
                 .ToList());
 
-        public Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct) =>
-            Task.FromResult(Sessions.Any(x =>
+        public Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct)
+        {
+            IsSessionActiveCalls++;
+            return Task.FromResult(Sessions.Any(x =>
                 x.AccountId == accountId &&
                 x.Id == sessionId &&
                 x.RevokedAt == null &&
                 x.ExpiresAt > now &&
                 Accounts.Any(a => a.Id == accountId && !a.Locked && a.Role == expectedRole)));
+        }
 
         public Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct)
         {
@@ -246,6 +216,9 @@ public sealed class SecurityHardeningTests
                 builder.UseEnvironment("Production");
                 builder.UseSetting("HOST", "127.0.0.1");
                 builder.UseSetting("PORT", "3001");
+                builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+                builder.UseSetting("Database:MigrateOnStartup", "false");
+                builder.UseSetting("Identity:SigningKey", new string('k', 32));
                 builder.UseSetting("SePay:ClientId", "cid");
                 builder.UseSetting("SePay:ClientSecret", "secret-value-123456");
                 if (tokenKey is not null)
@@ -270,6 +243,81 @@ public sealed class SecurityHardeningTests
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
+    /// <summary>Verifies Production enforces clean https:// SePay base URLs without credentials, query string or fragment.</summary>
+    [Fact]
+    public async Task ProductionEnforcesHttpsSePayBaseUrls()
+    {
+        static WebApplicationFactory<Program> BuildSePayFactory(Action<IWebHostBuilder> customize) =>
+            new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.UseSetting("HOST", "127.0.0.1");
+                builder.UseSetting("PORT", "3001");
+                builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+                builder.UseSetting("Database:MigrateOnStartup", "false");
+                builder.UseSetting("Identity:SigningKey", new string('k', 32));
+                builder.UseSetting("SePay:ClientId", "cid");
+                builder.UseSetting("SePay:ClientSecret", "secret-value-123456");
+                builder.UseSetting("SePay:TokenEncryptionKey", "dedicated-token-encryption-key-32bytes");
+                customize(builder);
+            });
+
+        foreach (var settingName in new[] { "SePay:ApiBaseUrl", "SePay:OAuthBaseUrl" })
+        {
+            await using var httpUrlFactory = BuildSePayFactory(b => b.UseSetting(settingName, "http://insecure.example.com"));
+            var httpEx = Assert.Throws<InvalidOperationException>(() => httpUrlFactory.CreateClient());
+            Assert.Contains(settingName, httpEx.Message, StringComparison.Ordinal);
+        }
+
+        await using (var queryUrlFactory = BuildSePayFactory(b =>
+                         b.UseSetting("SePay:OAuthBaseUrl", "https://my.sepay.vn?bad=1")))
+        {
+            var queryEx = Assert.Throws<InvalidOperationException>(() => queryUrlFactory.CreateClient());
+            Assert.Contains("SePay:OAuthBaseUrl", queryEx.Message, StringComparison.Ordinal);
+        }
+
+        await using var validFactory = BuildSePayFactory(_ => { });
+        using var validClient = validFactory.CreateClient();
+        var health = await validClient.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+    }
+
+    /// <summary>Verifies PumoExceptionHandler reads cleared endpoint metadata from IExceptionHandlerFeature and honors DisableCors.</summary>
+    [Fact]
+    public async Task ExceptionHandlerHonorsDisableCorsAndReadsClearedEndpointMetadata()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Cors:AllowedOrigins"] = "https://pumo.pages.dev"
+        });
+        builder.Services.AddPumoExceptionHandling();
+        builder.Services.AddPumoCors(builder.Configuration, isDevelopment: false);
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseCors(CorsExtensions.PolicyName);
+        app.MapGet("/boom-cors", static IResult () => throw new InvalidOperationException("Unhandled CORS error"));
+        app.MapGet("/boom-no-cors", static IResult () => throw new InvalidOperationException("Unhandled non-CORS error"))
+            .WithMetadata(new DisableCorsAttribute());
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+
+        using var corsReq = new HttpRequestMessage(HttpMethod.Get, "/boom-cors");
+        corsReq.Headers.Add("Origin", "https://pumo.pages.dev");
+        using var corsResp = await client.SendAsync(corsReq);
+        Assert.Equal(HttpStatusCode.InternalServerError, corsResp.StatusCode);
+        Assert.Equal("https://pumo.pages.dev", Assert.Single(corsResp.Headers.GetValues("Access-Control-Allow-Origin")));
+
+        using var noCorsReq = new HttpRequestMessage(HttpMethod.Get, "/boom-no-cors");
+        noCorsReq.Headers.Add("Origin", "https://pumo.pages.dev");
+        using var noCorsResp = await client.SendAsync(noCorsReq);
+        Assert.Equal(HttpStatusCode.InternalServerError, noCorsResp.StatusCode);
+        Assert.False(noCorsResp.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
     /// <summary>Verifies OWASP security response headers including HSTS behind HTTPS reverse proxies.</summary>
     [Fact]
     public async Task SecurityHeadersAndHstsAreEmittedOnResponses()
@@ -279,6 +327,9 @@ public sealed class SecurityHardeningTests
             builder.UseEnvironment("Production");
             builder.UseSetting("HOST", "127.0.0.1");
             builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
         });
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
@@ -293,7 +344,7 @@ public sealed class SecurityHardeningTests
         Assert.Contains("max-age=31536000", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
     }
 
-    /// <summary>Verifies auth endpoints enforce per-IP rate limits using X-Forwarded-For.</summary>
+    /// <summary>Verifies auth endpoints enforce per-IP rate limits on 1-hop ACA origins by default and support opt-in 2-hop Cloudflare mode.</summary>
     [Fact]
     public async Task AuthEndpointsEnforcePerClientIpRateLimit()
     {
@@ -309,35 +360,227 @@ public sealed class SecurityHardeningTests
         });
         using var client = factory.CreateClient();
 
-        async Task<HttpResponseMessage> PostGoogleAsync(string forwardedIp)
+        static async Task<HttpResponseMessage> PostGoogleOnClientAsync(HttpClient target, string forwardedIp)
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/google")
             {
                 Content = JsonContent.Create(new { credential = "invalid" })
             };
             req.Headers.Add("X-Forwarded-For", forwardedIp);
-            return await client.SendAsync(req);
+            return await target.SendAsync(req);
         }
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("203.0.113.10")).StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("203.0.113.10")).StatusCode);
+        using var firstResp = await PostGoogleOnClientAsync(client, "203.0.113.10");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, firstResp.StatusCode);
+        Assert.Contains("no-store", firstResp.Headers.CacheControl?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(client, "203.0.113.10")).StatusCode);
 
-        var blocked = await PostGoogleAsync("203.0.113.10");
+        using var blocked = await PostGoogleOnClientAsync(client, "203.0.113.10");
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.Equal("60", Assert.Single(blocked.Headers.GetValues("Retry-After")));
         var body = await blocked.Content.ReadAsStringAsync();
-        Assert.Contains("Quá nhiều yêu cầu", body);
+        Assert.Contains("Quá nhiều yêu cầu", body, StringComparison.Ordinal);
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("203.0.113.11")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(client, "203.0.113.11")).StatusCode);
 
-        // Two-hop Cloudflare edge (172.68.10.2) -> cloud ingress resolves true client IP (198.51.100.25) and ignores spoofed left-hand hops.
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("198.51.100.25, 172.68.10.2")).StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("1.1.1.1, 198.51.100.25, 172.68.10.2")).StatusCode);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleAsync("8.8.8.8, 198.51.100.25, 172.68.10.2")).StatusCode);
+        // Default 1-hop ACA mode (ForwardLimit=1, TrustCloudflareProxies=false) stops at 172.68.10.2 and blocks Cloudflare-egress XFF spoofing.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(client, "1.1.1.1, 172.68.10.2")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(client, "8.8.8.8, 172.68.10.2")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleOnClientAsync(client, "9.9.9.9, 172.68.10.2")).StatusCode);
 
         // Untrusted intermediate public IP (203.0.113.250) stops peeling and cannot spoof 1.2.3.4.
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("1.2.3.4, 203.0.113.250")).StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleAsync("9.9.9.9, 203.0.113.250")).StatusCode);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleAsync("4.4.4.4, 203.0.113.250")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(client, "1.2.3.4, 203.0.113.250")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(client, "9.9.9.9, 203.0.113.250")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleOnClientAsync(client, "4.4.4.4, 203.0.113.250")).StatusCode);
+
+        // Opt-in 2-hop Cloudflare mode resolves true client IP (198.51.100.25) behind Cloudflare edge (172.68.10.2) and ignores spoofed left-hand hops.
+        await using var cloudflareFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+            builder.UseSetting("Security:AuthRateLimitPerMinute", "2");
+            builder.UseSetting("Security:TrustCloudflareProxies", "true");
+            builder.UseSetting("Security:ForwardLimit", "2");
+        });
+        using var cfClient = cloudflareFactory.CreateClient();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(cfClient, "198.51.100.25, 172.68.10.2")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleOnClientAsync(cfClient, "1.1.1.1, 198.51.100.25, 172.68.10.2")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleOnClientAsync(cfClient, "8.8.8.8, 198.51.100.25, 172.68.10.2")).StatusCode);
+    }
+
+    /// <summary>Verifies Azure Container Apps Envoy CGNAT (100.64.0.0/10) proxies are trusted for X-Forwarded-For/Proto and endpoint Referrer-Policy is preserved.</summary>
+    [Fact]
+    public async Task AzureContainerAppsEnvoyCgnatProxyIsTrustedAndPreservesEndpointReferrerPolicy()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Security:AuthRateLimitPerMinute"] = "1"
+        });
+        builder.Services.AddPumoForwardedHeaders(builder.Configuration);
+        builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopment: false);
+
+        await using var app = builder.Build();
+        app.Use((context, next) =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse("100.100.24.15");
+            return next();
+        });
+        app.UsePumoSecurityHeaders();
+        app.UseRateLimiter();
+        app.MapGet("/api/v1/probe", (HttpContext ctx) => Results.Ok(new
+        {
+            ip = ctx.Connection.RemoteIpAddress?.ToString(),
+            https = ctx.Request.IsHttps
+        })).RequireRateLimiting("auth");
+        app.MapGet("/api/v1/sepay/oauth/mobile-callback", (HttpContext ctx) =>
+        {
+            ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+            return Results.Content("<html></html>", "text/html; charset=utf-8");
+        });
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        using var reqA1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/probe");
+        reqA1.Headers.Add("X-Forwarded-For", "203.0.113.50");
+        reqA1.Headers.Add("X-Forwarded-Proto", "https");
+        using var respA1 = await client.SendAsync(reqA1);
+        Assert.Equal(HttpStatusCode.OK, respA1.StatusCode);
+        Assert.Contains("max-age=31536000", Assert.Single(respA1.Headers.GetValues("Strict-Transport-Security")), StringComparison.Ordinal);
+        Assert.Equal("default-src 'none'; frame-ancestors 'none'", Assert.Single(respA1.Headers.GetValues("Content-Security-Policy")));
+        var payloadA1 = await respA1.Content.ReadAsStringAsync();
+        Assert.Contains("203.0.113.50", payloadA1, StringComparison.Ordinal);
+        Assert.Contains("\"https\":true", payloadA1, StringComparison.Ordinal);
+
+        using var reqA2 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/probe");
+        reqA2.Headers.Add("X-Forwarded-For", "203.0.113.50");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(reqA2)).StatusCode);
+
+        // Distinct client IP behind the same 100.100.24.15 ACA Envoy pod has its own bucket.
+        using var reqB1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/probe");
+        reqB1.Headers.Add("X-Forwarded-For", "203.0.113.51");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(reqB1)).StatusCode);
+
+        // Mobile OAuth HTML callback preserves Referrer-Policy: no-referrer and is exempted from default-src 'none'.
+        using var callbackResp = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback");
+        Assert.Equal("no-referrer", Assert.Single(callbackResp.Headers.GetValues("Referrer-Policy")));
+        Assert.False(callbackResp.Headers.Contains("Content-Security-Policy"));
+    }
+
+    /// <summary>Verifies MigrateOnStartup fails fast when ConnectionStrings:Pumo targets a transaction pooler without ConnectionStrings:PumoDirect.</summary>
+    [Fact]
+    public async Task StartupMigrationsFailFastOnTransactionPoolerWithoutDirectConnection()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "postgresql://postgres.abcd:secret@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require");
+            builder.UseSetting("Database:MigrateOnStartup", "true");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+        });
+
+        var ex = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("ConnectionStrings:PumoDirect", ex.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Verifies DB session checks run after UseRateLimiter so 429 floods never hit PostgreSQL and unauthenticated IP fallbacks remain active.</summary>
+    [Fact]
+    public async Task SessionValidationRunsAfterRateLimiterSkippingDatabaseOn429AndEnforcingRevocation()
+    {
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var user = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "ratelimit@pumo.vn",
+            Name = "Rate Limit User",
+            PasswordHash = hasher.Hash("ratelimit@pumo.vn", "Pass!2026")
+        };
+        store.Accounts.Add(user);
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Security:PumiRateLimitPerMinute"] = "1"
+        });
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<IIdentityStore>(store);
+        builder.Services.AddSingleton<IPasswordHasherPort>(hasher);
+        builder.Services.AddSingleton<INotificationPublisher>(new RecordingNotificationPublisher());
+        builder.Services.AddSingleton<IUnitOfWork>(_ => new InMemoryUnitOfWork());
+        builder.Services.AddScoped<SessionService>();
+        builder.Services.AddPumoAuthentication(new string('s', 32));
+        builder.Services.PostConfigure<JwtBearerOptions>(
+            JwtBearerDefaults.AuthenticationScheme,
+            options => options.Events = new JwtBearerEvents());
+        builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopment: false);
+
+        await using var app = builder.Build();
+        app.Use((context, next) =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Loopback;
+            return next();
+        });
+        app.UseAuthentication();
+        app.UseRateLimiter();
+        app.UsePumoSessionValidation();
+        app.UseAuthorization();
+        app.MapGet("/api/v1/pumi/protected", () => Results.Ok(new { ok = true }))
+            .RequireAuthorization()
+            .RequireRateLimiting("pumi-ai");
+        app.MapGet("/api/v1/identity/session-check", () => Results.Ok(new { ok = true }))
+            .RequireAuthorization();
+        await app.StartAsync();
+
+        SessionSummary issuedSession;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            issuedSession = (await scope.ServiceProvider.GetRequiredService<SessionService>()
+                .LoginAsync("ratelimit@pumo.vn", "Pass!2026", moderator: false))!;
+        }
+
+        var jwt = SignTestJwt(
+            issuedSession,
+            app.Services.GetRequiredService<SymmetricSecurityKey>());
+
+        using var client = app.GetTestClient();
+
+        using (var authed1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
+        {
+            authed1.Headers.Authorization = new("Bearer", jwt);
+            Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(authed1)).StatusCode);
+            Assert.Equal(1, store.IsSessionActiveCalls);
+        }
+
+        // Second request in the same minute is rejected with 429 BEFORE UsePumoSessionValidation queries the store.
+        using (var authed2 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
+        {
+            authed2.Headers.Authorization = new("Bearer", jwt);
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(authed2)).StatusCode);
+            Assert.Equal(1, store.IsSessionActiveCalls);
+        }
+
+        // Unauthenticated requests reach pumi-ai's IP fallback: first gets 401, second gets 429 with zero DB calls.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/pumi/protected")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync("/api/v1/pumi/protected")).StatusCode);
+        Assert.Equal(1, store.IsSessionActiveCalls);
+
+        // Revoking the session causes UsePumoSessionValidation to challenge with 401 + Bearer header.
+        await store.RevokeSessionsAsync(user.Id, issuedSession.Id, clock.GetUtcNow(), CancellationToken.None);
+        using var revokedReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/session-check");
+        revokedReq.Headers.Authorization = new("Bearer", jwt);
+        using var revokedResp = await client.SendAsync(revokedReq);
+        Assert.Equal(HttpStatusCode.Unauthorized, revokedResp.StatusCode);
+        Assert.Contains("Bearer", revokedResp.Headers.WwwAuthenticate.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Verifies LoginAsync still executes password hash verification for unknown emails to resist timing enumeration.</summary>
@@ -345,11 +588,12 @@ public sealed class SecurityHardeningTests
     public async Task LoginAsyncRunsPasswordVerificationEvenWhenAccountDoesNotExist()
     {
         var hasher = new SpyPasswordHasher();
+        using var uow = new InMemoryUnitOfWork();
         var service = new SessionService(
-            new InMemoryUnitOfWork(),
+            uow,
             new InMemoryIdentityStore(),
             TimeProvider.System,
-            new NoopNotificationPublisher(),
+            new RecordingNotificationPublisher(),
             hasher);
 
         var session = await service.LoginAsync("missing@pumo.vn", "WrongPass!123", moderator: false);
@@ -363,7 +607,7 @@ public sealed class SecurityHardeningTests
     public async Task FiveFailedLoginsTriggerFifteenMinuteTemporaryLockoutAndRecoverAfterExpiry()
     {
         var hasher = new SpyPasswordHasher();
-        var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
         var account = new Account
         {
@@ -373,7 +617,8 @@ public sealed class SecurityHardeningTests
             PasswordHash = hasher.Hash("user@pumo.vn", "CorrectPass!2026")
         };
         store.Accounts.Add(account);
-        var service = new SessionService(new InMemoryUnitOfWork(), store, clock, new NoopNotificationPublisher(), hasher);
+        using var uow = new InMemoryUnitOfWork();
+        var service = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
 
         for (var i = 0; i < Account.MaxFailedLoginAttempts; i++)
         {
@@ -397,7 +642,7 @@ public sealed class SecurityHardeningTests
     public async Task SessionServiceListsActiveSessionsAndRevokesSingleOrAllDevices()
     {
         var hasher = new SpyPasswordHasher();
-        var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
         var account = new Account
         {
@@ -407,7 +652,8 @@ public sealed class SecurityHardeningTests
             PasswordHash = hasher.Hash("sessions@pumo.vn", "CorrectPass!2026")
         };
         store.Accounts.Add(account);
-        var service = new SessionService(new InMemoryUnitOfWork(), store, clock, new NoopNotificationPublisher(), hasher);
+        using var uow = new InMemoryUnitOfWork();
+        var service = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
 
         var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
         await service.RecordSessionDeviceAsync(account.Id, first.Id, "Safari trên iPhone");
@@ -435,11 +681,11 @@ public sealed class SecurityHardeningTests
     public async Task VerificationRequestCodeDeliversOutsideTransactionAndCleansUpOnDeliveryFailure()
     {
         var hasher = new SpyPasswordHasher();
-        var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
-        var uow = new InMemoryUnitOfWork();
-        var sessions = new SessionService(uow, store, clock, new NoopNotificationPublisher(), hasher);
-        var verification = new VerificationService(uow, store, clock, new NoopNotificationPublisher(), hasher, sessions);
+        using var uow = new InMemoryUnitOfWork();
+        var sessions = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
+        var verification = new VerificationService(uow, store, clock, new RecordingNotificationPublisher(), hasher, sessions);
 
         var activeTxDuringDeliver = -1;
         await Assert.ThrowsAsync<HttpRequestException>(() =>
@@ -478,10 +724,10 @@ public sealed class SecurityHardeningTests
     public async Task ModeratorResistsLockoutDosAndPasswordResetRateLimitDoesNotLeakExistence()
     {
         var hasher = new SpyPasswordHasher();
-        var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
-        var uow = new InMemoryUnitOfWork();
-        var notifications = new NoopNotificationPublisher();
+        using var uow = new InMemoryUnitOfWork();
+        var notifications = new RecordingNotificationPublisher();
         var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Admin", hasher.Hash("mod@pumo.vn", "ModPass!2026"));
         var user = new Account
         {
@@ -519,14 +765,15 @@ public sealed class SecurityHardeningTests
     public async Task DeviceRecognitionScopesHashPerAccountAndAlertsOnlyOnNewDevices()
     {
         var hasher = new SpyPasswordHasher();
-        var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
-        var notifications = new NoopNotificationPublisher();
+        var notifications = new RecordingNotificationPublisher();
         var userA = new Account { Id = Guid.NewGuid(), Email = "a@pumo.vn", Name = "A", PasswordHash = hasher.Hash("a@pumo.vn", "PassA!2026") };
         var userB = new Account { Id = Guid.NewGuid(), Email = "b@pumo.vn", Name = "B", PasswordHash = hasher.Hash("b@pumo.vn", "PassB!2026") };
         store.Accounts.AddRange([userA, userB]);
 
-        var sessions = new SessionService(new InMemoryUnitOfWork(), store, clock, notifications, hasher);
+        using var uow = new InMemoryUnitOfWork();
+        var sessions = new SessionService(uow, store, clock, notifications, hasher);
         const string sharedDeviceId = "11111111222233334444555566667777";
 
         await sessions.LoginAsync("a@pumo.vn", "PassA!2026", moderator: false, deviceId: sharedDeviceId);
@@ -546,10 +793,10 @@ public sealed class SecurityHardeningTests
     public async Task RegistrationAccountProfileGoogleAndModerationWorkflowsEnforceInvariants()
     {
         var hasher = new Pbkdf2PasswordHasher();
-        var clock = new AdjustableClock(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
-        var uow = new InMemoryUnitOfWork();
-        var notifications = new NoopNotificationPublisher();
+        using var uow = new InMemoryUnitOfWork();
+        var notifications = new RecordingNotificationPublisher();
         var sessions = new SessionService(uow, store, clock, notifications, hasher);
         var verification = new VerificationService(uow, store, clock, notifications, hasher, sessions);
         var accounts = new AccountService(uow, store, notifications, hasher, sessions);
@@ -599,6 +846,9 @@ public sealed class SecurityHardeningTests
             builder.UseEnvironment("Production");
             builder.UseSetting("HOST", "127.0.0.1");
             builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
             builder.UseSetting("Cors:AllowedOrigins", "https://pumo.pages.dev");
         });
         using var client = factory.CreateClient();
@@ -613,6 +863,9 @@ public sealed class SecurityHardeningTests
 
         Assert.True(await AllowsOriginAsync("https://pumo.pages.dev"));
         Assert.True(await AllowsOriginAsync("capacitor://localhost"));
+        Assert.True(await AllowsOriginAsync("https://localhost"));
+        Assert.False(await AllowsOriginAsync("http://localhost"));
+        Assert.False(await AllowsOriginAsync("ionic://localhost"));
         Assert.False(await AllowsOriginAsync("http://localhost:5173"));
         Assert.False(await AllowsOriginAsync("https://10.attacker.example"));
     }
@@ -623,5 +876,53 @@ public sealed class SecurityHardeningTests
     {
         Assert.False(Pumo.Shared.Validation.InputRules.Name.Validate("Ví\0tiền mặt").IsValid);
         Assert.False(Pumo.Shared.Validation.InputRules.Reason.Validate("Lý do\0khóa").IsValid);
+    }
+
+    /// <summary>Verifies Production fails fast when required database or JWT signing configuration is missing.</summary>
+    [Fact]
+    public async Task ProductionFailsFastWhenRequiredConfigurationIsMissing()
+    {
+        await using (var missingDbFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+        }))
+        {
+            Assert.Throws<InvalidOperationException>(() => missingDbFactory.CreateClient());
+        }
+
+        await using var missingKeyFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+        });
+        Assert.Throws<InvalidOperationException>(() => missingKeyFactory.CreateClient());
+    }
+
+    /// <summary>Verifies liveness endpoints return 200 while readiness returns 503 when PostgreSQL is unavailable.</summary>
+    /// <returns>A task that completes after verifying live and ready health responses.</returns>
+    [Fact]
+    public async Task HealthLiveReturns200AndHealthReadyReturns503WhenDatabaseUnavailable()
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+        });
+        using var client = factory.CreateClient();
+
+        using var live = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+
+        using var ready = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        var body = await ready.Content.ReadAsStringAsync();
+        Assert.Contains("\"status\":\"unhealthy\"", body);
     }
 }

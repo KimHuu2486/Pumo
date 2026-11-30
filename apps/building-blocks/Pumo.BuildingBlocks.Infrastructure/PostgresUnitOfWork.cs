@@ -31,6 +31,13 @@ public sealed class PostgresUnitOfWork(
     {
         if (session.CurrentTransaction is not null)
         {
+            var currentIsolation = session.CurrentIsolationLevel ?? IsolationLevel.ReadCommitted;
+            if (IsStricterIsolation(isolationLevel, currentIsolation))
+            {
+                throw new InvalidOperationException(
+                    $"Cannot nest transaction requesting stricter isolation level {isolationLevel} inside active {currentIsolation} transaction.");
+            }
+
             return await operation(ct);
         }
 
@@ -56,10 +63,24 @@ public sealed class PostgresUnitOfWork(
     }
 
     /// <inheritdoc />
-    public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = 0, CancellationToken ct = default) =>
+    public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default) =>
         session.AcquireAdvisoryLockAsync(ownerId.ToString(), namespaceId, ct);
 
     /// <inheritdoc />
     public Task AcquireKeyLockAsync(string key, int namespaceId, CancellationToken ct = default) =>
         session.AcquireAdvisoryLockAsync(key, namespaceId, ct);
+
+    /// <summary>Determines whether a nested transaction requests a strictly stronger isolation guarantee than the active ambient transaction.</summary>
+    public static bool IsStricterIsolation(IsolationLevel requested, IsolationLevel current) =>
+        IsolationRank(requested) > IsolationRank(current);
+
+    private static int IsolationRank(IsolationLevel level) => level switch
+    {
+        IsolationLevel.Unspecified or IsolationLevel.Chaos or IsolationLevel.ReadUncommitted => 0,
+        IsolationLevel.ReadCommitted => 1,
+        IsolationLevel.RepeatableRead => 2,
+        IsolationLevel.Snapshot => 3,
+        IsolationLevel.Serializable => 4,
+        _ => 1
+    };
 }
