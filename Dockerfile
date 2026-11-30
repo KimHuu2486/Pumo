@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for Pumo.Api (.NET 10 Modular Monolith)
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 # Copy build/package configuration and project files first for NuGet layer caching
