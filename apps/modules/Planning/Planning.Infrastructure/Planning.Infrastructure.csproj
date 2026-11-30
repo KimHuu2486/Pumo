@@ -11,7 +11,7 @@
     <ProjectReference Include="../Planning.Domain/Planning.Domain.csproj" />
     <ProjectReference Include="../Planning.Contracts/Planning.Contracts.csproj" />
     <ProjectReference Include="../Planning.Application/Planning.Application.csproj" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.14" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
   </ItemGroup>
 </Project>
