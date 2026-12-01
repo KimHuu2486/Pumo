@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",
-    "@capacitor/camera": "^8.2.6",
-    "@capacitor/core": "^8.6.2",
+    "@capacitor/camera": "^8.2.7",
+    "@capacitor/core": "^8.6.3",
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/status-bar": "^8.0.4",
     "react": "19.3.1",
@@ -24,15 +24,15 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@capacitor/android": "^8.6.2",
-    "@capacitor/cli": "^8.6.2",
-    "@capacitor/ios": "^8.6.2",
-    "@tailwindcss/vite": "4.3.3",
-    "@types/react": "19.3.0",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.1.2",
-    "tailwindcss": "4.3.3",
-    "vite": "8.3.5",
+    "@vitejs/plugin-react": "6.3.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.0",
     "vite-plugin-pwa": "^2.0.0"
   }
 }
