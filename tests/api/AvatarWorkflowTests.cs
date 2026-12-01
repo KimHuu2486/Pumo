@@ -27,13 +27,7 @@ namespace Pumo.Api.Tests;
 /// <summary>PostgreSQL integration tests for AccountAvatar storage, validation, deletion and HTTP caching.</summary>
 public sealed class AvatarWorkflowTests : PostgresWorkflowTests
 {
-    private static byte[] MakeValidWebp(int sizeBytes)
-    {
-        var bytes = new byte[sizeBytes];
-        byte[] header = [0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50];
-        header.CopyTo(bytes, 0);
-        return bytes;
-    }
+    private static byte[] MakeValidWebp(int sizeBytes) => AvatarImageSamples.WebpLossy(256, 256, sizeBytes);
 
     private async Task<AccountSummary> CreateUserAsync(string email)
     {
@@ -79,6 +73,30 @@ public sealed class AvatarWorkflowTests : PostgresWorkflowTests
 
         var afterDelete = await accounts.ProfileAsync(user.Id, null, default);
         Assert.Null(afterDelete.AvatarUpdatedAt);
+    }
+
+    /// <summary>Verifies parallel first uploads all succeed and leave one row holding one of the uploaded images.</summary>
+    [PostgresFact]
+    public async Task ParallelFirstUploadsDoNotCollideOnThePrimaryKey()
+    {
+        var user = await CreateUserAsync("avatar-parallel@example.com");
+        var uploads = Enumerable.Range(0, 8).Select(index => MakeValidWebp(256 + index)).ToArray();
+        using var start = new SemaphoreSlim(0);
+
+        var pending = uploads.Select(async bytes =>
+        {
+            await using var uploadScope = services.CreateAsyncScope();
+            var accounts = uploadScope.ServiceProvider.GetRequiredService<AccountService>();
+            await start.WaitAsync();
+            await accounts.SetAvatarAsync(user.Id, bytes, default);
+        }).ToArray();
+        start.Release(uploads.Length);
+        await Task.WhenAll(pending);
+
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var stored = await db.AccountAvatars.AsNoTracking().SingleAsync(x => x.AccountId == user.Id);
+        Assert.Contains(uploads, bytes => bytes.SequenceEqual(stored.Image));
     }
 
     /// <summary>Verifies deleting an account cascades and removes its stored avatar row.</summary>

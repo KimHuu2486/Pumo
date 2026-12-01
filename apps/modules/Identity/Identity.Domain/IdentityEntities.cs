@@ -196,6 +196,7 @@ public sealed class ModAction
 public sealed class AccountAvatar
 {
     public const int MaxBytes = 131_072;
+    public const int MaxDimension = 1024;
 
     public Guid AccountId { get; set; }
     public string ContentType { get; set; } = "";

@@ -33,6 +33,7 @@ import type {
   LedgerState,
   LedgerTransaction,
 } from '../../app/models/index';
+import { resolveDemoTools } from '../../app/platform/demo-tools';
 import { isNativeMobile } from '../../app/platform/runtime';
 import {
   clearPendingSePayOAuthResult,
@@ -128,8 +129,7 @@ export function WalletManager({
   section = 'sources',
 }: ManagerProps): JSX.Element {
   const { reload } = useWorkspace();
-  const testTools =
-    new URLSearchParams(location.search).get('demoTools') === '1';
+  const testTools = resolveDemoTools(apiMode, [location.search]);
   const [dialog, setDialog] = useState<Dialog | null>(
     /** Opens the link dialog immediately when a SePay OAuth redirect callback is pending. @returns Initial dialog state. */ () =>
       apiMode && hasPendingSePayOAuthResult() ? { kind: 'link' } : null,

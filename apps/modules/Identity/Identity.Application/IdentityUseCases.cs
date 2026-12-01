@@ -528,6 +528,7 @@ public sealed class AccountService(
     /// <returns>Updated account summary with new <c>AvatarUpdatedAt</c> timestamp.</returns>
     public async Task<AccountSummary> SetAvatarAsync(Guid id, byte[] bytes, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length > AccountAvatar.MaxBytes)
         {
             throw new AvatarTooLargeException("Ảnh vượt quá 128 KiB sau khi nén.");
@@ -537,6 +538,16 @@ public sealed class AccountService(
         if (contentType is null)
         {
             throw new AvatarFormatException("Chọn ảnh JPG, PNG hoặc WebP.");
+        }
+
+        if (!AvatarImageInspector.TryReadDimensions(bytes, contentType, out var width, out var height))
+        {
+            throw new AvatarFormatException("Không đọc được kích thước ảnh. Hãy chọn ảnh JPG, PNG hoặc WebP khác.");
+        }
+
+        if (width > AccountAvatar.MaxDimension || height > AccountAvatar.MaxDimension)
+        {
+            throw new AvatarTooLargeException("Ảnh vượt quá 1024×1024 điểm ảnh.");
         }
 
         var account = await store.FindAccountByIdAsync(id, ct)
@@ -552,7 +563,6 @@ public sealed class AccountService(
                 UpdatedAt = now
             },
             ct);
-        await store.SaveChangesAsync(ct);
         return VerificationService.ToSummary(account, now);
     }
 

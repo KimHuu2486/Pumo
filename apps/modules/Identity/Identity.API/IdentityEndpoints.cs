@@ -398,7 +398,7 @@ public static class IdentityEndpoints
                 return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status415UnsupportedMediaType);
             }
         }).RequireAuthorization()
-          .RequireRateLimiting("auth")
+          .RequireRateLimiting("avatar-write")
           .DisableAntiforgery()
           .WithMetadata(new RequestSizeLimitAttribute(262_144))
           .Produces<AccountSummary>()
@@ -436,7 +436,7 @@ public static class IdentityEndpoints
 
             return Results.File(avatar.Image, avatar.ContentType);
         }).RequireAuthorization()
-          .RequireRateLimiting("auth")
+          .RequireRateLimiting("avatar-read")
           .Produces(StatusCodes.Status200OK)
           .Produces(StatusCodes.Status304NotModified)
           .Produces(StatusCodes.Status404NotFound);
@@ -449,7 +449,7 @@ public static class IdentityEndpoints
             await accounts.DeleteAvatarAsync(RequestOwner.GetId(user), ct);
             return TypedResults.NoContent();
         }).RequireAuthorization()
-          .RequireRateLimiting("auth")
+          .RequireRateLimiting("avatar-write")
           .Produces(StatusCodes.Status204NoContent);
 
         routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>

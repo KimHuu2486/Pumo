@@ -142,6 +142,10 @@ test.describe('phone', /** Groups phone row checks with real phone emulation. @r
         ['/wallets/archived', 0],
       ] as const) {
         await page.goto(`./#${route}`);
+        // Every tab has the same action row, so wait for this route to commit before measuring its elements.
+        await expect(
+          page.locator('[data-page-tabs] a[aria-current="page"]'),
+        ).toHaveAttribute('href', new RegExp(`#${route}$`));
         const row = page.locator('.page-actions-mobile');
         const chip = row.getByText('thao tác hôm nay');
         await expect(chip).toBeVisible();

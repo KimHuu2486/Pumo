@@ -2,12 +2,25 @@
 import { expect, test, type Page } from '@playwright/test';
 import { login, pinDemoClock } from './prototype-helpers';
 
-const PAGES = [
-  '/overview',
-  '/wallets/sources',
-  '/budgets',
-  '/reports',
-] as const;
+/** Summary pages and the heading that shows each one has rendered. */
+const PAGE_TITLES = {
+  '/overview': 'Tổng quan',
+  '/wallets/sources': 'Ví & Giao dịch',
+  '/budgets': 'Kế hoạch',
+  '/reports': 'Báo cáo thu chi',
+} as const;
+const PAGES = Object.keys(PAGE_TITLES) as (keyof typeof PAGE_TITLES)[];
+
+/** Navigate to a summary page and wait until it replaces the previous one. Every page has hero and KPI elements, so waiting for those alone can measure the old page. @param page Browser page. @param route Destination. @returns Promise settling once the destination heading is shown. */
+async function openPage(
+  page: Page,
+  route: keyof typeof PAGE_TITLES,
+): Promise<void> {
+  await page.goto(`./#${route}`);
+  await expect(page.getByRole('heading', { level: 1 }), route).toHaveText(
+    PAGE_TITLES[route],
+  );
+}
 
 /** Resolve a theme color token to its computed rgb() form. @param page Browser page. @param token Custom property name. @returns Computed color. */
 function tokenColor(page: Page, token: string): Promise<string> {
@@ -39,7 +52,7 @@ test.describe('mouse desktop', /** Groups desktop figure checks. @returns Nothin
     await pinDemoClock(page);
     await login(page, '/overview');
     for (const route of PAGES) {
-      await page.goto(`./#${route}`);
+      await openPage(page, route);
       await expect(page.locator('[data-money-hero]'), route).toHaveCount(1);
     }
   });
@@ -56,7 +69,7 @@ test.describe('mouse desktop', /** Groups desktop figure checks. @returns Nothin
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
       for (const route of PAGES) {
-        await page.goto(`./#${route}`);
+        await openPage(page, route);
         await expect(
           page.locator('[data-money-hero] .money-hero-digits'),
           `${route} at ${width}`,
@@ -74,7 +87,7 @@ test.describe('mouse desktop', /** Groups desktop figure checks. @returns Nothin
     const positive = await tokenColor(page, '--pos');
     const muted = await tokenColor(page, '--ink-2');
     for (const route of PAGES) {
-      await page.goto(`./#${route}`);
+      await openPage(page, route);
       const digits = page.locator('[data-kpi] .kpi-digits');
       await expect(digits.first()).toBeVisible();
       for (const item of await digits.all()) {
@@ -113,7 +126,7 @@ test('hero size by tier on a phone', /** Checks the phone digit size. @param arg
   await pinDemoClock(page);
   await login(page, '/overview');
   for (const route of PAGES) {
-    await page.goto(`./#${route}`);
+    await openPage(page, route);
     await expect(
       page.locator('[data-money-hero] .money-hero-digits'),
       route,
@@ -147,7 +160,7 @@ test('huge hero fits', /** Sets a 13-digit total and checks every summary page k
   ]) {
     await page.setViewportSize(size);
     for (const route of PAGES) {
-      await page.goto(`./#${route}`);
+      await openPage(page, route);
       const hero = page.locator('[data-money-hero] .money-hero-value');
       await expect(hero).toBeVisible();
       await expect
@@ -259,7 +272,7 @@ test.describe('phone secondary figures', /** Groups the phone layout of secondar
     ] as const) {
       await page.setViewportSize({ width, height });
       for (const route of PAGES) {
-        await page.goto(`./#${route}`);
+        await openPage(page, route);
         await expect(page.locator('[data-kpi]').first()).toBeVisible();
         const label = `${route} at ${width}`;
         await expect

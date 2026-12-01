@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Pumo.Api.Startup;
 
@@ -93,7 +94,7 @@ public static class ProxyAndRateLimitExtensions
         return services;
     }
 
-    /// <summary>Configures bounded fixed-window rate limiting policies for authentication and Pumi AI endpoints.</summary>
+    /// <summary>Configures bounded fixed-window rate limiting policies for authentication, avatar and Pumi AI endpoints.</summary>
     public static IServiceCollection AddPumoRateLimiting(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -104,8 +105,11 @@ public static class ProxyAndRateLimitExtensions
             ?? (isDevelopment ? 1000 : 10);
         var pumiRateLimit = configuration.GetValue<int?>("Security:PumiRateLimitPerMinute")
             ?? (isDevelopment ? 200 : 12);
+        var avatarReadRateLimit = configuration.GetValue<int?>("Security:AvatarReadRateLimitPerMinute")
+            ?? (isDevelopment ? 1000 : 60);
+        var avatarWriteRateLimit = configuration.GetValue<int?>("Security:AvatarWriteRateLimitPerMinute")
+            ?? (isDevelopment ? 200 : 10);
         var authTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "overflow");
-        var pumiTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "pumi-overflow");
 
         services.AddRateLimiter(options =>
         {
@@ -132,25 +136,34 @@ public static class ProxyAndRateLimitExtensions
                     AutoReplenishment = true
                 });
             });
-            options.AddPolicy("pumi-ai", context =>
-            {
-                var userSubject = context.User.FindFirst("sub")?.Value;
-                var candidateKey = !string.IsNullOrWhiteSpace(userSubject)
-                    ? $"sub:{userSubject}"
-                    : $"ip:{ResolveClientIpPartitionKey(context)}";
-                var partitionKey = pumiTracker.Resolve(candidateKey);
-
-                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = Math.Max(1, pumiRateLimit),
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                    AutoReplenishment = true
-                });
-            });
+            AddPerAccountPolicy(options, "pumi-ai", pumiRateLimit);
+            AddPerAccountPolicy(options, "avatar-read", avatarReadRateLimit);
+            AddPerAccountPolicy(options, "avatar-write", avatarWriteRateLimit);
         });
 
         return services;
+    }
+
+    // Authenticated routes are limited per JWT subject so accounts behind one NAT do not share a budget.
+    private static void AddPerAccountPolicy(RateLimiterOptions options, string policyName, int permitLimit)
+    {
+        var tracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, $"{policyName}-overflow");
+        options.AddPolicy(policyName, context =>
+        {
+            var userSubject = context.User.FindFirst("sub")?.Value;
+            var candidateKey = !string.IsNullOrWhiteSpace(userSubject)
+                ? $"sub:{userSubject}"
+                : $"ip:{ResolveClientIpPartitionKey(context)}";
+            var partitionKey = tracker.Resolve(candidateKey);
+
+            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, permitLimit),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        });
     }
 
     private sealed class BoundedWindowPartitionTracker(int maxBuckets, string overflowKey)

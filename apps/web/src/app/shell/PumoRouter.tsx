@@ -20,6 +20,7 @@ import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
 import { ReportsPage } from '../../features/reports/ReportsPage';
 import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
 import { apiMode } from '../data/api-client';
+import { resolveDemoTools } from '../platform/demo-tools';
 import type { TestScenario } from '../data/phase2-test-fixtures';
 import {
   projectModWorkspace,
@@ -478,9 +479,7 @@ function GuardedRouteView({
     [routeKey],
   );
 
-  const testTools =
-    new URLSearchParams(location.search).get('demoTools') === '1' ||
-    query.get('demoTools') === '1';
+  const testTools = resolveDemoTools(apiMode, [location.search, query]);
   const publicRoute =
     path === '/login' ||
     path === '/register' ||
@@ -696,7 +695,8 @@ function GuardedRouteView({
     }
     return (
       <Phase2LoginPage
-        key={routeKey}
+        // Keyed by path only: logout redirects change just the query and must not wipe what is being typed.
+        key={path}
         dispatch={dispatchAccount}
         testTools={testTools}
       />

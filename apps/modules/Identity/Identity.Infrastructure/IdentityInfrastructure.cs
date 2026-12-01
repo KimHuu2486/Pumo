@@ -256,19 +256,16 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .Select(x => (DateTimeOffset?)x.UpdatedAt)
             .SingleOrDefaultAsync(ct);
 
-    public async Task UpsertAvatarAsync(AccountAvatar avatar, CancellationToken ct)
-    {
-        var existing = await db.AccountAvatars.SingleOrDefaultAsync(x => x.AccountId == avatar.AccountId, ct);
-        if (existing is null)
-        {
-            db.AccountAvatars.Add(avatar);
-            return;
-        }
-
-        existing.ContentType = avatar.ContentType;
-        existing.Image = avatar.Image;
-        existing.UpdatedAt = avatar.UpdatedAt;
-    }
+    // One statement, so two first uploads cannot both insert and collide on the primary key.
+    public Task UpsertAvatarAsync(AccountAvatar avatar, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO identity.account_avatars ("AccountId", "ContentType", "Image", "UpdatedAt")
+            VALUES ({avatar.AccountId}, {avatar.ContentType}, {avatar.Image}, {avatar.UpdatedAt})
+            ON CONFLICT ("AccountId") DO UPDATE
+            SET "ContentType" = EXCLUDED."ContentType", "Image" = EXCLUDED."Image", "UpdatedAt" = EXCLUDED."UpdatedAt"
+            """,
+            ct);
 
     public async Task<bool> DeleteAvatarAsync(Guid accountId, CancellationToken ct) =>
         await db.AccountAvatars.Where(x => x.AccountId == accountId).ExecuteDeleteAsync(ct) > 0;

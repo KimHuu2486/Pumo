@@ -6,12 +6,15 @@ using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Pumo.Api.Startup;
 using Pumo.BuildingBlocks.Infrastructure;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Identity;
@@ -107,6 +110,140 @@ public sealed class AvatarContractTests
         }
     }
 
+    /// <summary>Verifies PUT /profile/avatar returns 413 for frames wider or taller than 1024 pixels in every format.</summary>
+    [Fact]
+    public async Task PutAvatarRejectsFramesLargerThan1024PixelsInEveryFormat()
+    {
+        await using var app = await StartAvatarAppAsync();
+        using var client = app.GetTestClient();
+        (string Name, byte[] Bytes)[] oversized =
+        [
+            ("png-wide", AvatarImageSamples.Png(1025, 32)),
+            ("png-tall", AvatarImageSamples.Png(32, 1025)),
+            ("jpeg", AvatarImageSamples.Jpeg(1025, 32)),
+            ("jpeg-progressive", AvatarImageSamples.Jpeg(32, 4000, 0xC2)),
+            ("webp-lossy", AvatarImageSamples.WebpLossy(1025, 32)),
+            ("webp-lossless", AvatarImageSamples.WebpLossless(32, 1025)),
+            ("webp-extended", AvatarImageSamples.WebpExtended(4096, 4096))
+        ];
+
+        foreach (var (name, bytes) in oversized)
+        {
+            using var form = BuildAvatarMultipart(name, "image/png", bytes);
+            using var response = await client.PutAsync("/api/v1/identity/profile/avatar", form);
+            Assert.True(response.StatusCode == HttpStatusCode.RequestEntityTooLarge, $"{name}: {response.StatusCode}");
+        }
+    }
+
+    /// <summary>Verifies PUT /profile/avatar returns 415 when a supported signature has no readable frame size.</summary>
+    [Fact]
+    public async Task PutAvatarRejectsImagesWithoutReadableDimensions()
+    {
+        await using var app = await StartAvatarAppAsync();
+        using var client = app.GetTestClient();
+        byte[] webpSignatureOnly = [0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50];
+        var unknownWebpChunk = AvatarImageSamples.WebpExtended(32, 32);
+        unknownWebpChunk[15] = (byte)'Z';
+        var interFrame = AvatarImageSamples.WebpLossy(32, 32);
+        interFrame[20] = 0x01;
+        (string Name, byte[] Bytes)[] unreadable =
+        [
+            ("webp-signature-only", webpSignatureOnly),
+            ("webp-unknown-chunk", unknownWebpChunk),
+            ("webp-inter-frame", interFrame),
+            ("png-truncated", AvatarImageSamples.Png(32, 32)[..20]),
+            ("png-zero-width", AvatarImageSamples.Png(0, 32)),
+            ("jpeg-signature-only", [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]),
+            ("jpeg-scan-before-frame", [0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9])
+        ];
+
+        foreach (var (name, bytes) in unreadable)
+        {
+            using var form = BuildAvatarMultipart(name, "image/png", bytes);
+            using var response = await client.PutAsync("/api/v1/identity/profile/avatar", form);
+            Assert.True(response.StatusCode == HttpStatusCode.UnsupportedMediaType, $"{name}: {response.StatusCode}");
+        }
+    }
+
+    /// <summary>Verifies avatar writes are limited to 10 per minute for each signed-in account, not for the shared IP.</summary>
+    [Fact]
+    public async Task AvatarWritesAreRateLimitedPerAccount()
+    {
+        await using var app = await StartAvatarAppAsync(withProductionRateLimits: true);
+        using var client = app.GetTestClient();
+        var first = Guid.NewGuid();
+
+        for (var attempt = 1; attempt <= 10; attempt++)
+        {
+            using var allowed = await PutInvalidAvatarAsync(client, first);
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, allowed.StatusCode);
+        }
+
+        using var blocked = await PutInvalidAvatarAsync(client, first);
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+
+        using var otherAccount = await PutInvalidAvatarAsync(client, Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, otherAccount.StatusCode);
+    }
+
+    /// <summary>Verifies no avatar route consumes the IP-wide "auth" budget that login and OTP depend on.</summary>
+    [Fact]
+    public async Task AvatarRoutesUseDedicatedRateLimitPolicies()
+    {
+        await using var app = await StartAvatarAppAsync();
+
+        var policies = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText == "/api/v1/identity/profile/avatar")
+            .ToDictionary(
+                endpoint => endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single(),
+                endpoint => endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()!.PolicyName);
+
+        Assert.Equal("avatar-read", policies["GET"]);
+        Assert.Equal("avatar-write", policies["PUT"]);
+        Assert.Equal("avatar-write", policies["DELETE"]);
+    }
+
+    private static async Task<WebApplication> StartAvatarAppAsync(bool withProductionRateLimits = false)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        RegisterIdentityServices(builder.Services);
+        builder.Services.AddAuthentication("Test")
+            .AddScheme<AuthenticationSchemeOptions, FakeAvatarUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+        if (withProductionRateLimits)
+        {
+            builder.Services.AddPumoRateLimiting(new ConfigurationBuilder().Build(), isDevelopment: false);
+        }
+        else
+        {
+            builder.Services.AddRateLimiter(_ => { });
+        }
+
+        var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        if (withProductionRateLimits)
+        {
+            app.UseRateLimiter();
+        }
+
+        app.UseAuthorization();
+        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask);
+        await app.StartAsync();
+        return app;
+    }
+
+    private static async Task<HttpResponseMessage> PutInvalidAvatarAsync(HttpClient client, Guid accountId)
+    {
+        using var form = BuildAvatarMultipart("fake.png", "image/png", Encoding.UTF8.GetBytes("not a png"));
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/identity/profile/avatar") { Content = form };
+        request.Headers.Add("X-Test-Sub", accountId.ToString());
+        return await client.SendAsync(request);
+    }
+
     private static void RegisterIdentityServices(IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
@@ -145,7 +282,7 @@ public sealed class AvatarContractTests
         {
             var identity = new ClaimsIdentity(
                 [
-                    new Claim("sub", Guid.NewGuid().ToString()),
+                    new Claim("sub", Request.Headers.TryGetValue("X-Test-Sub", out var subject) ? subject.ToString() : Guid.NewGuid().ToString()),
                     new Claim("sid", Guid.NewGuid().ToString()),
                     new Claim("role", AccountRoleNames.User)
                 ],

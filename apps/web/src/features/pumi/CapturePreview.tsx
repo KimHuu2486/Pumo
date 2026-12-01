@@ -1,6 +1,8 @@
 /** Purpose: Support browser MediaDevices fullscreen camera capture, native Capacitor camera, sample review and upload fallback for U506. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, JSX } from 'react';
+import { apiMode } from '../../app/data/api-client';
+import { resolveDemoTools } from '../../app/platform/demo-tools';
 import { captureNativeCameraPhoto } from '../../app/platform/native-bridge';
 import { isNativeMobile } from '../../app/platform/runtime';
 import mealImage from '../../assets/receipts/meal-sample.png';
@@ -14,16 +16,6 @@ interface Props {
 }
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-
-/** Check whether browser query parameters enable demo/test tools.
- * @returns True when ?demoTools=1 is present in window.location.search.
- */
-function hasDemoToolsQuery(): boolean {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-  return new URLSearchParams(window.location.search).get('demoTools') === '1';
-}
 
 /** Render receipt capture supporting fullscreen camera overlay, native mobile capture, sample review and upload fallback.
  * @param props Capture completion, upload fallback, cancel callback and optional testTools flag.
@@ -50,7 +42,12 @@ export function CapturePreview({
   const mountedRef = useRef(true);
   const cameraReqIdRef = useRef(0);
 
-  const showTestTools = testTools || hasDemoToolsQuery();
+  const showTestTools =
+    !apiMode &&
+    (testTools ||
+      resolveDemoTools(apiMode, [
+        typeof window === 'undefined' ? '' : window.location.search,
+      ]));
 
   const revokePreviewUrl = useCallback(
     /** Releases any in-memory object URL for a captured photo. @returns No value. */ () => {

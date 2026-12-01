@@ -1,6 +1,11 @@
 /** Purpose: Verify the redesigned Overview hero, allocation strip, live update after expense and copy cleanup. */
 import { expect, test } from '@playwright/test';
-import { fillExpense, login, saveExpense } from './prototype-helpers';
+import {
+  fillExpense,
+  login,
+  pinDemoClock,
+  saveExpense,
+} from './prototype-helpers';
 
 test.describe('Overview redesign', /** Groups redesigned Overview dashboard E2E checks. @returns Nothing. */ () => {
   test.beforeEach(
@@ -8,6 +13,8 @@ test.describe('Overview redesign', /** Groups redesigned Overview dashboard E2E 
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
+      // The demo budgets belong to November 2026; a later real date rolls the sandbox into an empty period.
+      await pinDemoClock(page);
       await login(page, '/overview');
     },
   );
