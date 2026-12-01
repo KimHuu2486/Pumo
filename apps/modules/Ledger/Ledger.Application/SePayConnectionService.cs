@@ -11,11 +11,15 @@ public sealed class SePayConnectionService(
     ILedgerStore store,
     TimeProvider clock,
     ITokenProtector? protector = null,
-    ISePayOAuthClient? oauthClient = null)
+    ISePayOAuthClient? oauthClient = null,
+    IIntegrationEventPublisher? events = null)
 {
+    // Fixed stripes bound memory while serializing refreshes for the same owner across request scopes.
+    private static readonly SemaphoreSlim[] RefreshLocks =
+        Enumerable.Range(0, 256).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
     /// <summary>Identifies the SePay bank connection provider.</summary>
     public const string Provider = "sepay";
-    private const int ConnectionLockNamespace = 14;
 
     /// <summary>Gets whether server-side SePay OAuth 2.0 credentials and token encryption are configured.</summary>
     public bool IsConfigured => oauthClient is not null && protector is not null;
@@ -23,7 +27,7 @@ public sealed class SePayConnectionService(
     /// <summary>Reads the SePay connection status for the specified account.</summary>
     public async Task<SePayConnectionStatus> GetStatusAsync(Guid userId, bool xePayEnabled, CancellationToken ct = default)
     {
-        var connection = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var connection = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         return new SePayConnectionStatus(
             OAuthEnabled: IsConfigured,
             XePayEnabled: xePayEnabled,
@@ -47,7 +51,7 @@ public sealed class SePayConnectionService(
             return false;
         }
 
-        var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         if (existing is null)
         {
             return false;
@@ -92,7 +96,7 @@ public sealed class SePayConnectionService(
 
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
             if (current is not null)
             {
@@ -131,7 +135,7 @@ public sealed class SePayConnectionService(
         // Perform external OAuth code exchange outside DB transactions/locks.
         var tokens = await oauthClient!.ExchangeCodeAsync(code.Trim(), redirectUri, ct);
 
-        var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         var webhookSecret = !string.IsNullOrWhiteSpace(existing?.WebhookSecret)
             ? existing.WebhookSecret
             : Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -161,7 +165,7 @@ public sealed class SePayConnectionService(
 
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
             if (current is null)
             {
@@ -209,7 +213,7 @@ public sealed class SePayConnectionService(
     {
         if (IsConfigured)
         {
-            var existing = await store.FindBankConnectionAsync(userId, Provider, ct);
+            var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
             if (existing is not null && !string.IsNullOrWhiteSpace(existing.RemoteWebhookId))
             {
                 try
@@ -221,10 +225,7 @@ public sealed class SePayConnectionService(
                     }
                     else if (!string.IsNullOrWhiteSpace(existing.ProtectedRefreshToken))
                     {
-                        var refreshed = await oauthClient!.RefreshTokenAsync(
-                            protector!.Unprotect(existing.ProtectedRefreshToken),
-                            ct);
-                        accessToken = refreshed.AccessToken;
+                        accessToken = await GetValidAccessTokenAsync(userId, ct);
                     }
 
                     if (!string.IsNullOrWhiteSpace(accessToken))
@@ -232,7 +233,7 @@ public sealed class SePayConnectionService(
                         await oauthClient!.DeleteWebhookAsync(accessToken, existing.RemoteWebhookId, ct);
                     }
                 }
-                catch (Exception error) when (error is HttpRequestException or CryptographicException ||
+                catch (Exception error) when (error is HttpRequestException or CryptographicException or LedgerRuleException ||
                                               (error is OperationCanceledException && !ct.IsCancellationRequested))
                 {
                     // Best-effort remote webhook cleanup; EnsureWebhookAsync also rotates api_key on reconnect.
@@ -242,12 +243,36 @@ public sealed class SePayConnectionService(
 
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
+            var linkedWallets = await store.ListActiveLinkedWalletsAsync(userId, Provider, token);
+            var changed = false;
+            var walletsMarked = false;
             if (current is not null)
             {
                 await store.RemoveBankConnectionAsync(current, token);
+                changed = true;
+            }
+
+            foreach (var wallet in linkedWallets)
+            {
+                if (!wallet.AwaitingReconciliation)
+                {
+                    wallet.RequireReconciliation();
+                    changed = true;
+                    walletsMarked = true;
+                }
+            }
+
+            if (changed)
+            {
                 await store.SaveChangesAsync(token);
+            }
+
+            if (walletsMarked)
+            {
+                events?.Publish(new FinancialStateChangedEvent(userId));
             }
         }, ct: ct);
     }
@@ -256,7 +281,24 @@ public sealed class SePayConnectionService(
     public async Task<string> GetValidAccessTokenAsync(Guid userId, CancellationToken ct = default)
     {
         EnsureConfigured();
-        var connection = await store.FindBankConnectionAsync(userId, Provider, ct)
+        var refreshLock = RefreshLocks[(uint)userId.GetHashCode() % (uint)RefreshLocks.Length];
+        await refreshLock.WaitAsync(ct);
+        try
+        {
+            // Re-read after taking the gate so a waiting request observes the rotated tokens.
+            return await GetValidAccessTokenCoreAsync(userId, ct);
+        }
+        finally
+        {
+            refreshLock.Release();
+        }
+    }
+
+    /// <summary>Reads or refreshes tokens while the owner's local refresh gate is held.</summary>
+    private async Task<string> GetValidAccessTokenCoreAsync(Guid userId, CancellationToken ct)
+    {
+        EnsureConfigured();
+        var connection = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct)
             ?? throw new LedgerRuleException("Bạn chưa kết nối tài khoản SePay. Hãy bấm Kết nối SePay trước.");
 
         var now = clock.GetUtcNow();
@@ -278,7 +320,7 @@ public sealed class SePayConnectionService(
         }
         catch (HttpRequestException)
         {
-            var latest = await store.FindBankConnectionAsync(userId, Provider, ct);
+            var latest = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
             var refreshedNow = clock.GetUtcNow();
             if (latest is not null &&
                 (latest.AccessTokenExpiresAt > refreshedNow.AddMinutes(1) ||
@@ -299,7 +341,7 @@ public sealed class SePayConnectionService(
         string? winnerAccessToken = null;
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, ConnectionLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
             if (current is not null)
             {
@@ -335,7 +377,7 @@ public sealed class SePayConnectionService(
             return false;
         }
 
-        var connection = await store.FindBankConnectionAsync(userId, Provider, ct);
+        var connection = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         if (connection is null || string.IsNullOrWhiteSpace(connection.WebhookSecret))
         {
             return false;
@@ -390,15 +432,18 @@ public sealed class SePayConnectionService(
                 ?? throw new LedgerRuleException("Không tìm thấy tài khoản ngân hàng trên SePay.");
         }
 
-        public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct)
+        public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) =>
+            (await ListMovementPageAsync(id, ct)).Movements;
+
+        public async Task<BankMovementPage> ListMovementPageAsync(string id, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(id))
             {
-                return [];
+                return new BankMovementPage([], IsTruncated: false);
             }
 
             var token = await connections.GetValidAccessTokenAsync(userId, ct);
-            return await client.ListMovementsAsync(token, id.Trim(), ct);
+            return await client.ListMovementPageAsync(token, id.Trim(), ct);
         }
     }
 }

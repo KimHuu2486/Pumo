@@ -1,0 +1,355 @@
+// Purpose: Implement ledger transaction recording, editing, classification and cross-module Ledger facades.
+using FluentValidation;
+using Pumo.BuildingBlocks;
+using Pumo.Shared;
+using Pumo.Shared.Validation;
+
+namespace Pumo.Ledger;
+
+/// <summary>Application service managing ledger transactions and implementing Ledger cross-module facades.</summary>
+public sealed class LedgerService(
+    IUnitOfWork unitOfWork,
+    ILedgerStore store,
+    TimeProvider clock,
+    IIntegrationEventPublisher events) : ILedgerQueryFacade, ILedgerCommandFacade
+{
+    private static readonly ReportRangeInputValidator ReportRangeValidator = new();
+    private static readonly ManualEditInputValidator ManualEditValidator = new();
+    private static readonly ManualEntryInputValidator ManualEntryValidator = new();
+
+    /// <summary>Resumes counting unreconciled wallet balances from the specified period start.</summary>
+    public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) =>
+        store.ResumeUnreconciledBalancesFromAsync(owner, start, ct);
+
+    /// <summary>Returns the user's confirmed balance across source wallets.</summary>
+    public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) =>
+        store.SumConfirmedBalanceAsync(userId, ct);
+
+    /// <summary>Returns purpose spending within the specified business date range.</summary>
+    public Task<Dictionary<Guid, long>> GetPurposeSpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default)
+    {
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        return store.SumPurposeSpendingAsync(userId, fromUtc, untilUtc, ct);
+    }
+
+    /// <summary>Returns the balance, purpose spending and purpose names for a budget period.</summary>
+    public async Task<LedgerPeriodSnapshot> GetPeriodSnapshotAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default)
+    {
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        var balance = await store.SumConfirmedBalanceAsync(userId, ct);
+        var spending = await store.SumPurposeSpendingAsync(userId, fromUtc, untilUtc, ct);
+        var names = await store.GetPurposeNamesAsync(userId, ct);
+        return new LedgerPeriodSnapshot(balance, spending, names);
+    }
+
+    /// <summary>Lists users who own source wallets with unclassified bank movements.</summary>
+    public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
+        store.ListWalletOwnersAsync(ct);
+
+    /// <summary>Counts the user's unclassified ledger entries.</summary>
+    public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) =>
+        store.CountUnclassifiedEntriesAsync(userId, ct);
+
+    /// <summary>Checks whether the user owns an active purpose wallet.</summary>
+    public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
+        store.IsPurposeActiveAsync(userId, purposeId, ct);
+
+    /// <summary>Checks whether the user has a manual source wallet.</summary>
+    public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) =>
+        store.HasManualWalletAsync(userId, ct);
+
+    /// <summary>Checks whether the user owns the specified active source wallet.</summary>
+    public Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
+        store.OwnsSourceWalletAsync(userId, walletId, ct);
+
+    /// <summary>Returns a ledger entry owned by the specified user.</summary>
+    public async Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) =>
+        Describe(await store.FindEntryAsync(userId, entryId, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy giao dịch."));
+
+    /// <summary>Lists source wallets for cross-module queries.</summary>
+    public async Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default) =>
+        await store.ListSourceWalletsAsync(userId, ct);
+
+    /// <summary>Lists purpose wallets for cross-module queries.</summary>
+    public async Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
+        await store.ListPurposeWalletsAsync(userId, ct);
+
+    /// <summary>Returns spending groups filtered by business dates and optional wallet identifiers.</summary>
+    public async Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
+        Guid userId,
+        DateOnly startOn,
+        DateOnly endOnExclusive,
+        Guid? sourceWalletId = null,
+        Guid? purposeWalletId = null,
+        CancellationToken ct = default)
+    {
+        ReportRangeValidator.ValidateAndThrow(new ReportRangeInput(startOn, endOnExclusive));
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        return await store.AggregateScopedReportAsync(userId, fromUtc, untilUtc, sourceWalletId, purposeWalletId, ct);
+    }
+
+    /// <summary>Lists the user's ledger entries with bounded pagination.</summary>
+    public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0) =>
+        store.ListEntriesAsync(userId, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct);
+
+    /// <summary>Assigns an active purpose wallet to an eligible ledger entry.</summary>
+    public Task<EntrySummary> ClassifyAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var entry = await store.FindEntryAsync(userId, entryId, token)
+                ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
+
+            if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, token))
+                throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
+            var purposeIsActive = purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, token);
+            if (!entry.Classify(purposeId, purposeIsActive))
+            {
+                return Describe(entry);
+            }
+
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+            return Describe(entry);
+        }, ct: ct);
+
+    /// <summary>Records a manual entry within an owner-locked transaction.</summary>
+    public Task<EntrySummary> RecordAsync(
+        Guid userId,
+        Guid requestId,
+        Guid walletId,
+        Guid? purposeId,
+        bool isExpense,
+        long amount,
+        DateTimeOffset occurredAt,
+        string? note,
+        CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            return await RecordManualEntryInTransactionAsync(new RecordManualEntryCommand(
+                userId, requestId, walletId, purposeId, isExpense, amount, occurredAt, note), token);
+        }, ct: ct);
+
+    /// <summary>Edits, moves or removes a manual entry and updates the affected wallet balances.</summary>
+    public Task<EntrySummary> ChangeManualAsync(
+        Guid userId,
+        Guid id,
+        long? amount,
+        DateTimeOffset? occurredAt,
+        Guid? purposeId,
+        string? note,
+        bool remove,
+        CancellationToken ct = default,
+        Guid? sourceWalletId = null) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var entry = await store.FindEntryAsync(userId, id, token)
+                ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
+            var wallet = await store.FindSourceWalletAsync(userId, entry.SourceWalletId, token)
+                ?? throw new LedgerRuleException("Không tìm thấy ví nguồn.");
+
+            entry.EnsureManualChangeAllowed(wallet.Provider is null);
+
+            if (!remove)
+            {
+                ManualEditValidator.ValidateAndThrow(new ManualEditInput(amount, occurredAt, note));
+                entry.CheckManualEditTarget(purposeId);
+                if (purposeId is Guid purpose && purpose != entry.PurposeWalletId && !await store.IsPurposeActiveAsync(userId, purpose, token))
+                {
+                    throw new LedgerRuleException("Chọn ví mục đích đang hoạt động.");
+                }
+            }
+
+            if (!remove && sourceWalletId is Guid targetWalletId && targetWalletId != entry.SourceWalletId)
+            {
+                var destinationWallet = await store.FindSourceWalletAsync(userId, targetWalletId, token);
+                if (destinationWallet is null || destinationWallet.Provider is not null)
+                {
+                    throw new LedgerRuleException("Chọn ví nguồn thủ công của bạn.");
+                }
+
+                var revertOld = entry.IsExpense ? entry.AmountVnd : -entry.AmountVnd;
+                var applyNew = entry.IsExpense ? -amount!.Value : amount!.Value;
+                wallet.ValidateManualBalanceChange(revertOld);
+                destinationWallet.ValidateManualBalanceChange(applyNew);
+                wallet.ApplyManualBalanceChange(revertOld);
+                destinationWallet.ApplyManualBalanceChange(applyNew);
+                entry.ReviseManual(amount!.Value, occurredAt!.Value, purposeId, note, targetWalletId);
+            }
+            else
+            {
+                var delta = (remove ? 0 : amount!.Value) - entry.AmountVnd;
+                var balanceDelta = entry.IsExpense ? -delta : delta;
+                wallet.ApplyManualBalanceChange(balanceDelta);
+                if (remove)
+                {
+                    entry.Remove();
+                    events.Publish(new LedgerEntryRemovedEvent(userId, id));
+                }
+                else
+                {
+                    entry.ReviseManual(amount!.Value, occurredAt!.Value, purposeId, note);
+                }
+            }
+
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+            return Describe(entry);
+        }, ct: ct);
+
+    /// <summary>Records a validated manual entry with quota checks and request idempotency in the current transaction.</summary>
+    public async Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand command, CancellationToken ct = default)
+    {
+        ManualEntryValidator.ValidateAndThrow(new ManualEntryInput(
+            command.RequestId, command.AmountVnd, command.OccurredAt, command.Note, command.IsExpense, command.PurposeWalletId, command.GoalId));
+
+        var occurredAt = new DateTimeOffset(command.OccurredAt.UtcTicks - command.OccurredAt.UtcTicks % 10, TimeSpan.Zero);
+        var previous = await store.FindEntryIncludingDeletedByRequestAsync(command.UserId, command.RequestId, ct);
+        if (previous is not null)
+        {
+            if (previous.IsDeleted || previous.SourceWalletId != command.SourceWalletId || previous.PurposeWalletId != command.PurposeWalletId ||
+                previous.IsExpense != command.IsExpense || previous.AmountVnd != command.AmountVnd ||
+                previous.OccurredAt != occurredAt || previous.Note != command.Note || previous.GoalId != command.GoalId || previous.TransferId.HasValue)
+            {
+                throw new LedgerRuleException("Mã yêu cầu đã được dùng với dữ liệu khác.");
+            }
+
+            return Describe(previous);
+        }
+
+        var wallet = await store.FindSourceWalletAsync(command.UserId, command.SourceWalletId, ct);
+        if (wallet is null || wallet.Provider is not null)
+        {
+            throw new LedgerRuleException("Chọn ví nguồn thủ công của bạn.");
+        }
+
+        if (command.PurposeWalletId is Guid purposeId && !await store.IsPurposeActiveAsync(command.UserId, purposeId, ct))
+        {
+            throw new LedgerRuleException("Chọn ví mục đích đang hoạt động của bạn.");
+        }
+
+        var balanceDelta = command.IsExpense ? -command.AmountVnd : command.AmountVnd;
+        wallet.ValidateManualBalanceChange(balanceDelta);
+
+        var now = clock.GetUtcNow();
+        await CheckManualQuotaAsync(command.UserId, now, 1, ct);
+
+        var entry = new LedgerEntry(command.AmountVnd, occurredAt.ToUniversalTime(), command.Note)
+        {
+            Id = Guid.NewGuid(),
+            UserId = command.UserId,
+            SourceWalletId = command.SourceWalletId,
+            IsExpense = command.IsExpense,
+            CreatedAt = now,
+            RequestId = command.RequestId
+        };
+        entry.RecordManualClassification(command.PurposeWalletId, command.GoalId);
+        wallet.ApplyManualBalanceChange(balanceDelta);
+        await store.AddEntryAsync(entry, ct);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(command.UserId));
+        return Describe(entry);
+    }
+
+    /// <summary>Assigns an eligible ledger entry to a goal in the current transaction.</summary>
+    public async Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default)
+    {
+        var entry = await store.FindEntryAsync(userId, entryId, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
+        if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct))
+            throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
+        entry.AssignGoal(goalId);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return Describe(entry);
+    }
+
+    /// <summary>Edits, moves or removes a manual goal expense in the current transaction.</summary>
+    public async Task AdjustManualGoalExpenseInTransactionAsync(
+        Guid userId,
+        Guid entryId,
+        Guid goalId,
+        long amountVnd,
+        bool remove,
+        CancellationToken ct = default,
+        Guid? sourceWalletId = null,
+        DateTimeOffset? occurredAt = null,
+        string? note = null)
+    {
+        if (!remove)
+        {
+            InputRules.PositiveAmount.ValidateAndThrow(amountVnd);
+            if (note is not null && note.Contains('\0'))
+            {
+                throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
+            }
+
+            if (note is { Length: > 500 })
+            {
+                throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
+            }
+        }
+
+        var entry = await store.FindEntryAsync(userId, entryId, ct);
+        if (entry is null || entry.GoalId != goalId)
+        {
+            throw new LedgerRuleException("Không tìm thấy khoản chi mục tiêu.");
+        }
+
+        var wallet = await store.FindSourceWalletAsync(userId, entry.SourceWalletId, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy ví nguồn.");
+        entry.EnsureGoalAmountChangeAllowed(wallet.Provider is null);
+
+        if (!remove && sourceWalletId is Guid targetWalletId && targetWalletId != entry.SourceWalletId)
+        {
+            var destinationWallet = await store.FindSourceWalletAsync(userId, targetWalletId, ct);
+            if (destinationWallet is null || destinationWallet.Provider is not null)
+            {
+                throw new LedgerRuleException("Chọn ví nguồn thủ công của bạn.");
+            }
+
+            wallet.ValidateManualBalanceChange(entry.AmountVnd);
+            destinationWallet.ValidateManualBalanceChange(-amountVnd);
+            wallet.ApplyManualBalanceChange(entry.AmountVnd);
+            destinationWallet.ApplyManualBalanceChange(-amountVnd);
+            entry.ReviseGoalAmount(amountVnd, targetWalletId, occurredAt, note);
+        }
+        else
+        {
+            var difference = (remove ? 0 : amountVnd) - entry.AmountVnd;
+            wallet.ApplyManualBalanceChange(-difference);
+            if (remove)
+            {
+                entry.Remove();
+                events.Publish(new LedgerEntryRemovedEvent(userId, entryId));
+            }
+            else
+            {
+                entry.ReviseGoalAmount(amountVnd, null, occurredAt, note);
+            }
+        }
+
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+    }
+
+    internal async Task CheckManualQuotaAsync(Guid userId, DateTimeOffset now, int requested, CancellationToken ct)
+    {
+        var dayStart = BusinessCalendar.StartOfDayUtc(BusinessCalendar.ToBusinessDate(now));
+        var dayEnd = dayStart.AddDays(1);
+        if (await store.CountManualEntriesCreatedInRangeAsync(userId, dayStart, dayEnd, ct) > 200 - requested)
+        {
+            throw new LedgerRuleException("Đã đạt hạn mức 200 giao dịch thủ công mỗi ngày.");
+        }
+    }
+
+    internal static (DateTimeOffset FromUtc, DateTimeOffset UntilUtc) ToUtcWindow(DateOnly startOn, DateOnly endOnExclusive) =>
+        (BusinessCalendar.StartOfDayUtc(startOn), BusinessCalendar.StartOfDayUtc(endOnExclusive));
+
+    internal static EntrySummary Describe(LedgerEntry entry) =>
+        new(entry.Id, entry.SourceWalletId, entry.PurposeWalletId, entry.AmountVnd, entry.IsExpense,
+            entry.OccurredAt, entry.Note, entry.ProviderEventId, entry.IsClassified, entry.TransferId, entry.GoalId);
+}

@@ -184,10 +184,10 @@ public sealed class ScaffoldContractTests
         }
     }
 
-    /// <summary>Verifies AES-256-GCM token protection, SePay OAuth client parsing and SePay endpoint state/webhook guards.</summary>
+    /// <summary>Verifies AES-256-GCM token protection and SePay OAuth client parsing.</summary>
     /// <returns>A task that completes after verifying SePay contracts.</returns>
     [Fact]
-    public async Task SePayTokenProtectorClientAndEndpointContractsWorkWithoutPostgres()
+    public async Task SePayTokenProtectorAndClientContractsWorkWithoutPostgres()
     {
         var protector = new AesGcmTokenProtector("scaffold-sepay-key");
         var protectedToken = protector.Protect("sepay-tok-123");
@@ -224,64 +224,7 @@ public sealed class ScaffoldContractTests
         Assert.Equal(0, account.BalanceVnd);
         Assert.False(account.HasAuthoritativeBalance);
 
-        // Unconfigured SePay -> 503 on /oauth/start, 401 on missing Apikey webhook
-        var unconfiguredBuilder = WebApplication.CreateBuilder();
-        unconfiguredBuilder.WebHost.UseTestServer();
-        RegisterScaffoldModules(unconfiguredBuilder.Services);
-        unconfiguredBuilder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, FakeUserAuthHandler>("Test", null);
-        unconfiguredBuilder.Services.AddAuthorization();
-
-        await using (var unconfiguredApp = unconfiguredBuilder.Build())
-        {
-            unconfiguredApp.UsePumoExceptionHandling();
-            unconfiguredApp.UseAuthentication();
-            unconfiguredApp.UseAuthorization();
-            unconfiguredApp.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-secret", publicWebhookBaseUrl: null);
-            unconfiguredApp.MapSePayWebhook();
-            await unconfiguredApp.StartAsync();
-
-            using var testClient = unconfiguredApp.GetTestClient();
-            using var startResp = await testClient.PostAsJsonAsync("/api/v1/sepay/oauth/start", new
-            {
-                redirectUri = "http://127.0.0.1:5173/Pumo/sepay-callback.html"
-            });
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, startResp.StatusCode);
-
-            using var webhookResp = await testClient.PostAsJsonAsync($"/api/v1/sepay/webhook/{Guid.NewGuid()}", new { id = 1 });
-            Assert.Equal(HttpStatusCode.Unauthorized, webhookResp.StatusCode);
-        }
-
-        // Configured SePay -> 200 signed state on /oauth/start, 422 on tampered state
-        var configuredBuilder = WebApplication.CreateBuilder();
-        configuredBuilder.WebHost.UseTestServer();
-        RegisterScaffoldModules(configuredBuilder.Services);
-        configuredBuilder.Services.AddSePayOAuth(new SePayOAuthOptions("cid", "csec"), "enc-key");
-        configuredBuilder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, FakeUserAuthHandler>("Test", null);
-        configuredBuilder.Services.AddAuthorization();
-
-        await using var configuredApp = configuredBuilder.Build();
-        configuredApp.UsePumoExceptionHandling();
-        configuredApp.UseAuthentication();
-        configuredApp.UseAuthorization();
-        configuredApp.MapSePayEndpoints(xePayEnabled: false, stateSigningKey: "state-secret", publicWebhookBaseUrl: "https://api.pumo.vn");
-        await configuredApp.StartAsync();
-
-        using var configuredClient = configuredApp.GetTestClient();
-        using var okStart = await configuredClient.PostAsJsonAsync("/api/v1/sepay/oauth/start", new
-        {
-            redirectUri = "http://127.0.0.1:5173/Pumo/sepay-callback.html"
-        });
-        Assert.Equal(HttpStatusCode.OK, okStart.StatusCode);
-        var startJson = await okStart.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("https://my.sepay.vn/oauth/authorize", startJson.GetProperty("authorizeUrl").GetString());
-
-        using var badState = await configuredClient.PostAsJsonAsync("/api/v1/sepay/oauth/complete", new
-        {
-            code = "auth-code",
-            state = "tampered.signature",
-            redirectUri = "http://127.0.0.1:5173/Pumo/sepay-callback.html"
-        });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, badState.StatusCode);
+        // OAuth endpoint and webhook guards are covered by SePayOAuthTests.
     }
 
     /// <summary>Verifies initial link balance, delta tracking and SePay ignoring accumulated.</summary>

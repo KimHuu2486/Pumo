@@ -22,33 +22,33 @@ public sealed class PlanningDbContext(
     public DbSet<GoalExpense> GoalExpenses => Set<GoalExpense>();
     public DbSet<GoalMovement> GoalMovements => Set<GoalMovement>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("planning");
-        model.Entity<BudgetPeriod>().ToTable("budget_periods");
-        model.Entity<BudgetPeriod>().HasIndex(x => new { x.UserId, x.StartOn }).IsUnique();
-        model.Entity<BudgetPlanVersion>().ToTable("budget_plan_versions");
-        model.Entity<BudgetPlanVersion>().HasKey(x => new { x.UserId, x.EffectiveFrom });
-        model.Entity<BudgetPlanVersion>().Property(x => x.ItemsJson).HasColumnType("jsonb");
-        model.Entity<AutomaticGrant>().ToTable("automatic_grants");
-        model.Entity<AutomaticGrant>().HasIndex(x => new { x.PeriodId, x.TargetId }).IsUnique();
-        model.Entity<AutomaticGrant>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
-        model.Entity<AllocationEntry>().ToTable("allocation_entries");
-        model.Entity<AllocationEntry>().HasIndex(x => new { x.PeriodId, x.RequestId, x.PurposeId }).IsUnique();
-        model.Entity<AllocationEntry>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
-        model.Entity<Goal>().ToTable("goals", table => table.HasCheckConstraint(
+        modelBuilder.HasDefaultSchema("planning");
+        modelBuilder.Entity<BudgetPeriod>().ToTable("budget_periods");
+        modelBuilder.Entity<BudgetPeriod>().HasIndex(x => new { x.UserId, x.StartOn }).IsUnique();
+        modelBuilder.Entity<BudgetPlanVersion>().ToTable("budget_plan_versions");
+        modelBuilder.Entity<BudgetPlanVersion>().HasKey(x => new { x.UserId, x.EffectiveFrom });
+        modelBuilder.Entity<BudgetPlanVersion>().Property(x => x.ItemsJson).HasColumnType("jsonb");
+        modelBuilder.Entity<AutomaticGrant>().ToTable("automatic_grants");
+        modelBuilder.Entity<AutomaticGrant>().HasIndex(x => new { x.PeriodId, x.TargetId }).IsUnique();
+        modelBuilder.Entity<AutomaticGrant>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
+        modelBuilder.Entity<AllocationEntry>().ToTable("allocation_entries");
+        modelBuilder.Entity<AllocationEntry>().HasIndex(x => new { x.PeriodId, x.RequestId, x.PurposeId }).IsUnique();
+        modelBuilder.Entity<AllocationEntry>().HasOne<BudgetPeriod>().WithMany().HasForeignKey(x => x.PeriodId);
+        modelBuilder.Entity<Goal>().ToTable("goals", table => table.HasCheckConstraint(
             "valid_goal",
             """ "TargetVnd" > 0 AND "SavedVnd" >= 0 AND "SpentVnd" >= 0 """));
-        model.Entity<Goal>().HasIndex(x => new { x.UserId, x.Status });
-        model.Entity<Goal>().Property(x => x.Status).HasConversion(
+        modelBuilder.Entity<Goal>().HasIndex(x => new { x.UserId, x.Status });
+        modelBuilder.Entity<Goal>().Property(x => x.Status).HasConversion(
             status => GoalStatusCodes.Format(status), code => GoalStatusCodes.Parse(code));
-        model.Entity<GoalExpense>().ToTable("goal_expenses", table => table.HasCheckConstraint(
+        modelBuilder.Entity<GoalExpense>().ToTable("goal_expenses", table => table.HasCheckConstraint(
             "valid_goal_expense",
             """ "FromSavedVnd" >= 0 AND "TopupVnd" >= 0 """)).HasKey(x => x.TransactionId);
-        model.Entity<GoalExpense>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
-        model.Entity<GoalMovement>().ToTable("goal_movements");
-        model.Entity<GoalMovement>().HasIndex(x => new { x.GoalId, x.RequestId }).IsUnique();
-        model.Entity<GoalMovement>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
+        modelBuilder.Entity<GoalExpense>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
+        modelBuilder.Entity<GoalMovement>().ToTable("goal_movements");
+        modelBuilder.Entity<GoalMovement>().HasIndex(x => new { x.GoalId, x.RequestId }).IsUnique();
+        modelBuilder.Entity<GoalMovement>().HasOne<Goal>().WithMany().HasForeignKey(x => x.GoalId);
     }
 }
 
@@ -62,7 +62,12 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .FirstOrDefaultAsync(ct);
 
     public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct) =>
-        db.Plans.Where(x => x.EffectiveFrom <= today).Select(x => x.UserId).Distinct().ToListAsync(ct);
+        db.Plans
+            .Where(x => x.EffectiveFrom <= today &&
+                        !db.Periods.Any(p => p.UserId == x.UserId && p.StartOn <= today && p.EndOnExclusive > today))
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(ct);
 
     public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct) =>
         db.Periods.AnyAsync(x => x.UserId == userId && x.StartOn <= today && x.EndOnExclusive > effectiveFrom, ct);
@@ -190,12 +195,6 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
     public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct) =>
         db.Goals.AnyAsync(x => x.UserId == userId && x.Id == goalId && x.Status == GoalStatus.Active, ct);
 
-    public Task<GoalSummary?> FindActiveGoalSummaryAsync(Guid userId, Guid goalId, CancellationToken ct) =>
-        db.Goals.AsNoTracking()
-            .Where(x => x.UserId == userId && x.Id == goalId && x.Status == GoalStatus.Active)
-            .Select(x => new GoalSummary(x.Id, x.Name, x.TargetVnd, x.SavedVnd, x.SpentVnd, GoalStatusCodes.Format(x.Status), x.Color, x.Icon))
-            .SingleOrDefaultAsync(ct);
-
     public Task<List<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct) =>
         db.Goals.AsNoTracking()
             .Where(x => x.UserId == userId)
@@ -246,41 +245,23 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
 }
 
 /// <summary>Hosted background worker automatically opening and funding due budget periods.</summary>
-public sealed class BudgetPlanWorker(IServiceScopeFactory scopes, ILogger<BudgetPlanWorker> logger) : BackgroundService
+public sealed class BudgetPlanWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<BudgetPlanWorker> logger)
+    : LeaderPeriodicWorker(scopes, leaderLock, clock, logger, "worker:budget-plan", TimeSpan.FromMinutes(10))
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <inheritdoc />
+    protected override async Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        do
-        {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var services = scope.ServiceProvider;
-                var processor = services.GetRequiredService<BudgetPlanProcessor>();
-                var owners = await services.GetRequiredService<PlanningService>()
-                    .ListPlanOwnersAsync(processor.Today, stoppingToken);
-
-                foreach (var owner in owners)
-                {
-                    await using var ownerScope = scopes.CreateAsyncScope();
-                    try
-                    {
-                        await ownerScope.ServiceProvider.GetRequiredService<BudgetPlanProcessor>()
-                            .ProcessAsync(owner, stoppingToken);
-                    }
-                    catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-                    {
-                        logger.LogError(error, "Unable to process budget period for {Owner}.", owner);
-                    }
-                }
-            }
-            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogError(error, "Unable to load budget plans.");
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        ArgumentNullException.ThrowIfNull(services);
+        var processor = services.GetRequiredService<BudgetPlanProcessor>();
+        var owners = await services.GetRequiredService<PlanningService>().ListPlanOwnersAsync(processor.Today, stoppingToken);
+        await ExecutePerOwnerAsync(
+            owners,
+            (sp, owner, ct) => sp.GetRequiredService<BudgetPlanProcessor>().ProcessAsync(owner, ct),
+            stoppingToken);
     }
 }
 

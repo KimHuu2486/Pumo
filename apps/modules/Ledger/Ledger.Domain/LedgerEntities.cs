@@ -61,17 +61,49 @@ public sealed class SourceWallet
         }
     }
 
+    public const long MaxBalanceVnd = 1_000_000_000_000_000L;
+
     public void Unlink(string accountId, long expectedBalance, DateTimeOffset now)
     {
         if (ArchivedAt.HasValue || DeletedAt.HasValue || Provider is null ||
-            ProviderAccountId != accountId || AwaitingReconciliation || BalanceVnd < 0 || BalanceVnd != expectedBalance)
+            ProviderAccountId != accountId || expectedBalance is < 0 or > MaxBalanceVnd)
+        {
             throw new LedgerRuleException("Đồng bộ và kiểm tra lại ví trước khi ngắt liên kết.");
+        }
+
+        if (IsDeltaProvider && AwaitingReconciliation)
+        {
+            BalanceVnd = expectedBalance;
+        }
+        else if (AwaitingReconciliation || BalanceVnd < 0 || BalanceVnd != expectedBalance)
+        {
+            throw new LedgerRuleException("Đồng bộ và kiểm tra lại ví trước khi ngắt liên kết.");
+        }
 
         Provider = null;
         ProviderAccountId = null;
         LinkedAt = null;
         UnlinkedAt = now;
+        AwaitingReconciliation = false;
         BalanceConfirmedAt = null;
+        ExcludeBalanceUntil = null;
+    }
+
+    /// <summary>Re-baselines a delta-provider (SePay) wallet with an owner-confirmed balance, clearing reconciliation holds.</summary>
+    public void ConfirmDeltaBalance(long confirmedBalanceVnd, DateTimeOffset confirmedAt)
+    {
+        if (ArchivedAt.HasValue || DeletedAt.HasValue || !IsDeltaProvider)
+        {
+            throw new LedgerRuleException("Chỉ xác nhận lại số dư cho ví liên kết theo biến động.");
+        }
+
+        if (confirmedBalanceVnd is < 0 or > MaxBalanceVnd)
+        {
+            throw new LedgerRuleException("Số dư xác nhận không hợp lệ.");
+        }
+
+        SetProviderBalance(confirmedBalanceVnd, confirmedAt);
+        AwaitingReconciliation = false;
         ExcludeBalanceUntil = null;
     }
 
