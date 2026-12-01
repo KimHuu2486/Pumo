@@ -97,11 +97,12 @@ Trước khi người dùng vào được màn hình Tổng quan trên ASP.NET t
 - Nếu một thao tác ghi (ví dụ tạo ví hoặc xác nhận nháp Pumi) trả `501`, thông báo lỗi Tiếng Việt chuẩn được hiển thị ngay trong biểu mẫu và giữ nguyên trạng thái hiện tại.
 - Nếu thao tác ghi trả `200`/`201` nhưng lượt đọc làm mới ngay sau đó gặp lỗi (`500`/`501`/mất mạng), giao diện gắn cờ `stale`, khóa ghi tiếp để tránh thao tác chồng chéo, và hiển thị thanh cảnh báo kèm nút **Tải lại dữ liệu**.
 
-## 4. Phạm vi còn chờ chốt hợp đồng backend
+## 4. Trạng thái tích hợp hợp đồng backend và khóa công cụ Demo
 
-Đăng nhập Google (`U102`), OTP qua Brevo HTTPS API, nhận diện ảnh hóa đơn (`U501`, `U506`) và truy vấn số dư, báo cáo, so sánh kỳ cùng gợi ý ngân sách qua Pumi (`U503`–`U505`) dùng các endpoint chính thức trong [Hợp đồng dữ liệu](api-contract-guide.md). Kiểm thử với backend cần cấu hình các dịch vụ tương ứng.
+Đăng nhập Google (`U102`), OTP qua Brevo HTTPS API, tải lên / cắt tròn / hiển thị / gỡ ảnh đại diện hồ sơ (`U106`: `PUT/GET/DELETE /api/v1/identity/profile/avatar`), kết nối ngân hàng thật SePay OAuth 2.0 (`/api/v1/sepay/*`), nhận diện ảnh hóa đơn (`U501`, `U506`) và truy vấn số dư, báo cáo, so sánh kỳ cùng gợi ý ngân sách qua Pumi (`U503`–`U505`) đều đã có hợp đồng chính thức trong [Hợp đồng dữ liệu](api-contract-guide.md) và hoạt động đầy đủ ở chế độ API. Kiểm thử với backend thật cần cấu hình khóa dịch vụ ngoài tương ứng.
 
-Các tính năng sau chưa có route chính thức trong [Hợp đồng dữ liệu](api-contract-guide.md) nên chưa được mở trong API mode:
+Ở chế độ API (`VITE_PUMO_API_MODE=true`), hàm [resolveDemoTools](../../apps/web/src/app/platform/demo-tools.ts) khóa cứng cờ `?demoTools=1` để các công cụ nạp fixture và giả lập lỗi của Sandbox không bao giờ xuất hiện.
 
-- Tải lên / gỡ ảnh đại diện hồ sơ (`U106`).
-- Nhật ký hoạt động và cảnh báo hành vi trên Mod Portal (`U109`, `U110`).
+Phạm vi sau mới mô phỏng ở chế độ Sandbox, chưa mở endpoint backend chính thức trong đợt hiện tại:
+
+- Nhật ký hoạt động người dùng và cảnh báo hành vi bất thường trên Mod Portal (`U109`, `U110`).

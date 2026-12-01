@@ -8,4 +8,9 @@ Trước khi yêu cầu review:
 - Chạy kiểm tra liên quan; ghi rõ lệnh đã chạy, kết quả hoặc lý do chưa chạy.
 - Cập nhật tài liệu, traceability, AI Log và bằng chứng khi có thay đổi tương ứng.
 
+Trên GitHub Actions, PR vào `main` cần vượt qua hai cổng kiểm tra tự động tương ứng với phạm vi thay đổi:
+
+- **Documentation checks ([docs-check.yml](../../.github/workflows/docs-check.yml)):** `pnpm format:check`, `pnpm docs:check` (kiểm tra JSDoc/XML doc/Python docstring và liên kết nội bộ) và `pnpm test:python`.
+- **Application checks ([ci.yml](../../.github/workflows/ci.yml)):** chạy khi có thay đổi mã nguồn/cấu hình ngoài tài liệu, gồm `web-quality` (lint, typecheck, Vitest, build cả Sandbox lẫn API mode kèm quét chống rò rỉ dữ liệu mẫu trong `apps/web/dist/`), `dotnet-api-postgres` (PostgreSQL 18, bắt buộc `notExecuted = 0` không skip test), `e2e-browser` (Playwright Sandbox `--workers=4` và `pnpm test:e2e:api`), và `docker-build`.
+
 Reviewer kiểm tra contract, trường hợp lỗi, tính nhất quán dữ liệu và nội dung báo cáo. Tác giả xử lý góp ý; chỉ merge khi review và các kiểm tra bắt buộc đạt. Không đánh dấu checklist đã chạy nếu chưa thực hiện.

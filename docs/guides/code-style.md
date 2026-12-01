@@ -16,6 +16,8 @@ pnpm typecheck
 pnpm test
 pnpm test:api
 pnpm build
+pnpm format:check
+pnpm docs:check
 ```
 
 Dùng cấu hình ESLint/Prettier hiện có; tránh format toàn bộ file ngoài phạm vi thay đổi.

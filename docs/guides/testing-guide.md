@@ -1,16 +1,26 @@
 # Kiểm thử
 
-Chọn unit/integration cho logic và contract; dùng Playwright cho luồng trình duyệt khi ứng dụng đã sẵn sàng. Mỗi thành viên xây dựng và thực hiện test, lưu bằng chứng gắn với Issue và requirement. Fixture chỉ là dữ liệu thử, không phải kết quả thực tế.
+Chọn unit/integration cho logic và contract; dùng Playwright cho luồng trình duyệt trên cả hai chế độ Sandbox và API mode. Mỗi thành viên xây dựng và thực hiện test, lưu bằng chứng gắn với Issue và requirement. Fixture chỉ là dữ liệu thử, không phải kết quả thực tế.
 
-Ví dụ tình huống cần phân tích khi nghiệp vụ được duyệt: giao dịch nháp không thay đổi số dư trước xác nhận; xác nhận thất bại không cập nhật một phần dữ liệu. Không coi ví dụ này là test case đã đặc tả hoặc đã chạy.
+Ví dụ tình huống cần phân tích khi kiểm thử nghiệp vụ: giao dịch nháp không thay đổi số dư trước xác nhận; xác nhận thất bại không cập nhật một phần dữ liệu. Không coi ví dụ này là test case đã đặc tả hoặc đã chạy nếu chưa thực thi.
 
 ```sh
 pnpm test
 pnpm test:api
 pnpm test:e2e
+pnpm test:e2e:api
+pnpm test:python
 ```
 
-Vitest kiểm tra mã TypeScript. `pnpm test:api` chạy kiểm thử ASP.NET Core qua .NET SDK. Dependencies, trình duyệt Playwright và dịch vụ cần thiết phải có trước; chỉ cài khi được cho phép. Ghi lệnh, môi trường, dữ liệu, actual result và bằng chứng sau khi chạy. Chưa chạy thì giữ trạng thái chưa thực hiện, không điền PASS/FAILED.
+Hệ thống kiểm thử tự động hiện hành chia thành 4 tầng chính (khớp với phân tầng L1–L4 trong [RTM](../traceability/requirements-traceability-matrix.md)) cùng bộ kiểm thử công cụ báo cáo:
+
+- **L1 — Backend Unit, Architecture & PostgreSQL Integration (`pnpm test:api`)**: Chạy xUnit `.NET 10` (`tests/api/Pumo.Api.Tests.csproj`, hiện có `156` test) kiểm tra luật miền, ranh giới kiến trúc (`ArchitectureFitnessTests`), tính toàn vẹn mô hình EF Core – migration trên 6 schema (`EfCoreModelIntegrityTests`) và luồng tích hợp PostgreSQL 18. Đặt biến môi trường `PUMO_TEST_POSTGRES` để chạy đầy đủ các ca `[PostgresFact]` ở máy cục bộ; trên CI không cho phép bất kỳ test nào bị skip (`notExecuted = 0`).
+- **L2 — Frontend Unit & Adapter Integration (`pnpm test`)**: Chạy Vitest (`41` tệp / `202` test) kiểm tra domain, HTTP/Sandbox adapters, xử lý ảnh đại diện và logic giao diện trong `apps/web`.
+- **L3 — Browser E2E chế độ Sandbox (`pnpm test:e2e`)**: Chạy Playwright (`tests/e2e/`, `26` tệp / `232` lượt chạy trên 4 project khung nhìn desktop, mobile Pixel 7 và ổn định bố cục theo `playwright.config.ts`; trên CI chạy song song bằng `pnpm exec playwright test --workers=4`).
+- **L4 — Browser E2E chế độ API (`pnpm test:e2e:api`)**: Chạy Playwright tuần tự 1 worker (`tests/e2e-api/`, `3` tệp / `13` test theo `playwright.api.config.ts`) qua Vite proxy tới mock HTTP server cục bộ (`scripts/mock-api/server.mjs`).
+- **Công cụ tài liệu & nộp bài (`pnpm test:python`)**: Chạy `unittest` kiểm tra bộ script xuất báo cáo, kiểm tra liên kết, AI Log và lịch sử đóng góp (`scripts/tests/`).
+
+Dependencies, trình duyệt Playwright và dịch vụ cần thiết phải có trước; chỉ cài khi được cho phép. Ghi lệnh, môi trường, dữ liệu, actual result và bằng chứng sau khi chạy. Chưa chạy thì giữ trạng thái chưa thực hiện, không điền PASS/FAILED.
 
 Để kiểm thử thủ công U501–U506 với Gemini, PostgreSQL cục bộ và camera Android, xem [hướng dẫn kiểm thử Pumi](pumi-testing-guide.md).
 

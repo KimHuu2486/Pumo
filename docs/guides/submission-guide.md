@@ -34,7 +34,7 @@ Các đợt dùng `historyScope: "range"` vẫn cần `startRef` loại trừ v�
 
 ## Dựng ba báo cáo
 
-Chạy từ project root:
+Chạy từ project root (thay `template0` bằng `template1`, `template2` hoặc `template3` theo đợt nộp tương ứng):
 
 ```sh
 python3 scripts/docs/report.py check --links
