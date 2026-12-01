@@ -16,7 +16,7 @@ Hệ thống kiểm thử tự động hiện hành chia thành 4 tầng chính 
 
 - **L1 — Backend Unit, Architecture & PostgreSQL Integration (`pnpm test:api`)**: Chạy xUnit `.NET 10` (`tests/api/Pumo.Api.Tests.csproj`, hiện có `156` test) kiểm tra luật miền, ranh giới kiến trúc (`ArchitectureFitnessTests`), tính toàn vẹn mô hình EF Core – migration trên 6 schema (`EfCoreModelIntegrityTests`) và luồng tích hợp PostgreSQL 18. Đặt biến môi trường `PUMO_TEST_POSTGRES` để chạy đầy đủ các ca `[PostgresFact]` ở máy cục bộ; trên CI không cho phép bất kỳ test nào bị skip (`notExecuted = 0`).
 - **L2 — Frontend Unit & Adapter Integration (`pnpm test`)**: Chạy Vitest (`41` tệp / `202` test) kiểm tra domain, HTTP/Sandbox adapters, xử lý ảnh đại diện và logic giao diện trong `apps/web`.
-- **L3 — Browser E2E chế độ Sandbox (`pnpm test:e2e`)**: Chạy Playwright (`tests/e2e/`, `26` tệp / `232` lượt chạy trên 4 project khung nhìn desktop, mobile Pixel 7 và ổn định bố cục theo `playwright.config.ts`; trên CI chạy song song bằng `pnpm exec playwright test --workers=4`).
+- **L3 — Browser E2E chế độ Sandbox (`pnpm test:e2e`)**: Chạy Playwright (`tests/e2e/`, `26` tệp / `232` lượt chạy trên 4 project khung nhìn desktop, mobile Pixel 7 và ổn định bố cục theo `playwright.config.ts`; trên CI chạy song song `2 workers` khớp giới hạn 2 vCPU của GitHub Private runner).
 - **L4 — Browser E2E chế độ API (`pnpm test:e2e:api`)**: Chạy Playwright tuần tự 1 worker (`tests/e2e-api/`, `3` tệp / `13` test theo `playwright.api.config.ts`) qua Vite proxy tới mock HTTP server cục bộ (`scripts/mock-api/server.mjs`).
 - **Công cụ tài liệu & nộp bài (`pnpm test:python`)**: Chạy `unittest` kiểm tra bộ script xuất báo cáo, kiểm tra liên kết, AI Log và lịch sử đóng góp (`scripts/tests/`).
 

@@ -153,7 +153,7 @@ jobs:
           fi
           pnpm exec playwright install-deps chromium
       - name: Run Sandbox Playwright E2E
-        run: pnpm exec playwright test --workers=4
+        run: pnpm test:e2e
       - name: Run API-Mode Playwright E2E
         run: pnpm test:e2e:api
       - name: Upload Playwright reports on failure
