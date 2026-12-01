@@ -1,3 +1,175 @@
 # Kế hoạch kiểm thử (Test plan)
 
-TODO: Kỹ thuật, đối tượng, phạm vi, môi trường, phân công và tiêu chí kiểm thử.
+Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 01/12/2026, gồm ứng dụng web `apps/web`, API ASP.NET Core trên .NET 10 và cơ sở dữ liệu PostgreSQL 18. Mã yêu cầu và Use case lấy theo tài liệu Phân tích yêu cầu (Template 1) của nhóm.
+
+## Mục tiêu kiểm thử
+
+- Xác minh 43 Use case trong phạm vi cài đặt (trên tổng 45 Use case U101–U506, trừ U109 và U110 nêu ở mục Ngoài phạm vi) và các yêu cầu chức năng tương ứng chạy đúng nghiệp vụ: số dư ví thủ công không âm, giao dịch liên module được ghi hoặc hủy cùng nhau, đối soát ví liên kết SePay, hạn mức lượt Pumi.
+- Kiểm chứng các yêu cầu phi chức năng NFR-01 đến NFR-07, trọng tâm là bảo mật, thời gian phản hồi (3 giây, 2 giây, 5 giây), số thao tác ghi một khoản chi, toàn vẹn dữ liệu và hạn mức sử dụng.
+- Phát hiện sớm lỗi hồi quy và lệch hợp đồng API bằng các bộ test tự động chạy trên GitHub Actions cho mỗi pull request vào `main`.
+- Ghi nhận kết quả thực tế của các test case đặc tả trên hệ thống chạy thật làm minh chứng cho [mục đặc tả test case](04-test-case-specifications.md).
+
+## Đối tượng và phạm vi kiểm thử
+
+### Tài liệu và kiến trúc
+
+| Đối tượng                          | Cách kiểm tra                                                                                                                           | Công cụ                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Đặc tả yêu cầu (FR, Use case, NFR) | Mỗi test case ghi Use case liên quan; các ngưỡng trong NFR được đối chiếu với giá trị trong mã nguồn khi viết test case                 | Rà soát thủ công          |
+| Thiết kế kiến trúc theo module     | `ArchitectureFitnessTests` kiểm tra ranh giới giữa các tầng Domain, Application, Infrastructure, API và giữa các module                 | xUnit                     |
+| Thiết kế dữ liệu                   | `EfCoreModelIntegrityTests` đối chiếu model EF Core với migration; migration phải chạy sạch trên PostgreSQL 18                          | xUnit, PostgreSQL 18      |
+| Hợp đồng API                       | `ScaffoldContractTests` và bộ E2E chế độ API đối chiếu request, response với hướng dẫn hợp đồng API `docs/guides/api-contract-guide.md` | xUnit, Playwright         |
+| Báo cáo và chú thích mã nguồn      | `pnpm docs:check` kiểm tra JSDoc, docstring, cấu trúc `index.md` và liên kết; `pnpm format:check` kiểm tra định dạng                    | Node.js, Python, Prettier |
+
+### Chức năng trong phạm vi
+
+| Phân hệ               | Use case        | Yêu cầu         | Trọng tâm kiểm thử                                                                                                                                                               |
+| --------------------- | --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tài khoản và Mod      | U101–U108, U111 | FR-1-01–FR-1-11 | Đăng ký qua OTP, đăng nhập và khóa sau 5 lần sai, khôi phục và đổi mật khẩu, phiên đăng nhập, hồ sơ và ảnh đại diện, khóa và mở khóa User, lịch sử thao tác của Mod              |
+| Ví và giao dịch       | U201–U212       | FR-2-01–FR-2-10 | Ví thủ công không âm, ví liên kết không sửa số tiền hay xóa giao dịch đồng bộ, chuyển tiền nội bộ, phân loại giao dịch đồng bộ, lưu trữ 30 ngày và khôi phục ví, tra cứu lịch sử |
+| Ngân sách và mục tiêu | U301–U309       | FR-3-01–FR-3-08 | Lập kế hoạch và phân bổ ngân sách, tiền chưa phân bổ, mục tiêu để dành, chi bằng tiền mục tiêu, tổng quan và báo cáo thu chi                                                     |
+| Định kỳ và thông báo  | U401–U407       | FR-4-01–FR-4-07 | Lịch định kỳ, khoản đến hạn và quá hạn, xác nhận, bỏ qua, hủy xác nhận kỳ, đối chiếu với giao dịch đồng bộ, thông báo                                                            |
+| Trợ lý Pumi           | U501–U506       | FR-5-01–FR-5-08 | Tạo nháp từ ảnh hóa đơn và câu tiếng Việt, xác nhận, hủy, hết hạn nháp, hỏi đáp và gợi ý ngân sách, hạn mức 15 lượt mỗi ngày                                                     |
+
+### Phi chức năng trong phạm vi
+
+| Yêu cầu                      | Nội dung kiểm thử                                                                                                                                                                                                                                          | Cách kiểm thử                                                                                                                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| NFR-01 Bảo mật               | Băm mật khẩu, xác thực JWT, phân quyền User và Mod, mỗi tài khoản chỉ thấy dữ liệu của mình, OTP hiệu lực 5 phút và vô hiệu sau lần sai thứ ba, tối đa 3 lần gửi mã trong 15 phút, giới hạn tần suất gọi API, kiểm tra định dạng và kích thước ảnh tải lên | `SecurityHardeningTests`, `IdentityWorkflowTests` và test case hệ thống                                                                                                                    |
+| NFR-02 Hiệu năng             | 95% lượt tải trang chính trong 3 giây; API ghi giao dịch, xem lịch sử, xem ngân sách phản hồi trong 2 giây; Pumi trả nháp hoặc câu trả lời trong 5 giây                                                                                                    | Đo bằng tab Network của trình duyệt trên hệ thống chạy thật, mỗi thao tác đo 20 lần, lấy phân vị 95 và ghi lại điều kiện mạng, kích thước ảnh                                              |
+| NFR-03 Dễ sử dụng            | Ghi một khoản chi thủ công trong tối đa 4 thao tác; lỗi nhập liệu chỉ rõ trường cần sửa; đăng nhập sai dùng thông báo chung                                                                                                                                | Test case hệ thống có đếm số thao tác                                                                                                                                                      |
+| NFR-04 Toàn vẹn dữ liệu      | Số dư không âm, sửa hoặc xóa giao dịch cập nhật cùng lúc số dư, ngân sách, mục tiêu, kỳ định kỳ; xác nhận lặp lại không ghi thêm giao dịch; biến động đến muộn không làm số dư lùi; ví liên kết chờ đối soát                                               | Test tích hợp trên PostgreSQL 18 thật (`FinancialWorkflowTests`, `LedgerWorkflowTests`, `LinkedWalletApiTests`, `DraftWorkflowTests`) và test hợp đồng OAuth, đối soát (`SePayOAuthTests`) |
+| NFR-05 Tương thích           | Giao diện trên máy tính và thiết bị di động                                                                                                                                                                                                                | Playwright với Chrome desktop và Pixel 7; Edge, Firefox, Safari kiểm tra thủ công                                                                                                          |
+| NFR-06 Bảo trì và triển khai | Phân tầng, chia module, đóng gói Docker                                                                                                                                                                                                                    | `ArchitectureFitnessTests` và job build Dockerfile trong CI                                                                                                                                |
+| NFR-07 Hạn mức sử dụng       | 20 ví nguồn, 100 ví nguồn và ví mục đích, 200 giao dịch thủ công mỗi ngày, 15 lượt Pumi mỗi ngày kể cả khi gửi đồng thời                                                                                                                                   | Test tích hợp và test case giá trị biên                                                                                                                                                    |
+
+### Ngoài phạm vi
+
+| Hạng mục                                                                                                                                          | Lý do                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hệ thống của bên thứ ba: máy chủ SePay, Google OAuth, Gemini API, dịch vụ gửi email Brevo                                                         | Chỉ kiểm thử tại ranh giới tích hợp (adapter, webhook có chữ ký, xử lý lỗi và hết thời gian chờ) bằng test double; không kiểm thử tải hay quét bảo mật lên dịch vụ ngoài |
+| U109 (FR-1-12) Xem nhật ký hoạt động của User, U110 (FR-1-13) Xử lý cảnh báo hành vi bất thường, kiểm tra bản ghi MX và email tạm thời của NFR-01 | Chưa có trong bản cài đặt hiện tại; đưa vào kiểm thử khi nhóm cài đặt xong                                                                                               |
+| Kiểm thử chịu tải quy mô lớn                                                                                                                      | NFR-02 chỉ yêu cầu thời gian phản hồi ở mức sử dụng thông thường                                                                                                         |
+| Ứng dụng Android và iOS đóng gói từ web                                                                                                           | Nhóm chỉ kiểm thử bản web trên trình duyệt máy tính và trình duyệt di động                                                                                               |
+
+## Chiến lược và các cấp độ kiểm thử
+
+Nhóm tổ chức kiểm thử theo tháp bốn cấp. Ba cấp đầu chạy tự động trên GitHub Actions cho mỗi pull request vào `main`; pull request chỉ được hợp nhất khi mọi job đạt. Cấp hệ thống do thành viên thực thi thủ công trên bản ghép hoàn chỉnh.
+
+| Cấp                     | Đối tượng                                                                                                                                                                                                                   | Công cụ                          | Thời điểm chạy                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
+| Đơn vị (hộp trắng)      | Quy tắc domain .NET (`DomainModelUnitTests`, `TransactionTextParserTests`, `ArchitectureFitnessTests`); hàm domain và helper TypeScript của web                                                                             | xUnit, Vitest                    | CI mỗi pull request; thành viên chạy trước khi đẩy code                       |
+| Tích hợp (hộp xám)      | Dịch vụ ứng dụng và API kết nối PostgreSQL 18 thật qua DI fixture (`PostgresWorkflowTests`) và `WebApplicationFactory`: luồng tài chính, khóa đồng thời, rollback liên module, migration. Adapter HTTP của web với mock API | xUnit với `PostgresFact`, Vitest | CI chạy PostgreSQL 18 và báo lỗi nếu có test bị bỏ qua (`notExecuted` khác 0) |
+| Giao diện và hồi quy UI | Luồng màn hình chế độ Sandbox trên 4 cấu hình khung hình (`desktop 1672×941`, `Pixel 7 390×844` và kiểm tra ổn định bố cục `1440×900`, `390×844`); luồng chế độ API với mock API, có bơm lỗi qua `/__mock/faults`           | Playwright                       | CI mỗi pull request                                                           |
+| Hệ thống (hộp đen)      | Web, API và PostgreSQL 18 chạy thật (local qua Aspire hoặc môi trường staging); thực thi test case đặc tả, ghi kết quả thực tế và ảnh minh chứng                                                                            | Thủ công                         | Sau khi tính năng của epic đã vào `main`                                      |
+
+## Kỹ thuật thiết kế test case
+
+| Kỹ thuật               | Áp dụng trong Pumo                                                                                                                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phân vùng tương đương  | Ảnh hóa đơn: lớp hợp lệ JPG, PNG; lớp không hợp lệ gồm định dạng khác và tệp đổi đuôi có chữ ký tệp sai. Ảnh đại diện: JPEG, PNG, WebP so với định dạng khác. Người gọi API Mod: Mod, User, chưa đăng nhập. Ví nguồn: thủ công so với liên kết                                                                                                    |
+| Phân tích giá trị biên | Số tiền 0đ, 1đ, đúng bằng số dư, số dư cộng 1đ và giới hạn 10^15 đ; mật khẩu 7 và 8 ký tự; OTP sai lần thứ 2 và thứ 3; đăng nhập sai lần thứ 4 và thứ 5; lượt Pumi thứ 15 và 16; ảnh hóa đơn 5 MB và 5 MB cộng 1 byte; ảnh đại diện 128 KiB, 1024×1024 và 1025×1024 điểm ảnh; ví nguồn thứ 20 và 21; giao dịch thủ công thứ 200 và 201 trong ngày |
+| Bảng quyết định        | Chi bằng tiền mục tiêu (U307, bảng bên dưới); phân loại giao dịch đồng bộ vào ví mục đích, mục tiêu hoặc ghép chuyển nội bộ (U210)                                                                                                                                                                                                                |
+| Chuyển đổi trạng thái  | Vòng đời nháp Pumi, vòng đời ví nguồn, trạng thái kỳ định kỳ, trạng thái đối soát ví liên kết (bảng bên dưới)                                                                                                                                                                                                                                     |
+| Đoán lỗi và bơm lỗi    | Bấm xác nhận nháp hai lần liên tiếp; gửi đồng thời nhiều yêu cầu Pumi khi còn ít lượt; webhook gửi trùng hoặc đến muộn; mất mạng ngay sau khi ghi sổ thành công; phiên hết hạn giữa thao tác; gọi API với ID dữ liệu của tài khoản khác                                                                                                           |
+
+Bảng quyết định cho U307, với X là số tiền khoản chi và R là số tiền còn dành của mục tiêu:
+
+| Điều kiện và kết quả                      | Luật 1 | Luật 2 | Luật 3 | Luật 4 | Luật 5 |
+| ----------------------------------------- | ------ | ------ | ------ | ------ | ------ |
+| Mục tiêu đang hoạt động                   | Có     | Có     | Có     | Có     | Không  |
+| X ≤ R                                     | Có     | Không  | Có     | Không  | –      |
+| Khoản chi từ ví liên kết đã đồng bộ       | Không  | Không  | Có     | Có     | –      |
+| Trừ số dư ví nguồn                        | Có     | Có     | Không  | Không  | Không  |
+| Số đã dùng của mục tiêu tăng X            | Có     | Có     | Có     | Có     | Không  |
+| Số còn dành sau thao tác                  | R − X  | 0đ     | R − X  | 0đ     | R      |
+| Phần vượt X − R tính là bổ sung dùng ngay | Không  | Có     | Không  | Có     | Không  |
+| Từ chối, dữ liệu giữ nguyên               | Không  | Không  | Không  | Không  | Có     |
+
+Các trạng thái và chuyển đổi cần kiểm thử:
+
+| Đối tượng   | Chuyển đổi hợp lệ                                                                                                                                                                                                                                                                                                                             | Chuyển đổi phải bị từ chối                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Nháp Pumi   | Chờ xác nhận → Đã xác nhận; Chờ xác nhận → Đã hủy; nháp từ ảnh Chờ xác nhận → Hết hạn sau 24 giờ                                                                                                                                                                                                                                              | Xác nhận nháp đã hủy hoặc đã hết hạn; xác nhận lần hai không tạo thêm giao dịch |
+| Ví nguồn    | Đang dùng → Lưu trữ khi xóa ví đã có giao dịch; Lưu trữ → Đang dùng khi khôi phục trong 30 ngày; Lưu trữ → Xóa hẳn sau 30 ngày                                                                                                                                                                                                                | Khôi phục ví đã xóa hẳn                                                         |
+| Kỳ định kỳ  | Đến hạn hoặc quá hạn → Đã xác nhận; Đến hạn hoặc quá hạn → Đã bỏ qua; Đã xác nhận → chưa xử lý khi hủy xác nhận                                                                                                                                                                                                                               | Xác nhận một kỳ hai lần                                                         |
+| Ví liên kết | Đã đối soát → Chờ đối soát khi chi vượt số dư theo dõi, đồng bộ chạm trần 500 biến động, lỗi đồng bộ khi khôi phục ví, ngắt kết nối SePay OAuth, hoặc khi nguồn snapshot báo số dư 0đ / nhiều biến động cùng thời điểm khác số dư; Chờ đối soát → Đã đối soát khi xác nhận lại số dư thực tế (`confirmedBalanceVnd`) hoặc đối soát thành công | Dùng phần số dư chưa xác nhận để phân bổ ngân sách                              |
+
+## Môi trường, công cụ và dữ liệu kiểm thử
+
+### Môi trường
+
+| Thành phần    | CI trên GitHub Actions                                      | Kiểm thử hệ thống                                                                                                                                                    |
+| ------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hệ điều hành  | `ubuntu-latest`                                             | Windows trên máy thành viên; môi trường staging trên Cloudflare Pages và Render; production trên Azure Static Web Apps và Azure Container Apps (vùng `malaysiawest`) |
+| Runtime       | .NET 10, Node.js 24, pnpm                                   | .NET 10, Node.js 24, pnpm, Aspire AppHost                                                                                                                            |
+| Cơ sở dữ liệu | Service `postgres:18-alpine`                                | PostgreSQL 18 trong Docker qua Aspire hoặc PostgreSQL 18 cài cục bộ                                                                                                  |
+| Trình duyệt   | Chromium của Playwright: cấu hình Desktop Chrome và Pixel 7 | Chrome, Edge, Firefox trên máy tính; Safari và Chrome trên điện thoại                                                                                                |
+
+### Công cụ
+
+| Công cụ                                                                      | Mục đích                                                                                                                                                              |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| xUnit, `WebApplicationFactory`, `PostgresFact`                               | Test đơn vị và tích hợp backend; `PostgresFact` chạy test với PostgreSQL thật khi có biến `PUMO_TEST_POSTGRES` và bị bỏ qua khi thiếu biến này                        |
+| Vitest                                                                       | Test đơn vị domain, helper và adapter HTTP của web                                                                                                                    |
+| Playwright                                                                   | Test giao diện chế độ Sandbox và chế độ API                                                                                                                           |
+| Mock API (`scripts/mock-api`)                                                | Mô phỏng hợp đồng `/api/v1/*`; điều khiển dữ liệu và bơm lỗi qua `/__mock/reset`, `/__mock/state`, `/__mock/faults`                                                   |
+| GitHub Actions                                                               | Chạy lint, typecheck, unit test, build hai chế độ, test .NET với PostgreSQL, E2E, build Dockerfile; kiểm tra bản build chế độ API không chứa thông tin đăng nhập demo |
+| `pnpm audit --prod`, `dotnet list package --vulnerable --include-transitive` | Quét lỗ hổng đã biết trong thư viện phụ thuộc trước mỗi đợt nộp                                                                                                       |
+| ESLint, `tsc`, Prettier, `pnpm docs:check`                                   | Kiểm tra tĩnh mã nguồn và tài liệu                                                                                                                                    |
+
+### Dữ liệu kiểm thử
+
+- Bộ test PostgreSQL tạo một cơ sở dữ liệu tên ngẫu nhiên cho mỗi lớp test và xóa khi chạy xong, nên các bộ test không dùng chung dữ liệu.
+- Lời gọi HTTP tới dịch vụ ngoài như Gemini và SePay được thay bằng `StubHttpHandler`; thời gian được giả lập bằng `FakeTimeProvider` để kiểm tra hết hạn nháp, OTP và hạn mức theo ngày (`tests/api/TestDoubles.cs`).
+- Chế độ Sandbox của web dùng dữ liệu mẫu cục bộ; mock API được đặt lại trạng thái trước mỗi test qua `/__mock/reset`.
+- Kiểm thử hệ thống dùng tài khoản thử nghiệm riêng của nhóm. Ảnh hóa đơn mẫu không chứa thông tin cá nhân; không dùng mật khẩu hay số tài khoản ngân hàng thật trong tài liệu và ảnh minh chứng.
+
+## Tiêu chí kiểm thử
+
+| Tiêu chí | Nội dung                                                                                                                                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Bắt đầu  | Solution và Aspire AppHost build không lỗi; migration chạy sạch trên PostgreSQL 18; `/health/ready` trả 200; test case đặc tả đã có dữ liệu đầu vào, kết quả mong muốn và được người phụ trách epic duyệt                |
+| Tạm dừng | Dừng kiểm thử hệ thống khi đăng nhập hỏng, migration lỗi, API cốt lõi không phản hồi hoặc phát hiện lỗi Critical làm sai số dư                                                                                           |
+| Tiếp tục | Bản sửa đã qua toàn bộ CI; chạy lại các test case bị ảnh hưởng trước khi làm tiếp                                                                                                                                        |
+| Hoàn tất | Mọi job CI trên `main` đạt; ít nhất 5 chức năng, mỗi chức năng ít nhất 5 test case đặc tả đã thực thi và ghi Actual Output, Result; không còn lỗi Critical; lỗi Major và Minor còn mở đều được ghi mức độ và hướng xử lý |
+
+## Nhân sự và phân công
+
+Người cài đặt một epic viết test tự động cho phần mình. Test case đặc tả của mỗi epic do một thành viên khác thực thi trên hệ thống chạy thật để tránh việc tự kiểm tra phần mình làm.
+
+| Thành viên      | MSSV     | Trách nhiệm kiểm thử                         | Phạm vi phụ trách                                    | Thực thi chéo test case của |
+| --------------- | -------- | -------------------------------------------- | ---------------------------------------------------- | --------------------------- |
+| Phan Ngọc Thức  | 24120228 | Điều phối kế hoạch kiểm thử, duy trì cổng CI | Epic 4 Định kỳ và thông báo                          | Epic 2, Epic 3              |
+| Nguyễn Đắc Nhất | 24120011 | Kiểm thử phân hệ                             | Epic 1 Tài khoản và Mod                              | Epic 5                      |
+| Bùi Phương Nam  | 24120502 | Kiểm thử phân hệ, tổng hợp kết quả kiểm thử  | Epic 2 Ví và giao dịch, Epic 3 Ngân sách và mục tiêu | Epic 4                      |
+| Trần Kim Hữu    | 24120059 | Kiểm thử phân hệ và giao diện                | Epic 5 Pumi, giao diện, ảnh đại diện                 | Epic 1                      |
+
+## Quản lý lỗi và tổng hợp kết quả
+
+### Mức độ lỗi
+
+| Mức độ   | Định nghĩa                                                                               | Hướng xử lý                         |
+| -------- | ---------------------------------------------------------------------------------------- | ----------------------------------- |
+| Critical | Sai số dư hoặc số tiền, mất dữ liệu, lộ dữ liệu giữa các tài khoản, không đăng nhập được | Sửa trước khi hợp nhất hoặc nộp bài |
+| Major    | Chức năng chính sai kết quả và không có cách làm thay thế                                | Sửa trong đợt kiểm thử hiện tại     |
+| Minor    | Lỗi hiển thị, câu chữ, hoặc có cách làm thay thế                                         | Ghi nhận, sửa khi còn thời gian     |
+
+### Quy trình xử lý lỗi
+
+1. Người kiểm thử tạo task lỗi trên Jira của nhóm, ghi test case liên quan, các bước tái hiện, kết quả mong muốn, kết quả thực tế, mức độ và ảnh minh chứng.
+2. Người phụ trách module sửa lỗi trên nhánh `fix/...` và thêm test tự động tái hiện lỗi để chống hồi quy.
+3. Pull request phải qua toàn bộ CI và được một thành viên khác review trước khi hợp nhất vào `main`.
+4. Người kiểm thử chạy lại test case trên bản đã sửa, cập nhật Actual Output và Result rồi đóng task.
+
+### Tổng hợp kết quả
+
+Bảng ghi số test hiện có ở từng cấp tại commit `4323d6b` trên `main`. Dòng kiểm thử hệ thống được cập nhật sau khi thực thi xong các test case đặc tả.
+
+| Cấp                        | Bộ test                                                            | Số test        | Kết quả ngày 01/12/2026                                   |
+| -------------------------- | ------------------------------------------------------------------ | -------------- | --------------------------------------------------------- |
+| Đơn vị và tích hợp backend | `tests/api` (xUnit)                                                | 156            | 156 đạt, chạy với PostgreSQL 18, không test nào bị bỏ qua |
+| Đơn vị và tích hợp web     | Vitest, 41 tệp                                                     | 202            | 202 đạt                                                   |
+| Giao diện chế độ Sandbox   | `tests/e2e` (Playwright), 26 tệp, 4 cấu hình khung hình            | 232            | 232 đạt trên CI                                           |
+| Giao diện chế độ API       | `tests/e2e-api` (Playwright), 3 tệp                                | 13             | 13 đạt trên CI                                            |
+| Hệ thống                   | Test case đặc tả trong [danh sách test case](03-test-case-list.md) | Theo danh sách | Cập nhật sau khi thực thi                                 |
