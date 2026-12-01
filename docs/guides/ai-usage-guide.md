@@ -14,4 +14,4 @@ PDF AI được cung cấp thuộc CS10014; không áp dụng lệnh cấm/chế
 python3 scripts/docs/report.py ai --template template0 --format html
 ```
 
-Đọc lại báo cáo tổng hợp ở `build/reports/template0/ai-usage.md` và `.html`.
+Thay `template0` bằng đợt báo cáo tương ứng (`template1`, `template2`, `template3`) rồi đọc lại báo cáo tổng hợp ở `build/reports/templateN/ai-usage.md` và `.html`.

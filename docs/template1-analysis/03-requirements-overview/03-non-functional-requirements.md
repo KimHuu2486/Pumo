@@ -10,6 +10,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
   - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
   - Phiên đăng nhập của User hết hạn sau 30 ngày, phiên của Mod hết hạn sau 1 ngày.
+  - Khi tài khoản User nhập sai mật khẩu 5 lần liên tiếp, tài khoản bị tạm khóa đăng nhập trong 15 phút; trạng thái tạm khóa tự mở lại sau 15 phút hoặc ngay khi khôi phục mật khẩu thành công.
   - Mã OTP (xác nhận email khi đăng ký và đặt lại mật khẩu) có hiệu lực 5 phút, chỉ dùng một lần và bị vô hiệu sau lần nhập sai thứ ba.
   - Mỗi email được gửi mã tối đa 3 lần trong 15 phút; khi đã có 3 lần gửi trong khoảng này, yêu cầu tiếp theo bị từ chối. Gửi mã mới làm mã cũ mất hiệu lực.
   - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
@@ -18,6 +19,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Backend kiểm tra quyền truy cập trước khi lấy dữ liệu cho Pumi; Pumi chỉ sử dụng dữ liệu thuộc tài khoản đang đăng nhập.
   - Pumi chỉ truy cập camera sau khi người dùng cho phép; chỉ gửi ảnh được chọn dùng để nhận diện và đóng camera khi rời luồng chụp.
   - Chỉ gửi đến dịch vụ AI ảnh, câu nhập và số liệu tổng hợp cần thiết cho yêu cầu. Không đính kèm email hoặc họ tên từ hồ sơ tài khoản; nội dung ảnh và câu nhập vẫn có thể chứa thông tin cá nhân do người dùng cung cấp.
+  - Ảnh đại diện tải lên được kiểm tra chữ ký nhị phân (header) và kích thước khung hình tại máy chủ: chỉ chấp nhận JPEG, PNG hoặc WebP với dung lượng tối đa 128 KiB và kích thước tối đa 1024×1024 điểm ảnh (trình cắt ảnh phía trình duyệt nhận ảnh nguồn JPG, PNG hoặc WebP tối đa 10 MB và xuất khung 256×256 điểm ảnh).
   - Ảnh hóa đơn phải là JPG hoặc PNG, tối đa 5 MB. Mỗi yêu cầu nhận diện dùng một ảnh chứa một hóa đơn để tạo một giao dịch nháp; ảnh có nhiều hóa đơn phải được tách trước khi nhận diện.
   - Pumo xóa ảnh tạm khi người dùng xác nhận, hủy hoặc nháp ảnh hết hạn. Ảnh của yêu cầu không tạo được nháp được xóa khi kết thúc xử lý. Việc lưu dữ liệu ở dịch vụ AI tuân theo chính sách của nhà cung cấp, cần được xác nhận trong bản thiết kế.
 
@@ -36,13 +38,12 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 
 - **NFR-04 — Độ tin cậy và toàn vẹn dữ liệu (Reliability)**
   - Số dư ví nguồn thủ công luôn không âm; hệ thống từ chối thao tác làm số dư âm.
-  - Số dư ví liên kết chỉ lấy từ dữ liệu nguồn. Chỉ liên kết được ngân hàng hoặc ví điện tử nằm trong danh sách SePay hỗ trợ kết nối; hệ thống không tự sửa dữ liệu nguồn.
-  - Biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ. Biến động cùng thời điểm với số dư đang xác nhận nhưng khác số dư không được chọn theo thứ tự nhận hoặc mã biến động.
-  - Khi ví liên kết đang chờ đối soát (webhook báo số dư 0đ, nhiều biến động cùng thời điểm khác số dư, đồng bộ thất bại khi khôi phục ví), hệ thống hiển thị số dư xác nhận gần nhất kèm thời điểm để tham khảo, không tự đổi thành 0đ và không dùng phần chưa xác nhận để phân bổ thêm, kể cả khi cấp thủ công hay cấp tự động đầu kỳ. Các khoản đã phân bổ giữ nguyên.
+  - Chỉ liên kết được ngân hàng hoặc ví điện tử nằm trong danh sách SePay hỗ trợ kết nối; hệ thống không tự sửa dữ liệu biến động gốc từ nguồn. Với nguồn liên kết theo biến động delta (SePay OAuth 2.0 không trả số dư tài khoản gốc thời gian thực, trường `accumulated` bị bỏ qua), ví khởi tạo từ số dư ban đầu do người dùng xác nhận một lần lúc liên kết (`initialBalanceVnd`) rồi tự động cộng/trừ các biến động phát sinh sau thời điểm liên kết (`LinkedAt`). Với nguồn cung cấp snapshot số dư xác nhận, biến động đồng bộ đến muộn vẫn được ghi bổ sung nhưng không làm số dư lùi về trạng thái cũ, và nhiều biến động cùng thời điểm báo số dư khác nhau không được chọn tùy ý theo thứ tự nhận hay mã biến động.
+  - Ví liên kết chuyển sang trạng thái chờ đối soát (`AwaitingReconciliation`) khi biến động chi vượt số dư delta ước tính, lịch sử một lần đồng bộ chạm trần 500 biến động chưa lấy hết, kết nối SePay bị ngắt, đồng bộ khi khôi phục ví thất bại, hoặc nguồn snapshot báo số dư 0đ bất thường hay nhiều biến động cùng thời điểm khác số dư. Trong lúc chờ đối soát, hệ thống không dùng phần chưa xác nhận để phân bổ thêm ngân sách (cả cấp thủ công lẫn cấp tự động đầu kỳ), giữ nguyên các khoản đã phân bổ; người dùng có thể xác nhận lại số dư thực tế (`ConfirmedBalanceVnd`) để đối soát lại hoặc gỡ liên kết ví SePay ngay cả khi đang chờ đối soát.
   - Xét riêng một khoản chuyển nội bộ, hai giao dịch cùng số tiền và ngược chiều bù nhau trong tổng số dư. Khi hệ thống mới ghi nhận một phía, tổng số dư hiển thị tạm thời chỉ phản ánh biến động của phía đó. Với hai ví nguồn liên kết, bước ghép dùng hai giao dịch đã đồng bộ và giữ nguyên số dư của cả hai ví.
-  - Giao dịch đồng bộ từ ngân hàng không được sửa số tiền hoặc xóa. Hai giao dịch liên kết của một khoản chuyển luôn cùng số tiền.
-  - Việc sửa hoặc xóa giao dịch thủ công và các cập nhật số dư, ngân sách, mục tiêu, kỳ định kỳ liên quan được áp dụng cùng nhau; nếu thất bại thì toàn bộ dữ liệu giữ nguyên.
-  - Ví đã phát sinh giao dịch sau khi xóa được lưu trữ tối đa 30 ngày; khi ví bị xóa hẳn, các giao dịch của ví vẫn được giữ.
+  - Giao dịch đồng bộ từ ngân hàng và các vế giao dịch thuộc khoản chuyển nội bộ đã ghi nhận (`TransferId != null`) là chỉ đọc, không được sửa hoặc xóa trực tiếp. Hai giao dịch liên kết của một khoản chuyển luôn cùng số tiền.
+  - Việc sửa hoặc xóa mềm giao dịch thu chi thủ công, khoản chi mục tiêu và các cập nhật số dư ví nguồn, mức dùng ngân sách, tiền mục tiêu (`TopupVnd` trước `FromSavedVnd`) cùng gỡ xác nhận kỳ định kỳ liên quan được áp dụng nguyên tử cùng nhau; nếu thất bại thì toàn bộ dữ liệu giữ nguyên.
+  - Ví nguồn đã phát sinh giao dịch hoặc còn số dư sau khi xóa được lưu trữ tối đa 30 ngày; khi hết hạn 30 ngày và bị xóa hẳn, các giao dịch lịch sử của ví vẫn được giữ dưới nhãn `"Ví đã xóa"`. Ví mục đích được quản lý vòng đời qua tạm ngưng / kích hoạt lại thay vì xóa hẳn.
   - Thao tác xác nhận lặp lại không được tạo thêm giao dịch hoặc trừ tiền lần nữa.
   - Khi thiếu dữ liệu hoặc truy vấn thất bại, Pumi phải thông báo cho người dùng và không tự tạo số liệu.
   - Backend cung cấp số dư, tổng thu chi, chênh lệch và số tiền có thể điều chỉnh ngân sách cho Pumi. Dịch vụ AI chỉ diễn đạt kết quả hoặc đề xuất trong phạm vi số liệu đó; không tự thay số liệu thiếu bằng 0.
@@ -58,11 +59,11 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Hệ thống sử dụng kiến trúc phân tầng và chia mô-đun theo nhóm chức năng.
   - Ứng dụng được đóng gói, cài đặt bằng Docker hoặc Docker Compose trên Linux Server hoặc môi trường Cloud.
   - Mã nguồn và tài liệu được quản lý bằng Git/GitHub.
-  - Backend dùng ASP.NET Core trên .NET 10 và truy cập PostgreSQL 18 qua EF Core/Npgsql. Module Pumi dự kiến gọi dịch vụ Python tích hợp Gemini API. Xem mục Kiến trúc tổng thể phần mềm của Template 0.
+  - Backend dùng ASP.NET Core trên .NET 10 và truy cập PostgreSQL 18 qua EF Core/Npgsql. Module Pumi gọi trực tiếp Google Gemini API qua HTTP adapter ngay trong tiến trình .NET 10 (kèm bộ phân tích văn bản cục bộ dự phòng), không tách dịch vụ Python riêng.
 
 - **NFR-07 — Hạn mức sử dụng (Usage limits)**
   - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
-  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng, ví mục đích tạm ngưng và ví đang lưu trữ chờ xóa hẳn.
+  - Mỗi người dùng có tối đa 100 ví nguồn và ví mục đích cộng lại. Tính mỗi ví một lần, gồm cả ví đang sử dụng, ví mục đích đang tạm ngưng và ví nguồn đang lưu trữ chờ xóa hẳn.
   - Mỗi người dùng tạo tối đa 200 giao dịch thủ công mỗi ngày. Số đếm đặt lại lúc 00:00 theo múi giờ Asia/Ho_Chi_Minh.
   - Hạn mức chỉ đếm giao dịch được tạo thủ công trên ví thủ công, kể cả giao dịch do Pumi tạo. Với khoản chuyển nội bộ, số đếm tăng theo số giao dịch thủ công được tạo mới. Chuyển giữa hai ví thủ công tính hai lượt. Tạo đối ứng mới trên ví thủ công khi ghép với ví liên kết tính một lượt. Ghép giao dịch đã có giữ nguyên số đếm. Giao dịch đồng bộ không tính.
   - Khi thao tác tạo ví hoặc giao dịch mới sẽ vượt hạn mức tương ứng, hệ thống từ chối và thông báo hạn mức đã đạt.

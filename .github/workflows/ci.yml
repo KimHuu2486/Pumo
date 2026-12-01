@@ -17,6 +17,12 @@ on:
       - 'references/**'
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      full_e2e:
+        description: 'Run full 232-test desktop+mobile Playwright visual matrix'
+        required: false
+        type: boolean
+        default: true
   workflow_call:
 
 permissions:
@@ -27,8 +33,87 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: Detect changed scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      full_e2e: ${{ steps.filter.outputs.full_e2e }}
+    steps:
+      - name: Checkout repository history for diffing
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Determine affected CI scopes
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_FULL_E2E: ${{ inputs.full_e2e && 'true' || 'false' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          FRONTEND_REGEX='^(apps/web/|tests/e2e/|tests/e2e-api/|scripts/mock-api/|playwright\.|package\.json|pnpm-lock\.yaml|eslint\.|vitest\.|tsconfig|\.github/workflows/ci\.yml)'
+          BACKEND_REGEX='^(apps/.*\.(cs|csproj|json)|Pumo\.slnx|apphost\.cs|global\.json|Dockerfile|tests/api/|\.github/workflows/ci\.yml)'
+
+          if [ "$EVENT_NAME" = "workflow_call" ]; then
+            BACKEND="true"
+            FRONTEND="true"
+            FULL_E2E="true"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            BACKEND="true"
+            FRONTEND="true"
+            FULL_E2E="$DISPATCH_FULL_E2E"
+          else
+            FULL_E2E="false"
+            DIFF_OK="false"
+            CHANGED=""
+            if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+              if ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+                git fetch --no-tags origin "$PR_BASE_SHA" 2>/dev/null || git fetch --no-tags origin main 2>/dev/null || true
+              fi
+              if CHANGED=$(git diff --name-only "${PR_BASE_SHA}...HEAD" 2>/dev/null); then
+                DIFF_OK="true"
+              fi
+            elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+              if ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+                git fetch --no-tags origin "$PUSH_BEFORE_SHA" 2>/dev/null || true
+              fi
+              if CHANGED=$(git diff --name-only "$PUSH_BEFORE_SHA" HEAD 2>/dev/null); then
+                DIFF_OK="true"
+              fi
+            fi
+
+            if [ "$DIFF_OK" != "true" ]; then
+              echo "Fallback to full backend+frontend scope (git diff base unavailable)."
+              BACKEND="true"
+              FRONTEND="true"
+            else
+              echo "Changed files:"
+              printf '%s\n' "$CHANGED"
+              if [ -n "$CHANGED" ] && printf '%s\n' "$CHANGED" | grep -Eq "$FRONTEND_REGEX"; then
+                FRONTEND="true"
+              else
+                FRONTEND="false"
+              fi
+              if [ -n "$CHANGED" ] && printf '%s\n' "$CHANGED" | grep -Eq "$BACKEND_REGEX"; then
+                BACKEND="true"
+              else
+                BACKEND="false"
+              fi
+            fi
+          fi
+
+          echo "backend=${BACKEND}" | tee -a "$GITHUB_OUTPUT"
+          echo "frontend=${FRONTEND}" | tee -a "$GITHUB_OUTPUT"
+          echo "full_e2e=${FULL_E2E}" | tee -a "$GITHUB_OUTPUT"
+
   web-quality:
     name: Web lint, typecheck, unit tests & dual-mode build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -57,6 +142,8 @@ jobs:
 
   dotnet-api-postgres:
     name: .NET 10 build & full PostgreSQL integration tests
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -128,6 +215,8 @@ jobs:
 
   e2e-browser:
     name: Playwright E2E (Sandbox & API Mode)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -153,7 +242,13 @@ jobs:
           fi
           pnpm exec playwright install-deps chromium
       - name: Run Sandbox Playwright E2E
-        run: pnpm exec playwright test --workers=4
+        run: |
+          if [ "${{ needs.changes.outputs.full_e2e }}" = "true" ]; then
+            pnpm test:e2e
+          else
+            mapfile -t SPECS < <(ls tests/e2e/*.spec.ts | grep -Ev '(layout-stability|money-hero|visual-integrity|density|phone-rows)\.spec\.ts$')
+            pnpm exec playwright test --project=desktop-chromium "${SPECS[@]}"
+          fi
       - name: Run API-Mode Playwright E2E
         run: pnpm test:e2e:api
       - name: Upload Playwright reports on failure
@@ -169,6 +264,8 @@ jobs:
 
   docker-build:
     name: Validate API Dockerfile build
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -184,17 +281,28 @@ jobs:
           cache-to: type=gha,mode=min
 
   application:
-    needs: [web-quality, dotnet-api-postgres, e2e-browser, docker-build]
+    needs:
+      [changes, web-quality, dotnet-api-postgres, e2e-browser, docker-build]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Verify all quality gates succeeded
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEB_RESULT: ${{ needs.web-quality.result }}
+          DOTNET_RESULT: ${{ needs.dotnet-api-postgres.result }}
+          E2E_RESULT: ${{ needs.e2e-browser.result }}
+          DOCKER_RESULT: ${{ needs.docker-build.result }}
         run: |
-          if [ "${{ needs.web-quality.result }}" != "success" ] || \
-             [ "${{ needs.dotnet-api-postgres.result }}" != "success" ] || \
-             [ "${{ needs.e2e-browser.result }}" != "success" ] || \
-             [ "${{ needs.docker-build.result }}" != "success" ]; then
-            echo "ERROR: One or more CI quality gates failed or were cancelled."
+          echo "Gate results: changes=${CHANGES_RESULT}, web-quality=${WEB_RESULT}, dotnet-api-postgres=${DOTNET_RESULT}, e2e-browser=${E2E_RESULT}, docker-build=${DOCKER_RESULT}"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "ERROR: Scope detection job (changes) did not succeed (${CHANGES_RESULT})."
             exit 1
           fi
+          for RESULT in "$WEB_RESULT" "$DOTNET_RESULT" "$E2E_RESULT" "$DOCKER_RESULT"; do
+            if [ "$RESULT" != "success" ] && [ "$RESULT" != "skipped" ]; then
+              echo "ERROR: One or more CI quality gates failed or were cancelled."
+              exit 1
+            fi
+          done
