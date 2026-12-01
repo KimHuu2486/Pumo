@@ -1,45 +1,36 @@
 name: Application checks
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches:
+      - main
     paths-ignore:
       - 'docs/**'
       - 'submissions/**'
       - 'references/**'
       - '**/*.md'
-  push:
-    branches: [main]
+  pull_request:
+    branches:
+      - main
     paths-ignore:
       - 'docs/**'
       - 'submissions/**'
       - 'references/**'
       - '**/*.md'
   workflow_dispatch:
+  workflow_call:
+
 permissions:
   contents: read
+
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  # New pushes to a PR replace the running check; runs on main always finish so staging deploys from a verified commit.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  application:
+  web-quality:
+    name: Web lint, typecheck, unit tests & dual-mode build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_PASSWORD: pumo
-          POSTGRES_DB: pumo_test
-        ports:
-          - 55432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      PUMO_TEST_POSTGRES: Host=127.0.0.1;Port=55432;Database=pumo_test;Username=postgres;Password=pumo
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -49,22 +40,161 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm typecheck && pnpm test && pnpm format:check
+      - name: Build Web (sandbox mode)
+        run: pnpm --filter @pumo/web build
+      - name: Build Web (production API mode) & verify zero sandbox leaks
+        env:
+          VITE_PUMO_API_MODE: 'true'
+          VITE_BASE_PATH: '/'
+        run: |
+          pnpm --filter @pumo/web build
+          if grep -rn "PumoDemo!2026\|PumoMod!2026" apps/web/dist/; then
+            echo "ERROR: Sandbox demo credentials leaked into API-mode production bundle!"
+            exit 1
+          fi
+
+  dotnet-api-postgres:
+    name: .NET 10 build & full PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: pumo_ci_password
+          POSTGRES_DB: pumo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: |
+            apps/**/*.csproj
+            tests/**/*.csproj
+      - name: Build solution & Aspire AppHost
+        run: dotnet build Pumo.slnx -nologo && dotnet build apphost.cs -nologo
+      - name: Run full .NET unit & PostgreSQL integration tests (fail on skipped)
+        env:
+          PUMO_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=pumo_test;Username=postgres;Password=pumo_ci_password
+        run: |
+          dotnet test tests/api/Pumo.Api.Tests.csproj --no-build -nologo \
+            --results-directory TestResults \
+            --logger "trx;LogFileName=api-tests.trx"
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          tree = ET.parse("TestResults/api-tests.trx")
+          root = tree.getroot()
+          ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+          counters = root.find(".//t:Counters", ns)
+          if counters is None:
+              print("ERROR: Missing <Counters> in TRX test report.", file=sys.stderr)
+              sys.exit(1)
+
+          vals = {k: int(counters.attrib.get(k, "0")) for k in (
+              "total", "executed", "passed", "failed", "error", "notExecuted", "notRunnable"
+          )}
+          print(f"TRX Counters: {vals}")
+          if (
+              vals["total"] <= 0
+              or vals["executed"] != vals["total"]
+              or vals["passed"] != vals["total"]
+              or vals["failed"] != 0
+              or vals["error"] != 0
+              or vals["notExecuted"] != 0
+              or vals["notRunnable"] != 0
+          ):
+              print("ERROR: Expected all .NET unit & PostgreSQL tests to execute and pass with zero skipped!", file=sys.stderr)
+              sys.exit(1)
+          PY
+      - name: Upload .NET test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: TestResults/
+
+  e2e-browser:
+    name: Playwright E2E (Sandbox & API Mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.14.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint && pnpm typecheck && pnpm test && pnpm build
-      - run: pnpm test:api
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Playwright browser
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Install Playwright system dependencies
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
-      - run: pnpm test:e2e
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm exec playwright install chromium
+          fi
+          pnpm exec playwright install-deps chromium
+      - name: Run Sandbox Playwright E2E
+        run: pnpm test:e2e
+      - name: Run API-Mode Playwright E2E
+        run: pnpm test:e2e:api
+      - name: Upload Playwright reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-reports
+          path: |
+            build/playwright-report/
+            build/playwright-report-api/
+            build/test-results/
+            build/test-results-api/
+
+  docker-build:
+    name: Validate API Dockerfile build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Build production Dockerfile (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=min
+
+  application:
+    needs: [web-quality, dotnet-api-postgres, e2e-browser, docker-build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all quality gates succeeded
+        run: |
+          if [ "${{ needs.web-quality.result }}" != "success" ] || \
+             [ "${{ needs.dotnet-api-postgres.result }}" != "success" ] || \
+             [ "${{ needs.e2e-browser.result }}" != "success" ] || \
+             [ "${{ needs.docker-build.result }}" != "success" ]; then
+            echo "ERROR: One or more CI quality gates failed or were cancelled."
+            exit 1
+          fi

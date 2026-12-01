@@ -13,8 +13,63 @@ using Xunit;
 
 namespace Pumo.Api.Tests;
 
+/// <summary>Provides API setup helpers for the scoped Ledger and Planning workflow suites.</summary>
+public abstract class LedgerPlanningApiWorkflowTests : PostgresWorkflowTests
+{
+    /// <summary>Registers and verifies a test user through the existing Identity application API.</summary>
+    protected async Task<Guid> RegisterVerifiedUserAsync(string email, string name, string password)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+        var code = await verification.RequestCodeAsync(email, name, password, false, default);
+        var account = await verification.ConfirmCodeAsync(email, code!.Code, null, false, default);
+        return account.Id;
+    }
+
+    /// <summary>Creates a Development API host using this fixture's isolated PostgreSQL database.</summary>
+    protected WebApplicationFactory<Program> CreateApiFactory(Action<IWebHostBuilder>? configure = null) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("ConnectionStrings:Pumo", testConnection);
+            builder.UseSetting("Identity:SigningKey", new string('z', 32));
+            builder.UseSetting("Logging:LogLevel:Default", "Warning");
+            configure?.Invoke(builder);
+        });
+
+    /// <summary>Authenticates an API client and returns its session access token.</summary>
+    protected static async Task<string> LoginApiClientAsync(HttpClient client, string email, string password)
+    {
+        var login = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/identity/login", new { email, password });
+        var token = login.GetProperty("accessToken").GetString()!;
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return token;
+    }
+
+    /// <summary>Creates a verified user and authenticated API client for a financial workflow.</summary>
+    protected async Task<(WebApplicationFactory<Program> Factory, HttpClient Client, Guid UserId)> CreateAuthenticatedApiClientAsync(
+        string email, string name)
+    {
+        const string password = "PumoTest!2026";
+        var userId = await RegisterVerifiedUserAsync(email, name, password);
+        var factory = CreateApiFactory();
+        var client = factory.CreateClient();
+        await LoginApiClientAsync(client, email, password);
+        return (factory, client, userId);
+    }
+
+    /// <summary>Sends a JSON API request, asserts success and reads its response body.</summary>
+    protected static async Task<JsonElement> SendJsonAsync(HttpClient client, HttpMethod method, string path, object body)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+        using var response = await client.SendAsync(request);
+        Assert.True(response.IsSuccessStatusCode, $"{path}: {await response.Content.ReadAsStringAsync()}");
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+}
+
 /// <summary>Verifies financial application workflows and cross-module transaction atomicity.</summary>
-public sealed class FinancialWorkflowTests : PostgresWorkflowTests
+public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
 {
     /// <summary>Verifies that an expired final email delivery attempt is committed as failed.</summary>
     [PostgresFact]
@@ -39,29 +94,10 @@ public sealed class FinancialWorkflowTests : PostgresWorkflowTests
     [PostgresFact]
     public async Task GoalExpenseLifecyclePreservesSavingsAndWalletAtomically()
     {
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
-            var code = await verification.RequestCodeAsync("goals@example.com", "Goals", "PumoTest!2026", false, default);
-            await verification.ConfirmCodeAsync(code!.Email, code.Code, null, false, default);
-        }
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:Pumo", testConnection);
-            builder.UseSetting("Identity:SigningKey", new string('z', 32));
-            builder.UseSetting("Logging:LogLevel:Default", "Warning");
-        });
-        using var client = factory.CreateClient();
-        async Task<JsonElement> Send(HttpMethod method, string path, object body)
-        {
-            using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-            using var response = await client.SendAsync(request);
-            Assert.True(response.IsSuccessStatusCode, $"{path}: {await response.Content.ReadAsStringAsync()}");
-            return await response.Content.ReadFromJsonAsync<JsonElement>();
-        }
-        var login = await Send(HttpMethod.Post, "/api/v1/identity/login", new { email = "goals@example.com", password = "PumoTest!2026" });
-        client.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("goals@example.com", "Goals");
+        await using var _ = factory;
+        using var httpClient = client;
+        Task<JsonElement> Send(HttpMethod method, string path, object body) => SendJsonAsync(httpClient, method, path, body);
         const string wallets = "/api/v1/ledger/source-wallets";
         const string goals = "/api/v1/planning/goals";
         var wallet = await Send(HttpMethod.Post, wallets, new { name = "Cash", openingBalanceVnd = 5000 });
@@ -83,9 +119,14 @@ public sealed class FinancialWorkflowTests : PostgresWorkflowTests
         Assert.Equal(0, reduced.GetProperty("topupVnd").GetInt64());
         Assert.Equal(100, Assert.Single((await client.GetFromJsonAsync<JsonElement[]>(goals))!).GetProperty("savedVnd").GetInt64());
         var entryId = recorded.GetProperty("transactionId").GetGuid();
-        var schedule = await Send(HttpMethod.Post, "/api/v1/recurring/schedules", new {
-            name = "Installment", expectedAmountVnd = 400, isExpense = true, frequency = "monthly",
-            firstDueOn = Pumo.Shared.BusinessCalendar.Today(TimeProvider.System), interval = 1
+        var schedule = await Send(HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Installment",
+            expectedAmountVnd = 400,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = Pumo.Shared.BusinessCalendar.Today(TimeProvider.System),
+            interval = 1
         });
         using var generated = await client.PostAsync("/api/v1/recurring/occurrences/generate", null);
         generated.EnsureSuccessStatusCode();
@@ -139,31 +180,10 @@ public sealed class FinancialWorkflowTests : PostgresWorkflowTests
     [PostgresFact]
     public async Task PausingPurposeWalletAutomaticallyReclaimsOpenPeriodRemainingBudget()
     {
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
-            var code = await verification.RequestCodeAsync("pause-reclaim@example.com", "Pause Reclaim", "PumoTest!2026", false, default);
-            await verification.ConfirmCodeAsync(code!.Email, code.Code, null, false, default);
-        }
-
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:Pumo", testConnection);
-            builder.UseSetting("Identity:SigningKey", new string('z', 32));
-            builder.UseSetting("Logging:LogLevel:Default", "Warning");
-        });
-        using var client = factory.CreateClient();
-        async Task<JsonElement> Send(HttpMethod method, string path, object body)
-        {
-            using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-            using var response = await client.SendAsync(request);
-            Assert.True(response.IsSuccessStatusCode, $"{path}: {await response.Content.ReadAsStringAsync()}");
-            return await response.Content.ReadFromJsonAsync<JsonElement>();
-        }
-
-        var login = await Send(HttpMethod.Post, "/api/v1/identity/login", new { email = "pause-reclaim@example.com", password = "PumoTest!2026" });
-        client.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("pause-reclaim@example.com", "Pause Reclaim");
+        await using var _ = factory;
+        using var httpClient = client;
+        Task<JsonElement> Send(HttpMethod method, string path, object body) => SendJsonAsync(httpClient, method, path, body);
 
         var source = await Send(HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Tiền mặt", openingBalanceVnd = 5_000_000 });
         var purpose = await Send(HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Ăn uống" });
@@ -200,37 +220,21 @@ public sealed class FinancialWorkflowTests : PostgresWorkflowTests
         var line = afterPause.GetProperty("lines").EnumerateArray().Single(x => x.GetProperty("purposeId").GetGuid() == purposeId);
         Assert.Equal(400_000, line.GetProperty("allocatedVnd").GetInt64());
         Assert.Equal(0, line.GetProperty("remainingVnd").GetInt64());
+
+        var reactivated = await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = true });
+        Assert.True(reactivated.GetProperty("isActive").GetBoolean());
+        var repaused = await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = false });
+        Assert.False(repaused.GetProperty("isActive").GetBoolean());
     }
 
     /// <summary>Verifies source wallet corrections, goal target validation and goal appearance persistence.</summary>
     [PostgresFact]
     public async Task EditingManualTransactionSourceWalletAndGoalAppearancePersistsAtomically()
     {
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
-            var code = await verification.RequestCodeAsync("item6@example.com", "Item 6", "PumoTest!2026", false, default);
-            await verification.ConfirmCodeAsync(code!.Email, code.Code, null, false, default);
-        }
-
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:Pumo", testConnection);
-            builder.UseSetting("Identity:SigningKey", new string('z', 32));
-            builder.UseSetting("Logging:LogLevel:Default", "Warning");
-        });
-        using var client = factory.CreateClient();
-        async Task<JsonElement> Send(HttpMethod method, string path, object body)
-        {
-            using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-            using var response = await client.SendAsync(request);
-            Assert.True(response.IsSuccessStatusCode, $"{path}: {await response.Content.ReadAsStringAsync()}");
-            return await response.Content.ReadFromJsonAsync<JsonElement>();
-        }
-
-        var login = await Send(HttpMethod.Post, "/api/v1/identity/login", new { email = "item6@example.com", password = "PumoTest!2026" });
-        client.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("item6@example.com", "Item 6");
+        await using var _ = factory;
+        using var httpClient = client;
+        Task<JsonElement> Send(HttpMethod method, string path, object body) => SendJsonAsync(httpClient, method, path, body);
 
         var cash = await Send(HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Tiền mặt", openingBalanceVnd = 1_000_000 });
         var bank = await Send(HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "VCB", openingBalanceVnd = 2_000_000, sourceType = "bank" });

@@ -1,10 +1,15 @@
 // Purpose: Implement EF Core Ledger persistence, XePay HTTP gateway adapter and DI registration for Ledger.
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
+using Polly;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Ledger;
@@ -19,11 +24,11 @@ public sealed class LedgerDbContext(
     public DbSet<LedgerEntry> Entries => Set<LedgerEntry>();
     public DbSet<BankConnection> BankConnections => Set<BankConnection>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("ledger");
+        modelBuilder.HasDefaultSchema("ledger");
 
-        var source = model.Entity<SourceWallet>();
+        var source = modelBuilder.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
         source.HasAlternateKey(x => new { x.UserId, x.Id });
@@ -31,12 +36,12 @@ public sealed class LedgerDbContext(
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
         source.HasIndex(x => new { x.Provider, x.ProviderAccountId }).IsUnique();
 
-        var purpose = model.Entity<PurposeWallet>();
+        var purpose = modelBuilder.Entity<PurposeWallet>();
         purpose.ToTable("purpose_wallets");
         purpose.HasAlternateKey(x => new { x.UserId, x.Id });
         purpose.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique();
 
-        var entry = model.Entity<LedgerEntry>();
+        var entry = modelBuilder.Entity<LedgerEntry>();
         entry.HasQueryFilter(x => !x.IsDeleted);
         entry.ToTable("transactions", table =>
         {
@@ -53,7 +58,7 @@ public sealed class LedgerDbContext(
         entry.HasOne<PurposeWallet>().WithMany().HasForeignKey(x => new { x.UserId, x.PurposeWalletId })
             .HasPrincipalKey(x => new { x.UserId, x.Id }).OnDelete(DeleteBehavior.Restrict);
 
-        var connection = model.Entity<BankConnection>();
+        var connection = modelBuilder.Entity<BankConnection>();
         connection.ToTable("bank_connections");
         connection.HasIndex(x => new { x.UserId, x.Provider }).IsUnique();
         connection.HasIndex(x => new { x.Provider, x.WebhookSecret }).IsUnique();
@@ -67,6 +72,9 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
 
     public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
         db.BankConnections.SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
+
+    public Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct) =>
+        db.BankConnections.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
 
     public Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct)
     {
@@ -119,7 +127,12 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 
     public async Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct) =>
-        await db.SourceWallets.Select(x => x.UserId).Distinct().ToListAsync(ct);
+        await (from entry in db.Entries
+               join source in ActiveSources on new { entry.UserId, Id = entry.SourceWalletId } equals new { source.UserId, source.Id }
+               where entry.ProviderEventId != null && !entry.IsClassified && entry.TransferId == null
+               select entry.UserId)
+            .Distinct()
+            .ToListAsync(ct);
 
     public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct) =>
         (from entry in db.Entries
@@ -163,12 +176,25 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             x => (x.Provider == provider && x.ProviderAccountId == providerAccountId) ||
                  (x.DeletedAt == null && x.UserId == userId && x.Id != excludeWalletId && x.NormalizedName == normalizedName), ct);
 
-    public async Task<HashSet<string>> ListLinkedAccountIdsAsync(string provider, CancellationToken ct) =>
-        (await db.SourceWallets
-            .Where(x => x.Provider == provider && x.ProviderAccountId != null)
+    public async Task<HashSet<string>> FindLinkedAccountIdsAsync(
+        string provider,
+        IReadOnlyCollection<string> accountIds,
+        CancellationToken ct)
+    {
+        if (accountIds.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var linked = await db.SourceWallets.AsNoTracking()
+            .Where(x => x.Provider == provider &&
+                        x.ProviderAccountId != null &&
+                        accountIds.Contains(x.ProviderAccountId))
             .Select(x => x.ProviderAccountId!)
-            .ToListAsync(ct))
-        .ToHashSet(StringComparer.Ordinal);
+            .ToListAsync(ct);
+
+        return linked.ToHashSet(StringComparer.Ordinal);
+    }
 
     public Task<Guid?> FindOwnerByLinkedAccountAsync(string provider, string providerAccountId, CancellationToken ct) =>
         db.SourceWallets
@@ -184,6 +210,9 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
 
     public Task<SourceWallet?> FindSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct) =>
         ActiveSources.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == walletId, ct);
+
+    public Task<List<SourceWallet>> ListActiveLinkedWalletsAsync(Guid userId, string provider, CancellationToken ct) =>
+        ActiveSources.Where(x => x.UserId == userId && x.Provider == provider).ToListAsync(ct);
 
     public Task<SourceWallet?> FindLinkedWalletByAccountAsync(string provider, string providerAccountId, CancellationToken ct) =>
         ActiveSources.SingleOrDefaultAsync(x => x.Provider == provider && x.ProviderAccountId == providerAccountId, ct);
@@ -239,6 +268,26 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
     public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) =>
         db.Entries.AnyAsync(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId, ct);
 
+    public async Task<HashSet<string>> FindExistingProviderEventIdsAsync(
+        Guid walletId,
+        IReadOnlyCollection<string> providerEventIds,
+        CancellationToken ct)
+    {
+        if (providerEventIds.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var existing = await db.Entries.AsNoTracking()
+            .Where(x => x.SourceWalletId == walletId &&
+                        x.ProviderEventId != null &&
+                        providerEventIds.Contains(x.ProviderEventId))
+            .Select(x => x.ProviderEventId!)
+            .ToListAsync(ct);
+
+        return existing.ToHashSet(StringComparer.Ordinal);
+    }
+
     public Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct) =>
         db.Entries.AnyAsync(x => x.UserId == userId && x.TransferId == transferId && !x.IsExpense && x.SourceWalletId == toWalletId, ct);
 
@@ -270,17 +319,6 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
             .Select(x => new EntrySummary(
                 x.Id, x.SourceWalletId, x.PurposeWalletId, x.AmountVnd, x.IsExpense,
                 x.OccurredAt, x.Note, x.ProviderEventId, x.IsClassified, x.TransferId, x.GoalId))
-            .ToListAsync(ct);
-
-    public Task<List<SpendingGroup>> AggregateReportAsync(
-        Guid userId,
-        DateTimeOffset fromUtc,
-        DateTimeOffset untilUtc,
-        CancellationToken ct) =>
-        db.Entries.AsNoTracking()
-            .Where(x => x.UserId == userId && x.TransferId == null && x.OccurredAt >= fromUtc && x.OccurredAt < untilUtc)
-            .GroupBy(x => new { x.PurposeWalletId, x.GoalId, x.IsExpense })
-            .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd)))
             .ToListAsync(ct);
 
     public Task<List<SpendingGroup>> AggregateScopedReportAsync(
@@ -326,10 +364,8 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
         long openingBalanceVnd,
         CancellationToken ct)
     {
-        using var response = await client.PostAsJsonAsync(
-            "/institutions/accounts",
-            new { institution, name, openingBalanceVnd, ownerId },
-            ct);
+        using var response = await SendResilientAsync(
+            () => client.PostAsJsonAsync("/institutions/accounts", new { institution, name, openingBalanceVnd, ownerId }, ct));
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             throw new LedgerRuleException("Kiểm tra tổ chức, tên và số dư ban đầu.");
@@ -340,8 +376,12 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
             ?? throw new HttpRequestException("XePay returned an empty account.");
     }
 
-    public async Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct) =>
-        await client.GetFromJsonAsync<List<LinkedAccount>>("/gateway/accounts", ct) ?? [];
+    public async Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct)
+    {
+        using var response = await SendResilientAsync(() => client.GetAsync("/gateway/accounts", ct));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<LinkedAccount>>(ct) ?? [];
+    }
 
     public async Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct)
     {
@@ -350,7 +390,7 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
             throw new LedgerRuleException("Chọn tài khoản XePay.");
         }
 
-        using var response = await client.GetAsync($"/gateway/accounts/{Uri.EscapeDataString(id)}", ct);
+        using var response = await SendResilientAsync(() => client.GetAsync($"/gateway/accounts/{Uri.EscapeDataString(id)}", ct));
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             throw new LedgerRuleException("Không tìm thấy tài khoản XePay.");
@@ -361,13 +401,32 @@ public sealed class XePayGateway(HttpClient client) : IBankGateway, IBankSimulat
             ?? throw new HttpRequestException("XePay returned an empty snapshot.");
     }
 
-    public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) =>
-        await client.GetFromJsonAsync<List<BankMovement>>($"/gateway/accounts/{Uri.EscapeDataString(id)}/movements", ct) ?? [];
+    public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct)
+    {
+        using var response = await SendResilientAsync(
+            () => client.GetAsync($"/gateway/accounts/{Uri.EscapeDataString(id)}/movements", ct));
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<BankMovement>>(ct) ?? [];
+    }
+
+    private static async Task<HttpResponseMessage> SendResilientAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            throw new HttpRequestException("XePay upstream request failed or timed out.", error);
+        }
+    }
 }
 
 /// <summary>DI registration entry point for the Ledger bounded context.</summary>
 public static class LedgerModule
 {
+    private const string OutboundUserAgent = "Pumo-Api/1.0";
+
     public static IServiceCollection AddLedgerModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<LedgerDbContext>("ledger");
@@ -377,7 +436,6 @@ public static class LedgerModule
         services.AddScoped<LedgerService>();
         services.AddScoped<ILedgerQueryFacade>(sp => sp.GetRequiredService<LedgerService>());
         services.AddScoped<ILedgerCommandFacade>(sp => sp.GetRequiredService<LedgerService>());
-        services.AddScoped<LedgerReports>();
         services.AddScoped<BankSynchronization>();
         services.AddScoped<SePayConnectionService>();
         services.AddScoped<LedgerTransfers>();
@@ -390,8 +448,12 @@ public static class LedgerModule
         services.AddHttpClient<XePayGateway>(client =>
         {
             client.BaseAddress = new Uri(resolvedBase);
-            client.Timeout = TimeSpan.FromSeconds(5);
-        });
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(OutboundUserAgent);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).AddStandardResilienceHandler(options => ConfigureIdempotentReadResilience(
+            options,
+            attemptTimeout: TimeSpan.FromSeconds(5),
+            totalTimeout: TimeSpan.FromSeconds(12)));
         services.AddTransient<IBankGateway>(sp => sp.GetRequiredService<XePayGateway>());
         services.AddTransient<IBankSimulatorGateway>(sp => sp.GetRequiredService<XePayGateway>());
         return services;
@@ -402,33 +464,57 @@ public static class LedgerModule
         SePayOAuthOptions options,
         string tokenEncryptionKey)
     {
+        ArgumentNullException.ThrowIfNull(options);
         services.AddSingleton(options);
         services.AddSingleton<ITokenProtector>(_ => new AesGcmTokenProtector(tokenEncryptionKey));
         services.AddHttpClient<SePayOAuthClient>(client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(15);
-        });
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(SePayOAuthClient.DefaultUserAgent);
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).ConfigurePrimaryHttpMessageHandler((handler, _) =>
+        {
+            if (handler is SocketsHttpHandler socketsHandler)
+            {
+                socketsHandler.AllowAutoRedirect = false;
+                socketsHandler.PooledConnectionLifetime = TimeSpan.FromMinutes(2);
+            }
+        }).AddStandardResilienceHandler(resilience => ConfigureIdempotentReadResilience(
+            resilience,
+            attemptTimeout: TimeSpan.FromSeconds(15),
+            totalTimeout: TimeSpan.FromSeconds(30)));
         services.AddTransient<ISePayOAuthClient>(sp => sp.GetRequiredService<SePayOAuthClient>());
         return services;
     }
+
+    private static void ConfigureIdempotentReadResilience(
+        HttpStandardResilienceOptions options,
+        TimeSpan attemptTimeout,
+        TimeSpan totalTimeout)
+    {
+        options.AttemptTimeout.Timeout = attemptTimeout;
+        options.TotalRequestTimeout.Timeout = totalTimeout;
+        options.CircuitBreaker.SamplingDuration = TimeSpan.FromTicks(Math.Max(attemptTimeout.Ticks * 2, TimeSpan.FromSeconds(30).Ticks));
+        options.Retry.MaxRetryAttempts = 2;
+        options.Retry.Delay = TimeSpan.FromMilliseconds(300);
+        options.Retry.BackoffType = DelayBackoffType.Exponential;
+        options.Retry.UseJitter = true;
+        options.Retry.ShouldHandle = args =>
+        {
+            var method = args.Outcome.Result?.RequestMessage?.Method ?? args.Context.GetRequestMessage()?.Method;
+            var isIdempotentRead = method == HttpMethod.Get;
+            return ValueTask.FromResult(isIdempotentRead && HttpClientResiliencePredicates.IsTransient(args.Outcome));
+        };
+    }
 }
 
-internal sealed class ArchiveExpiryWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<ArchiveExpiryWorker> log) : BackgroundService
+internal sealed class ArchiveExpiryWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<ArchiveExpiryWorker> log)
+    : LeaderPeriodicWorker(scopes, leaderLock, clock, log, "worker:archive-expiry", TimeSpan.FromHours(1))
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        do
-        {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<ILedgerStore>().ExpireArchivesAsync(clock.GetUtcNow().AddDays(-30), stoppingToken);
-            }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-            {
-                log.LogError(e, "Unable to expire archived source wallets");
-            }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    protected override Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken) =>
+        services.GetRequiredService<ILedgerStore>().ExpireArchivesAsync(Clock.GetUtcNow().AddDays(-30), stoppingToken);
 }

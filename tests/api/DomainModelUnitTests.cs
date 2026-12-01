@@ -118,5 +118,54 @@ public sealed class DomainModelUnitTests
         Assert.Equal(1_500_000, goal.TargetVnd);
         Assert.Equal("#0B57D0", goal.Color);
         Assert.Equal("shopping", goal.Icon);
+
+        // Top-up expense exceeding TargetVnd still allows renaming/restyling when TargetVnd is unchanged (P2-8).
+        goal.RecordExpense(Guid.NewGuid(), 1_000_000);
+        Assert.Equal(0, goal.SavedVnd);
+        Assert.Equal(1_800_000, goal.SpentVnd);
+        goal.UpdateDetails("Du lịch Huế", 1_500_000, "#00583B", "target");
+        Assert.Equal("Du lịch Huế", goal.Name);
+        Assert.Throws<PlanningRuleException>(() => goal.UpdateDetails("Du lịch Huế", 1_400_000));
+    }
+
+    /// <summary>Verifies clamped SePay delta wallets can recover via ConfirmDeltaBalance or Unlink while authoritative wallets still require sync.</summary>
+    [Fact]
+    public void ClampedSePayDeltaWalletRecoversViaConfirmBalanceOrUnlink()
+    {
+        var linkedAt = new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
+        var account = new LinkedAccount("SEPAY-VA-9", "OCB · VA", 0, linkedAt, HasAuthoritativeBalance: false);
+        var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), Name = "OCB", NormalizedName = "OCB" };
+        wallet.Link("sepay", account, "bank", linkedAt, initialBalanceVnd: 100_000);
+
+        // Outgoing movement larger than estimated balance clamps to 0 and enters AwaitingReconciliation.
+        wallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:clamp-1", "SEPAY-VA-9", 250_000, IsExpense: true, BalanceAfterVnd: 0,
+            linkedAt.AddMinutes(5), "Out-of-order debit", HasAuthoritativeBalance: false));
+        Assert.True(wallet.AwaitingReconciliation);
+        Assert.Null(wallet.BalanceConfirmedAt);
+        Assert.Equal(DateTimeOffset.MaxValue, wallet.ExcludeBalanceUntil);
+
+        // Path 1: Owner re-confirms current SePay balance -> clears reconciliation hold and resumes delta tracking.
+        wallet.ConfirmDeltaBalance(850_000, linkedAt.AddMinutes(10));
+        Assert.False(wallet.AwaitingReconciliation);
+        Assert.Null(wallet.ExcludeBalanceUntil);
+        Assert.Equal(850_000, wallet.BalanceVnd);
+
+        wallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:after-confirm", "SEPAY-VA-9", 50_000, IsExpense: false, BalanceAfterVnd: 0,
+            linkedAt.AddMinutes(12), "Deposit", HasAuthoritativeBalance: false));
+        Assert.Equal(900_000, wallet.BalanceVnd);
+
+        // Path 2: Clamped SePay wallet can also be unlinked directly by confirming manual carry-over balance.
+        wallet.UpdateBalanceFromMovement(new BankMovement(
+            "sepay:clamp-2", "SEPAY-VA-9", 2_000_000, IsExpense: true, BalanceAfterVnd: 0,
+            linkedAt.AddMinutes(15), "Second clamp", HasAuthoritativeBalance: false));
+        Assert.True(wallet.AwaitingReconciliation);
+
+        wallet.Unlink("SEPAY-VA-9", expectedBalance: 300_000, linkedAt.AddMinutes(20));
+        Assert.Null(wallet.Provider);
+        Assert.False(wallet.AwaitingReconciliation);
+        Assert.Null(wallet.ExcludeBalanceUntil);
+        Assert.Equal(300_000, wallet.BalanceVnd);
     }
 }

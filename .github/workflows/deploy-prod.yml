@@ -10,12 +10,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Run CI quality gates
+    uses: ./.github/workflows/ci.yml
+
   api-prod:
     name: Build API image & deploy Azure Container App
+    needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment:
       name: production
-      url: https://ambitious-bush-011a62100.6.azurestaticapps.net
+      url: https://pumo.uk
     permissions:
       contents: read
       packages: write
@@ -24,11 +30,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify Azure OIDC secrets
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_TENANT_ID" ] || [ -z "$AZURE_SUBSCRIPTION_ID" ]; then
+            echo "ERROR: AZURE_CLIENT_ID, AZURE_TENANT_ID, and AZURE_SUBSCRIPTION_ID secrets must all be configured."
+            exit 1
+          fi
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
@@ -36,70 +53,124 @@ jobs:
 
       - name: Resolve lowercase image name
         id: meta
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          OWNER_LOWER=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
           echo "image=ghcr.io/${OWNER_LOWER}/pumo-api" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push production Docker image
+      - name: Build and push immutable production Docker image
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
           tags: |
-            ${{ steps.meta.outputs.image }}:prod
             ${{ steps.meta.outputs.image }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Check Azure OIDC configuration
-        id: check_azure
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-        run: |
-          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_TENANT_ID" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "AZURE_CLIENT_ID / AZURE_TENANT_ID secrets are not set yet; skipping Container App update."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Log in to Azure via OIDC Managed Identity
-        if: steps.check_azure.outputs.configured == 'true'
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || '33874a01-5210-481b-bde6-7780e2dd1c00' }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Update Azure Container App (pumo-api-prod)
-        if: steps.check_azure.outputs.configured == 'true'
+      - name: Capture active Azure Container App image for rollback
+        id: prev
+        env:
+          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my' }}
+          ACA_RG: ${{ vars.PROD_RESOURCE_GROUP || 'rg-pumo-prod' }}
         run: |
-          az containerapp ingress update \
-            --name pumo-api-prod \
-            --resource-group rg-pumo-prod \
-            --target-port 8080
+          PREV_IMAGE=$(az containerapp show \
+            --name "$ACA_NAME" \
+            --resource-group "$ACA_RG" \
+            --query "properties.template.containers[0].image" \
+            --output tsv 2>/dev/null || true)
+          echo "previous_image=${PREV_IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "Captured previous ACA image: ${PREV_IMAGE:-<none>}"
+
+      - name: Update Azure Container App (pumo-api-my)
+        env:
+          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my' }}
+          ACA_RG: ${{ vars.PROD_RESOURCE_GROUP || 'rg-pumo-prod' }}
+          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+        run: |
           az containerapp update \
-            --name pumo-api-prod \
-            --resource-group rg-pumo-prod \
-            --image "${{ steps.meta.outputs.image }}:${{ github.sha }}" \
-            --min-replicas 1 \
-            --max-replicas 1
+            --name "$ACA_NAME" \
+            --resource-group "$ACA_RG" \
+            --image "$TARGET_IMAGE"
+
+      - name: Smoke check API readiness (/health/ready)
+        env:
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
+        run: |
+          READY_URL="${PROD_API_BASE_URL%/}/health/ready"
+          echo "Checking readiness at ${READY_URL} (up to 150s)..."
+          for attempt in $(seq 1 30); do
+            STATUS=$(curl --silent --show-error --output /tmp/health-ready.json --write-out '%{http_code}' --max-time 10 "${READY_URL}" || echo "000")
+            if [ "$STATUS" = "200" ]; then
+              echo "API readiness check passed (HTTP 200): $(cat /tmp/health-ready.json)"
+              exit 0
+            fi
+            echo "Attempt ${attempt}/30 returned HTTP ${STATUS}; retrying in 5s..."
+            sleep 5
+          done
+          echo "API readiness check failed after 30 attempts (150s). Last body:"
+          cat /tmp/health-ready.json || true
+          exit 1
+
+      - name: Rollback Azure Container App on failed deployment or smoke check
+        if: failure() && steps.prev.outputs.previous_image != ''
+        env:
+          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my' }}
+          ACA_RG: ${{ vars.PROD_RESOURCE_GROUP || 'rg-pumo-prod' }}
+          PREV_IMAGE: ${{ steps.prev.outputs.previous_image }}
+          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+        run: |
+          if [ "$PREV_IMAGE" = "$TARGET_IMAGE" ]; then
+            echo "Previous image equals target image (${PREV_IMAGE}); skipping image rollback."
+            exit 0
+          fi
+          echo "Rolling back ${ACA_NAME} in ${ACA_RG} to ${PREV_IMAGE}..."
+          az containerapp update \
+            --name "$ACA_NAME" \
+            --resource-group "$ACA_RG" \
+            --image "$PREV_IMAGE"
+
+      - name: Promote verified image to :prod tag
+        env:
+          SOURCE_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          PROD_TAG: ${{ steps.meta.outputs.image }}:prod
+        run: |
+          docker buildx imagetools create --tag "$PROD_TAG" "$SOURCE_IMAGE"
 
   web-prod:
     name: Build Web & deploy Azure Static Web App
+    needs: [verify, api-prod]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: production
-      url: https://ambitious-bush-011a62100.6.azurestaticapps.net
+      url: https://pumo.uk
     permissions:
       contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify Azure Static Web Apps token
+        env:
+          SWA_TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+        run: |
+          if [ -z "$SWA_TOKEN" ]; then
+            echo "ERROR: AZURE_STATIC_WEB_APPS_API_TOKEN secret is not configured."
+            exit 1
+          fi
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -119,26 +190,21 @@ jobs:
         env:
           VITE_PUMO_API_MODE: 'true'
           VITE_BASE_PATH: '/'
-          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-prod.icyforest-d1c60ace.eastasia.azurecontainerapps.io' }}
+          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
         run: pnpm --filter @pumo/web build
 
-      - name: Check Azure Static Web Apps token
-        id: check_swa
-        env:
-          SWA_TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+      - name: Verify zero sandbox leaks in production Web bundle
         run: |
-          if [ -z "$SWA_TOKEN" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "AZURE_STATIC_WEB_APPS_API_TOKEN secret is not set yet; skipping Static Web Apps deploy."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          if grep -rnE "PumoDemo!2026|PumoMod!2026" apps/web/dist/; then
+            echo "ERROR: Sandbox demo credentials leaked into production Web bundle!"
+            exit 1
           fi
 
       - name: Deploy to Azure Static Web Apps (pumo-web-prod)
-        if: steps.check_swa.outputs.configured == 'true'
         uses: Azure/static-web-apps-deploy@v1
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
           action: 'upload'
           app_location: 'apps/web/dist'
+          deployment_environment: 'production'
           skip_app_build: true

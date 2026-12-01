@@ -1,11 +1,14 @@
-// Purpose: Resolve authenticated identity claims and translate known exceptions into HTTP ProblemDetails.
+// Purpose: Resolve authenticated identity claims and translate exceptions into RFC 9457 ProblemDetails via .NET 10 IExceptionHandler.
 using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 using Pumo.Shared.Validation;
 
 namespace Pumo.BuildingBlocks.Web;
@@ -25,69 +28,169 @@ public static class RequestOwner
 }
 
 /// <summary>
-/// Centralized HTTP exception boundary mapping known exceptions to RFC 9457 ProblemDetails.
+/// .NET 10 <see cref="IExceptionHandler"/> translating validation, domain, protocol and unexpected errors into uniform RFC 9457 ProblemDetails.
+/// </summary>
+public sealed class PumoExceptionHandler(
+    IHostEnvironment environment,
+    ILogger<PumoExceptionHandler> logger) : IExceptionHandler
+{
+    /// <inheritdoc />
+    public async ValueTask<bool> TryHandleAsync(
+        HttpContext httpContext,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        // ExceptionHandlerMiddleware clears the response before invoking handlers, stripping inbound CORS headers.
+        // Re-apply the configured CORS policy so cross-origin clients can read 4xx/422/500 ProblemDetails payloads.
+        await ApplyCorsHeadersIfNeededAsync(httpContext);
+
+        switch (exception)
+        {
+            case ValidationException validation:
+            {
+                var errors = InputRules.Errors(validation);
+                var detail = string.Join(" ", errors.Values.SelectMany(messages => messages));
+                await Results.ValidationProblem(
+                    errors,
+                    detail: detail,
+                    statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(httpContext);
+                return true;
+            }
+            case DomainRuleException domainError:
+            {
+                await Results.Problem(
+                    detail: domainError.Message,
+                    statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(httpContext);
+                return true;
+            }
+            case NotImplementedException todo:
+            {
+                await Results.Problem(
+                    title: "Not Implemented",
+                    statusCode: StatusCodes.Status501NotImplemented,
+                    detail: environment.IsDevelopment() ? todo.Message : null).ExecuteAsync(httpContext);
+                return true;
+            }
+            case BadHttpRequestException badRequest:
+            {
+                var statusCode = badRequest.StatusCode is >= 400 and < 500
+                    ? badRequest.StatusCode
+                    : StatusCodes.Status400BadRequest;
+                var detail = statusCode == StatusCodes.Status413PayloadTooLarge
+                    ? "Kích thước dữ liệu gửi lên vượt giới hạn cho phép."
+                    : "Dữ liệu yêu cầu không hợp lệ.";
+                await Results.Problem(detail: detail, statusCode: statusCode).ExecuteAsync(httpContext);
+                return true;
+            }
+            case OperationCanceledException when httpContext.RequestAborted.IsCancellationRequested:
+            {
+                if (!httpContext.Response.HasStarted)
+                {
+                    httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+                }
+
+                return true;
+            }
+            default:
+            {
+                logger.LogError(
+                    exception,
+                    "Unhandled exception on {Method} {Path}.",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path);
+                await Results.Problem(
+                    title: "Lỗi hệ thống",
+                    detail: environment.IsDevelopment()
+                        ? exception.Message
+                        : "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
+                    statusCode: StatusCodes.Status500InternalServerError).ExecuteAsync(httpContext);
+                return true;
+            }
+        }
+    }
+
+    private static async Task ApplyCorsHeadersIfNeededAsync(HttpContext httpContext)
+    {
+        if (httpContext.Response.HasStarted ||
+            !httpContext.Request.Headers.ContainsKey(HeaderNames.Origin))
+        {
+            return;
+        }
+
+        var corsService = httpContext.RequestServices.GetService<ICorsService>();
+        var policyProvider = httpContext.RequestServices.GetService<ICorsPolicyProvider>();
+        if (corsService is null || policyProvider is null)
+        {
+            return;
+        }
+
+        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? httpContext.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<IDisableCorsAttribute>() is not null)
+        {
+            return;
+        }
+
+        var policyName = endpoint?.Metadata.GetMetadata<IEnableCorsAttribute>()?.PolicyName;
+        var policy = await policyProvider.GetPolicyAsync(httpContext, policyName);
+        if (policy is null)
+        {
+            return;
+        }
+
+        var result = corsService.EvaluatePolicy(httpContext, policy);
+        corsService.ApplyResult(result, httpContext.Response);
+    }
+
+    internal static bool IsRoutineClientOrDomainException(Exception? exception, HttpContext httpContext) =>
+        exception is ValidationException or DomainRuleException or BadHttpRequestException ||
+        (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested);
+}
+
+/// <summary>
+/// Centralized HTTP exception boundary registration mapping known and unexpected exceptions to RFC 9457 ProblemDetails.
 /// </summary>
 public static class PumoExceptionHandling
 {
-    /// <summary>Configures global ProblemDetails exception handling for all API endpoints.</summary>
-    public static IApplicationBuilder UsePumoExceptionHandling(this IApplicationBuilder app) =>
-        app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
-        {
-            var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
-            switch (error)
-            {
-                case ValidationException validation:
-                {
-                    var errors = InputRules.Errors(validation);
-                    var detail = string.Join(" ", errors.Values.SelectMany(messages => messages));
-                    await Results.ValidationProblem(
-                        errors,
-                        detail: detail,
-                        statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(context);
-                    return;
-                }
-                case DomainRuleException domainError:
-                {
-                    await Results.Problem(
-                        detail: domainError.Message,
-                        statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(context);
-                    return;
-                }
-                case NotImplementedException todo:
-                {
-                    var environment = context.RequestServices.GetRequiredService<IHostEnvironment>();
-                    await Results.Problem(
-                        title: "Not Implemented",
-                        statusCode: StatusCodes.Status501NotImplemented,
-                        detail: environment.IsDevelopment() ? todo.Message : null).ExecuteAsync(context);
-                    return;
-                }
-                case BadHttpRequestException badRequest:
-                {
-                    var statusCode = badRequest.StatusCode is >= 400 and < 500
-                        ? badRequest.StatusCode
-                        : StatusCodes.Status400BadRequest;
-                    var detail = statusCode == StatusCodes.Status413PayloadTooLarge
-                        ? "Kích thước dữ liệu gửi lên vượt giới hạn cho phép."
-                        : "Dữ liệu yêu cầu không hợp lệ.";
-                    await Results.Problem(detail: detail, statusCode: statusCode).ExecuteAsync(context);
-                    return;
-                }
-                case OperationCanceledException when context.RequestAborted.IsCancellationRequested:
-                {
-                    if (!context.Response.HasStarted)
-                    {
-                        context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
-                    }
+    /// <summary>Registers RFC 9457 ProblemDetails services and <see cref="PumoExceptionHandler"/>.</summary>
+    public static IServiceCollection AddPumoExceptionHandling(this IServiceCollection services)
+    {
+        services.AddProblemDetails();
+        services.AddExceptionHandler<PumoExceptionHandler>();
+        return services;
+    }
 
-                    return;
-                }
-                default:
+    /// <summary>Configures global ProblemDetails exception handling with Error-log suppression for routine 4xx/422 exceptions.</summary>
+    public static IApplicationBuilder UsePumoExceptionHandling(this IApplicationBuilder app)
+    {
+        var hasRegisteredHandler = app.ApplicationServices
+            .GetServices<IExceptionHandler>()
+            .Any(handler => handler is PumoExceptionHandler);
+
+        var options = new ExceptionHandlerOptions
+        {
+            // Suppress ExceptionHandlerMiddleware's duplicate Error log:
+            // routine 4xx/422/499 errors should not emit Error logs, and 500s are logged once by PumoExceptionHandler.
+            SuppressDiagnosticsCallback = context =>
+                context.ExceptionHandledBy is ExceptionHandledType.ExceptionHandlerService or ExceptionHandledType.ExceptionHandlerDelegate ||
+                PumoExceptionHandler.IsRoutineClientOrDomainException(context.Exception, context.HttpContext)
+        };
+
+        if (!hasRegisteredHandler)
+        {
+            var environment = app.ApplicationServices.GetRequiredService<IHostEnvironment>();
+            var logger = app.ApplicationServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger<PumoExceptionHandler>();
+            var fallbackHandler = new PumoExceptionHandler(environment, logger);
+            options.ExceptionHandler = async context =>
+            {
+                var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+                if (error is not null)
                 {
-                    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-                    await context.Response.WriteAsJsonAsync(new { error = "Internal server error" });
-                    return;
+                    await fallbackHandler.TryHandleAsync(context, error, context.RequestAborted);
                 }
-            }
-        }));
+            };
+        }
+
+        return app.UseExceptionHandler(options);
+    }
 }

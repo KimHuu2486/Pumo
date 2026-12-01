@@ -1,5 +1,4 @@
 // Purpose: Implement SePay OAuth 2.0 HTTP client (authorize/token/refresh/accounts/transactions/webhooks) and AES-256-GCM token protection.
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,6 +6,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
+using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Ledger;
 
@@ -26,6 +28,7 @@ public sealed class AesGcmTokenProtector : ITokenProtector
     private const int TagSize = 16;
     private readonly byte[] _key;
 
+    /// <summary>Initializes a new AES-256-GCM token protector from key material.</summary>
     public AesGcmTokenProtector(string secretMaterial)
     {
         if (string.IsNullOrWhiteSpace(secretMaterial))
@@ -36,6 +39,7 @@ public sealed class AesGcmTokenProtector : ITokenProtector
         _key = SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.sepay.token.v1:{secretMaterial}"));
     }
 
+    /// <inheritdoc />
     public string Protect(string plaintext)
     {
         var plainBytes = Encoding.UTF8.GetBytes(plaintext);
@@ -54,6 +58,7 @@ public sealed class AesGcmTokenProtector : ITokenProtector
         return Convert.ToBase64String(payload);
     }
 
+    /// <inheritdoc />
     public string Unprotect(string protectedText)
     {
         byte[] payload;
@@ -89,23 +94,22 @@ public sealed class SePayOAuthClient(
     TimeProvider clock,
     ILogger<SePayOAuthClient>? logger = null) : ISePayOAuthClient
 {
-    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
-    private static readonly string[] DateTimeFormats =
-    [
-        "yyyy-MM-dd HH:mm:ss",
-        "yyyy-MM-dd'T'HH:mm:ss",
-        "yyyy-MM-dd HH:mm:ss.fff",
-        "yyyy-MM-dd'T'HH:mm:ss.fff"
-    ];
+    /// <summary>Browser-compatible default User-Agent preventing Cloudflare empty-UA or bot-UA HTTP 403 blocks.</summary>
+    public const string DefaultUserAgent = "Mozilla/5.0 (compatible; PumoFinance/1.0)";
+
+    private const string DefaultApiRoot = "https://my.sepay.vn/api/v1";
 
     private string OAuthRoot => options.OAuthBaseUrl.Trim().TrimEnd('/');
-    private string ApiRoot => options.ApiBaseUrl.Trim().TrimEnd('/');
+    private string ApiRoot => string.IsNullOrWhiteSpace(options.ApiBaseUrl)
+        ? DefaultApiRoot
+        : options.ApiBaseUrl.Trim().TrimEnd('/');
 
+    /// <inheritdoc />
     public string BuildAuthorizeUrl(string redirectUri, string state)
     {
         var query = string.Join(
             "&",
-            $"response_type=code",
+            "response_type=code",
             $"client_id={Uri.EscapeDataString(options.ClientId)}",
             $"redirect_uri={Uri.EscapeDataString(redirectUri)}",
             $"scope={Uri.EscapeDataString(options.Scopes)}",
@@ -113,6 +117,7 @@ public sealed class SePayOAuthClient(
         return $"{OAuthRoot}/oauth/authorize?{query}";
     }
 
+    /// <inheritdoc />
     public Task<OAuthTokenSet> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct) =>
         RequestTokensAsync(
             new Dictionary<string, string>
@@ -125,6 +130,7 @@ public sealed class SePayOAuthClient(
             },
             ct);
 
+    /// <inheritdoc />
     public Task<OAuthTokenSet> RefreshTokenAsync(string refreshToken, CancellationToken ct) =>
         RequestTokensAsync(
             new Dictionary<string, string>
@@ -136,11 +142,10 @@ public sealed class SePayOAuthClient(
             },
             ct);
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(string accessToken, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/bank-accounts?limit=100");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var response = await http.SendAsync(request, ct);
+        using var response = await SendAuthorizedAsync(HttpMethod.Get, $"{ApiRoot}/bank-accounts?limit=100", accessToken, ct);
         response.EnsureSuccessStatusCode();
 
         using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct)
@@ -159,22 +164,27 @@ public sealed class SePayOAuthClient(
         return result;
     }
 
-    public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct)
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct) =>
+        (await ListMovementPageAsync(accessToken, accountNumber, ct)).Movements;
+
+    /// <inheritdoc />
+    public async Task<BankMovementPage> ListMovementPageAsync(string accessToken, string accountNumber, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(accountNumber);
         const int PageSize = 100;
         const int MaxPages = 5;
         var encoded = Uri.EscapeDataString(accountNumber.Trim());
         var result = new List<BankMovement>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var isTruncated = false;
 
         for (var page = 1; page <= MaxPages; page++)
         {
             var url = page == 1
                 ? $"{ApiRoot}/transactions?account_number={encoded}&limit={PageSize}"
                 : $"{ApiRoot}/transactions?account_number={encoded}&limit={PageSize}&page={page}";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            using var response = await http.SendAsync(request, ct);
+            using var response = await SendAuthorizedAsync(HttpMethod.Get, url, accessToken, ct);
             response.EnsureSuccessStatusCode();
 
             using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct)
@@ -196,19 +206,23 @@ public sealed class SePayOAuthClient(
             {
                 break;
             }
+
+            if (page == MaxPages)
+            {
+                isTruncated = true;
+            }
         }
 
-        return result;
+        return new BankMovementPage(result, isTruncated);
     }
 
+    /// <inheritdoc />
     public async Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct)
     {
-        var allBanksPayload = CreateAllBanksWebhookPayload(webhookUrl, webhookApiKey);
+        var allBanksPayload = BuildWebhookPayload(webhookUrl, webhookApiKey);
         var existingMatchingIds = new List<(string Id, long BankAccountId)>();
 
-        using var listRequest = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/webhooks");
-        listRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var listResponse = await http.SendAsync(listRequest, ct);
+        using var listResponse = await SendAuthorizedAsync(HttpMethod.Get, $"{ApiRoot}/webhooks", accessToken, ct);
         if (listResponse.IsSuccessStatusCode)
         {
             using var existingDoc = await listResponse.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
@@ -216,15 +230,15 @@ public sealed class SePayOAuthClient(
             {
                 foreach (var hook in ExtractArray(existingDoc.RootElement, "data", "webhooks"))
                 {
-                    if (!string.Equals(ReadString(hook, "webhook_url"), webhookUrl, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(SePayJsonParsing.ReadString(hook, "webhook_url"), webhookUrl, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
 
-                    var existingId = ReadId(hook, "id");
+                    var existingId = SePayJsonParsing.ReadId(hook, "id");
                     if (!string.IsNullOrWhiteSpace(existingId))
                     {
-                        existingMatchingIds.Add((existingId, ReadVnd(hook, "bank_account_id")));
+                        existingMatchingIds.Add((existingId, SePayJsonParsing.ReadVnd(hook, "bank_account_id")));
                     }
                 }
             }
@@ -234,19 +248,14 @@ public sealed class SePayOAuthClient(
             logger?.LogWarning(
                 "SePay GET /webhooks returned HTTP {StatusCode}{Excerpt}",
                 (int)listResponse.StatusCode,
-                await ReadErrorExcerptAsync(listResponse, ct));
+                await HttpResponseErrorReader.ReadExcerptAsync(listResponse, ct));
         }
 
         var existingGlobal = existingMatchingIds.FirstOrDefault(x => x.BankAccountId <= 0);
         if (!string.IsNullOrWhiteSpace(existingGlobal.Id))
         {
             var escapedId = Uri.EscapeDataString(existingGlobal.Id);
-            using var patchRequest = new HttpRequestMessage(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}")
-            {
-                Content = JsonContent.Create(allBanksPayload)
-            };
-            patchRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            using var patchResponse = await http.SendAsync(patchRequest, ct);
+            using var patchResponse = await SendAuthorizedAsync(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}", accessToken, ct, allBanksPayload);
             if (patchResponse.IsSuccessStatusCode)
             {
                 return existingGlobal.Id;
@@ -256,7 +265,7 @@ public sealed class SePayOAuthClient(
                 "SePay PATCH /webhooks/{WebhookId} returned HTTP {StatusCode}{Excerpt}",
                 existingGlobal.Id,
                 (int)patchResponse.StatusCode,
-                await ReadErrorExcerptAsync(patchResponse, ct));
+                await HttpResponseErrorReader.ReadExcerptAsync(patchResponse, ct));
 
             if (!await DeleteWebhookAsync(accessToken, existingGlobal.Id, ct))
             {
@@ -264,33 +273,17 @@ public sealed class SePayOAuthClient(
             }
         }
 
-        using var createRequest = new HttpRequestMessage(HttpMethod.Post, $"{ApiRoot}/webhooks")
-        {
-            Content = JsonContent.Create(allBanksPayload)
-        };
-        createRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var createResponse = await http.SendAsync(createRequest, ct);
+        using var createResponse = await SendAuthorizedAsync(HttpMethod.Post, $"{ApiRoot}/webhooks", accessToken, ct, allBanksPayload);
         if (createResponse.IsSuccessStatusCode)
         {
             using var createdDoc = await createResponse.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
-            if (createdDoc is null)
-            {
-                return null;
-            }
-
-            if (createdDoc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
-            {
-                return ReadId(data, "id");
-            }
-
-            return ReadId(createdDoc.RootElement, "id");
+            return ReadCreatedWebhookId(createdDoc);
         }
 
-        var createExcerpt = await ReadErrorExcerptAsync(createResponse, ct);
         logger?.LogWarning(
             "SePay POST /webhooks (bank_mode=all) returned HTTP {StatusCode}{Excerpt}",
             (int)createResponse.StatusCode,
-            createExcerpt);
+            await HttpResponseErrorReader.ReadExcerptAsync(createResponse, ct));
 
         if (createResponse.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
         {
@@ -300,6 +293,7 @@ public sealed class SePayOAuthClient(
         return null;
     }
 
+    /// <inheritdoc />
     public async Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(webhookId))
@@ -312,9 +306,7 @@ public sealed class SePayOAuthClient(
         foreach (var singleId in ids)
         {
             var escapedId = Uri.EscapeDataString(singleId);
-            using var deleteRequest = new HttpRequestMessage(HttpMethod.Delete, $"{ApiRoot}/webhooks/{escapedId}");
-            deleteRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            using var response = await http.SendAsync(deleteRequest, ct);
+            using var response = await SendAuthorizedAsync(HttpMethod.Delete, $"{ApiRoot}/webhooks/{escapedId}", accessToken, ct);
             if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
             {
                 allSucceeded = false;
@@ -331,9 +323,7 @@ public sealed class SePayOAuthClient(
         List<(string Id, long BankAccountId)> existingMatchingIds,
         CancellationToken ct)
     {
-        using var accountsReq = new HttpRequestMessage(HttpMethod.Get, $"{ApiRoot}/bank-accounts?limit=100");
-        accountsReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var accountsResp = await http.SendAsync(accountsReq, ct);
+        using var accountsResp = await SendAuthorizedAsync(HttpMethod.Get, $"{ApiRoot}/bank-accounts?limit=100", accessToken, ct);
         if (!accountsResp.IsSuccessStatusCode)
         {
             return null;
@@ -348,28 +338,23 @@ public sealed class SePayOAuthClient(
         var registeredIds = new List<string>();
         foreach (var item in ExtractArray(accountsDoc.RootElement, "data", "bankaccounts"))
         {
-            if (item.ValueKind != JsonValueKind.Object || TryGetBoolOrIntFlag(item, "active") == false)
+            if (item.ValueKind != JsonValueKind.Object || SePayJsonParsing.TryGetBoolOrIntFlag(item, "active") == false)
             {
                 continue;
             }
 
-            var bankAccountId = ReadVnd(item, "id");
+            var bankAccountId = SePayJsonParsing.ReadVnd(item, "id");
             if (bankAccountId <= 0)
             {
                 continue;
             }
 
-            var accountPayload = CreateAccountWebhookPayload(bankAccountId, webhookUrl, webhookApiKey);
+            var accountPayload = BuildWebhookPayload(webhookUrl, webhookApiKey, bankAccountId);
             var existingForAccount = existingMatchingIds.FirstOrDefault(x => x.BankAccountId == bankAccountId);
             if (!string.IsNullOrWhiteSpace(existingForAccount.Id))
             {
                 var escapedId = Uri.EscapeDataString(existingForAccount.Id);
-                using var patchReq = new HttpRequestMessage(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}")
-                {
-                    Content = JsonContent.Create(accountPayload)
-                };
-                patchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-                using var patchResp = await http.SendAsync(patchReq, ct);
+                using var patchResp = await SendAuthorizedAsync(HttpMethod.Patch, $"{ApiRoot}/webhooks/{escapedId}", accessToken, ct, accountPayload);
                 if (patchResp.IsSuccessStatusCode)
                 {
                     registeredIds.Add(existingForAccount.Id);
@@ -377,28 +362,19 @@ public sealed class SePayOAuthClient(
                 }
             }
 
-            using var postReq = new HttpRequestMessage(HttpMethod.Post, $"{ApiRoot}/webhooks")
-            {
-                Content = JsonContent.Create(accountPayload)
-            };
-            postReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            using var postResp = await http.SendAsync(postReq, ct);
+            using var postResp = await SendAuthorizedAsync(HttpMethod.Post, $"{ApiRoot}/webhooks", accessToken, ct, accountPayload);
             if (!postResp.IsSuccessStatusCode)
             {
                 logger?.LogWarning(
                     "SePay POST /webhooks (bank_account_id={BankAccountId}) returned HTTP {StatusCode}{Excerpt}",
                     bankAccountId,
                     (int)postResp.StatusCode,
-                    await ReadErrorExcerptAsync(postResp, ct));
+                    await HttpResponseErrorReader.ReadExcerptAsync(postResp, ct));
                 continue;
             }
 
             using var createdDoc = await postResp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
-            var createdId = createdDoc is null
-                ? null
-                : (createdDoc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
-                    ? ReadId(data, "id")
-                    : ReadId(createdDoc.RootElement, "id"));
+            var createdId = ReadCreatedWebhookId(createdDoc);
             if (!string.IsNullOrWhiteSpace(createdId))
             {
                 registeredIds.Add(createdId);
@@ -408,35 +384,47 @@ public sealed class SePayOAuthClient(
         return registeredIds.Count > 0 ? string.Join(",", registeredIds) : null;
     }
 
-    private static object CreateAllBanksWebhookPayload(string webhookUrl, string webhookApiKey) => new
+    private static string? ReadCreatedWebhookId(JsonDocument? createdDoc)
     {
-        name = "Pumo Personal Finance Sync",
-        webhook_url = webhookUrl,
-        event_type = "All",
-        bank_mode = "all",
-        authen_type = "Api_Key",
-        api_key = webhookApiKey,
-        request_content_type = "Json",
-        is_verify_payment = 0,
-        skip_if_no_code = 0,
-        only_va = 0,
-        active = 1
-    };
+        if (createdDoc is null)
+        {
+            return null;
+        }
 
-    private static object CreateAccountWebhookPayload(long bankAccountId, string webhookUrl, string webhookApiKey) => new
+        return createdDoc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+            ? SePayJsonParsing.ReadId(data, "id")
+            : SePayJsonParsing.ReadId(createdDoc.RootElement, "id");
+    }
+
+    private static Dictionary<string, object> BuildWebhookPayload(
+        string webhookUrl,
+        string webhookApiKey,
+        long? bankAccountId = null)
     {
-        bank_account_id = bankAccountId,
-        name = "Pumo Personal Finance Sync",
-        webhook_url = webhookUrl,
-        event_type = "All",
-        authen_type = "Api_Key",
-        api_key = webhookApiKey,
-        request_content_type = "Json",
-        is_verify_payment = 0,
-        skip_if_no_code = 0,
-        only_va = 0,
-        active = 1
-    };
+        var payload = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["name"] = "Pumo Personal Finance Sync",
+            ["webhook_url"] = webhookUrl,
+            ["event_type"] = "All",
+            ["authen_type"] = "Api_Key",
+            ["api_key"] = webhookApiKey,
+            ["request_content_type"] = "Json",
+            ["is_verify_payment"] = 0,
+            ["skip_if_no_code"] = 0,
+            ["only_va"] = 0,
+            ["active"] = 1
+        };
+        if (bankAccountId is long id)
+        {
+            payload["bank_account_id"] = id;
+        }
+        else
+        {
+            payload["bank_mode"] = "all";
+        }
+
+        return payload;
+    }
 
     private async Task<OAuthTokenSet> RequestTokensAsync(Dictionary<string, string> form, CancellationToken ct)
     {
@@ -444,10 +432,10 @@ public sealed class SePayOAuthClient(
         {
             Content = new FormUrlEncodedContent(form)
         };
-        using var response = await http.SendAsync(request, ct);
+        using var response = await SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
         {
-            var excerpt = await ReadErrorExcerptAsync(response, ct);
+            var excerpt = await HttpResponseErrorReader.ReadExcerptAsync(response, ct);
             throw new HttpRequestException($"SePay OAuth token endpoint failed with HTTP {(int)response.StatusCode}{excerpt}");
         }
 
@@ -458,19 +446,19 @@ public sealed class SePayOAuthClient(
             ? nested
             : doc.RootElement;
 
-        var accessToken = ReadString(root, "access_token");
+        var accessToken = SePayJsonParsing.ReadString(root, "access_token");
         if (string.IsNullOrWhiteSpace(accessToken))
         {
             throw new HttpRequestException("SePay OAuth token response did not contain access_token.");
         }
 
-        var refreshToken = ReadString(root, "refresh_token");
-        var expiresIn = ReadVnd(root, "expires_in");
+        var refreshToken = SePayJsonParsing.ReadString(root, "refresh_token");
+        var expiresIn = SePayJsonParsing.ReadVnd(root, "expires_in");
         var expiresAt = clock.GetUtcNow().AddSeconds(expiresIn > 0 ? expiresIn : 3600);
         return new OAuthTokenSet(accessToken, refreshToken, expiresAt);
     }
 
-    private static IEnumerable<JsonElement> ExtractArray(JsonElement root, string primary, string fallback)
+    private static JsonElement.ArrayEnumerator ExtractArray(JsonElement root, string primary, string fallback)
     {
         if (root.ValueKind == JsonValueKind.Array)
         {
@@ -490,18 +478,57 @@ public sealed class SePayOAuthClient(
             }
         }
 
-        return [];
+        return default;
+    }
+
+    private async Task<HttpResponseMessage> SendAuthorizedAsync(
+        HttpMethod method,
+        string url,
+        string accessToken,
+        CancellationToken ct,
+        object? jsonBody = null)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (jsonBody is not null)
+        {
+            request.Content = JsonContent.Create(jsonBody);
+        }
+
+        return await SendAsync(request, ct);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.Headers.UserAgent.Count == 0 && http.DefaultRequestHeaders.UserAgent.Count == 0)
+        {
+            request.Headers.UserAgent.ParseAdd(DefaultUserAgent);
+        }
+
+        if (request.Headers.Accept.Count == 0 && http.DefaultRequestHeaders.Accept.Count == 0)
+        {
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        }
+
+        try
+        {
+            return await http.SendAsync(request, ct);
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            throw new HttpRequestException("SePay upstream request failed or timed out.", error);
+        }
     }
 
     private static bool TryParseAccount(JsonElement item, DateTimeOffset fallbackAsOf, out LinkedAccount account)
     {
         account = default!;
-        if (item.ValueKind != JsonValueKind.Object || TryGetBoolOrIntFlag(item, "active") == false)
+        if (item.ValueKind != JsonValueKind.Object || SePayJsonParsing.TryGetBoolOrIntFlag(item, "active") == false)
         {
             return false;
         }
 
-        var accountNumber = ReadString(item, "account_number");
+        var accountNumber = SePayJsonParsing.ReadString(item, "account_number");
         if (string.IsNullOrWhiteSpace(accountNumber))
         {
             return false;
@@ -510,15 +537,15 @@ public sealed class SePayOAuthClient(
         string? nestedBank = null;
         if (item.TryGetProperty("bank", out var bankObj) && bankObj.ValueKind == JsonValueKind.Object)
         {
-            nestedBank = ReadString(bankObj, "short_name") ?? ReadString(bankObj, "full_name");
+            nestedBank = SePayJsonParsing.ReadString(bankObj, "short_name") ?? SePayJsonParsing.ReadString(bankObj, "full_name");
         }
 
         var bankName = nestedBank
-            ?? ReadString(item, "bank_short_name")
-            ?? ReadString(item, "bank_brand_name")
-            ?? ReadString(item, "name")
+            ?? SePayJsonParsing.ReadString(item, "bank_short_name")
+            ?? SePayJsonParsing.ReadString(item, "bank_brand_name")
+            ?? SePayJsonParsing.ReadString(item, "name")
             ?? "Ngân hàng";
-        var label = ReadString(item, "label");
+        var label = SePayJsonParsing.ReadString(item, "label");
         var displayName = !string.IsNullOrWhiteSpace(label)
             ? $"{bankName} · {label}"
             : $"{bankName} · {accountNumber}";
@@ -527,8 +554,8 @@ public sealed class SePayOAuthClient(
             displayName = displayName[..80].TrimEnd();
         }
 
-        var asOf = TryParseVietnamTimestamp(
-            ReadString(item, "last_transaction") ?? ReadString(item, "last_transaction_date"),
+        var asOf = SePayJsonParsing.TryParseVietnamTimestamp(
+            SePayJsonParsing.ReadString(item, "last_transaction") ?? SePayJsonParsing.ReadString(item, "last_transaction_date"),
             out var parsedAsOf)
             ? parsedAsOf
             : fallbackAsOf;
@@ -545,37 +572,37 @@ public sealed class SePayOAuthClient(
             return false;
         }
 
-        var rawId = ReadId(item, "id");
+        var rawId = SePayJsonParsing.ReadId(item, "id");
         if (string.IsNullOrWhiteSpace(rawId))
         {
             return false;
         }
 
-        var subAccount = ReadString(item, "sub_account") ?? ReadString(item, "subAccount");
+        var subAccount = SePayJsonParsing.ReadString(item, "sub_account") ?? SePayJsonParsing.ReadString(item, "subAccount");
         var accountNumber = !string.IsNullOrWhiteSpace(fallbackAccountNumber) &&
                             string.Equals(subAccount, fallbackAccountNumber.Trim(), StringComparison.OrdinalIgnoreCase)
             ? fallbackAccountNumber.Trim()
-            : (ReadString(item, "account_number") ?? fallbackAccountNumber).Trim();
+            : (SePayJsonParsing.ReadString(item, "account_number") ?? fallbackAccountNumber).Trim();
         if (string.IsNullOrWhiteSpace(accountNumber))
         {
             return false;
         }
 
-        var amountIn = ReadVnd(item, "amount_in");
-        var amountOut = ReadVnd(item, "amount_out");
-        var transferType = ReadString(item, "transfer_type");
+        var amountIn = SePayJsonParsing.ReadVnd(item, "amount_in");
+        var amountOut = SePayJsonParsing.ReadVnd(item, "amount_out");
+        var transferType = SePayJsonParsing.ReadString(item, "transfer_type");
 
         bool isExpense;
         long amountVnd;
         if (string.Equals(transferType, "out", StringComparison.OrdinalIgnoreCase))
         {
             isExpense = true;
-            amountVnd = amountOut > 0 ? amountOut : ReadVnd(item, "transfer_amount");
+            amountVnd = amountOut > 0 ? amountOut : SePayJsonParsing.ReadVnd(item, "transfer_amount");
         }
         else if (string.Equals(transferType, "in", StringComparison.OrdinalIgnoreCase))
         {
             isExpense = false;
-            amountVnd = amountIn > 0 ? amountIn : ReadVnd(item, "transfer_amount");
+            amountVnd = amountIn > 0 ? amountIn : SePayJsonParsing.ReadVnd(item, "transfer_amount");
         }
         else if (amountOut > 0 && amountIn == 0)
         {
@@ -592,12 +619,12 @@ public sealed class SePayOAuthClient(
             return false;
         }
 
-        if (amountVnd <= 0 || !TryParseVietnamTimestamp(ReadString(item, "transaction_date"), out var occurredAt))
+        if (amountVnd <= 0 || !SePayJsonParsing.TryParseVietnamTimestamp(SePayJsonParsing.ReadString(item, "transaction_date"), out var occurredAt))
         {
             return false;
         }
 
-        var rawNote = ReadString(item, "transaction_content") ?? ReadString(item, "description");
+        var rawNote = SePayJsonParsing.ReadString(item, "transaction_content") ?? SePayJsonParsing.ReadString(item, "description");
         var note = string.IsNullOrWhiteSpace(rawNote)
             ? null
             : (rawNote.Length <= 200 ? rawNote : rawNote[..200]);
@@ -612,130 +639,5 @@ public sealed class SePayOAuthClient(
             note,
             HasAuthoritativeBalance: false);
         return true;
-    }
-
-    private static bool TryParseVietnamTimestamp(string? raw, out DateTimeOffset timestamp)
-    {
-        timestamp = default;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        var trimmed = raw.Trim();
-        if (DateTimeOffset.TryParse(
-                trimmed,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces,
-                out var explicitOffset) &&
-            (trimmed.EndsWith('Z') || trimmed.Contains('+', StringComparison.Ordinal) ||
-             (trimmed.Length > 19 && trimmed[19..].Contains('-', StringComparison.Ordinal))))
-        {
-            timestamp = explicitOffset;
-            return true;
-        }
-
-        if (DateTime.TryParseExact(trimmed, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
-        {
-            timestamp = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), VietnamOffset);
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string? ReadString(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString()?.Trim()
-            : null;
-
-    private static string? ReadId(JsonElement obj, string propertyName)
-    {
-        if (!obj.TryGetProperty(propertyName, out var prop))
-        {
-            return null;
-        }
-
-        return prop.ValueKind switch
-        {
-            JsonValueKind.String => prop.GetString()?.Trim(),
-            JsonValueKind.Number => prop.GetRawText(),
-            _ => null
-        };
-    }
-
-    private static bool? TryGetBoolOrIntFlag(JsonElement obj, string propertyName)
-    {
-        if (!obj.TryGetProperty(propertyName, out var prop))
-        {
-            return null;
-        }
-
-        return prop.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Number when prop.TryGetInt32(out var num) => num != 0,
-            JsonValueKind.String when prop.GetString() is { } text =>
-                text != "0" && !string.Equals(text, "false", StringComparison.OrdinalIgnoreCase),
-            _ => null
-        };
-    }
-
-    private static long ReadVnd(JsonElement obj, string propertyName) =>
-        TryReadNullableVnd(obj, propertyName, out var value) ? value : 0;
-
-    private static bool TryReadNullableVnd(JsonElement obj, string propertyName, out long value)
-    {
-        value = 0;
-        if (!obj.TryGetProperty(propertyName, out var prop) || prop.ValueKind == JsonValueKind.Null)
-        {
-            return false;
-        }
-
-        if (prop.ValueKind == JsonValueKind.Number)
-        {
-            if (prop.TryGetInt64(out var integer))
-            {
-                value = integer;
-                return true;
-            }
-
-            if (prop.TryGetDecimal(out var dec))
-            {
-                value = (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
-                return true;
-            }
-        }
-        else if (prop.ValueKind == JsonValueKind.String)
-        {
-            var text = prop.GetString()?.Trim();
-            if (!string.IsNullOrEmpty(text) &&
-                decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
-            {
-                value = (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static async Task<string> ReadErrorExcerptAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        try
-        {
-            var body = (await response.Content.ReadAsStringAsync(ct)).Trim();
-            if (string.IsNullOrEmpty(body))
-            {
-                return ".";
-            }
-
-            return $": {(body.Length > 300 ? body[..300] : body)}";
-        }
-        catch
-        {
-            return ".";
-        }
     }
 }

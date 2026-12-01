@@ -1,5 +1,6 @@
 // Purpose: Implement application use cases for inbox management, deduplicated publishing, email delivery and digests.
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks;
 using Pumo.Identity;
 using Pumo.Ledger;
@@ -15,7 +16,8 @@ public sealed class NotificationService(
     INotificationStore store,
     TimeProvider clock) : INotificationPublisher
 {
-    private const int NotificationLockNamespace = 23;
+    private static readonly NotificationKindValidator KindValidator = new();
+    private static readonly NotificationInputValidator InputValidator = new();
 
     /// <summary>Returns caller-owned notifications with bounded pagination.</summary>
     public Task<List<NotificationSummary>> ListAsync(Guid owner, int limit, int offset, CancellationToken ct = default) =>
@@ -37,10 +39,10 @@ public sealed class NotificationService(
     /// <summary>Updates the owner email preference and cancels queued deliveries when disabled.</summary>
     public Task SetPreferenceAsync(Guid owner, string kind, bool enabled, CancellationToken ct = default)
     {
-        new NotificationKindValidator().ValidateAndThrow(kind);
+        KindValidator.ValidateAndThrow(kind);
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(owner, NotificationLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.Notification, token);
             await store.UpsertPreferenceAsync(owner, kind, enabled, token);
         }, ct: ct);
     }
@@ -48,11 +50,74 @@ public sealed class NotificationService(
     /// <inheritdoc />
     public Task PublishAsync(NotificationRequest request, CancellationToken ct = default)
     {
-        new NotificationInputValidator().ValidateAndThrow(request);
+        InputValidator.ValidateAndThrow(request);
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(request.UserId, NotificationLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(request.UserId, AdvisoryLockNamespaces.Notification, token);
             await store.UpsertDeduplicatedNotificationAsync(request, clock.GetUtcNow(), token);
+        }, ct: ct);
+    }
+
+    /// <inheritdoc />
+    public async Task PublishBatchAsync(Guid userId, IReadOnlyList<NotificationRequest> requests, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var request in requests)
+        {
+            if (request.UserId != userId)
+            {
+                throw new ArgumentException("All batched notifications must belong to the same owner.", nameof(requests));
+            }
+
+            InputValidator.ValidateAndThrow(request);
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Notification, token);
+            var activeSnapshot = await store.GetActiveNotificationSnapshotAsync(userId, token);
+            var now = clock.GetUtcNow();
+            foreach (var request in requests)
+            {
+                if (activeSnapshot is not null)
+                {
+                    var combined = $"{request.Title}\n{request.Message}";
+                    if (!request.Active)
+                    {
+                        if (!activeSnapshot.Remove(request.DeduplicationKey))
+                        {
+                            continue;
+                        }
+                    }
+                    else if (activeSnapshot.TryGetValue(request.DeduplicationKey, out var existing) &&
+                             string.Equals(existing, combined, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    else
+                    {
+                        if (request.TargetType == "occurrence" && request.TargetId.HasValue)
+                        {
+                            var prefix = $"occurrence:{request.TargetId.Value}:";
+                            foreach (var staleKey in activeSnapshot.Keys
+                                         .Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && k != request.DeduplicationKey)
+                                         .ToArray())
+                            {
+                                activeSnapshot.Remove(staleKey);
+                            }
+                        }
+
+                        activeSnapshot[request.DeduplicationKey] = combined;
+                    }
+                }
+
+                await store.UpsertDeduplicatedNotificationAsync(request, now, token);
+            }
         }, ct: ct);
     }
 
@@ -60,7 +125,7 @@ public sealed class NotificationService(
     public Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, NotificationLockNamespace, token);
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Notification, token);
             await store.ResolveByTargetAsync(userId, targetType, targetId, token);
         }, ct: ct);
 
@@ -77,7 +142,8 @@ public sealed class EmailDeliveryProcessor(
     INotificationStore store,
     IEmailSender sender,
     IIdentityDirectory recipients,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<EmailDeliveryProcessor>? logger = null)
 {
     /// <summary>Leases and attempts one due email delivery, applying exponential backoff on transient failures.</summary>
     public async Task<bool> ProcessNextAsync(CancellationToken ct = default)
@@ -119,6 +185,14 @@ public sealed class EmailDeliveryProcessor(
         {
             status = claimed.Attempts >= 8 ? EmailDeliveryStatus.Failed : EmailDeliveryStatus.Pending;
             failure = error.GetType().Name;
+            var excerpt = error.Message.Length <= 300 ? error.Message : error.Message[..300];
+            logger?.LogWarning(
+                error,
+                "Email delivery {DeliveryId} failed on attempt {Attempt} ({ErrorType}): {Excerpt}",
+                deliveryId,
+                claimed.Attempts,
+                failure,
+                excerpt);
         }
 
         var completedAt = clock.GetUtcNow();
@@ -143,14 +217,29 @@ public sealed class UnclassifiedDigestProcessor(
     IUnitOfWork unitOfWork,
     ILedgerQueryFacade ledgerQueries,
     INotificationPublisher notifications,
-    TimeProvider clock)
+    TimeProvider clock,
+    INotificationStore? notificationStore = null)
 {
     /// <summary>Returns whether the current Vietnam business hour is within the post-09:00 daily digest window.</summary>
     public bool IsDigestWindowOpen => clock.GetUtcNow().ToOffset(BusinessCalendar.Offset).Hour >= 9;
 
-    /// <summary>Lists distinct wallet owners eligible for unclassified digest evaluation.</summary>
-    public Task<IReadOnlyList<Guid>> ListOwnersAsync(CancellationToken ct = default) =>
-        ledgerQueries.ListWalletOwnersAsync(ct);
+    /// <summary>Lists distinct wallet owners eligible for unclassified digest evaluation or stale notice resolution.</summary>
+    public async Task<IReadOnlyList<Guid>> ListOwnersAsync(CancellationToken ct = default)
+    {
+        var pendingOwners = await ledgerQueries.ListWalletOwnersAsync(ct);
+        if (notificationStore is null)
+        {
+            return pendingOwners;
+        }
+
+        var activeNoticeOwners = await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct);
+        if (activeNoticeOwners.Count == 0)
+        {
+            return pendingOwners;
+        }
+
+        return pendingOwners.Union(activeNoticeOwners).ToArray();
+    }
 
     /// <summary>Evaluates unclassified bank movements for a single wallet owner inside an isolated transaction.</summary>
     public Task ProcessOwnerAsync(Guid owner, CancellationToken ct = default)
@@ -163,7 +252,7 @@ public sealed class UnclassifiedDigestProcessor(
 
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(owner, 0, token);
+            await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.Owner, token);
             var count = await ledgerQueries.CountUnclassifiedEntriesAsync(owner, token);
             if (count == 0)
             {

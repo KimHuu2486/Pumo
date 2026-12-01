@@ -6,8 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Notifications;
@@ -21,11 +24,11 @@ public sealed class NotificationsDbContext(
     public DbSet<NotificationPreference> Preferences => Set<NotificationPreference>();
     public DbSet<EmailDelivery> Deliveries => Set<EmailDelivery>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        model.HasDefaultSchema("notifications");
+        modelBuilder.HasDefaultSchema("notifications");
 
-        var notification = model.Entity<Notification>().ToTable("notifications");
+        var notification = modelBuilder.Entity<Notification>().ToTable("notifications");
         notification.HasIndex(x => new { x.UserId, x.DeduplicationKey }).IsUnique();
         notification.HasIndex(x => new { x.UserId, x.CreatedAt });
         notification.Property(x => x.Kind).HasMaxLength(50);
@@ -34,10 +37,10 @@ public sealed class NotificationsDbContext(
         notification.Property(x => x.Message).HasMaxLength(2000);
         notification.Property(x => x.TargetType).HasMaxLength(50);
 
-        model.Entity<NotificationPreference>().ToTable("notification_preferences").HasKey(x => new { x.UserId, x.Kind });
-        model.Entity<NotificationPreference>().Property(x => x.Kind).HasMaxLength(50);
+        modelBuilder.Entity<NotificationPreference>().ToTable("notification_preferences").HasKey(x => new { x.UserId, x.Kind });
+        modelBuilder.Entity<NotificationPreference>().Property(x => x.Kind).HasMaxLength(50);
 
-        var delivery = model.Entity<EmailDelivery>().ToTable("email_deliveries");
+        var delivery = modelBuilder.Entity<EmailDelivery>().ToTable("email_deliveries");
         delivery.HasIndex(x => x.NotificationId).IsUnique();
         delivery.HasIndex(x => new { x.Status, x.NextAttemptAt });
         delivery.HasOne<Notification>().WithMany().HasForeignKey(x => x.NotificationId).OnDelete(DeleteBehavior.Restrict);
@@ -90,6 +93,22 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
                 AND n."UserId" = {ownerId} AND n."Kind" = {kind} AND d."Status" IN ('pending', 'failed')
                 """, ct);
         }
+    }
+
+    public async Task<Dictionary<string, string>?> GetActiveNotificationSnapshotAsync(Guid ownerId, CancellationToken ct)
+    {
+        var activeRows = await db.Notifications.AsNoTracking()
+            .Where(x => x.UserId == ownerId && x.ConditionActive)
+            .Select(x => new { x.DeduplicationKey, x.Title, x.Message })
+            .ToListAsync(ct);
+
+        var snapshot = new Dictionary<string, string>(activeRows.Count, StringComparer.Ordinal);
+        foreach (var row in activeRows)
+        {
+            snapshot[row.DeduplicationKey] = $"{row.Title}\n{row.Message}";
+        }
+
+        return snapshot;
     }
 
     public async Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
@@ -177,6 +196,13 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
             await CancelResolvedAsync(userId, ct);
         }
     }
+
+    public Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct) =>
+        db.Notifications.AsNoTracking()
+            .Where(x => x.TargetType == targetType && x.ConditionActive)
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync(ct);
 
     public Task<List<EmailDeliverySummary>> ListDeliveriesAsync(Guid ownerId, CancellationToken ct) =>
         (from d in db.Deliveries.AsNoTracking()
@@ -303,79 +329,93 @@ public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<Em
         var client = httpClients.CreateClient(HttpClientName);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var response = await client.SendAsync(request, timeout.Token);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        try
         {
-            var body = await response.Content.ReadAsStringAsync(timeout.Token);
-            var snippet = body.Length <= 300 ? body : body[..300];
-            throw new HttpRequestException($"Brevo email API failed with HTTP {(int)response.StatusCode}: {snippet}");
+            response = await client.SendAsync(request, timeout.Token);
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            throw new HttpRequestException("Brevo email API timed out or circuit is open.", error);
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                var excerpt = await HttpResponseErrorReader.ReadExcerptAsync(response, timeout.Token);
+                throw new HttpRequestException($"Brevo email API failed with HTTP {(int)response.StatusCode}{excerpt}");
+            }
         }
     }
 }
 
 /// <summary>Hosted background worker draining leased outbound email deliveries.</summary>
-public sealed class EmailDeliveryWorker(IServiceScopeFactory scopes, ILogger<EmailDeliveryWorker> logger) : BackgroundService
+public sealed class EmailDeliveryWorker(
+    IServiceScopeFactory scopes,
+    TimeProvider clock,
+    ILogger<EmailDeliveryWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
-        do
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10), clock);
+        try
         {
-            try
+            do
             {
-                for (var batch = 0; batch < 20; batch++)
+                try
                 {
-                    await using var scope = scopes.CreateAsyncScope();
-                    if (!await scope.ServiceProvider.GetRequiredService<EmailDeliveryProcessor>().ProcessNextAsync(stoppingToken))
+                    for (var batch = 0; batch < 20; batch++)
                     {
-                        break;
+                        await using var scope = scopes.CreateAsyncScope();
+                        if (!await scope.ServiceProvider.GetRequiredService<EmailDeliveryProcessor>().ProcessNextAsync(stoppingToken))
+                        {
+                            break;
+                        }
                     }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception error)
+                {
+                    logger.LogError(error, "Unable to process notification email deliveries.");
+                }
             }
-            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogError(error, "Unable to process notification email deliveries.");
-            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Graceful host shutdown.
+        }
     }
 }
 
 /// <summary>Hosted background worker generating daily unclassified transaction digests with per-owner fault isolation.</summary>
-public sealed class UnclassifiedDigestWorker(IServiceScopeFactory scopes, ILogger<UnclassifiedDigestWorker> logger) : BackgroundService
+public sealed class UnclassifiedDigestWorker(
+    IServiceScopeFactory scopes,
+    PostgresWorkerLeaderLock leaderLock,
+    TimeProvider clock,
+    ILogger<UnclassifiedDigestWorker> logger)
+    : LeaderPeriodicWorker(scopes, leaderLock, clock, logger, "worker:unclassified-digest", TimeSpan.FromMinutes(15))
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <inheritdoc />
+    protected override async ValueTask<bool> ShouldRunSweepAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        do
-        {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var processor = scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>();
-                if (processor.IsDigestWindowOpen)
-                {
-                    foreach (var owner in await processor.ListOwnersAsync(stoppingToken))
-                    {
-                        await using var ownerScope = scopes.CreateAsyncScope();
-                        try
-                        {
-                            await ownerScope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>()
-                                .ProcessOwnerAsync(owner, stoppingToken);
-                        }
-                        catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-                        {
-                            logger.LogError(error, "Unable to generate unclassified transaction digest for {Owner}.", owner);
-                        }
-                    }
-                }
-            }
-            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogError(error, "Unable to generate unclassified transaction summaries.");
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        await using var scope = Scopes.CreateAsyncScope();
+        return scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>().IsDigestWindowOpen;
+    }
+
+    /// <inheritdoc />
+    protected override async Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var owners = await services.GetRequiredService<UnclassifiedDigestProcessor>().ListOwnersAsync(stoppingToken);
+        await ExecutePerOwnerAsync(
+            owners,
+            (sp, owner, ct) => sp.GetRequiredService<UnclassifiedDigestProcessor>().ProcessOwnerAsync(owner, ct),
+            stoppingToken);
     }
 }
 
@@ -392,7 +432,15 @@ public static class NotificationsModule
         services.Configure<EmailOptions>(configuration.GetSection("Notifications:Email"));
         services.AddHttpClient(BrevoEmailSender.HttpClientName, client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Pumo-Api/1.0");
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        }).AddStandardResilienceHandler(options =>
+        {
+            options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(15);
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(15);
+            options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
+            // Non-idempotent transactional email POST: durable backoff retries are owned by EmailDeliveryProcessor.
+            options.Retry.ShouldHandle = _ => ValueTask.FromResult(false);
         });
         services.AddSingleton<IEmailSender, BrevoEmailSender>();
         services.AddHostedService<EmailDeliveryWorker>();
