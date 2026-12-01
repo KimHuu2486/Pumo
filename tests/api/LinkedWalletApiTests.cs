@@ -3,17 +3,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Pumo.Identity;
 using Pumo.Ledger;
 using Xunit;
 
 namespace Pumo.Api.Tests;
 
 /// <summary>Verifies Ledger workflows and connection behavior covered by LinkedWalletApiTests.</summary>
-public sealed class LinkedWalletApiTests : PostgresWorkflowTests
+public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
 {
     /// <summary>Verifies manual transaction on linked wallet is rejected without changing ledger.</summary>
     /// <returns>A task that completes after checking the workflow.</returns>
@@ -26,25 +24,23 @@ public sealed class LinkedWalletApiTests : PostgresWorkflowTests
         const string sourceWallets = "/api/v1/ledger/source-wallets";
         const long openingBalance = 50_000;
 
+        var accountId = await RegisterVerifiedUserAsync(email, "Linked Wallet", password);
         Guid linkedWalletId;
         Guid manualWalletId;
         Guid purposeWalletId;
         await using (var scope = services.CreateAsyncScope())
         {
-            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
-            var code = await verification.RequestCodeAsync(email, "Linked Wallet", password, false, default);
-            var account = await verification.ConfirmCodeAsync(email, code!.Code, null, false, default);
             var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
             var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
             var externalAccount = new LinkedAccount("test-bank-account", "XePay", openingBalance, clock.GetUtcNow());
-            linkedWalletId = (await bank.LinkAsync(account.Id, "xepay", externalAccount)).Id;
-            manualWalletId = (await wallets.CreateWalletAsync(account.Id, "Cash", openingBalance)).Id;
-            purposeWalletId = (await wallets.CreatePurposeAsync(account.Id, "Food")).Id;
+            linkedWalletId = (await bank.LinkAsync(accountId, "xepay", externalAccount)).Id;
+            manualWalletId = (await wallets.CreateWalletAsync(accountId, "Cash", openingBalance)).Id;
+            purposeWalletId = (await wallets.CreatePurposeAsync(accountId, "Food")).Id;
         }
 
-        await using var factory = CreateFactory();
+        await using var factory = CreateApiFactory();
         using var client = factory.CreateClient();
-        await LoginAsync(client, email, password);
+        await LoginApiClientAsync(client, email, password);
 
         var transaction = new
         {
@@ -85,24 +81,26 @@ public sealed class LinkedWalletApiTests : PostgresWorkflowTests
         const string transactions = "/api/v1/ledger/transactions";
         const string sourceWallets = "/api/v1/ledger/source-wallets";
         const long openingBalance = 50_000;
+        var accountId = await RegisterVerifiedUserAsync(email, "Two Sessions", password);
         Guid walletId;
         Guid purposeWalletId;
         await using (var scope = services.CreateAsyncScope())
         {
-            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
-            var code = await verification.RequestCodeAsync(email, "Two Sessions", password, false, default);
-            var account = await verification.ConfirmCodeAsync(email, code!.Code, null, false, default);
             var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
-            walletId = (await wallets.CreateWalletAsync(account.Id, "Cash", openingBalance)).Id;
-            purposeWalletId = (await wallets.CreatePurposeAsync(account.Id, "Food")).Id;
+            walletId = (await wallets.CreateWalletAsync(accountId, "Cash", openingBalance)).Id;
+            purposeWalletId = (await wallets.CreatePurposeAsync(accountId, "Food")).Id;
         }
 
         var externalAccount = new LinkedAccount("bank123", "XePay", openingBalance, clock.GetUtcNow());
-        await using var factory = CreateFactory(externalAccount);
+        await using var factory = CreateApiFactory(builder =>
+        {
+            builder.UseSetting("XePay:WebhookKey", new string('a', 64));
+            builder.ConfigureTestServices(s => s.AddSingleton<IBankGateway>(new TestBankGateway(externalAccount)));
+        });
         using var machineA = factory.CreateClient();
         using var machineB = factory.CreateClient();
-        var sessionA = await LoginAsync(machineA, email, password);
-        var sessionB = await LoginAsync(machineB, email, password);
+        var sessionA = await LoginApiClientAsync(machineA, email, password);
+        var sessionB = await LoginApiClientAsync(machineB, email, password);
         Assert.NotEqual(sessionA, sessionB);
 
         var staleWallet = Assert.Single((await machineB.GetFromJsonAsync<WalletSummary[]>(sourceWallets))!);
@@ -139,30 +137,6 @@ public sealed class LinkedWalletApiTests : PostgresWorkflowTests
         var refreshed = Assert.Single((await machineB.GetFromJsonAsync<WalletSummary[]>(sourceWallets))!);
         Assert.Equal("xepay", refreshed.Provider);
         Assert.Equal(openingBalance, refreshed.BalanceVnd);
-    }
-
-    private WebApplicationFactory<Program> CreateFactory(LinkedAccount? externalAccount = null) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:Pumo", testConnection);
-            builder.UseSetting("Identity:SigningKey", new string('z', 32));
-            builder.UseSetting("Logging:LogLevel:Default", "Warning");
-            if (externalAccount is not null)
-            {
-                builder.UseSetting("XePay:WebhookKey", new string('a', 64));
-                builder.ConfigureTestServices(services => services.AddSingleton<IBankGateway>(new TestBankGateway(externalAccount)));
-            }
-        });
-
-    private static async Task<string> LoginAsync(HttpClient client, string email, string password)
-    {
-        using var login = await client.PostAsJsonAsync("/api/v1/identity/login", new { email, password });
-        login.EnsureSuccessStatusCode();
-        var response = await login.Content.ReadFromJsonAsync<JsonElement>();
-        var token = response.GetProperty("accessToken").GetString()!;
-        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
-        return token;
     }
 
     private sealed class TestBankGateway(LinkedAccount account) : IBankGateway

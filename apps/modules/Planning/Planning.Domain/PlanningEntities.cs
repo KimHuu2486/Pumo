@@ -166,7 +166,7 @@ public sealed class Goal
             throw new PlanningRuleException("Kiểm tra tên và số tiền mục tiêu.");
         }
 
-        if (targetVnd.HasValue && (Int128)updatedTarget < (Int128)SavedVnd + SpentVnd)
+        if (targetVnd.HasValue && updatedTarget != TargetVnd && (Int128)updatedTarget < (Int128)SavedVnd + SpentVnd)
         {
             throw new PlanningRuleException("Hạn mức mục tiêu không được thấp hơn số tiền đã tích lũy và đã chi.");
         }

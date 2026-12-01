@@ -27,7 +27,6 @@ public interface IPlanningStore
     Task AddAutomaticGrantAsync(AutomaticGrant grant, CancellationToken ct);
 
     Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct);
-    Task<GoalSummary?> FindActiveGoalSummaryAsync(Guid userId, Guid goalId, CancellationToken ct);
     Task<List<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct);
     Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct);
     Task<Goal?> FindGoalAsync(Guid userId, Guid goalId, CancellationToken ct);
@@ -66,11 +65,10 @@ internal sealed class GoalInputValidator : AbstractValidator<GoalInput>
             .Must(name => name!.Trim().Length <= Goal.MaxNameLength).When(input => create || input.Name is not null);
         RuleFor(input => input.TargetVnd).NotNull().GreaterThan(Goal.TargetLowerBound).LessThanOrEqualTo(InputRules.MaxVnd)
             .When(input => create || input.TargetVnd.HasValue);
-        RuleFor(input => input.Color).Length(7).Matches("^#[0-9a-fA-F]{6}$")
+        RuleFor(input => input.Color).Must(InputRules.IsValidHexColor)
             .WithMessage("Màu phải có dạng #RRGGBB.")
             .When(input => input.Color is not null);
-        RuleFor(input => input.Icon)
-            .Must(icon => icon is "wallet" or "cash" or "bank" or "ewallet" or "food" or "shopping" or "home" or "travel" or "target")
+        RuleFor(input => input.Icon).Must(InputRules.IsValidAppearanceIcon)
             .WithMessage("Biểu tượng mục tiêu không hợp lệ.")
             .When(input => input.Icon is not null);
     }
@@ -100,15 +98,23 @@ internal sealed class AllocationInputValidator : AbstractValidator<AllocationInp
 
 internal sealed class BudgetPlanInputValidator : AbstractValidator<BudgetPlan>
 {
-    public BudgetPlanInputValidator(DateOnly today)
+    internal const string TodayContextKey = "Today";
+    private static readonly BudgetPlanRuleInputValidator RuleValidator = new();
+
+    public BudgetPlanInputValidator()
     {
-        RuleFor(plan => plan.EffectiveFrom).GreaterThanOrEqualTo(today)
+        RuleFor(plan => plan.EffectiveFrom)
+            .Must((_, effectiveFrom, context) =>
+                !context.RootContextData.TryGetValue(TodayContextKey, out var rawToday) ||
+                rawToday is not DateOnly today ||
+                effectiveFrom >= today)
+            .WithMessage("Ngày hiệu lực kế hoạch không được nhỏ hơn hôm nay.")
             .LessThan(new DateOnly(9998, 1, 1));
         RuleFor(plan => plan.Cadence).Must(cadence => cadence is "week" or "month");
         RuleFor(plan => plan.Items).NotNull();
         When(plan => plan.Items is not null, () =>
         {
-            RuleForEach(plan => plan.Items).NotNull().SetValidator(new BudgetPlanRuleInputValidator());
+            RuleForEach(plan => plan.Items).NotNull().SetValidator(RuleValidator);
             RuleFor(plan => plan.Items)
                 .Must(items => items.Where(item => item is not null).Select(item => item.TargetId).Distinct().Count() == items.Count)
                 .WithMessage("Mỗi đối tượng chỉ xuất hiện một lần trong kế hoạch.");

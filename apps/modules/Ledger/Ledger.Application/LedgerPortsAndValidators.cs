@@ -4,12 +4,19 @@ using Pumo.Shared.Validation;
 
 namespace Pumo.Ledger;
 
+/// <summary>Page of external bank movements together with a flag indicating whether provider pagination truncated older entries.</summary>
+public sealed record BankMovementPage(IReadOnlyList<BankMovement> Movements, bool IsTruncated = false);
+
 /// <summary>Provider-neutral gateway port for reading linked bank/e-wallet accounts and movements.</summary>
 public interface IBankGateway
 {
     Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct);
     Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct);
     Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct);
+
+    /// <summary>Lists movements together with provider pagination truncation metadata.</summary>
+    async Task<BankMovementPage> ListMovementPageAsync(string id, CancellationToken ct) =>
+        new(await ListMovementsAsync(id, ct), IsTruncated: false);
 }
 
 /// <summary>Development simulator port for provisioning demo accounts in XePay without coupling API to Infrastructure.</summary>
@@ -44,6 +51,11 @@ public interface ISePayOAuthClient
     Task<OAuthTokenSet> RefreshTokenAsync(string refreshToken, CancellationToken ct);
     Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(string accessToken, CancellationToken ct);
     Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct);
+
+    /// <summary>Lists SePay transactions together with whether the 500-item pagination ceiling was hit.</summary>
+    async Task<BankMovementPage> ListMovementPageAsync(string accessToken, string accountNumber, CancellationToken ct) =>
+        new(await ListMovementsAsync(accessToken, accountNumber, ct), IsTruncated: false);
+
     Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct);
     Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct);
 }
@@ -52,6 +64,7 @@ public interface ISePayOAuthClient
 public interface ILedgerStore
 {
     Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct);
+    Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct);
     Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct);
     Task RemoveBankConnectionAsync(BankConnection connection, CancellationToken ct);
 
@@ -72,11 +85,13 @@ public interface ILedgerStore
     Task<bool> SourceNameExistsAsync(Guid userId, string normalizedName, Guid? excludeWalletId, CancellationToken ct);
     Task<bool> PurposeNameExistsAsync(Guid userId, string normalizedName, Guid? excludeWalletId, CancellationToken ct);
     Task<bool> LinkedAccountOrNameExistsAsync(string provider, string providerAccountId, Guid userId, string normalizedName, Guid? excludeWalletId, CancellationToken ct);
-    Task<HashSet<string>> ListLinkedAccountIdsAsync(string provider, CancellationToken ct);
+    Task<HashSet<string>> FindLinkedAccountIdsAsync(string provider, IReadOnlyCollection<string> accountIds, CancellationToken ct);
     Task<Guid?> FindOwnerByLinkedAccountAsync(string provider, string providerAccountId, CancellationToken ct);
     Task<string?> FindLinkedAccountIdAsync(Guid userId, Guid walletId, string provider, CancellationToken ct);
 
     Task<SourceWallet?> FindSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct);
+    Task<List<SourceWallet>> ListActiveLinkedWalletsAsync(Guid userId, string provider, CancellationToken ct) =>
+        Task.FromResult<List<SourceWallet>>([]);
     Task<SourceWallet?> FindLinkedWalletByAccountAsync(string provider, string providerAccountId, CancellationToken ct);
     Task<Dictionary<Guid, SourceWallet>> FindManualWalletsByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
     Task<PurposeWallet?> FindPurposeWalletAsync(Guid userId, Guid purposeId, CancellationToken ct);
@@ -89,11 +104,11 @@ public interface ILedgerStore
     Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct);
     Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
     Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct);
+    Task<HashSet<string>> FindExistingProviderEventIdsAsync(Guid walletId, IReadOnlyCollection<string> providerEventIds, CancellationToken ct);
     Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct);
     Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct);
     Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct);
     Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct);
-    Task<List<SpendingGroup>> AggregateReportAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct);
     Task<List<SpendingGroup>> AggregateScopedReportAsync(
         Guid userId,
         DateTimeOffset fromUtc,
@@ -193,10 +208,9 @@ internal sealed class WalletAppearanceInputValidator : AbstractValidator<WalletA
 {
     public WalletAppearanceInputValidator()
     {
-        RuleFor(input => input.Color).NotEmpty().Length(7).Matches("^#[0-9a-fA-F]{6}$")
+        RuleFor(input => input.Color).Must(InputRules.IsValidHexColor)
             .WithMessage("Màu phải có dạng #RRGGBB.");
-        RuleFor(input => input.Icon)
-            .Must(icon => icon is "wallet" or "cash" or "bank" or "ewallet" or "food" or "shopping" or "home" or "travel" or "target")
+        RuleFor(input => input.Icon).Must(InputRules.IsValidAppearanceIcon)
             .WithMessage("Biểu tượng ví không hợp lệ.");
     }
 }

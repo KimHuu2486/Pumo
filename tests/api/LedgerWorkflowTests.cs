@@ -68,7 +68,7 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         var movement = new BankMovement("m1", "acct", 100, true, 900, clock.GetUtcNow(), null);
         await bank.ApplyMovementAsync("test", movement);
         Assert.Empty(await ledger.ListEntriesAsync(owner, 10, default));
-        Assert.Contains(account.Id, await bank.LinkedAccountIdsAsync("test"));
+        Assert.Contains(account.Id, await bank.FindLinkedAccountIdsAsync("test", [account.Id]));
         await wallets.RestoreAsync(owner, wallet.Id, null, default);
         Assert.Equal(0, await ledger.GetConfirmedBalanceAsync(owner));
         await Assert.ThrowsAsync<LedgerRuleException>(() => wallets.UnlinkAsync(owner, wallet.Id, account.Id, 1000, default));
@@ -104,7 +104,7 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         db.ChangeTracker.Clear();
         await Assert.ThrowsAsync<LedgerRuleException>(() => wallets.RestoreAsync(owner, wallet.Id, null, default));
         await scope.ServiceProvider.GetRequiredService<ILedgerStore>().ExpireArchivesAsync(clock.GetUtcNow().AddDays(-30), default);
-        Assert.DoesNotContain(account.Id, await bank.LinkedAccountIdsAsync("test"));
+        Assert.DoesNotContain(account.Id, await bank.FindLinkedAccountIdsAsync("test", [account.Id]));
         Assert.Equal("Ví đã xóa", Assert.Single(await wallets.ListWalletsAsync(owner)).Name);
         Assert.Single(await scope.ServiceProvider.GetRequiredService<LedgerService>().ListEntriesAsync(owner, 10, default));
     }
@@ -135,6 +135,17 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
             Assert.Null(entry.PurposeWalletId);
         });
         var wallets = await walletService.ListWalletsAsync(owner, default);
+        Assert.Equal(800, wallets.Single(wallet => wallet.Id == from.Id).BalanceVnd);
+        Assert.Equal(500, wallets.Single(wallet => wallet.Id == to.Id).BalanceVnd);
+
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        var outgoing = await db.Entries.SingleAsync(x => x.UserId == owner && x.RequestId == request);
+        outgoing.Remove();
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            transfers.TransferManualAsync(owner, request, from.Id, to.Id, 200, date, null, default));
+        Assert.Equal(2, await db.Entries.IgnoreQueryFilters().CountAsync(x => x.UserId == owner));
+        wallets = await walletService.ListWalletsAsync(owner, default);
         Assert.Equal(800, wallets.Single(wallet => wallet.Id == from.Id).BalanceVnd);
         Assert.Equal(500, wallets.Single(wallet => wallet.Id == to.Id).BalanceVnd);
     }
@@ -181,5 +192,116 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         Assert.Single(notices, x => x.Kind == NotificationKinds.BudgetNear);
         Assert.Single(notices, x => x.Kind == NotificationKinds.BudgetExceeded);
         Assert.False(notices.Single(x => x.Kind == NotificationKinds.BudgetNear).ConditionActive);
+
+        var batchPublisher = new BatchOnlyNotificationPublisher();
+        var handler = new FinancialNotificationEventHandler(
+            provider.GetRequiredService<PlanningService>(), provider.GetRequiredService<GoalService>(),
+            ledger, batchPublisher, clock);
+        await handler.HandleAsync(new FinancialStateChangedEvent(owner));
+        Assert.Equal(1, batchPublisher.BatchCalls);
+        Assert.Equal(3, batchPublisher.Requests.Count);
+        Assert.All(batchPublisher.Requests, request => Assert.Equal(owner, request.UserId));
+        Assert.Contains(batchPublisher.Requests, request => request.Kind == NotificationKinds.BudgetExceeded && request.Active);
+    }
+
+    /// <summary>Verifies replacing future plans preserves the plan effective today and removes superseded future versions.</summary>
+    [PostgresFact]
+    public async Task ReplacingFuturePlanPreservesTodaysPlan()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var planning = scope.ServiceProvider.GetRequiredService<PlanningService>();
+        var owner = Guid.NewGuid();
+        var today = BusinessCalendar.Today(clock);
+        await planning.SavePlanAsync(owner, new BudgetPlan(today, "week", []), today);
+        await planning.SavePlanAsync(owner, new BudgetPlan(today.AddDays(1), "month", []), today);
+        await planning.SavePlanAsync(owner, new BudgetPlan(today.AddDays(2), "week", []), today);
+
+        Assert.Equal(today, (await planning.GetPlanAsync(owner, today))!.EffectiveFrom);
+        Assert.Equal(today, (await planning.GetPlanAsync(owner, today.AddDays(1)))!.EffectiveFrom);
+        Assert.Equal(today.AddDays(2), (await planning.GetPlanAsync(owner, today.AddDays(2)))!.EffectiveFrom);
+        var db = scope.ServiceProvider.GetRequiredService<PlanningDbContext>();
+        Assert.Equal(2, await db.Plans.CountAsync(x => x.UserId == owner));
+    }
+
+    /// <summary>Verifies reclaiming accumulated savings larger than one monetary input uses valid audit chunks.</summary>
+    [PostgresFact]
+    public async Task SourceArchiveReclaimsLargeGoalSavingsInBoundedChunks()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var owner = Guid.NewGuid();
+        const long maxVnd = Pumo.Shared.Validation.InputRules.MaxVnd;
+        var goal = new Goal(Guid.NewGuid(), owner, "Accumulated savings", maxVnd);
+        goal.ChangeSavings(2 * maxVnd + 10);
+        var db = provider.GetRequiredService<PlanningDbContext>();
+        db.Goals.Add(goal);
+        await db.SaveChangesAsync();
+
+        var handler = new RebalanceOnSourceArchive(
+            provider.GetRequiredService<PlanningService>(), provider.GetRequiredService<GoalService>(),
+            provider.GetRequiredService<ILedgerQueryFacade>(), clock);
+        await handler.HandleAsync(new SourceWalletArchivedEvent(owner, Guid.NewGuid(), RemovedBalance: true));
+
+        Assert.Equal(0, goal.SavedVnd);
+        var movements = await db.GoalMovements.Where(x => x.GoalId == goal.Id).ToListAsync();
+        Assert.Equal(3, movements.Count);
+        Assert.All(movements, movement => Assert.InRange(movement.AmountVnd, -maxVnd, -1));
+        Assert.Equal(-(2 * maxVnd + 10), movements.Sum(x => x.AmountVnd));
+    }
+
+    /// <summary>Verifies the combined goal reservation sum can exceed Int64 without overflowing during rebalance.</summary>
+    [PostgresFact]
+    public async Task SourceArchiveRebalancesGoalTotalsBeyondInt64()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var owner = Guid.NewGuid();
+        var today = BusinessCalendar.Today(clock);
+        var first = new Goal(Guid.NewGuid(), owner, "First", Pumo.Shared.Validation.InputRules.MaxVnd);
+        var second = new Goal(Guid.NewGuid(), owner, "Second", Pumo.Shared.Validation.InputRules.MaxVnd);
+        first.ChangeSavings(long.MaxValue / 2 + 1);
+        second.ChangeSavings(long.MaxValue / 2 + 1);
+        var db = provider.GetRequiredService<PlanningDbContext>();
+        db.Goals.AddRange(first, second);
+        db.Periods.Add(new BudgetPeriod(Guid.NewGuid(), owner, today, today.AddDays(7)));
+        await db.SaveChangesAsync();
+
+        var handler = new RebalanceOnSourceArchive(
+            provider.GetRequiredService<PlanningService>(), provider.GetRequiredService<GoalService>(),
+            new MaximumBalanceLedger(), clock);
+        await handler.HandleAsync(new SourceWalletArchivedEvent(owner, Guid.NewGuid(), RemovedBalance: true));
+
+        Assert.Equal((Int128)long.MaxValue, (Int128)first.SavedVnd + second.SavedVnd);
+        Assert.Equal(-1, Assert.Single(await db.GoalMovements.Where(x => x.GoalId == first.Id || x.GoalId == second.Id)
+            .ToListAsync()).AmountVnd);
+    }
+
+    private sealed class MaximumBalanceLedger : StubLedgerQueryFacadeBase
+    {
+        /// <summary>Models a confirmed aggregate balance at the Int64 boundary.</summary>
+        public override Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult(long.MaxValue);
+    }
+
+    private sealed class BatchOnlyNotificationPublisher : INotificationPublisher
+    {
+        public int BatchCalls { get; private set; }
+        public IReadOnlyList<NotificationRequest> Requests { get; private set; } = [];
+
+        /// <summary>Rejects individual publication so the regression test detects a return to per-line calls.</summary>
+        public Task PublishAsync(NotificationRequest request, CancellationToken ct = default) =>
+            throw new InvalidOperationException("Financial notifications must use the batch API.");
+
+        /// <summary>Records the owner-scoped batch without touching the production notification store.</summary>
+        public Task PublishBatchAsync(Guid userId, IReadOnlyList<NotificationRequest> requests, CancellationToken ct = default)
+        {
+            BatchCalls++;
+            Requests = requests;
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Allows resolution of the owner's unclassified warning before threshold evaluation.</summary>
+        public Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 }
