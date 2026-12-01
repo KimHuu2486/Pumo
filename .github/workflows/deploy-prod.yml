@@ -4,6 +4,15 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Deployment scope (full runs CI + API + Web; web-only redeploys Static Web App)'
+        required: false
+        type: choice
+        default: 'full'
+        options:
+          - 'full'
+          - 'web-only'
 
 concurrency:
   group: deploy-production
@@ -12,11 +21,13 @@ concurrency:
 jobs:
   verify:
     name: Run CI quality gates
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'web-only' }}
     uses: ./.github/workflows/ci.yml
 
   api-prod:
     name: Build API image & deploy Azure Container App
     needs: verify
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'web-only' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -152,6 +163,12 @@ jobs:
   web-prod:
     name: Build Web & deploy Azure Static Web App
     needs: [verify, api-prod]
+    if: >-
+      ${{
+        always() && !cancelled() &&
+        (needs.verify.result == 'success' || (inputs.target == 'web-only' && needs.verify.result == 'skipped')) &&
+        (needs.api-prod.result == 'success' || (inputs.target == 'web-only' && needs.api-prod.result == 'skipped'))
+      }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -206,5 +223,20 @@ jobs:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
           action: 'upload'
           app_location: 'apps/web/dist'
-          deployment_environment: 'production'
           skip_app_build: true
+
+      - name: Smoke check https://pumo.uk serves newly built bundle
+        run: |
+          EXPECTED_BUNDLE=$(grep -oE '/assets/index-[^"]+\.js' apps/web/dist/index.html | head -n 1)
+          echo "Waiting for https://pumo.uk to serve ${EXPECTED_BUNDLE}..."
+          for attempt in $(seq 1 18); do
+            LIVE_HTML=$(curl --silent --show-error --max-time 10 "https://pumo.uk/?t=$(date +%s)" || true)
+            if printf '%s' "$LIVE_HTML" | grep -qF "$EXPECTED_BUNDLE"; then
+              echo "Verified https://pumo.uk is live with ${EXPECTED_BUNDLE}!"
+              exit 0
+            fi
+            echo "Attempt ${attempt}/18 has not propagated ${EXPECTED_BUNDLE} yet; retrying in 5s..."
+            sleep 5
+          done
+          echo "WARNING: https://pumo.uk did not reflect ${EXPECTED_BUNDLE} within 90s."
+          exit 1
