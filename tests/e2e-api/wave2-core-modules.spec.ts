@@ -308,7 +308,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     await resetMockAndClock(page, 'seeded');
     await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
     await expect(page).toHaveURL(/#\/overview/);
-    await page.goto('#/pumi');
+    await page.goto('#/pumi?demoTools=1');
 
     // U502 clarify when unclear (missing amount)
     await page.getByLabel('Yêu cầu của bạn').fill('mua một cái gì đó');
@@ -336,18 +336,31 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     await expect(page.getByText('3/15 lượt hôm nay')).toBeVisible();
 
     // U506 camera denial -> fallback to upload button cleanly
+    await page.evaluate(
+      /** Makes the browser refuse camera access. @returns Nothing. */ () => {
+        navigator.mediaDevices.getUserMedia =
+          /** Rejects like a denied permission prompt. @returns Rejected stream request. */ () =>
+            Promise.reject(new DOMException('denied', 'NotAllowedError'));
+      },
+    );
     await page
       .getByRole('button', { name: 'Chụp hóa đơn', exact: true })
       .click();
-    await page
-      .getByRole('button', {
+    await expect(
+      page.getByRole('button', { name: 'Mở camera', exact: true }),
+    ).toBeVisible();
+    // The URL above carries ?demoTools=1, which must stay inert in API mode.
+    await expect(
+      page.getByRole('button', {
         name: 'Mô phỏng từ chối / không camera',
         exact: true,
-      })
-      .click();
-    await expect(page.getByRole('alert')).toContainText(
-      'Camera không khả dụng',
-    );
+      }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
+    // A refused camera shows the fallback panel and, separately, the reason.
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Camera không khả dụng' }),
+    ).toBeVisible();
     await page
       .getByRole('button', { name: 'Chuyển sang tải ảnh', exact: true })
       .click();
@@ -561,5 +574,40 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     ).toBeVisible();
     await expect(page.getByText(/tiền vào 200\.000/)).toHaveCount(0);
     await expect(page.getByText(/01\/10\/2026/)).toHaveCount(0);
+  });
+
+  test('an unauthorized avatar download ends the session', /** Verifies a 401 from the avatar image request returns the user to sign-in. @param args Playwright fixtures. @returns Promise settling after the login form returns. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    const uploadStatus = await page.evaluate(
+      /** Stores a photo for the signed-in account so the shell has an image to download. @returns Upload status. */ async () => {
+        const form = new FormData();
+        const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
+        form.append('file', new Blob([png], { type: 'image/png' }), 'a.png');
+        const response = await fetch('/api/v1/identity/profile/avatar', {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem('pumo.api.token')}`,
+          },
+          body: form,
+        });
+        return response.status;
+      },
+    );
+    expect(uploadStatus).toBe(200);
+    await page.route(
+      '**/api/v1/identity/profile/avatar',
+      /** Rejects the image download as an expired session would. @param route Intercepted request. @returns Fulfillment. */ (
+        route,
+      ) => route.fulfill({ status: 401, body: '' }),
+    );
+
+    await page.reload();
+
+    await expect(page).toHaveURL(/#\/login/);
+    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   });
 });

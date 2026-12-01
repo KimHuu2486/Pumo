@@ -1,0 +1,124 @@
+/* Purpose: Style account photos, initial badges and the avatar crop dialog. */
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+}
+
+.avatar-34 {
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+}
+
+.avatar-44 {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+
+.avatar-96 {
+  width: 96px;
+  height: 96px;
+  font-size: 38px;
+}
+
+.avatar-initial {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* The legacy and popover rules size any avatar image to 42px, so the rendered size wins here. */
+.account-popover-header img.avatar-44 {
+  width: 44px;
+  height: 44px;
+}
+
+.avatar-trigger {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out);
+}
+
+.avatar-trigger:active {
+  transform: scale(0.94);
+}
+
+.avatar-dialog {
+  display: grid;
+  gap: 16px;
+}
+
+.avatar-current,
+.avatar-crop {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.avatar-crop-canvas {
+  width: 240px;
+  height: 240px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.avatar-crop-canvas:active {
+  cursor: grabbing;
+}
+
+.avatar-zoom {
+  width: 240px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.avatar-zoom input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--brand);
+}
+
+.avatar-pickers {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.avatar-take-photo {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .avatar-take-photo {
+    display: inline-flex;
+  }
+}
+
+.avatar-dialog .avatar-remove {
+  margin-right: auto;
+  color: var(--neg);
+}
+
+/* The Mod header hides the photo on narrow screens; the base .avatar display must not override that. */
+@media (max-width: 767px) {
+  .avatar.phase2-mod-avatar {
+    display: none;
+  }
+}

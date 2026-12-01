@@ -247,12 +247,37 @@ describe('ui-preferences', /** Verifies theme and reduced-motion behavior. @retu
     expect(parseUiPreferences('{not-json')).toEqual({
       theme: 'system',
       reducedMotion: false,
+      pumiLauncher: { visible: true, side: 'right', y: 1 },
     });
     expect(
       parseUiPreferences(JSON.stringify({ theme: 'neon', reducedMotion: 1 })),
     ).toEqual({
       theme: 'system',
       reducedMotion: false,
+      pumiLauncher: { visible: true, side: 'right', y: 1 },
+    });
+  });
+
+  it('migrates legacy preferences and clamps invalid pumiLauncher coordinates', /** Verifies default launcher values on legacy payloads and clamping of out-of-range fields. @returns No value. */ () => {
+    expect(
+      parseUiPreferences('{"theme":"dark","reducedMotion":false}'),
+    ).toEqual({
+      theme: 'dark',
+      reducedMotion: false,
+      pumiLauncher: { visible: true, side: 'right', y: 1 },
+    });
+    expect(
+      parseUiPreferences(
+        JSON.stringify({
+          theme: 'light',
+          reducedMotion: false,
+          pumiLauncher: { visible: true, side: 'top', y: 5 },
+        }),
+      ),
+    ).toEqual({
+      theme: 'light',
+      reducedMotion: false,
+      pumiLauncher: { visible: true, side: 'right', y: 1 },
     });
   });
 });

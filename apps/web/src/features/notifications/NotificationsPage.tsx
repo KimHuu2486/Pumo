@@ -152,10 +152,7 @@ export function NotificationsPage({
             <strong>Cài đặt nhận thêm thông báo qua Email</strong>
           </summary>
           <div className="history-disclosure-body">
-            <p className="caption">
-              Thông báo trong ứng dụng luôn được hiển thị. Bật các mục bạn muốn
-              nhận thêm qua email:
-            </p>
+            <p className="caption">Nhận thêm qua email</p>
             <div className="email-pref-grid">
               {preferences.map(
                 /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
@@ -206,8 +203,12 @@ export function NotificationsPage({
                     className={`phase2-badge ${item.read ? 'phase2-badge--closed' : ''}`}
                   >
                     {item.read ? 'Đã đọc' : 'Mới'}
-                    {!item.conditionActive ? ' · Đã xử lý' : ''}
                   </span>
+                  {!item.conditionActive && (
+                    <span className="phase2-badge phase2-badge--closed">
+                      Đã xử lý
+                    </span>
+                  )}
                   <small className="caption">
                     {item.createdOn.split('-').reverse().join('/')}
                   </small>

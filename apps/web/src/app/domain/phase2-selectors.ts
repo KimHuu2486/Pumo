@@ -90,6 +90,94 @@ export function getLedgerSummary(state: LedgerState) {
     shortfall: Math.max(reserved - assets, 0),
   };
 }
+export type AllocationItemId =
+  `purpose:${string}` | `goal:${string}` | 'other-reserved' | 'unallocated';
+export interface AllocationSegment {
+  id: AllocationItemId;
+  label: string;
+  color: string | null;
+  value: number;
+  limit?: number;
+  spent?: number;
+  parts?: { label: string; value: number }[];
+}
+/** Decompose total assets into allocation strip segments matching getLedgerSummary. @param state Ledger snapshot. @returns Ordered segments and summary totals. */
+export function getAllocationSegments(state: LedgerState): {
+  segments: AllocationSegment[];
+  reserved: number;
+  unallocated: number;
+  shortfall: number;
+  reservedShare: number;
+} {
+  const summary = getLedgerSummary(state);
+  const segments: AllocationSegment[] = [];
+  const otherParts: { label: string; value: number }[] = [];
+  for (const purpose of state.purposes) {
+    if (purpose.kind !== 'expense') continue;
+    const budget = getLedgerBudget(state, purpose.id);
+    if (purpose.active && purpose.status === 'active') {
+      segments.push({
+        id: `purpose:${purpose.id}`,
+        label: purpose.name,
+        color: purpose.color,
+        value: budget.remaining,
+        limit: budget.limit,
+        spent: budget.spent,
+      });
+    } else if (budget.remaining > 0) {
+      otherParts.push({
+        label: purpose.status === 'deleted' ? 'Ví đã xóa' : purpose.name,
+        value: budget.remaining,
+      });
+    }
+  }
+  for (const goal of state.goals) {
+    if (goal.status === 'active') {
+      segments.push({
+        id: `goal:${goal.id}`,
+        label: goal.name,
+        color: goal.color,
+        value: goal.held,
+      });
+    } else if (goal.held > 0) {
+      otherParts.push({ label: goal.name, value: goal.held });
+    }
+  }
+  if (state.legacyReservedGoalAmount > 0) {
+    otherParts.push({
+      label: 'Mục tiêu cũ',
+      value: state.legacyReservedGoalAmount,
+    });
+  }
+  if (otherParts.length > 0) {
+    let otherTotal = 0;
+    for (const part of otherParts) otherTotal += part.value;
+    segments.push({
+      id: 'other-reserved',
+      label: 'Khoản giữ khác',
+      color: null,
+      value: otherTotal,
+      parts: otherParts,
+    });
+  }
+  if (summary.unallocated > 0) {
+    segments.push({
+      id: 'unallocated',
+      label: 'Chưa phân bổ',
+      color: null,
+      value: summary.unallocated,
+    });
+  }
+  const denominator = summary.reserved + summary.unallocated;
+  const reservedShare = denominator > 0 ? summary.reserved / denominator : 0;
+  return {
+    segments,
+    reserved: summary.reserved,
+    unallocated: summary.unallocated,
+    shortfall: summary.shortfall,
+    reservedShare,
+  };
+}
 /** Filter ledger rows while preserving transfer history. @param state Ledger. @param filter Inclusive filters. @returns Newest rows first. */
 export function filterLedgerTransactions(
   state: LedgerState,

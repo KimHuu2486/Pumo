@@ -1,6 +1,7 @@
 /** Purpose: Render proportional expense segments and drill-down links. Input: live report. Output: accessible composition chart. */
 import type { JSX, MouseEvent } from 'react';
 import { formatMoney } from '../../app/domain/money';
+import { needsTexture, textureFlags } from '../../app/domain/palette';
 import { getReport } from '../../app/domain/prototype-selectors';
 type Report = ReturnType<typeof getReport>;
 interface CompositionProps {
@@ -13,6 +14,30 @@ export function ExpenseBreakdown({
   onPurpose,
 }: CompositionProps): JSX.Element {
   const circumference = 2 * Math.PI * 82;
+  const parts = [...report.breakdown].sort(
+    /** List the largest expense first. @param a First purpose. @param b Second purpose. @returns Sort order. */ (
+      a,
+      b,
+    ) => b.amount - a.amount,
+  );
+  const textured = textureFlags(
+    parts.map(
+      /** Read one arc color. @param part Purpose total. @returns Color. */ (
+        part,
+      ) => part.color,
+    ),
+  );
+  // On a ring the last arc also touches the first one.
+  const last = parts.length - 1;
+  if (
+    last > 1 &&
+    !textured[0] &&
+    !textured[last] &&
+    !textured[last - 1] &&
+    needsTexture(parts[last]!.color, parts[0]!.color)
+  ) {
+    textured[last] = true;
+  }
   /** Open transactions for the selected purpose. @param event Legend button event. @returns No value. */
   function drill(event: MouseEvent<HTMLButtonElement>): void {
     const purpose = event.currentTarget.dataset.purpose;
@@ -34,13 +59,24 @@ export function ExpenseBreakdown({
             role="img"
             aria-label={`Cơ cấu tổng chi ${formatMoney(report.expense)}`}
           >
-            {report.breakdown.map(
-              /** Draw one proportional expense arc. @param part Purpose total. @param index Segment position. @returns Ring segment. */ (
+            <defs>
+              <pattern
+                id="donut-stripes"
+                width="8"
+                height="8"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <rect className="donut-stripe" width="4" height="8" />
+              </pattern>
+            </defs>
+            {parts.map(
+              /** Draw one proportional expense arc, with stripes when it matches its neighbour. @param part Purpose total. @param index Segment position. @returns Ring segment. */ (
                 part,
                 index,
               ) => {
                 const share = part.amount / report.expense;
-                const start = report.breakdown
+                const start = parts
                   .slice(0, index)
                   .reduce(
                     /** Sum preceding arc proportions. @param sum Current proportion. @param item Preceding purpose. @returns Combined proportion. */ (
@@ -49,25 +85,33 @@ export function ExpenseBreakdown({
                     ) => sum + item.amount / report.expense,
                     0,
                   );
+                const arc = {
+                  cx: 120,
+                  cy: 110,
+                  r: 82,
+                  fill: 'none',
+                  strokeWidth: 34,
+                  strokeDasharray: `${share * circumference} ${circumference}`,
+                  strokeDashoffset: -start * circumference,
+                  transform: 'rotate(-90 120 110)',
+                };
                 return (
-                  <circle
-                    key={part.purposeId}
-                    cx="120"
-                    cy="110"
-                    r="82"
-                    fill="none"
-                    stroke={part.color}
-                    strokeWidth="34"
-                    strokeDasharray={`${share * circumference} ${circumference}`}
-                    strokeDashoffset={-start * circumference}
-                    transform="rotate(-90 120 110)"
-                  />
+                  <g key={part.purposeId}>
+                    <circle {...arc} stroke={part.color} />
+                    {textured[index] && (
+                      <circle
+                        {...arc}
+                        stroke="url(#donut-stripes)"
+                        data-texture="true"
+                      />
+                    )}
+                  </g>
                 );
               },
             )}
           </svg>
           <div className="composition-legend">
-            {report.breakdown.map(
+            {parts.map(
               /** Render keyboard-accessible purpose drill-down. @param part Purpose total. @param index Legend position. @returns Legend button. */ (
                 part,
                 index,
@@ -78,11 +122,11 @@ export function ExpenseBreakdown({
                   onClick={drill}
                 >
                   <span
-                    className="legend-number"
-                    style={{ background: part.color }}
-                  >
-                    {index + 1}
-                  </span>
+                    className="legend-dot"
+                    data-texture={textured[index] ? 'true' : undefined}
+                    style={{ backgroundColor: part.color }}
+                    aria-hidden="true"
+                  />
                   <span>
                     {part.name}
                     <small>

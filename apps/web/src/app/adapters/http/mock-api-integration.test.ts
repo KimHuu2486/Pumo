@@ -14,6 +14,12 @@ import {
   PostWriteRefreshError,
 } from '../../data/api-client';
 import { createHttpWorkspaceGateway } from './http-workspace-gateway';
+import {
+  deleteAvatar,
+  fetchAvatarBlob,
+  fetchProfile,
+  uploadAvatar,
+} from './identity-api';
 import { createXePayAccount, fetchXePayAccounts } from './ledger-api';
 import {
   fetchNotificationPreferences,
@@ -827,5 +833,42 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       remaining: 1,
     });
     await expect(fetchPumiDailyUsage(token)).rejects.toThrow(ApiError);
+  });
+
+  it('uploads, fetches and deletes account avatar via mock HTTP API', /** Verifies PUT/GET/DELETE /api/v1/identity/profile/avatar end-to-end against mock server. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    expect(await fetchAvatarBlob(token)).toBeNull();
+
+    const webpBytes = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      0x01, 0x02, 0x03, 0x04,
+    ]);
+    const uploaded = await uploadAvatar(
+      token,
+      new Blob([webpBytes], { type: 'image/webp' }),
+    );
+    expect(uploaded.avatarUpdatedAt).toBeTruthy();
+
+    const profile = await fetchProfile(token);
+    expect(profile.avatarUpdatedAt).toBe(uploaded.avatarUpdatedAt);
+
+    const downloaded = await fetchAvatarBlob(token);
+    expect(downloaded).not.toBeNull();
+    expect(new Uint8Array(await downloaded!.arrayBuffer())).toEqual(webpBytes);
+
+    await deleteAvatar(token);
+    expect(await fetchAvatarBlob(token)).toBeNull();
+    expect((await fetchProfile(token)).avatarUpdatedAt).toBeNull();
   });
 });

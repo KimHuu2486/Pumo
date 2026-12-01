@@ -139,7 +139,7 @@ export function InstallAppButton({
             void handleInstallClick()
         }
       >
-        📲 Cài ứng dụng Pumo
+        Cài ứng dụng Pumo
       </button>
       {statusMessage && (
         <p className="caption" role="status">

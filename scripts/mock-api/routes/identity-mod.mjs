@@ -23,6 +23,101 @@ const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RATE_WINDOW_MS = 15 * 60 * 1000;
 const OTP_MAX_REQUESTS = 3;
 const OTP_MAX_ATTEMPTS = 3;
+const MAX_AVATAR_BYTES = 131_072;
+
+/** Detects supported image MIME type from raw binary magic bytes.
+ * @param bytes Buffer containing image bytes.
+ * @returns Detected MIME type or null.
+ */
+function detectAvatarContentType(bytes) {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+/** Reads the multipart 'file' part bytes from an incoming Node HTTP request.
+ * @param req Incoming HTTP request.
+ * @returns Raw Buffer of the uploaded file part.
+ */
+async function readMultipartFile(req) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > 262_144) {
+      throw new MockHttpError(413, 'Ảnh vượt quá 128 KiB sau khi nén.');
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks);
+  const contentType = String(req.headers['content-type'] ?? '');
+  const boundaryMatch = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+  if (!boundaryMatch) {
+    return raw;
+  }
+  const boundary = Buffer.from(`--${boundaryMatch[1] ?? boundaryMatch[2]}`);
+  const headerSep = Buffer.from('\r\n\r\n');
+  let cursor = raw.indexOf(boundary);
+  while (cursor !== -1) {
+    const partStart = cursor + boundary.length;
+    if (raw[partStart] === 0x2d && raw[partStart + 1] === 0x2d) {
+      break;
+    }
+    const nextBoundary = raw.indexOf(boundary, partStart);
+    if (nextBoundary === -1) break;
+    const headerEnd = raw.indexOf(headerSep, partStart);
+    if (headerEnd !== -1 && headerEnd < nextBoundary) {
+      const headersText = raw.subarray(partStart, headerEnd).toString('utf8');
+      if (/name="file"/i.test(headersText)) {
+        // Trim trailing CRLF immediately before boundary
+        let bodyEnd = nextBoundary;
+        if (
+          bodyEnd >= 2 &&
+          raw[bodyEnd - 2] === 0x0d &&
+          raw[bodyEnd - 1] === 0x0a
+        ) {
+          bodyEnd -= 2;
+        }
+        return raw.subarray(headerEnd + 4, bodyEnd);
+      }
+    }
+    cursor = nextBoundary;
+  }
+  return Buffer.alloc(0);
+}
 
 /** Finds an account by normalized email address.
  * @param store Mock API store.
@@ -360,6 +455,71 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const body = await readJsonBody(req);
     auth.account.name = requireTrimmedText(body.name, 'name', 80, 'Họ tên');
     sendJson(res, 200, toAccountSummary(auth.account));
+    return true;
+  }
+
+  if (method === 'PUT' && pathname === '/api/v1/identity/profile/avatar') {
+    const auth = requireAuth(store, req);
+    const bytes = await readMultipartFile(req);
+    if (bytes.length > MAX_AVATAR_BYTES) {
+      throw new MockHttpError(413, 'Ảnh vượt quá 128 KiB sau khi nén.');
+    }
+    const contentType = detectAvatarContentType(bytes);
+    if (!contentType) {
+      throw new MockHttpError(415, 'Chọn ảnh JPG, PNG hoặc WebP.');
+    }
+    const updatedAt = store.nowIso();
+    store.avatars.set(auth.userId, { contentType, bytes, updatedAt });
+    auth.account.avatarUpdatedAt = updatedAt;
+    sendJson(res, 200, toAccountSummary(auth.account));
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/identity/profile/avatar') {
+    const auth = requireAuth(store, req);
+    const avatar = store.avatars.get(auth.userId);
+    if (!avatar) {
+      throw new MockHttpError(404, '');
+    }
+    const etag = `"${Date.parse(avatar.updatedAt)}"`;
+    const ifNoneMatch = String(req.headers['if-none-match'] ?? '');
+    if (
+      ifNoneMatch &&
+      ifNoneMatch
+        .split(',')
+        .map(
+          /** Normalizes one If-None-Match tag. @param tag Raw tag. @returns Normalized tag. */ (
+            tag,
+          ) => tag.trim().replace(/^W\//, ''),
+        )
+        .some(
+          /** Checks ETag match. @param tag Candidate tag. @returns Match flag. */ (
+            tag,
+          ) => tag === '*' || tag === etag,
+        )
+    ) {
+      res.writeHead(304, {
+        ETag: etag,
+        'Cache-Control': 'private, max-age=0, must-revalidate',
+      });
+      res.end();
+      return true;
+    }
+    res.writeHead(200, {
+      'Content-Type': avatar.contentType,
+      'Content-Length': String(avatar.bytes.length),
+      ETag: etag,
+      'Cache-Control': 'private, max-age=0, must-revalidate',
+    });
+    res.end(avatar.bytes);
+    return true;
+  }
+
+  if (method === 'DELETE' && pathname === '/api/v1/identity/profile/avatar') {
+    const auth = requireAuth(store, req);
+    store.avatars.delete(auth.userId);
+    auth.account.avatarUpdatedAt = null;
+    sendNoContent(res);
     return true;
   }
 

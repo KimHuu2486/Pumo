@@ -1,0 +1,170 @@
+/* Purpose: Style the shared main figure, secondary figures and their row on summary pages. */
+
+.figure-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px 40px;
+}
+
+.figure-row-main {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.figure-row-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+}
+
+.money-hero-label {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+
+/* The hero keeps its tier size and shrinks only when the amount cannot fit the column (container query units). */
+.money-hero-value {
+  --hero-size: 44px;
+  display: flex;
+  align-items: baseline;
+  gap: 0.08em;
+  margin: 2px 0 0;
+  font-size: min(var(--hero-size), calc(100cqi / var(--hero-ems)));
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.money-hero-digits {
+  font-size: 1em;
+}
+
+.money-hero-value .cur {
+  font-size: 0.42em;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+
+@media (min-width: 1000px) {
+  .money-hero-value {
+    --hero-size: 56px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .money-hero-value {
+    --hero-size: 64px;
+  }
+}
+
+@media (min-width: 1600px) {
+  .money-hero-value {
+    --hero-size: 72px;
+  }
+}
+
+.kpi-figure {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kpi-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+
+.kpi-value {
+  display: flex;
+  align-items: baseline;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.kpi-digits {
+  font-size: 18px;
+  color: var(--ink);
+}
+
+.kpi-sign--pos {
+  color: var(--pos);
+}
+
+.kpi-sign--neg {
+  color: var(--ink-2);
+}
+
+.kpi-value .cur {
+  margin-left: 0.12em;
+  font-size: 0.6em;
+  color: var(--ink-3);
+}
+
+.kpi-link {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--brand-text);
+}
+
+/* Below the desktop shell the secondary figures sit under the hero. */
+@media (max-width: 900px) {
+  .figure-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  /* Three equal columns; label, number and link rows line up across columns. */
+  .figure-row-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 8px;
+  }
+
+  .figure-row-kpis > .kpi-figure {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    justify-items: start;
+    align-content: start;
+  }
+
+  /* One figure per row when a number cannot fit its column (set by FigureRow). */
+  .figure-row-kpis[data-layout='list'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .figure-row-kpis[data-layout='list'] > .kpi-figure {
+    grid-row: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: baseline;
+    column-gap: 12px;
+  }
+
+  .figure-row-kpis[data-layout='list'] .kpi-value {
+    justify-self: end;
+  }
+
+  .figure-row-kpis[data-layout='list'] .kpi-link {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 480px) {
+  .kpi-value,
+  .kpi-digits {
+    font-size: 16px;
+  }
+}

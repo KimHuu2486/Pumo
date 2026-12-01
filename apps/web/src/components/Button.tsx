@@ -1,21 +1,14 @@
-/** Purpose: Render original icon assets and unavailable demo controls. Input: control props. Output: accessible controls. */
+/** Purpose: Render inline currentColor SVG icons and unavailable demo controls. Input: control props. Output: accessible controls. */
 import { useId } from 'react';
 import type { JSX, ReactNode } from 'react';
+import { SvgIcon } from './icons';
 interface IconProps {
   name: string;
   className?: string;
 }
-/** Render an original exported Figma icon. @param props Icon name and style. @returns Decorative image. */
+/** Render an inline currentColor SVG icon preserving the existing Icon signature. @param props Icon name and style. @returns Decorative SVG icon. */
 export function Icon({ name, className = '' }: IconProps): JSX.Element {
-  return (
-    <img
-      className={`icon ${className}`}
-      data-icon={name}
-      src={new URL(`../assets/icons/${name}.svg`, import.meta.url).href}
-      alt=""
-      aria-hidden="true"
-    />
-  );
+  return <SvgIcon name={name} className={className} />;
 }
 interface UnavailableProps {
   children: ReactNode;

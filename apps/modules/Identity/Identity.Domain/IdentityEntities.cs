@@ -6,6 +6,12 @@ namespace Pumo.Identity;
 /// <summary>Domain exception thrown when an Identity business rule or credential check fails.</summary>
 public sealed class IdentityRuleException(string message) : DomainRuleException(message);
 
+/// <summary>Domain exception thrown when an uploaded avatar exceeds the maximum allowed byte size.</summary>
+public sealed class AvatarTooLargeException(string message) : DomainRuleException(message);
+
+/// <summary>Domain exception thrown when uploaded avatar bytes do not match a supported image signature.</summary>
+public sealed class AvatarFormatException(string message) : DomainRuleException(message);
+
 /// <summary>Supported authorization roles in Pumo.</summary>
 public enum AccountRole
 {
@@ -184,4 +190,16 @@ public sealed class ModAction
     public bool Locked { get; set; }
     public string Reason { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Binary avatar image owned by one account with content type and update timestamp.</summary>
+public sealed class AccountAvatar
+{
+    public const int MaxBytes = 131_072;
+    public const int MaxDimension = 1024;
+
+    public Guid AccountId { get; set; }
+    public string ContentType { get; set; } = "";
+    public byte[] Image { get; set; } = [];
+    public DateTimeOffset UpdatedAt { get; set; }
 }

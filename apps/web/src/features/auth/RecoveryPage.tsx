@@ -127,7 +127,7 @@ export function RecoveryPage({
               }
             />
           </Field>
-          <p>Ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</p>
+
           <Field id="recovery-confirmation" label="Nhập lại mật khẩu">
             <input
               id="recovery-confirmation"

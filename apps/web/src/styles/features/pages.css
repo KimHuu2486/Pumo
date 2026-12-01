@@ -1,0 +1,150 @@
+/* Purpose: Apply design-system spacing and semantic colors to the screens that keep their layout: account, settings, recurring, reports and the Mod Portal. */
+
+/* Spec 5.2: blocks are separated by 16px. */
+.page-frame .account-page > .phase2-card,
+.page-frame .settings-page > .phase2-card {
+  margin: 0 0 var(--gap-section);
+}
+
+.session-device-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+/* Spec 5.1: spending uses the ink color; only income is tinted. */
+.recurring-row .recurring-amount {
+  color: var(--ink);
+}
+
+.recurring-row .recurring-amount.money-positive {
+  color: var(--pos);
+}
+
+.dialog-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+div.empty-notice {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+div.empty-notice p {
+  margin: 0;
+}
+
+/* The Mod header keeps only the sign-out action on phones. */
+@media (max-width: 767px) {
+  .header-controls .mod-user-chip {
+    display: none;
+  }
+}
+
+/* The mobile login mascot sits beside the heading without covering its text. */
+@media (max-width: 767px) {
+  .login-page .login-welcome h1 {
+    padding-right: 60px;
+    font-size: clamp(18px, 5.6vw, 22px);
+    line-height: 1.35;
+  }
+
+  .login-page .login-welcome > img {
+    width: 76px;
+    height: 94px;
+  }
+}
+
+/* Desktop tiers (spec 13.2): D1 stacks side panels under the main one, D2 and D3 split two to one. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .page-frame .overview-grid,
+  .page-frame .plan-grid,
+  .page-frame .report-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1280px) {
+  .page-frame .overview-grid,
+  .page-frame .plan-grid,
+  .page-frame .report-charts {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--gap-section);
+  }
+}
+
+/* D3 turns the recurring and pending lists into card grids. */
+@media (min-width: 1600px) {
+  .page-frame .recurring-list,
+  .page-frame .phase2-grid.pending-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+    align-items: start;
+  }
+
+  .page-frame .recurring-list > .phase2-empty,
+  .page-frame .pending-grid > .phase2-empty {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Expense legend: plain 10px color dots, striped like their matching ring segment (spec 13.4). */
+.composition-legend .legend-dot {
+  position: relative;
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+}
+
+.donut-stripe {
+  fill: color-mix(in srgb, var(--surface) 35%, transparent);
+}
+
+.composition-legend .legend-dot[data-texture='true'] {
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--surface) 35%, transparent) 0 2px,
+    transparent 2px 4px
+  );
+}
+
+/* Names and row subtitles wrap instead of being cut; a status chip drops under the name when needed. */
+.page-frame .overview-budget-name {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.page-frame .overview-budget-top strong {
+  overflow: visible;
+  white-space: normal;
+}
+
+.page-frame .overview-tx-list .recent-tx-row strong,
+.page-frame .overview-tx-list .recent-tx-row small,
+.page-frame .history-row-main strong,
+.page-frame .history-row-main small,
+.page-frame .overview-pumi-ask > span:first-child {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.page-frame .overview-pumi-ask {
+  padding-block: 4px;
+}
+
+/* An allocation history amount never breaks away from its currency mark. */
+.page-frame .history-summary-amount {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The compact sidebar leaves a short account email room to show whole. */
+.application.app-shell .sidebar-foot .account-button {
+  gap: 8px;
+  padding-inline: 4px;
+}

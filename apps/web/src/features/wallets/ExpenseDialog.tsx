@@ -16,6 +16,7 @@ import { useWorkspace } from '../../app/use-workspace';
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
+import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 
 type Errors = Record<string, string>;
 type EntryKind = 'expense' | 'income' | 'transfer';
@@ -140,7 +141,9 @@ export function ExpenseDialog({
       crypto.randomUUID(),
   );
   const pendingRef = useRef(false);
+  const segRef = useRef<HTMLDivElement>(null);
   const [revision] = useState(state.revision);
+  useSlidingIndicator(segRef, '[aria-selected="true"]', kind);
 
   const amount = previewAmount(draft.amount);
   const selectedSource = state.sources.find(
@@ -325,7 +328,7 @@ export function ExpenseDialog({
           note: draft.note.trim(),
         });
         onSuccess(
-          `Đã ghi khoản chi · Số dư mới ${formatMoney(getSourceBalance(next, draft.sourceId))}`,
+          `Đã ghi khoản chi. Số dư mới: ${formatMoney(getSourceBalance(next, draft.sourceId))}`,
         );
       } else if (kind === 'transfer') {
         const submitTime =
@@ -417,10 +420,16 @@ export function ExpenseDialog({
       <form noValidate onSubmit={submit}>
         {isLedger && (
           <div
-            className="segmented-tabs"
+            ref={segRef}
+            className="dialog-segmented"
             role="tablist"
             aria-label="Loại giao dịch"
           >
+            <span
+              className="dialog-segmented-thumb"
+              data-sliding-indicator=""
+              aria-hidden="true"
+            />
             <button
               type="button"
               role="tab"
@@ -431,7 +440,7 @@ export function ExpenseDialog({
                   switchKind('expense')
               }
             >
-              Chi tiêu
+              Chi
             </button>
             <button
               type="button"
@@ -443,7 +452,7 @@ export function ExpenseDialog({
                   switchKind('income')
               }
             >
-              Thu nhập
+              Thu
             </button>
             <button
               type="button"
@@ -462,8 +471,13 @@ export function ExpenseDialog({
         )}
 
         <div className="form-grid">
-          <Field label="Số tiền" id="amount" error={errors.amount}>
-            <div className="money-input">
+          <Field
+            label="Số tiền"
+            id="amount"
+            error={errors.amount}
+            className="full"
+          >
+            <div className="money-input money-input--hero">
               <input
                 id="amount"
                 name="amount"
@@ -632,15 +646,20 @@ export function ExpenseDialog({
         </div>
 
         <div className="expense-preview" aria-live="polite">
-          <div>
-            <span>Số dư ví {selectedSource?.name ?? ''}</span>
-            <strong>{formatMoney(balance)}</strong>
-          </div>
-          <div>
-            <span>Số dư dự kiến sau lưu</span>
-            <strong className={nextBalance < 0 ? 'negative' : ''}>
-              {formatMoney(nextBalance)}
-            </strong>
+          <div className="expense-preview-line">
+            <span>
+              Số dư dự kiến sau khi lưu
+              {selectedSource ? ` (${selectedSource.name})` : ''}
+            </span>
+            <span className="expense-preview-flow">
+              <span className="expense-preview-before">
+                {formatMoney(balance)}
+              </span>
+              <span aria-hidden="true">→</span>
+              <strong className={nextBalance < 0 ? 'negative' : ''}>
+                {formatMoney(nextBalance)}
+              </strong>
+            </span>
           </div>
           {apiMode &&
             (kind === 'expense' || kind === 'transfer') &&

@@ -1,0 +1,264 @@
+/* Purpose: Style the two-mode cumulative CashflowChart, legend, SVG series, floating tooltip and collapsible data table. */
+
+.cashflow-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--pad-card);
+  min-width: 0;
+  box-shadow: none;
+}
+
+.cashflow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.cashflow-head h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cashflow-unit {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.cashflow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.cashflow-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cashflow-sw {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: var(--radius-chip);
+  background: var(--c);
+}
+
+.cashflow-sw-dash {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--line-strong);
+}
+
+.cashflow-stage {
+  position: relative;
+  margin-top: 4px;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.cashflow-stage:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+  border-radius: var(--radius-control);
+}
+
+.cashflow-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.cashflow-grid-line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.cashflow-axis-t {
+  fill: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cashflow-end-t {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cashflow-end-s {
+  font-size: 11px;
+  fill: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cashflow-limit {
+  stroke: var(--line-strong);
+  stroke-dasharray: 5 5;
+  stroke-width: 1.5;
+}
+
+.cashflow-future {
+  fill: var(--surface-2);
+  opacity: 0.6;
+}
+
+.cashflow-today-line {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.cashflow-ln {
+  fill: none;
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.cashflow-ln.is-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: cashflow-draw 1100ms var(--ease-out) 380ms forwards;
+}
+
+@keyframes cashflow-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.cashflow-area {
+  opacity: 0.1;
+}
+
+.cashflow-area.is-draw {
+  animation: cashflow-fade-in 600ms var(--ease-out) 900ms both;
+}
+
+@keyframes cashflow-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.cashflow-xh {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+}
+
+.cashflow-mk {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.cashflow-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  min-width: 190px;
+  max-width: 230px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.cashflow-tip strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cashflow-tip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cashflow-tip-row--cum {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+}
+
+.cashflow-tip-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: var(--radius-chip);
+  background: var(--c);
+}
+
+.cashflow-data {
+  margin-top: 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.cashflow-data summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 2px 4px;
+  border-radius: var(--radius-chip);
+  color: var(--ink-2);
+}
+
+.cashflow-data summary:hover {
+  color: var(--ink);
+}
+
+.cashflow-table-scroll {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.cashflow-data table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.cashflow-data th,
+.cashflow-data td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cashflow-data th:first-child,
+.cashflow-data td:first-child {
+  text-align: left;
+}
+
+.cashflow-data th {
+  color: var(--ink-3);
+  font-weight: 500;
+}

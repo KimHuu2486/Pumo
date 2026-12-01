@@ -1,5 +1,14 @@
 /** Purpose: Coordinate role-guarded routing, SPA page titles, lazy feature loading and global workspace dialogs. */
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { JSX, ReactNode } from 'react';
 import { AppShell } from '../../components/AppShell';
 import { Modal } from '../../components/Modal';
@@ -11,17 +20,23 @@ import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
 import { ReportsPage } from '../../features/reports/ReportsPage';
 import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
 import { apiMode } from '../data/api-client';
+import { resolveDemoTools } from '../platform/demo-tools';
 import type { TestScenario } from '../data/phase2-test-fixtures';
 import {
   projectModWorkspace,
   selectModWorkspace,
 } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
-import { isRoute, navigate } from '../hash-router';
+import {
+  getLastProgrammaticNavigateAt,
+  isRoute,
+  navigate,
+} from '../hash-router';
 import { resolveRootRoute } from '../portal-host';
 import { useHashRoute } from '../use-hash-route';
 import { useWorkspace } from '../use-workspace';
 import { LogoutScopeDialog, ResetSandboxDialog } from './GlobalDialogs';
+import { scrollActionOnNavigate } from './scroll-policy';
 
 const RegistrationPage = lazy(
   /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
@@ -192,13 +207,7 @@ export function PumoApplication(): JSX.Element {
             : 'Chưa thể tải dữ liệu'}
         </h1>
         <p role="alert">{workspace.error}</p>
-        {apiMode && (
-          <p className="muted">
-            {isPostLoginFailure
-              ? 'Phiên đăng nhập của bạn đã được lưu. Bấm "Thử lại" để chỉ tải lại dữ liệu mà không cần gửi lại yêu cầu đăng nhập.'
-              : 'Bấm "Thử lại" để tải lại dữ liệu bằng phiên hiện có, hoặc xóa phiên cục bộ để quay về trang đăng nhập.'}
-          </p>
-        )}
+
         <div>
           <button
             className="primary"
@@ -308,10 +317,75 @@ export function PumoApplication(): JSX.Element {
 function PumoRoutes(): JSX.Element {
   const workspace = useWorkspace();
   const route = useHashRoute();
+  const prevPathRef = useRef<string | null>(null);
+  const lastLinkClickAtRef = useRef(0);
+  const isHistoryNavRef = useRef(false);
 
   useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
+    /** Tracks anchor link clicks and popstate events to distinguish browser Back/Forward history navigation from in-app links. @returns Cleanup removing listeners. */ () => {
+      /** Records timestamp when a hash link is clicked. @param event Document click event. @returns Nothing. */
+      function handleClick(event: MouseEvent): void {
+        const target = event.target;
+        if (target instanceof Element && target.closest('a[href^="#"]')) {
+          lastLinkClickAtRef.current = Date.now();
+        }
+      }
+      /** Flags history navigation when popstate fires without a recent intentional link click or navigate() call. @returns Nothing. */
+      function handlePopState(): void {
+        const now = Date.now();
+        const intentional =
+          now - lastLinkClickAtRef.current < 250 ||
+          now - getLastProgrammaticNavigateAt() < 250;
+        isHistoryNavRef.current = !intentional;
+      }
+      document.addEventListener('click', handleClick, true);
+      window.addEventListener('popstate', handlePopState);
+      return /** Removes click and popstate listeners. @returns Nothing. */ () => {
+        document.removeEventListener('click', handleClick, true);
+        window.removeEventListener('popstate', handlePopState);
+      };
+    },
+    [],
+  );
+
+  useLayoutEffect(
+    /** Updates document title and applies route scroll policy before paint whenever the active path changes. @returns Nothing. */ () => {
       document.title = pageTitleForPath(route.path);
+      const action = scrollActionOnNavigate(
+        prevPathRef.current,
+        route.path,
+        isHistoryNavRef.current,
+      );
+      prevPathRef.current = route.path;
+      isHistoryNavRef.current = false;
+
+      if (action === 'top') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (action === 'tabs') {
+        requestAnimationFrame(
+          /** Scrolls just enough to reveal the page tab bar when it is scrolled above the viewport top edge. @returns Nothing. */ () => {
+            const tabRow =
+              document.querySelector<HTMLElement>('[data-page-tabs]');
+            if (!tabRow) {
+              return;
+            }
+            const topBar = document.querySelector<HTMLElement>(
+              '.mobile-top-bar, .app-header',
+            );
+            const topOffset =
+              topBar && getComputedStyle(topBar).display !== 'none'
+                ? topBar.getBoundingClientRect().bottom
+                : 0;
+            const rect = tabRow.getBoundingClientRect();
+            if (rect.top < topOffset) {
+              window.scrollTo({
+                top: Math.max(0, window.scrollY + rect.top - topOffset),
+                behavior: 'auto',
+              });
+            }
+          },
+        );
+      }
     },
     [route.path],
   );
@@ -324,7 +398,11 @@ function PumoRoutes(): JSX.Element {
           : 'guest'
       }
     >
-      <GuardedRouteView key={route.key} path={route.path} query={route.query} />
+      <GuardedRouteView
+        routeKey={route.key}
+        path={route.path}
+        query={route.query}
+      />
     </PumiChatProvider>
   );
 }
@@ -333,9 +411,11 @@ function PumoRoutes(): JSX.Element {
  * @returns Rendered interface.
  */
 function GuardedRouteView({
+  routeKey,
   path,
   query,
 }: {
+  routeKey: string;
   path: string;
   query: URLSearchParams;
 }): JSX.Element {
@@ -354,20 +434,52 @@ function GuardedRouteView({
     dispatchRecurring,
   } = useWorkspace();
 
-  const [dialog, setDialog] = useState<
-    'expense' | 'allocation' | 'reset' | 'logout' | null
-  >(
-    path === '/budgets' && query.get('action') === 'allocate'
-      ? 'allocation'
-      : null,
-  );
-  const [allocationTargetId, setAllocationTargetId] = useState<
-    string | undefined
-  >(query.get('purposeId') ?? undefined);
-  const [notice, setNotice] = useState('');
+  const [routeDialog, setRouteDialog] = useState<{
+    routeKey: string;
+    dialog: 'expense' | 'allocation' | 'reset' | 'logout' | null;
+    allocationTargetId?: string;
+  } | null>(null);
+  const [routeNotice, setRouteNotice] = useState<{
+    routeKey: string;
+    text: string;
+  }>({ routeKey: '', text: '' });
 
-  const testTools =
-    new URLSearchParams(location.search).get('demoTools') === '1';
+  const dialog =
+    routeDialog?.routeKey === routeKey
+      ? routeDialog.dialog
+      : path === '/budgets' && query.get('action') === 'allocate'
+        ? 'allocation'
+        : null;
+  const allocationTargetId =
+    routeDialog?.routeKey === routeKey
+      ? routeDialog.allocationTargetId
+      : (query.get('purposeId') ?? undefined);
+  const notice = routeNotice.routeKey === routeKey ? routeNotice.text : '';
+
+  const setDialog = useCallback(
+    /** Sets the active workspace dialog scoped to the current routeKey. @param next Dialog identifier or null. @param targetId Optional purpose wallet ID for allocation dialog. @returns Nothing. */ (
+      next: 'expense' | 'allocation' | 'reset' | 'logout' | null,
+      targetId?: string,
+    ): void => {
+      setRouteDialog({
+        routeKey,
+        dialog: next,
+        allocationTargetId: targetId ?? query.get('purposeId') ?? undefined,
+      });
+    },
+    [query, routeKey],
+  );
+
+  const setNotice = useCallback(
+    /** Sets a transient status notice scoped to the current routeKey. @param text Notice message. @returns Nothing. */ (
+      text: string,
+    ): void => {
+      setRouteNotice({ routeKey, text });
+    },
+    [routeKey],
+  );
+
+  const testTools = resolveDemoTools(apiMode, [location.search, query]);
   const publicRoute =
     path === '/login' ||
     path === '/register' ||
@@ -432,7 +544,7 @@ function GuardedRouteView({
   const closeDialog = useCallback(
     /** Runs the callback for the current operation. @returns No value. */ () =>
       setDialog(null),
-    [],
+    [setDialog],
   );
 
   /** Opens expense.
@@ -449,8 +561,7 @@ function GuardedRouteView({
    */
   function openAllocation(purposeId?: string): void {
     setNotice('');
-    setAllocationTargetId(purposeId ?? query.get('purposeId') ?? undefined);
-    setDialog('allocation');
+    setDialog('allocation', purposeId ?? query.get('purposeId') ?? undefined);
   }
 
   /** Opens logout.
@@ -555,30 +666,41 @@ function GuardedRouteView({
   ) {
     if (path === '/register') {
       return (
-        <RegistrationPage
-          dispatch={dispatchAccount}
-          onBack={
-            /** Handles the back interaction. @returns No value. */ () =>
-              navigate('/login')
-          }
-        />
+        <Fragment key={routeKey}>
+          <RegistrationPage
+            dispatch={dispatchAccount}
+            onBack={
+              /** Handles the back interaction. @returns No value. */ () =>
+                navigate('/login')
+            }
+          />
+        </Fragment>
       );
     }
     if (path === '/recover' || path === '/recover-password') {
       return (
-        <RecoveryPage
-          dispatch={dispatchAccount}
-          onBack={
-            /** Handles the back interaction. @returns No value. */ () =>
-              navigate('/login')
-          }
-        />
+        <Fragment key={routeKey}>
+          <RecoveryPage
+            dispatch={dispatchAccount}
+            onBack={
+              /** Handles the back interaction. @returns No value. */ () =>
+                navigate('/login')
+            }
+          />
+        </Fragment>
       );
     }
     if (path === '/mod-portal') {
-      return <ModLoginPage dispatch={dispatchAccount} />;
+      return <ModLoginPage key={routeKey} dispatch={dispatchAccount} />;
     }
-    return <Phase2LoginPage dispatch={dispatchAccount} />;
+    return (
+      <Phase2LoginPage
+        // Keyed by path only: logout redirects change just the query and must not wipe what is being typed.
+        key={path}
+        dispatch={dispatchAccount}
+        testTools={testTools}
+      />
+    );
   }
 
   if (!account) {
@@ -627,7 +749,12 @@ function GuardedRouteView({
       <Suspense
         fallback={<main className="status-page">Đang mở Mod Portal…</main>}
       >
-        <ModShell account={account} path={path} dispatch={dispatchAccount}>
+        <ModShell
+          key={routeKey}
+          account={account}
+          path={path}
+          dispatch={dispatchAccount}
+        >
           {stale && (
             <p role="alert" className="warning stale-banner">
               <span>
@@ -675,6 +802,7 @@ function GuardedRouteView({
   if (path === '/overview') {
     page = (
       <OverviewPage
+        accountId={account.id}
         state={ledger}
         onExpense={openExpense}
         onAllocate={
@@ -775,6 +903,7 @@ function GuardedRouteView({
         query={query}
         onOpenBudget={handleOpenBudgetSuggestion}
         onOpenManual={openExpense}
+        testTools={testTools}
       />
     );
   } else {
@@ -790,7 +919,10 @@ function GuardedRouteView({
       onLogout={openLogout}
       testTools={testTools}
       phase2
-      avatarUrl={account.avatar}
+      account={account}
+      dispatchFinance={executeFinance}
+      dispatchRecurring={dispatchRecurring}
+      onOpenBudgetSuggestion={handleOpenBudgetSuggestion}
     >
       {stale && (
         <p role="alert" className="warning stale-banner">
@@ -816,12 +948,15 @@ function GuardedRouteView({
         <div className="success-notice" role="status">
           <span>{notice}</span>
           {notice.startsWith('Đã ghi') || notice.startsWith('Đã chuyển') ? (
-            <a href="#/wallets/transactions">Xem giao dịch →</a>
+            <a href="#/wallets/transactions">Xem giao dịch</a>
           ) : null}
         </div>
       )}
-      <Suspense fallback={<p className="feature-loading">Đang mở trang…</p>}>
-        {page}
+      <Suspense
+        key={routeKey}
+        fallback={<p className="feature-loading">Đang mở trang…</p>}
+      >
+        <div className="route-page-content">{page}</div>
       </Suspense>
       {dialog === 'expense' && (
         <ExpenseDialog

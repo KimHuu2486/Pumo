@@ -1,7 +1,8 @@
 /** Purpose: Encapsulate Identity & Moderation bounded-context HTTP API calls. */
-import { api } from '../../data/api-client';
+import { api, ApiError } from '../../data/api-client';
 import type { LocalAccount, ModAction } from '../../models/index';
 import { detectDeviceLabel } from '../../platform/device-label';
+import { resolveApiUrl } from '../../platform/runtime';
 
 const IDENTITY_BASE = '/api/v1/identity';
 const MOD_BASE = '/api/v1/mod';
@@ -14,6 +15,7 @@ export interface ApiProfileDto {
   locked: boolean;
   google?: boolean;
   hasPassword?: boolean;
+  avatarUpdatedAt?: string | null;
 }
 
 export interface ApiLoginResponse {
@@ -51,6 +53,7 @@ export function mapApiProfile(dto: ApiProfileDto): LocalAccount {
     password: null,
     hasPassword: dto.hasPassword ?? true,
     google: dto.google ?? false,
+    avatarUpdatedAt: dto.avatarUpdatedAt ?? null,
     sessionGeneration: 0,
     currency: 'VND',
     locale: 'vi',
@@ -219,6 +222,80 @@ export async function updateProfileName(
       name,
     }),
   );
+}
+
+/** Uploads a cropped avatar image blob via multipart/form-data and returns the updated profile.
+ * @param token Session token for the authenticated request.
+ * @param blob Cropped image blob (WebP, JPEG or PNG, <= 128 KiB).
+ * @returns Updated LocalAccount profile including avatarUpdatedAt.
+ */
+export async function uploadAvatar(
+  token: string,
+  blob: Blob,
+): Promise<LocalAccount> {
+  const form = new FormData();
+  const ext =
+    blob.type === 'image/jpeg'
+      ? 'jpg'
+      : blob.type === 'image/png'
+        ? 'png'
+        : 'webp';
+  form.append('file', blob, `avatar.${ext}`);
+  const response = await fetch(
+    resolveApiUrl(`${IDENTITY_BASE}/profile/avatar`),
+    {
+      method: 'PUT',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form,
+    },
+  );
+  if (!response.ok) {
+    const problem = (await response
+      .json()
+      .catch(
+        /** Swallow non-JSON error body. @returns Null. */ () => null,
+      )) as { detail?: string; title?: string } | null;
+    throw new ApiError(
+      response.status,
+      problem?.detail ??
+        problem?.title ??
+        `Yêu cầu thất bại (${response.status}).`,
+    );
+  }
+  const dto = (await response.json()) as ApiProfileDto;
+  return mapApiProfile(dto);
+}
+
+/** Deletes the authenticated user's stored avatar image.
+ * @param token Session token for the authenticated request.
+ * @returns Promise settling when deletion completes.
+ */
+export function deleteAvatar(token: string): Promise<void> {
+  return api<void>(`${IDENTITY_BASE}/profile/avatar`, token, 'DELETE');
+}
+
+/** Fetches the authenticated user's avatar binary blob, returning null on 404.
+ * @param token Session token for the authenticated request.
+ * @returns Image Blob or null when the account has no stored avatar.
+ */
+export async function fetchAvatarBlob(token: string): Promise<Blob | null> {
+  const response = await fetch(
+    resolveApiUrl(`${IDENTITY_BASE}/profile/avatar`),
+    {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    },
+  );
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      `Yêu cầu thất bại (${response.status}).`,
+    );
+  }
+  return await response.blob();
 }
 
 /** Loads Moderator Portal user directory and lock/unlock history concurrently.

@@ -1,9 +1,15 @@
 /** Purpose: Unify budget monitoring, allocation operations, savings goals and period plan configuration in one cohesive workspace. */
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent, JSX } from 'react';
+import type { ChangeEvent, CSSProperties, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
-import { addCalendarDays, formatDate } from '../../app/domain/dates';
+import { budgetChip, getPaceRatio } from '../../app/domain/budget-pace';
+import {
+  addCalendarDays,
+  formatDate,
+  getScenarioDate,
+} from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
+import { displayColor, nextPaletteColor } from '../../app/domain/palette';
 import {
   applyFinance,
   type FinanceCommand,
@@ -16,7 +22,10 @@ import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import type { BudgetPlan, LedgerState } from '../../app/models/index';
 import { ActionPopover } from '../../components/ActionPopover';
+import { BudgetBar } from '../../components/BudgetBar';
 import { Icon } from '../../components/Button';
+import { ColorSwatchRow } from '../../components/ColorSwatchRow';
+import { ProgressRing } from '../../components/ProgressRing';
 import {
   Actions,
   Card,
@@ -25,6 +34,7 @@ import {
   Tabs,
 } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
+import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { Modal } from '../../components/Modal';
 
 interface PlanningProps {
@@ -283,7 +293,32 @@ export function PlanningWorkspace({
             ? ledger.demoNow.slice(0, 10)
             : nextPeriodStart(),
       cadence: ledger.budgetPlan?.cadence ?? 'month',
-      color: goal?.color ?? '#00583b',
+      color:
+        goal?.color ??
+        nextPaletteColor([
+          ...ledger.purposes
+            .filter(
+              /** Keep active purposes. @param item Purpose wallet. @returns Active flag. */ (
+                item,
+              ) => item.active && item.status === 'active',
+            )
+            .map(
+              /** Read purpose color. @param item Purpose wallet. @returns Color hex. */ (
+                item,
+              ) => item.color,
+            ),
+          ...ledger.goals
+            .filter(
+              /** Keep active goals. @param item Savings goal. @returns Active flag. */ (
+                item,
+              ) => item.status === 'active',
+            )
+            .map(
+              /** Read goal color. @param item Savings goal. @returns Color hex. */ (
+                item,
+              ) => item.color,
+            ),
+        ]),
       icon: goal?.icon ?? 'target',
     });
     setPlanItems(editablePlan());
@@ -500,6 +535,7 @@ export function PlanningWorkspace({
     <section className={`phase2-workspace phase2-workspace--${section}`}>
       <PageHeader
         title="Kế hoạch"
+        inlineActionsFrom={1000}
         actions={
           section === 'budgets' ? (
             <>
@@ -663,178 +699,319 @@ export function PlanningWorkspace({
         </div>
       )}
 
-      {section === 'budgets' && (
-        <>
-          <section className="card kpi-strip-card">
-            <div className="kpi-strip-item">
-              <span className="caption">Tiền chưa phân bổ</span>
-              <strong className="large-money">
-                {formatMoney(summary.unallocated)}
-              </strong>
-            </div>
-            <div className="kpi-strip-item">
-              <span className="caption">Ngân sách còn lại kỳ này</span>
-              <strong>{formatMoney(summary.budgetRemaining)}</strong>
-            </div>
-            <div className="kpi-strip-item">
-              <span className="caption">Quỹ mục tiêu đang dành</span>
-              <strong>{formatMoney(ledger.reservedGoalAmount)}</strong>
-            </div>
-          </section>
+      {section === 'budgets' &&
+        (
+          /** Render the redesigned Budgets tab content. @returns Budgets hero, paced list and goal rings. */ () => {
+            const activeTheme =
+              typeof document !== 'undefined' &&
+              document.documentElement.dataset.theme === 'dark'
+                ? 'dark'
+                : 'light';
+            const today = getScenarioDate();
+            const viewedPeriod =
+              ledger.periods.find(
+                /** Match selected budget period. @param item Period record. @returns Match flag. */ (
+                  item,
+                ) => item.id === periodId,
+              ) ?? ledger.period;
+            const viewedPace = getPaceRatio(viewedPeriod, today);
+            const daysRemaining =
+              today <= viewedPeriod.end
+                ? Math.max(
+                    1,
+                    Math.round(
+                      (Date.parse(viewedPeriod.end) -
+                        Date.parse(
+                          today < viewedPeriod.start
+                            ? viewedPeriod.start
+                            : today,
+                        )) /
+                        86_400_000,
+                    ) + 1,
+                  )
+                : 0;
+            const activePurposes = ledger.purposes.filter(
+              /** Keep active expense purposes for budget list. @param purpose Purpose wallet. @returns Match flag. */ (
+                purpose,
+              ) => purpose.kind === 'expense' && purpose.status === 'active',
+            );
+            let totalLimit = 0;
+            let totalRemaining = 0;
+            for (const purpose of activePurposes) {
+              const b = getLedgerBudget(ledger, purpose.id, periodId);
+              totalLimit += b.limit;
+              totalRemaining += b.remaining;
+            }
+            const activeGoals = ledger.goals.filter(
+              /** Keep active savings goals for the summary ring panel. @param g Savings goal. @returns Active flag. */ (
+                g,
+              ) => g.status === 'active',
+            );
+            return (
+              <>
+                <section className="plan-hero" aria-label="Ngân sách còn lại">
+                  <FigureRow
+                    hero={
+                      <MoneyHero
+                        label={
+                          daysRemaining > 0
+                            ? `Ngân sách còn lại cho ${daysRemaining} ngày cuối kỳ`
+                            : 'Ngân sách còn lại'
+                        }
+                        amount={totalRemaining}
+                      />
+                    }
+                    note={
+                      daysRemaining > 0 && (
+                        <p className="plan-hero-sub">
+                          {formatMoney(
+                            Math.round(totalRemaining / daysRemaining),
+                          )}{' '}
+                          mỗi ngày
+                        </p>
+                      )
+                    }
+                  >
+                    <KpiFigure label="Tổng hạn mức" amount={totalLimit} />
+                    <KpiFigure
+                      label="Chưa phân bổ"
+                      amount={summary.unallocated}
+                    />
+                  </FigureRow>
+                </section>
 
-          <section className="card budget-list">
-            <div className="budget-list-heading">
-              <h2>Ngân sách theo mục đích</h2>
-              <div className="budget-period-select">
-                <span
-                  className={`phase2-badge ${viewedPeriodStatus.tone}`.trim()}
-                >
-                  {viewedPeriodStatus.label}
-                </span>
-                <label htmlFor="budget-period-choice" className="sr-only">
-                  Kỳ ngân sách
-                </label>
-                <select
-                  id="budget-period-choice"
-                  aria-label="Kỳ ngân sách"
-                  value={periodId}
-                  onChange={
-                    /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
-                      event,
-                    ) => setPeriodId(event.target.value)
-                  }
-                >
-                  {ledger.periods.map(periodOption)}
-                </select>
-              </div>
-            </div>
-
-            {ledger.purposes
-              .filter(
-                /** Filters entries for this view.
-                 * @param purpose Purpose wallet.
-                 * @returns Whether to keep the entry.
-                 */
-                (purpose) =>
-                  purpose.kind === 'expense' && purpose.status === 'active',
-              )
-              .map(
-                /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                  purpose,
-                ) => {
-                  const budget = getLedgerBudget(ledger, purpose.id, periodId);
-                  const statusLabel =
-                    budget.status === 'normal'
-                      ? 'Trong hạn mức'
-                      : budget.status === 'near'
-                        ? 'Gần hết'
-                        : budget.status === 'exhausted'
-                          ? 'Đã hết'
-                          : budget.status === 'over'
-                            ? 'Vượt hạn mức'
-                            : 'Chưa cấp';
-                  const isCurrentPeriod = periodId === ledger.period.id;
-
-                  const isFocused = purpose.id === initialPurposeId;
-                  return (
-                    <article
-                      ref={isFocused ? focusedPurposeRef : undefined}
-                      className={`budget-row ${budget.status}${isFocused ? ' is-focused-target' : ''}`}
-                      key={purpose.id}
-                    >
-                      <div className="budget-purpose-icon">
-                        <Icon name={getWalletIconName(purpose)} />
+                <div className="plan-grid">
+                  <section className="plan-panel budget-list">
+                    <div className="plan-panel-head">
+                      <h2>Ngân sách theo mục đích</h2>
+                      <div className="budget-period-select">
+                        <span
+                          className={`phase2-badge ${viewedPeriodStatus.tone}`.trim()}
+                        >
+                          {viewedPeriodStatus.label}
+                        </span>
+                        <label
+                          htmlFor="budget-period-choice"
+                          className="sr-only"
+                        >
+                          Kỳ ngân sách
+                        </label>
+                        <select
+                          id="budget-period-choice"
+                          aria-label="Kỳ ngân sách"
+                          value={periodId}
+                          onChange={
+                            /** Updates the selected budget period. @param event Select change event. @returns No value. */ (
+                              event,
+                            ) => setPeriodId(event.target.value)
+                          }
+                        >
+                          {ledger.periods.map(periodOption)}
+                        </select>
                       </div>
-                      <div className="budget-row-main">
-                        <div className="budget-row-title">
-                          <h3>{purpose.name}</h3>
-                          {budget.status !== 'normal' && (
-                            <span className={`status-badge ${budget.status}`}>
-                              {statusLabel}
-                            </span>
-                          )}
-                        </div>
-                        <div className="budget-usage">
-                          <span>
-                            Đã dùng <strong>{formatMoney(budget.spent)}</strong>{' '}
-                            / {formatMoney(budget.limit)}
-                          </span>
-                        </div>
-                        <div className="progress">
-                          <i
-                            style={{
-                              width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
-                              background: purpose.color,
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div className="budget-row-end">
-                        <strong className={budget.over ? 'negative' : ''}>
-                          {budget.over
-                            ? `Vượt ${formatMoney(budget.over)}`
-                            : `Còn ${formatMoney(budget.remaining)}`}
-                        </strong>
-                        {isCurrentPeriod && purpose.active && (
-                          <div className="budget-row-actions">
-                            <button
-                              type="button"
-                              className="secondary compact-button"
-                              onClick={
-                                /** Handles activation of this control. @returns No value. */ () =>
-                                  onQuickAllocate
-                                    ? onQuickAllocate(purpose.id)
-                                    : openMode('allocate', purpose.id)
-                              }
+                    </div>
+
+                    <div className="plan-rows">
+                      {activePurposes.map(
+                        /** Render one paced budget row with remaining balance and quick actions. @param purpose Purpose wallet. @returns Budget article row. */ (
+                          purpose,
+                        ) => {
+                          const budget = getLedgerBudget(
+                            ledger,
+                            purpose.id,
+                            periodId,
+                          );
+                          const chip = budgetChip(
+                            budget.spent,
+                            budget.limit,
+                            viewedPace,
+                          );
+                          const isCurrentPeriod = periodId === ledger.period.id;
+                          const isFocused = purpose.id === initialPurposeId;
+                          const color = displayColor(
+                            purpose.color,
+                            activeTheme,
+                          );
+                          return (
+                            <article
+                              ref={isFocused ? focusedPurposeRef : undefined}
+                              className={`budget-row plan-row ${budget.status}${isFocused ? ' is-focused-target' : ''}`}
+                              key={purpose.id}
                             >
-                              + Phân bổ
-                            </button>
-                            <ActionPopover
-                              label={`Tùy chọn ngân sách ${purpose.name}`}
-                            >
-                              {
-                                /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
-                                  closeMenu,
-                                ) => (
-                                  <div className="popover-action-list">
+                              <div
+                                className="plan-row-icon"
+                                style={{ '--c': color } as CSSProperties}
+                              >
+                                <Icon name={getWalletIconName(purpose)} />
+                              </div>
+                              <div className="plan-row-name">
+                                <h3>{purpose.name}</h3>
+                                {chip && (
+                                  <span
+                                    className={`chip ${chip.tone === 'bad' ? 'chip-bad' : 'chip-warn'}`}
+                                  >
+                                    {chip.label}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="plan-row-body">
+                                <BudgetBar
+                                  label={`Đã dùng ${purpose.name}`}
+                                  spent={budget.spent}
+                                  limit={budget.limit}
+                                  color={color}
+                                  pace={viewedPace}
+                                />
+                                <p className="plan-row-usage">
+                                  {formatMoney(budget.spent)} /{' '}
+                                  {formatMoney(budget.limit)}
+                                </p>
+                              </div>
+                              <div className="plan-row-right">
+                                <strong
+                                  className={`plan-row-remaining${budget.over ? ' negative' : ''}`}
+                                >
+                                  {budget.over
+                                    ? `Vượt ${formatMoney(budget.over)}`
+                                    : formatMoney(budget.remaining)}
+                                </strong>
+                                {!budget.over && (
+                                  <span className="plan-row-sub">còn lại</span>
+                                )}
+                                {isCurrentPeriod && purpose.active && (
+                                  <div className="plan-row-actions">
                                     <button
                                       type="button"
-                                      className="popover-action-item"
+                                      className="secondary compact-button"
                                       onClick={
-                                        /** Handles activation of this control. @returns No value. */ () => {
-                                          closeMenu();
-                                          openMode('transfer', purpose.id);
-                                        }
+                                        /** Open quick allocation modal for this purpose. @returns No value. */ () =>
+                                          onQuickAllocate
+                                            ? onQuickAllocate(purpose.id)
+                                            : openMode('allocate', purpose.id)
                                       }
                                     >
-                                      Điều chuyển sang mục đích khác
+                                      + Phân bổ
                                     </button>
-                                    <button
-                                      type="button"
-                                      className="popover-action-item"
-                                      onClick={
-                                        /** Handles activation of this control. @returns No value. */ () => {
-                                          closeMenu();
-                                          openMode('reclaim', purpose.id);
-                                        }
-                                      }
+                                    <ActionPopover
+                                      label={`Tùy chọn ngân sách ${purpose.name}`}
                                     >
-                                      Thu hồi về chưa phân bổ
-                                    </button>
+                                      {
+                                        /** Render budget transfer and reclaim options. @param closeMenu Menu closer. @returns Popover action list. */ (
+                                          closeMenu,
+                                        ) => (
+                                          <div className="popover-action-list">
+                                            <button
+                                              type="button"
+                                              className="popover-action-item"
+                                              onClick={
+                                                /** Open transfer dialog for this purpose. @returns No value. */ () => {
+                                                  closeMenu();
+                                                  openMode(
+                                                    'transfer',
+                                                    purpose.id,
+                                                  );
+                                                }
+                                              }
+                                            >
+                                              Điều chuyển sang mục đích khác
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="popover-action-item"
+                                              onClick={
+                                                /** Open reclaim dialog for this purpose. @returns No value. */ () => {
+                                                  closeMenu();
+                                                  openMode(
+                                                    'reclaim',
+                                                    purpose.id,
+                                                  );
+                                                }
+                                              }
+                                            >
+                                              Thu hồi về chưa phân bổ
+                                            </button>
+                                          </div>
+                                        )
+                                      }
+                                    </ActionPopover>
                                   </div>
-                                )
-                              }
-                            </ActionPopover>
-                          </div>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        },
+                      )}
+                    </div>
+                  </section>
+
+                  <section
+                    className="plan-panel"
+                    aria-labelledby="plan-goals-heading"
+                  >
+                    <div className="plan-panel-head">
+                      <h2 id="plan-goals-heading">Mục tiêu đang giữ</h2>
+                      <a className="subtle-link" href="#/goals">
+                        Tất cả
+                      </a>
+                    </div>
+                    {activeGoals.length > 0 ? (
+                      <div className="plan-goals-list">
+                        {activeGoals.map(
+                          /** Render one active goal summary with circular ProgressRing. @param goal Savings goal. @returns Goal summary block. */ (
+                            goal,
+                          ) => {
+                            const color = displayColor(goal.color, activeTheme);
+                            return (
+                              <div className="plan-goal-item" key={goal.id}>
+                                <ProgressRing
+                                  value={goal.held + goal.used}
+                                  max={goal.target}
+                                  color={color}
+                                  label={`Tiến độ tổng hợp ${goal.name}`}
+                                />
+                                <div className="plan-goal-meta">
+                                  <strong>{goal.name}</strong>
+                                  <span className="plan-goal-amounts">
+                                    {formatMoney(goal.held)}{' '}
+                                    <span>trên {formatMoney(goal.target)}</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="secondary compact-button"
+                                    onClick={
+                                      /** Open funding modal for this goal. @returns Nothing. */ () =>
+                                        openMode('goal-fund', goal.id)
+                                    }
+                                  >
+                                    Nạp thêm
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          },
                         )}
                       </div>
-                    </article>
-                  );
-                },
-              )}
-          </section>
-        </>
-      )}
+                    ) : (
+                      <div className="panel-empty">
+                        <p className="muted">Chưa có mục tiêu đang giữ.</p>
+                        <button
+                          type="button"
+                          className="secondary compact-button"
+                          onClick={
+                            /** Open goal creation dialog. @returns Nothing. */ () =>
+                              openMode('goal-create')
+                          }
+                        >
+                          Tạo mục tiêu
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                </div>
+              </>
+            );
+          }
+        )()}
 
       {section === 'goals' && (
         <>
@@ -842,10 +1019,7 @@ export function PlanningWorkspace({
             <Card className="legacy-goal">
               <div>
                 <h2>Khoản để dành chưa đặt mốc</h2>
-                <p className="caption">
-                  Chuyển khoản tích lũy cũ thành mục tiêu cụ thể để theo dõi
-                  tiến độ
-                </p>
+
                 <p className="large-money">
                   {formatMoney(ledger.legacyReservedGoalAmount)}
                 </p>
@@ -969,7 +1143,7 @@ export function PlanningWorkspace({
                 <p className="caption">
                   Kỳ hiện tại: {formatDate(ledger.period.start)} –{' '}
                   {formatDate(ledger.period.end)}. Thay đổi áp dụng từ kỳ tiếp
-                  theo theo thứ tự ưu tiên bên dưới.
+                  theo.
                 </p>
                 <div className="phase2-list">{planItems.map(planRow)}</div>
               </>
@@ -1038,13 +1212,28 @@ export function PlanningWorkspace({
                 {(mode === 'goal-create' || mode === 'goal-edit') && (
                   <div className="phase2-fields">
                     <Field label="Màu nhận diện" id="goal-color">
-                      <input
-                        type="color"
-                        id="goal-color"
-                        name="color"
-                        value={draft.color}
-                        onChange={change}
-                      />
+                      <div className="color-picker-row">
+                        <input
+                          type="color"
+                          id="goal-color"
+                          name="color"
+                          value={draft.color}
+                          onChange={change}
+                        />
+                        <ColorSwatchRow
+                          value={draft.color}
+                          onSelect={
+                            /** Update draft goal color from palette swatch. @param hex Selected light hex. @returns Nothing. */ (
+                              hex,
+                            ) =>
+                              setDraft(
+                                /** Merge selected color into draft. @param prev Previous draft. @returns Updated draft. */ (
+                                  prev,
+                                ) => ({ ...prev, color: hex }),
+                              )
+                          }
+                        />
+                      </div>
                     </Field>
                     <Field label="Biểu tượng" id="goal-icon">
                       <select
@@ -1068,10 +1257,7 @@ export function PlanningWorkspace({
                 )}
               </>
             ) : (
-              <p className="muted">
-                Kiểm tra ảnh hưởng dự kiến trước khi xác nhận. Thao tác này chỉ
-                điều chỉnh phân bổ, không làm thay đổi số dư ví nguồn.
-              </p>
+              <p className="muted">Số dư ví nguồn không đổi.</p>
             )}
 
             {preview && (
@@ -1093,8 +1279,7 @@ export function PlanningWorkspace({
             )}
             {apiMode && !preview && mode !== 'process-period' && (
               <p className="caption">
-                Máy chủ sẽ kiểm tra điều kiện và cập nhật số liệu chính thức khi
-                bạn xác nhận.
+                Số liệu chính thức được cập nhật khi xác nhận.
               </p>
             )}
             {previewError && <p className="caption">{previewError}</p>}
@@ -1145,7 +1330,7 @@ export function PlanningWorkspace({
                 className={`phase2-badge ${goal.status === 'active' ? '' : 'phase2-badge--closed'}`}
               >
                 {goal.status === 'active'
-                  ? `Đang tích lũy · ${pct}%`
+                  ? `Đang tích lũy ${pct}%`
                   : goal.status === 'completed'
                     ? 'Đã hoàn thành'
                     : 'Đã hủy'}
@@ -1226,7 +1411,13 @@ export function PlanningWorkspace({
           <i
             style={{
               width: `${pct}%`,
-              background: goal.color,
+              background: displayColor(
+                goal.color,
+                typeof document !== 'undefined' &&
+                  document.documentElement.dataset.theme === 'dark'
+                  ? 'dark'
+                  : 'light',
+              ),
             }}
           />
         </div>
@@ -1283,7 +1474,7 @@ export function PlanningWorkspace({
   function goalOption(goal: LedgerState['goals'][number]): JSX.Element {
     return (
       <option key={goal.id} value={goal.id}>
-        Mục tiêu · {goal.name}
+        Mục tiêu: {goal.name}
       </option>
     );
   }
@@ -1307,12 +1498,7 @@ export function PlanningWorkspace({
    */
   function periodPreview(): JSX.Element {
     if (apiMode) {
-      return (
-        <p>
-          Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu. Xem số thực
-          cấp trong lịch sử phân bổ.
-        </p>
-      );
+      return <p>Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu.</p>;
     }
     const candidate = applyFinance(ledger, command());
     return (
@@ -1338,8 +1524,8 @@ export function PlanningWorkspace({
             }
             return (
               <p key={row.id}>
-                {name}: dự kiến {formatMoney(row.planned ?? row.amount)} · thực
-                cấp {formatMoney(row.actual ?? row.amount)} · còn thiếu{' '}
+                {name}: dự kiến {formatMoney(row.planned ?? row.amount)}, thực
+                cấp {formatMoney(row.actual ?? row.amount)}, còn thiếu{' '}
                 {formatMoney(row.missing ?? 0)}
               </p>
             );
@@ -1411,8 +1597,8 @@ export function PlanningWorkspace({
           </p>
           {row.planned !== undefined && (
             <p>
-              Dự kiến: {formatMoney(row.planned)} · Thực cấp:{' '}
-              {formatMoney(row.actual ?? 0)} · Còn thiếu:{' '}
+              Dự kiến: {formatMoney(row.planned)}, thực cấp:{' '}
+              {formatMoney(row.actual ?? 0)}, còn thiếu:{' '}
               {formatMoney(row.missing ?? 0)}
             </p>
           )}
@@ -1453,7 +1639,7 @@ export function PlanningWorkspace({
         key={`${row.targetType}:${row.targetId}`}
       >
         <legend>
-          Ưu tiên #{index + 1} · {name}
+          Ưu tiên {index + 1}: {name}
         </legend>
         <div className="plan-row-controls">
           <label className="plan-row-amount">

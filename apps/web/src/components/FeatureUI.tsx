@@ -1,32 +1,79 @@
-/** Purpose: Share page headers, single-row accessible tabs, cards, info rows and action bars across features. */
-import { useRef } from 'react';
+/** Purpose: Share fixed-baseline page headers, single-row sliding-indicator tabs, cards, info rows and action bars across features. */
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { JSX, KeyboardEvent, ReactNode } from 'react';
+import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
+import { useTabScroll } from '../hooks/useTabScroll';
+import { usePageChrome } from './page-chrome-context';
 
 interface HeaderProps {
   title: string;
-  subtitle?: ReactNode;
   actions?: ReactNode;
-  children?: ReactNode;
+  /** Narrowest viewport width at which the page actions still fit on the title row. */
+  inlineActionsFrom?: number;
 }
 
-/** Render one aligned page title, optional subtitle and primary/secondary header actions.
- * @returns Rendered interface.
+/** Track whether the viewport is narrower than a width.
+ * @param width Breakpoint in CSS pixels; 0 disables the check.
+ * @returns True while the viewport is narrower than the breakpoint.
+ */
+function useNarrowerThan(width: number): boolean {
+  const subscribe = useCallback(
+    /** Listen for breakpoint crossings. @param listener React store listener. @returns Unsubscribe callback. */ (
+      listener: () => void,
+    ) => {
+      const query = window.matchMedia?.(`(max-width: ${width - 1}px)`);
+      query?.addEventListener('change', listener);
+      return /** Remove the media listener. @returns Nothing. */ () =>
+        query?.removeEventListener('change', listener);
+    },
+    [width],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    /** Read the current match. @returns Whether the viewport is narrower. */ () =>
+      width > 0 &&
+      (window.matchMedia?.(`(max-width: ${width - 1}px)`).matches ?? false),
+    /** Assume a wide viewport without a browser. @returns False. */ () =>
+      false,
+  );
+}
+
+/** Render a fixed-baseline page header with shared desktop chrome controls and mobile action relocation.
+ * @param props Page title, optional page-specific actions and the width from which they fit on the title row.
+ * @returns Rendered header (plus mobile action row when viewport is narrow).
  */
 export function PageHeader({
   title,
-  subtitle,
   actions,
-  children,
+  inlineActionsFrom = 0,
 }: HeaderProps): JSX.Element {
+  const chrome = usePageChrome();
+  const isMobile = chrome?.isMobile ?? false;
+  const crowded = useNarrowerThan(inlineActionsFrom);
+  const actionsBelow = isMobile || crowded;
+
   return (
-    <header className="feature-page-header">
-      <div className="feature-header-copy">
+    <>
+      <header className="feature-page-header" data-page-header="">
         <h1>{title}</h1>
-        {subtitle && <p className="feature-header-subtitle">{subtitle}</p>}
-        {children}
-      </div>
-      {actions && <div className="feature-header-actions">{actions}</div>}
-    </header>
+        {!isMobile && (actions || chrome) && (
+          <div className="feature-header-actions">
+            {!actionsBelow && actions && (
+              <div className="page-own-actions">{actions}</div>
+            )}
+            {chrome && (
+              <div className="page-shared-chrome">
+                {chrome.bell}
+                {chrome.quickAdd}
+              </div>
+            )}
+          </div>
+        )}
+      </header>
+      {actionsBelow && actions && (
+        <div className="page-actions-mobile">{actions}</div>
+      )}
+    </>
   );
 }
 
@@ -39,8 +86,9 @@ export interface TabItem {
   badge?: number | string;
 }
 
-/** Render single-row route navigation tabs or keyboard-accessible local view tabs.
- * @returns Rendered interface.
+/** Render single-row route navigation tabs or keyboard-accessible local view tabs with a sliding active underline.
+ * @param props Tab items and accessible navigation label.
+ * @returns Rendered tab bar.
  */
 export function Tabs({
   items,
@@ -49,15 +97,26 @@ export function Tabs({
   items: TabItem[];
   label: string;
 }): JSX.Element {
+  const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const local = items.every(
-    /** Checks the condition for this entry. @param item Current item in the collection. @returns Whether the condition holds. */ (
+    /** Checks whether all tab items use local click handlers instead of links. @param item Tab descriptor. @returns True when href is omitted. */ (
       item,
     ) => !item.href,
   );
+  const activeKey =
+    items.find(
+      /** Finds the active tab descriptor. @param item Tab descriptor. @returns Active flag. */ (
+        item,
+      ) => item.active,
+    )?.label ?? '';
 
-  /** Handles tab key down.
-   * @param event Event dispatched by the current control.
+  useSlidingIndicator(navRef, 'a.active', activeKey);
+  useSlidingIndicator(listRef, 'button.active', activeKey);
+  useTabScroll(local ? listRef : navRef, activeKey);
+
+  /** Handles keyboard navigation across local role="tab" controls.
+   * @param event Keyboard event dispatched from the tablist.
    * @returns No value.
    */
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
@@ -95,9 +154,14 @@ export function Tabs({
 
   if (!local) {
     return (
-      <nav className="phase2-tabs feature-tabs" aria-label={label}>
+      <nav
+        ref={navRef}
+        className="phase2-tabs feature-tabs"
+        aria-label={label}
+        data-page-tabs=""
+      >
         {items.map(
-          /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+          /** Renders one route tab anchor. @param item Tab descriptor. @returns Anchor element. */ (
             item,
           ) => (
             <a
@@ -113,6 +177,11 @@ export function Tabs({
             </a>
           ),
         )}
+        <span
+          className="tab-indicator"
+          data-sliding-indicator=""
+          aria-hidden="true"
+        />
       </nav>
     );
   }
@@ -123,10 +192,11 @@ export function Tabs({
       role="tablist"
       aria-label={label}
       className="phase2-tabs feature-tabs"
+      data-page-tabs=""
       onKeyDown={handleTabKeyDown}
     >
       {items.map(
-        /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+        /** Renders one local tab button. @param item Tab descriptor. @returns Button element. */ (
           item,
         ) => (
           <button
@@ -137,7 +207,7 @@ export function Tabs({
             tabIndex={item.active ? 0 : -1}
             className={item.active ? 'active' : ''}
             onClick={
-              /** Handles activation of this control. @param event Event dispatched by the current control. @returns No value. */ (
+              /** Activates the clicked local tab and ensures visibility. @param event Click event. @returns No value. */ (
                 event,
               ) => {
                 event.currentTarget.scrollIntoView({
@@ -155,12 +225,18 @@ export function Tabs({
           </button>
         ),
       )}
+      <span
+        className="tab-indicator"
+        data-sliding-indicator=""
+        aria-hidden="true"
+      />
     </div>
   );
 }
 
 /** Group related information in the shared card surface.
- * @returns Rendered interface.
+ * @param props Card children and optional className.
+ * @returns Rendered article card.
  */
 export function Card({
   children,
@@ -175,7 +251,8 @@ export function Card({
 }
 
 /** Present compact label/value pairs without a card for every field.
- * @returns Rendered interface.
+ * @param props Label and value entries.
+ * @returns Rendered definition list.
  */
 export function InfoRows({
   items,
@@ -185,7 +262,7 @@ export function InfoRows({
   return (
     <dl className="info-rows">
       {items.map(
-        /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+        /** Renders one label/value definition pair. @param item Entry data. @returns Definition row. */ (
           item,
         ) => (
           <div key={item.label}>
@@ -199,7 +276,8 @@ export function InfoRows({
 }
 
 /** Group related actions with stable wrapping on narrow screens.
- * @returns Rendered interface.
+ * @param props Action button children and optional className.
+ * @returns Rendered actions container.
  */
 export function Actions({
   children,

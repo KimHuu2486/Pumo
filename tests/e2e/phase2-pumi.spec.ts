@@ -108,7 +108,7 @@ test('U506 camera permission denial falls back cleanly to receipt upload', /** V
   page,
 }) => {
   await pinDemoClock(page);
-  await login(page, '/pumi');
+  await login(page, '/pumi?demoTools=1');
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
   await page
     .getByRole('button', {
@@ -168,9 +168,9 @@ test('U506 stops camera tracks when late getUserMedia resolves after cancel or u
     },
   );
   await pinDemoClock(page);
-  await login(page, '/pumi');
+  await login(page, '/pumi?demoTools=1');
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
-  await page.getByRole('button', { name: '📷 Mở camera', exact: true }).click();
+  await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
   await page.waitForFunction(
     /** Waits until getUserMedia is invoked. @returns Boolean flag. */ () =>
       Boolean(
@@ -178,7 +178,7 @@ test('U506 stops camera tracks when late getUserMedia resolves after cancel or u
           .__cameraRequested,
       ),
   );
-  await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   await page.evaluate(
     /** Resolves late getUserMedia stream after unmount. @returns No value. */ () => {
       (
@@ -241,14 +241,18 @@ test('U506 stale toBlob callback does not stop a newly opened camera stream', /*
     },
   );
   await pinDemoClock(page);
-  await login(page, '/pumi');
+  await login(page, '/pumi?demoTools=1');
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
-  await page.getByRole('button', { name: '📷 Mở camera', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Chụp ảnh' })).toBeVisible();
-  await page.getByRole('button', { name: 'Chụp ảnh' }).click();
-  await page.getByRole('button', { name: 'Chụp lại', exact: true }).click();
-  await page.getByRole('button', { name: '📷 Mở camera', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Chụp ảnh' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Chụp', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Chụp', exact: true }).click();
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Chụp', exact: true }),
+  ).toBeVisible();
 
   await page.evaluate(
     /** Resolves delayed toBlob from cancelled first capture. @returns No value. */ () => {
@@ -259,7 +263,9 @@ test('U506 stale toBlob callback does not stop a newly opened camera stream', /*
   );
 
   // Give browser microtask/callback queue a brief beat and verify stream #2 was NOT stopped
-  await expect(page.getByRole('button', { name: 'Chụp ảnh' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Chụp', exact: true }),
+  ).toBeVisible();
   const stops = await page.evaluate(
     /** Reads stop counters per opened stream. @returns Array of stop counts. */ () =>
       (window as unknown as { __streamStops: number[] }).__streamStops,

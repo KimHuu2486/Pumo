@@ -67,3 +67,38 @@ test(
   'history and recurring filters compute week, month and 7-day ranges dynamically',
   calendarPresets,
 );
+
+/** Verify the login form keeps typed values when only the route query changes, as it does right after logout. @param context Browser fixture. @returns Preserved credentials. */
+async function loginFormSurvivesQueryChange({
+  page,
+}: {
+  page: Page;
+}): Promise<void> {
+  await page.goto('./#/login?next=%2Fpumi');
+  const email = page.getByLabel('Email', { exact: true });
+  await email.fill('review@example.com');
+  await page.evaluate(
+    /** Drop the redirect target without reloading the page. @returns Nothing. */ () => {
+      location.hash = '/login';
+    },
+  );
+  await expect(page).toHaveURL(/#\/login$/);
+  // Let the hashchange render commit before reading the field.
+  await page.evaluate(
+    /** Wait two frames. @returns Promise settling after the second frame. */ () =>
+      new Promise(
+        /** Chain the frames. @param resolve Completion. @returns Nothing. */ (
+          resolve,
+        ) =>
+          requestAnimationFrame(
+            /** Queue the second frame. @returns Frame handle. */ () =>
+              requestAnimationFrame(resolve),
+          ),
+      ),
+  );
+  await expect(email).toHaveValue('review@example.com');
+}
+test(
+  'login form keeps typed values when only the route query changes',
+  loginFormSurvivesQueryChange,
+);

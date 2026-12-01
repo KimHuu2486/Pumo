@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -353,6 +354,103 @@ public static class IdentityEndpoints
 
         routes.MapPut("/profile", (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
             accounts.ProfileAsync(RequestOwner.GetId(user), request.Name ?? "", ct)).RequireAuthorization();
+
+        routes.MapPut("/profile/avatar", async (
+            IFormFile file,
+            ClaimsPrincipal user,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            if (file.Length > AccountAvatar.MaxBytes)
+            {
+                return Results.Problem(
+                    detail: "Ảnh vượt quá 128 KiB sau khi nén.",
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            await using var buffer = new MemoryStream(capacity: (int)Math.Min(Math.Max(file.Length, 0), AccountAvatar.MaxBytes));
+            await using var stream = file.OpenReadStream();
+            var chunk = new byte[8192];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+            {
+                if (buffer.Length + read > AccountAvatar.MaxBytes)
+                {
+                    return Results.Problem(
+                        detail: "Ảnh vượt quá 128 KiB sau khi nén.",
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            try
+            {
+                var summary = await accounts.SetAvatarAsync(RequestOwner.GetId(user), buffer.ToArray(), ct);
+                return Results.Ok(summary);
+            }
+            catch (AvatarTooLargeException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+            catch (AvatarFormatException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status415UnsupportedMediaType);
+            }
+        }).RequireAuthorization()
+          .RequireRateLimiting("avatar-write")
+          .DisableAntiforgery()
+          .WithMetadata(new RequestSizeLimitAttribute(262_144))
+          .Produces<AccountSummary>()
+          .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+          .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+
+        routes.MapGet("/profile/avatar", async (
+            ClaimsPrincipal user,
+            AccountService accounts,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var avatar = await accounts.GetAvatarAsync(RequestOwner.GetId(user), ct);
+            if (avatar is null)
+            {
+                return Results.NotFound();
+            }
+
+            var etag = $"\"{avatar.UpdatedAt.ToUnixTimeMilliseconds()}\"";
+            context.Response.Headers.CacheControl = "private, max-age=0, must-revalidate";
+            context.Response.Headers.ETag = etag;
+
+            var ifNoneMatch = context.Request.Headers.IfNoneMatch.ToString();
+            if (!string.IsNullOrWhiteSpace(ifNoneMatch))
+            {
+                foreach (var rawTag in ifNoneMatch.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var normalized = rawTag.StartsWith("W/", StringComparison.Ordinal) ? rawTag[2..] : rawTag;
+                    if (normalized == "*" || string.Equals(normalized, etag, StringComparison.Ordinal))
+                    {
+                        return Results.StatusCode(StatusCodes.Status304NotModified);
+                    }
+                }
+            }
+
+            return Results.File(avatar.Image, avatar.ContentType);
+        }).RequireAuthorization()
+          .RequireRateLimiting("avatar-read")
+          .Produces(StatusCodes.Status200OK)
+          .Produces(StatusCodes.Status304NotModified)
+          .Produces(StatusCodes.Status404NotFound);
+
+        routes.MapDelete("/profile/avatar", async (
+            ClaimsPrincipal user,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            await accounts.DeleteAvatarAsync(RequestOwner.GetId(user), ct);
+            return TypedResults.NoContent();
+        }).RequireAuthorization()
+          .RequireRateLimiting("avatar-write")
+          .Produces(StatusCodes.Status204NoContent);
 
         routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
         {

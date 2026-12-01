@@ -5,7 +5,7 @@ import { App } from './App';
 import { initializeNativeMobileShell } from './app/platform/native-bridge';
 import { captureSePayOAuthCallbackFromLocation } from './app/platform/sepay-oauth';
 import { initializeUiPreferences } from './app/platform/ui-preferences';
-import './styles.css';
+import './styles/index.css';
 
 captureSePayOAuthCallbackFromLocation();
 initializeUiPreferences();

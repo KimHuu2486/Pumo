@@ -2,7 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, PostWriteRefreshError } from '../../data/api-client';
 import { createEmptyLedger, type LocalAccount } from '../../models/index';
-import { confirmOtpChallenge, requestOtpChallenge } from './identity-api';
+import {
+  confirmOtpChallenge,
+  mapApiProfile,
+  requestOtpChallenge,
+} from './identity-api';
 import {
   createXePayAccount,
   fetchXePayAccounts,
@@ -572,5 +576,26 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
       url: '/api/v1/pumi/drafts/receipt',
       method: 'POST',
     });
+  });
+
+  it('maps optional avatarUpdatedAt on ApiProfileDto with null fallback', /** Verifies mapApiProfile preserves avatarUpdatedAt when present and defaults to null when omitted. @returns Nothing. */ () => {
+    const withStamp = mapApiProfile({
+      id: 'acc-1',
+      email: 'user@example.com',
+      name: 'User',
+      role: 'User',
+      locked: false,
+      avatarUpdatedAt: '2026-11-29T10:00:00Z',
+    });
+    expect(withStamp.avatarUpdatedAt).toBe('2026-11-29T10:00:00Z');
+
+    const withoutStamp = mapApiProfile({
+      id: 'acc-1',
+      email: 'user@example.com',
+      name: 'User',
+      role: 'User',
+      locked: false,
+    });
+    expect(withoutStamp.avatarUpdatedAt).toBeNull();
   });
 });

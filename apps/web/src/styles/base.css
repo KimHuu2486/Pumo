@@ -1,0 +1,137 @@
+/* Purpose: Load the bundled Inter variable font and define base typography, scrollbar stability, focus ring and reduced-motion rules. */
+@font-face {
+  font-family: Inter;
+  src: url('../assets/fonts/inter-latin-vietnamese.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+html {
+  scrollbar-gutter: stable;
+  overflow-y: scroll;
+  background: var(--paper);
+  color: var(--ink);
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: 0;
+}
+
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex='-1'])
+):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.tabular,
+.amount,
+.currency-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.currency-unit {
+  font-size: 0.62em;
+  color: var(--ink-3);
+  font-weight: 500;
+  margin-left: 0.14em;
+  vertical-align: baseline;
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* Reduced motion: disable all animations and transitions (Spec 5.4) */
+html[data-reduced-motion='true'],
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0ms !important;
+  transition-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Keyboard focus in page content scrolls clear of the bottom navigation and floating button (spec 11). Popover items are excluded: scrolling the page under an anchored popover makes it move. */
+@media (max-width: 900px) {
+  main
+    :where(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      summary,
+      [tabindex]:not([tabindex='-1'])
+    ):focus-visible:not([popover] *) {
+    scroll-margin-bottom: calc(
+      var(--launcher-clearance, 160px) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+
+/* The floating button appears and disappears instantly under reduced motion. This sits in the base layer because
+   earlier layers win among !important declarations. */
+html[data-reduced-motion='true'] .pumi-launcher {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html .pumi-launcher {
+    transition: none !important;
+  }
+}

@@ -1,6 +1,6 @@
 /** Purpose: Preview and save profile information, change passwords, inspect logged-in devices and revoke active sessions. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent, JSX } from 'react';
+import type { FormEvent, JSX } from 'react';
 import {
   type ApiActiveSessionDto,
   fetchActiveSessions,
@@ -14,9 +14,10 @@ import type {
 } from '../../app/domain/phase2-accounts';
 import { useWorkspace } from '../../app/use-workspace';
 import { PageHeader, InfoRows, Actions } from '../../components/FeatureUI';
-import avatar from '../../assets/avatar.png';
+import { Avatar } from '../../components/Avatar';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
+import { AvatarDialog } from './AvatarDialog';
 
 interface AccountPageProps {
   account: LocalAccount;
@@ -72,8 +73,8 @@ export function AccountPage({
   const [draft, setDraft] = useState({
     name: account.name,
     phone: account.phone ?? '',
-    avatar: account.avatar,
   });
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -298,35 +299,14 @@ export function AccountPage({
     }
   }
 
-  /** Validate and read a supported avatar into the draft only. @param event Selected browser file. @returns No value. */
-  function readAvatar(event: ChangeEvent<HTMLInputElement>): void {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (
-      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-      file.size > 131072
-    ) {
-      setError('Ảnh phải là JPG, PNG hoặc WebP, tối đa 128 KiB.');
-      event.target.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload =
-      /** Preview without committing. @returns No value. */ () => {
-        if (typeof reader.result === 'string') {
-          setDraft({ ...draft, avatar: reader.result });
-          setError('');
-        }
-      };
-    reader.onerror = /** Show an unreadable upload. @returns No value. */ () =>
-      setError('Không đọc được ảnh. Vui lòng chọn lại.');
-    reader.readAsDataURL(file);
-  }
-
   /** Save the profile draft. @param event Form submission. @returns Completion. */
   async function saveProfile(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const result = await run({ type: 'account.updateProfile', ...draft });
+    const result = await run({
+      type: 'account.updateProfile',
+      ...draft,
+      avatar: account.avatar,
+    });
     if (result && !result.error) setEditing(false);
   }
 
@@ -358,7 +338,6 @@ export function AccountPage({
     setDraft({
       name: account.name,
       phone: account.phone ?? '',
-      avatar: account.avatar,
     });
     setEditing(false);
     setError('');
@@ -377,13 +356,6 @@ export function AccountPage({
         {editing && <h2>Hồ sơ cá nhân</h2>}
         {editing ? (
           <form className="phase2-form" onSubmit={saveProfile}>
-            {draft.avatar && (
-              <img
-                className="phase2-avatar"
-                src={draft.avatar}
-                alt="Ảnh hồ sơ xem trước"
-              />
-            )}
             <div className="account-profile-fields">
               <Field id="profile-name" label="Tên hiển thị">
                 <input
@@ -414,31 +386,6 @@ export function AccountPage({
                 </Field>
               )}
             </div>
-            {!apiMode && (
-              <Field
-                id="profile-avatar"
-                label="Ảnh hồ sơ — JPG, PNG, WebP; tối đa 128 KiB"
-              >
-                <input
-                  id="profile-avatar"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={readAvatar}
-                />
-              </Field>
-            )}
-            {!apiMode && draft.avatar && (
-              <button
-                className="secondary"
-                type="button"
-                onClick={
-                  /** Remove draft avatar. @returns No value. */ () =>
-                    setDraft({ ...draft, avatar: undefined })
-                }
-              >
-                Bỏ ảnh
-              </button>
-            )}
             <div className="dialog-actions">
               <button
                 className="secondary"
@@ -456,11 +403,17 @@ export function AccountPage({
         ) : (
           <>
             <div className="profile-heading">
-              <img
-                className="phase2-avatar"
-                src={account.avatar || avatar}
-                alt="Ảnh hồ sơ"
-              />
+              <button
+                type="button"
+                className="avatar-trigger"
+                aria-label="Đổi ảnh đại diện"
+                onClick={
+                  /** Open the avatar dialog from the large photo. @returns No value. */ () =>
+                    setAvatarOpen(true)
+                }
+              >
+                <Avatar account={account} size={96} />
+              </button>
               <div>
                 <h2>{account.name}</h2>
               </div>{' '}
@@ -526,10 +479,7 @@ export function AccountPage({
             </button>
           ) : (
             <>
-              <p>
-                Tài khoản Google chưa có mật khẩu. Đặt mật khẩu bằng xác minh
-                OTP.
-              </p>
+              <p>Tài khoản Google chưa có mật khẩu.</p>
               <button className="secondary" onClick={onRecover}>
                 Đặt mật khẩu qua OTP
               </button>
@@ -546,8 +496,8 @@ export function AccountPage({
             <h2>Thiết bị đang đăng nhập</h2>
             <p className="session-card-subtitle">
               {sessionsLoading && activeSessions.length === 0
-                ? 'Đang tải danh sách phiên hoạt động…'
-                : `${activeSessions.length} thiết bị đang có phiên hợp lệ`}
+                ? 'Đang tải…'
+                : `${activeSessions.length} thiết bị`}
             </p>
           </div>
           <div className="session-header-actions">
@@ -656,8 +606,12 @@ export function AccountPage({
                           )}
                         </div>
                         <div className="session-device-meta">
-                          Đăng nhập: {formatSessionTime(session.createdAt)} ·
-                          Hết hạn: {formatSessionTime(session.expiresAt)}
+                          <span>
+                            Đăng nhập: {formatSessionTime(session.createdAt)}
+                          </span>
+                          <span>
+                            Hết hạn: {formatSessionTime(session.expiresAt)}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -684,6 +638,15 @@ export function AccountPage({
           </ul>
         )}
       </div>
+      {avatarOpen && (
+        <AvatarDialog
+          account={account}
+          onClose={
+            /** Dismiss the avatar dialog. @returns No value. */ () =>
+              setAvatarOpen(false)
+          }
+        />
+      )}
       {passwordOpen && (
         <Modal
           title="Đổi mật khẩu"
@@ -733,7 +696,6 @@ export function AccountPage({
               />
             </Field>
             <p>
-              Ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.{' '}
               {apiMode
                 ? 'Sau khi lưu, mọi thiết bị sẽ bị đăng xuất.'
                 : 'Sau khi lưu, mọi phiên cục bộ sẽ bị thu hồi.'}

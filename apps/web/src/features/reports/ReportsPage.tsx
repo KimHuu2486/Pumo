@@ -1,6 +1,6 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { JSX, MouseEvent } from 'react';
+import type { JSX } from 'react';
 import {
   type ApiSpendingGroupDto,
   LEDGER_RECENT_ENTRIES_CAP,
@@ -8,7 +8,6 @@ import {
 } from '../../app/adapters/http/ledger-api';
 import { apiMode } from '../../app/data/api-client';
 import { getLatestReportDate } from '../../app/domain/dates';
-import { formatMoney } from '../../app/domain/money';
 import {
   formatDate,
   getDefaultReportRange,
@@ -20,6 +19,7 @@ import type { FinancialSnapshot as PrototypeState } from '../../app/models/index
 import { WorkspaceContext } from '../../app/workspace-context';
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
+import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { CashflowChart } from './CashflowChart';
 import { ExpenseBreakdown } from './ExpenseBreakdown';
 import { ReportComparison } from './ReportComparison';
@@ -197,19 +197,12 @@ export function ReportsPage({
     );
   }
 
-  /** Handles drill for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns No value.
+  /** Build the history link for one transaction type within the selected dates.
+   * @param type Income or expense.
+   * @returns Hash link to the filtered transaction history.
    */
-  function drill(event: MouseEvent<HTMLButtonElement>): void {
-    navigate(
-      '/wallets/transactions',
-      new URLSearchParams({
-        from,
-        to,
-        type: event.currentTarget.dataset.type ?? 'expense',
-      }),
-    );
+  function drillHref(type: 'income' | 'expense'): string {
+    return `#/wallets/transactions?${new URLSearchParams({ from, to, type }).toString()}`;
   }
 
   return (
@@ -241,45 +234,49 @@ export function ReportsPage({
         </p>
       )}
 
-      <section className="card report-summary">
-        <button
-          type="button"
-          className="report-drill-card"
-          data-type="income"
-          onClick={drill}
+      <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
+        <FigureRow
+          hero={
+            <MoneyHero
+              label="Chênh lệch Thu − Chi"
+              amount={report.net}
+              sign="auto"
+            />
+          }
         >
-          <span className="caption">Tổng thu trong kỳ</span>
-          <strong className="money-positive">
-            {formatMoney(report.income)}
-          </strong>
-          <small className="drill-hint">Xem giao dịch thu →</small>
-        </button>
-        <button
-          type="button"
-          className="report-drill-card"
-          data-type="expense"
-          onClick={drill}
-        >
-          <span className="caption">Tổng chi trong kỳ</span>
-          <strong className="money-negative">
-            {formatMoney(report.expense)}
-          </strong>
-          <small className="drill-hint">Xem giao dịch chi →</small>
-        </button>
-        <div className="report-net-card">
-          <span className="caption">Chênh lệch Thu − Chi</span>
-          <strong className="large-money">{formatMoney(report.net)}</strong>
-          <small className="caption">Không bao gồm chuyển nội bộ</small>
-        </div>
+          <KpiFigure
+            label="Tổng thu"
+            amount={report.income}
+            tone="pos"
+            href={drillHref('income')}
+            linkLabel="Xem giao dịch thu"
+          />
+          <KpiFigure
+            label="Tổng chi"
+            amount={report.expense}
+            tone="neg"
+            href={drillHref('expense')}
+            linkLabel="Xem giao dịch chi"
+          />
+        </FigureRow>
       </section>
 
       {report.transactions.length === 0 &&
         report.income === 0 &&
         report.expense === 0 && (
-          <p className="empty-notice" role="status">
-            Không có giao dịch thu chi trong khoảng ngày này. Bạn có thể chọn
-            khoảng ngày khác ở góc trên.
-          </p>
+          <div className="empty-notice" role="status">
+            <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Open the report range picker from the empty state. @returns No value. */ () =>
+                  setRangeOpen(true)
+              }
+            >
+              Đổi khoảng ngày
+            </button>
+          </div>
         )}
 
       {hitEntryCap && (
@@ -293,7 +290,7 @@ export function ReportsPage({
       {phase2 && <ReportComparison state={state} from={from} to={to} />}
 
       <div className="report-charts">
-        <CashflowChart report={report} />
+        <CashflowChart report={report} variant="range" />
         <ExpenseBreakdown report={report} onPurpose={purpose} />
       </div>
 

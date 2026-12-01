@@ -2,7 +2,15 @@
 namespace Pumo.Identity;
 
 /// <summary>Public projection of an account profile and moderation status.</summary>
-public sealed record AccountSummary(Guid Id, string Email, string Name, string Role, bool Locked, bool Google = false, bool HasPassword = true);
+public sealed record AccountSummary(
+    Guid Id,
+    string Email,
+    string Name,
+    string Role,
+    bool Locked,
+    bool Google = false,
+    bool HasPassword = true,
+    DateTimeOffset? AvatarUpdatedAt = null);
 
 /// <summary>Public projection of an active authenticated session.</summary>
 public sealed record SessionSummary(Guid Id, Guid AccountId, string Role, DateTimeOffset ExpiresAt);

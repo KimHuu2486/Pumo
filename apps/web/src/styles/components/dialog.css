@@ -1,0 +1,312 @@
+/* Purpose: Style native top-layer dialogs, mobile bottom sheets, open/close animations, segmented transaction switchers and balance previews. */
+
+dialog.dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-modal);
+  overscroll-behavior: contain;
+  overflow: hidden;
+  display: none;
+  flex-direction: column;
+}
+
+dialog.dialog.dialog-wide {
+  width: min(720px, calc(100vw - 32px));
+}
+
+dialog.dialog[open] {
+  display: flex;
+  animation: dialog-in 220ms var(--ease-out);
+}
+
+dialog.dialog.closing {
+  animation: dialog-out 150ms ease-in forwards;
+}
+
+dialog.dialog::backdrop {
+  background: var(--dialog-backdrop);
+  backdrop-filter: blur(2px);
+  animation: dialog-backdrop-in 200ms var(--ease-out);
+}
+
+dialog.dialog.closing::backdrop {
+  animation: dialog-backdrop-out 150ms ease-in forwards;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.dialog-heading h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.dialog-close {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.dialog-body {
+  padding: 18px 22px 22px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+/* ---------- Expense / Transaction segmented switcher & hero money input ---------- */
+.dialog-segmented {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 3px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.dialog-segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: var(--w, 0px);
+  transform: translateX(var(--x, 0px));
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition:
+    transform 300ms var(--ease-spring),
+    width 300ms var(--ease-out);
+  pointer-events: none;
+}
+
+.dialog-segmented > button {
+  position: relative;
+  z-index: 1;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 160ms var(--ease-out);
+}
+
+.dialog-segmented > button[aria-selected='true'] {
+  color: var(--ink);
+}
+
+.dialog-segmented > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.money-input--hero {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.money-input--hero:focus-within {
+  border-color: var(--ring);
+  outline: 2px solid color-mix(in srgb, var(--ring) 20%, transparent);
+  outline-offset: 0;
+}
+
+.money-input--hero input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 44px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.money-input--hero input:focus {
+  outline: none;
+}
+
+.money-input--hero > span {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.expense-preview {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-preview-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.expense-preview-line > span {
+  color: var(--ink-2);
+}
+
+.expense-preview-flow {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.expense-preview-flow .expense-preview-before {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.expense-preview-flow .negative {
+  color: var(--neg);
+}
+
+.transaction-balance-preview {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+.transaction-balance-preview > div {
+  display: grid;
+  gap: 2px;
+}
+
+.transaction-balance-preview > div > span {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.transaction-balance-preview > div > strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ---------- Mobile bottom sheet (<= 900px) ---------- */
+@media (max-width: 900px) {
+  dialog.dialog:not(.dialog-drawer) {
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    margin: auto 0 0;
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+    border-bottom: 0;
+    border-inline: 0;
+  }
+
+  dialog.dialog:not(.dialog-drawer)[open] {
+    animation: sheet-up 220ms var(--ease-out);
+  }
+
+  dialog.dialog:not(.dialog-drawer).closing {
+    animation: sheet-down 150ms ease-in forwards;
+  }
+
+  dialog.dialog:not(.dialog-drawer) .dialog-body {
+    padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  }
+
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes sheet-down {
+    to {
+      transform: translateY(100%);
+    }
+  }
+
+  .form-grid,
+  .phase2-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Preserve drawer variant for ModShell */
+dialog.dialog.dialog-drawer {
+  width: min(320px, 88vw);
+  max-height: 100dvh;
+  height: 100dvh;
+  margin: 0 auto 0 0;
+  border-radius: 0;
+}

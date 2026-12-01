@@ -175,7 +175,7 @@ export function RecurringPage({
         </div>
       )}
 
-      <div className="phase2-list">
+      <div className="phase2-list recurring-list">
         {tab === 'schedules'
           ? activeSchedules.map(
               /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
@@ -195,7 +195,7 @@ export function RecurringPage({
                       <span>
                         {item.kind === 'expense' ? 'Khoản chi' : 'Khoản thu'}
                       </span>
-                      <span>·</span>
+
                       <span>
                         {ledger.sources.find(
                           /** Matches the record being looked up. @param s Source wallet being considered. @returns Whether the record matches. */ (
@@ -205,7 +205,9 @@ export function RecurringPage({
                       </span>
                     </p>
                   </div>
-                  <strong className="recurring-amount">
+                  <strong
+                    className={`recurring-amount${item.kind === 'income' ? ' money-positive' : ''}`}
+                  >
                     {formatMoney(item.amount)}
                   </strong>
                   <div className="phase2-actions">
@@ -292,7 +294,7 @@ export function RecurringPage({
                       <span>
                         Hạn: {item.dueDate.split('-').reverse().join('/')}
                       </span>
-                      <span>·</span>
+
                       <span>
                         {ledger.sources.find(
                           /** Matches the record being looked up. @param s Source wallet being considered. @returns Whether the record matches. */ (
@@ -302,7 +304,9 @@ export function RecurringPage({
                       </span>
                     </p>
                   </div>
-                  <strong className="recurring-amount">
+                  <strong
+                    className={`recurring-amount${item.kind === 'income' ? ' money-positive' : ''}`}
+                  >
                     {formatMoney(item.amount)}
                   </strong>
                   <div className="phase2-actions">

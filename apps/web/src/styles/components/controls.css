@@ -1,0 +1,593 @@
+/* Purpose: Define shared button, chip, card, tab bar and segmented-control styles on the new 4-step radius and motion scale. */
+
+.primary,
+.button-primary,
+.secondary,
+.button-secondary,
+.subtle-button,
+.text-button,
+.range-pill-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.primary,
+.button-primary {
+  background: var(--brand);
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.primary:hover:not(:disabled),
+.button-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.secondary,
+.button-secondary,
+.range-pill-button {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  box-shadow: none;
+}
+
+.secondary:hover:not(:disabled),
+.button-secondary:hover:not(:disabled),
+.range-pill-button:hover:not(:disabled) {
+  border-color: var(--ink-3);
+  background: var(--surface);
+}
+
+.subtle-button,
+.text-button {
+  background: transparent;
+  color: var(--brand-text);
+  border: 1px solid transparent;
+  padding: 0 10px;
+}
+
+.subtle-button:hover:not(:disabled),
+.text-button:hover:not(:disabled) {
+  background: var(--brand-soft);
+}
+
+.compact-button {
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.wallet-card-footer {
+  flex-wrap: wrap;
+}
+
+.budget-bar {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: visible;
+}
+
+.budget-bar > i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--c, var(--brand));
+  transform-origin: left;
+  transform: scaleX(var(--r, 0));
+  transition: transform 800ms var(--ease-out);
+}
+
+.budget-bar.is-intro > i {
+  animation: budget-bar-grow 800ms var(--ease-out) var(--d, 0ms) backwards;
+}
+
+@keyframes budget-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.budget-bar-pace {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: var(--p, 0%);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: var(--radius-chip);
+  background: var(--ink);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.color-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-swatch-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-swatch-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+
+.color-swatch-btn:active {
+  transform: scale(0.94);
+}
+
+.color-swatch-btn.is-selected {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* ---------- Shared bottom Toast ---------- */
+.pumo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 12px 10px 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--shadow-float);
+  font-size: 14px;
+  line-height: 20px;
+  animation: pumo-toast-in 260ms var(--ease-out);
+}
+
+@keyframes pumo-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+
+.pumo-toast-action {
+  border: 0;
+  background: transparent;
+  color: var(--brand-soft);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+}
+
+.pumo-toast-action:hover {
+  text-decoration: underline;
+}
+
+.pumo-toast-close {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: inherit;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.pumo-toast-close .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.settings-launcher-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-side-group {
+  display: inline-flex;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .pumo-toast {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.primary:active:not(:disabled),
+.button-primary:active:not(:disabled),
+.secondary:active:not(:disabled),
+.button-secondary:active:not(:disabled),
+.subtle-button:active:not(:disabled),
+.text-button:active:not(:disabled),
+.range-pill-button:active:not(:disabled),
+.segmented-control > button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.icon-button,
+.header-round,
+.popover-more-button,
+.round-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.icon-button:hover:not(:disabled),
+.header-round:hover:not(:disabled),
+.popover-more-button:hover:not(:disabled),
+.round-button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.icon-button:active:not(:disabled),
+.header-round:active:not(:disabled),
+.popover-more-button:active:not(:disabled),
+.round-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+/* Chips & Badges (6px radius) */
+.phase2-badge,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: var(--radius-chip);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 550;
+  white-space: nowrap;
+  border: 0;
+}
+
+.chip--ok,
+.phase2-badge--ok {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.chip--warn,
+.phase2-badge--warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.chip--bad,
+.phase2-badge--bad {
+  background: var(--danger-bg);
+  color: var(--neg);
+}
+
+/* Cards & Surfaces (16px radius, border only, no shadow) */
+.phase2-card,
+.surface-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--pad-card);
+  box-shadow: none;
+}
+
+/* Single-row Tabs with sliding underline */
+.phase2-tabs.feature-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 20px;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: transparent;
+  border-radius: 0;
+}
+
+.phase2-tabs.feature-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.phase2-tabs.feature-tabs > a,
+.phase2-tabs.feature-tabs > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  padding: 0 12px 10px;
+  border: 0;
+  border-radius: var(--radius-chip) var(--radius-chip) 0 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 160ms var(--ease-out);
+}
+
+.phase2-tabs.feature-tabs > a:hover,
+.phase2-tabs.feature-tabs > button:hover {
+  color: var(--ink);
+  background: transparent;
+}
+
+.phase2-tabs.feature-tabs > a.active,
+.phase2-tabs.feature-tabs > button.active {
+  color: var(--ink);
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+}
+
+.phase2-tabs.feature-tabs .tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--w, 0px);
+  background: var(--brand-text);
+  border-radius: var(--radius-chip);
+  transform: translateX(var(--x, 0px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tab-indicator[data-visible='true'] {
+  opacity: 1;
+}
+
+.tab-indicator[data-ready='true'] {
+  transition:
+    transform 300ms var(--ease-spring),
+    width 300ms var(--ease-spring);
+}
+
+/* Segmented Control with sliding pill */
+.segmented-control {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  gap: 2px;
+}
+
+.segmented-control-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--w, 0px);
+  height: var(--h, 34px);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transform: translate(var(--x, 0px), var(--y, 0px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented-control-indicator[data-visible='true'] {
+  opacity: 1;
+}
+
+.segmented-control-indicator[data-ready='true'] {
+  transition:
+    transform 300ms var(--ease-spring),
+    width 300ms var(--ease-spring);
+}
+
+.segmented-control > button {
+  position: relative;
+  z-index: 1;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+
+.segmented-control > button[aria-pressed='true'],
+.segmented-control > button.active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Lists and grids of cards share the section gap. */
+.page-frame .phase2-list,
+.page-frame .phase2-grid {
+  gap: var(--gap-section);
+}
+
+/* Touch pointers keep a 44px tap area around smaller controls and menu rows without changing their size (Spec 13.2). */
+@media (pointer: coarse) {
+  :where(
+    .primary,
+    .button-primary,
+    .secondary,
+    .button-secondary,
+    .subtle-button,
+    .text-button,
+    .range-pill-button,
+    .header-quick-add,
+    .header-round,
+    .icon-button,
+    .popover-more-button,
+    .round-button,
+    .popover-action-item,
+    .sidebar nav a,
+    .phase2-tabs > a,
+    .phase2-tabs > button
+  ) {
+    position: relative;
+  }
+
+  :where(
+    .primary,
+    .button-primary,
+    .secondary,
+    .button-secondary,
+    .subtle-button,
+    .text-button,
+    .range-pill-button,
+    .header-quick-add,
+    .header-round,
+    .icon-button,
+    .popover-more-button,
+    .round-button,
+    .popover-action-item,
+    .sidebar nav a,
+    .phase2-tabs > a,
+    .phase2-tabs > button
+  )::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+  }
+
+  /* The scrolling tab bar clips overflow, so tabs grow their tap area upward inside 4px of bar padding. */
+  .phase2-tabs.feature-tabs {
+    margin-top: -4px;
+    padding-top: 4px;
+  }
+
+  .phase2-tabs.feature-tabs > a::before,
+  .phase2-tabs.feature-tabs > button::before {
+    inset: -4px 0 0;
+  }
+
+  /* Stacked rows need 4px between them so neighbouring 44px areas do not overlap. */
+  .popover-action-list {
+    gap: 4px;
+  }
+
+  /* Text fields cannot grow a hit area, so on touch screens the field itself stays 44px. */
+  .field input,
+  .field select,
+  .page-frame select {
+    min-height: 44px;
+  }
+}
+
+/* A 24px fade marks the side of a tab bar that still hides tabs (spec 13.4). */
+.phase2-tabs.feature-tabs[data-fade='left'] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+
+.phase2-tabs.feature-tabs[data-fade='right'] {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+
+.phase2-tabs.feature-tabs[data-fade='both'] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+
+/* Compact fields keep their height from the token, so legacy vertical padding must not squeeze the text line. */
+@media (pointer: fine) and (min-width: 1000px) {
+  select,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+      [type='color']
+    ):not([type='file']) {
+    padding-block: 0;
+  }
+}
+
+/* The recurring filter lines up with the cards and keeps room above them. */
+.page-frame .phase2-toolbar {
+  margin: 0 0 var(--gap-section);
+  padding: 0;
+}

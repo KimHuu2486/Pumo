@@ -41,9 +41,10 @@ async function pumiReview({ page }: { page: Page }): Promise<void> {
     .getByRole('button', { name: 'Hủy', exact: true })
     .click();
   await page.getByRole('button', { name: 'Hủy nháp', exact: true }).click();
+  await expect(page.getByText('Đã hủy', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Kiểm tra và xác nhận', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   const after = JSON.parse(await serializedLedger(page));
   expect(after.transactions).toEqual(JSON.parse(before).transactions);
 }

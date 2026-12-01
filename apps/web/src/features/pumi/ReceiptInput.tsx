@@ -110,8 +110,8 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
       </h2>
       <p>
         {apiMode
-          ? 'Chọn JPEG hoặc PNG tối đa 5 MB. Bấm nhận diện để gửi ảnh đến Gemini.'
-          : 'Tải JPG, PNG hoặc WebP tối đa 2 MB. Ảnh chỉ được giữ trong phiên đang mở.'}
+          ? 'Ảnh được gửi đến Gemini khi bấm nhận diện.'
+          : 'Ảnh chỉ được giữ trong phiên đang mở.'}
       </p>
       <div className="phase2-actions">
         <a className="text-button" href={mealImage} download="meal-sample.png">

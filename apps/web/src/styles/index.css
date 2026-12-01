@@ -1,0 +1,17 @@
+/* Purpose: Define deterministic CSS cascade layers so new design-system tokens, base, component and feature styles cleanly supersede legacy rules. */
+@layer theme, base, legacy, tokens, app-base, app-components, features, utilities;
+@import 'tailwindcss';
+@import './legacy.css' layer(legacy);
+@import './tokens.css' layer(tokens);
+@import './base.css' layer(app-base);
+@import './components/controls.css' layer(app-components);
+@import './components/shell.css' layer(app-components);
+@import './components/chart.css' layer(app-components);
+@import './components/dialog.css' layer(app-components);
+@import './components/avatar.css' layer(app-components);
+@import './components/figures.css' layer(app-components);
+@import './features/overview.css' layer(features);
+@import './features/wallets.css' layer(features);
+@import './features/planning.css' layer(features);
+@import './features/pumi.css' layer(features);
+@import './features/pages.css' layer(features);

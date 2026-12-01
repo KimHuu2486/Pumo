@@ -92,15 +92,15 @@ export function OccurrenceDialog({
   return (
     <Modal title={occurrence.name} onClose={onClose} wide>
       <p>
-        Dự kiến {occurrence.amount.toLocaleString('vi-VN')} ₫ · Đến hạn{' '}
+        Dự kiến {occurrence.amount.toLocaleString('vi-VN')} ₫, đến hạn{' '}
         {occurrence.dueDate.split('-').reverse().join('/')}
       </p>
       {linked && (
         <div className="phase2-card">
           <h3>Giao dịch thực tế</h3>
           <p>
-            {linked.amount.toLocaleString('vi-VN')} ₫ ·{' '}
-            {linked.occurredAt.slice(0, 10).split('-').reverse().join('/')} ·{' '}
+            {linked.amount.toLocaleString('vi-VN')} ₫,{' '}
+            {linked.occurredAt.slice(0, 10).split('-').reverse().join('/')},{' '}
             {
               ledger.sources.find(
                 /** Resolve actual source. @param item Source. @returns Match flag. */ (
@@ -128,9 +128,7 @@ export function OccurrenceDialog({
           </button>
         </>
       )}
-      {occurrence.status === 'skipped' && (
-        <p>Kỳ đã bỏ qua. Các kỳ tiếp theo vẫn theo lịch.</p>
-      )}
+      {occurrence.status === 'skipped' && <p>Kỳ đã bỏ qua.</p>}
       {occurrence.status === 'pending' && (
         <>
           <div className="phase2-tabs">
@@ -222,11 +220,11 @@ export function OccurrenceDialog({
                     item,
                   ) => (
                     <option key={item.id} value={item.id}>
-                      {item.occurredAt.slice(0, 10)} ·{' '}
-                      {item.amount.toLocaleString('vi-VN')} ₫ ·{' '}
+                      {item.occurredAt.slice(0, 10)},{' '}
+                      {item.amount.toLocaleString('vi-VN')} ₫,{' '}
                       {item.note || 'Không có ghi chú'}
                       {item.classification === 'pending'
-                        ? ' · Chưa phân loại'
+                        ? ' (chưa phân loại)'
                         : ''}
                     </option>
                   ),
@@ -235,9 +233,9 @@ export function OccurrenceDialog({
               <p>
                 {apiMode
                   ? assignGoalId
-                    ? 'Khi xác nhận, khoản chi này sẽ được phân loại vào mục tiêu của kỳ.'
-                    : 'Chọn giao dịch cùng loại. Giao dịch chưa phân loại có thể để phân loại sau nếu kỳ không yêu cầu mục tiêu.'
-                  : 'Giao dịch cần cùng loại và mục đích hoặc mục tiêu. Số tiền, ngày và nguồn thực tế được giữ nguyên.'}
+                    ? 'Khoản chi này sẽ được phân loại vào mục tiêu của kỳ.'
+                    : ''
+                  : 'Số tiền, ngày và nguồn thực tế được giữ nguyên.'}
               </p>
               <div className="dialog-actions">
                 <button

@@ -18,6 +18,7 @@ public sealed class IdentityDbContext(
     public DbSet<Otp> Challenges => Set<Otp>();
     public DbSet<KnownDevice> KnownDevices => Set<KnownDevice>();
     public DbSet<ModAction> ModActions => Set<ModAction>();
+    public DbSet<AccountAvatar> AccountAvatars => Set<AccountAvatar>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -34,6 +35,9 @@ public sealed class IdentityDbContext(
         model.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
         model.Entity<ModAction>().ToTable("mod_actions");
         model.Entity<ModAction>().HasIndex(x => x.CreatedAt);
+        model.Entity<AccountAvatar>().ToTable("account_avatars").HasKey(x => x.AccountId);
+        model.Entity<AccountAvatar>().Property(x => x.ContentType).HasMaxLength(32);
+        model.Entity<AccountAvatar>().HasOne<Account>().WithOne().HasForeignKey<AccountAvatar>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 
@@ -242,6 +246,29 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .Take(100)
             .Select(x => new ModerationEntry(x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt))
             .ToListAsync(ct);
+
+    public Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct) =>
+        db.AccountAvatars.AsNoTracking().SingleOrDefaultAsync(x => x.AccountId == accountId, ct);
+
+    public Task<DateTimeOffset?> FindAvatarStampAsync(Guid accountId, CancellationToken ct) =>
+        db.AccountAvatars.AsNoTracking()
+            .Where(x => x.AccountId == accountId)
+            .Select(x => (DateTimeOffset?)x.UpdatedAt)
+            .SingleOrDefaultAsync(ct);
+
+    // One statement, so two first uploads cannot both insert and collide on the primary key.
+    public Task UpsertAvatarAsync(AccountAvatar avatar, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO identity.account_avatars ("AccountId", "ContentType", "Image", "UpdatedAt")
+            VALUES ({avatar.AccountId}, {avatar.ContentType}, {avatar.Image}, {avatar.UpdatedAt})
+            ON CONFLICT ("AccountId") DO UPDATE
+            SET "ContentType" = EXCLUDED."ContentType", "Image" = EXCLUDED."Image", "UpdatedAt" = EXCLUDED."UpdatedAt"
+            """,
+            ct);
+
+    public async Task<bool> DeleteAvatarAsync(Guid accountId, CancellationToken ct) =>
+        await db.AccountAvatars.Where(x => x.AccountId == accountId).ExecuteDeleteAsync(ct) > 0;
 
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
