@@ -24,6 +24,7 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 ValidatorOptions.Global.LanguageManager.Culture = CultureInfo.GetCultureInfo("vi");
+builder.AddPumoOpenTelemetry();
 builder.Services.AddOpenApi(options => options.AddBearerDocumentation());
 builder.Services.AddPumoExceptionHandling();
 

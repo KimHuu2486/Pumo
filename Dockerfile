@@ -52,7 +52,6 @@ WORKDIR /app
 ENV HOST=0.0.0.0 \
     PORT=8080 \
     ASPNETCORE_ENVIRONMENT=Production \
-    DOTNET_EnableDiagnostics=0 \
     Database__MigrateOnStartup=true
 
 COPY --from=build /app/publish ./
