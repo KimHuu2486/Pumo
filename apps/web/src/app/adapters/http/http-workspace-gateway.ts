@@ -709,6 +709,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
             }
           }
           case 'account.resolveAlert':
+            // TODO(ncnhh, #115): Gọi resolveModerationAlert(token, command.alertId, command.decision, command.reason)
+            // và tải lại danh mục Mod (gồm activity + alerts từ fetchModerationActivity / fetchModerationAlerts).
             return {
               snapshot: current,
               result: {

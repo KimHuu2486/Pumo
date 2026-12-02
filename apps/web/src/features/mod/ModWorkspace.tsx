@@ -71,8 +71,14 @@ function ActivityList({
                   label: 'Loại hoạt động',
                   value: CATEGORY_LABELS[event.category],
                 },
-                { label: 'Thiết bị (mô phỏng)', value: event.device },
-                { label: 'Địa chỉ (mô phỏng)', value: event.address },
+                {
+                  label: apiMode ? 'Thiết bị' : 'Thiết bị (mô phỏng)',
+                  value: event.device,
+                },
+                {
+                  label: apiMode ? 'Địa chỉ IP' : 'Địa chỉ (mô phỏng)',
+                  value: event.address,
+                },
               ]}
             />
           </article>
@@ -131,6 +137,7 @@ export function ModWorkspace({
         label="Chức năng Mod"
         items={[
           { label: 'Tài khoản', href: '#/mod/users', active: view === 'users' },
+          // TODO(ncnhh, #115): Gỡ điều kiện !apiMode ở đây và các nhánh view === 'activity' / 'alerts' bên dưới khi nối xong API #115
           ...(!apiMode
             ? [
                 {
@@ -298,7 +305,11 @@ export function ModWorkspace({
                   );
                   return (
                     <article className="phase2-card" key={alert.id}>
-                      <h2>Nhiều lần đăng nhập thất bại</h2>
+                      <h2>
+                        {alert.type === 'rate-limit-exceeded'
+                          ? 'Vượt giới hạn tần suất gọi API'
+                          : 'Nhiều lần đăng nhập thất bại'}
+                      </h2>
                       <p>
                         {user?.name ?? alert.accountId}, {time(alert.at)}
                       </p>

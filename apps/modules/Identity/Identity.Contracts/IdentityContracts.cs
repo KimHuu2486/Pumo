@@ -29,6 +29,41 @@ public sealed record VerificationCode(string Email, string Code);
 /// <summary>Immutable audit record of a moderator lock/unlock decision.</summary>
 public sealed record ModerationEntry(Guid ModId, Guid UserId, bool Locked, string Reason, DateTimeOffset CreatedAt);
 
+/// <summary>Sanitized, financial-data-free user activity log entry exposed to Moderators (FR-1-12 / U109).</summary>
+public sealed record UserActivityEntry(
+    Guid Id,
+    Guid AccountId,
+    string Event,
+    string Category,
+    DateTimeOffset OccurredAt,
+    string Device,
+    string IpAddress);
+
+/// <summary>Security anomaly alert aggregated for Moderator triage without financial payloads (FR-1-13 / U110).</summary>
+public sealed record ModAlertSummary(
+    Guid Id,
+    Guid AccountId,
+    string Kind,
+    int Count,
+    DateTimeOffset FirstSeenAt,
+    DateTimeOffset LastSeenAt,
+    string Status,
+    Guid? ResolvedByModId = null,
+    string? ResolutionReason = null,
+    DateTimeOffset? ResolvedAt = null);
+
+/// <summary>Cross-module port allowing business modules to record sanitized category-only activity events (FR-1-12).</summary>
+public interface IUserActivityRecorder
+{
+    /// <summary>Records a non-financial business operation category for the user without amounts, notes or prompts.</summary>
+    Task RecordBusinessCategoryAsync(
+        Guid userId,
+        string category,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct = default);
+}
+
 /// <summary>Cross-module directory lookup for resolving account recipient metadata without exposing Identity persistence.</summary>
 public interface IIdentityDirectory
 {
