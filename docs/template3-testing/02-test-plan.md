@@ -4,7 +4,7 @@ Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 02/12/2026, g�
 
 ## Mục tiêu kiểm thử
 
-- Xác minh 43 Use case trong phạm vi cài đặt (trên tổng 45 Use case U101–U506, trừ U109 và U110 nêu ở mục Ngoài phạm vi) và các yêu cầu chức năng tương ứng chạy đúng nghiệp vụ: số dư ví thủ công không âm, giao dịch liên module được ghi hoặc hủy cùng nhau, đối soát ví liên kết SePay, hạn mức lượt Pumi.
+- Xác minh toàn bộ 45 Use case (`U101`–`U506`) và 46 yêu cầu chức năng (`FR-1-01`–`FR-5-08`) chạy đúng nghiệp vụ cốt lõi: số dư ví thủ công không âm, giao dịch liên module được ghi hoặc hủy cùng nhau, đối soát ví liên kết SePay, hạn mức lượt Pumi và tách biệt dữ liệu nhạy cảm trên Mod Portal.
 - Kiểm chứng các yêu cầu phi chức năng NFR-01 đến NFR-07, trọng tâm là bảo mật, thời gian phản hồi (3 giây, 2 giây, 5 giây), số thao tác ghi một khoản chi, toàn vẹn dữ liệu và hạn mức sử dụng.
 - Phát hiện sớm lỗi hồi quy và lệch hợp đồng API bằng các bộ test tự động chạy trên GitHub Actions cho mỗi pull request vào `main`.
 - Ghi nhận kết quả thực tế của các test case đặc tả trên hệ thống chạy thật làm minh chứng cho [mục đặc tả test case](03-test-cases/02-test-case-specifications.md).
@@ -23,13 +23,13 @@ Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 02/12/2026, g�
 
 ### Chức năng trong phạm vi
 
-| Phân hệ               | Use case        | Yêu cầu         | Trọng tâm kiểm thử                                                                                                                                                               |
-| --------------------- | --------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tài khoản và Mod      | U101–U108, U111 | FR-1-01–FR-1-11 | Đăng ký qua OTP, đăng nhập và khóa sau 5 lần sai, khôi phục và đổi mật khẩu, phiên đăng nhập, hồ sơ và ảnh đại diện, khóa và mở khóa User, lịch sử thao tác của Mod              |
-| Ví và giao dịch       | U201–U212       | FR-2-01–FR-2-10 | Ví thủ công không âm, ví liên kết không sửa số tiền hay xóa giao dịch đồng bộ, chuyển tiền nội bộ, phân loại giao dịch đồng bộ, lưu trữ 30 ngày và khôi phục ví, tra cứu lịch sử |
-| Ngân sách và mục tiêu | U301–U309       | FR-3-01–FR-3-08 | Lập kế hoạch và phân bổ ngân sách, tiền chưa phân bổ, mục tiêu để dành, chi bằng tiền mục tiêu, tổng quan và báo cáo thu chi                                                     |
-| Định kỳ và thông báo  | U401–U407       | FR-4-01–FR-4-07 | Lịch định kỳ, khoản đến hạn và quá hạn, xác nhận, bỏ qua, hủy xác nhận kỳ, đối chiếu với giao dịch đồng bộ, thông báo                                                            |
-| Trợ lý Pumi           | U501–U506       | FR-5-01–FR-5-08 | Tạo nháp từ ảnh hóa đơn và câu tiếng Việt, xác nhận, hủy, hết hạn nháp, hỏi đáp và gợi ý ngân sách, hạn mức 15 lượt mỗi ngày                                                     |
+| Phân hệ               | Use case  | Yêu cầu         | Trọng tâm kiểm thử                                                                                                                                                                                                         |
+| --------------------- | --------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tài khoản và Mod      | U101–U111 | FR-1-01–FR-1-13 | Đăng ký qua OTP, đăng nhập và khóa sau 5 lần sai, khôi phục và đổi mật khẩu, phiên đăng nhập, hồ sơ và ảnh đại diện, khóa và mở khóa User, nhật ký hoạt động User, cảnh báo hành vi bất thường và lịch sử thao tác của Mod |
+| Ví và giao dịch       | U201–U212 | FR-2-01–FR-2-10 | Ví thủ công không âm, ví liên kết không sửa số tiền hay xóa giao dịch đồng bộ, chuyển tiền nội bộ, phân loại giao dịch đồng bộ, lưu trữ 30 ngày và khôi phục ví, tra cứu lịch sử                                           |
+| Ngân sách và mục tiêu | U301–U309 | FR-3-01–FR-3-08 | Lập kế hoạch và phân bổ ngân sách, tiền chưa phân bổ, mục tiêu để dành, chi bằng tiền mục tiêu, tổng quan và báo cáo thu chi                                                                                               |
+| Định kỳ và thông báo  | U401–U407 | FR-4-01–FR-4-07 | Lịch định kỳ, khoản đến hạn và quá hạn, xác nhận, bỏ qua, hủy xác nhận kỳ, đối chiếu với giao dịch đồng bộ, thông báo                                                                                                      |
+| Trợ lý Pumi           | U501–U506 | FR-5-01–FR-5-08 | Tạo nháp từ ảnh hóa đơn và câu tiếng Việt, xác nhận, hủy, hết hạn nháp, hỏi đáp và gợi ý ngân sách, hạn mức 15 lượt mỗi ngày                                                                                               |
 
 ### Phi chức năng trong phạm vi
 
@@ -45,12 +45,12 @@ Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 02/12/2026, g�
 
 ### Ngoài phạm vi
 
-| Hạng mục                                                                                                                                          | Lý do                                                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hệ thống của bên thứ ba: máy chủ SePay, Google OAuth, Gemini API, dịch vụ gửi email Brevo                                                         | Chỉ kiểm thử tại ranh giới tích hợp (adapter, webhook có chữ ký, xử lý lỗi và hết thời gian chờ) bằng test double; không kiểm thử tải hay quét bảo mật lên dịch vụ ngoài                                         |
-| U109 (FR-1-12) Xem nhật ký hoạt động của User, U110 (FR-1-13) Xử lý cảnh báo hành vi bất thường, kiểm tra bản ghi MX và email tạm thời của NFR-01 | Chưa cài đặt trên API backend .NET 10 và hệ thống chạy thật (chế độ Sandbox trên frontend chỉ có giao diện và dữ liệu mô phỏng tĩnh cho U109, U110); đưa vào kiểm thử hệ thống khi nhóm cài đặt xong phía server |
-| Kiểm thử chịu tải quy mô lớn                                                                                                                      | NFR-02 chỉ yêu cầu thời gian phản hồi ở mức sử dụng thông thường                                                                                                                                                 |
-| Ứng dụng Android và iOS đóng gói từ web                                                                                                           | Nhóm chỉ kiểm thử bản web trên trình duyệt máy tính và trình duyệt di động                                                                                                                                       |
+| Hạng mục                                                                                  | Lý do                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hệ thống của bên thứ ba: máy chủ SePay, Google OAuth, Gemini API, dịch vụ gửi email Brevo | Chỉ kiểm thử tại ranh giới tích hợp (adapter, webhook có chữ ký, xử lý lỗi và hết thời gian chờ) bằng test double; không kiểm thử tải hay quét bảo mật lên dịch vụ ngoài                                 |
+| Kiểm tra bản ghi DNS MX và danh sách tên miền email tạm thời (dùng một lần) của NFR-01    | Mới mô phỏng ở chế độ Sandbox trên frontend; phía backend `.NET 10` kiểm tra cú pháp email chuẩn RFC, độ dài tối đa 254 ký tự, trùng lặp và xác minh quyền nhận thư trực tiếp qua bước nhập mã OTP Brevo |
+| Kiểm thử chịu tải quy mô lớn                                                              | NFR-02 chỉ yêu cầu thời gian phản hồi ở mức sử dụng thông thường                                                                                                                                         |
+| Ứng dụng Android và iOS đóng gói từ web                                                   | Nhóm chỉ kiểm thử bản web trên trình duyệt máy tính và trình duyệt di động                                                                                                                               |
 
 ## Chiến lược và các cấp độ kiểm thử
 
@@ -170,11 +170,11 @@ Người cài đặt một epic viết test tự động cho phần mình. Test 
 
 Bảng ghi số test tự động sau khi lược bỏ các bài đo pixel hình thức/chạy đúp và bổ sung bộ tích hợp bắt lỗi toàn ngăn xếp (`FullStackRtmCoverageTests`). Dòng kiểm thử hệ thống được cập nhật sau khi thực thi xong các test case đặc tả.
 
-| Cấp                              | Bộ test                                                                          | Số test        | Kết quả ngày 02/12/2026                                   |
-| -------------------------------- | -------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------- |
-| Đơn vị và tích hợp backend       | `tests/api` (xUnit), 27 tệp                                                      | 168            | 168 đạt, chạy với PostgreSQL 18, không test nào bị bỏ qua |
-| Đơn vị và tích hợp web           | Vitest, 36 tệp                                                                   | 191            | 191 đạt                                                   |
-| Giao diện chế độ Sandbox         | `tests/e2e` (Playwright), 21 tệp, 4 cấu hình khung hình                          | 154            | 154 đạt trên CI (`73` ca chức năng ở chế độ Fast CI)      |
-| Giao diện chế độ API             | `tests/e2e-api` (Playwright), 3 tệp                                              | 13             | 13 đạt trên CI                                            |
-| Công cụ kiểm tra và xuất báo cáo | `scripts/tests` (Python `unittest`), 5 tệp                                       | 94             | 94 đạt trên CI                                            |
-| Hệ thống                         | Test case đặc tả trong [danh sách test case](03-test-cases/01-test-case-list.md) | Theo danh sách | Cập nhật sau khi thực thi                                 |
+| Cấp                              | Bộ test                                                                                                                                                  | Số test             | Kết quả ngày 02/12/2026                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------- |
+| Đơn vị và tích hợp backend       | `tests/api` (xUnit), 27 tệp                                                                                                                              | 168                 | 168 đạt, chạy với PostgreSQL 18, không test nào bị bỏ qua |
+| Đơn vị và tích hợp web           | Vitest, 36 tệp                                                                                                                                           | 191                 | 191 đạt                                                   |
+| Giao diện chế độ Sandbox         | `tests/e2e` (Playwright), 21 tệp, 4 cấu hình khung hình                                                                                                  | 154                 | 154 đạt trên CI (`73` ca chức năng ở chế độ Fast CI)      |
+| Giao diện chế độ API             | `tests/e2e-api` (Playwright), 3 tệp                                                                                                                      | 13                  | 13 đạt trên CI                                            |
+| Công cụ kiểm tra và xuất báo cáo | `scripts/tests` (Python `unittest`), 5 tệp                                                                                                               | 94                  | 94 đạt trên CI                                            |
+| Hệ thống                         | Danh mục 128 test case trong [danh sách test case](03-test-cases/01-test-case-list.md) (trích chọn ít nhất 5 chức năng × 5 ca trọng tâm đặc tả chi tiết) | 128 (35 đặc tả sâu) | Cập nhật sau khi thực thi                                 |
