@@ -142,6 +142,7 @@ export function WalletManager({
   const [syncScenario, setSyncScenario] = useState('expense');
   const [resumeClassifyTx, setResumeClassifyTx] =
     useState<LedgerTransaction | null>(null);
+  const [prevSection, setPrevSection] = useState(section);
 
   const goalId =
     query?.get('action') === 'expense' ? (query.get('goalId') ?? '') : '';
@@ -149,6 +150,21 @@ export function WalletManager({
   const focusedSourceRef = useRef<HTMLElement | null>(null);
   const routeKey =
     transactionIdFromQuery(query) || (goalId ? `goal:${goalId}` : '');
+
+  if (prevSection !== section) {
+    setPrevSection(section);
+    setNotice('');
+    setError('');
+    setDismissed('');
+    if (!pending) {
+      setDialog(null);
+      setReview(null);
+      setResumeClassifyTx(null);
+    }
+  }
+  if (dismissed && routeKey !== dismissed) {
+    setDismissed('');
+  }
   const transactionId = query?.get('transactionId') ?? '';
   const requested = ledger.transactions.find(
     /** Matches the record being looked up. @param tx Ledger transaction. @returns Whether the record matches. */ (

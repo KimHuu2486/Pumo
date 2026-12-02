@@ -41,6 +41,34 @@ export function parseHash(hash: string): HashRoute {
   const [path = '', search = ''] = hash.replace(/^#/, '').split('?');
   return { path, query: new URLSearchParams(search), key: hash };
 }
+/** Map routes sharing a persistent workspace shell and tab bar to a common group key.
+ * @param path Parsed hash pathname.
+ * @returns Shared group key for tabbed workspaces, or null when the route is standalone.
+ */
+export function getRouteGroup(path: string): string | null {
+  if (path === '/wallets' || path.startsWith('/wallets/')) return 'wallets';
+  if (path === '/budgets' || path === '/goals' || path === '/budgets/history') {
+    return 'planning';
+  }
+  if (path === '/recurring' || path === '/recurring/history') {
+    return 'recurring';
+  }
+  return null;
+}
+
+/** Check whether two route paths belong to the same persistent tabbed workspace group.
+ * @param previousPath Previously active hash pathname.
+ * @param nextPath Newly navigated hash pathname.
+ * @returns True when both paths stay inside the same tabbed workspace group.
+ */
+export function isSameRouteGroup(
+  previousPath: string,
+  nextPath: string,
+): boolean {
+  const previousGroup = getRouteGroup(previousPath);
+  return previousGroup !== null && previousGroup === getRouteGroup(nextPath);
+}
+
 /** Recognize declared internal destinations only. @param path Candidate path. @returns Whether the path is safe. */
 export function isRoute(path: string): path is RoutePath {
   return ROUTES.some(

@@ -1,7 +1,11 @@
 /** Purpose: Subscribe React to browser hash history with optional View Transitions API wrapping when motion is enabled. */
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { consumeSuppressViewTransition, parseHash } from './hash-router';
+import {
+  consumeSuppressViewTransition,
+  isSameRouteGroup,
+  parseHash,
+} from './hash-router';
 import type { HashRoute } from './hash-router';
 import { isReducedMotionActive } from './platform/ui-preferences';
 
@@ -21,19 +25,56 @@ function isOutsideAppShellPath(path: string): boolean {
   );
 }
 
+/** Determine whether navigating between two hash paths should skip document.startViewTransition.
+ * @param previousPath Previously active hash pathname.
+ * @param nextPath Newly navigated hash pathname.
+ * @returns True when the transition is outside AppShell or stays inside the same tabbed workspace group.
+ */
+export function shouldSkipViewTransition(
+  previousPath: string,
+  nextPath: string,
+): boolean {
+  return (
+    isOutsideAppShellPath(nextPath) || isSameRouteGroup(previousPath, nextPath)
+  );
+}
+
+/** Extract the parsed hash pathname from a HashChangeEvent URL, falling back when unavailable.
+ * @param rawUrl Event URL string such as HashChangeEvent.oldURL.
+ * @param fallbackPath Pathname to return when rawUrl is empty or invalid.
+ * @returns Parsed hash pathname.
+ */
+function pathFromEventUrl(rawUrl: string, fallbackPath: string): string {
+  if (!rawUrl) {
+    return fallbackPath;
+  }
+  try {
+    return parseHash(new URL(rawUrl, window.location.href).hash).path;
+  } catch {
+    return fallbackPath;
+  }
+}
+
 /** Subscribe to browser navigation events, wrapping in-shell route commits in startViewTransition when supported and allowed.
  * @param listener Callback to refresh the route snapshot.
  * @returns Listener cleanup callback.
  */
 function subscribe(listener: () => void): () => void {
-  /** Handles hashchange notifications with graceful View Transition fallback. @returns Nothing. */
-  function handleHashChange(): void {
+  let currentPath = parseHash(window.location.hash).path;
+
+  /** Handles hashchange notifications with graceful View Transition fallback.
+   * @param event Hash change navigation event.
+   * @returns Nothing.
+   */
+  function handleHashChange(event: HashChangeEvent): void {
+    const previousPath = pathFromEventUrl(event.oldURL, currentPath);
     const nextPath = parseHash(window.location.hash).path;
+    currentPath = nextPath;
     const inAppShell = Boolean(document.querySelector('.app-shell'));
     if (
       consumeSuppressViewTransition() ||
       !inAppShell ||
-      isOutsideAppShellPath(nextPath)
+      shouldSkipViewTransition(previousPath, nextPath)
     ) {
       listener();
       return;

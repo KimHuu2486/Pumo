@@ -1,6 +1,12 @@
 /** Purpose: Verify direct-link queries and internal-route allowlisting. Input: representative hashes. Output: route parsing assertions. */
 import { describe, expect, it } from 'vitest';
-import { isRoute, parseHash } from './hash-router';
+import {
+  getRouteGroup,
+  isRoute,
+  isSameRouteGroup,
+  parseHash,
+} from './hash-router';
+import { shouldSkipViewTransition } from './use-hash-route';
 describe('hash routing', describeRoutes);
 /** Exercise direct links without a browser runtime. @returns No value. */
 function describeRoutes(): void {
@@ -9,6 +15,10 @@ function describeRoutes(): void {
     parseFilters,
   );
   it('recognizes only the declared local destinations', allowlist);
+  it(
+    'groups tabbed workspace sub-routes and skips intra-group view transitions',
+    routeGroupingAndTransitions,
+  );
 }
 /** Keep encoded query content attached to its destination. @returns No value. */
 function parseFilters(): void {
@@ -28,4 +38,43 @@ function allowlist(): void {
   expect(isRoute('https://example.com')).toBe(false);
   expect(isRoute('//example.com')).toBe(false);
   expect(isRoute('/unknown-route')).toBe(false);
+}
+/** Verify route grouping and View Transition bypass rules for intra-section sub-tabs. @returns No value. */
+function routeGroupingAndTransitions(): void {
+  expect(getRouteGroup('/wallets/sources')).toBe('wallets');
+  expect(getRouteGroup('/wallets/purposes')).toBe('wallets');
+  expect(getRouteGroup('/wallets/transactions')).toBe('wallets');
+  expect(getRouteGroup('/wallets/pending')).toBe('wallets');
+  expect(getRouteGroup('/wallets/archived')).toBe('wallets');
+  expect(getRouteGroup('/budgets')).toBe('planning');
+  expect(getRouteGroup('/goals')).toBe('planning');
+  expect(getRouteGroup('/budgets/history')).toBe('planning');
+  expect(getRouteGroup('/recurring')).toBe('recurring');
+  expect(getRouteGroup('/recurring/history')).toBe('recurring');
+  expect(getRouteGroup('/overview')).toBeNull();
+  expect(getRouteGroup('/reports')).toBeNull();
+
+  expect(isSameRouteGroup('/wallets/sources', '/wallets/transactions')).toBe(
+    true,
+  );
+  expect(isSameRouteGroup('/budgets', '/goals')).toBe(true);
+  expect(isSameRouteGroup('/goals', '/budgets/history')).toBe(true);
+  expect(isSameRouteGroup('/recurring', '/recurring/history')).toBe(true);
+  expect(isSameRouteGroup('/wallets/sources', '/budgets')).toBe(false);
+  expect(isSameRouteGroup('/overview', '/wallets/sources')).toBe(false);
+  expect(isSameRouteGroup('/overview', '/overview')).toBe(false);
+
+  expect(
+    shouldSkipViewTransition('/wallets/sources', '/wallets/purposes'),
+  ).toBe(true);
+  expect(shouldSkipViewTransition('/budgets', '/goals')).toBe(true);
+  expect(shouldSkipViewTransition('/goals', '/budgets/history')).toBe(true);
+  expect(shouldSkipViewTransition('/recurring', '/recurring/history')).toBe(
+    true,
+  );
+  expect(shouldSkipViewTransition('/overview', '/login')).toBe(true);
+  expect(shouldSkipViewTransition('/overview', '/mod/users')).toBe(true);
+  expect(shouldSkipViewTransition('/overview', '/wallets/sources')).toBe(false);
+  expect(shouldSkipViewTransition('/wallets/sources', '/budgets')).toBe(false);
+  expect(shouldSkipViewTransition('/budgets', '/reports')).toBe(false);
 }

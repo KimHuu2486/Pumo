@@ -29,6 +29,7 @@ export function RecurringPage({
   const [tab, setTab] = useState<'pending' | 'history' | 'schedules'>(
     history ? 'history' : 'pending',
   );
+  const [prevHistory, setPrevHistory] = useState(history);
   const [filter, setFilter] = useState('all');
   const [edit, setEdit] = useState<Schedule | null | undefined>();
   const [selected, setSelected] = useState<Occurrence | undefined>(
@@ -38,8 +39,25 @@ export function RecurringPage({
       ) => item.id === initialOccurrenceId,
     ),
   );
+  const [prevInitialOccurrenceId, setPrevInitialOccurrenceId] =
+    useState(initialOccurrenceId);
   const [deleteTarget, setDeleteTarget] = useState<Schedule | null>(null);
   const [error, setError] = useState('');
+
+  if (prevHistory !== history) {
+    setPrevHistory(history);
+    setTab(history ? 'history' : 'pending');
+  }
+  if (prevInitialOccurrenceId !== initialOccurrenceId) {
+    setPrevInitialOccurrenceId(initialOccurrenceId);
+    setSelected(
+      ledger.occurrences.find(
+        /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
+          item,
+        ) => item.id === initialOccurrenceId,
+      ),
+    );
+  }
 
   /** Handles run for the current view.
    * @param command Requested operation.

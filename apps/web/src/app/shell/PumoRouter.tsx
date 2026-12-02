@@ -29,6 +29,7 @@ import {
 import type { FinanceCommand } from '../domain/phase2-finance';
 import {
   getLastProgrammaticNavigateAt,
+  getRouteGroup,
   isRoute,
   navigate,
 } from '../hash-router';
@@ -953,7 +954,7 @@ function GuardedRouteView({
         </div>
       )}
       <Suspense
-        key={routeKey}
+        key={getRouteGroup(path) ?? routeKey}
         fallback={<p className="feature-loading">Đang mở trang…</p>}
       >
         <div className="route-page-content">{page}</div>
