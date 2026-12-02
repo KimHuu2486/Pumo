@@ -14,6 +14,7 @@ interface LoginProps {
   onAuthenticated?: () => void;
   portal?: 'user' | 'mod';
   testTools?: boolean;
+  notice?: string;
 }
 /** Render the Version 2 login screen. @param props Successful login callback. @returns Login screen. */
 export function Phase2LoginPage({
@@ -21,6 +22,7 @@ export function Phase2LoginPage({
   onAuthenticated,
   portal = 'user',
   testTools = false,
+  notice = '',
 }: LoginProps): JSX.Element {
   const [googleOpen, setGoogleOpen] = useState(false);
   const [draft, setDraft] = useState({ email: '', password: '' });
@@ -125,6 +127,11 @@ export function Phase2LoginPage({
                 }
               />
             </Field>
+            {notice && !failure && (
+              <p className="success-notice" role="status">
+                {notice}
+              </p>
+            )}
             {failure && (
               <p className="error-banner" role="alert">
                 {failure}

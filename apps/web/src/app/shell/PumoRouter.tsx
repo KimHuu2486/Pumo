@@ -682,9 +682,18 @@ function GuardedRouteView({
         <Fragment key={routeKey}>
           <RecoveryPage
             dispatch={dispatchAccount}
+            accountEmail={account?.email}
+            onPasswordSet={
+              /** Returns to login with a confirmation after the API revoked the session. @returns No value. */ () =>
+                navigate(
+                  '/login',
+                  new URLSearchParams({ notice: 'password-set' }),
+                  true,
+                )
+            }
             onBack={
               /** Handles the back interaction. @returns No value. */ () =>
-                navigate('/login')
+                navigate(account ? '/account' : '/login')
             }
           />
         </Fragment>
@@ -699,6 +708,11 @@ function GuardedRouteView({
         key={path}
         dispatch={dispatchAccount}
         testTools={testTools}
+        notice={
+          query.get('notice') === 'password-set'
+            ? 'Đã đặt mật khẩu, vui lòng đăng nhập lại.'
+            : ''
+        }
       />
     );
   }
