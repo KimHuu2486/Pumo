@@ -128,6 +128,7 @@ export function RecoveryPage({
                     setChallengeId('');
                     setPassword('');
                     setConfirmation('');
+                    if (lockedEmail && onBack) onBack();
                   }
                 },
               );
