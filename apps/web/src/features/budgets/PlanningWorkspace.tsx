@@ -144,6 +144,41 @@ export function PlanningWorkspace({
     /** Runs the callback for the current operation. @returns Result of the operation. */ () =>
       crypto.randomUUID(),
   );
+  const transferSeed =
+    initialAction === 'transfer'
+      ? `${initialFromPurposeId ?? ''}|${initialPurposeId ?? ''}|${initialAmount ?? ''}`
+      : '';
+  const [prevSection, setPrevSection] = useState(section);
+  const [prevInitialPurposeId, setPrevInitialPurposeId] =
+    useState(initialPurposeId);
+  const [prevTransferSeed, setPrevTransferSeed] = useState(transferSeed);
+
+  if (prevSection !== section) {
+    setPrevSection(section);
+    setNotice('');
+    setError('');
+    if (!pending && !transferSeed) {
+      setMode(null);
+    }
+  }
+  if (prevInitialPurposeId !== initialPurposeId) {
+    setPrevInitialPurposeId(initialPurposeId);
+    setPurposeId(initialPurposeId ?? '');
+  }
+  if (prevTransferSeed !== transferSeed) {
+    setPrevTransferSeed(transferSeed);
+    if (transferSeed) {
+      setMode('transfer');
+      setError('');
+      setNotice('');
+      setDraft({
+        ...draft,
+        amount: initialAmount ?? '',
+        target: initialPurposeId ?? '',
+        source: initialFromPurposeId ?? '',
+      });
+    }
+  }
 
   useEffect(
     /** Scrolls a deep-linked purpose budget row into view. @returns No value. */ () => {
@@ -519,6 +554,7 @@ export function PlanningWorkspace({
       setPending(true);
       await dispatch(submitted);
       setMode(null);
+      setOperationId(crypto.randomUUID());
       setNotice(
         mode === 'process-period'
           ? 'Đã kiểm tra kỳ đến hạn.'

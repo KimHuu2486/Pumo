@@ -225,6 +225,47 @@ test(
   googleIdentity,
 );
 
+test('Google account sets a password with its own locked email and is sent back to login', /** Verify signed-in recovery uses the account email, then ends the session without looping. @param context Isolated browser fixture. @returns Verified OTP password setup. */ async ({
+  page,
+}) => {
+  await page.goto('./#/account');
+  await page
+    .getByRole('button', { name: 'Tiếp tục với Google', exact: true })
+    .click();
+  await page
+    .getByLabel('Tài khoản Google', { exact: true })
+    .fill('newgoogle@example.com');
+  await page
+    .getByRole('button', { name: 'Xác nhận Google', exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: 'Đặt mật khẩu qua OTP', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Khôi phục mật khẩu', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Mã xác minh', { exact: true })).toBeVisible();
+  await page.getByLabel('Mã xác minh', { exact: true }).fill('246810');
+  await page.getByLabel('Mật khẩu mới', { exact: true }).fill('Changed!2026');
+  await page
+    .getByLabel('Nhập lại mật khẩu', { exact: true })
+    .fill('Changed!2026');
+  await page.getByRole('button', { name: 'Xác minh', exact: true }).click();
+  await expect(page).toHaveURL(/#\/login/);
+  await expect(page.getByRole('status')).toContainText(
+    'Đã đặt mật khẩu, vui lòng đăng nhập lại.',
+  );
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/#\/login/);
+  await page.getByLabel('Email', { exact: true }).fill('newgoogle@example.com');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('Changed!2026');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await page.goto('./#/account');
+  await expect(
+    page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }),
+  ).toBeVisible();
+});
+
 for (const method of ['password', 'linked', 'google'] as const) {
   test(`Account security reflects ${method} sign-in credentials after reload`, /** Verify credential metadata through real sign-in controls without rendering private verifier fields. @param context Isolated browser fixture. @returns Verified security information and available password action. */ async ({
     page,

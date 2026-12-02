@@ -527,6 +527,18 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               'password' in command ? command.password : undefined,
             );
             pendingChallenge = undefined;
+            if (command.type === 'account.resetPassword' && current.token) {
+              // The API revokes every session of the account on reset, so keep no signed-in state.
+              await writeSessionToken('');
+              const cleared = emptySignedOutSnapshot();
+              return {
+                snapshot: cleared,
+                result: {
+                  identities: cleared.state!.identities,
+                  message: 'Đã đặt mật khẩu. Vui lòng đăng nhập lại.',
+                },
+              };
+            }
             return {
               snapshot: current,
               result: {

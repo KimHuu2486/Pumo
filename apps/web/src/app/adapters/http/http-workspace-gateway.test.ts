@@ -349,6 +349,81 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(localStorage.getItem('pumo.api.token')).toBeNull();
   });
 
+  it('drops the client session after a password reset confirmed while signed in', /** Verifies the revoked session is not kept, so Account cannot keep offering the OTP password setup. @returns Promise settling after assertions. */ async () => {
+    const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    sessionStorage.setItem('pumo.api.token', token);
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Accepts the reset confirmation. @param input URL. @param init Request options. @returns 204 HTTP Response. */ async (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ) => {
+          calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+          return new Response(null, { status: 204 });
+        },
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: USER_ACCOUNT,
+      ledger: createEmptyLedger(USER_ACCOUNT, '2026-11-23T10:00:00+07:00'),
+      token,
+      migrationRaw: null,
+    };
+
+    const outcome = await gateway.dispatchAccount(
+      {
+        type: 'account.resetPassword',
+        challengeId: USER_ACCOUNT.email,
+        code: '123456',
+        password: 'Matkhau-moi-1',
+      },
+      snapshot,
+    );
+
+    expect(outcome.result.error).toBeUndefined();
+    expect(outcome.snapshot.account).toBeNull();
+    expect(outcome.snapshot.token).toBe('');
+    expect(sessionStorage.getItem('pumo.api.token')).toBeNull();
+    expect(calls.join('\n')).toContain('/password/reset/confirm');
+  });
+
+  it('keeps the signed-out snapshot untouched after a password reset without a session', /** Verifies anonymous recovery keeps its existing behaviour. @returns Promise settling after assertions. */ async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Accepts the reset confirmation. @returns 204 HTTP Response. */ async () =>
+          new Response(null, { status: 204 }),
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: null,
+      ledger: null,
+      token: '',
+      migrationRaw: null,
+    };
+
+    const outcome = await gateway.dispatchAccount(
+      {
+        type: 'account.resetPassword',
+        challengeId: 'kimhuu@example.com',
+        code: '123456',
+        password: 'Matkhau-moi-1',
+      },
+      snapshot,
+    );
+
+    expect(outcome.result.error).toBeUndefined();
+    expect(outcome.snapshot).toBe(snapshot);
+  });
+
   it('retries recurring occurrence generation before reloading workspace data without re-posting the schedule', /** Verifies retryPendingRecovery executes /occurrences/generate and preserves recoveryAction on repeat failure. @returns Promise settling after assertions. */ async () => {
     const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
     localStorage.setItem('pumo.api.token', token);
