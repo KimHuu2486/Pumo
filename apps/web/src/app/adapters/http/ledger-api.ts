@@ -341,7 +341,13 @@ export async function sendLedgerCommand(
     case 'updateSource':
       await send(
         `${LEDGER_BASE}/source-wallets/${command.sourceId}`,
-        { name: command.name, sourceType: command.sourceType },
+        {
+          name: command.name,
+          sourceType: command.sourceType,
+          ...(command.confirmedBalanceVnd !== undefined
+            ? { confirmedBalanceVnd: command.confirmedBalanceVnd }
+            : {}),
+        },
         'PUT',
       );
       return true;
@@ -475,8 +481,16 @@ export async function sendLedgerCommand(
           item,
         ) => item.id === command.sourceId,
       );
-      const base = source?.provider === 'sepay' ? SEPAY_BASE : XEPAY_BASE;
-      await send(`${base}/links/${command.sourceId}/sync`, undefined);
+      const isSePay = source?.provider === 'sepay';
+      const base = isSePay ? SEPAY_BASE : XEPAY_BASE;
+      const syncQuery =
+        isSePay && command.confirmedBalanceVnd !== undefined
+          ? `?confirmedBalanceVnd=${encodeURIComponent(String(command.confirmedBalanceVnd))}`
+          : '';
+      await send(
+        `${base}/links/${command.sourceId}/sync${syncQuery}`,
+        undefined,
+      );
       return true;
     }
     case 'classifyTransaction':

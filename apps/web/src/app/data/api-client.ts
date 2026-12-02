@@ -54,6 +54,18 @@ function persistServerDeviceId(serverDeviceId: string | null): void {
   }
 }
 
+/** Checks whether an API path targets a sign-in endpoint that uses `X-Pumo-Device`.
+ * @param path Route or API path, optionally including a query string.
+ * @returns True when the request targets email or Google sign-in.
+ */
+export function isLoginEndpoint(path: string): boolean {
+  const pathname = path.split('?')[0] ?? path;
+  return (
+    pathname.endsWith('/identity/login') ||
+    pathname.endsWith('/identity/google')
+  );
+}
+
 /** Sends JSON to Pumo and returns the typed response.
  * @param path Route or API path.
  * @param token Session token for the authenticated request.
@@ -67,18 +79,17 @@ export async function api<T = void>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const isLoginEndpoint =
-    path === '/identity/login' || path === '/identity/google';
+  const loginEndpoint = isLoginEndpoint(path);
   const response = await fetch(resolveApiUrl(path), {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(isLoginEndpoint ? { 'X-Pumo-Device': getClientDeviceId() } : {}),
+      ...(loginEndpoint ? { 'X-Pumo-Device': getClientDeviceId() } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (isLoginEndpoint && response.ok) {
+  if (loginEndpoint && response.ok) {
     persistServerDeviceId(response.headers.get('X-Pumo-Device'));
   }
   if (!response.ok) {

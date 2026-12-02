@@ -274,11 +274,20 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
         .getByRole('button', { name: 'Đóng' })
         .click();
 
-      // User context session must be revoked (401 -> redirected to #/login) and blocked from signing back in
+      // User context session must be revoked (401 -> redirected to #/login) and blocked from signing back in with generic 401
       await page.reload();
       await expect(page).toHaveURL(/#\/login/);
+      const lockedLoginResponse = page.waitForResponse(
+        /** Matches the blocked sign-in attempt for a locked user. @param response HTTP response. @returns Match flag. */ (
+          response,
+        ) =>
+          response.url().endsWith('/api/v1/identity/login') &&
+          response.request().method() === 'POST',
+      );
       await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
-      await expect(page.getByRole('alert')).toContainText('khóa');
+      expect((await lockedLoginResponse).status()).toBe(401);
+      await expect(page).toHaveURL(/#\/login/);
+      await expect(page.getByRole('alert')).toBeVisible();
 
       // Unlocking the user in Mod context allows User to sign in again
       await modPage.goto('#/mod/users');
@@ -585,7 +594,13 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     const uploadStatus = await page.evaluate(
       /** Stores a photo for the signed-in account so the shell has an image to download. @returns Upload status. */ async () => {
         const form = new FormData();
-        const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
+        // Minimal valid 1x1 transparent PNG with a 25-byte IHDR chunk accepted by .NET AvatarImageInspector.
+        const png = new Uint8Array([
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0,
+          1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68,
+          65, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0,
+          0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ]);
         form.append('file', new Blob([png], { type: 'image/png' }), 'a.png');
         const response = await fetch('/api/v1/identity/profile/avatar', {
           method: 'PUT',
