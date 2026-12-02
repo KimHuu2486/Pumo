@@ -109,9 +109,11 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 
             await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-q1", "Bank A", 2_000_000, now.AddHours(-1)));
             await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-q2", "Bank B", 2_000_000, now.AddHours(-1)));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-counterpart", "acc-q1", 50_000, true, 1_950_000, now.AddMinutes(-3), "Rút ATM"));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pair-out", "acc-q1", 80_000, true, 1_870_000, now.AddMinutes(-2), "Chuyển sang Bank B"));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pair-in", "acc-q2", 80_000, false, 2_080_000, now.AddMinutes(-2), "Nhận từ Bank A"));
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-counterpart", "acc-q1", 50_000, true, 1_950_000, afterLink.AddMilliseconds(5), "Rút ATM"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pair-out", "acc-q1", 80_000, true, 1_870_000, afterLink.AddMilliseconds(10), "Chuyển sang Bank B"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pair-in", "acc-q2", 80_000, false, 2_080_000, afterLink.AddMilliseconds(15), "Nhận từ Bank A"));
 
             var seeded = Enumerable.Range(1, 197).Select(index =>
             {
@@ -233,10 +235,12 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
             foodId = (await wallets.CreatePurposeAsync(userId, "Ăn uống", default)).Id;
             travelId = (await wallets.CreatePurposeAsync(userId, "Đi lại", default)).Id;
             linkedId = (await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-rpt", "VCB", 2_000_000, now.AddHours(-1)))).Id;
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
 
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-food", "acc-rpt", 120_000, true, 1_880_000, now.AddMinutes(-5), "Quán cơm"));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-goal", "acc-rpt", 350_000, true, 1_530_000, now.AddMinutes(-4), "Mua phụ kiện"));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pending-in", "acc-rpt", 500_000, false, 2_030_000, now.AddMinutes(-3), "Tiền về chờ phân loại"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-food", "acc-rpt", 120_000, true, 1_880_000, afterLink.AddMilliseconds(5), "Quán cơm"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-goal", "acc-rpt", 350_000, true, 1_530_000, afterLink.AddMilliseconds(10), "Mua phụ kiện"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pending-in", "acc-rpt", 500_000, false, 2_030_000, afterLink.AddMilliseconds(15), "Tiền về chờ phân loại"));
 
             var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync();
             syncedFoodEntryId = synced.Single(x => x.ProviderEventId == "evt-food").Id;
@@ -327,9 +331,11 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 
             manualWalletId = (await wallets.CreateWalletAsync(userId, "Ví tiền mặt", 2_000_000, default)).Id;
             await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-rec", "ACB", 5_000_000, now.AddHours(-1)));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-exp-1", "acc-rec", 300_000, true, 4_700_000, now.AddMinutes(-5), "Đóng học phí kỳ này"));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-exp-2", "acc-rec", 150_000, true, 4_550_000, now.AddMinutes(-4), "Tiền điện"));
-            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-inc-1", "acc-rec", 300_000, false, 4_850_000, now.AddMinutes(-3), "Hoàn tiền"));
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-exp-1", "acc-rec", 300_000, true, 4_700_000, afterLink.AddMilliseconds(5), "Đóng học phí kỳ này"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-exp-2", "acc-rec", 150_000, true, 4_550_000, afterLink.AddMilliseconds(10), "Tiền điện"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-inc-1", "acc-rec", 300_000, false, 4_850_000, afterLink.AddMilliseconds(15), "Hoàn tiền"));
 
             var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync();
             syncedExpense1Id = synced.Single(x => x.ProviderEventId == "evt-rec-exp-1").Id;
@@ -436,7 +442,6 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         using var http = client;
 
         var today = BusinessCalendar.Today(clock);
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
 
         // Total confirmed balance = 850,000; 200,000 will be pre-saved in goal -> initial unallocated = 650,000
         await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Lương chính", openingBalanceVnd = 850_000L });
@@ -457,7 +462,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", new
         {
             cadence = "month",
-            effectiveFrom = monthStart.ToString("yyyy-MM-dd"),
+            effectiveFrom = today.ToString("yyyy-MM-dd"),
             items = new object[]
             {
                 new { targetType = "purpose", targetId = foodId, amount = 400_000L, auto = true, priority = 1 },
@@ -558,7 +563,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         // Revoking Alice's phone session invalidates alicePhone JWT immediately while aliceDesktop stays valid
         var sessions = await aliceDesktop.GetFromJsonAsync<JsonElement[]>("/api/v1/identity/sessions");
         Assert.Equal(2, sessions!.Length);
-        var phoneSessionId = sessions.Single(s => !s.GetProperty("current").GetBoolean()).GetProperty("id").GetGuid();
+        var phoneSessionId = sessions.Single(s => !s.GetProperty("isCurrent").GetBoolean()).GetProperty("id").GetGuid();
 
         using (var revokePhone = await aliceDesktop.DeleteAsync($"/api/v1/identity/sessions/{phoneSessionId}"))
         {
@@ -617,13 +622,25 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         var vcbSavingsId = vcbSavings.GetProperty("id").GetGuid();
         var foodId = food.GetProperty("id").GetGuid();
 
-        // 1. Ambiguous wallet name ("Vietcombank" matches two wallets): Pumi must clarify rather than silently deducting the wrong wallet!
-        var ambiguousReply = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/query", new
+        // 1a. Ambiguous wallet balance query ("Vietcombank" matches two wallets): Pumi must clarify rather than guessing!
+        var ambiguousBalanceReply = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/query", new
+        {
+            requestId = Guid.NewGuid(),
+            text = "số dư ví Vietcombank là bao nhiêu?"
+        });
+        Assert.Equal("clarify", ambiguousBalanceReply.GetProperty("kind").GetString());
+        Assert.Equal(2, ambiguousBalanceReply.GetProperty("clarify").GetProperty("candidateWallets").GetArrayLength());
+
+        // 1b. Ambiguous wallet transaction ("Vietcombank" matches two wallets): Pumi leaves sourceWalletId null with candidateSourceWallets instead of silently deducting the wrong wallet!
+        var ambiguousDraftReply = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/query", new
         {
             requestId = Guid.NewGuid(),
             text = "chi 85k ăn uống từ ví Vietcombank"
         });
-        Assert.Equal("clarify", ambiguousReply.GetProperty("kind").GetString());
+        Assert.Equal("draft", ambiguousDraftReply.GetProperty("kind").GetString());
+        var ambiguousDraft = ambiguousDraftReply.GetProperty("draft");
+        Assert.Equal(JsonValueKind.Null, ambiguousDraft.GetProperty("sourceWalletId").ValueKind);
+        Assert.Equal(2, ambiguousDraft.GetProperty("candidateSourceWallets").GetArrayLength());
 
         // 2. Explicit wallet creates pending draft WITHOUT changing source balance until user confirms
         var clearReply = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/query", new
