@@ -1,6 +1,11 @@
 /** Purpose: Verify HTTP error normalization and bounded-context adapter payloads against the frontend-backend contract. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, PostWriteRefreshError } from '../../data/api-client';
+import {
+  api,
+  ApiError,
+  isLoginEndpoint,
+  PostWriteRefreshError,
+} from '../../data/api-client';
 import { createEmptyLedger, type LocalAccount } from '../../models/index';
 import {
   confirmOtpChallenge,
@@ -597,5 +602,181 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
       locked: false,
     });
     expect(withoutStamp.avatarUpdatedAt).toBeNull();
+  });
+
+  it('attaches and persists X-Pumo-Device for /api/v1 login and google endpoints only', /** Verifies X-Pumo-Device request attachment and response persistence across prefixed sign-in endpoints. @returns Promise settling after header assertions pass. */ async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem:
+        /** Reads one storage key. @param key Storage key. @returns Stored value or null. */ (
+          key: string,
+        ) => storage.get(key) ?? null,
+      setItem:
+        /** Writes one storage key. @param key Storage key. @param value Value to save. @returns Nothing. */ (
+          key: string,
+          value: string,
+        ) => {
+          storage.set(key, value);
+        },
+      removeItem:
+        /** Removes one storage key. @param key Storage key. @returns Nothing. */ (
+          key: string,
+        ) => {
+          storage.delete(key);
+        },
+    });
+
+    expect(isLoginEndpoint('/api/v1/identity/login')).toBe(true);
+    expect(isLoginEndpoint('/api/v1/identity/google')).toBe(true);
+    expect(isLoginEndpoint('/identity/login')).toBe(true);
+    expect(isLoginEndpoint('/api/v1/identity/profile')).toBe(false);
+
+    const serverDeviceId = '11111111222243338444555555555555';
+    const capturedHeaders: Array<Record<string, string>> = [];
+    mockFetch(
+      /** Records outgoing request headers and returns a server-confirmed X-Pumo-Device on login. @param url Request URL. @param init Fetch options. @returns Mock HTTP response. */ (
+        url,
+        init,
+      ) => {
+        capturedHeaders.push((init?.headers ?? {}) as Record<string, string>);
+        if (url === '/api/v1/identity/login') {
+          return new Response(
+            JSON.stringify({
+              accessToken: 'jwt-1',
+              expiresAt: '2026-12-31T00:00:00Z',
+            }),
+            {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Pumo-Device': serverDeviceId,
+              },
+            },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    );
+
+    await api('/api/v1/identity/login', '', 'POST', {
+      email: 'a@example.com',
+      password: 'Secret!2026',
+    });
+    expect(capturedHeaders[0]?.['X-Pumo-Device']).toMatch(/^[0-9a-f]{32}$/i);
+    expect(storage.get('pumo.device.id')).toBe(serverDeviceId);
+
+    await api('/api/v1/identity/google', '', 'POST', {
+      credential: 'google-token',
+    });
+    expect(capturedHeaders[1]?.['X-Pumo-Device']).toBe(serverDeviceId);
+
+    await api('/api/v1/identity/profile', 'jwt-1', 'GET');
+    expect(capturedHeaders[2]?.['X-Pumo-Device']).toBeUndefined();
+  });
+
+  it('sends confirmedBalanceVnd via query string for SePay sync and body for updateSource only when provided', /** Verifies SePay sync query contract and updateSource confirmedBalanceVnd payload alignment with .NET 10. @returns Promise settling after contract assertions pass. */ async () => {
+    const state = createEmptyLedger(TEST_ACCOUNT);
+    state.sources.push(
+      {
+        id: 'wallet-sepay-1',
+        name: 'Vietcombank',
+        openingBalance: 0,
+        active: true,
+        kind: 'manual',
+        status: 'active',
+        sourceType: 'bank',
+        mode: 'linked',
+        provider: 'sepay',
+        color: '#00583b',
+        icon: 'bank',
+        linkedAccountId: 'sepay-acc-1',
+        linkedBalance: 1_000_000,
+        syncBatchIds: [],
+        awaitingReconciliation: true,
+      },
+      {
+        id: 'wallet-xepay-1',
+        name: 'XePay Bank',
+        openingBalance: 0,
+        active: true,
+        kind: 'manual',
+        status: 'active',
+        sourceType: 'bank',
+        mode: 'linked',
+        provider: 'xepay',
+        color: '#00583b',
+        icon: 'bank',
+        linkedAccountId: 'xepay-acc-1',
+        linkedBalance: 500_000,
+        syncBatchIds: [],
+      },
+    );
+    const calls = mockFetch(
+      /** Returns an empty 200 JSON response. @returns Mock HTTP response. */ () =>
+        new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+
+    await sendLedgerCommand('jwt', state, {
+      type: 'receiveSyncBatch',
+      sourceId: 'wallet-sepay-1',
+      batchId: '',
+      version: 0,
+      balance: 1_000_000,
+      transactions: [],
+      confirmedBalanceVnd: 1_500_000,
+    });
+    await sendLedgerCommand('jwt', state, {
+      type: 'receiveSyncBatch',
+      sourceId: 'wallet-sepay-1',
+      batchId: '',
+      version: 0,
+      balance: 1_000_000,
+      transactions: [],
+    });
+    await sendLedgerCommand('jwt', state, {
+      type: 'receiveSyncBatch',
+      sourceId: 'wallet-xepay-1',
+      batchId: '',
+      version: 0,
+      balance: 500_000,
+      transactions: [],
+      confirmedBalanceVnd: 600_000,
+    });
+    await sendLedgerCommand('jwt', state, {
+      type: 'updateSource',
+      sourceId: 'wallet-sepay-1',
+      name: 'Vietcombank',
+      confirmedBalanceVnd: 1_500_000,
+    });
+
+    expect(calls[0]).toEqual({
+      url: '/api/v1/sepay/links/wallet-sepay-1/sync?confirmedBalanceVnd=1500000',
+      method: 'POST',
+      body: undefined,
+    });
+    expect(calls[1]).toEqual({
+      url: '/api/v1/sepay/links/wallet-sepay-1/sync',
+      method: 'POST',
+      body: undefined,
+    });
+    expect(calls[2]).toEqual({
+      url: '/api/v1/xepay/links/wallet-xepay-1/sync',
+      method: 'POST',
+      body: undefined,
+    });
+    expect(calls[3]).toEqual({
+      url: '/api/v1/ledger/source-wallets/wallet-sepay-1',
+      method: 'PUT',
+      body: {
+        name: 'Vietcombank',
+        confirmedBalanceVnd: 1_500_000,
+      },
+    });
   });
 });

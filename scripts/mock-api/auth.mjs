@@ -112,11 +112,23 @@ export function createSessionForAccount(
   };
   store.sessions.set(sessionId, session);
 
+  const rawHeaderDevice = String(req.headers['x-pumo-device'] ?? '')
+    .trim()
+    .replace(/-/g, '')
+    .toLowerCase();
   const cookies = parseCookies(req.headers.cookie);
-  let deviceId = cookies['pumo-device'];
-  if (!deviceId || !/^[0-9a-f]{32}$/i.test(deviceId)) {
-    deviceId = crypto.randomBytes(16).toString('hex');
-  }
+  const rawCookieDevice = String(cookies['pumo-device'] ?? '')
+    .trim()
+    .replace(/-/g, '')
+    .toLowerCase();
+  const emptyGuidHex = '0'.repeat(32);
+  let deviceId =
+    /^[0-9a-f]{32}$/.test(rawHeaderDevice) && rawHeaderDevice !== emptyGuidHex
+      ? rawHeaderDevice
+      : /^[0-9a-f]{32}$/.test(rawCookieDevice) &&
+          rawCookieDevice !== emptyGuidHex
+        ? rawCookieDevice
+        : crypto.randomBytes(16).toString('hex');
   const deviceHash = crypto.createHash('sha256').update(deviceId).digest('hex');
   const known = store.knownDevices.get(account.id) ?? new Set();
   if (known.size > 0 && !known.has(deviceHash) && account.role === 'User') {
@@ -144,7 +156,7 @@ export function createSessionForAccount(
   });
 
   const cookieHeader = `pumo-device=${deviceId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`;
-  return { accessToken, expiresAt, sessionId, cookieHeader };
+  return { accessToken, expiresAt, sessionId, cookieHeader, deviceId };
 }
 
 /** Revokes one session or all sessions owned by an account.

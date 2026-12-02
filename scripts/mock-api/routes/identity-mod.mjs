@@ -345,13 +345,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const expectedRole = moderator ? 'Mod' : 'User';
     if (
       !account ||
+      account.locked ||
       account.password !== password ||
       account.role !== expectedRole
     ) {
       throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
-    }
-    if (account.locked) {
-      throw new MockHttpError(401, 'Tài khoản hiện đang bị khóa.');
     }
     const session = createSessionForAccount(
       store,
@@ -363,7 +361,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       res,
       200,
       { accessToken: session.accessToken, expiresAt: session.expiresAt },
-      { 'Set-Cookie': session.cookieHeader },
+      { 'Set-Cookie': session.cookieHeader, 'X-Pumo-Device': session.deviceId },
     );
     return true;
   }

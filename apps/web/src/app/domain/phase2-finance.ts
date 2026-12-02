@@ -70,6 +70,7 @@ export type FinanceCommand = Identity &
         name?: string;
         active?: boolean;
         sourceType?: 'cash' | 'bank' | 'ewallet';
+        confirmedBalanceVnd?: number;
       }
     | {
         type: 'createPurpose';
@@ -161,6 +162,7 @@ export type FinanceCommand = Identity &
         version: number;
         balance: number;
         transactions: SyncTransaction[];
+        confirmedBalanceVnd?: number;
       }
     | {
         type: 'classifyTransaction';
