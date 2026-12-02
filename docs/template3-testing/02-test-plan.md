@@ -7,7 +7,7 @@ Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 01/12/2026, g�
 - Xác minh 43 Use case trong phạm vi cài đặt (trên tổng 45 Use case U101–U506, trừ U109 và U110 nêu ở mục Ngoài phạm vi) và các yêu cầu chức năng tương ứng chạy đúng nghiệp vụ: số dư ví thủ công không âm, giao dịch liên module được ghi hoặc hủy cùng nhau, đối soát ví liên kết SePay, hạn mức lượt Pumi.
 - Kiểm chứng các yêu cầu phi chức năng NFR-01 đến NFR-07, trọng tâm là bảo mật, thời gian phản hồi (3 giây, 2 giây, 5 giây), số thao tác ghi một khoản chi, toàn vẹn dữ liệu và hạn mức sử dụng.
 - Phát hiện sớm lỗi hồi quy và lệch hợp đồng API bằng các bộ test tự động chạy trên GitHub Actions cho mỗi pull request vào `main`.
-- Ghi nhận kết quả thực tế của các test case đặc tả trên hệ thống chạy thật làm minh chứng cho [mục đặc tả test case](04-test-case-specifications.md).
+- Ghi nhận kết quả thực tế của các test case đặc tả trên hệ thống chạy thật làm minh chứng cho [mục đặc tả test case](03-test-cases/02-test-case-specifications.md).
 
 ## Đối tượng và phạm vi kiểm thử
 
@@ -166,10 +166,10 @@ Người cài đặt một epic viết test tự động cho phần mình. Test 
 
 Bảng ghi số test hiện có ở từng cấp tại commit `4323d6b` trên `main`. Dòng kiểm thử hệ thống được cập nhật sau khi thực thi xong các test case đặc tả.
 
-| Cấp                        | Bộ test                                                            | Số test        | Kết quả ngày 01/12/2026                                   |
-| -------------------------- | ------------------------------------------------------------------ | -------------- | --------------------------------------------------------- |
-| Đơn vị và tích hợp backend | `tests/api` (xUnit)                                                | 156            | 156 đạt, chạy với PostgreSQL 18, không test nào bị bỏ qua |
-| Đơn vị và tích hợp web     | Vitest, 41 tệp                                                     | 202            | 202 đạt                                                   |
-| Giao diện chế độ Sandbox   | `tests/e2e` (Playwright), 26 tệp, 4 cấu hình khung hình            | 232            | 232 đạt trên CI                                           |
-| Giao diện chế độ API       | `tests/e2e-api` (Playwright), 3 tệp                                | 13             | 13 đạt trên CI                                            |
-| Hệ thống                   | Test case đặc tả trong [danh sách test case](03-test-case-list.md) | Theo danh sách | Cập nhật sau khi thực thi                                 |
+| Cấp                        | Bộ test                                                                          | Số test        | Kết quả ngày 01/12/2026                                   |
+| -------------------------- | -------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------- |
+| Đơn vị và tích hợp backend | `tests/api` (xUnit)                                                              | 156            | 156 đạt, chạy với PostgreSQL 18, không test nào bị bỏ qua |
+| Đơn vị và tích hợp web     | Vitest, 41 tệp                                                                   | 202            | 202 đạt                                                   |
+| Giao diện chế độ Sandbox   | `tests/e2e` (Playwright), 26 tệp, 4 cấu hình khung hình                          | 232            | 232 đạt trên CI                                           |
+| Giao diện chế độ API       | `tests/e2e-api` (Playwright), 3 tệp                                              | 13             | 13 đạt trên CI                                            |
+| Hệ thống                   | Test case đặc tả trong [danh sách test case](03-test-cases/01-test-case-list.md) | Theo danh sách | Cập nhật sau khi thực thi                                 |

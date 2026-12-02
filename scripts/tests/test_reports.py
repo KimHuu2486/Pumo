@@ -34,7 +34,7 @@ class ReportToolsTest(unittest.TestCase):
             "template0": ["member-assessment", "problem-statement", "proposed-solution", "development-plan", "staffing-and-costs"],
             "template1": ["member-assessment", "problem-description", "requirements-overview", "requirements-specification", "prototype"],
             "template2": ["member-assessment", "conceptual-model", "architecture-design", "data-design", "ui-ux-design"],
-            "template3": ["member-assessment", "test-plan", "test-case-list", "test-case-specifications"],
+            "template3": ["member-assessment", "test-plan", "test-cases"],
         }
         for key, names in sections.items():
             folder = self.root / self.config["templates"][key]["directory"]
@@ -44,6 +44,13 @@ class ReportToolsTest(unittest.TestCase):
                 filename = f"{number:02}-{name}.md"
                 (folder / filename).write_text(f"# {name}\n\nNội dung thử nghiệm riêng.\n")
                 links.append(f"{number}. [{name}]({filename})")
+            if key == "template3":
+                cases = folder / "03-test-cases"
+                cases.mkdir()
+                for number, name in enumerate(("test-case-list", "test-case-specifications"), 1):
+                    filename = f"{number:02}-{name}.md"
+                    (cases / filename).write_text(f"## {name}\n\nNội dung thử nghiệm riêng.\n")
+                    links.append(f"   {number}. [{name}](03-test-cases/{filename})")
             (folder / "index.md").write_text("# Sections\n\n" + "\n".join(links) + "\n")
         self.save_config()
         styles = ROOT / "scripts/docs/templates"
@@ -239,6 +246,67 @@ class ReportToolsTest(unittest.TestCase):
         result = self.run_cli("scripts/submission/package.py", "check", "--template", "template0")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("report.md", result.stderr)
+
+    def test_template3_coverage_counts_distinct_cases_per_full_requirement_id(self):
+        """Exercise both FR formats and the 5 × 5 boundary. Returns: None."""
+        from submission.package import readiness
+
+        folder = self.root / self.config["templates"]["template3"]["directory"]
+        case_list = folder / "03-test-cases/01-test-case-list.md"
+        for requirement_format in ("FR-{:02d}", "FR-1-{:02d}"):
+            rows = [f"| TC-{number:03d} | {requirement_format.format(requirement)} |\n"
+                    for requirement in range(1, 6)
+                    for number in range(requirement * 5 - 4, requirement * 5 + 1)]
+            header = "| TC ID | Requirement ID |\n| --- | --- |\n"
+            for cases, insufficient in ((rows, False), (rows[:-1] + [rows[-2]], True)):
+                with self.subTest(requirement_format=requirement_format, insufficient=insufficient):
+                    case_list.write_text(header + "".join(cases), encoding="utf-8")
+                    errors = readiness(self.root, "template3")
+                    self.assertEqual(any(error.startswith("Template3 cần ít nhất") for error in errors), insufficient)
+
+    def test_template3_uses_teacher_cover_and_test_case_columns(self):
+        """Build both specification table variants with the production settings. Returns: None."""
+        settings = json.loads((ROOT / "project.config.json").read_text())["templates"]["template3"]
+        self.config["templates"]["template3"] = settings
+        self.save_config()
+        folder = self.root / settings["directory"]
+        specifications = folder / "03-test-cases/02-test-case-specifications.md"
+        with specifications.open("a", encoding="utf-8") as stream:
+            for label in ("Trường", "Thuộc tính"):
+                stream.write(f"\n| {label} | Nội dung |\n| --- | --- |\n| Test Case ID | TC-001 |\n")
+            stream.write("\n| Trường | Nội dung |\n| --- | --- |\n| Ghi chú | Bảng chung |\n")
+
+        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        content = (self.root / "build/reports/template3/report.html").read_text(encoding="utf-8")
+        with self.subTest(presentation="cover"):
+            self.assertIn('<div class="cover-banner-text">Software Testing</div>', content)
+            self.assertEqual(settings.get("pdfRenderer"), "weasyprint")
+        with self.subTest(presentation="tables"):
+            tables = re.findall(r"<table\b[^>]*>[\s\S]*?</table>", content)
+            self.assertEqual(len(tables), 3)
+            for table in tables[:2]:
+                self.assertIn('class="table-use-case"', table)
+                self.assertIn('<col style="width: 30%"', table)
+                self.assertIn('<col style="width: 70%"', table)
+            self.assertIn('class="table-data"', tables[2])
+
+    def test_template3_report_nests_the_list_and_specifications_under_test_cases(self):
+        """Verify section levels, numbering and internal links from real sources. Returns: None."""
+        directory = self.config["templates"]["template3"]["directory"]
+        shutil.copytree(ROOT / directory, self.root / directory, dirs_exist_ok=True)
+        result = self.run_cli("scripts/docs/report.py", "build", "--template", "template3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        content = (self.root / "build/reports/template3/report.html").read_text(encoding="utf-8")
+        headings = re.findall(r'<h([12])[^>]*id="([^"]+)"[^>]*>(.*?)</h[12]>', content, re.S)
+        case_headings = [(level, anchor, self.heading_text(label)) for level, anchor, label in headings
+                         if self.heading_text(label).startswith(("3 ", "3.", "4 "))]
+        self.assertEqual([(level, label) for level, _, label in case_headings], [
+            ("1", "3 Test case"), ("2", "3.1 Danh sách các test case"), ("2", "3.2 Đặc tả các test case"),
+        ])
+        for _, anchor, _ in case_headings:
+            self.assertIn(f'href="#{anchor}"', content)
+        self.assertRegex(content, r"<th[^>]*>TC ID</th>\s*<th[^>]*>Requirement ID</th>")
 
     def test_symlink_cannot_redirect_output(self):
         """Không ghi artifact qua symlink ra ngoài output; input: none; Returns: None."""

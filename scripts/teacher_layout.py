@@ -331,8 +331,8 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
             elif len(colspec) == 3 and ("User Story" in headers or "STT" in headers):
                 variant = "table-functions"
                 title = section.partition(" ")[2]
-            elif (len(colspec) == 2 and "Thuộc tính" in headers and "Nội dung" in headers
-                  and any(plain_text(cells[0][-1]) == "Use case ID"
+            elif (len(colspec) == 2 and header_cells in (("Thuộc tính", "Nội dung"), ("Trường", "Nội dung"))
+                  and any(plain_text(cells[0][-1]) in ("Use case ID", "Test Case ID")
                           for body in bodies for _, cells in body[3] if cells)):
                 variant = "table-use-case"
                 title = section.partition(" ")[2] or section

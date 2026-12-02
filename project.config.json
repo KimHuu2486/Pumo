@@ -78,7 +78,9 @@
       "startRef": null,
       "endRef": null,
       "fromRoot": false,
-      "reviewConfirmed": false
+      "reviewConfirmed": false,
+      "presentation": "teacher",
+      "pdfRenderer": "weasyprint"
     }
   }
 }
