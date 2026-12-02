@@ -189,6 +189,7 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
         stateSigningKey: identityKey,
         publicWebhookBaseUrl: sePayPublicWebhookBaseUrl,
         allowedRedirectOrigins: corsAllowedOrigins,
+        allowedRedirectUris: null,
         isDevelopment: isDevelopmentEnv);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();
