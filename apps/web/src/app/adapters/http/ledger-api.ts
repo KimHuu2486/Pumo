@@ -266,18 +266,28 @@ export async function fetchAllLedgerEntries(
   return entries;
 }
 
-/** Fetches server-aggregated cashflow groups for `[startOn, endOnExclusive)` when local history hits the pagination cap.
+/** Fetches server-aggregated cashflow groups for `[startOn, endOnExclusive)` with optional wallet filters.
  * @param token Session token for the authenticated request.
  * @param startOn Inclusive start date (`YYYY-MM-DD`).
  * @param endOnExclusive Exclusive end date (`YYYY-MM-DD`).
+ * @param sourceWalletId Optional source wallet filter.
+ * @param purposeWalletId Optional purpose wallet filter.
  * @returns Server-aggregated income and expense groups.
  */
 export function fetchLedgerReport(
   token: string,
   startOn: string,
   endOnExclusive: string,
+  sourceWalletId?: string,
+  purposeWalletId?: string,
 ): Promise<ApiSpendingGroupDto[]> {
   const params = new URLSearchParams({ startOn, endOnExclusive });
+  if (sourceWalletId) {
+    params.set('sourceWalletId', sourceWalletId);
+  }
+  if (purposeWalletId) {
+    params.set('purposeWalletId', purposeWalletId);
+  }
   return api<ApiSpendingGroupDto[]>(
     `${LEDGER_BASE}/report?${params.toString()}`,
     token,

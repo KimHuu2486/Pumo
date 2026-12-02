@@ -1,0 +1,702 @@
+// Purpose: Verify full-stack HTTP endpoints, NFR-07 quota boundaries, cross-module reconciliation and Pumi AI grounding against PostgreSQL.
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pumo.Identity;
+using Pumo.Ledger;
+using Pumo.Planning;
+using Pumo.Shared;
+using Xunit;
+
+namespace Pumo.Api.Tests;
+
+/// <summary>Full-stack HTTP and PostgreSQL 18 integration tests closing RTM boundary, quota, report, reconciliation and AI grounding gaps.</summary>
+public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
+{
+    /// <summary>Verifies NFR-07 20-source and 100-combined wallet limits over HTTP, including 30-day archived source wallets.</summary>
+    /// <returns>A task that completes after verifying wallet quota boundaries.</returns>
+    [PostgresFact]
+    public async Task WalletQuotas_Enforce20SourceCeiling_100CombinedCeiling_AndCountArchivedWallets()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("wallet-quota@example.com", "Wallet Quota");
+        await using var _ = factory;
+        using var http = client;
+
+        const string sourcePath = "/api/v1/ledger/source-wallets";
+        const string purposePath = "/api/v1/ledger/purpose-wallets";
+
+        Guid firstWalletId = Guid.Empty;
+        for (var i = 1; i <= 20; i++)
+        {
+            var created = await SendJsonAsync(http, HttpMethod.Post, sourcePath, new
+            {
+                name = $"Ví nguồn {i:D2}",
+                openingBalanceVnd = i == 1 ? 100_000L : 0L
+            });
+            if (i == 1)
+            {
+                firstWalletId = created.GetProperty("id").GetGuid();
+            }
+        }
+
+        using (var rejected21stSource = await http.PostAsJsonAsync(sourcePath, new { name = "Ví nguồn 21", openingBalanceVnd = 0L }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected21stSource.StatusCode);
+            var problem = await rejected21stSource.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Đã đạt hạn mức ví.", problem.GetProperty("detail").GetString());
+        }
+
+        var foodPurpose = await SendJsonAsync(http, HttpMethod.Post, purposePath, new { name = "Ăn uống" });
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = firstWalletId,
+            purposeWalletId = foodPurpose.GetProperty("id").GetGuid(),
+            isExpense = true,
+            amountVnd = 10_000L,
+            occurredAt = clock.GetUtcNow().AddMinutes(-5),
+            note = "Giữ lịch sử để lưu trữ 30 ngày"
+        });
+
+        await SendJsonAsync(http, HttpMethod.Post, $"{sourcePath}/{firstWalletId}/archive", new { });
+
+        using (var rejectedWhileArchived = await http.PostAsJsonAsync(sourcePath, new { name = "Ví nguồn thay thế", openingBalanceVnd = 0L }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedWhileArchived.StatusCode);
+        }
+
+        for (var p = 2; p <= 80; p++)
+        {
+            await SendJsonAsync(http, HttpMethod.Post, purposePath, new { name = $"Mục đích {p:D2}" });
+        }
+
+        using (var rejected101stWallet = await http.PostAsJsonAsync(purposePath, new { name = "Mục đích vượt trần 101" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected101stWallet.StatusCode);
+            var problem = await rejected101stWallet.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Đã đạt hạn mức ví.", problem.GetProperty("detail").GetString());
+        }
+    }
+
+    /// <summary>Verifies NFR-07 200/day manual transaction ceiling across manual transfers (2), counterparts (1), soft-deletes and bank pairs (0).</summary>
+    /// <returns>A task that completes after verifying daily manual entry quota rules.</returns>
+    [PostgresFact]
+    public async Task DailyManualQuota_Counts2ForTransfer_1ForCounterpart_0ForBankPair_AndDoesNotRefundOnDelete()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("daily-quota@example.com", "Daily Quota");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        Guid cashAId;
+        Guid cashBId;
+        Guid purposeId;
+        Guid bankAEntryId;
+        Guid bankBOutId;
+        Guid bankBInId;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+
+            cashAId = (await wallets.CreateWalletAsync(userId, "Tiền mặt A", 5_000_000, default)).Id;
+            cashBId = (await wallets.CreateWalletAsync(userId, "Tiền mặt B", 1_000_000, default)).Id;
+            purposeId = (await wallets.CreatePurposeAsync(userId, "Sinh hoạt", default)).Id;
+
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-q1", "Bank A", 2_000_000, now.AddHours(-1)));
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-q2", "Bank B", 2_000_000, now.AddHours(-1)));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-counterpart", "acc-q1", 50_000, true, 1_950_000, now.AddMinutes(-3), "Rút ATM"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pair-out", "acc-q1", 80_000, true, 1_870_000, now.AddMinutes(-2), "Chuyển sang Bank B"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pair-in", "acc-q2", 80_000, false, 2_080_000, now.AddMinutes(-2), "Nhận từ Bank A"));
+
+            var seeded = Enumerable.Range(1, 197).Select(index =>
+            {
+                var entry = new LedgerEntry(1_000, now.AddMinutes(-10), $"Seed {index}")
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    SourceWalletId = cashAId,
+                    IsExpense = false,
+                    CreatedAt = now,
+                    RequestId = Guid.NewGuid()
+                };
+                entry.RecordManualClassification(null, null);
+                return entry;
+            });
+            await db.Entries.AddRangeAsync(seeded);
+            await db.SaveChangesAsync();
+
+            var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId && x.ProviderEventId != null).ToListAsync();
+            bankAEntryId = synced.Single(x => x.ProviderEventId == "evt-counterpart").Id;
+            bankBOutId = synced.Single(x => x.ProviderEventId == "evt-pair-out").Id;
+            bankBInId = synced.Single(x => x.ProviderEventId == "evt-pair-in").Id;
+        }
+
+        // 197 + 2 (manual transfer) = 199/200 succeeds
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/internal-transfers/manual", new
+        {
+            requestId = Guid.NewGuid(),
+            fromWalletId = cashAId,
+            toWalletId = cashBId,
+            amountVnd = 100_000L,
+            occurredAt = now.AddMinutes(-1),
+            note = "Chuyển nội bộ hợp lệ ở mốc 199/200"
+        });
+
+        // 199 + 2 = 201 > 200 -> second manual transfer must fail atomically without moving balances
+        using (var rejectedTransfer = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/manual", new
+        {
+            requestId = Guid.NewGuid(),
+            fromWalletId = cashAId,
+            toWalletId = cashBId,
+            amountVnd = 100_000L,
+            occurredAt = now.AddMinutes(-1),
+            note = "Chuyển nội bộ vượt trần 201"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedTransfer.StatusCode);
+            var problem = await rejectedTransfer.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains("200 giao dịch thủ công", problem.GetProperty("detail").GetString());
+        }
+
+        // 199 + 1 (manual counterpart for synced bank entry) = 200/200 succeeds
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/internal-transfers/manual-counterpart", new
+        {
+            linkedEntryId = bankAEntryId,
+            manualWalletId = cashBId
+        });
+
+        // Soft-deleting an earlier manual income must NOT refund daily quota
+        var entries = await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?limit=200");
+        var deletableManual = entries!.First(x => x.ProviderEventId is null && x.TransferId is null);
+        using (var deleted = await http.DeleteAsync($"/api/v1/ledger/transactions/{deletableManual.Id}"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+
+        using (var rejected201st = await http.PostAsJsonAsync("/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = cashAId,
+            purposeWalletId = purposeId,
+            isExpense = true,
+            amountVnd = 5_000L,
+            occurredAt = now.AddMinutes(-1),
+            note = "Bị chặn ở 200/200 dù đã xóa mềm"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected201st.StatusCode);
+        }
+
+        // Pairing two already-synced bank entries creates 0 manual rows -> succeeds even at 200/200!
+        using var pairResponse = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/pair", new
+        {
+            outgoingId = bankBOutId,
+            incomingId = bankBInId
+        });
+        Assert.Equal(HttpStatusCode.OK, pairResponse.StatusCode);
+    }
+
+    /// <summary>Verifies FR-2-08 bank movement one-way classification, goal assignment without double-deduction, and FR-3-08 wallet-scoped reports.</summary>
+    /// <returns>A task that completes after verifying bank classification and report endpoints.</returns>
+    [PostgresFact]
+    public async Task BankClassificationAndScopedReport_IncludesPendingInCashflow_PreventsReclassification_AndFiltersByWallet()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("report-classify@example.com", "Report Classify");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        var today = BusinessCalendar.Today(clock);
+        var startOn = today.AddDays(-1).ToString("yyyy-MM-dd");
+        var endOn = today.AddDays(1).ToString("yyyy-MM-dd");
+
+        Guid cashId;
+        Guid linkedId;
+        Guid foodId;
+        Guid travelId;
+        Guid goalId;
+        Guid syncedFoodEntryId;
+        Guid syncedGoalEntryId;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+
+            cashId = (await wallets.CreateWalletAsync(userId, "Tiền mặt", 1_000_000, default)).Id;
+            foodId = (await wallets.CreatePurposeAsync(userId, "Ăn uống", default)).Id;
+            travelId = (await wallets.CreatePurposeAsync(userId, "Đi lại", default)).Id;
+            linkedId = (await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-rpt", "VCB", 2_000_000, now.AddHours(-1)))).Id;
+
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-food", "acc-rpt", 120_000, true, 1_880_000, now.AddMinutes(-5), "Quán cơm"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-goal", "acc-rpt", 350_000, true, 1_530_000, now.AddMinutes(-4), "Mua phụ kiện"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pending-in", "acc-rpt", 500_000, false, 2_030_000, now.AddMinutes(-3), "Tiền về chờ phân loại"));
+
+            var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync();
+            syncedFoodEntryId = synced.Single(x => x.ProviderEventId == "evt-food").Id;
+            syncedGoalEntryId = synced.Single(x => x.ProviderEventId == "evt-goal").Id;
+        }
+
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = cashId,
+            purposeWalletId = foodId,
+            isExpense = true,
+            amountVnd = 80_000L,
+            occurredAt = now.AddMinutes(-2),
+            note = "Chi tiền mặt"
+        });
+
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Tai nghe", targetVnd = 500_000L });
+        goalId = goal.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings", new { requestId = Guid.NewGuid(), amountVnd = 200_000L });
+
+        // Invalid range startOn >= endOnExclusive must return 400
+        using (var invalidReport = await http.GetAsync($"/api/v1/ledger/report?startOn={endOn}&endOnExclusive={startOn}"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, invalidReport.StatusCode);
+        }
+
+        // Before classification: unclassified bank movements are included in total cashflow (FR-2-08)
+        var initialGroups = await http.GetFromJsonAsync<SpendingGroup[]>($"/api/v1/ledger/report?startOn={startOn}&endOnExclusive={endOn}");
+        Assert.Equal(500_000L, initialGroups!.Where(g => !g.IsExpense).Sum(g => g.TotalVnd));
+        Assert.Equal(120_000L + 350_000L + 80_000L, initialGroups!.Where(g => g.IsExpense).Sum(g => g.TotalVnd));
+
+        // Scoped by cashId must ONLY return the 80,000 cash expense (verifies LedgerEndpoints query binding fix!)
+        var cashOnlyGroups = await http.GetFromJsonAsync<SpendingGroup[]>(
+            $"/api/v1/ledger/report?startOn={startOn}&endOnExclusive={endOn}&sourceWalletId={cashId}");
+        var singleCashGroup = Assert.Single(cashOnlyGroups!);
+        Assert.Equal(80_000L, singleCashGroup.TotalVnd);
+        Assert.Equal(foodId, singleCashGroup.PurposeWalletId);
+
+        // One-way classification: classifying into foodId succeeds, idempotent repeat succeeds, changing to travelId fails 422
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/transactions/{syncedFoodEntryId}/classification", new { purposeWalletId = foodId });
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/transactions/{syncedFoodEntryId}/classification", new { purposeWalletId = foodId });
+        using (var reclassifyAttempt = await http.PutAsJsonAsync(
+            $"/api/v1/ledger/transactions/{syncedFoodEntryId}/classification",
+            new { purposeWalletId = travelId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, reclassifyAttempt.StatusCode);
+        }
+
+        // Assign synced 350,000 expense to goal with 200,000 saved -> fromSaved=200k, topup=150k, linked wallet balance unchanged at 2,030,000!
+        var assignedGoalSplit = await SendJsonAsync(
+            http,
+            HttpMethod.Put,
+            $"/api/v1/planning/goals/{goalId}/linked-expenses/{syncedGoalEntryId}",
+            new { });
+        Assert.Equal(200_000L, assignedGoalSplit.GetProperty("fromSavedVnd").GetInt64());
+        Assert.Equal(150_000L, assignedGoalSplit.GetProperty("topupVnd").GetInt64());
+
+        var walletsAfter = await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(2_030_000L, walletsAfter!.Single(w => w.Id == linkedId).BalanceVnd);
+
+        var purposeFilteredGroups = await http.GetFromJsonAsync<SpendingGroup[]>(
+            $"/api/v1/ledger/report?startOn={startOn}&endOnExclusive={endOn}&purposeWalletId={foodId}");
+        Assert.Equal(200_000L, Assert.Single(purposeFilteredGroups!).TotalVnd);
+    }
+
+    /// <summary>Verifies FR-4-04 &amp; FR-4-06 recurring occurrence confirmation with synced entries, goal assignment and transfer-pairing lock.</summary>
+    /// <returns>A task that completes after verifying recurring reconciliation invariants.</returns>
+    [PostgresFact]
+    public async Task RecurringReconciliation_AssignsGoalOnConfirm_BlocksTransferPairingUntilUndone_AndRejectsInvalidMatches()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("recurring-rec@example.com", "Recurring Reconciliation");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        var today = BusinessCalendar.Today(clock);
+        Guid manualWalletId;
+        Guid syncedExpense1Id;
+        Guid syncedExpense2Id;
+        Guid syncedIncomeId;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+
+            manualWalletId = (await wallets.CreateWalletAsync(userId, "Ví tiền mặt", 2_000_000, default)).Id;
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-rec", "ACB", 5_000_000, now.AddHours(-1)));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-exp-1", "acc-rec", 300_000, true, 4_700_000, now.AddMinutes(-5), "Đóng học phí kỳ này"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-exp-2", "acc-rec", 150_000, true, 4_550_000, now.AddMinutes(-4), "Tiền điện"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-rec-inc-1", "acc-rec", 300_000, false, 4_850_000, now.AddMinutes(-3), "Hoàn tiền"));
+
+            var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync();
+            syncedExpense1Id = synced.Single(x => x.ProviderEventId == "evt-rec-exp-1").Id;
+            syncedExpense2Id = synced.Single(x => x.ProviderEventId == "evt-rec-exp-2").Id;
+            syncedIncomeId = synced.Single(x => x.ProviderEventId == "evt-rec-inc-1").Id;
+        }
+
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Quỹ học phí", targetVnd = 600_000L });
+        var goalId = goal.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings", new { requestId = Guid.NewGuid(), amountVnd = 400_000L });
+
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Học phí tháng",
+            expectedAmountVnd = 300_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today,
+            requiredGoalId = goalId
+        });
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Hóa đơn điện",
+            expectedAmountVnd = 150_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today
+        });
+
+        using (var gen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen.StatusCode);
+        }
+
+        var occurrences = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var tuitionOccId = occurrences!.Single(o => o.GetProperty("name").GetString() == "Học phí tháng").GetProperty("id").GetGuid();
+        var powerOccId = occurrences!.Single(o => o.GetProperty("name").GetString() == "Hóa đơn điện").GetProperty("id").GetGuid();
+
+        // Rejects confirming an expense occurrence against an income movement
+        using (var wrongDirection = await http.PutAsJsonAsync(
+            $"/api/v1/recurring/occurrences/{powerOccId}/confirmation",
+            new { transactionId = syncedIncomeId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongDirection.StatusCode);
+        }
+
+        // Confirming tuition occurrence with assignGoalId atomically classifies synced entry to goal and deducts SavedVnd
+        var confirmedTuition = await SendJsonAsync(
+            http,
+            HttpMethod.Put,
+            $"/api/v1/recurring/occurrences/{tuitionOccId}/confirmation",
+            new { transactionId = syncedExpense1Id, assignGoalId = goalId });
+        Assert.Equal(syncedExpense1Id, confirmedTuition.GetProperty("transactionId").GetGuid());
+
+        var goalsAfter = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals");
+        Assert.Equal(100_000L, Assert.Single(goalsAfter!).GetProperty("savedVnd").GetInt64());
+
+        // Rejects reusing the same transaction on a second occurrence
+        using (var duplicateTxUse = await http.PutAsJsonAsync(
+            $"/api/v1/recurring/occurrences/{powerOccId}/confirmation",
+            new { transactionId = syncedExpense1Id }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, duplicateTxUse.StatusCode);
+        }
+
+        // Confirm power occurrence with unclassified syncedExpense2Id -> blocks pairing as internal transfer until undone (FR-2-08 / FR-4-06)!
+        await SendJsonAsync(
+            http,
+            HttpMethod.Put,
+            $"/api/v1/recurring/occurrences/{powerOccId}/confirmation",
+            new { transactionId = syncedExpense2Id });
+
+        using (var blockedCounterpart = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/manual-counterpart", new
+        {
+            linkedEntryId = syncedExpense2Id,
+            manualWalletId
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, blockedCounterpart.StatusCode);
+            var problem = await blockedCounterpart.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains("Hủy xác nhận kỳ", problem.GetProperty("detail").GetString());
+        }
+
+        using (var undo = await http.DeleteAsync($"/api/v1/recurring/occurrences/{powerOccId}/confirmation"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, undo.StatusCode);
+        }
+
+        using var allowedAfterUndo = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/manual-counterpart", new
+        {
+            linkedEntryId = syncedExpense2Id,
+            manualWalletId
+        });
+        Assert.Equal(HttpStatusCode.OK, allowedAfterUndo.StatusCode);
+    }
+
+    /// <summary>Verifies FR-3-01 BudgetPlanProcessor priority ordering, paused-purpose skip, goal remaining-need cap, partial grant and shortfall notification.</summary>
+    /// <returns>A task that completes after verifying automatic start-of-period budget grants.</returns>
+    [PostgresFact]
+    public async Task StartOfPeriodAutoProcessor_GrantsByPriority_SkipsPausedPurpose_CapsGoalNeed_AndPublishesShortfall()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("auto-plan@example.com", "Auto Plan");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+
+        // Total confirmed balance = 850,000; 200,000 will be pre-saved in goal -> initial unallocated = 650,000
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Lương chính", openingBalanceVnd = 850_000L });
+        var food = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Ăn uống" });
+        var paused = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Giải trí tạm ngưng" });
+        var travel = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Đi lại" });
+
+        var foodId = food.GetProperty("id").GetGuid();
+        var pausedId = paused.GetProperty("id").GetGuid();
+        var travelId = travel.GetProperty("id").GetGuid();
+
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{pausedId}/status", new { isActive = false });
+
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Máy đọc sách", targetVnd = 300_000L });
+        var goalId = goal.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings", new { requestId = Guid.NewGuid(), amountVnd = 200_000L });
+
+        await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", new
+        {
+            cadence = "month",
+            effectiveFrom = monthStart.ToString("yyyy-MM-dd"),
+            items = new object[]
+            {
+                new { targetType = "purpose", targetId = foodId, amount = 400_000L, auto = true, priority = 1 },
+                new { targetType = "purpose", targetId = pausedId, amount = 500_000L, auto = true, priority = 2 },
+                new { targetType = "goal", targetId = goalId, amount = 250_000L, auto = true, priority = 3 },
+                new { targetType = "purpose", targetId = travelId, amount = 300_000L, auto = true, priority = 4 }
+            }
+        });
+
+        var processed = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods/process", new { });
+        var periodId = processed.GetProperty("period").GetProperty("id").GetGuid();
+
+        // Re-running process in the same period must be 100% idempotent
+        var reprocessed = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods/process", new { });
+        Assert.Equal(periodId, reprocessed.GetProperty("period").GetProperty("id").GetGuid());
+
+        var grants = await http.GetFromJsonAsync<JsonElement[]>($"/api/v1/planning/periods/{periodId}/automatic-grants");
+        Assert.Equal(3, grants!.Length); // Paused purpose was skipped!
+
+        var foodGrant = grants.Single(g => g.GetProperty("targetId").GetGuid() == foodId);
+        Assert.Equal(400_000L, foodGrant.GetProperty("grantedVnd").GetInt64());
+
+        var goalGrant = grants.Single(g => g.GetProperty("targetId").GetGuid() == goalId);
+        Assert.Equal(100_000L, goalGrant.GetProperty("plannedVnd").GetInt64()); // Capped at remaining need (300k - 200k)
+        Assert.Equal(100_000L, goalGrant.GetProperty("grantedVnd").GetInt64());
+
+        var travelGrant = grants.Single(g => g.GetProperty("targetId").GetGuid() == travelId);
+        Assert.Equal(300_000L, travelGrant.GetProperty("plannedVnd").GetInt64());
+        Assert.Equal(150_000L, travelGrant.GetProperty("grantedVnd").GetInt64()); // Partial grant of remaining 150k!
+
+        var notifications = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/notifications");
+        Assert.Contains(notifications!, n => n.GetProperty("kind").GetString() == "allocation-shortfall");
+    }
+
+    /// <summary>Verifies Identity &amp; Moderation HTTP boundaries: per-session revocation, RBAC 403, tenant isolation and immediate Mod lock revocation.</summary>
+    /// <returns>A task that completes after verifying session and moderation HTTP security invariants.</returns>
+    [PostgresFact]
+    public async Task IdentityAndModerationHttpPipeline_RevokesTargetSession_EnforcesRoleIsolation_AndLocksUserImmediately()
+    {
+        const string password = "PumoTest!2026";
+        var userAId = await RegisterVerifiedUserAsync("alice-sec@example.com", "Alice", password);
+        await RegisterVerifiedUserAsync("bob-sec@example.com", "Bob", password);
+
+        const string modEmail = "mod-sec@pumo.vn";
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var moderation = scope.ServiceProvider.GetRequiredService<ModerationService>();
+            await moderation.EnsureBootstrapModeratorAsync(modEmail, password, "Moderator", default);
+        }
+
+        await using var factory = CreateApiFactory();
+        using var aliceDesktop = factory.CreateClient();
+        using var alicePhone = factory.CreateClient();
+        using var bobClient = factory.CreateClient();
+        using var modClient = factory.CreateClient();
+
+        aliceDesktop.DefaultRequestHeaders.Add("X-Pumo-Device", "device-alice-desktop");
+        alicePhone.DefaultRequestHeaders.Add("X-Pumo-Device", "device-alice-phone");
+
+        await LoginApiClientAsync(aliceDesktop, "alice-sec@example.com", password);
+        await LoginApiClientAsync(alicePhone, "alice-sec@example.com", password);
+        await LoginApiClientAsync(bobClient, "bob-sec@example.com", password);
+
+        var modLogin = await SendJsonAsync(modClient, HttpMethod.Post, "/api/v1/identity/login", new
+        {
+            email = modEmail,
+            password,
+            moderator = true
+        });
+        modClient.DefaultRequestHeaders.Authorization = new("Bearer", modLogin.GetProperty("accessToken").GetString());
+
+        // Normal user must receive 403 Forbidden on Moderator endpoints, and Mod must receive 403 on User ledger endpoints
+        using (var userToMod = await aliceDesktop.GetAsync("/api/v1/mod/accounts"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, userToMod.StatusCode);
+        }
+
+        using (var modToLedger = await modClient.GetAsync("/api/v1/ledger/source-wallets"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, modToLedger.StatusCode);
+        }
+
+        var aliceWallet = await SendJsonAsync(aliceDesktop, HttpMethod.Post, "/api/v1/ledger/source-wallets", new
+        {
+            name = "Ví riêng của Alice",
+            openingBalanceVnd = 500_000L
+        });
+        var aliceWalletId = aliceWallet.GetProperty("id").GetGuid();
+
+        // Cross-tenant write attempt by Bob against Alice's wallet must fail without mutating Alice's wallet
+        using (var crossTenantAttempt = await bobClient.PutAsJsonAsync(
+            $"/api/v1/ledger/source-wallets/{aliceWalletId}",
+            new { name = "Bob chiếm quyền" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, crossTenantAttempt.StatusCode);
+        }
+
+        // Revoking Alice's phone session invalidates alicePhone JWT immediately while aliceDesktop stays valid
+        var sessions = await aliceDesktop.GetFromJsonAsync<JsonElement[]>("/api/v1/identity/sessions");
+        Assert.Equal(2, sessions!.Length);
+        var phoneSessionId = sessions.Single(s => !s.GetProperty("current").GetBoolean()).GetProperty("id").GetGuid();
+
+        using (var revokePhone = await aliceDesktop.DeleteAsync($"/api/v1/identity/sessions/{phoneSessionId}"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revokePhone.StatusCode);
+        }
+
+        using (var revokedCall = await alicePhone.GetAsync("/api/v1/identity/profile"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, revokedCall.StatusCode);
+        }
+
+        using (var activeCall = await aliceDesktop.GetAsync("/api/v1/identity/profile"))
+        {
+            Assert.Equal(HttpStatusCode.OK, activeCall.StatusCode);
+        }
+
+        // Moderator locking Alice immediately invalidates Alice's remaining active JWT and records audit log
+        await SendJsonAsync(modClient, HttpMethod.Put, $"/api/v1/mod/accounts/{userAId}/lock", new
+        {
+            locked = true,
+            reason = "Kiểm tra thu hồi phiên tức thì khi khóa tài khoản"
+        });
+
+        using (var afterLock = await aliceDesktop.GetAsync("/api/v1/ledger/source-wallets"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, afterLock.StatusCode);
+        }
+
+        var history = await modClient.GetFromJsonAsync<JsonElement[]>("/api/v1/mod/history");
+        Assert.Contains(history!, h => h.GetProperty("reason").GetString() == "Kiểm tra thu hồi phiên tức thì khi khóa tài khoản");
+    }
+
+    /// <summary>Verifies Pumi AI user-intent safety over HTTP: clarifies ambiguous wallets instead of guessing, guards draft confirm/cancel idempotency and grounds comparisons on real PostgreSQL totals.</summary>
+    /// <returns>A task that completes after verifying Pumi AI intent and data grounding over HTTP.</returns>
+    [PostgresFact]
+    public async Task PumiHttpIntentAndGrounding_ClarifiesAmbiguousWallet_PreventsDoubleOrCancelledConfirm_AndGroundsCompareOnPostgres()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("pumi-grounding@example.com", "Pumi Grounding");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var vcbSalary = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new
+        {
+            name = "Ví Vietcombank Lương",
+            openingBalanceVnd = 3_000_000L
+        });
+        var vcbSavings = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new
+        {
+            name = "Ví Vietcombank Phụ",
+            openingBalanceVnd = 1_000_000L
+        });
+        var food = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Ăn uống" });
+
+        var vcbSalaryId = vcbSalary.GetProperty("id").GetGuid();
+        var vcbSavingsId = vcbSavings.GetProperty("id").GetGuid();
+        var foodId = food.GetProperty("id").GetGuid();
+
+        // 1. Ambiguous wallet name ("Vietcombank" matches two wallets): Pumi must clarify rather than silently deducting the wrong wallet!
+        var ambiguousReply = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/query", new
+        {
+            requestId = Guid.NewGuid(),
+            text = "chi 85k ăn uống từ ví Vietcombank"
+        });
+        Assert.Equal("clarify", ambiguousReply.GetProperty("kind").GetString());
+
+        // 2. Explicit wallet creates pending draft WITHOUT changing source balance until user confirms
+        var clearReply = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/query", new
+        {
+            requestId = Guid.NewGuid(),
+            text = "chi 85k ăn uống từ Ví Vietcombank Lương"
+        });
+        Assert.Equal("draft", clearReply.GetProperty("kind").GetString());
+        var draftId = clearReply.GetProperty("draft").GetProperty("id").GetGuid();
+
+        var walletsBeforeConfirm = await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(3_000_000L, walletsBeforeConfirm!.Single(w => w.Id == vcbSalaryId).BalanceVnd);
+
+        var occurredAt = clock.GetUtcNow().AddMinutes(-2);
+        var confirmPayload = new
+        {
+            sourceWalletId = vcbSalaryId,
+            purposeWalletId = foodId,
+            isExpense = true,
+            amountVnd = 85_000L,
+            occurredAt,
+            note = "Ăn trưa văn phòng"
+        };
+
+        var firstConfirm = await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/pumi/drafts/{draftId}/confirmation", confirmPayload);
+        var secondConfirm = await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/pumi/drafts/{draftId}/confirmation", confirmPayload);
+        Assert.Equal(
+            firstConfirm.GetProperty("transactionId").GetGuid(),
+            secondConfirm.GetProperty("transactionId").GetGuid());
+
+        var walletsAfterConfirm = await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(3_000_000L - 85_000L, walletsAfterConfirm!.Single(w => w.Id == vcbSalaryId).BalanceVnd);
+        Assert.Equal(1_000_000L, walletsAfterConfirm!.Single(w => w.Id == vcbSavingsId).BalanceVnd);
+
+        // 3. Cancelled draft must reject subsequent confirmation without touching balances
+        var cancelDraft = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/drafts/text", new
+        {
+            requestId = Guid.NewGuid(),
+            text = "chi 50k ăn uống từ Ví Vietcombank Lương"
+        });
+        var cancelDraftId = cancelDraft.GetProperty("id").GetGuid();
+        using (var cancelRes = await http.PostAsync($"/api/v1/pumi/drafts/{cancelDraftId}/cancel", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, cancelRes.StatusCode);
+        }
+
+        using (var confirmCancelled = await http.PutAsJsonAsync(
+            $"/api/v1/pumi/drafts/{cancelDraftId}/confirmation",
+            confirmPayload with { amountVnd = 50_000L }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, confirmCancelled.StatusCode);
+        }
+
+        // 4. Internal transfer must NOT pollute Pumi's period comparison totals
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/internal-transfers/manual", new
+        {
+            requestId = Guid.NewGuid(),
+            fromWalletId = vcbSalaryId,
+            toWalletId = vcbSavingsId,
+            amountVnd = 500_000L,
+            occurredAt = clock.GetUtcNow().AddMinutes(-1),
+            note = "Chuyển nội bộ không được tính vào chi tiêu Pumi"
+        });
+
+        var compare = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/pumi/assistant/compare", new
+        {
+            requestId = Guid.NewGuid(),
+            firstFrom = today.AddDays(-7).ToString("yyyy-MM-dd"),
+            firstTo = today.AddDays(-2).ToString("yyyy-MM-dd"),
+            secondFrom = today.AddDays(-1).ToString("yyyy-MM-dd"),
+            secondTo = today.ToString("yyyy-MM-dd")
+        });
+        Assert.Contains("85.000", compare.GetProperty("message").GetString());
+        Assert.DoesNotContain("585.000", compare.GetProperty("message").GetString());
+    }
+}

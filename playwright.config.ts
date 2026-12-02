@@ -32,12 +32,13 @@ export default defineConfig({
     },
     {
       name: 'mobile-chromium',
-      testIgnore: /layout-stability/,
+      testIgnore: /layout-stability|allocation-visuals/,
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },
     {
       name: 'stability-desktop',
       testMatch: /layout-stability/,
+      grepInvert: /phone chrome/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

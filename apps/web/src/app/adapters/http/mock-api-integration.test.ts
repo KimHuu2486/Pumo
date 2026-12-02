@@ -20,7 +20,11 @@ import {
   fetchProfile,
   uploadAvatar,
 } from './identity-api';
-import { createXePayAccount, fetchXePayAccounts } from './ledger-api';
+import {
+  createXePayAccount,
+  fetchLedgerReport,
+  fetchXePayAccounts,
+} from './ledger-api';
 import {
   fetchNotificationPreferences,
   updateNotificationPreference,
@@ -870,5 +874,115 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     await deleteAvatar(token);
     expect(await fetchAvatarBlob(token)).toBeNull();
     expect((await fetchProfile(token)).avatarUpdatedAt).toBeNull();
+  });
+
+  it('includes unclassified synced movements in cashflow report and filters by wallet', /** Verifies FR-2-08 & FR-3-08 contract parity between mock-api and .NET 10 /api/v1/ledger/report. @returns Promise settling after report assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    const createdXePay = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'TCB Báo cáo',
+      openingBalanceVnd: 1_000_000,
+    });
+    const afterLink = await gateway.dispatchFinance(
+      {
+        type: 'linkSource',
+        id: crypto.randomUUID(),
+        name: 'Ví TCB Báo cáo',
+        linkedAccountId: createdXePay.id,
+        balance: createdXePay.balanceVnd,
+        sourceType: 'bank',
+      },
+      login.snapshot,
+    );
+    const linkedSource = afterLink.ledger!.sources.find(
+      /** Finds newly linked XePay source wallet. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.linkedAccountId === createdXePay.id,
+    )!;
+    const manualSource = afterLink.ledger!.sources.find(
+      /** Finds an active manual source wallet. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.mode === 'manual' && item.status === 'active',
+    )!;
+
+    const rawMovement = JSON.stringify({
+      id: 'evt-report-pending-01',
+      accountId: createdXePay.id,
+      amountVnd: 135_000,
+      isExpense: true,
+      balanceAfterVnd: 865_000,
+      occurredAt: '2026-11-23T11:00:00+07:00',
+      note: 'Quẹt thẻ chưa phân loại',
+    });
+    const sig = await signXePayPayload(server.webhookKey, rawMovement);
+    const webhookRes = await nativeFetch(
+      `${server.baseUrl}/api/v1/xepay/webhook`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': sig,
+        },
+        body: rawMovement,
+      },
+    );
+    expect(webhookRes.status).toBe(204);
+
+    const allGroups = await fetchLedgerReport(
+      token,
+      '2026-10-01',
+      '2026-12-31',
+    );
+    expect(
+      allGroups.some(
+        /** Checks for the unclassified synced expense group. @param group Aggregated group. @returns Match flag. */ (
+          group,
+        ) =>
+          group.isExpense &&
+          group.purposeWalletId === null &&
+          group.goalId === null &&
+          group.totalVnd === 135_000,
+      ),
+    ).toBe(true);
+
+    const linkedOnly = await fetchLedgerReport(
+      token,
+      '2026-10-01',
+      '2026-12-31',
+      linkedSource.id,
+    );
+    expect(linkedOnly).toEqual([
+      {
+        purposeWalletId: null,
+        goalId: null,
+        isExpense: true,
+        totalVnd: 135_000,
+      },
+    ]);
+
+    const manualOnly = await fetchLedgerReport(
+      token,
+      '2026-10-01',
+      '2026-12-31',
+      manualSource.id,
+    );
+    expect(
+      manualOnly.every(
+        /** Ensures unclassified linked group is excluded when filtering by manual wallet. @param group Aggregated group. @returns Match flag. */ (
+          group,
+        ) => !(group.purposeWalletId === null && group.totalVnd === 135_000),
+      ),
+    ).toBe(true);
   });
 });

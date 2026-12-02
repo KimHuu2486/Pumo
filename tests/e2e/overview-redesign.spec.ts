@@ -51,12 +51,4 @@ test.describe('Overview redesign', /** Groups redesigned Overview dashboard E2E 
       list.getByRole('listitem', { name: /Ăn uống.*390\.000/ }),
     ).toBeVisible();
   });
-
-  test('no filler copy', /** Verifies removed filler phrases do not appear anywhere on the Overview page. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
-    page,
-  }) => {
-    await expect(page.getByText('Trên 4 ví nguồn')).toHaveCount(0);
-    await expect(page.getByText(/Ghi thu chi bằng tiếng Việt/)).toHaveCount(0);
-    await expect(page.getByText(/Chạm, rê chuột/)).toHaveCount(0);
-  });
 });

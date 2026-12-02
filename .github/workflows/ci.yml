@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       full_e2e:
-        description: 'Run full 232-test desktop+mobile Playwright visual matrix'
+        description: 'Run full 154-test desktop+mobile Playwright matrix'
         required: false
         type: boolean
         default: true
@@ -246,7 +246,7 @@ jobs:
           if [ "${{ needs.changes.outputs.full_e2e }}" = "true" ]; then
             pnpm test:e2e
           else
-            mapfile -t SPECS < <(ls tests/e2e/*.spec.ts | grep -Ev '(layout-stability|money-hero|visual-integrity|density|phone-rows)\.spec\.ts$')
+            mapfile -t SPECS < <(ls tests/e2e/*.spec.ts | grep -Ev 'layout-stability\.spec\.ts$')
             pnpm exec playwright test --project=desktop-chromium "${SPECS[@]}"
           fi
       - name: Run API-Mode Playwright E2E
