@@ -79,7 +79,13 @@ export function TransactionHistory({
   }
 
   const rows = filterTransactions(state, filter);
-  const [search, setSearch] = useState(filter.search ?? '');
+  const querySearch = filter.search ?? '';
+  const [search, setSearch] = useState(querySearch);
+  const [prevQuerySearch, setPrevQuerySearch] = useState(querySearch);
+  if (prevQuerySearch !== querySearch) {
+    setPrevQuerySearch(querySearch);
+    setSearch(querySearch);
+  }
   const activeType =
     filter.type === 'expense' || filter.type === 'income' ? filter.type : 'all';
 

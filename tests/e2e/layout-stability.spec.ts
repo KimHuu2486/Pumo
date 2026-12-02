@@ -209,6 +209,161 @@ test('switching section scrolls to top', /** Scrolls down on Overview, switches 
   expect(scrollY).toBe(0);
 });
 
+test('sub-tab navigation in Wallets and Planning keeps Tabs mounted and skips ViewTransition', /** Verifies intra-group tab switches preserve the tab DOM node, keep the sliding indicator ready, skip startViewTransition, and preserve Back/Forward history. @param args Playwright fixtures. @returns Promise settling when sub-tab stability assertions pass. */ async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await pinDemoClock(page);
+  await login(page, '/wallets/sources');
+
+  await expect(page.locator('[data-page-tabs] .tab-indicator')).toHaveAttribute(
+    'data-ready',
+    'true',
+  );
+
+  await page.evaluate(
+    /** Tracks startViewTransition calls and captures the current tab bar element reference for identity checks. @returns Nothing. */ () => {
+      const win = window as Window & {
+        __vtCalls?: number;
+        __savedTabBar?: Element | null;
+      };
+      win.__vtCalls = 0;
+      win.__savedTabBar = document.querySelector('[data-page-tabs]');
+      const doc = document as Document & {
+        startViewTransition?: (callback: () => void) => unknown;
+      };
+      if (typeof doc.startViewTransition === 'function') {
+        const original = doc.startViewTransition.bind(doc);
+        doc.startViewTransition =
+          /** Counts View Transition invocations before forwarding to the native API. @param callback DOM update callback. @returns Native ViewTransition object. */ (
+            callback: () => void,
+          ) => {
+            win.__vtCalls = (win.__vtCalls ?? 0) + 1;
+            return original(callback);
+          };
+      }
+    },
+  );
+
+  const walletTabs = page.locator('[data-page-tabs]');
+  await walletTabs.getByRole('link', { name: 'Ví mục đích' }).click();
+  await expect(page).toHaveURL(/#\/wallets\/purposes/);
+  await walletTabs.getByRole('link', { name: 'Lịch sử giao dịch' }).click();
+  await expect(page).toHaveURL(/#\/wallets\/transactions/);
+  await walletTabs.getByRole('link', { name: /Chờ phân loại/ }).click();
+  await expect(page).toHaveURL(/#\/wallets\/pending/);
+
+  const afterWalletTabs = await page.evaluate(
+    /** Reads whether the Wallets tab bar stayed mounted, indicator remained ready, and ViewTransition was skipped. @returns Inspection snapshot. */ () => {
+      const win = window as Window & {
+        __vtCalls?: number;
+        __savedTabBar?: Element | null;
+      };
+      const currentTabBar = document.querySelector('[data-page-tabs]');
+      const indicator = currentTabBar?.querySelector<HTMLElement>(
+        '[data-sliding-indicator]',
+      );
+      return {
+        sameElement: currentTabBar === win.__savedTabBar,
+        ready: indicator?.dataset.ready ?? '',
+        vtCalls: win.__vtCalls ?? 0,
+      };
+    },
+  );
+  expect(afterWalletTabs.sameElement).toBe(true);
+  expect(afterWalletTabs.ready).toBe('true');
+  expect(afterWalletTabs.vtCalls).toBe(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/wallets\/transactions/);
+  await page.goForward();
+  await expect(page).toHaveURL(/#\/wallets\/pending/);
+  const afterWalletHistory = await page.evaluate(
+    /** Verifies browser Back/Forward inside Wallets keeps the same tab bar and skips ViewTransition. @returns Inspection snapshot. */ () => {
+      const win = window as Window & {
+        __vtCalls?: number;
+        __savedTabBar?: Element | null;
+      };
+      return {
+        sameElement:
+          document.querySelector('[data-page-tabs]') === win.__savedTabBar,
+        vtCalls: win.__vtCalls ?? 0,
+      };
+    },
+  );
+  expect(afterWalletHistory.sameElement).toBe(true);
+  expect(afterWalletHistory.vtCalls).toBe(0);
+
+  const isDesktop = (page.viewportSize()?.width ?? 1440) > 900;
+  if (isDesktop) {
+    await page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: 'Kế hoạch' })
+      .click();
+  } else {
+    await page
+      .getByRole('navigation', { name: 'Điều hướng nhanh di động' })
+      .getByRole('link', { name: 'Kế hoạch' })
+      .click();
+  }
+  await expect(page).toHaveURL(/#\/budgets/);
+  await expect(page.locator('[data-page-tabs] .tab-indicator')).toHaveAttribute(
+    'data-ready',
+    'true',
+  );
+
+  const crossSectionVt = await page.evaluate(
+    /** Checks cross-section navigation used ViewTransition when supported and captures the Planning tab bar node. @returns Cross-section transition status. */ () => {
+      const win = window as Window & {
+        __vtCalls?: number;
+        __savedTabBar?: Element | null;
+      };
+      const supported =
+        typeof (document as Document & { startViewTransition?: unknown })
+          .startViewTransition === 'function';
+      const calls = win.__vtCalls ?? 0;
+      win.__vtCalls = 0;
+      win.__savedTabBar = document.querySelector('[data-page-tabs]');
+      return { supported, calls };
+    },
+  );
+  if (crossSectionVt.supported) {
+    expect(crossSectionVt.calls).toBeGreaterThanOrEqual(1);
+  }
+
+  const planningTabs = page.locator('[data-page-tabs]');
+  await planningTabs.getByRole('link', { name: /Mục tiêu/ }).click();
+  await expect(page).toHaveURL(/#\/goals/);
+  await planningTabs.getByRole('link', { name: 'Lịch sử phân bổ' }).click();
+  await expect(page).toHaveURL(/#\/budgets\/history/);
+  await planningTabs.getByRole('link', { name: 'Ngân sách' }).click();
+  await expect(page).toHaveURL(/#\/budgets$/);
+
+  const afterPlanningTabs = await page.evaluate(
+    /** Reads whether the Planning tab bar stayed mounted, indicator remained ready, and ViewTransition was skipped. @returns Inspection snapshot. */ () => {
+      const win = window as Window & {
+        __vtCalls?: number;
+        __savedTabBar?: Element | null;
+      };
+      const currentTabBar = document.querySelector('[data-page-tabs]');
+      const indicator = currentTabBar?.querySelector<HTMLElement>(
+        '[data-sliding-indicator]',
+      );
+      return {
+        sameElement: currentTabBar === win.__savedTabBar,
+        ready: indicator?.dataset.ready ?? '',
+        vtCalls: win.__vtCalls ?? 0,
+      };
+    },
+  );
+  expect(afterPlanningTabs.sameElement).toBe(true);
+  expect(afterPlanningTabs.ready).toBe('true');
+  expect(afterPlanningTabs.vtCalls).toBe(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/budgets\/history/);
+});
+
 test('no horizontal overflow and stable chrome from 320 to 1280px', /** Walks every primary route at three extra widths and checks nothing widens the document. @param args Playwright fixtures. @returns Promise settling after all widths are checked. */ async ({
   page,
 }) => {
