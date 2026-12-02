@@ -56,6 +56,8 @@ var sePayPublicWebhookBaseUrl =
     !string.IsNullOrWhiteSpace(builder.Configuration["SePay:PublicWebhookBaseUrl"])
         ? builder.Configuration["SePay:PublicWebhookBaseUrl"]
         : builder.Configuration["RENDER_EXTERNAL_URL"];
+var sePayAllowedRedirectUris = (builder.Configuration["SePay:AllowedRedirectUris"] ?? "")
+    .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 var sePayTokenKey = builder.Configuration["SePay:TokenEncryptionKey"];
 var sePayConfigured = !string.IsNullOrWhiteSpace(sePayClientId) && !string.IsNullOrWhiteSpace(sePayClientSecret);
 var isDevelopmentEnv = builder.Environment.IsDevelopment();
@@ -68,7 +70,7 @@ if (!isDevelopmentEnv &&
         "ConnectionStrings:Pumo and Identity:SigningKey must be configured outside Development.");
 }
 
-builder.Services.AddPumoCors(builder.Configuration, isDevelopmentEnv);
+var corsAllowedOrigins = builder.Services.AddPumoCors(builder.Configuration, isDevelopmentEnv);
 builder.Services.AddPumoForwardedHeaders(builder.Configuration);
 builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopmentEnv);
 
@@ -184,7 +186,13 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
         app.Configuration["Identity:GoogleClientId"]);
     app.MapNotificationsEndpoints();
     app.MapLedgerEndpoints();
-    app.MapSePayEndpoints(xePayEnabled, identityKey, sePayPublicWebhookBaseUrl);
+    app.MapSePayEndpoints(
+        xePayEnabled: xePayEnabled,
+        stateSigningKey: identityKey,
+        publicWebhookBaseUrl: sePayPublicWebhookBaseUrl,
+        allowedRedirectOrigins: corsAllowedOrigins,
+        allowedRedirectUris: sePayAllowedRedirectUris,
+        isDevelopment: isDevelopmentEnv);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();
     app.MapPumiEndpoints();
