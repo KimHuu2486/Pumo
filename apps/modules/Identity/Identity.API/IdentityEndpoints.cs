@@ -484,6 +484,72 @@ public static class IdentityEndpoints
         })
         .Produces<AccountSummary>()
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        routes.MapGet("/activity", async (
+            Guid? userId,
+            string? eventKind,
+            int? limit,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            // TODO(ncnhh, #115): Gỡ bắt NotImplementedException sau khi hoàn thiện ModerationService.ListUserActivityAsync.
+            try
+            {
+                return Results.Ok(await moderation.ListUserActivityAsync(userId, eventKind, limit ?? 100, ct));
+            }
+            catch (NotImplementedException)
+            {
+                return Results.Problem(
+                    detail: "Nhật ký hoạt động User trên máy chủ đang chờ cài đặt (#115).",
+                    statusCode: StatusCodes.Status501NotImplemented);
+            }
+        })
+        .Produces<List<UserActivityEntry>>()
+        .ProducesProblem(StatusCodes.Status501NotImplemented);
+
+        routes.MapGet("/alerts", async (
+            string? status,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            // TODO(ncnhh, #115): Gỡ bắt NotImplementedException sau khi hoàn thiện ModerationService.ListAlertsAsync.
+            try
+            {
+                return Results.Ok(await moderation.ListAlertsAsync(status, ct));
+            }
+            catch (NotImplementedException)
+            {
+                return Results.Problem(
+                    detail: "Danh sách cảnh báo bất thường trên máy chủ đang chờ cài đặt (#115).",
+                    statusCode: StatusCodes.Status501NotImplemented);
+            }
+        })
+        .Produces<List<ModAlertSummary>>()
+        .ProducesProblem(StatusCodes.Status501NotImplemented);
+
+        routes.MapPut("/alerts/{id:guid}/resolution", async (
+            ClaimsPrincipal principal,
+            Guid id,
+            ResolveModAlertRequest request,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            // TODO(ncnhh, #115): Gỡ bắt NotImplementedException sau khi hoàn thiện ModerationService.ResolveAlertAsync.
+            try
+            {
+                var moderatorId = RequestOwner.GetId(principal);
+                return Results.Ok(await moderation.ResolveAlertAsync(moderatorId, id, request.Decision, request.Reason, ct));
+            }
+            catch (NotImplementedException)
+            {
+                return Results.Problem(
+                    detail: "Xử lý cảnh báo bất thường trên máy chủ đang chờ cài đặt (#115).",
+                    statusCode: StatusCodes.Status501NotImplemented);
+            }
+        })
+        .Produces<ModAlertSummary>()
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status501NotImplemented);
     }
 }
 
@@ -498,3 +564,4 @@ internal sealed record LogoutRequest(bool AllDevices = false);
 internal sealed record UpdateProfileRequest(string? Name);
 internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 internal sealed record LockAccountRequest(bool Locked, string Reason);
+internal sealed record ResolveModAlertRequest(string Decision, string Reason);

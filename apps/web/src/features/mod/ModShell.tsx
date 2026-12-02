@@ -68,6 +68,7 @@ export function ModShell({
           <Icon name="wallet" />
           <span>Tài khoản</span>
         </a>
+        {/* TODO(ncnhh, #115): Gỡ điều kiện !apiMode sau khi nối xong API /api/v1/mod/activity và /api/v1/mod/alerts */}
         {!apiMode && (
           <>
             <a

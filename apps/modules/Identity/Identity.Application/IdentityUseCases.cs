@@ -704,4 +704,89 @@ public sealed class ModerationService(
 
     public Task<List<ModerationEntry>> ModHistoryAsync(CancellationToken ct = default) =>
         store.ListModHistoryAsync(ct);
+
+    /// <summary>Lists immutable, financial-data-free user activity logs for Mod Portal inspection (FR-1-12 / U109).</summary>
+    public Task<List<UserActivityEntry>> ListUserActivityAsync(
+        Guid? userId = null,
+        string? eventKind = null,
+        int limit = 100,
+        CancellationToken ct = default)
+    {
+        // TODO(ncnhh, #115): Truy vấn bảng identity.user_activities theo thứ tự OccurredAt giảm dần,
+        // lọc tùy chọn theo userId và eventKind, giới hạn limit trong khoảng [1..200], chỉ đọc và không chứa dữ liệu tài chính.
+        _ = userId;
+        _ = eventKind;
+        _ = limit;
+        _ = ct;
+        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt truy vấn nhật ký hoạt động User (FR-1-12).");
+    }
+
+    /// <summary>Appends a sanitized authentication, profile or business-category activity record (FR-1-12 / U109).</summary>
+    public Task RecordUserActivityAsync(
+        Guid userId,
+        string eventKind,
+        string category,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct = default)
+    {
+        // TODO(ncnhh, #115): Kiểm tra eventKind thuộc {login-success, login-failure, logout, password-change, password-reset, profile-update, business}
+        // và category thuộc {authentication, profile, wallet, transaction, planning, schedule, notification, pumi}, lưu vào identity.user_activities.
+        _ = userId;
+        _ = eventKind;
+        _ = category;
+        _ = deviceLabel;
+        _ = ipAddress;
+        _ = ct;
+        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt ghi nhận nhật ký hoạt động User không chứa PII tài chính (FR-1-12).");
+    }
+
+    /// <summary>Lists security anomaly alerts for Moderator review, optionally filtered by status (FR-1-13 / U110).</summary>
+    public Task<List<ModAlertSummary>> ListAlertsAsync(
+        string? status = null,
+        CancellationToken ct = default)
+    {
+        // TODO(ncnhh, #115): Truy vấn bảng identity.mod_alerts theo thứ tự LastSeenAt giảm dần,
+        // lọc tùy chọn theo status thuộc {pending, locked, dismissed}.
+        _ = status;
+        _ = ct;
+        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt danh sách cảnh báo hành vi bất thường trên Mod Portal (FR-1-13).");
+    }
+
+    /// <summary>Evaluates rolling 10-minute anomaly thresholds and coalesces open alerts per user and kind (FR-1-13 / U110).</summary>
+    public Task<ModAlertSummary?> RecordSecurityAnomalyAsync(
+        Guid userId,
+        string alertKind,
+        DateTimeOffset occurredAt,
+        CancellationToken ct = default)
+    {
+        // TODO(ncnhh, #115): Gộp sự kiện bất thường dưới khóa chủ tài khoản:
+        // - repeated-login-failure: >= 5 lần đăng nhập thất bại trong 10 phút
+        // - rate-limit-exceeded: >= 3 lần bị chặn HTTP 429 trong 10 phút
+        // Nếu đã có cảnh báo cùng (userId, alertKind) ở trạng thái pending thì cộng dồn Count và cập nhật LastSeenAt, không tạo trùng.
+        _ = userId;
+        _ = alertKind;
+        _ = occurredAt;
+        _ = ct;
+        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt phát hiện và gộp cảnh báo bất thường (FR-1-13).");
+    }
+
+    /// <summary>Resolves a pending security alert by locking the user account or dismissing the alert with a mandatory reason (FR-1-13 / U110).</summary>
+    public Task<ModAlertSummary> ResolveAlertAsync(
+        Guid modId,
+        Guid alertId,
+        string decision,
+        string reason,
+        CancellationToken ct = default)
+    {
+        // TODO(ncnhh, #115): Kiểm tra InputRules.Reason cho reason và decision thuộc {"lock", "dismiss"}:
+        // - Nếu "lock": khóa tài khoản User, thu hồi toàn bộ phiên, ghi identity.mod_actions và cập nhật cảnh báo sang "locked".
+        // - Nếu "dismiss": cập nhật cảnh báo sang "dismissed", lưu ResolvedByModId, ResolutionReason, ResolvedAt.
+        _ = modId;
+        _ = alertId;
+        _ = decision;
+        _ = reason;
+        _ = ct;
+        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt xử lý cảnh báo bất thường bởi Mod (FR-1-13).");
+    }
 }
