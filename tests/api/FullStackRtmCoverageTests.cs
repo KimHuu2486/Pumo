@@ -262,10 +262,10 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         goalId = goal.GetProperty("id").GetGuid();
         await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings", new { requestId = Guid.NewGuid(), amountVnd = 200_000L });
 
-        // Invalid range startOn >= endOnExclusive must return 400
+        // Invalid range startOn >= endOnExclusive must return 422 UnprocessableEntity
         using (var invalidReport = await http.GetAsync($"/api/v1/ledger/report?startOn={endOn}&endOnExclusive={startOn}"))
         {
-            Assert.Equal(HttpStatusCode.BadRequest, invalidReport.StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, invalidReport.StatusCode);
         }
 
         // Before classification: unclassified bank movements are included in total cashflow (FR-2-08)
@@ -453,13 +453,11 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         var pausedId = paused.GetProperty("id").GetGuid();
         var travelId = travel.GetProperty("id").GetGuid();
 
-        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{pausedId}/status", new { isActive = false });
-
         var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Máy đọc sách", targetVnd = 300_000L });
         var goalId = goal.GetProperty("id").GetGuid();
         await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings", new { requestId = Guid.NewGuid(), amountVnd = 200_000L });
 
-        await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", new
+        var planPayload = new
         {
             cadence = "month",
             effectiveFrom = today.ToString("yyyy-MM-dd"),
@@ -470,7 +468,16 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
                 new { targetType = "goal", targetId = goalId, amount = 250_000L, auto = true, priority = 3 },
                 new { targetType = "purpose", targetId = travelId, amount = 300_000L, auto = true, priority = 4 }
             }
-        });
+        };
+
+        await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", planPayload);
+
+        // Pausing the purpose after saving the plan: saving a new plan targeting it is rejected (422), and start-of-period processor skips it!
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{pausedId}/status", new { isActive = false });
+        using (var saveInactiveTarget = await http.PutAsJsonAsync("/api/v1/planning/plan", planPayload))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, saveInactiveTarget.StatusCode);
+        }
 
         var processed = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods/process", new { });
         var periodId = processed.GetProperty("period").GetProperty("id").GetGuid();
