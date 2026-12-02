@@ -650,6 +650,8 @@ export async function handleLedgerAndXePayRoutes(
     const user = store.bucket(auth.userId);
     const startOn = url.searchParams.get('startOn');
     const endOnExclusive = url.searchParams.get('endOnExclusive');
+    const sourceWalletId = url.searchParams.get('sourceWalletId');
+    const purposeWalletId = url.searchParams.get('purposeWalletId');
     if (
       !isDateOnly(startOn) ||
       !isDateOnly(endOnExclusive) ||
@@ -659,7 +661,13 @@ export async function handleLedgerAndXePayRoutes(
     }
     const totals = new Map();
     for (const entry of user.entries) {
-      if (entry.isDeleted || entry.transferId || !entry.isClassified) {
+      if (entry.isDeleted || entry.transferId) {
+        continue;
+      }
+      if (sourceWalletId && entry.sourceWalletId !== sourceWalletId) {
+        continue;
+      }
+      if (purposeWalletId && entry.purposeWalletId !== purposeWalletId) {
         continue;
       }
       const day = toVietnamIso(Date.parse(entry.occurredAt)).slice(0, 10);

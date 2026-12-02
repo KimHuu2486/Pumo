@@ -766,6 +766,39 @@ it(
   sourceCapRegression,
 );
 
+/** Enforce the 100 combined wallet ceiling across active, archived and paused wallets. @returns Nothing. */
+function combinedHundredWalletCapRegression(): void {
+  let state = createLedger(createDemoFixture());
+  const firstSourceId = state.sources[0]!.id;
+  state = applyFinance(state, {
+    type: 'archiveWallet',
+    walletId: firstSourceId,
+  });
+  while (state.sources.length + state.purposes.length < 100) {
+    const nextIndex = state.sources.length + state.purposes.length;
+    state = applyFinance(state, {
+      type: 'createPurpose',
+      id: `purpose-cap-${nextIndex}`,
+      name: `Mục đích ${nextIndex}`,
+      kind: 'expense',
+    });
+  }
+  expect(state.sources.length + state.purposes.length).toBe(100);
+  expect(
+    /** Attempt to create the 101st wallet past the combined cap. @returns Rejected result. */ () =>
+      applyFinance(state, {
+        type: 'createPurpose',
+        id: 'purpose-cap-101',
+        name: 'Mục đích 101',
+        kind: 'expense',
+      }),
+  ).toThrow(/100 ví/);
+}
+it(
+  'enforces the 100 combined wallet ceiling including archived source wallets',
+  combinedHundredWalletCapRegression,
+);
+
 it('edits and deletes an entire manual transfer from either leg without refunding quota', /** Verify paired amounts, balances and reports remain consistent. @returns Nothing. */ () => {
   const initial = createLedger(createDemoFixture());
   const fromSourceId = initial.sources[0]!.id;

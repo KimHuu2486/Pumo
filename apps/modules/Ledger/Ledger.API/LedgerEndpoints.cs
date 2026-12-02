@@ -77,8 +77,8 @@ public static class LedgerEndpoints
         routes.MapGet("/transactions", (ClaimsPrincipal principal, int? limit, int? offset, LedgerService ledger, CancellationToken ct) =>
             ledger.ListEntriesAsync(RequestOwner.GetId(principal), limit ?? 50, ct, offset ?? 0));
 
-        routes.MapGet("/report", (ClaimsPrincipal principal, DateOnly startOn, DateOnly endOnExclusive, LedgerService ledger, CancellationToken ct) =>
-            ledger.GetScopedReportAsync(RequestOwner.GetId(principal), startOn, endOnExclusive, null, null, ct));
+        routes.MapGet("/report", (ClaimsPrincipal principal, DateOnly startOn, DateOnly endOnExclusive, Guid? sourceWalletId, Guid? purposeWalletId, LedgerService ledger, CancellationToken ct) =>
+            ledger.GetScopedReportAsync(RequestOwner.GetId(principal), startOn, endOnExclusive, sourceWalletId, purposeWalletId, ct));
 
         routes.MapPost("/transactions", async (ClaimsPrincipal principal, CreateTransactionRequest request, LedgerService ledger, CancellationToken ct) =>
             TypedResults.Ok(await ledger.RecordAsync(

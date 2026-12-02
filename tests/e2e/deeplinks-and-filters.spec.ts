@@ -102,3 +102,18 @@ test(
   'login form keeps typed values when only the route query changes',
   loginFormSurvivesQueryChange,
 );
+
+/** Verify report income total link navigates to transaction history filtered by income type. @param context Browser fixture. @returns Verified filtered URL. */
+async function reportIncomeFilterDeepLink({
+  page,
+}: {
+  page: Page;
+}): Promise<void> {
+  await pinDemoClock(page);
+  await login(page, '/reports');
+  await page
+    .getByRole('link', { name: 'Xem giao dịch thu', exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/wallets\/transactions\?.*type=income/);
+}
+test('report totals link to filtered transactions', reportIncomeFilterDeepLink);
