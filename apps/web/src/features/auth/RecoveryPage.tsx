@@ -1,5 +1,5 @@
 /** Purpose: Reset an existing or Google-only account password through the same bounded OTP flow. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import type {
   AccountCommand,
@@ -10,14 +10,20 @@ import { Field } from '../../components/FormField';
 import { OtpForm } from './OtpForm';
 interface RecoveryPageProps {
   dispatch: AccountDispatch;
+  accountEmail?: string;
+  onPasswordSet?: () => void;
   onBack?: () => void;
 }
-/** Render recovery without revealing whether an email is registered. @param props Identity dispatcher and login navigation. @returns Recovery surface. */
+/** Render recovery without revealing whether an email is registered. @param props Identity dispatcher, signed-in account email and navigation callbacks. @returns Recovery surface. */
 export function RecoveryPage({
   dispatch,
+  accountEmail,
+  onPasswordSet,
   onBack,
 }: RecoveryPageProps): JSX.Element {
-  const [email, setEmail] = useState('');
+  // A signed-in account always recovers its own address; captured once because the session is cleared after the reset.
+  const [lockedEmail] = useState(accountEmail ?? '');
+  const [email, setEmail] = useState(lockedEmail);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [challengeId, setChallengeId] = useState('');
@@ -49,12 +55,26 @@ export function RecoveryPage({
       setPending(false);
     }
   }
-  /** Request recovery for the entered email. @param event Form submission. @returns Completion. */
-  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
+  /** Request recovery for the entered email. @returns Completion. */
+  async function requestCode(): Promise<void> {
     const result = await run({ type: 'account.requestRecovery', email });
     if (result && !result.error) setChallengeId(result.challengeId!);
   }
+  /** Submit the recovery form. @param event Form submission. @returns Completion. */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    await requestCode();
+  }
+  const autoRequested = useRef(false);
+  useEffect(
+    /** Send the code once for a signed-in account; the ref keeps StrictMode from sending twice. @returns No value. */ () => {
+      if (!lockedEmail || autoRequested.current) return;
+      autoRequested.current = true;
+      void requestCode();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once on entry
+    [],
+  );
   return (
     <main className="card phase2-auth page">
       <h1>Khôi phục mật khẩu</h1>
@@ -86,9 +106,10 @@ export function RecoveryPage({
                 password,
               });
               if (result && !result.error) {
-                setComplete(true);
                 setPassword('');
                 setConfirmation('');
+                if (lockedEmail && onPasswordSet) onPasswordSet();
+                else setComplete(true);
               }
             }
           }
@@ -107,6 +128,7 @@ export function RecoveryPage({
                     setChallengeId('');
                     setPassword('');
                     setConfirmation('');
+                    if (lockedEmail && onBack) onBack();
                   }
                 },
               );
@@ -151,6 +173,7 @@ export function RecoveryPage({
               type="email"
               autoComplete="email"
               required
+              readOnly={!!lockedEmail}
               value={email}
               onChange={
                 /** Store address. @param event Input change. @returns No value. */ (
@@ -161,7 +184,7 @@ export function RecoveryPage({
           </Field>
           <div className="dialog-actions">
             <button className="secondary" type="button" onClick={onBack}>
-              Về đăng nhập
+              {lockedEmail ? 'Quay lại' : 'Về đăng nhập'}
             </button>
             <button className="primary" disabled={pending}>
               Gửi mã xác minh
