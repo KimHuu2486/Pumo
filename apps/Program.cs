@@ -56,6 +56,8 @@ var sePayPublicWebhookBaseUrl =
     !string.IsNullOrWhiteSpace(builder.Configuration["SePay:PublicWebhookBaseUrl"])
         ? builder.Configuration["SePay:PublicWebhookBaseUrl"]
         : builder.Configuration["RENDER_EXTERNAL_URL"];
+var sePayAllowedRedirectUris = (builder.Configuration["SePay:AllowedRedirectUris"] ?? "")
+    .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 var sePayTokenKey = builder.Configuration["SePay:TokenEncryptionKey"];
 var sePayConfigured = !string.IsNullOrWhiteSpace(sePayClientId) && !string.IsNullOrWhiteSpace(sePayClientSecret);
 var isDevelopmentEnv = builder.Environment.IsDevelopment();
@@ -189,7 +191,7 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
         stateSigningKey: identityKey,
         publicWebhookBaseUrl: sePayPublicWebhookBaseUrl,
         allowedRedirectOrigins: corsAllowedOrigins,
-        allowedRedirectUris: null,
+        allowedRedirectUris: sePayAllowedRedirectUris,
         isDevelopment: isDevelopmentEnv);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();

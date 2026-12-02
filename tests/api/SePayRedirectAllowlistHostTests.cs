@@ -1,4 +1,4 @@
-// Purpose: Verify Program.cs wires the CORS origin allowlist into SePay OAuth redirects in Production.
+// Purpose: Verify Program.cs wires CORS origin and explicit URI allowlists into SePay OAuth redirects in Production.
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -18,10 +18,11 @@ namespace Pumo.Api.Tests;
 /// <summary>Exercises SePay redirect validation through the real Production API composition root.</summary>
 public sealed class SePayRedirectAllowlistHostTests
 {
-    /// <summary>Verifies configured web origins can start OAuth while unlisted origins remain rejected.</summary>
+    /// <summary>Verifies configured web origins and explicit callback URIs can start OAuth while unlisted origins remain rejected.</summary>
     /// <returns>A task that completes after checking the authenticated OAuth start response.</returns>
     [Theory]
     [InlineData("https://pumo.example/Pumo/sepay-callback.html", HttpStatusCode.OK)]
+    [InlineData("https://preview.example/oauth/callback", HttpStatusCode.OK)]
     [InlineData("https://evil.example/sepay-callback.html", HttpStatusCode.UnprocessableEntity)]
     public async Task OAuthStartUsesCorsAllowlistInProduction(string redirectUri, HttpStatusCode expectedStatus)
     {
@@ -67,6 +68,7 @@ public sealed class SePayRedirectAllowlistHostTests
             builder.UseSetting("Mod:BootstrapPassword", "");
             builder.UseSetting("Identity:SigningKey", new string('k', 32));
             builder.UseSetting("Cors:AllowedOrigins", "https://pumo.example");
+            builder.UseSetting("SePay:AllowedRedirectUris", "https://preview.example/oauth/callback");
             builder.UseSetting("SePay:ClientId", "cid");
             builder.UseSetting("SePay:ClientSecret", "secret-value-123456");
             builder.UseSetting("SePay:TokenEncryptionKey", "dedicated-token-encryption-key-32bytes");
