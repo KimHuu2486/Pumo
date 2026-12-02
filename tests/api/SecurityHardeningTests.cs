@@ -27,7 +27,7 @@ namespace Pumo.Api.Tests;
 /// <summary>Regression tests for API security hardening controls and Identity use cases.</summary>
 public sealed class SecurityHardeningTests
 {
-    private static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key)
+    internal static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key)
     {
         var token = new JwtSecurityToken(
             "Pumo",
@@ -58,7 +58,7 @@ public sealed class SecurityHardeningTests
         }
     }
 
-    private sealed class InMemoryIdentityStore : IIdentityStore
+    internal sealed class InMemoryIdentityStore : IIdentityStore
     {
         public List<Account> Accounts { get; } = [];
         public List<Session> Sessions { get; } = [];
