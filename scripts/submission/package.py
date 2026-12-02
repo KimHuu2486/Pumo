@@ -127,7 +127,7 @@ def readiness(root: Path, key: str) -> list[str]:
     if key == "template3":
         # Only final template3 checks enforce the official coverage requirement.
         specification = "\n".join(path.read_text(encoding="utf-8") for path in paths)
-        cases = re.findall(r"^\|\s*(TC-\d+)\s*\|\s*(FR-\d+)\s*\|", specification, re.MULTILINE)
+        cases = re.findall(r"^\|\s*(TC-\d+)\s*\|\s*(FR-\d+(?:-\d+)?)\s*\|", specification, re.MULTILINE)
         groups = {}
         for case, function in cases:
             groups.setdefault(function, set()).add(case)

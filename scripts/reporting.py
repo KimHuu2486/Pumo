@@ -17,7 +17,7 @@ SECTIONS = {
     "template0": ("member-assessment", "problem-statement", "proposed-solution", "development-plan", "staffing-and-costs"),
     "template1": ("member-assessment", "problem-description", "requirements-overview", "requirements-specification", "prototype"),
     "template2": ("member-assessment", "conceptual-model", "architecture-design", "data-design", "ui-ux-design"),
-    "template3": ("member-assessment", "test-plan", "test-case-list", "test-case-specifications"),
+    "template3": ("member-assessment", "test-plan", "test-cases"),
 }
 
 
@@ -89,6 +89,8 @@ def section_paths(root: Path, key: str) -> list[Path]:
     content = (folder / "index.md").read_text(encoding="utf-8")
     entries = re.findall(r"^[ \t]*\d+\. \[[^\]]+\]\(([^)]+)\)[ \t]*$", content, re.MULTILINE)
     required = [f"{number:02}-{name}.md" for number, name in enumerate(SECTIONS[key], 1)]
+    if key == "template3":
+        required.extend(("03-test-cases/01-test-case-list.md", "03-test-cases/02-test-case-specifications.md"))
     missing = [name for name in required if name not in entries]
     if missing:
         raise ValueError(f"{key}: thiếu section trong index.md: {', '.join(missing)}")
@@ -107,7 +109,7 @@ def section_paths(root: Path, key: str) -> list[Path]:
         if path in paths:
             raise ValueError(f"{key}: section trùng trong index.md: {entry}")
         relative = path.relative_to(folder)
-        if entry in required:
+        if len(relative.parts) == 1 and entry in required:
             active_section = path.stem
         elif len(relative.parts) < 2 or relative.parts[0] != active_section:
             raise ValueError(f"Section con phải nằm ngay sau mục chính tương ứng: {entry}")
