@@ -34,6 +34,7 @@ import { PumiDraft } from './PumiDraft';
 import { ReceiptInput } from './ReceiptInput';
 import { CapturePreview } from './CapturePreview';
 import { PumiComparison } from './PumiComparison';
+import { PumiFactsCard } from './PumiFactsCard';
 import {
   PUMI_DAILY_LIMIT,
   apiSuggestions,
@@ -936,135 +937,12 @@ export function PumiConversation({
                             />
                           )}
                           {turn.result.kind === 'answer' &&
-                            turn.result.answerFacts && (
-                              <dl
-                                className="pumi-facts"
-                                aria-label="Dữ kiện tài chính"
-                              >
-                                <dt>Phạm vi</dt>
-                                <dd>{turn.result.answerFacts.scopeLabel}</dd>
-                                {turn.result.answerFacts.startOn &&
-                                  turn.result.answerFacts.endOnInclusive && (
-                                    <>
-                                      <dt>Kỳ thống kê</dt>
-                                      <dd>
-                                        {turn.result.answerFacts.startOn} →{' '}
-                                        {turn.result.answerFacts.endOnInclusive}
-                                      </dd>
-                                    </>
-                                  )}
-                                {turn.result.answerFacts.totalIncomeVnd !==
-                                  null &&
-                                  turn.result.answerFacts.totalIncomeVnd !==
-                                    undefined && (
-                                    <>
-                                      <dt>Tổng thu</dt>
-                                      <dd>
-                                        {turn.result.answerFacts.totalIncomeVnd.toLocaleString(
-                                          'vi-VN',
-                                        )}{' '}
-                                        ₫
-                                      </dd>
-                                    </>
-                                  )}
-                                {turn.result.answerFacts.totalExpenseVnd !==
-                                  null &&
-                                  turn.result.answerFacts.totalExpenseVnd !==
-                                    undefined && (
-                                    <>
-                                      <dt>Tổng chi</dt>
-                                      <dd>
-                                        {turn.result.answerFacts.totalExpenseVnd.toLocaleString(
-                                          'vi-VN',
-                                        )}{' '}
-                                        ₫
-                                      </dd>
-                                    </>
-                                  )}
-                                {turn.result.answerFacts.wallets.map(
-                                  /** Renders typed wallet balance or remaining fact. @param w Wallet balance fact DTO. @returns Definition pair. */ (
-                                    w,
-                                  ) => (
-                                    <div
-                                      key={w.walletId}
-                                      className="pumi-fact-wallet"
-                                    >
-                                      <dt>{w.name}</dt>
-                                      <dd>
-                                        {w.isUnknown
-                                          ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
-                                          : w.walletKind === 'purpose'
-                                            ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫, đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫, còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
-                                            : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
-                                      </dd>
-                                    </div>
-                                  ),
-                                )}
-                                {turn.result.answerFacts.hasUnknownData && (
-                                  <>
-                                    <dt>Trạng thái dữ liệu</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.unknownReason ??
-                                        'Dữ liệu chưa xác nhận đầy đủ'}
-                                    </dd>
-                                  </>
-                                )}
-                              </dl>
-                            )}
-                          {turn.result.kind === 'answer' &&
-                            turn.result.suggestionFacts && (
-                              <dl
-                                className="pumi-facts"
-                                aria-label="Dữ kiện gợi ý ngân sách"
-                              >
-                                {turn.result.suggestionFacts.periodStart &&
-                                  turn.result.suggestionFacts.periodEnd && (
-                                    <>
-                                      <dt>Kỳ ngân sách</dt>
-                                      <dd>
-                                        {
-                                          turn.result.suggestionFacts
-                                            .periodStart
-                                        }{' '}
-                                        →{' '}
-                                        {turn.result.suggestionFacts.periodEnd}
-                                      </dd>
-                                    </>
-                                  )}
-                                <dt>Số dư xác nhận</dt>
-                                <dd>
-                                  {turn.result.suggestionFacts.confirmedBalanceVnd.toLocaleString(
-                                    'vi-VN',
-                                  )}{' '}
-                                  ₫
-                                </dd>
-                                <dt>Chưa phân bổ khả dụng</dt>
-                                <dd>
-                                  {turn.result.suggestionFacts.availableUnallocatedVnd.toLocaleString(
-                                    'vi-VN',
-                                  )}{' '}
-                                  ₫
-                                </dd>
-                                {turn.result.suggestionFacts.shortfallVnd >
-                                  0 && (
-                                  <>
-                                    <dt>Thiếu hụt</dt>
-                                    <dd>
-                                      {turn.result.suggestionFacts.shortfallVnd.toLocaleString(
-                                        'vi-VN',
-                                      )}{' '}
-                                      ₫
-                                    </dd>
-                                  </>
-                                )}
-                                <dt>Đề xuất áp dụng</dt>
-                                <dd>
-                                  {turn.result.suggestionFacts.canApply &&
-                                  turn.result.suggestionFacts.suggestedAmountVnd
-                                    ? `${turn.result.suggestionFacts.actionKind === 'transfer' ? 'Điều chuyển' : 'Phân bổ'} ${turn.result.suggestionFacts.suggestedAmountVnd.toLocaleString('vi-VN')} ₫${turn.result.suggestionFacts.fromPurposeName ? ` từ ${turn.result.suggestionFacts.fromPurposeName}` : ''} sang ${turn.result.suggestionFacts.targetPurposeName ?? ''}`
-                                    : `Không áp dụng (${turn.result.suggestionFacts.basis})`}
-                                </dd>
-                              </dl>
+                            (turn.result.answerFacts ||
+                              turn.result.suggestionFacts) && (
+                              <PumiFactsCard
+                                answerFacts={turn.result.answerFacts}
+                                suggestionFacts={turn.result.suggestionFacts}
+                              />
                             )}
                           {turn.result.kind === 'answer' &&
                             turn.result.canAllocate &&
