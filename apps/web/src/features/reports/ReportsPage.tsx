@@ -21,7 +21,10 @@ import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { CashflowChart } from './CashflowChart';
-import { ExpenseBreakdown } from './ExpenseBreakdown';
+import {
+  ExpenseBreakdown,
+  type ExpenseBreakdownSlice,
+} from './ExpenseBreakdown';
 import { ReportComparison } from './ReportComparison';
 import { ReportRangeDialog } from './ReportRangeDialog';
 
@@ -186,15 +189,20 @@ export function ReportsPage({
     setRangeOpen(false);
   }
 
-  /** Handles purpose for the current view.
-   * @param purposeId Purpose wallet ID.
+  /** Handles breakdown slice drill-down to the filtered transaction history.
+   * @param slice Selected breakdown slice descriptor.
    * @returns No value.
    */
-  function purpose(purposeId: string): void {
-    navigate(
-      '/wallets/transactions',
-      new URLSearchParams({ from, to, purposeId, type: 'expense' }),
-    );
+  function selectBreakdown(slice: ExpenseBreakdownSlice): void {
+    const params = new URLSearchParams({ from, to, type: 'expense' });
+    if (slice.kind === 'purpose' && slice.id) {
+      params.set('purposeId', slice.id);
+    } else if (slice.kind === 'goal' && slice.id) {
+      params.set('goalId', slice.id);
+    } else if (slice.kind === 'unclassified') {
+      params.set('classification', 'pending');
+    }
+    navigate('/wallets/transactions', params);
   }
 
   /** Build the history link for one transaction type within the selected dates.
@@ -291,7 +299,7 @@ export function ReportsPage({
 
       <div className="report-charts">
         <CashflowChart report={report} variant="range" />
-        <ExpenseBreakdown report={report} onPurpose={purpose} />
+        <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
       </div>
 
       {rangeOpen && (

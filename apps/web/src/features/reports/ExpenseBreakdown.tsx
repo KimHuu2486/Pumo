@@ -4,14 +4,33 @@ import { formatMoney } from '../../app/domain/money';
 import { needsTexture, textureFlags } from '../../app/domain/palette';
 import { getReport } from '../../app/domain/prototype-selectors';
 type Report = ReturnType<typeof getReport>;
+export interface ExpenseBreakdownSlice {
+  kind: 'purpose' | 'goal' | 'unclassified';
+  id?: string;
+}
 interface CompositionProps {
   report: Report;
-  onPurpose: (purposeId: string) => void;
+  onSelect: (slice: ExpenseBreakdownSlice) => void;
+}
+/** Maps a breakdown entry to its explicit slice kind and target identifier.
+ * @param part Breakdown item from local or server report.
+ * @returns Explicit slice descriptor.
+ */
+function resolveSlice(
+  part: Report['breakdown'][number],
+): ExpenseBreakdownSlice {
+  if ('goalId' in part && part.goalId) {
+    return { kind: 'goal', id: part.goalId };
+  }
+  if (part.purposeId === 'pending') {
+    return { kind: 'unclassified' };
+  }
+  return { kind: 'purpose', id: part.purposeId };
 }
 /** Draw an expense ring with interactive purpose legend. @param props Report and drill-down callback. @returns Composition chart. */
 export function ExpenseBreakdown({
   report,
-  onPurpose,
+  onSelect,
 }: CompositionProps): JSX.Element {
   const circumference = 2 * Math.PI * 82;
   const parts = [...report.breakdown].sort(
@@ -38,10 +57,16 @@ export function ExpenseBreakdown({
   ) {
     textured[last] = true;
   }
-  /** Open transactions for the selected purpose. @param event Legend button event. @returns No value. */
+  /** Open transactions for the selected slice. @param event Legend button event. @returns No value. */
   function drill(event: MouseEvent<HTMLButtonElement>): void {
-    const purpose = event.currentTarget.dataset.purpose;
-    if (purpose) onPurpose(purpose);
+    const kind = event.currentTarget.dataset.sliceKind as
+      ExpenseBreakdownSlice['kind'] | undefined;
+    const id = event.currentTarget.dataset.sliceId || undefined;
+    if (kind === 'unclassified') {
+      onSelect({ kind });
+    } else if ((kind === 'purpose' || kind === 'goal') && id) {
+      onSelect({ kind, id });
+    }
   }
   return (
     <section className="card composition-card">
@@ -112,33 +137,41 @@ export function ExpenseBreakdown({
           </svg>
           <div className="composition-legend">
             {parts.map(
-              /** Render keyboard-accessible purpose drill-down. @param part Purpose total. @param index Legend position. @returns Legend button. */ (
+              /** Render keyboard-accessible slice drill-down. @param part Breakdown item. @param index Legend position. @returns Legend button. */ (
                 part,
                 index,
-              ) => (
-                <button
-                  key={part.purposeId}
-                  data-purpose={part.purposeId}
-                  onClick={drill}
-                >
-                  <span
-                    className="legend-dot"
-                    data-texture={textured[index] ? 'true' : undefined}
-                    style={{ backgroundColor: part.color }}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {part.name}
-                    <small>
-                      {new Intl.NumberFormat('vi-VN', {
-                        maximumFractionDigits: 2,
-                      }).format((part.amount / report.expense) * 100)}
-                      %
-                    </small>
-                  </span>
-                  <strong>{formatMoney(part.amount)}</strong>
-                </button>
-              ),
+              ) => {
+                const slice = resolveSlice(part);
+                const sliceKey =
+                  slice.kind === 'unclassified'
+                    ? 'unclassified'
+                    : `${slice.kind}:${slice.id}`;
+                return (
+                  <button
+                    key={sliceKey}
+                    data-slice-kind={slice.kind}
+                    data-slice-id={slice.id}
+                    onClick={drill}
+                  >
+                    <span
+                      className="legend-dot"
+                      data-texture={textured[index] ? 'true' : undefined}
+                      style={{ backgroundColor: part.color }}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {part.name}
+                      <small>
+                        {new Intl.NumberFormat('vi-VN', {
+                          maximumFractionDigits: 2,
+                        }).format((part.amount / report.expense) * 100)}
+                        %
+                      </small>
+                    </span>
+                    <strong>{formatMoney(part.amount)}</strong>
+                  </button>
+                );
+              },
             )}
           </div>
         </>
