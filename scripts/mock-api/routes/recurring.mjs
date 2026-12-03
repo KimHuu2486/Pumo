@@ -200,6 +200,122 @@ function generateOccurrencesForUser(store, userId) {
   }
 }
 
+/** Contract A (`POST /api/v1/recurring/occurrences/{id}/classify-and-confirm`, Role: User):
+ * Atomically classifies an unclassified synced transaction and confirms a pending occurrence without a required goal.
+ * Body: `{ transactionId: UUID, purposeWalletId: UUID | null }`.
+ * 200: `OccurrenceSummary` (same shape as `PUT /confirmation`).
+ * 422 ProblemDetails:
+ * - `"Kỳ đã được xử lý."`
+ * - `"Kỳ có mục tiêu bắt buộc; hãy xác nhận bằng mục tiêu."`
+ * - `"Giao dịch không phù hợp để phân loại cho kỳ này."`
+ * - `"Chọn ví mục đích đang hoạt động."`
+ * - `"Giao dịch này đã được dùng để xác nhận kỳ khác."`
+ * @param store Mock API store.
+ * @param userId Authenticated User UUID.
+ * @param occ Pending occurrence record.
+ * @param body Parsed JSON body.
+ * @returns Updated OccurrenceSummary.
+ */
+function classifyAndConfirmOccurrenceHandler(store, userId, occ, body) {
+  if (!isUuid(body.transactionId)) {
+    throw validationError('transactionId', 'Mã giao dịch không hợp lệ.');
+  }
+  const purposeWalletId = body.purposeWalletId ?? null;
+  if (purposeWalletId !== null && !isUuid(purposeWalletId)) {
+    throw validationError('purposeWalletId', 'Ví mục đích không hợp lệ.');
+  }
+  if (occ.isSkipped || occ.transactionId) {
+    throw domainError('Kỳ đã được xử lý.');
+  }
+  if (occ.requiredGoalId) {
+    throw domainError('Kỳ có mục tiêu bắt buộc; hãy xác nhận bằng mục tiêu.');
+  }
+  const user = store.bucket(userId);
+  const entry = user.entries.find(
+    /** Finds non-deleted candidate entry.
+     * @param item Ledger entry.
+     * @returns Match flag.
+     */
+    (item) => item.id === body.transactionId && !item.isDeleted,
+  );
+  if (
+    !entry ||
+    !entry.providerEventId ||
+    entry.isClassified ||
+    entry.transferId ||
+    entry.goalId ||
+    entry.isExpense !== occ.isExpense
+  ) {
+    throw domainError('Giao dịch không phù hợp để phân loại cho kỳ này.');
+  }
+  const alreadyLinked = user.occurrences.some(
+    /** Checks whether transaction already confirms another occurrence.
+     * @param item Occurrence record.
+     * @returns Conflict flag.
+     */
+    (item) => item.transactionId === entry.id,
+  );
+  if (alreadyLinked) {
+    throw domainError('Giao dịch này đã được dùng để xác nhận kỳ khác.');
+  }
+  if (occ.isExpense) {
+    if (!purposeWalletId) {
+      throw domainError('Chọn ví mục đích đang hoạt động.');
+    }
+    const purpose = user.purposeWallets.find(
+      /** Finds target purpose wallet.
+       * @param item Purpose wallet record.
+       * @returns Match flag.
+       */
+      (item) => item.id === purposeWalletId,
+    );
+    if (!purpose || !purpose.isActive) {
+      throw domainError('Chọn ví mục đích đang hoạt động.');
+    }
+  } else if (purposeWalletId !== null) {
+    throw domainError('Giao dịch không phù hợp để phân loại cho kỳ này.');
+  }
+
+  entry.purposeWalletId = purposeWalletId;
+  entry.isClassified = true;
+  occ.transactionId = entry.id;
+  syncUnclassifiedNotification(store, userId);
+  store.resolveNotifications(userId, 'occurrence', occ.id);
+  evaluateFinancialNotifications(store, userId);
+  return occ;
+}
+
+/** Contract B (`DELETE /api/v1/recurring/occurrences/{id}/required-goal`, Role: User):
+ * Clears `requiredGoalId` on a single pending occurrence when its required goal is no longer active; leaves the parent schedule unchanged.
+ * 200: `OccurrenceSummary` with `requiredGoalId = null`.
+ * 422 ProblemDetails when occurrence is already processed, has no required goal, or `"Mục tiêu của kỳ vẫn đang hoạt động."`.
+ * @param store Mock API store.
+ * @param userId Authenticated User UUID.
+ * @param occ Pending occurrence record.
+ * @returns Updated OccurrenceSummary with `requiredGoalId: null`.
+ */
+function dropOccurrenceRequiredGoalHandler(store, userId, occ) {
+  if (occ.isSkipped || occ.transactionId) {
+    throw domainError('Kỳ đã được xử lý.');
+  }
+  if (!occ.requiredGoalId) {
+    throw domainError('Kỳ không có mục tiêu bắt buộc.');
+  }
+  const user = store.bucket(userId);
+  const goal = user.goals.find(
+    /** Finds the occurrence's required goal.
+     * @param item Goal record.
+     * @returns Match flag.
+     */
+    (item) => item.id === occ.requiredGoalId,
+  );
+  if (goal && goal.status === 'active') {
+    throw domainError('Mục tiêu của kỳ vẫn đang hoạt động.');
+  }
+  occ.requiredGoalId = null;
+  return occ;
+}
+
 /** Routes Recurring bounded-context HTTP endpoints.
  * @param store Mock API store.
  * @param req Incoming HTTP request.
@@ -320,7 +436,7 @@ export async function handleRecurringRoutes(store, req, res, url) {
   }
 
   const occMatch = pathname.match(
-    /^\/api\/v1\/recurring\/occurrences\/([^/]+)\/(skip|confirmation|record-and-confirm)$/,
+    /^\/api\/v1\/recurring\/occurrences\/([^/]+)\/(skip|confirmation|record-and-confirm|classify-and-confirm|required-goal)$/,
   );
   if (occMatch) {
     const auth = requireAuth(store, req, 'User');
@@ -488,6 +604,28 @@ export async function handleRecurringRoutes(store, req, res, url) {
         occ,
       );
       sendJson(res, 200, occ);
+      return true;
+    }
+
+    if (method === 'POST' && action === 'classify-and-confirm') {
+      const body = await readJsonBody(req);
+      const updated = classifyAndConfirmOccurrenceHandler(
+        store,
+        auth.userId,
+        occ,
+        body,
+      );
+      sendJson(res, 200, updated);
+      return true;
+    }
+
+    if (method === 'DELETE' && action === 'required-goal') {
+      const updated = dropOccurrenceRequiredGoalHandler(
+        store,
+        auth.userId,
+        occ,
+      );
+      sendJson(res, 200, updated);
       return true;
     }
   }
