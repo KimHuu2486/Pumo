@@ -306,7 +306,13 @@ export function AvatarDialog({
       setError(
         failure instanceof ApiError && failure.status === 415
           ? WRONG_TYPE
-          : SAVE_FAILED,
+          : failure instanceof ApiError &&
+              (failure.status === 400 ||
+                failure.status === 413 ||
+                failure.status === 429) &&
+              failure.message
+            ? failure.message
+            : SAVE_FAILED,
       );
       setPending('');
     }

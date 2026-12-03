@@ -634,7 +634,12 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (!avatar) {
       throw new MockHttpError(404, '');
     }
-    const etag = `"${Date.parse(avatar.updatedAt)}"`;
+    const hashPrefix = crypto
+      .createHash('sha256')
+      .update(avatar.bytes)
+      .digest('hex')
+      .slice(0, 16);
+    const etag = `"${Date.parse(avatar.updatedAt)}-${hashPrefix}"`;
     const ifNoneMatch = String(req.headers['if-none-match'] ?? '');
     if (
       ifNoneMatch &&

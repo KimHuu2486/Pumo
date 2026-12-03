@@ -70,7 +70,12 @@ export function WorkspaceProvider({
    */
   function publish(next: WorkspaceSnapshot): void {
     mutationEpochRef.current += 1;
-    if (next.token !== snapshotRef.current.token) {
+    if (
+      next.token !== snapshotRef.current.token ||
+      next.account?.id !== snapshotRef.current.account?.id ||
+      next.account?.avatarUpdatedAt !==
+        snapshotRef.current.account?.avatarUpdatedAt
+    ) {
       clearAvatarCache();
     }
     snapshotRef.current = next;
