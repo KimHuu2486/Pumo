@@ -1,5 +1,6 @@
 // Purpose: Define Recurring persistence ports, validators, application use cases and integration event handlers.
 using FluentValidation;
+using FluentValidation.Results;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
 using Pumo.Notifications;
@@ -28,7 +29,9 @@ public interface IRecurringStore
     Task<Occurrence?> FindOccurrenceAsync(Guid userId, Guid occurrenceId, CancellationToken ct);
     Task<bool> IsTransactionUsedByOtherOccurrenceAsync(Guid excludeOccurrenceId, Guid transactionId, CancellationToken ct);
     Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct);
-    Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct);
+    Task<List<Occurrence>> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct);
+    Task ClearArchivedSourceAsync(Guid userId, Guid walletId, CancellationToken ct);
+    Task ClearClosedGoalAsync(Guid userId, Guid goalId, DateOnly today, CancellationToken ct);
 
     Task SaveChangesAsync(CancellationToken ct);
 }
@@ -92,6 +95,8 @@ public sealed class RecurringService(
     internal static readonly ScheduleInputValidator ScheduleValidator = new();
     internal static readonly DateOnly MinHistoricalFirstDueOn = new(1900, 1, 1);
     private static readonly ScheduleStatusValidator StatusValidator = new();
+
+    internal TimeProvider Clock => clock;
 
     public Task<List<Guid>> ListOwnersDueAsync(CancellationToken ct = default) =>
         store.ListOwnersDueAsync(BusinessCalendar.Today(clock).AddDays(7), ct);
@@ -191,62 +196,55 @@ public sealed class RecurringService(
     public Task GenerateAsync(Guid userId, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            var today = BusinessCalendar.Today(clock);
-            var catchUpFloor = today.AddDays(-MaxCatchUpDays);
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            var until = today.AddDays(7);
-            var existing = await store.FindScheduledDatesWithinAsync(userId, until, token);
-            var dueSchedules = await store.FindDueActiveSchedulesAsync(userId, until, token);
-
-            foreach (var schedule in dueSchedules)
-            {
-                schedule.AdvanceDueDateToAtLeast(catchUpFloor);
-                while (schedule.NextDueOn <= until)
-                {
-                    if (existing.Add((schedule.Id, schedule.NextDueOn)))
-                    {
-                        await store.AddOccurrenceAsync(new Occurrence
-                        {
-                            Id = Guid.NewGuid(),
-                            UserId = userId,
-                            ScheduleId = schedule.Id,
-                            DueOn = schedule.NextDueOn,
-                            IsExpense = schedule.IsExpense,
-                            ExpectedAmountVnd = schedule.ExpectedAmountVnd,
-                            SuggestedPurposeId = schedule.SuggestedPurposeId,
-                            RequiredGoalId = schedule.RequiredGoalId,
-                            ExpectedSourceId = schedule.ExpectedSourceId,
-                            Name = schedule.Name
-                        }, token);
-                    }
-
-                    schedule.AdvanceDueDate();
-                }
-            }
-
-            await store.SaveChangesAsync(token);
-
-            var notices = await store.ListPendingOccurrencesDueUntilAsync(userId, until, token);
-            var batch = new List<NotificationRequest>(notices.Count);
-            foreach (var occurrence in notices)
-            {
-                var kind = occurrence.DueOn < today ? NotificationKinds.Overdue
-                    : occurrence.DueOn == today ? NotificationKinds.Due : NotificationKinds.Upcoming;
-                var title = kind == NotificationKinds.Overdue ? "Khoản định kỳ đã quá hạn"
-                    : kind == NotificationKinds.Due ? "Khoản định kỳ đến hạn hôm nay" : "Khoản định kỳ sắp đến hạn";
-
-                batch.Add(new NotificationRequest(
-                    userId,
-                    kind,
-                    $"occurrence:{occurrence.Id}:{kind}",
-                    title,
-                    $"{occurrence.Name} · {occurrence.ExpectedAmountVnd:N0} đ · đến hạn {occurrence.DueOn:dd/MM/yyyy}",
-                    "occurrence",
-                    occurrence.Id));
-            }
-
-            await notifications.PublishBatchAsync(userId, batch, token);
+            await GenerateInTransactionAsync(userId, token);
         }, ct: ct);
+
+    internal async Task GenerateInTransactionAsync(Guid userId, CancellationToken ct)
+    {
+        var today = BusinessCalendar.Today(clock);
+        var catchUpFloor = today.AddDays(-MaxCatchUpDays);
+        var until = today.AddDays(7);
+        var existing = await store.FindScheduledDatesWithinAsync(userId, until, ct);
+        var dueSchedules = await store.FindDueActiveSchedulesAsync(userId, until, ct);
+
+        foreach (var schedule in dueSchedules)
+        {
+            schedule.AdvanceDueDateToAtLeast(catchUpFloor);
+            while (schedule.NextDueOn <= until)
+            {
+                if (existing.Add((schedule.Id, schedule.NextDueOn)))
+                {
+                    await store.AddOccurrenceAsync(new Occurrence
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        ScheduleId = schedule.Id,
+                        DueOn = schedule.NextDueOn,
+                        IsExpense = schedule.IsExpense,
+                        ExpectedAmountVnd = schedule.ExpectedAmountVnd,
+                        SuggestedPurposeId = schedule.SuggestedPurposeId,
+                        RequiredGoalId = schedule.RequiredGoalId,
+                        ExpectedSourceId = schedule.ExpectedSourceId,
+                        Name = schedule.Name
+                    }, ct);
+                }
+
+                schedule.AdvanceDueDate();
+            }
+        }
+
+        await store.SaveChangesAsync(ct);
+
+        var notices = await store.ListPendingOccurrencesDueUntilAsync(userId, until, ct);
+        var batch = new List<NotificationRequest>(notices.Count);
+        foreach (var occurrence in notices)
+        {
+            batch.Add(BuildOccurrenceNotification(userId, occurrence, today));
+        }
+
+        await notifications.PublishBatchAsync(userId, batch, ct);
+    }
 
     public Task<List<OccurrenceSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
         store.ListOccurrencesAsync(userId, ct);
@@ -270,19 +268,20 @@ public sealed class RecurringService(
             if (requested == ScheduleStatus.Active)
             {
                 schedule.AdvanceDueDateToAtLeast(today);
+                await store.SaveChangesAsync(token);
+                await GenerateInTransactionAsync(userId, token);
+                return;
             }
-            else
-            {
-                var (earliestDue, removedIds) = await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token);
-                foreach (var occurrenceId in removedIds)
-                {
-                    await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
-                }
 
-                if (earliestDue is DateOnly dueOn)
-                {
-                    schedule.NextDueOn = dueOn;
-                }
+            var (earliestDue, removedIds) = await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token);
+            foreach (var occurrenceId in removedIds)
+            {
+                await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
+            }
+
+            if (earliestDue is DateOnly dueOn)
+            {
+                schedule.NextDueOn = dueOn;
             }
 
             await store.SaveChangesAsync(token);
@@ -308,10 +307,7 @@ public sealed class RecurringService(
         occurrence.Confirm(transactionId, isExpense, goalId);
         await store.SaveChangesAsync(ct);
         await notifications.ResolveAsync(userId, "occurrence", occurrence.Id, ct);
-        return new OccurrenceSummary(
-            occurrence.Id, occurrence.ScheduleId, occurrence.DueOn, occurrence.IsExpense,
-            occurrence.ExpectedAmountVnd, occurrence.SuggestedPurposeId, occurrence.RequiredGoalId,
-            occurrence.TransactionId, occurrence.IsSkipped, occurrence.ExpectedSourceId, occurrence.Name);
+        return DescribeOccurrence(occurrence);
     }
 
     public Task UndoAsync(Guid userId, Guid id, CancellationToken ct = default) =>
@@ -322,6 +318,11 @@ public sealed class RecurringService(
                 ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
             occurrence.UndoConfirmation();
             await store.SaveChangesAsync(token);
+            var today = BusinessCalendar.Today(clock);
+            if (occurrence.DueOn <= today.AddDays(7))
+            {
+                await notifications.PublishAsync(BuildOccurrenceNotification(userId, occurrence, today), token);
+            }
         }, ct: ct);
 
     public Task SkipAsync(Guid userId, Guid id, CancellationToken ct = default) =>
@@ -338,8 +339,64 @@ public sealed class RecurringService(
     public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
         store.HasLinkedOccurrenceAsync(userId, transactionId, ct);
 
-    public Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
-        store.UnlinkTransactionAsync(userId, transactionId, ct);
+    public async Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct = default)
+    {
+        var unlinked = await store.UnlinkTransactionAsync(userId, transactionId, ct);
+        if (unlinked.Count == 0)
+        {
+            return 0;
+        }
+
+        var today = BusinessCalendar.Today(clock);
+        var horizon = today.AddDays(7);
+        foreach (var occurrence in unlinked)
+        {
+            if (occurrence.DueOn <= horizon)
+            {
+                await notifications.PublishAsync(BuildOccurrenceNotification(userId, occurrence, today), ct);
+            }
+        }
+
+        return unlinked.Count;
+    }
+
+    internal Task<Schedule?> FindScheduleForUpdateAsync(Guid userId, Guid scheduleId, CancellationToken ct) =>
+        store.FindScheduleAsync(userId, scheduleId, excludeDeleted: true, ct);
+
+    internal Task<Occurrence?> FindOccurrenceAsync(Guid userId, Guid occurrenceId, CancellationToken ct) =>
+        store.FindOccurrenceAsync(userId, occurrenceId, ct);
+
+    internal Task<bool> IsTransactionUsedByOtherOccurrenceAsync(Guid excludeOccurrenceId, Guid transactionId, CancellationToken ct) =>
+        store.IsTransactionUsedByOtherOccurrenceAsync(excludeOccurrenceId, transactionId, ct);
+
+    internal async Task<OccurrenceSummary> DropRequiredGoalInTransactionAsync(Occurrence occurrence, CancellationToken ct)
+    {
+        occurrence.DropRequiredGoal();
+        await store.SaveChangesAsync(ct);
+        return DescribeOccurrence(occurrence);
+    }
+
+    internal static OccurrenceSummary DescribeOccurrence(Occurrence occurrence) =>
+        new(occurrence.Id, occurrence.ScheduleId, occurrence.DueOn, occurrence.IsExpense,
+            occurrence.ExpectedAmountVnd, occurrence.SuggestedPurposeId, occurrence.RequiredGoalId,
+            occurrence.TransactionId, occurrence.IsSkipped, occurrence.ExpectedSourceId, occurrence.Name);
+
+    internal static NotificationRequest BuildOccurrenceNotification(Guid userId, Occurrence occurrence, DateOnly today)
+    {
+        var kind = occurrence.DueOn < today ? NotificationKinds.Overdue
+            : occurrence.DueOn == today ? NotificationKinds.Due : NotificationKinds.Upcoming;
+        var title = kind == NotificationKinds.Overdue ? "Khoản định kỳ đã quá hạn"
+            : kind == NotificationKinds.Due ? "Khoản định kỳ đến hạn hôm nay" : "Khoản định kỳ sắp đến hạn";
+
+        return new NotificationRequest(
+            userId,
+            kind,
+            $"occurrence:{occurrence.Id}:{kind}",
+            title,
+            $"{occurrence.Name} · {occurrence.ExpectedAmountVnd:N0} đ · đến hạn {occurrence.DueOn:dd/MM/yyyy}",
+            "occurrence",
+            occurrence.Id);
+    }
 }
 
 /// <summary>Application workflow validating cross-module references and confirming occurrences via Contracts.</summary>
@@ -356,9 +413,12 @@ public sealed class OccurrenceWorkflow(
         Guid? suggestedPurposeId,
         Guid? requiredGoalId,
         Guid? expectedSourceId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? retainedPurposeId = null)
     {
-        if (suggestedPurposeId is Guid purpose && !await ledgerQueries.IsPurposeActiveAsync(ownerId, purpose, ct))
+        if (suggestedPurposeId is Guid purpose &&
+            purpose != retainedPurposeId &&
+            !await ledgerQueries.IsPurposeActiveAsync(ownerId, purpose, ct))
         {
             throw new RecurringRuleException("Chọn ví mục đích đang hoạt động hoặc để trống.");
         }
@@ -385,16 +445,20 @@ public sealed class OccurrenceWorkflow(
         Guid? requiredGoalId,
         CancellationToken ct = default,
         int interval = 1,
-        Guid? expectedSourceId = null) =>
-        unitOfWork.ExecuteInTransactionAsync(async token =>
+        Guid? expectedSourceId = null)
+    {
+        var details = new ScheduleDetails(
+            name, amount, isExpense, frequency, firstDueOn,
+            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
+        RecurringService.ScheduleValidator.ValidateWithMinimumDate(details, BusinessCalendar.Today(recurring.Clock));
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
-            var details = new ScheduleDetails(
-                name, amount, isExpense, frequency, firstDueOn,
-                suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
             return await recurring.CreateInTransactionAsync(ownerId, details, token);
         }, ct: ct);
+    }
 
     public Task UpdateScheduleAsync(
         Guid ownerId,
@@ -418,7 +482,10 @@ public sealed class OccurrenceWorkflow(
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
-            await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
+            var existing = await recurring.FindScheduleForUpdateAsync(ownerId, id, token)
+                ?? throw new RecurringRuleException("Không tìm thấy lịch.");
+            await ValidateScheduleReferencesAsync(
+                ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token, existing.SuggestedPurposeId);
             await recurring.UpdateInTransactionAsync(ownerId, id, details, token);
         }, ct: ct);
     }
@@ -432,10 +499,40 @@ public sealed class OccurrenceWorkflow(
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
+                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+
+            if (occurrence.IsSkipped)
+            {
+                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+            }
+
+            if (occurrence.TransactionId.HasValue)
+            {
+                if (occurrence.TransactionId.Value == transactionId)
+                {
+                    return RecurringService.DescribeOccurrence(occurrence);
+                }
+
+                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+            }
+
+            if (await recurring.IsTransactionUsedByOtherOccurrenceAsync(occurrenceId, transactionId, token))
+            {
+                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+            }
+
             var entry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
             if (entry.TransferId.HasValue)
             {
                 throw new RecurringRuleException("Chuyển nội bộ không dùng để xác nhận kỳ.");
+            }
+
+            var effectiveGoalId = assignGoalId ?? entry.GoalId;
+            if (entry.IsExpense != occurrence.IsExpense ||
+                (occurrence.RequiredGoalId.HasValue && occurrence.RequiredGoalId != effectiveGoalId))
+            {
+                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
             }
 
             if (assignGoalId is Guid goalId && entry.GoalId != goalId)
@@ -445,6 +542,102 @@ public sealed class OccurrenceWorkflow(
             }
 
             return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
+        }, ct: ct);
+
+    /// <summary>Atomically classifies an unclassified synced transaction and confirms a non-goal pending occurrence.</summary>
+    public Task<OccurrenceSummary> ClassifyAndConfirmAsync(
+        Guid ownerId,
+        Guid occurrenceId,
+        Guid transactionId,
+        Guid? purposeWalletId,
+        CancellationToken ct = default)
+    {
+        if (transactionId == Guid.Empty)
+        {
+            throw new ValidationException([new ValidationFailure("TransactionId", "Mã giao dịch không hợp lệ.")]);
+        }
+
+        if (purposeWalletId == Guid.Empty)
+        {
+            throw new ValidationException([new ValidationFailure("PurposeWalletId", "Ví mục đích không hợp lệ.")]);
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
+                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+
+            if (occurrence.IsSkipped || occurrence.TransactionId.HasValue)
+            {
+                throw new RecurringRuleException("Kỳ đã được xử lý.");
+            }
+
+            if (occurrence.RequiredGoalId.HasValue)
+            {
+                throw new RecurringRuleException("Kỳ có mục tiêu bắt buộc; hãy xác nhận bằng mục tiêu.");
+            }
+
+            EntrySummary entry;
+            try
+            {
+                entry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
+            }
+            catch (DomainRuleException)
+            {
+                throw new RecurringRuleException("Giao dịch không phù hợp để phân loại cho kỳ này.");
+            }
+
+            if (entry.ProviderEventId is null || entry.IsClassified || entry.TransferId.HasValue ||
+                entry.GoalId.HasValue || entry.IsExpense != occurrence.IsExpense ||
+                (!occurrence.IsExpense && purposeWalletId.HasValue))
+            {
+                throw new RecurringRuleException("Giao dịch không phù hợp để phân loại cho kỳ này.");
+            }
+
+            if (await recurring.IsTransactionUsedByOtherOccurrenceAsync(occurrenceId, entry.Id, token))
+            {
+                throw new RecurringRuleException("Giao dịch này đã được dùng để xác nhận kỳ khác.");
+            }
+
+            if (occurrence.IsExpense &&
+                (!purposeWalletId.HasValue || !await ledgerQueries.IsPurposeActiveAsync(ownerId, purposeWalletId.Value, token)))
+            {
+                throw new RecurringRuleException("Chọn ví mục đích đang hoạt động.");
+            }
+
+            entry = await ledgerCommands.ClassifyInTransactionAsync(ownerId, entry.Id, purposeWalletId, token);
+            return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
+        }, ct: ct);
+    }
+
+    /// <summary>Drops a closed required goal from a single pending occurrence without altering the parent schedule.</summary>
+    public Task<OccurrenceSummary> DropRequiredGoalAsync(
+        Guid ownerId,
+        Guid occurrenceId,
+        CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
+                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+
+            if (occurrence.IsSkipped || occurrence.TransactionId.HasValue)
+            {
+                throw new RecurringRuleException("Kỳ đã được xử lý.");
+            }
+
+            if (occurrence.RequiredGoalId is not Guid goalId)
+            {
+                throw new RecurringRuleException("Kỳ không có mục tiêu bắt buộc.");
+            }
+
+            if (await planningQueries.IsGoalActiveAsync(ownerId, goalId, token))
+            {
+                throw new RecurringRuleException("Mục tiêu của kỳ vẫn đang hoạt động.");
+            }
+
+            return await recurring.DropRequiredGoalInTransactionAsync(occurrence, token);
         }, ct: ct);
 
     public Task<OccurrenceSummary> RecordAndConfirmAsync(
@@ -474,10 +667,18 @@ public sealed class OccurrenceWorkflow(
         }, ct: ct);
 }
 
-/// <summary>Integration event handler that reopens any recurring occurrence linked to a deleted ledger entry.</summary>
-public sealed class UnlinkOccurrenceOnEntryRemovedHandler(IRecurringStore store)
+/// <summary>Integration event handler that reopens any recurring occurrence linked to a deleted ledger entry and re-arms its reminder.</summary>
+public sealed class UnlinkOccurrenceOnEntryRemovedHandler(RecurringService recurring)
     : IIntegrationEventHandler<LedgerEntryRemovedEvent>
 {
     public Task HandleAsync(LedgerEntryRemovedEvent integrationEvent, CancellationToken ct = default) =>
-        store.UnlinkTransactionAsync(integrationEvent.UserId, integrationEvent.EntryId, ct);
+        recurring.UnlinkTransactionAsync(integrationEvent.UserId, integrationEvent.EntryId, ct);
+}
+
+/// <summary>Integration event handler clearing closed goal references on schedules and future pending occurrences.</summary>
+public sealed class ClearClosedGoalOnGoalClosedHandler(IRecurringStore store, TimeProvider clock)
+    : IIntegrationEventHandler<GoalClosedEvent>
+{
+    public Task HandleAsync(GoalClosedEvent integrationEvent, CancellationToken ct = default) =>
+        store.ClearClosedGoalAsync(integrationEvent.UserId, integrationEvent.GoalId, BusinessCalendar.Today(clock), ct);
 }

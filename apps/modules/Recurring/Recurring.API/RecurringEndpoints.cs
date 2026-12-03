@@ -1,5 +1,7 @@
 // Purpose: Expose HTTP Minimal API endpoints for recurring schedules and occurrence confirmations.
 using System.Security.Claims;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -15,7 +17,8 @@ public static class RecurringEndpoints
     {
         var routes = app.MapGroup("/api/v1/recurring")
             .WithTags("Lịch định kỳ")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+            .RequireRateLimiting("authenticated-api");
 
         MapSchedules(routes);
         MapOccurrences(routes);
@@ -32,8 +35,9 @@ public static class RecurringEndpoints
             OccurrenceWorkflow workflow,
             CancellationToken ct) =>
         {
+            var isExpense = RequireIsExpense(request.IsExpense);
             var id = await workflow.CreateScheduleAsync(
-                RequestOwner.GetId(principal), request.Name, request.ExpectedAmountVnd, request.IsExpense,
+                RequestOwner.GetId(principal), request.Name, request.ExpectedAmountVnd, isExpense,
                 request.Frequency, request.FirstDueOn, request.SuggestedPurposeId, request.RequiredGoalId,
                 ct, request.Interval, request.ExpectedSourceId);
 
@@ -58,8 +62,9 @@ public static class RecurringEndpoints
             OccurrenceWorkflow workflow,
             CancellationToken ct) =>
         {
+            var isExpense = RequireIsExpense(request.IsExpense);
             await workflow.UpdateScheduleAsync(
-                RequestOwner.GetId(principal), id, request.Name, request.ExpectedAmountVnd, request.IsExpense,
+                RequestOwner.GetId(principal), id, request.Name, request.ExpectedAmountVnd, isExpense,
                 request.Frequency, request.FirstDueOn, request.SuggestedPurposeId, request.RequiredGoalId,
                 ct, request.Interval, request.ExpectedSourceId);
 
@@ -99,23 +104,46 @@ public static class RecurringEndpoints
             return TypedResults.NoContent();
         });
 
+        routes.MapPost("/occurrences/{id:guid}/classify-and-confirm", async (
+            ClaimsPrincipal principal,
+            Guid id,
+            ClassifyAndConfirmRequest request,
+            OccurrenceWorkflow workflow,
+            CancellationToken ct) =>
+            TypedResults.Ok(await workflow.ClassifyAndConfirmAsync(
+                RequestOwner.GetId(principal), id, request.TransactionId, request.PurposeWalletId, ct)));
+
+        routes.MapDelete("/occurrences/{id:guid}/required-goal", async (
+            ClaimsPrincipal principal,
+            Guid id,
+            OccurrenceWorkflow workflow,
+            CancellationToken ct) =>
+            TypedResults.Ok(await workflow.DropRequiredGoalAsync(RequestOwner.GetId(principal), id, ct)));
+
         routes.MapPost("/occurrences/{id:guid}/record-and-confirm", async (
             ClaimsPrincipal principal,
             Guid id,
             RecordForOccurrenceRequest request,
             OccurrenceWorkflow workflow,
             CancellationToken ct) =>
-            TypedResults.Ok(await workflow.RecordAndConfirmAsync(
+        {
+            var isExpense = RequireIsExpense(request.IsExpense);
+            return TypedResults.Ok(await workflow.RecordAndConfirmAsync(
                 RequestOwner.GetId(principal), id, request.RequestId, request.SourceWalletId,
-                request.PurposeWalletId, request.GoalId, request.IsExpense, request.AmountVnd,
-                request.OccurredAt, request.Note, ct)));
+                request.PurposeWalletId, request.GoalId, isExpense, request.AmountVnd,
+                request.OccurredAt, request.Note, ct));
+        });
     }
+
+    private static bool RequireIsExpense(bool? isExpense) =>
+        isExpense ?? throw new ValidationException(
+            [new ValidationFailure("IsExpense", "Vui lòng chọn loại thu hoặc chi (isExpense).")]);
 }
 
 internal sealed record CreateScheduleRequest(
     string Name,
     long ExpectedAmountVnd,
-    bool IsExpense,
+    bool? IsExpense,
     string Frequency,
     DateOnly FirstDueOn,
     Guid? SuggestedPurposeId,
@@ -126,12 +154,13 @@ internal sealed record CreateScheduleRequest(
 internal sealed record SetScheduleStatusRequest(string Status);
 internal sealed record ScheduleResult(Guid Id);
 internal sealed record ConfirmOccurrenceRequest(Guid TransactionId, Guid? AssignGoalId);
+internal sealed record ClassifyAndConfirmRequest(Guid TransactionId, Guid? PurposeWalletId);
 internal sealed record RecordForOccurrenceRequest(
     Guid RequestId,
     Guid SourceWalletId,
     Guid? PurposeWalletId,
     Guid? GoalId,
-    bool IsExpense,
+    bool? IsExpense,
     long AmountVnd,
     DateTimeOffset OccurredAt,
     string? Note);

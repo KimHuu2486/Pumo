@@ -267,6 +267,24 @@ public sealed class LedgerService(
         return Describe(entry);
     }
 
+    /// <summary>Classifies an eligible synced ledger entry in the current transaction.</summary>
+    public async Task<EntrySummary> ClassifyInTransactionAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default)
+    {
+        var entry = await store.FindEntryAsync(userId, entryId, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
+        if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct))
+            throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
+        var purposeIsActive = purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, ct);
+        if (!entry.Classify(purposeId, purposeIsActive))
+        {
+            return Describe(entry);
+        }
+
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return Describe(entry);
+    }
+
     /// <summary>Edits, moves or removes a manual goal expense in the current transaction.</summary>
     public async Task AdjustManualGoalExpenseInTransactionAsync(
         Guid userId,

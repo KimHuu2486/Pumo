@@ -16,7 +16,8 @@ public static class LedgerEndpoints
     {
         var routes = app.MapGroup("/api/v1/ledger")
             .WithTags("Ví và giao dịch")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+            .RequireRateLimiting("authenticated-api");
 
         MapWallets(routes);
         MapTransactions(routes);

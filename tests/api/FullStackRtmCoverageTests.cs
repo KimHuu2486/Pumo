@@ -432,6 +432,175 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(HttpStatusCode.OK, allowedAfterUndo.StatusCode);
     }
 
+    /// <summary>Verifies THUC-BUG-02: GoalClosedEvent cleanup, dropping closed required goal on due occurrence, atomic classify-and-confirm, and idempotent confirmation guard.</summary>
+    /// <returns>A task that completes after verifying closed-goal override and atomic purpose/income classification on occurrences.</returns>
+    [PostgresFact]
+    public async Task OccurrenceConfirmation_HandlesClosedGoalOverrideOnDueOccurrence_AndSupportsAtomicPurposeClassification()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("recurring-bug02@example.com", "Recurring Bug02");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        var today = BusinessCalendar.Today(clock);
+        Guid activePurposeId;
+        Guid pausedPurposeId;
+        Guid syncedExpenseId;
+        Guid syncedOtherExpenseId;
+        Guid syncedIncomeId;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+
+            activePurposeId = (await wallets.CreatePurposeAsync(userId, "Sinh hoạt", default)).Id;
+            pausedPurposeId = (await wallets.CreatePurposeAsync(userId, "Tạm ngưng", default)).Id;
+            await wallets.UpdatePurposeAsync(userId, pausedPurposeId, null, false, null, null, default);
+
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-bug02", "Techcombank", 5_000_000, now.AddHours(-1)));
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-b02-exp1", "acc-bug02", 250_000, true, 4_750_000, afterLink.AddMilliseconds(5), "Trả góp kỳ hạn"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-b02-exp2", "acc-bug02", 250_000, true, 4_500_000, afterLink.AddMilliseconds(10), "Giao dịch phụ"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-b02-inc1", "acc-bug02", 800_000, false, 5_300_000, afterLink.AddMilliseconds(15), "Tiền thưởng định kỳ"));
+
+            var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId).ToListAsync();
+            syncedExpenseId = synced.Single(x => x.ProviderEventId == "evt-b02-exp1").Id;
+            syncedOtherExpenseId = synced.Single(x => x.ProviderEventId == "evt-b02-exp2").Id;
+            syncedIncomeId = synced.Single(x => x.ProviderEventId == "evt-b02-inc1").Id;
+        }
+
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Mua máy tính", targetVnd = 1_000_000L });
+        var goalId = goal.GetProperty("id").GetGuid();
+        var goal2 = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Quỹ dự phòng", targetVnd = 500_000L });
+        var goal2Id = goal2.GetProperty("id").GetGuid();
+
+        // Weekly schedule starting today produces both a due occurrence (today) and a future occurrence (today + 7)
+        var createdGoalSchedule = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Góp quỹ máy tính",
+            expectedAmountVnd = 250_000L,
+            isExpense = true,
+            frequency = "weekly",
+            firstDueOn = today,
+            requiredGoalId = goalId
+        });
+        var goalScheduleId = createdGoalSchedule.GetProperty("id").GetGuid();
+
+        var createdIncomeSchedule = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Phụ cấp định kỳ",
+            expectedAmountVnd = 800_000L,
+            isExpense = false,
+            frequency = "monthly",
+            firstDueOn = today
+        });
+        var incomeScheduleId = createdIncomeSchedule.GetProperty("id").GetGuid();
+
+        using (var gen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen.StatusCode);
+        }
+
+        var initialOccs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var dueGoalOccId = initialOccs!
+            .Single(o => o.GetProperty("scheduleId").GetGuid() == goalScheduleId && DateOnly.Parse(o.GetProperty("dueOn").GetString()!) == today)
+            .GetProperty("id").GetGuid();
+        var futureGoalOccId = initialOccs!
+            .Single(o => o.GetProperty("scheduleId").GetGuid() == goalScheduleId && DateOnly.Parse(o.GetProperty("dueOn").GetString()!) == today.AddDays(7))
+            .GetProperty("id").GetGuid();
+        var incomeOccId = initialOccs!
+            .Single(o => o.GetProperty("scheduleId").GetGuid() == incomeScheduleId)
+            .GetProperty("id").GetGuid();
+
+        // While goal is active, DELETE .../required-goal is rejected with 422
+        using (var activeDrop = await http.DeleteAsync($"/api/v1/recurring/occurrences/{dueGoalOccId}/required-goal"))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, activeDrop.StatusCode);
+            var problem = await activeDrop.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Mục tiêu của kỳ vẫn đang hoạt động.", problem.GetProperty("detail").GetString());
+        }
+
+        // Closing goal publishes GoalClosedEvent -> clears Schedule.RequiredGoalId and future pending occurrence RequiredGoalId, keeping due occurrence until overridden
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/close", new { completed = false });
+
+        var schedulesAfterClose = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/schedules");
+        Assert.Equal(
+            JsonValueKind.Null,
+            schedulesAfterClose!.Single(s => s.GetProperty("id").GetGuid() == goalScheduleId).GetProperty("requiredGoalId").ValueKind);
+
+        var occsAfterClose = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        Assert.Equal(
+            JsonValueKind.Null,
+            occsAfterClose!.Single(o => o.GetProperty("id").GetGuid() == futureGoalOccId).GetProperty("requiredGoalId").ValueKind);
+        Assert.Equal(
+            goalId,
+            occsAfterClose!.Single(o => o.GetProperty("id").GetGuid() == dueGoalOccId).GetProperty("requiredGoalId").GetGuid());
+
+        // Drop closed required goal on the due occurrence -> 200 OK with requiredGoalId == null
+        using (var dropResp = await http.DeleteAsync($"/api/v1/recurring/occurrences/{dueGoalOccId}/required-goal"))
+        {
+            Assert.Equal(HttpStatusCode.OK, dropResp.StatusCode);
+            var droppedOcc = await dropResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(JsonValueKind.Null, droppedOcc.GetProperty("requiredGoalId").ValueKind);
+        }
+
+        // Atomic classify-and-confirm rejects paused purpose (422), then succeeds with active purpose (200)
+        using (var pausedClassify = await http.PostAsJsonAsync(
+                   $"/api/v1/recurring/occurrences/{dueGoalOccId}/classify-and-confirm",
+                   new { transactionId = syncedExpenseId, purposeWalletId = pausedPurposeId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, pausedClassify.StatusCode);
+            var problem = await pausedClassify.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Chọn ví mục đích đang hoạt động.", problem.GetProperty("detail").GetString());
+        }
+
+        var classifiedConfirm = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{dueGoalOccId}/classify-and-confirm",
+            new { transactionId = syncedExpenseId, purposeWalletId = activePurposeId });
+        Assert.Equal(syncedExpenseId, classifiedConfirm.GetProperty("transactionId").GetGuid());
+
+        // Atomic income classify-and-confirm with purposeWalletId = null classifies income and confirms occurrence
+        var incomeConfirm = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{incomeOccId}/classify-and-confirm",
+            new { transactionId = syncedIncomeId, purposeWalletId = (Guid?)null });
+        Assert.Equal(syncedIncomeId, incomeConfirm.GetProperty("transactionId").GetGuid());
+
+        // Calling PUT .../confirmation on already-confirmed dueGoalOccId with same transactionId returns 200 idempotently BEFORE mutating goal2; different transactionId rejects 422 BEFORE mutating syncedOtherExpenseId
+        var idempotentRepeat = await SendJsonAsync(
+            http,
+            HttpMethod.Put,
+            $"/api/v1/recurring/occurrences/{dueGoalOccId}/confirmation",
+            new { transactionId = syncedExpenseId, assignGoalId = goal2Id });
+        Assert.Equal(syncedExpenseId, idempotentRepeat.GetProperty("transactionId").GetGuid());
+
+        using (var conflictingConfirm = await http.PutAsJsonAsync(
+                   $"/api/v1/recurring/occurrences/{dueGoalOccId}/confirmation",
+                   new { transactionId = syncedOtherExpenseId, assignGoalId = goal2Id }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, conflictingConfirm.StatusCode);
+        }
+
+        var entriesAfter = await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?limit=50");
+        var classifiedExpense = entriesAfter!.Single(e => e.Id == syncedExpenseId);
+        Assert.True(classifiedExpense.IsClassified);
+        Assert.Equal(activePurposeId, classifiedExpense.PurposeWalletId);
+        Assert.Null(classifiedExpense.GoalId);
+
+        var untouchedOther = entriesAfter!.Single(e => e.Id == syncedOtherExpenseId);
+        Assert.False(untouchedOther.IsClassified);
+        Assert.Null(untouchedOther.GoalId);
+
+        var goalsAfter = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals");
+        Assert.Equal(0L, goalsAfter!.Single(g => g.GetProperty("id").GetGuid() == goal2Id).GetProperty("spentVnd").GetInt64());
+    }
+
     /// <summary>Verifies FR-3-01 BudgetPlanProcessor priority ordering, paused-purpose skip, goal remaining-need cap, partial grant and shortfall notification.</summary>
     /// <returns>A task that completes after verifying automatic start-of-period budget grants.</returns>
     [PostgresFact]

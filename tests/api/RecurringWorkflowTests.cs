@@ -1,13 +1,22 @@
-// Purpose: Verify PostgreSQL occurrence generation idempotency and ScheduleStatus persistence for Recurring.
+// Purpose: Verify PostgreSQL occurrence generation, THUC-BUG-03..05 regressions, concurrency races and calendar clamping for Recurring.
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pumo.Ledger;
+using Pumo.Notifications;
 using Pumo.Recurring;
+using Pumo.Shared;
 using Xunit;
 
 namespace Pumo.Api.Tests;
 
 /// <summary>PostgreSQL integration tests for the Recurring bounded context.</summary>
-public sealed class RecurringWorkflowTests : PostgresWorkflowTests
+public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
 {
     /// <summary>Verifies re-running occurrence generation within the 7-day lookahead preserves existing occurrences.</summary>
     [PostgresFact]
@@ -59,5 +68,571 @@ public sealed class RecurringWorkflowTests : PostgresWorkflowTests
         await recurring.SetStatusAsync(owner, id, "deleted", default);
         Assert.Empty(await recurring.ListSchedulesAsync(owner, default));
         await Assert.ThrowsAsync<RecurringRuleException>(() => recurring.SetStatusAsync(owner, id, "active", default));
+    }
+
+    /// <summary>Verifies THUC-BUG-03: archiving a source wallet clears ExpectedSourceId on overdue pending occurrences while preserving confirmed history, and updating a schedule allows retaining a paused SuggestedPurposeId.</summary>
+    [PostgresFact]
+    public async Task ArchivingSourceClearsOverduePendingOccurrences_AndUpdatingScheduleAllowsRetainingPausedSuggestedPurpose()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("recurring-bug03@example.com", "Recurring Bug03");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var now = clock.GetUtcNow();
+
+        var source1 = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví chính", openingBalanceVnd = 1_000_000L });
+        var source1Id = source1.GetProperty("id").GetGuid();
+        var purpose1 = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Mục đích A" });
+        var purpose1Id = purpose1.GetProperty("id").GetGuid();
+        var purpose2 = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Mục đích B" });
+        var purpose2Id = purpose2.GetProperty("id").GetGuid();
+
+        var tx = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = source1Id,
+            purposeWalletId = purpose1Id,
+            isExpense = true,
+            amountVnd = 100_000L,
+            occurredAt = now.AddMinutes(-5),
+            note = "Giữ lịch sử để lưu trữ ví"
+        });
+        var confirmedTxId = tx.GetProperty("id").GetGuid();
+
+        var createdSchedule = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Hóa đơn Internet",
+            expectedAmountVnd = 200_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(2),
+            suggestedPurposeId = purpose1Id,
+            expectedSourceId = source1Id
+        });
+        var scheduleId = createdSchedule.GetProperty("id").GetGuid();
+        using (var gen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen.StatusCode);
+        }
+
+        Guid overduePendingId;
+        Guid confirmedPastId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RecurringDbContext>();
+            var overduePending = new Occurrence
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                ScheduleId = scheduleId,
+                DueOn = today.AddDays(-5),
+                IsExpense = true,
+                ExpectedAmountVnd = 200_000L,
+                SuggestedPurposeId = purpose1Id,
+                ExpectedSourceId = source1Id,
+                Name = "Hóa đơn Internet"
+            };
+            var confirmedPast = new Occurrence
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                ScheduleId = scheduleId,
+                DueOn = today.AddDays(-35),
+                IsExpense = true,
+                ExpectedAmountVnd = 200_000L,
+                SuggestedPurposeId = purpose1Id,
+                ExpectedSourceId = source1Id,
+                Name = "Hóa đơn Internet"
+            };
+            confirmedPast.Confirm(confirmedTxId, true, null);
+            overduePendingId = overduePending.Id;
+            confirmedPastId = confirmedPast.Id;
+            db.Occurrences.AddRange(overduePending, confirmedPast);
+            await db.SaveChangesAsync();
+        }
+
+        // Archive source1 -> clears ExpectedSourceId on schedule, future pending AND overdue pending, while preserving confirmedPast!
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/ledger/source-wallets/{source1Id}/archive", new { });
+
+        var schedulesAfterArchive = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/schedules");
+        Assert.Equal(JsonValueKind.Null, Assert.Single(schedulesAfterArchive!).GetProperty("expectedSourceId").ValueKind);
+
+        var occsAfterArchive = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        Assert.Equal(
+            JsonValueKind.Null,
+            occsAfterArchive!.Single(o => o.GetProperty("id").GetGuid() == overduePendingId).GetProperty("expectedSourceId").ValueKind);
+        Assert.Equal(
+            source1Id,
+            occsAfterArchive!.Single(o => o.GetProperty("id").GetGuid() == confirmedPastId).GetProperty("expectedSourceId").GetGuid());
+
+        // Pause both purpose1 (current SuggestedPurposeId) and purpose2 (other paused purpose)
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purpose1Id}/status", new { isActive = false });
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purpose2Id}/status", new { isActive = false });
+
+        // Retaining existing paused purpose1 while updating amount succeeds (204 NoContent)
+        using (var retainResp = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{scheduleId}", new
+        {
+            name = "Hóa đơn Internet mới",
+            expectedAmountVnd = 220_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(2),
+            suggestedPurposeId = purpose1Id
+        }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, retainResp.StatusCode);
+        }
+
+        // Switching to a different paused purpose2 is rejected with 422
+        using (var switchPausedResp = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{scheduleId}", new
+        {
+            name = "Hóa đơn Internet mới",
+            expectedAmountVnd = 220_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(2),
+            suggestedPurposeId = purpose2Id
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, switchPausedResp.StatusCode);
+        }
+    }
+
+    /// <summary>Verifies THUC-BUG-04: ListOccurrencesAsync always returns all unresolved occurrences even when more than 200 processed rows exist.</summary>
+    [PostgresFact]
+    public async Task ListOccurrences_AlwaysRetainsUnresolvedOverdueOccurrences_Beyond200ProcessedHistoryRows()
+    {
+        var owner = Guid.NewGuid();
+        var today = BusinessCalendar.Today(clock);
+        Guid overduePendingId;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var recurring = scope.ServiceProvider.GetRequiredService<RecurringService>();
+            var db = scope.ServiceProvider.GetRequiredService<RecurringDbContext>();
+            var scheduleId = await recurring.CreateAsync(owner, "Lịch ngày", 50_000L, true, "daily", today.AddDays(10), null, null);
+
+            var overdue = new Occurrence
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner,
+                ScheduleId = scheduleId,
+                DueOn = today.AddDays(-40),
+                IsExpense = true,
+                ExpectedAmountVnd = 50_000L,
+                Name = "Kỳ quá hạn 40 ngày"
+            };
+            overduePendingId = overdue.Id;
+            db.Occurrences.Add(overdue);
+
+            for (var i = 0; i < 205; i++)
+            {
+                var processed = new Occurrence
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = owner,
+                    ScheduleId = scheduleId,
+                    DueOn = today.AddDays(-39 + i),
+                    IsExpense = true,
+                    ExpectedAmountVnd = 50_000L,
+                    Name = $"Kỳ đã xử lý {i}"
+                };
+                processed.Skip();
+                db.Occurrences.Add(processed);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        await using var readScope = services.CreateAsyncScope();
+        var listed = await readScope.ServiceProvider.GetRequiredService<RecurringService>().ListAsync(owner);
+        Assert.Equal(201, listed.Count);
+        Assert.Equal(overduePendingId, listed[0].Id);
+        Assert.False(listed[0].IsSkipped);
+        Assert.Null(listed[0].TransactionId);
+    }
+
+    /// <summary>Verifies THUC-BUG-05: resuming a paused schedule immediately materializes occurrences in the 7-day lookahead and activates notifications.</summary>
+    [PostgresFact]
+    public async Task ResumingPausedSchedule_MaterializesUpcomingOccurrencesAndNotificationsImmediately()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("recurring-bug05@example.com", "Recurring Bug05");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var created = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Thuê máy chủ",
+            expectedAmountVnd = 350_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(3)
+        });
+        var scheduleId = created.GetProperty("id").GetGuid();
+
+        using (var gen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen.StatusCode);
+        }
+
+        // Pause removes future pending occurrence and resolves notification
+        using (var pause = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{scheduleId}/status", new { status = "paused" }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, pause.StatusCode);
+        }
+
+        Assert.Empty((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!);
+        var noticesWhilePaused = await http.GetFromJsonAsync<NotificationSummary[]>("/api/v1/notifications");
+        Assert.All(noticesWhilePaused!.Where(n => n.Kind == NotificationKinds.Upcoming), n => Assert.False(n.ConditionActive));
+
+        // Resume ("active") WITHOUT calling /occurrences/generate -> immediately materializes occurrence and active upcoming notice
+        using (var resume = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{scheduleId}/status", new { status = "active" }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, resume.StatusCode);
+        }
+
+        var occsAfterResume = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var resumedOcc = Assert.Single(occsAfterResume!);
+        var resumedOccId = resumedOcc.GetProperty("id").GetGuid();
+        Assert.Equal(today.AddDays(3).ToString("yyyy-MM-dd"), resumedOcc.GetProperty("dueOn").GetString());
+
+        var noticesAfterResume = await http.GetFromJsonAsync<NotificationSummary[]>("/api/v1/notifications");
+        Assert.Contains(noticesAfterResume!, n => n.Kind == NotificationKinds.Upcoming && n.TargetId == resumedOccId && n.ConditionActive);
+    }
+
+    /// <summary>Verifies #126 Section 2.1: concurrent POST /occurrences/generate calls serialize via AdvisoryLockNamespaces.Owner without 23505 errors.</summary>
+    [PostgresFact]
+    public async Task ConcurrentGenerateOccurrences_ProducesSingleLookaheadSetWithoutDuplicateKeyErrors()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("concurrent-gen@example.com", "Concurrent Gen");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Gửi tiết kiệm ngày",
+            expectedAmountVnd = 50_000L,
+            isExpense = true,
+            frequency = "daily",
+            firstDueOn = today
+        });
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(_ => http.PostAsync("/api/v1/recurring/occurrences/generate", null)));
+        foreach (var resp in responses)
+        {
+            using (resp)
+            {
+                Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
+            }
+        }
+
+        var occurrences = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        Assert.Equal(8, occurrences!.Length);
+    }
+
+    /// <summary>Verifies #126 Section 2.1: concurrent confirmation of two distinct occurrences with the same transactionId succeeds on one (200) and rejects the other (422).</summary>
+    [PostgresFact]
+    public async Task ConcurrentConfirmSameTransactionOnTwoOccurrences_AllowsOneAndRejectsOtherWith422()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("concurrent-tx@example.com", "Concurrent Tx");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Tiền mặt", openingBalanceVnd = 1_000_000L });
+        var purpose = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Hóa đơn" });
+        var tx = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = wallet.GetProperty("id").GetGuid(),
+            purposeWalletId = purpose.GetProperty("id").GetGuid(),
+            isExpense = true,
+            amountVnd = 100_000L,
+            occurredAt = clock.GetUtcNow().AddMinutes(-2),
+            note = "Thanh toán hóa đơn"
+        });
+        var txId = tx.GetProperty("id").GetGuid();
+
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Kỳ A",
+            expectedAmountVnd = 100_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today
+        });
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Kỳ B",
+            expectedAmountVnd = 100_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today
+        });
+        using (var gen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen.StatusCode);
+        }
+
+        var occs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        Assert.Equal(2, occs!.Length);
+        var occ1Id = occs[0].GetProperty("id").GetGuid();
+        var occ2Id = occs[1].GetProperty("id").GetGuid();
+
+        var results = await Task.WhenAll(
+            http.PutAsJsonAsync($"/api/v1/recurring/occurrences/{occ1Id}/confirmation", new { transactionId = txId }),
+            http.PutAsJsonAsync($"/api/v1/recurring/occurrences/{occ2Id}/confirmation", new { transactionId = txId }));
+
+        using var r1 = results[0];
+        using var r2 = results[1];
+        var codes = new[] { r1.StatusCode, r2.StatusCode }.OrderBy(c => (int)c).ToArray();
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity], codes);
+
+        var updatedOccs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        Assert.Single(updatedOccs!, o => o.GetProperty("transactionId").ValueKind == JsonValueKind.String);
+    }
+
+    /// <summary>Verifies #126 Section 2.1: concurrent record-and-confirm at low wallet balance and at 199/200 daily manual cap rolls back Ledger, Goal and Occurrence atomically.</summary>
+    [PostgresFact]
+    public async Task ConcurrentRecordAndConfirm_EnforcesLowBalanceAnd200DailyCapWithAtomicRollback()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("concurrent-rec@example.com", "Concurrent Record");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var now = clock.GetUtcNow();
+
+        // 1. Low balance race: wallet has 100,000 VND, goal has 50,000 saved; two concurrent 80,000 VND record-and-confirm calls
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví lẻ", openingBalanceVnd = 100_000L });
+        var walletId = wallet.GetProperty("id").GetGuid();
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Quỹ mục tiêu", targetVnd = 300_000L });
+        var goalId = goal.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings", new { requestId = Guid.NewGuid(), amountVnd = 50_000L });
+
+        for (var i = 1; i <= 3; i++)
+        {
+            await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+            {
+                name = $"Kỳ mục tiêu {i}",
+                expectedAmountVnd = 80_000L,
+                isExpense = true,
+                frequency = "monthly",
+                firstDueOn = today,
+                requiredGoalId = goalId
+            });
+        }
+
+        using (var gen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen.StatusCode);
+        }
+
+        var occs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var occIds = occs!.Select(o => o.GetProperty("id").GetGuid()).ToArray();
+
+        var lowBalanceResults = await Task.WhenAll(
+            http.PostAsJsonAsync($"/api/v1/recurring/occurrences/{occIds[0]}/record-and-confirm", new
+            {
+                requestId = Guid.NewGuid(),
+                sourceWalletId = walletId,
+                goalId,
+                isExpense = true,
+                amountVnd = 80_000L,
+                occurredAt = now.AddMinutes(-1),
+                note = "Đua số dư 1"
+            }),
+            http.PostAsJsonAsync($"/api/v1/recurring/occurrences/{occIds[1]}/record-and-confirm", new
+            {
+                requestId = Guid.NewGuid(),
+                sourceWalletId = walletId,
+                goalId,
+                isExpense = true,
+                amountVnd = 80_000L,
+                occurredAt = now.AddMinutes(-1),
+                note = "Đua số dư 2"
+            }));
+
+        using (lowBalanceResults[0])
+        using (lowBalanceResults[1])
+        {
+            var lowBalanceCodes = new[] { lowBalanceResults[0].StatusCode, lowBalanceResults[1].StatusCode }.OrderBy(c => (int)c).ToArray();
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity], lowBalanceCodes);
+        }
+
+        var walletsAfterLowBalance = await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(20_000L, walletsAfterLowBalance!.Single(w => w.Id == walletId).BalanceVnd);
+        var goalsAfterLowBalance = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals");
+        Assert.Equal(0L, Assert.Single(goalsAfterLowBalance!).GetProperty("savedVnd").GetInt64());
+        Assert.Equal(80_000L, Assert.Single(goalsAfterLowBalance!).GetProperty("spentVnd").GetInt64());
+
+        // 2. 199/200 daily manual quota race on the remaining two pending occurrences
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var ledgerDb = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            var richWallet = await scope.ServiceProvider.GetRequiredService<WalletService>()
+                .CreateWalletAsync(userId, "Ví nạp đủ", 5_000_000L, default);
+            var existingToday = await ledgerDb.Entries.CountAsync(e => e.UserId == userId && e.ProviderEventId == null);
+            var neededToReach199 = 199 - existingToday;
+            var seedRows = Enumerable.Range(1, neededToReach199).Select(idx =>
+            {
+                var entry = new LedgerEntry(1_000L, now.AddMinutes(-5), $"Quota seed {idx}")
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    SourceWalletId = richWallet.Id,
+                    IsExpense = false,
+                    CreatedAt = now,
+                    RequestId = Guid.NewGuid()
+                };
+                entry.RecordManualClassification(null, null);
+                return entry;
+            });
+            await ledgerDb.Entries.AddRangeAsync(seedRows);
+            await ledgerDb.SaveChangesAsync();
+
+            var pendingOccIds = (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!
+                .Where(o => o.GetProperty("transactionId").ValueKind == JsonValueKind.Null)
+                .Select(o => o.GetProperty("id").GetGuid())
+                .ToArray();
+            Assert.Equal(2, pendingOccIds.Length);
+
+            var quotaResults = await Task.WhenAll(
+                http.PostAsJsonAsync($"/api/v1/recurring/occurrences/{pendingOccIds[0]}/record-and-confirm", new
+                {
+                    requestId = Guid.NewGuid(),
+                    sourceWalletId = richWallet.Id,
+                    goalId,
+                    isExpense = true,
+                    amountVnd = 80_000L,
+                    occurredAt = now.AddMinutes(-1),
+                    note = "Đua hạn mức 200 (1)"
+                }),
+                http.PostAsJsonAsync($"/api/v1/recurring/occurrences/{pendingOccIds[1]}/record-and-confirm", new
+                {
+                    requestId = Guid.NewGuid(),
+                    sourceWalletId = richWallet.Id,
+                    goalId,
+                    isExpense = true,
+                    amountVnd = 80_000L,
+                    occurredAt = now.AddMinutes(-1),
+                    note = "Đua hạn mức 200 (2)"
+                }));
+
+            using (quotaResults[0])
+            using (quotaResults[1])
+            {
+                var quotaCodes = new[] { quotaResults[0].StatusCode, quotaResults[1].StatusCode }.OrderBy(c => (int)c).ToArray();
+                Assert.Equal([HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity], quotaCodes);
+            }
+        }
+
+        var finalOccs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        Assert.Equal(2, finalOccs!.Count(o => o.GetProperty("transactionId").ValueKind == JsonValueKind.String));
+        Assert.Single(finalOccs!, o => o.GetProperty("transactionId").ValueKind == JsonValueKind.Null);
+        var finalGoals = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals");
+        Assert.Equal(160_000L, Assert.Single(finalGoals!).GetProperty("spentVnd").GetInt64());
+    }
+
+    /// <summary>Verifies #126 Section 2.1: monthly 31/01-&gt;28/29/02 and yearly 29/02/2028-&gt;28/02/2029 calendar clamping over HTTP.</summary>
+    [PostgresFact]
+    public async Task MonthlyAndYearlyCalendarClampingOverHttp_ClampsMonthEndAndLeapYearDates()
+    {
+        const string password = "PumoTest!2026";
+        const string email = "calendar-clamp@example.com";
+        await RegisterVerifiedUserAsync(email, "Calendar Clamp", password);
+
+        var fakeClock = new FakeTimeProvider(new DateTimeOffset(2027, 1, 31, 3, 0, 0, TimeSpan.Zero)); // 2027-01-31 VN (non-leap year)
+        await using var factory = CreateApiFactory(builder =>
+            builder.ConfigureTestServices(s =>
+            {
+                s.Replace(ServiceDescriptor.Singleton<TimeProvider>(fakeClock));
+                s.PostConfigure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > fakeClock.GetUtcNow().UtcDateTime);
+            }));
+        using var http = factory.CreateClient();
+        await LoginApiClientAsync(http, email, password);
+
+        // 1. Non-leap year: 31/01/2027 -> 28/02/2027 -> 31/03/2027
+        var nonLeap = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Thuê nhà cuối tháng (năm thường)",
+            expectedAmountVnd = 5_000_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = "2027-01-31"
+        });
+        var nonLeapId = nonLeap.GetProperty("id").GetGuid();
+        await http.PostAsync("/api/v1/recurring/occurrences/generate", null);
+
+        fakeClock.Current = new DateTimeOffset(2027, 2, 25, 3, 0, 0, TimeSpan.Zero); // lookahead includes 2027-02-28
+        await http.PostAsync("/api/v1/recurring/occurrences/generate", null);
+
+        var occsNonLeap = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var nonLeapDates = occsNonLeap!
+            .Where(o => o.GetProperty("scheduleId").GetGuid() == nonLeapId)
+            .Select(o => o.GetProperty("dueOn").GetString()!)
+            .OrderBy(d => d)
+            .ToArray();
+        Assert.Equal(["2027-01-31", "2027-02-28"], nonLeapDates);
+
+        var schedulesAfterFeb2027 = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/schedules");
+        Assert.Equal(
+            "2027-03-31",
+            schedulesAfterFeb2027!.Single(s => s.GetProperty("id").GetGuid() == nonLeapId).GetProperty("nextDueOn").GetString());
+
+        // 2. Leap year: 31/01/2028 -> 29/02/2028, and yearly 29/02/2028 -> 28/02/2029
+        fakeClock.Current = new DateTimeOffset(2028, 1, 31, 3, 0, 0, TimeSpan.Zero);
+        await LoginApiClientAsync(http, email, password);
+        var leapMonthly = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Thuê nhà cuối tháng (năm nhuận)",
+            expectedAmountVnd = 5_000_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = "2028-01-31"
+        });
+        var leapMonthlyId = leapMonthly.GetProperty("id").GetGuid();
+        await http.PostAsync("/api/v1/recurring/occurrences/generate", null);
+
+        fakeClock.Current = new DateTimeOffset(2028, 2, 25, 3, 0, 0, TimeSpan.Zero);
+        await LoginApiClientAsync(http, email, password);
+        await http.PostAsync("/api/v1/recurring/occurrences/generate", null);
+
+        fakeClock.Current = new DateTimeOffset(2028, 2, 29, 3, 0, 0, TimeSpan.Zero);
+        var leapYearly = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Gia hạn tên miền năm nhuận",
+            expectedAmountVnd = 300_000L,
+            isExpense = true,
+            frequency = "yearly",
+            firstDueOn = "2028-02-29"
+        });
+        var leapYearlyId = leapYearly.GetProperty("id").GetGuid();
+        await http.PostAsync("/api/v1/recurring/occurrences/generate", null);
+
+        fakeClock.Current = new DateTimeOffset(2029, 2, 25, 3, 0, 0, TimeSpan.Zero);
+        await LoginApiClientAsync(http, email, password);
+        await http.PostAsync("/api/v1/recurring/occurrences/generate", null);
+
+        var allOccs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var leapMonthlyDates = allOccs!
+            .Where(o => o.GetProperty("scheduleId").GetGuid() == leapMonthlyId)
+            .Select(o => o.GetProperty("dueOn").GetString()!)
+            .OrderBy(d => d)
+            .ToArray();
+        Assert.Equal(["2028-01-31", "2028-02-29"], leapMonthlyDates);
+
+        var leapYearlyDates = allOccs!
+            .Where(o => o.GetProperty("scheduleId").GetGuid() == leapYearlyId)
+            .Select(o => o.GetProperty("dueOn").GetString()!)
+            .OrderBy(d => d)
+            .ToArray();
+        Assert.Equal(["2028-02-29", "2029-02-28"], leapYearlyDates);
     }
 }
