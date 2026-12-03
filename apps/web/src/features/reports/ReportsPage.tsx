@@ -6,7 +6,7 @@ import {
   LEDGER_RECENT_ENTRIES_CAP,
   fetchLedgerReport,
 } from '../../app/adapters/http/ledger-api';
-import { apiMode } from '../../app/data/api-client';
+import { ApiError, apiMode } from '../../app/data/api-client';
 import { getLatestReportDate } from '../../app/domain/dates';
 import {
   formatDate,
@@ -52,6 +52,7 @@ export function ReportsPage({
 }: ReportsProps): JSX.Element {
   const workspace = useContext(WorkspaceContext);
   const token = workspace?.token ?? '';
+  const clearSession = workspace?.clearSession;
   const [rangeOpen, setRangeOpen] = useState(false);
   const [serverGroups, setServerGroups] = useState<
     ApiSpendingGroupDto[] | null
@@ -95,10 +96,15 @@ export function ReportsPage({
           },
         )
         .catch(
-          /** Keeps local fallback totals when the server report request fails.
+          /** Invalidates session on 401 or keeps local fallback totals when the server report request fails.
+           * @param failure Error raised by the report request.
            * @returns No value.
            */
-          () => {
+          (failure: unknown) => {
+            if (failure instanceof ApiError && failure.status === 401) {
+              void clearSession?.();
+              return;
+            }
             if (!cancelled) {
               setServerGroups(null);
             }
@@ -108,7 +114,7 @@ export function ReportsPage({
         cancelled = true;
       };
     },
-    [hitEntryCap, token, from, to, state.transactions],
+    [hitEntryCap, token, clearSession, from, to, state.transactions],
   );
 
   const localReport = getReport(state, { from, to });
@@ -295,7 +301,18 @@ export function ReportsPage({
         </p>
       )}
 
-      {phase2 && <ReportComparison state={state} from={from} to={to} />}
+      {phase2 && (
+        <ReportComparison
+          state={state}
+          from={from}
+          to={to}
+          currentTotals={
+            hitEntryCap && serverGroups
+              ? { income: report.income, expense: report.expense }
+              : undefined
+          }
+        />
+      )}
 
       <div className="report-charts">
         <CashflowChart report={report} variant="range" />
