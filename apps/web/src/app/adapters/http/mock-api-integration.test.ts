@@ -839,153 +839,6 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     await expect(fetchPumiDailyUsage(token)).rejects.toThrow(ApiError);
   });
 
-  it('uploads, fetches and deletes account avatar via mock HTTP API', /** Verifies PUT/GET/DELETE /api/v1/identity/profile/avatar end-to-end against mock server. @returns Promise settling after assertions. */ async () => {
-    const gateway = createHttpWorkspaceGateway();
-    const guest = await gateway.load();
-    const login = await gateway.dispatchAccount(
-      {
-        type: 'account.login',
-        email: 'kimhuu@example.com',
-        password: 'PumoDemo!2026',
-        portal: 'user',
-      },
-      guest,
-    );
-    const token = login.snapshot.token;
-    expect(await fetchAvatarBlob(token)).toBeNull();
-
-    const webpBytes = new Uint8Array([
-      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
-      0x01, 0x02, 0x03, 0x04,
-    ]);
-    const uploaded = await uploadAvatar(
-      token,
-      new Blob([webpBytes], { type: 'image/webp' }),
-    );
-    expect(uploaded.avatarUpdatedAt).toBeTruthy();
-
-    const profile = await fetchProfile(token);
-    expect(profile.avatarUpdatedAt).toBe(uploaded.avatarUpdatedAt);
-
-    const downloaded = await fetchAvatarBlob(token);
-    expect(downloaded).not.toBeNull();
-    expect(new Uint8Array(await downloaded!.arrayBuffer())).toEqual(webpBytes);
-
-    await deleteAvatar(token);
-    expect(await fetchAvatarBlob(token)).toBeNull();
-    expect((await fetchProfile(token)).avatarUpdatedAt).toBeNull();
-  });
-
-  it('includes unclassified synced movements in cashflow report and filters by wallet', /** Verifies FR-2-08 & FR-3-08 contract parity between mock-api and .NET 10 /api/v1/ledger/report. @returns Promise settling after report assertions. */ async () => {
-    const gateway = createHttpWorkspaceGateway();
-    const guest = await gateway.load();
-    const login = await gateway.dispatchAccount(
-      {
-        type: 'account.login',
-        email: 'kimhuu@example.com',
-        password: 'PumoDemo!2026',
-        portal: 'user',
-      },
-      guest,
-    );
-    const token = login.snapshot.token;
-    const createdXePay = await createXePayAccount(token, {
-      institution: 'techcumbank',
-      name: 'TCB Báo cáo',
-      openingBalanceVnd: 1_000_000,
-    });
-    const afterLink = await gateway.dispatchFinance(
-      {
-        type: 'linkSource',
-        id: crypto.randomUUID(),
-        name: 'Ví TCB Báo cáo',
-        linkedAccountId: createdXePay.id,
-        balance: createdXePay.balanceVnd,
-        sourceType: 'bank',
-      },
-      login.snapshot,
-    );
-    const linkedSource = afterLink.ledger!.sources.find(
-      /** Finds newly linked XePay source wallet. @param item Source wallet. @returns Match flag. */ (
-        item,
-      ) => item.linkedAccountId === createdXePay.id,
-    )!;
-    const manualSource = afterLink.ledger!.sources.find(
-      /** Finds an active manual source wallet. @param item Source wallet. @returns Match flag. */ (
-        item,
-      ) => item.mode === 'manual' && item.status === 'active',
-    )!;
-
-    const rawMovement = JSON.stringify({
-      id: 'evt-report-pending-01',
-      accountId: createdXePay.id,
-      amountVnd: 135_000,
-      isExpense: true,
-      balanceAfterVnd: 865_000,
-      occurredAt: '2026-11-23T11:00:00+07:00',
-      note: 'Quẹt thẻ chưa phân loại',
-    });
-    const sig = await signXePayPayload(server.webhookKey, rawMovement);
-    const webhookRes = await nativeFetch(
-      `${server.baseUrl}/api/v1/xepay/webhook`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-XePay-Signature': sig,
-        },
-        body: rawMovement,
-      },
-    );
-    expect(webhookRes.status).toBe(204);
-
-    const allGroups = await fetchLedgerReport(
-      token,
-      '2026-10-01',
-      '2026-12-31',
-    );
-    expect(
-      allGroups.some(
-        /** Checks for the unclassified synced expense group. @param group Aggregated group. @returns Match flag. */ (
-          group,
-        ) =>
-          group.isExpense &&
-          group.purposeWalletId === null &&
-          group.goalId === null &&
-          group.totalVnd === 135_000,
-      ),
-    ).toBe(true);
-
-    const linkedOnly = await fetchLedgerReport(
-      token,
-      '2026-10-01',
-      '2026-12-31',
-      linkedSource.id,
-    );
-    expect(linkedOnly).toEqual([
-      {
-        purposeWalletId: null,
-        goalId: null,
-        isExpense: true,
-        totalVnd: 135_000,
-      },
-    ]);
-
-    const manualOnly = await fetchLedgerReport(
-      token,
-      '2026-10-01',
-      '2026-12-31',
-      manualSource.id,
-    );
-    expect(
-      manualOnly.every(
-        /** Ensures unclassified linked group is excluded when filtering by manual wallet. @param group Aggregated group. @returns Match flag. */ (
-          group,
-        ) => !(group.purposeWalletId === null && group.totalVnd === 135_000),
-      ),
-    ).toBe(true);
-  });
-
   it('enforces 7-day recurring lookahead, multi-month step advancement, pause/update cleanup, and idempotent confirmation parity with .NET 10', /** Verifies THUC-BUG-01..06 & THUC-BUG-09 Mock API parity with .NET 10 for Epic 4 schedules, occurrences, and notifications. @returns Promise settling after assertions. */ async () => {
     await mockControl('/__mock/reset', 'POST', {
       scenario: 'empty',
@@ -1515,5 +1368,152 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(clampDates).toContain('2028-02-29');
     expect(clampDates).toContain('2029-01-31');
     expect(clampDates).toContain('2029-02-28');
+  });
+
+  it('uploads, fetches and deletes account avatar via mock HTTP API', /** Verifies PUT/GET/DELETE /api/v1/identity/profile/avatar end-to-end against mock server. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    expect(await fetchAvatarBlob(token)).toBeNull();
+
+    const webpBytes = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      0x01, 0x02, 0x03, 0x04,
+    ]);
+    const uploaded = await uploadAvatar(
+      token,
+      new Blob([webpBytes], { type: 'image/webp' }),
+    );
+    expect(uploaded.avatarUpdatedAt).toBeTruthy();
+
+    const profile = await fetchProfile(token);
+    expect(profile.avatarUpdatedAt).toBe(uploaded.avatarUpdatedAt);
+
+    const downloaded = await fetchAvatarBlob(token);
+    expect(downloaded).not.toBeNull();
+    expect(new Uint8Array(await downloaded!.arrayBuffer())).toEqual(webpBytes);
+
+    await deleteAvatar(token);
+    expect(await fetchAvatarBlob(token)).toBeNull();
+    expect((await fetchProfile(token)).avatarUpdatedAt).toBeNull();
+  });
+
+  it('includes unclassified synced movements in cashflow report and filters by wallet', /** Verifies FR-2-08 & FR-3-08 contract parity between mock-api and .NET 10 /api/v1/ledger/report. @returns Promise settling after report assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    const createdXePay = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'TCB Báo cáo',
+      openingBalanceVnd: 1_000_000,
+    });
+    const afterLink = await gateway.dispatchFinance(
+      {
+        type: 'linkSource',
+        id: crypto.randomUUID(),
+        name: 'Ví TCB Báo cáo',
+        linkedAccountId: createdXePay.id,
+        balance: createdXePay.balanceVnd,
+        sourceType: 'bank',
+      },
+      login.snapshot,
+    );
+    const linkedSource = afterLink.ledger!.sources.find(
+      /** Finds newly linked XePay source wallet. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.linkedAccountId === createdXePay.id,
+    )!;
+    const manualSource = afterLink.ledger!.sources.find(
+      /** Finds an active manual source wallet. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.mode === 'manual' && item.status === 'active',
+    )!;
+
+    const rawMovement = JSON.stringify({
+      id: 'evt-report-pending-01',
+      accountId: createdXePay.id,
+      amountVnd: 135_000,
+      isExpense: true,
+      balanceAfterVnd: 865_000,
+      occurredAt: '2026-11-23T11:00:00+07:00',
+      note: 'Quẹt thẻ chưa phân loại',
+    });
+    const sig = await signXePayPayload(server.webhookKey, rawMovement);
+    const webhookRes = await nativeFetch(
+      `${server.baseUrl}/api/v1/xepay/webhook`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': sig,
+        },
+        body: rawMovement,
+      },
+    );
+    expect(webhookRes.status).toBe(204);
+
+    const allGroups = await fetchLedgerReport(
+      token,
+      '2026-10-01',
+      '2026-12-31',
+    );
+    expect(
+      allGroups.some(
+        /** Checks for the unclassified synced expense group. @param group Aggregated group. @returns Match flag. */ (
+          group,
+        ) =>
+          group.isExpense &&
+          group.purposeWalletId === null &&
+          group.goalId === null &&
+          group.totalVnd === 135_000,
+      ),
+    ).toBe(true);
+
+    const linkedOnly = await fetchLedgerReport(
+      token,
+      '2026-10-01',
+      '2026-12-31',
+      linkedSource.id,
+    );
+    expect(linkedOnly).toEqual([
+      {
+        purposeWalletId: null,
+        goalId: null,
+        isExpense: true,
+        totalVnd: 135_000,
+      },
+    ]);
+
+    const manualOnly = await fetchLedgerReport(
+      token,
+      '2026-10-01',
+      '2026-12-31',
+      manualSource.id,
+    );
+    expect(
+      manualOnly.every(
+        /** Ensures unclassified linked group is excluded when filtering by manual wallet. @param group Aggregated group. @returns Match flag. */ (
+          group,
+        ) => !(group.purposeWalletId === null && group.totalVnd === 135_000),
+      ),
+    ).toBe(true);
   });
 });
