@@ -611,56 +611,64 @@ function resolveScopedFiltersMock(lower, activeSources, activePurposes) {
   let purposeHint = purposeMatch?.[1]?.trim() ?? null;
   if (purposeHint && genericNoun.test(purposeHint)) purposeHint = null;
 
-  const matchedSource = !allSources
-    ? (activeSources.find(
-        /** Finds matching active source wallet. @param w Source wallet. @returns Match flag. */ (
+  const matchedSources = !allSources
+    ? activeSources.filter(
+        /** Finds matching active source wallets. @param w Source wallet. @returns Match flag. */ (
           w,
         ) =>
           sourceHint
             ? norm(w.name) === sourceHint ||
               containsWholePhraseMock(norm(w.name), sourceHint)
             : lower.includes(norm(w.name)),
-      ) ?? null)
-    : null;
+      )
+    : [];
 
-  let matchedPurpose = !allPurposes
-    ? (activePurposes.find(
-        /** Finds matching active purpose wallet. @param p Purpose wallet. @returns Match flag. */ (
+  let matchedPurposes = !allPurposes
+    ? activePurposes.filter(
+        /** Finds matching active purpose wallets. @param p Purpose wallet. @returns Match flag. */ (
           p,
         ) =>
           purposeHint
             ? norm(p.name) === purposeHint ||
               containsWholePhraseMock(norm(p.name), purposeHint)
             : lower.includes(norm(p.name)),
-      ) ?? null)
-    : null;
+      )
+    : [];
 
   if (
     sourceHint &&
-    !matchedSource &&
+    matchedSources.length === 0 &&
     !purposeHint &&
     !explicitSourceKw &&
-    !matchedPurpose
+    matchedPurposes.length === 0
   ) {
-    const asPurpose = activePurposes.find(
+    const asPurposes = activePurposes.filter(
       /** Matches generic wallet phrase against active purpose names. @param p Purpose wallet. @returns Match flag. */ (
         p,
       ) =>
         norm(p.name) === sourceHint ||
         containsWholePhraseMock(norm(p.name), sourceHint),
     );
-    if (asPurpose) {
-      matchedPurpose = asPurpose;
+    if (asPurposes.length > 0) {
+      matchedPurposes = asPurposes;
       sourceHint = null;
     }
   }
 
+  const ambiguous = matchedSources.length > 1 || matchedPurposes.length > 1;
+  const matchedSource = matchedSources.length === 1 ? matchedSources[0] : null;
+  const matchedPurpose =
+    matchedPurposes.length === 1 ? matchedPurposes[0] : null;
   return {
     matchedSource,
     matchedPurpose,
+    matchedSources,
+    matchedPurposes,
+    ambiguous,
     missingFilter:
-      (Boolean(sourceHint) && !matchedSource) ||
-      (Boolean(purposeHint) && !matchedPurpose),
+      !ambiguous &&
+      ((Boolean(sourceHint) && matchedSources.length === 0) ||
+        (Boolean(purposeHint) && matchedPurposes.length === 0)),
   };
 }
 
@@ -838,7 +846,7 @@ function buildBudgetSuggestionResponse(
   let fromPurposeId = null;
   let fromPurposeName = null;
   let suggestedAmount = null;
-  let message = '';
+  let message;
 
   if (target && period && shortfall === 0 && unallocated > 0) {
     suggestedAmount = Math.min(200_000, unallocated);
@@ -1134,7 +1142,29 @@ export async function handlePumiRoutes(store, req, res, url) {
           activeSources,
           activePurposes,
         );
-        if (scopedCompare.missingFilter) {
+        if (scopedCompare.ambiguous) {
+          response = {
+            kind: 'clarify',
+            message:
+              'Có nhiều ví phù hợp phạm vi so sánh. Vui lòng chọn ví cụ thể.',
+            usageToday: currentCount + 1,
+            clarify: {
+              reason: 'Có nhiều ví phù hợp phạm vi so sánh.',
+              missingFields: ['phạm vi ví'],
+              candidateWallets: scopedCompare.matchedSources.map(
+                /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
+                  w,
+                ) => ({ id: w.id, name: w.name, kind: 'source' }),
+              ),
+              candidatePurposes: scopedCompare.matchedPurposes.map(
+                /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
+                  p,
+                ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+              ),
+              candidateGoals: [],
+            },
+          };
+        } else if (scopedCompare.missingFilter) {
           response = {
             kind: 'clarify',
             message:
@@ -1197,7 +1227,29 @@ export async function handlePumiRoutes(store, req, res, url) {
           activeSources,
           activePurposes,
         );
-        if (scopedCashflow.missingFilter) {
+        if (scopedCashflow.ambiguous) {
+          response = {
+            kind: 'clarify',
+            message:
+              'Có nhiều ví phù hợp phạm vi thống kê. Vui lòng chọn ví cụ thể.',
+            usageToday: currentCount + 1,
+            clarify: {
+              reason: 'Có nhiều ví phù hợp phạm vi thống kê.',
+              missingFields: ['phạm vi ví'],
+              candidateWallets: scopedCashflow.matchedSources.map(
+                /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
+                  w,
+                ) => ({ id: w.id, name: w.name, kind: 'source' }),
+              ),
+              candidatePurposes: scopedCashflow.matchedPurposes.map(
+                /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
+                  p,
+                ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+              ),
+              candidateGoals: [],
+            },
+          };
+        } else if (scopedCashflow.missingFilter) {
           response = {
             kind: 'clarify',
             message:

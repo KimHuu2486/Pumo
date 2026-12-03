@@ -9,7 +9,7 @@ import {
   type ApiPumiAssistantResponseDto,
   type ApiPumiDraftDto,
 } from '../../app/adapters/http/pumi-api';
-import { apiMode } from '../../app/data/api-client';
+import { ApiError, apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import { useWorkspace } from '../../app/use-workspace';
 import {
@@ -38,6 +38,7 @@ import { PumiDraft } from './PumiDraft';
 import { ReceiptInput } from './ReceiptInput';
 import { CapturePreview } from './CapturePreview';
 import { PumiComparison } from './PumiComparison';
+import { rewritePromptWithChoice } from './pumi-prompt';
 import { usePumiChat } from './usePumiChat';
 import type { PumiTurn } from './pumi-chat-context';
 
@@ -334,17 +335,19 @@ export function PumiConversation({
   onOpenManual,
   testTools = false,
 }: PumiConversationProps): JSX.Element {
-  const { token, refreshAfterWrite } = useWorkspace();
+  const { token, refreshAfterWrite, clearSession } = useWorkspace();
   const {
     turns,
     setTurns,
     busy,
     setBusy,
+    remoteUsage,
     setRemoteUsage,
     draftText,
     setDraftText,
   } = usePumiChat();
   const inputId = useId();
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>(initialMode);
   const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
@@ -357,6 +360,17 @@ export function PumiConversation({
   const thread = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const appliedPrefillRef = useRef<string | undefined>(undefined);
+
+  const today = getScenarioDate();
+  const usedToday = apiMode
+    ? (remoteUsage?.used ?? 0)
+    : ledger.pumiUsage.filter(
+        /** Counts today's sandbox Pumi turns. @param item Usage record. @returns Same-day flag. */ (
+          item,
+        ) => item.date === today,
+      ).length;
+  const usageLimit = remoteUsage?.limit ?? PUMI_DAILY_LIMIT;
+  const quotaExhausted = usedToday >= usageLimit;
 
   const active = turns.find(
     /** Find edited turn. @param turn Conversation turn. @returns Match. */ (
@@ -402,14 +416,20 @@ export function PumiConversation({
           },
         )
         .catch(
-          /** Ignore background usage read errors. @returns Undefined. */ () =>
-            undefined,
+          /** Clears session on 401 and ignores other background usage read errors. @param caught Rejection reason. @returns Undefined. */ (
+            caught,
+          ) => {
+            if (caught instanceof ApiError && caught.status === 401) {
+              void clearSession();
+            }
+            return undefined;
+          },
         );
       return /** Mark unmounted to ignore stale fetches. @returns Nothing. */ () => {
         alive = false;
       };
     },
-    [token, setRemoteUsage],
+    [token, setRemoteUsage, clearSession],
   );
 
   useEffect(
@@ -489,6 +509,10 @@ export function PumiConversation({
       update(turn.id, { result: prepared, status: 'ready' });
       setMode('text');
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await clearSession();
+        return;
+      }
       update(turn.id, {
         result: prepared,
         status: 'failed',
@@ -622,9 +646,21 @@ export function PumiConversation({
             ) => setRemoteUsage({ used: count, limit: PUMI_DAILY_LIMIT }),
           )
           .catch(
-            /** Handles a rejected asynchronous operation. @returns Recovery result, if any. */ () =>
-              undefined,
+            /** Handles a rejected asynchronous operation. @param caught Error. @returns Recovery result, if any. */ (
+              caught,
+            ) => {
+              if (caught instanceof ApiError && caught.status === 401) {
+                void clearSession();
+              }
+              return undefined;
+            },
           );
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          await clearSession();
+          return;
+        }
+        throw caught;
       } finally {
         pending.current = false;
         setBusy(false);
@@ -652,15 +688,24 @@ export function PumiConversation({
         (command.type !== 'recordExpense' && command.type !== 'recordIncome')
       )
         throw new Error('Không tìm thấy bản nháp trên máy chủ.');
-      const confirmed = await confirmPumiDraft(token, id, {
-        sourceWalletId: command.sourceId,
-        purposeWalletId: command.purposeId || null,
-        goalId: command.goalId || null,
-        isExpense: command.type === 'recordExpense',
-        amountVnd: command.amount,
-        note: command.note,
-        occurredAt: resolveOccurredAt(command.date, command.time),
-      });
+      let confirmed: ApiPumiDraftDto;
+      try {
+        confirmed = await confirmPumiDraft(token, id, {
+          sourceWalletId: command.sourceId,
+          purposeWalletId: command.purposeId || null,
+          goalId: command.goalId || null,
+          isExpense: command.type === 'recordExpense',
+          amountVnd: command.amount,
+          note: command.note,
+          occurredAt: resolveOccurredAt(command.date, command.time),
+        });
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          await clearSession();
+          return;
+        }
+        throw caught;
+      }
       const recordedDraft: PumiDraftInput = {
         type:
           confirmed.isExpense === false
@@ -715,10 +760,15 @@ export function PumiConversation({
    * @returns Promise that settles when the operation finishes.
    */
   async function cancel(turn: PumiTurn): Promise<void> {
+    update(turn.id, { error: undefined });
     try {
       if (turn.remoteDraftId) await cancelPumiDraft(token, turn.remoteDraftId);
-      update(turn.id, { status: 'cancelled' });
+      update(turn.id, { status: 'cancelled', error: undefined });
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await clearSession();
+        return;
+      }
       update(turn.id, {
         error:
           error instanceof Error ? error.message : 'Chưa hủy được bản nháp.',
@@ -747,6 +797,75 @@ export function PumiConversation({
         },
       },
     });
+  }
+
+  /** Selects a candidate purpose wallet on an ambiguous draft turn and clears goalId.
+   * @param turn Draft turn to update.
+   * @param purposeId Selected purpose wallet ID.
+   * @returns No value.
+   */
+  function pickDraftPurpose(turn: PumiTurn, purposeId: string): void {
+    if (turn.result?.kind !== 'draft') return;
+    update(turn.id, {
+      result: {
+        ...turn.result,
+        draft: {
+          ...turn.result.draft,
+          purposeId,
+          goalId: undefined,
+          missingFields: (turn.result.draft.missingFields ?? []).filter(
+            /** Removes resolved purpose/goal fields from missing list. @param field Missing field label. @returns Keep flag. */ (
+              field,
+            ) =>
+              field !== 'ví mục đích' &&
+              field !== 'mục đích' &&
+              field !== 'mục tiêu',
+          ),
+        },
+      },
+    });
+  }
+
+  /** Selects a candidate savings goal on an ambiguous draft turn and clears purposeId.
+   * @param turn Draft turn to update.
+   * @param goalId Selected goal ID.
+   * @returns No value.
+   */
+  function pickDraftGoal(turn: PumiTurn, goalId: string): void {
+    if (turn.result?.kind !== 'draft') return;
+    update(turn.id, {
+      result: {
+        ...turn.result,
+        draft: {
+          ...turn.result.draft,
+          goalId,
+          purposeId: undefined,
+          missingFields: (turn.result.draft.missingFields ?? []).filter(
+            /** Removes resolved purpose/goal fields from missing list. @param field Missing field label. @returns Keep flag. */ (
+              field,
+            ) =>
+              field !== 'ví mục đích' &&
+              field !== 'mục đích' &&
+              field !== 'mục tiêu',
+          ),
+        },
+      },
+    });
+  }
+
+  /** Rewrites the composer input with a clicked clarify candidate and focuses it without sending.
+   * @param prompt Original user prompt.
+   * @param candidates Candidate display names in the same group.
+   * @param chosen Chosen display name.
+   * @returns No value.
+   */
+  function pickClarifyCandidate(
+    prompt: string,
+    candidates: string[],
+    chosen: string,
+  ): void {
+    setDraftText(rewritePromptWithChoice(prompt, candidates, chosen));
+    composerRef.current?.focus();
   }
 
   return (
@@ -901,6 +1020,76 @@ export function PumiConversation({
                                     )}
                                   </div>
                                 )}
+                              {turn.status !== 'cancelled' &&
+                                turn.result.draft.candidatePurposes &&
+                                turn.result.draft.candidatePurposes.length >
+                                  0 && (
+                                  <div className="phase2-actions">
+                                    {turn.result.draft.candidatePurposes.map(
+                                      /** Renders one selectable purpose option for an ambiguous draft. @param option Purpose option. @returns Selection button. */ (
+                                        option,
+                                      ) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          className={
+                                            turn.result?.kind === 'draft' &&
+                                            turn.result.draft.purposeId ===
+                                              option.id
+                                              ? 'button-primary'
+                                              : 'button-secondary'
+                                          }
+                                          disabled={
+                                            turn.status !== 'ready' ||
+                                            busy ||
+                                            isExpired
+                                          }
+                                          onClick={
+                                            /** Picks the selected purpose wallet for this draft. @returns No value. */ () =>
+                                              pickDraftPurpose(turn, option.id)
+                                          }
+                                        >
+                                          Chọn mục đích: {option.name}
+                                        </button>
+                                      ),
+                                    )}
+                                  </div>
+                                )}
+                              {turn.status !== 'cancelled' &&
+                                turn.result.draft.candidateGoals &&
+                                turn.result.draft.candidateGoals.length > 0 && (
+                                  <div className="phase2-actions">
+                                    {turn.result.draft.candidateGoals.map(
+                                      /** Renders one selectable goal option for an ambiguous draft. @param option Goal option. @returns Selection button. */ (
+                                        option,
+                                      ) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          className={
+                                            turn.result?.kind === 'draft' &&
+                                            turn.result.draft.goalId ===
+                                              option.id
+                                              ? 'button-primary'
+                                              : 'button-secondary'
+                                          }
+                                          disabled={
+                                            turn.status !== 'ready' ||
+                                            busy ||
+                                            isExpired
+                                          }
+                                          onClick={
+                                            /** Picks the selected savings goal for this draft. @returns No value. */ () =>
+                                              pickDraftGoal(turn, option.id)
+                                          }
+                                        >
+                                          Chọn mục tiêu: {option.name}
+                                        </button>
+                                      ),
+                                    )}
+                                  </div>
+                                )}
+                              {turn.error && <p role="alert">{turn.error}</p>}
                               {turn.status === 'cancelled' ? (
                                 <p role="status">
                                   <span className="phase2-badge phase2-badge--closed">
@@ -951,6 +1140,11 @@ export function PumiConversation({
                               ledger={ledger}
                               result={turn.result}
                               token={token}
+                              onUnauthorized={
+                                /** Clears expired session when comparison API returns 401. @returns Nothing. */ () => {
+                                  void clearSession();
+                                }
+                              }
                               onUsageUpdate={
                                 /** Update remote usage count from comparison requests. @param count Updated usage count. @returns Nothing. */ (
                                   count,
@@ -1149,13 +1343,122 @@ export function PumiConversation({
                                 Mở Phân bổ để kiểm tra
                               </button>
                             )}
-                          {turn.result.kind === 'clarify' && onOpenManual && (
-                            <button
-                              className="button-secondary"
-                              onClick={onOpenManual}
-                            >
-                              Nhập giao dịch thủ công
-                            </button>
+                          {turn.result.kind === 'clarify' && (
+                            <>
+                              {turn.result.candidateWallets &&
+                                turn.result.candidateWallets.length > 0 && (
+                                  <div className="phase2-actions">
+                                    {turn.result.candidateWallets.map(
+                                      /** Renders one wallet candidate chip for clarify turns. @param option Wallet option. @returns Candidate button. */ (
+                                        option,
+                                      ) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          className="button-secondary"
+                                          disabled={busy}
+                                          onClick={
+                                            /** Rewrites composer with chosen wallet name without sending. @returns Nothing. */ () =>
+                                              pickClarifyCandidate(
+                                                turn.text,
+                                                (turn.result?.kind === 'clarify'
+                                                  ? (turn.result
+                                                      .candidateWallets ?? [])
+                                                  : []
+                                                ).map(
+                                                  /** Extracts option name. @param item Option. @returns Name. */ (
+                                                    item,
+                                                  ) => item.name,
+                                                ),
+                                                option.name,
+                                              )
+                                          }
+                                        >
+                                          Chọn ví: {option.name}
+                                        </button>
+                                      ),
+                                    )}
+                                  </div>
+                                )}
+                              {turn.result.candidatePurposes &&
+                                turn.result.candidatePurposes.length > 0 && (
+                                  <div className="phase2-actions">
+                                    {turn.result.candidatePurposes.map(
+                                      /** Renders one purpose candidate chip for clarify turns. @param option Purpose option. @returns Candidate button. */ (
+                                        option,
+                                      ) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          className="button-secondary"
+                                          disabled={busy}
+                                          onClick={
+                                            /** Rewrites composer with chosen purpose name without sending. @returns Nothing. */ () =>
+                                              pickClarifyCandidate(
+                                                turn.text,
+                                                (turn.result?.kind === 'clarify'
+                                                  ? (turn.result
+                                                      .candidatePurposes ?? [])
+                                                  : []
+                                                ).map(
+                                                  /** Extracts option name. @param item Option. @returns Name. */ (
+                                                    item,
+                                                  ) => item.name,
+                                                ),
+                                                option.name,
+                                              )
+                                          }
+                                        >
+                                          Chọn mục đích: {option.name}
+                                        </button>
+                                      ),
+                                    )}
+                                  </div>
+                                )}
+                              {turn.result.candidateGoals &&
+                                turn.result.candidateGoals.length > 0 && (
+                                  <div className="phase2-actions">
+                                    {turn.result.candidateGoals.map(
+                                      /** Renders one goal candidate chip for clarify turns. @param option Goal option. @returns Candidate button. */ (
+                                        option,
+                                      ) => (
+                                        <button
+                                          key={option.id}
+                                          type="button"
+                                          className="button-secondary"
+                                          disabled={busy}
+                                          onClick={
+                                            /** Rewrites composer with chosen goal name without sending. @returns Nothing. */ () =>
+                                              pickClarifyCandidate(
+                                                turn.text,
+                                                (turn.result?.kind === 'clarify'
+                                                  ? (turn.result
+                                                      .candidateGoals ?? [])
+                                                  : []
+                                                ).map(
+                                                  /** Extracts option name. @param item Option. @returns Name. */ (
+                                                    item,
+                                                  ) => item.name,
+                                                ),
+                                                option.name,
+                                              )
+                                          }
+                                        >
+                                          Chọn mục tiêu: {option.name}
+                                        </button>
+                                      ),
+                                    )}
+                                  </div>
+                                )}
+                              {onOpenManual && (
+                                <button
+                                  className="button-secondary"
+                                  onClick={onOpenManual}
+                                >
+                                  Nhập giao dịch thủ công
+                                </button>
+                              )}
+                            </>
                           )}
                         </>
                       )
@@ -1182,6 +1485,8 @@ export function PumiConversation({
         {mode === 'capture' && (
           <CapturePreview
             testTools={testTools}
+            disabled={quotaExhausted}
+            disabledReason="Đã hết 15 lượt Pumi hôm nay"
             onCancel={
               /** Leave capture preview. @returns Nothing. */ () =>
                 setMode('text')
@@ -1203,6 +1508,7 @@ export function PumiConversation({
             Yêu cầu của bạn
           </label>
           <textarea
+            ref={composerRef}
             id={inputId}
             rows={2}
             maxLength={500}
@@ -1236,13 +1542,19 @@ export function PumiConversation({
             <button
               type="button"
               className="pumi-attachment-button"
-              aria-label="Chụp hóa đơn"
-              title="Chụp hóa đơn"
+              aria-label={
+                quotaExhausted ? 'Đã hết 15 lượt Pumi hôm nay' : 'Chụp hóa đơn'
+              }
+              title={
+                quotaExhausted ? 'Đã hết 15 lượt Pumi hôm nay' : 'Chụp hóa đơn'
+              }
               aria-pressed={mode === 'capture'}
-              disabled={busy}
+              disabled={busy || quotaExhausted}
               onClick={
-                /** Open camera capture preview. @returns Nothing. */ () =>
-                  setMode(mode === 'capture' ? 'text' : 'capture')
+                /** Open camera capture preview. @returns Nothing. */ () => {
+                  if (quotaExhausted) return;
+                  setMode(mode === 'capture' ? 'text' : 'capture');
+                }
               }
             >
               <Icon name="camera" />
