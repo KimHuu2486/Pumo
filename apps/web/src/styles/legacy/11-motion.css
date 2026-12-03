@@ -1,0 +1,109 @@
+/* Purpose: Legacy purposeful interaction motion keyframes and transitions. */
+/* === Purposeful Interaction Motion (120-200ms, Compositor Only) === */
+.primary:active:not(:disabled),
+.button-primary:active:not(:disabled),
+.secondary:active:not(:disabled),
+.button-secondary:active:not(:disabled),
+.subtle-button:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.header-round:active,
+.account-button:active,
+.popover-more-button:active,
+.theme-option:active {
+  transform: scale(0.98);
+}
+
+.mobile-bottom-fab:active .mobile-bottom-fab-circle {
+  transform: scale(0.94);
+}
+
+dialog.dialog {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition:
+    opacity 170ms ease-out,
+    transform 170ms ease-out,
+    overlay 170ms ease-out allow-discrete,
+    display 170ms ease-out allow-discrete;
+}
+
+dialog.dialog[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  dialog.dialog[open] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+dialog.dialog.dialog-drawer {
+  transform: translateX(-18px);
+}
+
+dialog.dialog.dialog-drawer[open] {
+  transform: translateX(0);
+}
+
+@starting-style {
+  dialog.dialog.dialog-drawer[open] {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+dialog.dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 170ms ease-out,
+    overlay 170ms ease-out allow-discrete,
+    display 170ms ease-out allow-discrete;
+}
+
+dialog.dialog[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+[popover].anchored-popover {
+  opacity: 0;
+  transition:
+    opacity 150ms ease-out,
+    overlay 150ms ease-out allow-discrete,
+    display 150ms ease-out allow-discrete;
+}
+
+[popover].anchored-popover:is(:popover-open, .\:popover-open) {
+  display: block;
+  opacity: 1;
+}
+
+@starting-style {
+  [popover].anchored-popover:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+  }
+}
+
+@keyframes pumo-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.success-notice,
+.error-banner,
+.warning {
+  animation: pumo-notice-in 160ms ease-out;
+}

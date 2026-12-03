@@ -1,0 +1,169 @@
+/* Purpose: Legacy recurring, reports and notifications polish rules. */
+/* Recurring, Reports & Notifications Polish */
+.recurring-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.recurring-title-row h2 {
+  margin-bottom: 0;
+}
+
+.notification-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.notification-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.notification-body h2 {
+  margin-bottom: 0;
+}
+
+.notification-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notification-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.email-pref-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+
+.stale-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 1279px) {
+  .app-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 20px 32px;
+  }
+
+  .header-round {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-header {
+    padding: 10px 14px;
+  }
+
+  .header-controls {
+    gap: 8px;
+  }
+
+  .header-quick-label,
+  .account-name {
+    display: none;
+  }
+
+  .header-quick-add {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  .account-button {
+    padding: 3px;
+    min-height: 40px;
+  }
+
+  .notification-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .notification-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* Visual QA Polish Overrides */
+.login-page {
+  max-width: 1380px;
+  margin-inline: auto;
+}
+
+@media (max-width: 767px) {
+  .overview-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .pumi-card {
+    order: initial;
+    margin: 0;
+  }
+}
+
+.card.phase2-auth {
+  width: min(100% - 32px, 500px);
+  margin: 56px auto;
+  padding: 32px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-accent);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-auth);
+}
+
+.card.phase2-auth h1 {
+  margin: 0 0 20px;
+  color: var(--green);
+}
+
+/* Unified Seamless Canvas & Surface Harmony (No Two-Tone Split) */
+.sidebar {
+  background: var(--surface-card);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+}
+
+.login-page {
+  min-block-size: 100dvh;
+  background-color: var(--surface-bg);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.login-layout {
+  min-height: 0;
+  margin-top: 24px;
+  padding: 24px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--card-border);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-auth);
+  align-items: center;
+}
+
+.login-form-area {
+  padding-top: 0;
+}
