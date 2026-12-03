@@ -361,7 +361,7 @@ export function AccountPage({
                 <input
                   id="profile-name"
                   required
-                  maxLength={80}
+                  maxLength={100}
                   value={draft.name}
                   onChange={
                     /** Edit name. @param event Input change. @returns No value. */ (

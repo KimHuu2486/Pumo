@@ -657,7 +657,7 @@ export async function applyAccount(
   }
   if (command.type === 'account.updateProfile') {
     const name = command.name.trim();
-    if (!name || name.length > 80) return fail('Tên cần từ 1 đến 80 ký tự.');
+    if (!name || name.length > 100) return fail('Tên cần từ 1 đến 100 ký tự.');
     if ((command.phone?.length ?? 0) > 20)
       return fail('Điện thoại tối đa 20 ký tự.');
     if (command.avatar) {

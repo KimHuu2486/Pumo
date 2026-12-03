@@ -373,7 +373,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const name = requireTrimmedText(
       body.name ?? email.split('@')[0],
       'name',
-      80,
+      100,
       'Họ tên',
     );
     if (findAccountByEmail(store, email)) {
@@ -596,7 +596,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   if (method === 'PUT' && pathname === '/api/v1/identity/profile') {
     const auth = requireAuth(store, req);
     const body = await readJsonBody(req);
-    auth.account.name = requireTrimmedText(body.name, 'name', 80, 'Họ tên');
+    auth.account.name = requireTrimmedText(body.name, 'name', 100, 'Họ tên');
     sendJson(res, 200, toAccountSummary(auth.account));
     return true;
   }

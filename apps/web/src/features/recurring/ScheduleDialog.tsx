@@ -1,6 +1,10 @@
 /** Purpose: Edit an expected schedule without recording any payment. */
 import { apiMode, PostWriteRefreshError } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
+import {
+  MAX_API_MONEY_VND,
+  MAX_SANDBOX_MONEY_VND,
+} from '../../app/domain/money';
 import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
@@ -73,7 +77,7 @@ export function ScheduleDialog({
           <input
             id="schedule-name"
             required
-            maxLength={80}
+            maxLength={100}
             value={draft.name}
             onChange={
               /** Change name. @param event Input event. @returns No value. */ (
@@ -108,7 +112,7 @@ export function ScheduleDialog({
             id="schedule-amount"
             type="number"
             min={1}
-            max={999999999}
+            max={apiMode ? MAX_API_MONEY_VND : MAX_SANDBOX_MONEY_VND}
             required
             value={draft.amount}
             onChange={
