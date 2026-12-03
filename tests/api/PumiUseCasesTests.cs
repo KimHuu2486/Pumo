@@ -27,7 +27,6 @@ public sealed class PumiUseCasesTests
         public MutableTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 11, 23, 10, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime());
         public InMemoryUnitOfWork UnitOfWork { get; }
         public InMemoryDraftStore Drafts { get; } = new();
-        public InMemoryInteractionStore Interactions { get; } = new();
         public InMemoryLedgerFake Ledger { get; } = new();
         public InMemoryPlanningFake Planning { get; } = new();
         public DraftService DraftService { get; }
@@ -46,12 +45,11 @@ public sealed class PumiUseCasesTests
                     Planning.Restore(planningSnap);
                 };
             });
-            DraftService = new DraftService(Drafts, new LocalHeuristicTextRecognizer(), Clock, Interactions);
+            DraftService = new DraftService(Drafts, new LocalHeuristicTextRecognizer(), Clock);
             DraftWorkflow = new DraftWorkflow(UnitOfWork, DraftService, Ledger, Ledger, Planning);
             Assistant = new PumiAssistantService(
                 UnitOfWork,
                 Drafts,
-                Interactions,
                 DraftService,
                 new LocalHeuristicTextRecognizer(),
                 Ledger,
@@ -367,7 +365,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         fakeAi.NextIntent = new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
         fakeAi.NextNarration = "Ví Tiền mặt hiện có 9.999.000 ₫."; // Hallucinated wrong amount!
@@ -472,7 +470,7 @@ public sealed class PumiUseCasesTests
             NextIntent = new PumiAiIntentResult("transaction", 80_000, true, h.Clock.GetUtcNow().DateTime.Date == DateTime.UtcNow.Date ? null : new DateOnly(2026, 11, 23), "mua vé", "ngân hàng")
         };
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         var reqId = Guid.NewGuid();
         var first = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
@@ -516,7 +514,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // 1) Swapped total income & total expense -> must fall back to authoritative backend totals
         fakeAi.NextIntent = new PumiAiIntentResult("cashflow", FirstFrom: new DateOnly(2026, 11, 10), FirstTo: new DateOnly(2026, 11, 10));
@@ -551,7 +549,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistantWithAi = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // Gemini truncates hint to "Vietcombank" when user asked for "ví nguồn Vietcombank công ty"
         fakeAi.NextIntent = new PumiAiIntentResult("cashflow", SourceWalletHint: "Vietcombank");
@@ -607,7 +605,7 @@ public sealed class PumiUseCasesTests
                 FirstTo: new DateOnly(2026, 11, 30))
         };
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // User asks for 11/2025 while Gemini stub falsely returns open 11/2026 -> must NOT open U302 for 11/2026!
         var priorYearRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách tháng 11/2025 cho Ăn uống", default);
@@ -639,7 +637,7 @@ public sealed class PumiUseCasesTests
             NextIntent = new PumiAiIntentResult("transaction", 80_000, true, new DateOnly(2026, 11, 23), "mua vé", "ngân hàng")
         };
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         var reqId = Guid.NewGuid();
         var first = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
@@ -674,7 +672,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // 1) Synonymous phrasing ("tiền vào 200.000 ₫, tiền ra 500.000 ₫") that bypasses slot regexes MUST NOT appear in answer
         var reqSwap = Guid.NewGuid();
@@ -695,7 +693,7 @@ public sealed class PumiUseCasesTests
         var poisonedReqId = Guid.NewGuid();
         var poisonedPayload = cfRes.Answer!;
         var poisonedResp = new PumiAssistantResponse("answer", "tiền vào 200.000 ₫, tiền ra 500.000 ₫.", 0, Answer: poisonedPayload);
-        await h.Interactions.AddAsync(
+        await h.Drafts.AddInteractionAsync(
             PumiInteraction.Create(
                 UserA,
                 poisonedReqId,
@@ -753,6 +751,10 @@ public sealed class PumiUseCasesTests
     {
         private readonly List<Draft> _items = [];
         private readonly List<Draft> _pending = [];
+        private readonly List<PumiInteraction> _interactions = [];
+        private readonly List<PumiInteraction> _pendingInteractions = [];
+
+        public IReadOnlyList<PumiInteraction> Interactions => _interactions;
 
         public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct) =>
             Task.FromResult(_items.Concat(_pending).SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
@@ -769,31 +771,26 @@ public sealed class PumiUseCasesTests
             return Task.CompletedTask;
         }
 
+        public Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(_interactions.Concat(_pendingInteractions).SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+
+        public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+            Task.FromResult(_interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+
+        public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct)
+        {
+            _pendingInteractions.Add(interaction);
+            return Task.CompletedTask;
+        }
+
         public Task SaveChangesAsync(CancellationToken ct)
         {
             _items.AddRange(_pending);
             _pending.Clear();
+            _interactions.AddRange(_pendingInteractions);
+            _pendingInteractions.Clear();
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class InMemoryInteractionStore : IPumiInteractionStore
-    {
-        private readonly List<PumiInteraction> _items = [];
-
-        public Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
-            Task.FromResult(_items.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
-
-        public Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
-            Task.FromResult(_items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
-
-        public Task AddAsync(PumiInteraction interaction, CancellationToken ct)
-        {
-            _items.Add(interaction);
-            return Task.CompletedTask;
-        }
-
-        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class InMemoryLedgerFake : ILedgerQueryFacade, ILedgerCommandFacade
@@ -967,8 +964,200 @@ public sealed class PumiUseCasesTests
             LastInterpret = request;
             return Task.FromResult(NextIntent);
         }
+    }
 
-        public Task<string> NarrateAsync(PumiAiNarrateRequest request, CancellationToken ct) =>
-            Task.FromResult(NextNarration);
+    private static readonly byte[] SampleReceiptPng = [1, 2, 3, 4];
+    private static readonly byte[] AlternateReceiptPng = [5, 6, 7, 8];
+    private static readonly byte[] OverQuotaReceiptPng = [9, 9, 9];
+
+    [Fact]
+    public async Task NFR07_RejectedReceiptConsumesOneQuotaReplaysWithoutAiAndConcurrentBurstCannotExceedFifteen()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var failingCalls = 0;
+        var unreadableReceipts = new CallbackReceiptRecognizer((_, _, _) =>
+        {
+            Interlocked.Increment(ref failingCalls);
+            throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng. Vui lòng chọn ảnh rõ hơn hoặc nhập thủ công.");
+        });
+
+        var reqId = Guid.NewGuid();
+        var err1 = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", SampleReceiptPng, unreadableReceipts, default));
+        Assert.Contains("Không đọc được", err1.Message, StringComparison.Ordinal);
+        Assert.Equal(1, failingCalls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        var err2 = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", SampleReceiptPng, unreadableReceipts, default));
+        Assert.Equal(err1.Message, err2.Message);
+        Assert.Equal(1, failingCalls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        for (var i = 0; i < 13; i++)
+        {
+            var payload = new[] { (byte)i };
+            await Assert.ThrowsAsync<DraftRuleException>(() =>
+                h.DraftWorkflow.RecognizeReceiptAsync(user, Guid.NewGuid(), "image/png", payload, unreadableReceipts, default));
+        }
+
+        Assert.Equal(14, await h.DraftService.CountTodayAsync(user, default));
+        Assert.Equal(14, failingCalls);
+
+        var aiCalls = 0;
+        var slowAi = new DelayedAiStub(async ct =>
+        {
+            Interlocked.Increment(ref aiCalls);
+            await Task.Delay(15, ct);
+            return new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
+        });
+        var gatedAssistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, slowAi);
+
+        var burstTasks = Enumerable.Range(0, 12)
+            .Select(i => Task.Run(async () =>
+            {
+                try
+                {
+                    await gatedAssistant.QueryAsync(user, Guid.NewGuid(), $"Ví Tiền mặt còn bao nhiêu? #{i}", default);
+                    return true;
+                }
+                catch (DraftRuleException)
+                {
+                    return false;
+                }
+            }))
+            .ToArray();
+
+        var outcomes = await Task.WhenAll(burstTasks);
+        Assert.Equal(1, outcomes.Count(ok => ok));
+        Assert.Equal(11, outcomes.Count(ok => !ok));
+        Assert.Equal(1, aiCalls);
+        Assert.Equal(15, await h.DraftService.CountTodayAsync(user, default));
+
+        await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, Guid.NewGuid(), "image/png", OverQuotaReceiptPng, unreadableReceipts, default));
+        Assert.Equal(14, failingCalls);
+    }
+
+    [Fact]
+    public async Task NFR07_RejectedRequestIdReusedWithDifferentContentIsRejectedWithoutConsumingQuota()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var calls = 0;
+        var unreadableReceipts = new CallbackReceiptRecognizer((_, _, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng. Vui lòng chọn ảnh rõ hơn hoặc nhập thủ công.");
+        });
+
+        var reqId = Guid.NewGuid();
+        await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", SampleReceiptPng, unreadableReceipts, default));
+        Assert.Equal(1, calls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        var mismatch = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", AlternateReceiptPng, unreadableReceipts, default));
+        Assert.Contains("Mã yêu cầu đã được dùng với nội dung khác.", mismatch.Message, StringComparison.Ordinal);
+        Assert.Equal(1, calls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+    }
+
+    [Fact]
+    public async Task NFR07_QuotaGateCountsEachUserIndependently()
+    {
+        var h = new TestHarness();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(userA, "Tiền mặt", 500_000, "cash");
+        h.Ledger.AddSourceWallet(userB, "Tiền mặt", 500_000, "cash");
+
+        var unreadableReceipts = new CallbackReceiptRecognizer((_, _, _) =>
+            throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng."));
+
+        for (var i = 0; i < 13; i++)
+        {
+            await Assert.ThrowsAsync<DraftRuleException>(() =>
+                h.DraftWorkflow.RecognizeReceiptAsync(userA, Guid.NewGuid(), "image/png", [(byte)(i + 1)], unreadableReceipts, default));
+        }
+
+        await h.Assistant.QueryAsync(userA, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu?", default);
+        await h.Assistant.QueryAsync(userA, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu?", default);
+        Assert.Equal(15, await h.DraftService.CountTodayAsync(userA, default));
+
+        var userBTasks = Enumerable.Range(0, 5)
+            .Select(i => Task.Run(() => h.Assistant.QueryAsync(userB, Guid.NewGuid(), $"Ví Tiền mặt còn bao nhiêu? #{i}", default)))
+            .ToArray();
+
+        var results = await Task.WhenAll(userBTasks);
+        Assert.Equal(5, results.Length);
+        Assert.All(results, r => Assert.Equal("answer", r.Kind));
+        Assert.Equal(5, await h.DraftService.CountTodayAsync(userB, default));
+        Assert.Equal(15, await h.DraftService.CountTodayAsync(userA, default));
+    }
+
+    [Fact]
+    public async Task NFR07_CancelledWaiterReleasesQuotaGate()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var enteredFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callIndex = 0;
+
+        var blockingAi = new DelayedAiStub(async ct =>
+        {
+            var idx = Interlocked.Increment(ref callIndex);
+            if (idx == 1)
+            {
+                enteredFirst.TrySetResult();
+                await releaseFirst.Task.WaitAsync(ct);
+            }
+
+            return new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
+        });
+
+        var gatedAssistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, blockingAi);
+
+        var req1Task = Task.Run(() => gatedAssistant.QueryAsync(user, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu? 1", default));
+        await enteredFirst.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var cts = new CancellationTokenSource();
+        var req2Task = Task.Run(() => gatedAssistant.QueryAsync(user, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu? 2", cts.Token));
+        await Task.Delay(50);
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => req2Task);
+
+        releaseFirst.TrySetResult();
+        await req1Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var req3Task = gatedAssistant.QueryAsync(user, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu? 3", default);
+        var completed = await Task.WhenAny(req3Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(req3Task, completed);
+        Assert.Equal("answer", (await req3Task).Kind);
+    }
+
+    private sealed class CallbackReceiptRecognizer(
+        Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
+    {
+        public Task<ReceiptRecognition> RecognizeReceiptAsync(string mime, byte[] bytes, CancellationToken ct) =>
+            callback(mime, bytes, ct);
+    }
+
+    private sealed class DelayedAiStub(Func<CancellationToken, Task<PumiAiIntentResult>> callback) : IPumiAssistantAi
+    {
+        public Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct) =>
+            callback(ct);
     }
 }

@@ -1,11 +1,16 @@
-// Purpose: Implement Gemini HTTP adapter for Vietnamese transaction text, receipt OCR extraction and minimal-data assistant phrasing.
+// Purpose: Implement Gemini HTTP adapter for Vietnamese transaction text, receipt OCR extraction and structured intent classification.
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
+using Pumo.BuildingBlocks.Infrastructure;
+using Pumo.Shared.Validation;
 
 namespace Pumo.Pumi;
 
-internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, IReceiptRecognizer, IPumiAssistantAi
+internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer>? logger = null) : IPumiTextRecognizer, IReceiptRecognizer, IPumiAssistantAi
 {
     private static readonly string[] AcceptedDateFormats = ["yyyy-MM-dd", "dd/MM/yyyy", "dd-MM-yyyy"];
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -47,18 +52,12 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
         }
 
         var parsedDate = ParseReceiptDate(raw.Date);
-        var merchant = string.IsNullOrWhiteSpace(raw.Merchant) ? null : raw.Merchant.Trim();
-        if (merchant?.Length > 200)
-        {
-            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-        }
-
-        if (raw.Unreadable == true || (raw.AmountVnd is null && parsedDate is null && merchant is null))
+        if (raw.Unreadable == true || (raw.AmountVnd is null && parsedDate is null && raw.Merchant is null))
         {
             throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng. Vui lòng chọn ảnh rõ hơn hoặc nhập thủ công.");
         }
 
-        return new ReceiptRecognition(raw.AmountVnd, raw.IsExpense, parsedDate, merchant);
+        return new ReceiptRecognition(raw.AmountVnd, raw.IsExpense, parsedDate, raw.Merchant);
     }
 
     public async Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct)
@@ -99,7 +98,7 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             {
                 responseMimeType = "application/json",
                 temperature = 0,
-                maxOutputTokens = 512,
+                maxOutputTokens = 1024,
                 responseSchema = new
                 {
                     type = "OBJECT",
@@ -129,22 +128,24 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             var raw = JsonSerializer.Deserialize<RawAssistantIntent>(jsonText, JsonOptions);
             if (raw is not null && !string.IsNullOrWhiteSpace(raw.Intent))
             {
-                var amount = raw.AmountVnd is > 0 and <= 9007199254740991 ? raw.AmountVnd : null;
-                var note = string.IsNullOrWhiteSpace(raw.Note) ? null : raw.Note.Trim();
-                if (note?.Length > 200) note = note[..200];
+                var amount = raw.AmountVnd is > 0 and <= InputRules.MaxVnd ? raw.AmountVnd : null;
+                var note = CapText(raw.Note, 200);
+                var sourceHint = CapText(raw.SourceWalletHint, 120);
+                var purposeOrGoalHint = CapText(raw.PurposeOrGoalHint, 120);
+                var clarifyReason = CapText(raw.ClarifyReason, 300);
                 return new PumiAiIntentResult(
                     raw.Intent.Trim().ToLowerInvariant(),
                     amount,
                     raw.IsExpense,
                     ParseReceiptDate(raw.OccurredDate),
                     note,
-                    string.IsNullOrWhiteSpace(raw.SourceWalletHint) ? null : raw.SourceWalletHint.Trim(),
-                    string.IsNullOrWhiteSpace(raw.PurposeOrGoalHint) ? null : raw.PurposeOrGoalHint.Trim(),
+                    sourceHint,
+                    purposeOrGoalHint,
                     ParseReceiptDate(raw.FirstFrom),
                     ParseReceiptDate(raw.FirstTo),
                     ParseReceiptDate(raw.SecondFrom),
                     ParseReceiptDate(raw.SecondTo),
-                    string.IsNullOrWhiteSpace(raw.ClarifyReason) ? null : raw.ClarifyReason.Trim());
+                    clarifyReason);
             }
         }
         catch (JsonException)
@@ -154,56 +155,10 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
         throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
     }
 
-    public async Task<string> NarrateAsync(PumiAiNarrateRequest request, CancellationToken ct)
-    {
-        var payload = JsonSerializer.Serialize(new
-        {
-            intent = request.Intent,
-            userPrompt = request.UserPrompt,
-            maxSuggestedAmountVnd = request.MaxSuggestedAmountVnd,
-            facts = JsonDocument.Parse(request.BackendFactsJson).RootElement
-        }, JsonOptions);
-
-        var body = new
-        {
-            systemInstruction = new
-            {
-                parts = new[]
-                {
-                    new
-                    {
-                        text =
-                            "Summarize the backend-computed financial facts in clear, concise Vietnamese. " +
-                            "Use ONLY the provided numbers, dates, wallet names, and status notes. " +
-                            "Never invent numbers, never divide by zero, never replace unknown/null values with 0, " +
-                            "and never suggest an amount above maxSuggestedAmountVnd."
-                    }
-                }
-            },
-            contents = new[] { new { parts = new[] { new { text = payload } } } },
-            generationConfig = new
-            {
-                temperature = 0,
-                maxOutputTokens = 1024
-            }
-        };
-
-        var text = await SendGeminiAsync(body, ct);
-        return string.IsNullOrWhiteSpace(text)
-            ? throw new DraftRuleException("Gemini không trả về nội dung phản hồi.")
-            : text.Trim();
-    }
-
     private async Task<ReceiptRecognition> GenerateReceiptOrTextAsync(object part, CancellationToken ct)
     {
         var raw = await GenerateRawReceiptAsync(part, ct);
-        var merchant = string.IsNullOrWhiteSpace(raw.Merchant) ? null : raw.Merchant.Trim();
-        if (merchant?.Length > 200)
-        {
-            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-        }
-
-        return new ReceiptRecognition(raw.AmountVnd, raw.IsExpense, ParseReceiptDate(raw.Date), merchant);
+        return new ReceiptRecognition(raw.AmountVnd, raw.IsExpense, ParseReceiptDate(raw.Date), raw.Merchant);
     }
 
     private async Task<RawReceiptRecognition> GenerateRawReceiptAsync(object part, CancellationToken ct)
@@ -231,7 +186,7 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             {
                 responseMimeType = "application/json",
                 temperature = 0,
-                maxOutputTokens = 512,
+                maxOutputTokens = 1024,
                 responseSchema = new
                 {
                     type = "OBJECT",
@@ -249,11 +204,15 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
             }
         };
 
-        var text = await SendGeminiAsync(request, ct);
+        return ParseCandidateJson(await SendGeminiAsync(request, ct));
+    }
+
+    private static RawReceiptRecognition ParseCandidateJson(string text)
+    {
         try
         {
             if (JsonSerializer.Deserialize<RawReceiptRecognition>(text, JsonOptions) is { } raw &&
-                raw.AmountVnd is not (<= 0 or > 9007199254740991))
+                raw.AmountVnd is not (<= 0 or > InputRules.MaxVnd))
             {
                 var merchant = string.IsNullOrWhiteSpace(raw.Merchant) ? null : raw.Merchant.Trim();
                 if (merchant?.Length > 200)
@@ -273,31 +232,60 @@ internal sealed class GeminiRecognizer(HttpClient http) : IPumiTextRecognizer, I
 
     private async Task<string> SendGeminiAsync(object request, CancellationToken ct)
     {
-        using var response = await http.PostAsJsonAsync("", request, ct);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        try
         {
-            throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.");
+            response = await http.PostAsJsonAsync("", request, ct);
+        }
+        catch (Exception error) when (error is TimeoutRejectedException or BrokenCircuitException)
+        {
+            logger?.LogWarning(error, "Gemini API request timed out or tripped circuit breaker.");
+            throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.", error);
         }
 
-        using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
-        if (body is null || !body.RootElement.TryGetProperty("candidates", out var candidates) ||
-            candidates.GetArrayLength() == 0 || !candidates[0].TryGetProperty("content", out var content) ||
-            !content.TryGetProperty("parts", out var parts))
+        using (response)
         {
-            throw new DraftRuleException("Gemini không trả về kết quả nhận diện.");
+            if (!response.IsSuccessStatusCode)
+            {
+                var excerpt = await HttpResponseErrorReader.ReadExcerptAsync(response, ct);
+                logger?.LogWarning(
+                    "Gemini API returned HTTP {StatusCode}{Excerpt}",
+                    (int)response.StatusCode,
+                    excerpt);
+                throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.");
+            }
+
+            using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            if (body is null || !body.RootElement.TryGetProperty("candidates", out var candidates) ||
+                candidates.GetArrayLength() == 0 || !candidates[0].TryGetProperty("content", out var content) ||
+                !content.TryGetProperty("parts", out var parts))
+            {
+                throw new DraftRuleException("Gemini không trả về kết quả nhận diện.");
+            }
+
+            var message = parts.EnumerateArray().LastOrDefault(p => p.TryGetProperty("text", out _) &&
+                !(p.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True));
+
+            if (message.ValueKind != JsonValueKind.Object ||
+                !message.TryGetProperty("text", out var textProp) ||
+                textProp.ValueKind != JsonValueKind.String)
+            {
+                throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
+            }
+
+            return textProp.GetString() ?? "";
+        }
+    }
+
+    private static string? CapText(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
         }
 
-        var message = parts.EnumerateArray().LastOrDefault(p => p.TryGetProperty("text", out _) &&
-            !(p.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True));
-
-        if (message.ValueKind != JsonValueKind.Object ||
-            !message.TryGetProperty("text", out var textProp) ||
-            textProp.ValueKind != JsonValueKind.String)
-        {
-            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-        }
-
-        return textProp.GetString() ?? "";
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
     private static DateOnly? ParseReceiptDate(string? rawDate)
