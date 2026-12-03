@@ -138,6 +138,20 @@ async function handleMockControlRoutes(store, req, res, url, webhookKey) {
     return true;
   }
 
+  if (method === 'POST' && pathname === '/__mock/clock') {
+    const body = await readJsonBody(req, true);
+    const parsedMs =
+      typeof body.now === 'string' && body.now.trim()
+        ? Date.parse(body.now)
+        : Number.NaN;
+    if (!Number.isFinite(parsedMs)) {
+      throw new MockHttpError(400, 'Thời gian giả lập không hợp lệ.');
+    }
+    store.fixedNowMs = parsedMs;
+    sendJson(res, 200, { now: store.nowIso(), today: store.todayDate() });
+    return true;
+  }
+
   if (method === 'POST' && pathname === '/__mock/faults') {
     const body = await readJsonBody(req, true);
     if (body.clear) {

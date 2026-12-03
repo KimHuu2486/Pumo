@@ -755,7 +755,7 @@ export async function handlePlanningRoutes(store, req, res, url) {
         goal.spentVnd -= entry.amountVnd;
         user.goalExpenses.delete(entry.id);
         entry.isDeleted = true;
-        unlinkOccurrencesForTransaction(user, entry.id);
+        unlinkOccurrencesForTransaction(store, auth.userId, entry.id);
         evaluateFinancialNotifications(store, auth.userId);
         sendNoContent(res);
         return true;
@@ -955,6 +955,23 @@ export async function handlePlanningRoutes(store, req, res, url) {
       }
       goal.savedVnd = 0;
       goal.status = targetStatus;
+      // THUC-BUG-02: Mirror GoalClosedEvent handler in Recurring — clear requiredGoalId on schedules and future pending occurrences (dueOn > today).
+      const today = store.todayDate();
+      for (const schedule of user.schedules) {
+        if (schedule.requiredGoalId === goal.id) {
+          schedule.requiredGoalId = null;
+        }
+      }
+      for (const occ of user.occurrences) {
+        if (
+          occ.requiredGoalId === goal.id &&
+          !occ.isSkipped &&
+          !occ.transactionId &&
+          occ.dueOn > today
+        ) {
+          occ.requiredGoalId = null;
+        }
+      }
       evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toGoalSummary(goal));
       return true;
