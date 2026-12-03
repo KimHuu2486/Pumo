@@ -1,0 +1,107 @@
+/** Purpose: Provide pure formatting, query parsing and provider mapping helpers for wallet workflows. */
+import type { ApiXePayAccountDto } from '../../app/adapters/http/ledger-api';
+import type { LedgerSource } from '../../app/models/index';
+import type { Dialog, LinkAccountOption } from './wallet-types';
+
+/** Handles failure message for the current view.
+ * @param failure Error raised by the operation.
+ * @returns Computed text.
+ */
+export function failureMessage(failure: unknown): string {
+  return failure instanceof Error
+    ? failure.message
+    : 'Chưa thể lưu. Dữ liệu được giữ nguyên; hãy thử lại.';
+}
+
+/** Handles source type label for the current view.
+ * @param type Operation or record type.
+ * @returns Computed text.
+ */
+export function sourceTypeLabel(type: LedgerSource['sourceType']): string {
+  return type === 'cash'
+    ? 'Tiền mặt'
+    : type === 'bank'
+      ? 'Ngân hàng'
+      : 'Ví điện tử';
+}
+
+/** Handles dialog title for the current view.
+ * @param dialog Dialog to open.
+ * @returns Computed text.
+ */
+export function dialogTitle(dialog: Dialog): string {
+  if (dialog.kind === 'source')
+    return dialog.wallet ? 'Sửa ví nguồn' : 'Tạo ví nguồn';
+  if (dialog.kind === 'purpose')
+    return dialog.wallet ? 'Sửa ví mục đích' : 'Tạo ví mục đích';
+  if (dialog.kind === 'customize') return 'Tùy chỉnh giao diện ví';
+  if (dialog.kind === 'link') return 'Liên kết tài khoản ngân hàng / ví';
+  if (dialog.kind === 'transfer') return 'Chuyển tiền giữa hai ví';
+  if (dialog.kind === 'transaction') return 'Chi tiết & chỉnh sửa giao dịch';
+  if (dialog.kind === 'classify') return 'Phân loại giao dịch đồng bộ';
+  return dialog.kind === 'income' ? 'Ghi khoản thu' : 'Ghi khoản chi';
+}
+
+/** Maps a bank provider account snapshot into a wallet link option.
+ * @param provider Provider identifier (`sepay` or `xepay`).
+ * @param row Raw account snapshot from the API.
+ * @returns Normalized link account option.
+ */
+export function mapProviderAccount(
+  provider: 'sepay' | 'xepay',
+  row: ApiXePayAccountDto,
+): LinkAccountOption {
+  return {
+    id: row.id,
+    name: row.name,
+    balance: row.balanceVnd,
+    sourceType:
+      provider === 'xepay' &&
+      ['nono', 'zolapay', 'shopipay'].includes(row.id.split('-')[0] ?? '')
+        ? 'ewallet'
+        : 'bank',
+    hasAuthoritativeBalance:
+      provider === 'sepay' ? false : (row.hasAuthoritativeBalance ?? true),
+  };
+}
+
+/** Parses a non-negative whole-VND initial balance entered during wallet link initialization.
+ * @param raw Raw text entered by the user.
+ * @returns Non-negative integer VND or null when invalid.
+ */
+export function parseInitialLinkBalance(raw: string): number | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (!/^(?:\d+|[1-9]\d{0,2}(?:[.,]\d{3})+)$/.test(cleaned)) return null;
+  const value = Number(cleaned.replaceAll('.', '').replaceAll(',', ''));
+  if (!Number.isSafeInteger(value) || value < 0 || value > 999_999_999_999) {
+    return null;
+  }
+  return value;
+}
+
+/** Handles wallet icon for the current view.
+ * @param icon Icon to display.
+ * @returns Computed text.
+ */
+export function walletIcon(icon: string): string {
+  const names: Record<string, string> = {
+    food: 'fork',
+    shopping: 'layers',
+    home: 'house',
+    travel: 'car',
+    bank: 'bank',
+    cash: 'cash',
+    ewallet: 'ewallet',
+    target: 'target',
+  };
+  return names[icon] ?? 'wallet';
+}
+
+/** Handles transaction id from query for the current view.
+ * @param query Query used by this operation.
+ * @returns Computed text.
+ */
+export function transactionIdFromQuery(query?: URLSearchParams): string {
+  return query?.get('transactionId') ?? '';
+}
