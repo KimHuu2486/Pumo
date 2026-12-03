@@ -514,6 +514,24 @@ function buildComparison(
   const scopeLabel =
     scopeParts.length > 0 ? scopeParts.join(' · ') : 'Tất cả ví';
 
+  const incompleteWallets = user.sourceWallets.filter(
+    /** Checks scoped non-deleted wallets awaiting reconciliation. @param w Source wallet. @returns Match flag. */ (
+      w,
+    ) =>
+      !w.deletedAt &&
+      (!sourceWalletId || w.id === sourceWalletId) &&
+      Boolean(w.awaitingReconciliation),
+  );
+  const hasIncompleteData = incompleteWallets.length > 0;
+  const incompleteReason = hasIncompleteData
+    ? `Ví ${incompleteWallets
+        .map(
+          /** Extracts wallet name. @param w Wallet. @returns Name. */ (w) =>
+            w.name,
+        )
+        .join(', ')} đang chờ đối soát nên số liệu chi tiêu có thể chưa đầy đủ.`
+    : null;
+
   const compare = {
     firstFrom,
     firstTo,
@@ -529,8 +547,8 @@ function buildComparison(
     baseIsZero,
     unclassifiedExpenseVnd,
     goalExpenseVnd,
-    hasIncompleteData: false,
-    incompleteReason: null,
+    hasIncompleteData,
+    incompleteReason,
     contributions,
   };
 
@@ -756,7 +774,9 @@ function buildBudgetSuggestionResponse(
   const target = matchedPurpose ?? activePurposes[0];
   let confirmedBalance = 0;
   for (const w of activeSources) {
-    if (!w.excludeBalanceUntil) confirmedBalance += w.balanceVnd;
+    if (!w.excludeBalanceUntil && !w.awaitingReconciliation) {
+      confirmedBalance += w.balanceVnd;
+    }
   }
   let reserved = 0;
   for (const g of user.goals) {
@@ -774,6 +794,7 @@ function buildBudgetSuggestionResponse(
     }
   }
   let remainingSum = 0;
+  const purposeLines = [];
   for (const p of activePurposes) {
     const allocated = allocMap.get(p.id) ?? 0;
     let spent = 0;
@@ -792,31 +813,81 @@ function buildBudgetSuggestionResponse(
         }
       }
     }
-    remainingSum += Math.max(0, allocated - spent);
+    const remaining = allocated - spent;
+    purposeLines.push({
+      purposeId: p.id,
+      name: p.name,
+      allocated,
+      spent,
+      remaining,
+    });
+    remainingSum += Math.max(0, remaining);
   }
   const unallocated = Math.max(0, confirmedBalance - remainingSum - reserved);
   const shortfall = Math.max(0, remainingSum + reserved - confirmedBalance);
-  const canApply = Boolean(
-    target && period && shortfall === 0 && unallocated > 0,
-  );
-  const suggestedAmount = canApply ? Math.min(200_000, unallocated) : null;
+  const periodEndInclusive = period
+    ? new Date(
+        new Date(`${period.endOnExclusive}T00:00:00Z`).getTime() - 86_400_000,
+      )
+        .toISOString()
+        .slice(0, 10)
+    : null;
+
+  let canApply = false;
+  let actionKind = null;
+  let fromPurposeId = null;
+  let fromPurposeName = null;
+  let suggestedAmount = null;
+  let message = '';
+
+  if (target && period && shortfall === 0 && unallocated > 0) {
+    suggestedAmount = Math.min(200_000, unallocated);
+    canApply = suggestedAmount > 0;
+    actionKind = 'allocate';
+    message = `Gợi ý phân bổ ${formatVnd(suggestedAmount)} từ tiền chưa phân bổ (${formatVnd(unallocated)}) sang ${target.name}. Mở Phân bổ để kiểm tra và xác nhận.`;
+  } else if (target && period && shortfall === 0 && unallocated === 0) {
+    const donor = purposeLines
+      .filter(
+        /** Finds donor purposes with positive remaining balance. @param line Purpose line. @returns Match flag. */ (
+          line,
+        ) => line.purposeId !== target.id && line.remaining > 0,
+      )
+      .sort(
+        /** Sorts donors by highest remaining balance. @param a First line. @param b Second line. @returns Sort order. */ (
+          a,
+          b,
+        ) => b.remaining - a.remaining,
+      )[0];
+    if (donor) {
+      suggestedAmount = Math.min(200_000, donor.remaining);
+      canApply = suggestedAmount > 0;
+      actionKind = 'transfer';
+      fromPurposeId = donor.purposeId;
+      fromPurposeName = donor.name;
+      message = `Tiền chưa phân bổ bằng 0 ₫. Gợi ý điều chuyển ${formatVnd(suggestedAmount)} từ phần chưa chi của ${donor.name} sang ${target.name}.`;
+    } else {
+      message =
+        'Tiền chưa phân bổ bằng 0 ₫ và các ví mục đích khác không còn phần chưa chi khả dụng để điều chuyển.';
+    }
+  } else {
+    message = `Chưa thể đề xuất cấp thêm (${shortfall > 0 ? `đang thiếu ${formatVnd(shortfall)}` : 'tiền chưa phân bổ bằng 0 ₫'}).`;
+  }
+
   return {
     kind: 'suggestion',
-    message: canApply
-      ? `Gợi ý phân bổ ${formatVnd(suggestedAmount)} từ tiền chưa phân bổ (${formatVnd(unallocated)}) sang ${target.name}. Mở Phân bổ để kiểm tra và xác nhận.`
-      : `Chưa thể đề xuất cấp thêm (${shortfall > 0 ? `đang thiếu ${formatVnd(shortfall)}` : 'tiền chưa phân bổ bằng 0 ₫'}).`,
+    message,
     usageToday: currentCount + 1,
     suggestion: {
       periodId: period?.id ?? null,
       periodStart: period?.startOn ?? null,
-      periodEnd: period?.endOnExclusive ?? null,
+      periodEnd: periodEndInclusive,
       confirmedBalanceVnd: confirmedBalance,
       availableUnallocatedVnd: unallocated,
       shortfallVnd: shortfall,
       canApply,
-      actionKind: canApply ? 'allocate' : null,
-      fromPurposeId: null,
-      fromPurposeName: null,
+      actionKind,
+      fromPurposeId,
+      fromPurposeName,
       targetPurposeId: target?.id ?? null,
       targetPurposeName: target?.name ?? null,
       suggestedAmountVnd: suggestedAmount,
@@ -1155,6 +1226,8 @@ export async function handlePumiRoutes(store, req, res, url) {
           const to = dateScope.to ?? today;
           let inc = 0;
           let exp = 0;
+          let unclassifiedExpenseVnd = 0;
+          let goalExpenseVnd = 0;
           for (const e of user.entries) {
             const day = e.occurredAt.slice(0, 10);
             if (
@@ -1165,10 +1238,38 @@ export async function handlePumiRoutes(store, req, res, url) {
               (!matchedSource || e.sourceWalletId === matchedSource.id) &&
               (!matchedPurpose || e.purposeWalletId === matchedPurpose.id)
             ) {
-              if (e.isExpense) exp += e.amountVnd;
-              else inc += e.amountVnd;
+              if (e.isExpense) {
+                exp += e.amountVnd;
+                if (!e.purposeWalletId && !e.goalId) {
+                  unclassifiedExpenseVnd += e.amountVnd;
+                }
+                if (e.goalId) {
+                  goalExpenseVnd += e.amountVnd;
+                }
+              } else {
+                inc += e.amountVnd;
+              }
             }
           }
+          const uncertainWallets = activeSources.filter(
+            /** Checks scoped active wallets awaiting reconciliation. @param w Wallet. @returns Match flag. */ (
+              w,
+            ) =>
+              (!matchedSource || w.id === matchedSource.id) &&
+              Boolean(w.awaitingReconciliation),
+          );
+          const hasUnknownData = uncertainWallets.length > 0;
+          const unknownReason = hasUnknownData
+            ? `Ví ${uncertainWallets
+                .map(
+                  /** Extracts wallet name. @param w Wallet. @returns Name. */ (
+                    w,
+                  ) => w.name,
+                )
+                .join(
+                  ', ',
+                )} đang chờ đối soát nên dữ liệu đồng bộ có thể chưa đầy đủ.`
+            : null;
           const scopeParts = [];
           if (matchedSource) scopeParts.push(`Ví nguồn ${matchedSource.name}`);
           if (matchedPurpose)
@@ -1186,10 +1287,10 @@ export async function handlePumiRoutes(store, req, res, url) {
               endOnInclusive: to,
               totalIncomeVnd: inc,
               totalExpenseVnd: exp,
-              unclassifiedExpenseVnd: 0,
-              goalExpenseVnd: 0,
-              hasUnknownData: false,
-              unknownReason: null,
+              unclassifiedExpenseVnd,
+              goalExpenseVnd,
+              hasUnknownData,
+              unknownReason,
               wallets: [],
             },
           };
