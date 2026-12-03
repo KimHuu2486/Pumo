@@ -107,6 +107,8 @@ public sealed class BudgetPlanProcessor(
 
                 var remainingAvailable = ComputeRemainingAvailable();
                 var stagedChanges = false;
+                // FR-3-01: once an item is short, every lower-priority item receives 0.
+                var exhausted = false;
 
                 foreach (var rule in autoRules)
                 {
@@ -129,7 +131,18 @@ public sealed class BudgetPlanProcessor(
                         planned = remainingNeed <= 0 ? 0L : (long)Int128.Min(planned, remainingNeed);
                     }
 
-                    var granted = Math.Min(planned, remainingAvailable);
+                    // BUG-10 (#118): early-period spending already reduced the balance, so the part of it not yet
+                    // covered by an allocation can be funded too: the cap is remainingAvailable + uncovered spending.
+                    var uncoveredSpent = rule.TargetType == "purpose"
+                        ? Math.Max(0L, spent.GetValueOrDefault(rule.TargetId) - allocatedByPurpose.GetValueOrDefault(rule.TargetId))
+                        : 0L;
+                    var fundable = (long)Int128.Min((Int128)remainingAvailable + uncoveredSpent, long.MaxValue);
+                    var granted = exhausted ? 0L : Math.Min(planned, fundable);
+                    if (granted < planned)
+                    {
+                        exhausted = true;
+                    }
+
                     var requestId = Guid.NewGuid();
                     if (granted > 0 && rule.TargetType == "purpose")
                     {

@@ -128,7 +128,7 @@ internal sealed class BudgetPlanRuleInputValidator : AbstractValidator<BudgetPla
     {
         RuleFor(item => item.TargetId).NotEmpty();
         RuleFor(item => item.TargetType).Must(type => type is "purpose" or "goal");
-        RuleFor(item => item.Amount).InclusiveBetween(0, 999_999_999);
+        RuleFor(item => item.Amount).InclusiveBetween(0, InputRules.MaxVnd);
         RuleFor(item => item.Priority).GreaterThanOrEqualTo(0);
     }
 }

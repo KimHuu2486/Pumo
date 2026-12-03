@@ -1145,7 +1145,7 @@ export function PlanningWorkspace({
                   id="goal-name"
                   name="name"
                   autoFocus
-                  maxLength={80}
+                  maxLength={apiMode ? 100 : 80}
                   value={draft.name}
                   onChange={change}
                   placeholder="Ví dụ: Quỹ dự phòng, Du lịch Đà Lạt…"

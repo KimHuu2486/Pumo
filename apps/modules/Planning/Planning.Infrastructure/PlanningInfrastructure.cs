@@ -69,8 +69,13 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Distinct()
             .ToListAsync(ct);
 
-    public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct) =>
-        db.Periods.AnyAsync(x => x.UserId == userId && x.StartOn <= today && x.EndOnExclusive > effectiveFrom, ct);
+    public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct)
+    {
+        // BUG-19 (#118): besides the open period, a future manual period that already covers effectiveFrom
+        // also collides with the new plan version.
+        var latestStart = effectiveFrom > today ? effectiveFrom : today;
+        return db.Periods.AnyAsync(x => x.UserId == userId && x.StartOn <= latestStart && x.EndOnExclusive > effectiveFrom, ct);
+    }
 
     public async Task UpsertFuturePlanVersionAsync(
         Guid userId,
@@ -282,6 +287,8 @@ public static class PlanningModule
         services.AddScoped<BudgetPlanProcessor>();
         services.AddScoped<PlanningWorkflow>();
         services.AddScoped<IIntegrationEventHandler<PurposeWalletPausedEvent>, ReclaimAllocationOnPurposePausedHandler>();
+        // Reclaim paused purpose remainders before notifications evaluate the resulting budget (BUG-13).
+        services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, ReclaimPausedPurposeRemainderHandler>();
         services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, FinancialNotificationEventHandler>();
         services.AddHostedService<BudgetPlanWorker>();
         return services;

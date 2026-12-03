@@ -45,10 +45,26 @@ public sealed class PlanningWorkflow(
     public async Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default)
     {
         var end = PlanningService.PeriodEnd(startOn, cycle);
+
+        // BUG-11 (#118): never swallow the requested startOn/cycle. A period starting on the same day is an
+        // idempotent retry (a plan may shorten its end before the next plan or manual period); any other overlap
+        // with an existing period is rejected with 422.
+        var overlapping = (await planning.ListPeriodsAsync(ownerId, ct))
+            .FirstOrDefault(p => p.StartOn < end && startOn < p.EndOnExclusive);
+        if (overlapping is not null)
+        {
+            return overlapping.StartOn == startOn
+                ? overlapping
+                : throw new PlanningRuleException("Khoảng ngày trùng với kỳ ngân sách đã có.");
+        }
+
         if (startOn <= processor.Today && processor.Today < end &&
             await processor.ProcessAsync(ownerId, ct) is { } current)
         {
-            return current;
+            return current.StartOn == startOn
+                ? current
+                : throw new PlanningRuleException(
+                    $"Kế hoạch ngân sách đã mở kỳ {current.StartOn:dd/MM/yyyy} – {current.EndOnExclusive.AddDays(-1):dd/MM/yyyy}; khoảng ngày yêu cầu bị trùng.");
         }
 
         return await unitOfWork.ExecuteInTransactionAsync(async token =>
