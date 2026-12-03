@@ -1175,6 +1175,10 @@ export async function handlePumiRoutes(store, req, res, url) {
         }
       }
     } else if (/còn bao nhiêu|số dư|còn lại/iu.test(lower)) {
+      const allPurposesRequested =
+        /(?:tất\s*cả|các|toàn\s*bộ|mọi|từng)\s+(?:ví\s+)?(?:mục\s*đích|hạng\s*mục)/iu.test(
+          lower,
+        );
       const matched = [];
       for (const w of activeSources) {
         if (
@@ -1185,9 +1189,117 @@ export async function handlePumiRoutes(store, req, res, url) {
         }
       }
       const explicitBalanceWallet =
+        !allPurposesRequested &&
         !/(?:tất cả|các)\s+ví|ví nào/iu.test(lower) &&
         /(?:ví nguồn|ví mục đích|ví)\s+\S+/iu.test(lower);
-      if (matched.length === 0 && explicitBalanceWallet) {
+      if (allPurposesRequested) {
+        const openPeriod = user.periods.find(
+          /** Checks whether a period covers today.
+           * @param p Budget period.
+           * @returns Open flag.
+           */
+          (p) => p.startOn <= today && today < p.endOnExclusive,
+        );
+        const nowIso = new Date(store.nowMs()).toISOString();
+        if (!openPeriod) {
+          const reason =
+            'Chưa có kỳ ngân sách đang mở để xác định phần còn lại của các ví mục đích.';
+          response = {
+            kind: 'answer',
+            message: reason,
+            usageToday: currentCount + 1,
+            answer: {
+              scopeLabel: 'Tất cả ví mục đích',
+              asOf: nowIso,
+              startOn: null,
+              endOnInclusive: null,
+              totalIncomeVnd: null,
+              totalExpenseVnd: null,
+              unclassifiedExpenseVnd: 0,
+              goalExpenseVnd: 0,
+              hasUnknownData: true,
+              unknownReason: reason,
+              wallets: [],
+            },
+          };
+        } else {
+          const allocMap = new Map();
+          for (const a of user.allocations) {
+            if (a.periodId === openPeriod.id) {
+              allocMap.set(
+                a.purposeId,
+                (allocMap.get(a.purposeId) ?? 0) + a.amountVnd,
+              );
+            }
+          }
+          const spentMap = new Map();
+          for (const e of user.entries) {
+            const day = e.occurredAt.slice(0, 10);
+            if (
+              !e.isDeleted &&
+              !e.transferId &&
+              e.isExpense &&
+              e.purposeWalletId &&
+              day >= openPeriod.startOn &&
+              day < openPeriod.endOnExclusive
+            ) {
+              spentMap.set(
+                e.purposeWalletId,
+                (spentMap.get(e.purposeWalletId) ?? 0) + e.amountVnd,
+              );
+            }
+          }
+          const endInclusive = new Date(
+            new Date(`${openPeriod.endOnExclusive}T00:00:00Z`).getTime() -
+              86_400_000,
+          )
+            .toISOString()
+            .slice(0, 10);
+          const wallets = [];
+          const msgParts = [];
+          for (const p of activePurposes) {
+            const allocated = allocMap.get(p.id) ?? 0;
+            const spent = spentMap.get(p.id) ?? 0;
+            const remaining = allocated - spent;
+            msgParts.push(`${p.name}: còn ${formatVnd(remaining)}.`);
+            wallets.push({
+              walletId: p.id,
+              name: p.name,
+              walletKind: 'purpose',
+              balanceVnd: null,
+              remainingVnd: remaining,
+              allocatedVnd: allocated,
+              spentVnd: spent,
+              asOf: nowIso,
+              isUnknown: false,
+              statusNote: `Kỳ ${openPeriod.startOn}–${endInclusive}`,
+            });
+          }
+          response = {
+            kind: 'answer',
+            message:
+              msgParts.join(' ') ||
+              'Tài khoản chưa có ví mục đích nào đang hoạt động.',
+            usageToday: currentCount + 1,
+            answer: {
+              scopeLabel: 'Tất cả ví mục đích',
+              asOf: nowIso,
+              startOn: openPeriod.startOn,
+              endOnInclusive: endInclusive,
+              totalIncomeVnd: null,
+              totalExpenseVnd: null,
+              unclassifiedExpenseVnd: 0,
+              goalExpenseVnd: 0,
+              hasUnknownData: activePurposes.length === 0,
+              unknownReason:
+                activePurposes.length === 0
+                  ? 'Tài khoản chưa có ví mục đích nào đang hoạt động.'
+                  : null,
+              wallets,
+            },
+          };
+        }
+      } else if (matched.length === 0 && explicitBalanceWallet) {
         response = {
           kind: 'clarify',
           message:

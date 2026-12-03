@@ -1197,6 +1197,52 @@ public sealed class PumiUseCasesTests
         Assert.Equal("clarify", feb29.Kind);
     }
 
+    [Fact]
+    public async Task U503_AllPurposesBalanceQueryReturnsPurposeRemainingOrWarnsWhenNoOpenPeriod()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 5_000_000, "cash");
+        var foodId = h.Ledger.AddPurposeWallet(user, "Ăn uống", true);
+        var travelId = h.Ledger.AddPurposeWallet(user, "Đi lại", true);
+
+        // A) No open budget period
+        var noPeriod = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Các ví mục đích còn lại bao nhiêu?", default);
+        Assert.Equal("answer", noPeriod.Kind);
+        Assert.True(noPeriod.Answer!.HasUnknownData);
+        Assert.Equal(
+            "Chưa có kỳ ngân sách đang mở để xác định phần còn lại của các ví mục đích.",
+            noPeriod.Answer.UnknownReason);
+        Assert.Empty(noPeriod.Answer.Wallets);
+
+        // B) Open budget period with allocations
+        var period = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1));
+        h.Planning.SetOpenPeriod(
+            user,
+            period,
+            confirmedBalance: 5_000_000,
+            availableVnd: 4_000_000,
+            shortfallVnd: 0,
+            lines: [new BudgetLine(foodId, 1_000_000, 200_000, 800_000)]);
+
+        foreach (var prompt in new[] { "Các ví mục đích còn lại bao nhiêu?", "Tất cả hạng mục còn bao nhiêu?" })
+        {
+            var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), prompt, default);
+            Assert.Equal("answer", res.Kind);
+            Assert.Equal(2, res.Answer!.Wallets.Count);
+            Assert.All(res.Answer.Wallets, w =>
+            {
+                Assert.Equal("purpose", w.WalletKind);
+                Assert.Null(w.BalanceVnd);
+            });
+            Assert.DoesNotContain(res.Answer.Wallets, w => w.Name == "Tiền mặt");
+            var foodFact = Assert.Single(res.Answer.Wallets, w => w.WalletId == foodId);
+            Assert.Equal(800_000L, foodFact.RemainingVnd);
+            var travelFact = Assert.Single(res.Answer.Wallets, w => w.WalletId == travelId);
+            Assert.Equal(0L, travelFact.RemainingVnd);
+        }
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {
