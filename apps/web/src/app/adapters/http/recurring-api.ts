@@ -162,6 +162,40 @@ export async function sendRecurringCommand(
         buildTransactionPayload(command.transaction),
       );
       return true;
+    case 'classifyAndConfirmOccurrence':
+      try {
+        await send(
+          `/occurrences/${command.occurrenceId}/classify-and-confirm`,
+          {
+            transactionId: command.transactionId,
+            purposeWalletId: command.purposeWalletId,
+          },
+          'POST',
+        );
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 404) {
+          throw new ApiError(
+            404,
+            'Máy chủ chưa hỗ trợ thao tác này. Hãy chọn Phân loại sau.',
+          );
+        }
+        throw failure;
+      }
+      return true;
+    case 'dropRequiredGoal':
+      try {
+        await send(
+          `/occurrences/${command.occurrenceId}/required-goal`,
+          undefined,
+          'DELETE',
+        );
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 404) {
+          throw new ApiError(404, 'Máy chủ chưa hỗ trợ bỏ mục tiêu đã đóng.');
+        }
+        throw failure;
+      }
+      return true;
     case 'unconfirmOccurrence':
       await send(
         `/occurrences/${command.occurrenceId}/confirmation`,

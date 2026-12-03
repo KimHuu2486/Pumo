@@ -119,7 +119,6 @@ export function checkPlanningRelations(
       if (
         !tx ||
         tx.internal ||
-        (!serverAssembled && tx.classification !== 'confirmed') ||
         tx.type !== occurrence.kind ||
         linkedTransactions.has(tx.id)
       )
@@ -128,11 +127,10 @@ export function checkPlanningRelations(
         linkedTransactions.add(tx.id);
         if (
           !serverAssembled &&
-          (occurrence.targetType === 'goal'
-            ? tx.goalId !== occurrence.targetId || Boolean(tx.purposeId)
-            : occurrence.targetType === 'purpose'
-              ? tx.purposeId !== occurrence.targetId || Boolean(tx.goalId)
-              : Boolean(tx.purposeId) || Boolean(tx.goalId))
+          occurrence.targetType === 'goal' &&
+          (tx.classification !== 'confirmed' ||
+            tx.goalId !== occurrence.targetId ||
+            Boolean(tx.purposeId))
         )
           invalid = true;
       }
