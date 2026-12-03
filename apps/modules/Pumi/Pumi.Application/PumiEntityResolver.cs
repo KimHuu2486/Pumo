@@ -10,7 +10,153 @@ namespace Pumo.Pumi;
 
 internal static partial class PumiEntityResolver
 {
+    internal const string InternalTransferClarifyMessage =
+        "Câu này là chuyển tiền giữa hai ví. Pumi không tạo nháp cho chuyển nội bộ; hãy dùng chức năng Chuyển tiền nội bộ.";
+
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    internal static bool IsInternalTransferPhrase(string normalizedText) =>
+        InternalTransferPattern().IsMatch(normalizedText);
+
+    internal static string? ExtractTransactionSourceHint(string lower)
+    {
+        var match = TransactionSourcePhrasePattern().Match(lower);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var candidate = match.Groups[1].Value.Trim(' ', ',', '.', '?', ':');
+        return string.IsNullOrWhiteSpace(candidate) || GenericWalletNounPattern().IsMatch(candidate)
+            ? null
+            : candidate;
+    }
+
+    internal static string? ExtractTransactionTargetHint(string lower)
+    {
+        var match = TransactionTargetPhrasePattern().Match(lower);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var candidate = match.Groups[1].Value.Trim(' ', ',', '.', '?', ':');
+        return string.IsNullOrWhiteSpace(candidate) || GenericWalletNounPattern().IsMatch(candidate)
+            ? null
+            : candidate;
+    }
+
+    internal static List<WalletSummary> MatchSourcesExactOrType(IReadOnlyList<WalletSummary> wallets, string? explicitHint)
+    {
+        if (string.IsNullOrWhiteSpace(explicitHint)) return [];
+        var lower = Normalize(explicitHint);
+        var exact = wallets.Where(w => Normalize(w.Name) == lower).ToList();
+        if (exact.Count > 0) return exact;
+
+        if (lower is "tiền mặt" or "ví tiền mặt")
+            return wallets.Where(w => w.SourceType == "cash").ToList();
+        if (lower is "ngân hàng" or "ví ngân hàng" or "thẻ ngân hàng")
+            return wallets.Where(w => w.SourceType == "bank").ToList();
+        if (lower is "ví điện tử" or "tiền điện tử")
+            return wallets.Where(w => w.SourceType == "ewallet").ToList();
+
+        return [];
+    }
+
+    internal static List<WalletSummary> MatchSourcesWholePhraseInText(IReadOnlyList<WalletSummary> wallets, string lowerText)
+    {
+        var byName = wallets
+            .Where(w => ContainsWholePhrase(lowerText, Normalize(w.Name)))
+            .ToList();
+        if (byName.Count > 0)
+        {
+            var maxLen = byName.Max(w => Normalize(w.Name).Length);
+            return byName.Where(w => Normalize(w.Name).Length == maxLen).ToList();
+        }
+
+        if (ContainsWholePhrase(lowerText, "tiền mặt"))
+            return wallets.Where(w => w.SourceType == "cash").ToList();
+        if (ContainsWholePhrase(lowerText, "ngân hàng"))
+            return wallets.Where(w => w.SourceType == "bank").ToList();
+        if (ContainsWholePhrase(lowerText, "ví điện tử"))
+            return wallets.Where(w => w.SourceType == "ewallet").ToList();
+
+        return [];
+    }
+
+    internal static (PurposeSummary? Purpose, GoalSummary? Goal, bool AmbiguousOrUnmatched) ResolveTransactionTarget(
+        string lowerText,
+        string? explicitTargetHint,
+        PurposeSummary[] activePurposes,
+        GoalSummary[] activeGoals)
+    {
+        var prefersGoal = ContainsWholePhrase(lowerText, "mục tiêu");
+
+        if (!string.IsNullOrWhiteSpace(explicitTargetHint))
+        {
+            var hint = Normalize(explicitTargetHint);
+            var exactGoals = activeGoals.Where(g => Normalize(g.Name) == hint).ToList();
+            var exactPurposes = activePurposes.Where(p => Normalize(p.Name) == hint).ToList();
+
+            if (prefersGoal && exactGoals.Count > 0)
+            {
+                exactPurposes.Clear();
+            }
+
+            if (exactGoals.Count == 1 && exactPurposes.Count == 0)
+            {
+                return (null, exactGoals[0], false);
+            }
+
+            if (exactPurposes.Count == 1 && exactGoals.Count == 0)
+            {
+                return (exactPurposes[0], null, false);
+            }
+
+            return (null, null, true);
+        }
+
+        var matchedGoals = activeGoals
+            .Where(g => ContainsWholePhrase(lowerText, Normalize(g.Name)))
+            .ToList();
+        var matchedPurposes = activePurposes
+            .Where(p => ContainsWholePhrase(lowerText, Normalize(p.Name)))
+            .ToList();
+
+        if (prefersGoal && matchedGoals.Count > 0)
+        {
+            matchedPurposes.Clear();
+        }
+
+        if (matchedGoals.Count == 0 && matchedPurposes.Count == 0 && MealAliasPattern().IsMatch(lowerText))
+        {
+            matchedPurposes = activePurposes.Where(p => Normalize(p.Name) == "ăn uống").ToList();
+        }
+
+        if (matchedGoals.Count == 0 && matchedPurposes.Count == 0)
+        {
+            return (null, null, false);
+        }
+
+        var maxLen = Math.Max(
+            matchedGoals.Count > 0 ? matchedGoals.Max(g => Normalize(g.Name).Length) : 0,
+            matchedPurposes.Count > 0 ? matchedPurposes.Max(p => Normalize(p.Name).Length) : 0);
+
+        var bestGoals = matchedGoals.Where(g => Normalize(g.Name).Length == maxLen).ToList();
+        var bestPurposes = matchedPurposes.Where(p => Normalize(p.Name).Length == maxLen).ToList();
+
+        if (bestGoals.Count == 1 && bestPurposes.Count == 0)
+        {
+            return (null, bestGoals[0], false);
+        }
+
+        if (bestPurposes.Count == 1 && bestGoals.Count == 0)
+        {
+            return (bestPurposes[0], null, false);
+        }
+
+        return (null, null, true);
+    }
 
     internal static string ComputeFingerprint(string raw) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
@@ -320,4 +466,13 @@ internal static partial class PumiEntityResolver
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex WhitespaceRegex();
+
+    [GeneratedRegex(@"(?<!\p{L})chuyển(?:\s+(?:khoản|trả))?(?!\p{L}).*(?<!\p{L})từ\s+\S.+?\s+(?:sang|qua|vào)\s+\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex InternalTransferPattern();
+
+    [GeneratedRegex(@"(?<!\p{L})(?:từ\s+ví\s+nguồn|bằng\s+ví\s+nguồn|từ\s+ví|bằng\s+ví|ví\s+nguồn|ví|từ)\s+(?!mục\s+đích|mục\s+tiêu|nào|này|đó)(.+?)(?=\s+(?:vào|cho|mục\s+tiêu|mục\s+đích|hạng\s+mục|ngày|hôm|tháng|tuần|\d{1,2}[/\-])|[,.?]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex TransactionSourcePhrasePattern();
+
+    [GeneratedRegex(@"(?<!\p{L})(?:vào\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|cho\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|vào|cho)\s+(?!ví\s+nguồn)(.+?)(?=\s+(?:từ|bằng|ngày|hôm|tháng|tuần|\d{1,2}[/\-])|[,.?]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex TransactionTargetPhrasePattern();
 }

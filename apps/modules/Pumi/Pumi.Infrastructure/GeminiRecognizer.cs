@@ -88,6 +88,7 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
                             "'transaction' (record income/expense), 'balance' (wallet balance or purpose remaining), " +
                             "'cashflow' (income/expense summary by date/wallet), 'compare' (compare spending between two date ranges), " +
                             "'budget' (budget allocation/adjustment suggestion), or 'clarify' (ambiguous/out-of-scope). " +
+                            "If userText describes an internal transfer between two of the user's own wallets, return intent='clarify'. " +
                             "Extract only fields explicitly present in userText. Dates must be YYYY-MM-DD using today as reference. " +
                             "Never invent amounts, wallets, or dates."
                     }

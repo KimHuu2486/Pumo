@@ -1243,6 +1243,99 @@ public sealed class PumiUseCasesTests
         }
     }
 
+    [Fact]
+    public async Task U502_ExplicitUnavailableOrPartialWallet_PurposeGoalCollision_AndInternalTransfer_NeverAutoAssignWrongTarget()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        var cashId = h.Ledger.AddSourceWallet(user, "Tiền mặt", 5_000_000, "cash");
+        var momoId = h.Ledger.AddSourceWallet(user, "Momo", 1_000_000, "ewallet");
+        h.Ledger.ArchiveSourceWallet(momoId);
+        var foodId = h.Ledger.AddPurposeWallet(user, "Ăn uống", true);
+        h.Ledger.AddPurposeWallet(user, "Ăn uống cuối tuần", false);
+        h.Ledger.AddPurposeWallet(user, "Du lịch", true);
+        var travelGoalId = h.Planning.AddGoal(user, "Du lịch Đà Lạt", 10_000_000, 1_000_000);
+
+        // (a) Explicit archived wallet "Momo" must NOT silently fall back to single active manual wallet "Tiền mặt"
+        var archivedWallet = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Chi 85k ăn uống từ ví Momo", default);
+        Assert.Equal("draft", archivedWallet.Kind);
+        Assert.Null(archivedWallet.Draft!.SourceWalletId);
+        Assert.Contains("ví nguồn", archivedWallet.Draft.MissingFields ?? []);
+        Assert.Contains(archivedWallet.Draft.CandidateSourceWallets ?? [], c => c.Id == cashId && c.Name == "Tiền mặt");
+        Assert.Equal(foodId, archivedWallet.Draft.PurposeWalletId);
+
+        // (b) Partial wallet name ("Tiền mặt công ty") and paused purpose ("Ăn uống cuối tuần") must NOT match substrings
+        var partialAndPaused = await h.Assistant.QueryAsync(
+            user, Guid.NewGuid(), "Chi 85k từ ví Tiền mặt công ty vào Ăn uống cuối tuần", default);
+        Assert.Equal("draft", partialAndPaused.Kind);
+        Assert.Null(partialAndPaused.Draft!.SourceWalletId);
+        Assert.Null(partialAndPaused.Draft.PurposeWalletId);
+        Assert.Null(partialAndPaused.Draft.GoalId);
+
+        // (c) Purpose "Du lịch" vs Goal "Du lịch Đà Lạt": longest/explicit goal match wins
+        var goalCollision = await h.Assistant.QueryAsync(
+            user, Guid.NewGuid(), "Chi 500k từ Tiền mặt cho mục tiêu Du lịch Đà Lạt", default);
+        Assert.Equal("draft", goalCollision.Kind);
+        Assert.Equal(cashId, goalCollision.Draft!.SourceWalletId);
+        Assert.Equal(travelGoalId, goalCollision.Draft.GoalId);
+        Assert.Null(goalCollision.Draft.PurposeWalletId);
+
+        // (d) Internal transfers return clarify with draft == null
+        const string expectedTransferMsg =
+            "Câu này là chuyển tiền giữa hai ví. Pumi không tạo nháp cho chuyển nội bộ; hãy dùng chức năng Chuyển tiền nội bộ.";
+        foreach (var transferText in new[]
+        {
+            "Chuyển 500k từ ví Tiền mặt sang ví Phụ",
+            "Chuyển trả 500k từ Tiền mặt qua Ngân hàng"
+        })
+        {
+            var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), transferText, default);
+            Assert.Equal("clarify", res.Kind);
+            Assert.Null(res.Draft);
+            Assert.Equal(expectedTransferMsg, res.Message);
+        }
+
+        // (e) Guard runs BEFORE AI stub even if AI returns intent = "transaction"
+        var aiStub = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult("transaction", 500_000, true, new DateOnly(2026, 11, 23), "chuyển ví", "Tiền mặt")
+        };
+        var assistantWithAi = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, aiStub);
+        var guarded = await assistantWithAi.QueryAsync(user, Guid.NewGuid(), "Chuyển 500k từ ví Tiền mặt sang ví Phụ", default);
+        Assert.Equal("clarify", guarded.Kind);
+        Assert.Null(guarded.Draft);
+        Assert.Equal(expectedTransferMsg, guarded.Message);
+        Assert.Null(aiStub.LastInterpret);
+    }
+
+    [Theory]
+    [InlineData("Chuyển 200k cho mẹ")]
+    [InlineData("Chuyển khoản 200k qua MoMo cho bạn")]
+    public async Task U502_TransferWordWithoutFromToStillCreatesExpenseDraft(string text)
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 1_000_000, "cash");
+
+        var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), text, default);
+        Assert.Equal("draft", res.Kind);
+        Assert.Equal(true, res.Draft!.IsExpense);
+        Assert.Equal(200_000L, res.Draft.AmountVnd);
+    }
+
+    [Fact]
+    public async Task U502_SingleManualWalletStillAutoAssignedWhenNoSourceNamed()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        var cashId = h.Ledger.AddSourceWallet(user, "Tiền mặt", 1_000_000, "cash");
+
+        var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Chi 50k ăn sáng", default);
+        Assert.Equal("draft", res.Kind);
+        Assert.Equal(cashId, res.Draft!.SourceWalletId);
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {

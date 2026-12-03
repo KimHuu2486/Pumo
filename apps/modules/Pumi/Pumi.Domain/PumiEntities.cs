@@ -577,7 +577,7 @@ public static partial class TransactionTextParser
         RegexTimeoutMs)]
     private static partial Regex PlainVndAmountPattern();
 
-    [GeneratedRegex(@"(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán|chuyển(?:\s+khoản)?)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExpenseKeywordPattern();
 
     [GeneratedRegex(@"(?<!\p{L})(?:thu|nhận|lương|thưởng|hoàn\s+tiền)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]

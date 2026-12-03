@@ -381,6 +381,11 @@ public sealed class DraftWorkflow(
             ReceiptRecognition extracted;
             try
             {
+                if (!isReceipt && PumiEntityResolver.IsInternalTransferPhrase(PumiEntityResolver.Normalize(trimmed)))
+                {
+                    throw new DraftRuleException(PumiEntityResolver.InternalTransferClarifyMessage);
+                }
+
                 extracted = await drafts.ExtractAsync(trimmed, receipts, mime, bytes, gateCt);
                 if (!isReceipt && extracted.AmountVnd is null && extracted.IsExpense is null)
                 {

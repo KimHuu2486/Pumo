@@ -56,6 +56,18 @@ public sealed class PumiAssistantService(
             var activePurposes = purposes.Where(p => p.IsActive).ToArray();
             var activeGoals = goals.Where(g => string.Equals(g.Status, "active", StringComparison.OrdinalIgnoreCase)).ToArray();
 
+            if (PumiEntityResolver.IsInternalTransferPhrase(normalized))
+            {
+                var transferClarify = PumiMessageFormatter.BuildClarifyResponse(
+                    PumiEntityResolver.InternalTransferClarifyMessage,
+                    [],
+                    [],
+                    [],
+                    []);
+                return await PersistInteractionAsync(
+                    userId, requestId, PumiInteractionKind.Clarify, fingerprint, text, transferClarify, gateCt);
+            }
+
             PumiAiIntentResult intent;
             try
             {

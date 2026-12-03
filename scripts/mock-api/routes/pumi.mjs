@@ -25,9 +25,17 @@ const GROUPED_VND_DIGITS = /^\d{1,3}(?:\.\d{3})+$/;
 const PLAIN_VND_AMOUNT =
   /(?<![\d.,/-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{4,16})(?![\d.,/\p{L}-])/u;
 const EXPENSE_KEYWORDS =
-  /(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán)(?!\p{L})/iu;
+  /(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán|chuyển(?:\s+khoản)?)(?!\p{L})/iu;
 const INCOME_KEYWORDS =
   /(?<!\p{L})(?:thu|nhận|lương|thưởng|hoàn\s+tiền)(?!\p{L})/iu;
+const INTERNAL_TRANSFER_PHRASE =
+  /(?<!\p{L})chuyển(?:\s+(?:khoản|trả))?(?!\p{L}).*(?<!\p{L})từ\s+\S.+?\s+(?:sang|qua|vào)\s+\S/iu;
+const INTERNAL_TRANSFER_CLARIFY_MSG =
+  'Câu này là chuyển tiền giữa hai ví. Pumi không tạo nháp cho chuyển nội bộ; hãy dùng chức năng Chuyển tiền nội bộ.';
+const TRANSACTION_SOURCE_PHRASE =
+  /(?<!\p{L})(?:từ\s+ví\s+nguồn|bằng\s+ví\s+nguồn|từ\s+ví|bằng\s+ví|ví\s+nguồn|ví|từ)\s+(?!mục\s+đích|mục\s+tiêu|nào|này|đó)(.+?)(?=\s+(?:vào|cho|mục\s+tiêu|mục\s+đích|hạng\s+mục|ngày|hôm|tháng|tuần|\d{1,2}[/-])|[,.?]|$)/iu;
+const TRANSACTION_TARGET_PHRASE =
+  /(?<!\p{L})(?:vào\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|cho\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|vào|cho)\s+(?!ví\s+nguồn)(.+?)(?=\s+(?:từ|bằng|ngày|hôm|tháng|tuần|\d{1,2}[/-])|[,.?]|$)/iu;
 
 /** Parses Vietnamese transaction amount and direction matching PumiEntities.TransactionTextParser.
  * @param text Trimmed user prompt text.
@@ -1012,7 +1020,20 @@ export async function handlePumiRoutes(store, req, res, url) {
     }
 
     let response;
-    if (/gợi ý.*ngân sách|điều chỉnh.*ngân sách/iu.test(lower)) {
+    if (INTERNAL_TRANSFER_PHRASE.test(lower)) {
+      response = {
+        kind: 'clarify',
+        message: INTERNAL_TRANSFER_CLARIFY_MSG,
+        usageToday: currentCount + 1,
+        clarify: {
+          reason: INTERNAL_TRANSFER_CLARIFY_MSG,
+          missingFields: [],
+          candidateWallets: [],
+          candidatePurposes: [],
+          candidateGoals: [],
+        },
+      };
+    } else if (/gợi ý.*ngân sách|điều chỉnh.*ngân sách/iu.test(lower)) {
       response = buildBudgetSuggestionResponse(
         user,
         lower,
@@ -1409,31 +1430,181 @@ export async function handlePumiRoutes(store, req, res, url) {
             'Cần ít nhất một ví nguồn thủ công đang hoạt động trước khi tạo nháp với Pumi.',
           );
         }
-        const matchedSources = [];
-        for (const w of manualSources) {
-          if (
-            lower.includes(norm(w.name)) ||
-            (lower.includes('tiền mặt') && w.sourceType === 'cash')
+        const explicitSourceMatch = TRANSACTION_SOURCE_PHRASE.exec(lower);
+        const explicitSourceHint = explicitSourceMatch
+          ? explicitSourceMatch[1].trim().replace(/[,.?:]+$/, '')
+          : null;
+        let matchedSources = [];
+        if (explicitSourceHint) {
+          const exact = manualSources.filter(
+            /** Exact normalized wallet name match. @param w Wallet. @returns Match flag. */ (
+              w,
+            ) => norm(w.name) === explicitSourceHint,
+          );
+          if (exact.length > 0) {
+            matchedSources = exact;
+          } else if (
+            explicitSourceHint === 'tiền mặt' ||
+            explicitSourceHint === 'ví tiền mặt'
           ) {
-            matchedSources.push(w);
+            matchedSources = manualSources.filter(
+              /** Cash wallet filter. @param w Wallet. @returns Match flag. */ (
+                w,
+              ) => w.sourceType === 'cash',
+            );
+          } else if (
+            explicitSourceHint === 'ngân hàng' ||
+            explicitSourceHint === 'ví ngân hàng' ||
+            explicitSourceHint === 'thẻ ngân hàng'
+          ) {
+            matchedSources = manualSources.filter(
+              /** Bank wallet filter. @param w Wallet. @returns Match flag. */ (
+                w,
+              ) => w.sourceType === 'bank',
+            );
+          } else if (
+            explicitSourceHint === 'ví điện tử' ||
+            explicitSourceHint === 'tiền điện tử'
+          ) {
+            matchedSources = manualSources.filter(
+              /** E-wallet filter. @param w Wallet. @returns Match flag. */ (
+                w,
+              ) => w.sourceType === 'ewallet',
+            );
+          }
+        } else {
+          for (const w of manualSources) {
+            if (
+              lower.includes(norm(w.name)) ||
+              (lower.includes('tiền mặt') && w.sourceType === 'cash')
+            ) {
+              matchedSources.push(w);
+            }
           }
         }
         const sourceWalletId =
           matchedSources.length === 1
             ? matchedSources[0].id
-            : matchedSources.length === 0 && manualSources.length === 1
+            : !explicitSourceHint &&
+                matchedSources.length === 0 &&
+                manualSources.length === 1
               ? manualSources[0].id
               : null;
         let candidateSourceWallets = null;
-        if (matchedSources.length > 1) {
-          candidateSourceWallets = [];
-          for (const w of matchedSources) {
-            candidateSourceWallets.push({
+        if (!sourceWalletId) {
+          const pool =
+            matchedSources.length > 1 ? matchedSources : manualSources;
+          candidateSourceWallets = pool.map(
+            /** Maps manual source candidate. @param w Wallet. @returns Candidate DTO. */ (
+              w,
+            ) => ({
               id: w.id,
               name: w.name,
               kind: 'source',
               balanceOrRemainingVnd: w.balanceVnd,
-            });
+            }),
+          );
+        }
+        const activeGoals = user.goals.filter(
+          /** Active goal filter. @param g Goal. @returns Active flag. */ (g) =>
+            g.status === 'active',
+        );
+        let purposeWalletId = null;
+        let goalId = null;
+        let candidatePurposeWallets = null;
+        let candidateGoals = null;
+        if (parsed.isExpense !== false) {
+          const explicitTargetMatch = TRANSACTION_TARGET_PHRASE.exec(lower);
+          const explicitTarget = explicitTargetMatch
+            ? explicitTargetMatch[1].trim().replace(/[,.?:]+$/, '')
+            : null;
+          const prefersGoal = lower.includes('mục tiêu');
+          if (explicitTarget) {
+            const exactGoals = activeGoals.filter(
+              /** Exact goal match. @param g Goal. @returns Match flag. */ (
+                g,
+              ) => norm(g.name) === explicitTarget,
+            );
+            const exactPurposes =
+              prefersGoal && exactGoals.length > 0
+                ? []
+                : activePurposes.filter(
+                    /** Exact purpose match. @param p Purpose. @returns Match flag. */ (
+                      p,
+                    ) => norm(p.name) === explicitTarget,
+                  );
+            if (exactGoals.length === 1 && exactPurposes.length === 0) {
+              goalId = exactGoals[0].id;
+            } else if (exactPurposes.length === 1 && exactGoals.length === 0) {
+              purposeWalletId = exactPurposes[0].id;
+            } else {
+              if (activePurposes.length > 0) {
+                candidatePurposeWallets = activePurposes.map(
+                  /** Maps purpose option. @param p Purpose. @returns Candidate DTO. */ (
+                    p,
+                  ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+                );
+              }
+              if (activeGoals.length > 0) {
+                candidateGoals = activeGoals.map(
+                  /** Maps goal option. @param g Goal. @returns Candidate DTO. */ (
+                    g,
+                  ) => ({ id: g.id, name: g.name, kind: 'goal' }),
+                );
+              }
+            }
+          } else {
+            const matchedGoals = activeGoals.filter(
+              /** Goal name match. @param g Goal. @returns Match flag. */ (g) =>
+                lower.includes(norm(g.name)),
+            );
+            const matchedPurposes =
+              prefersGoal && matchedGoals.length > 0
+                ? []
+                : activePurposes.filter(
+                    /** Purpose name match. @param p Purpose. @returns Match flag. */ (
+                      p,
+                    ) => lower.includes(norm(p.name)),
+                  );
+            const maxLen = Math.max(
+              0,
+              ...matchedGoals.map(
+                /** Normalized goal name length. @param g Goal. @returns Length. */ (
+                  g,
+                ) => norm(g.name).length,
+              ),
+              ...matchedPurposes.map(
+                /** Normalized purpose name length. @param p Purpose. @returns Length. */ (
+                  p,
+                ) => norm(p.name).length,
+              ),
+            );
+            const bestGoals = matchedGoals.filter(
+              /** Longest goal match. @param g Goal. @returns Match flag. */ (
+                g,
+              ) => norm(g.name).length === maxLen,
+            );
+            const bestPurposes = matchedPurposes.filter(
+              /** Longest purpose match. @param p Purpose. @returns Match flag. */ (
+                p,
+              ) => norm(p.name).length === maxLen,
+            );
+            if (bestGoals.length === 1 && bestPurposes.length === 0) {
+              goalId = bestGoals[0].id;
+            } else if (bestPurposes.length === 1 && bestGoals.length === 0) {
+              purposeWalletId = bestPurposes[0].id;
+            } else if (bestGoals.length + bestPurposes.length > 1) {
+              candidatePurposeWallets = activePurposes.map(
+                /** Maps purpose option. @param p Purpose. @returns Candidate DTO. */ (
+                  p,
+                ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+              );
+              candidateGoals = activeGoals.map(
+                /** Maps goal option. @param g Goal. @returns Candidate DTO. */ (
+                  g,
+                ) => ({ id: g.id, name: g.name, kind: 'goal' }),
+              );
+            }
           }
         }
         const missingFields = [];
@@ -1448,7 +1619,11 @@ export async function handlePumiRoutes(store, req, res, url) {
           note: text,
           occurredDate: today,
           sourceWalletId,
+          purposeWalletId,
+          goalId,
           candidateSourceWallets,
+          candidatePurposeWallets,
+          candidateGoals,
           missingFields,
           businessDate: today,
           cancelled: false,
