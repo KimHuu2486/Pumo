@@ -101,13 +101,16 @@ export function WorkspaceProvider({
   }
 
   const clearSession = useCallback(
-    /** Clears persisted session credentials and transitions to unauthenticated state.
-     * @returns Promise that settles when local session is cleared.
+    /** Clears persisted session credentials when matching the rejected token, or reloads if another tab signed in.
+     * @param rejectedToken Optional token that received a 401 or expired in this tab.
+     * @returns Promise that settles when local session cleanup or rehydration completes.
      */
-    async (): Promise<void> => {
+    async (rejectedToken?: string): Promise<void> => {
       if (gateway.clearSession) {
-        const cleared = await gateway.clearSession();
-        publish(cleared);
+        const next = await gateway.clearSession(
+          rejectedToken ?? snapshotRef.current.token,
+        );
+        publish(next);
       } else {
         publish({
           ...snapshotRef.current,
@@ -219,11 +222,21 @@ export function WorkspaceProvider({
       }
 
       return gateway.subscribeExternalChanges(
-        /** Runs the callback for the current operation.
+        /** Synchronizes external cross-tab sandbox mutations or API session changes.
          * @param externalState External state used by this operation.
+         * @param sessionSnapshot Optional synchronized workspace snapshot from another tab's login or logout.
          * @returns No value.
          */
-        (externalState) => {
+        (externalState, sessionSnapshot) => {
+          if (sessionSnapshot !== undefined) {
+            publish(sessionSnapshot);
+            setError('');
+            updateErrorPhase('');
+            setStale(false);
+            setStaleMessage('');
+            updatePendingRecovery(null);
+            return;
+          }
           setStale(true);
           setStaleMessage(DEFAULT_STALE_MESSAGE);
           const current = snapshotRef.current;
@@ -367,7 +380,7 @@ export function WorkspaceProvider({
           }
         } catch (failure) {
           if (active && failure instanceof ApiError && failure.status === 401) {
-            await clearSession();
+            await clearSession(activeToken);
           }
         } finally {
           busy = false;

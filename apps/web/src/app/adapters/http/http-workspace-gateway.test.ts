@@ -592,4 +592,248 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(updated?.transactions).toHaveLength(1);
     expect(updated?.transactions[0]?.amount).toBe(10_000);
   });
+
+  it('preserves a newly signed-in tab token in localStorage when a stale tab receives 401 and notifies subscribeExternalChanges on token change', /** Verifies multi-tab 401 token preservation and storage event synchronization without reload loops. @returns Promise settling after assertions. */ async () => {
+    const tokenUser1 = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    const user2Id = '22222222-2222-4222-8222-222222222222';
+    const tokenUser2 = `${encodeBase64Url({ alg: 'HS256', typ: 'JWT' })}.${encodeBase64Url({ sub: user2Id, role: 'User', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+
+    const mockWindow = new EventTarget();
+    vi.stubGlobal('window', mockWindow);
+
+    let user1Revoked = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves User 1 until revoked, and always serves User 2. @param input URL. @param init Request init. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ) => {
+          const url = String(input);
+          const headers = new Headers(init?.headers);
+          const auth = headers.get('Authorization') ?? '';
+
+          if (auth === `Bearer ${tokenUser1}`) {
+            if (user1Revoked) {
+              return new Response('', { status: 401 });
+            }
+            if (url === '/api/v1/identity/profile') {
+              return new Response(
+                JSON.stringify({
+                  id: USER_ACCOUNT.id,
+                  email: USER_ACCOUNT.email,
+                  name: USER_ACCOUNT.name,
+                  role: 'User',
+                  locked: false,
+                }),
+                {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json' },
+                },
+              );
+            }
+            return (
+              emptyDashboardResponse(url) ??
+              new Response('Not Found', { status: 404 })
+            );
+          }
+
+          if (auth === `Bearer ${tokenUser2}`) {
+            if (url === '/api/v1/identity/profile') {
+              return new Response(
+                JSON.stringify({
+                  id: user2Id,
+                  email: 'user2@example.com',
+                  name: 'Người dùng 2',
+                  role: 'User',
+                  locked: false,
+                }),
+                {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json' },
+                },
+              );
+            }
+            return (
+              emptyDashboardResponse(url) ??
+              new Response('Not Found', { status: 404 })
+            );
+          }
+
+          return new Response('', { status: 401 });
+        },
+      ),
+    );
+
+    // Part A: Stale tab B receives 401 after tab A wrote tokenUser2 -> clearSession preserves tokenUser2 and reloads user 2
+    localStorage.setItem('pumo.api.token', tokenUser1);
+    sessionStorage.setItem('pumo.api.token', tokenUser1);
+    const gatewayFor401 = createHttpWorkspaceGateway();
+    const tabBSnapshot = await gatewayFor401.load();
+    expect(tabBSnapshot.account?.id).toBe(USER_ACCOUNT.id);
+
+    // Tab A signs in with tokenUser2 while Tab B's tokenUser1 becomes revoked
+    localStorage.setItem('pumo.api.token', tokenUser2);
+    user1Revoked = true;
+
+    await expect(
+      gatewayFor401.pollLiveLedger?.(tokenUser1, tabBSnapshot),
+    ).rejects.toThrow(ApiError);
+
+    const recoveredSnapshot = await gatewayFor401.clearSession?.();
+    expect(localStorage.getItem('pumo.api.token')).toBe(tokenUser2);
+    expect(recoveredSnapshot?.account?.id).toBe(user2Id);
+    expect(recoveredSnapshot?.token).toBe(tokenUser2);
+
+    // Part B: subscribeExternalChanges reacts to new token / logout and ignores same-token events
+    user1Revoked = false;
+    localStorage.setItem('pumo.api.token', tokenUser1);
+    sessionStorage.setItem('pumo.api.token', tokenUser1);
+    const gatewayForSync = createHttpWorkspaceGateway();
+    await gatewayForSync.load();
+
+    const received: Array<{
+      state: unknown;
+      sessionSnapshot?: WorkspaceSnapshot;
+    }> = [];
+    const onError = vi.fn();
+    const unsubscribe = gatewayForSync.subscribeExternalChanges?.(
+      /** Collects cross-tab change notifications. @param state External state. @param sessionSnapshot Synchronized snapshot. @returns No value. */ (
+        state,
+        sessionSnapshot,
+      ) => {
+        received.push({ state, sessionSnapshot });
+      },
+      onError,
+    );
+    expect(unsubscribe).toBeTypeOf('function');
+
+    /** Dispatches a synthetic cross-tab StorageEvent on the mocked window. @param newValue New token value or null. @param oldValue Previous token value or null. @returns No value. */
+    function fireTokenStorage(
+      newValue: string | null,
+      oldValue: string | null,
+    ): void {
+      const event = Object.assign(new Event('storage'), {
+        key: 'pumo.api.token',
+        newValue,
+        oldValue,
+      });
+      mockWindow.dispatchEvent(event);
+    }
+
+    // Same token -> ignored (prevents infinite reload loop)
+    fireTokenStorage(tokenUser1, null);
+    await vi.waitFor(
+      /** Yields microtasks to confirm no callback ran. @returns No value. */ () => {
+        expect(received).toHaveLength(0);
+      },
+    );
+
+    // Different token -> hydrates User 2 and notifies once
+    localStorage.setItem('pumo.api.token', tokenUser2);
+    fireTokenStorage(tokenUser2, tokenUser1);
+    await vi.waitFor(
+      /** Waits for cross-tab hydration callback. @returns No value. */ () => {
+        expect(received).toHaveLength(1);
+      },
+    );
+    expect(received[0]?.sessionSnapshot?.account?.id).toBe(user2Id);
+    expect(received[0]?.sessionSnapshot?.token).toBe(tokenUser2);
+
+    // Duplicate same-token event for User 2 -> ignored
+    fireTokenStorage(tokenUser2, tokenUser1);
+    await new Promise(
+      /** Allows pending microtasks to flush. @param resolve Resolver. @returns Timer handle. */ (
+        resolve,
+      ) => setTimeout(resolve, 15),
+    );
+    expect(received).toHaveLength(1);
+
+    // Logout (null) -> signed-out snapshot
+    localStorage.removeItem('pumo.api.token');
+    fireTokenStorage(null, tokenUser2);
+    await vi.waitFor(
+      /** Waits for cross-tab sign-out callback. @returns No value. */ () => {
+        expect(received).toHaveLength(2);
+      },
+    );
+    expect(received[1]?.sessionSnapshot?.account).toBeNull();
+    expect(received[1]?.sessionSnapshot?.token).toBe('');
+    expect(onError).not.toHaveBeenCalled();
+
+    unsubscribe?.();
+  });
+
+  it('signs a Mod tab out when another tab logs out', /** Verifies Mod role tabs synchronize sign-out via storage events without relying on user ledger polling. @returns Promise settling after assertions. */ async () => {
+    const modId = '33333333-3333-4333-8333-333333333333';
+    const tokenMod = `${encodeBase64Url({ alg: 'HS256', typ: 'JWT' })}.${encodeBase64Url({ sub: modId, role: 'Mod', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+
+    const mockWindow = new EventTarget();
+    vi.stubGlobal('window', mockWindow);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves Mod profile and empty moderation directory. @param input URL. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const url = String(input);
+          if (url === '/api/v1/identity/profile') {
+            return new Response(
+              JSON.stringify({
+                id: modId,
+                email: 'mod@example.com',
+                name: 'Kiểm duyệt viên',
+                role: 'Mod',
+                locked: false,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (url === '/api/v1/mod/accounts' || url === '/api/v1/mod/history') {
+            return new Response('[]', {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response('Not Found', { status: 404 });
+        },
+      ),
+    );
+
+    localStorage.setItem('pumo.api.token', tokenMod);
+    sessionStorage.setItem('pumo.api.token', tokenMod);
+    const gateway = createHttpWorkspaceGateway();
+    const loaded = await gateway.load();
+    expect(loaded.account?.role).toBe('mod');
+
+    const snapshots: Array<WorkspaceSnapshot | undefined> = [];
+    const unsubscribe = gateway.subscribeExternalChanges?.(
+      /** Collects Mod sign-out snapshots. @param _state Unused state arg. @param sessionSnapshot Synchronized snapshot. @returns No value. */ (
+        _state,
+        sessionSnapshot,
+      ) => {
+        snapshots.push(sessionSnapshot);
+      },
+      vi.fn(),
+    );
+
+    localStorage.removeItem('pumo.api.token');
+    mockWindow.dispatchEvent(
+      Object.assign(new Event('storage'), {
+        key: 'pumo.api.token',
+        newValue: null,
+        oldValue: tokenMod,
+      }),
+    );
+
+    await vi.waitFor(
+      /** Waits for Mod tab sign-out notification. @returns No value. */ () => {
+        expect(snapshots).toHaveLength(1);
+      },
+    );
+    expect(snapshots[0]?.account).toBeNull();
+    expect(snapshots[0]?.token).toBe('');
+    unsubscribe?.();
+  });
 });

@@ -52,7 +52,11 @@ import {
 } from './recurring-api';
 import { loadAssembledLedger } from './workspace-assembler';
 import {
+  API_SESSION_KEY,
+  clearSessionTokenIfMatches,
   readSessionToken,
+  readSharedSessionToken,
+  syncTabSessionToken,
   writeSessionToken,
 } from '../../platform/session-storage';
 
@@ -260,6 +264,9 @@ function haveNotificationsChanged(
  */
 export function createHttpWorkspaceGateway(): IWorkspaceGateway {
   let pendingChallenge: PendingOtpChallenge | undefined;
+  let currentToken = '';
+  let externalSyncEpoch = 0;
+  let pendingExternalToken: string | null = null;
 
   /** Hydrates session.
    * @param token Session token for the authenticated request.
@@ -271,6 +278,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
     expiresAt?: string,
   ): Promise<WorkspaceSnapshot> {
     if (!token) {
+      currentToken = '';
       return emptySignedOutSnapshot();
     }
 
@@ -285,6 +293,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
           ? await fetchModerationDirectory(token)
           : { accounts: [], actions: [] };
 
+      currentToken = token;
       return {
         state: buildPhase2Envelope(
           account,
@@ -300,7 +309,10 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       };
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) {
-        await writeSessionToken('');
+        await clearSessionTokenIfMatches(token);
+        if (currentToken === token) {
+          currentToken = '';
+        }
         return emptySignedOutSnapshot();
       }
       throw failure;
@@ -317,11 +329,23 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       return hydrateSession(await readSessionToken());
     },
 
-    /** Clears the persisted session token and returns an unauthenticated snapshot.
-     * @returns Signed-out workspace snapshot.
+    /** Clears the persisted session token only if it matches the rejected token; reloads when another tab signed in with a newer token.
+     * @param rejectedToken Optional token that received a 401 or expired in this tab.
+     * @returns Signed-out workspace snapshot, or a rehydrated snapshot for a newer shared token.
      */
-    async clearSession(): Promise<WorkspaceSnapshot> {
-      await writeSessionToken('');
+    async clearSession(rejectedToken?: string): Promise<WorkspaceSnapshot> {
+      const staleToken = rejectedToken || currentToken;
+      const sharedToken = await readSharedSessionToken();
+      if (sharedToken && staleToken && sharedToken !== staleToken) {
+        syncTabSessionToken(sharedToken);
+        try {
+          return await hydrateSession(sharedToken);
+        } catch {
+          return { ...emptySignedOutSnapshot(), token: sharedToken };
+        }
+      }
+      await clearSessionTokenIfMatches(staleToken || undefined);
+      currentToken = '';
       return emptySignedOutSnapshot();
     },
 
@@ -343,7 +367,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
           await generateRecurringOccurrences(activeToken);
         } catch (failure) {
           if (failure instanceof ApiError && failure.status === 401) {
-            await writeSessionToken('');
+            await clearSessionTokenIfMatches(activeToken);
             throw failure;
           }
           throw new PostWriteRefreshError(
@@ -357,7 +381,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         return await hydrateSession(activeToken);
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await writeSessionToken('');
+          await clearSessionTokenIfMatches(activeToken);
           throw failure;
         }
         throw new PostWriteRefreshError(
@@ -453,6 +477,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
                     command.portal === 'mod',
                   );
             await writeSessionToken(login.accessToken);
+            currentToken = login.accessToken;
             let snapshot: WorkspaceSnapshot;
             try {
               snapshot = await hydrateSession(
@@ -529,7 +554,10 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
             pendingChallenge = undefined;
             if (command.type === 'account.resetPassword' && current.token) {
               // The API revokes every session of the account on reset, so keep no signed-in state.
-              await writeSessionToken('');
+              await clearSessionTokenIfMatches(current.token);
+              if (currentToken === current.token) {
+                currentToken = '';
+              }
               const cleared = emptySignedOutSnapshot();
               return {
                 snapshot: cleared,
@@ -564,6 +592,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               }
             }
             await writeSessionToken('');
+            currentToken = '';
             const cleared = emptySignedOutSnapshot();
             return {
               snapshot: cleared,
@@ -606,6 +635,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               command.password,
             );
             await writeSessionToken('');
+            currentToken = '';
             const cleared = emptySignedOutSnapshot();
             return {
               snapshot: cleared,
@@ -668,7 +698,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               };
             } catch (failure) {
               if (failure instanceof ApiError && failure.status === 401) {
-                await writeSessionToken('');
+                await clearSessionTokenIfMatches(current.token);
                 throw failure;
               }
               throw new PostWriteRefreshError(
@@ -698,7 +728,28 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
           failure.status === 401 &&
           command.type !== 'account.login'
         ) {
-          await writeSessionToken('');
+          const sharedToken = await readSharedSessionToken();
+          if (sharedToken && current.token && sharedToken !== current.token) {
+            syncTabSessionToken(sharedToken);
+            try {
+              const reloaded = await hydrateSession(sharedToken);
+              return {
+                snapshot: reloaded,
+                result: {
+                  identities: reloaded.state!.identities,
+                  error:
+                    'Tài khoản đã thay đổi ở tab khác. Dữ liệu đã được đồng bộ lại.',
+                },
+              };
+            } catch {
+              // Fall through to signed-out snapshot without removing sharedToken.
+            }
+          } else {
+            await clearSessionTokenIfMatches(current.token || undefined);
+            if (!current.token || currentToken === current.token) {
+              currentToken = '';
+            }
+          }
           const cleared = emptySignedOutSnapshot();
           return {
             snapshot: cleared,
@@ -755,7 +806,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         }
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await writeSessionToken('');
+          await clearSessionTokenIfMatches(current.token);
         }
         throw failure;
       }
@@ -780,7 +831,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         };
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await writeSessionToken('');
+          await clearSessionTokenIfMatches(current.token);
           throw failure;
         }
         throw new PostWriteRefreshError(POST_WRITE_REFRESH_MESSAGE, failure);
@@ -825,7 +876,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         }
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await writeSessionToken('');
+          await clearSessionTokenIfMatches(current.token);
         }
         throw failure;
       }
@@ -850,11 +901,110 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         };
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await writeSessionToken('');
+          await clearSessionTokenIfMatches(current.token);
           throw failure;
         }
         throw new PostWriteRefreshError(POST_WRITE_REFRESH_MESSAGE, failure);
       }
+    },
+
+    /** Subscribes to cross-tab `pumo.api.token` storage mutations so sign-out or account switches synchronize immediately across all roles.
+     * @param onExternalChange Callback receiving null state and the synchronized session snapshot.
+     * @param onError Callback receiving cross-tab hydration errors.
+     * @returns Unsubscribe function removing the storage listener.
+     */
+    subscribeExternalChanges(
+      onExternalChange: (
+        state: Phase2State | null,
+        sessionSnapshot?: WorkspaceSnapshot,
+      ) => void,
+      onError: (message: string) => void,
+    ): () => void {
+      const target: Pick<
+        Window,
+        'addEventListener' | 'removeEventListener'
+      > | null =
+        typeof window !== 'undefined' &&
+        typeof window.addEventListener === 'function'
+          ? window
+          : typeof globalThis.addEventListener === 'function'
+            ? (globalThis as unknown as Pick<
+                Window,
+                'addEventListener' | 'removeEventListener'
+              >)
+            : null;
+
+      if (!target) {
+        return /** Returns a no-op unsubscribe handler when DOM events are unavailable. @returns No value. */ () =>
+          undefined;
+      }
+
+      /** Synchronizes active session state when another browser tab updates or clears `pumo.api.token`.
+       * @param event Cross-tab Web Storage mutation event.
+       * @returns No value.
+       */
+      function handleStorage(event: StorageEvent): void {
+        if (event.key !== null && event.key !== API_SESSION_KEY) {
+          return;
+        }
+        const explicitToken =
+          event.key === API_SESSION_KEY ? (event.newValue ?? '') : undefined;
+
+        void (
+          /** Resolves and hydrates the cross-tab session token when it differs from this tab's active token. @returns Promise settling after callback delivery. */ async () => {
+            const nextToken =
+              explicitToken !== undefined
+                ? explicitToken
+                : await readSharedSessionToken();
+            const effectiveToken = pendingExternalToken ?? currentToken;
+            if (nextToken === effectiveToken) {
+              return;
+            }
+            const epoch = ++externalSyncEpoch;
+            if (!nextToken) {
+              pendingExternalToken = null;
+              currentToken = '';
+              syncTabSessionToken('');
+              if (epoch === externalSyncEpoch) {
+                onExternalChange(null, emptySignedOutSnapshot());
+              }
+              return;
+            }
+            pendingExternalToken = nextToken;
+            syncTabSessionToken(nextToken);
+            try {
+              const hydrated = await hydrateSession(nextToken);
+              if (epoch === externalSyncEpoch) {
+                pendingExternalToken = null;
+                currentToken = hydrated.token;
+                onExternalChange(null, hydrated);
+              }
+            } catch (failure) {
+              if (epoch !== externalSyncEpoch) {
+                return;
+              }
+              pendingExternalToken = null;
+              const pendingSnapshot: WorkspaceSnapshot = {
+                ...emptySignedOutSnapshot(),
+                token: nextToken,
+              };
+              onExternalChange(null, pendingSnapshot);
+              onError(
+                failure instanceof Error && failure.message
+                  ? failure.message
+                  : 'Chưa đồng bộ được phiên đăng nhập từ tab khác.',
+              );
+            }
+          }
+        )();
+      }
+
+      target.addEventListener('storage', handleStorage);
+      return /** Removes the cross-tab storage listener. @returns No value. */ () => {
+        externalSyncEpoch += 1;
+        pendingExternalToken = null;
+        target.removeEventListener('storage', handleStorage);
+      };
     },
   };
 }
