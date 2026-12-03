@@ -1,4 +1,6 @@
 // Purpose: Verify deterministic Vietnamese text parsing for amounts, directions, dates, notes and date ranges.
+using System.Reflection;
+using System.Text.RegularExpressions;
 using Pumo.Pumi;
 using Xunit;
 
@@ -52,5 +54,21 @@ public sealed class TransactionTextParserTests
         var monthRanges = TransactionTextParser.ExtractDateRanges("Tổng thu chi tháng này", today);
         Assert.Single(monthRanges);
         Assert.Equal((new DateOnly(2026, 11, 1), today), monthRanges[0]);
+    }
+
+    [Fact]
+    public void TransactionTextParserRegexesHaveTimeout()
+    {
+        var regexMethods = typeof(TransactionTextParser)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+            .Where(m => m.ReturnType == typeof(Regex) && m.GetParameters().Length == 0)
+            .ToArray();
+
+        Assert.NotEmpty(regexMethods);
+        foreach (var method in regexMethods)
+        {
+            var regex = Assert.IsAssignableFrom<Regex>(method.Invoke(null, null));
+            Assert.Equal(TimeSpan.FromMilliseconds(250), regex.MatchTimeout);
+        }
     }
 }
