@@ -98,13 +98,11 @@ public sealed class GeminiAdapterTests
         builder.Services.AddLogging();
         builder.Services.AddSingleton(TimeProvider.System);
         var draftStore = new InMemoryDraftStore();
-        var interactionStore = new InMemoryInteractionStore();
         var uow = new RecordingUnitOfWork();
 
         builder.Services.AddPumiModule("test-key", "gemini-2.5-flash");
         builder.Services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
         builder.Services.Replace(ServiceDescriptor.Singleton<IDraftStore>(draftStore));
-        builder.Services.Replace(ServiceDescriptor.Singleton<IPumiInteractionStore>(interactionStore));
         builder.Services.AddSingleton<ILedgerQueryFacade>(new MinimalLedgerStub());
         builder.Services.AddSingleton<ILedgerCommandFacade>(new NoopLedgerCommands());
         builder.Services.AddSingleton<IPlanningQueryFacade>(new MinimalPlanningStub());
@@ -198,6 +196,7 @@ public sealed class GeminiAdapterTests
     private sealed class InMemoryDraftStore : IDraftStore
     {
         public List<Draft> Items { get; } = [];
+        public List<PumiInteraction> Interactions { get; } = [];
         public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct) =>
             Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
         public Task<Draft?> FindDraftByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
@@ -205,17 +204,11 @@ public sealed class GeminiAdapterTests
         public Task<int> CountDraftsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
             Task.FromResult(Items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
         public Task AddDraftAsync(Draft draft, CancellationToken ct) { Items.Add(draft); return Task.CompletedTask; }
-        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
-    }
-
-    private sealed class InMemoryInteractionStore : IPumiInteractionStore
-    {
-        public List<PumiInteraction> Items { get; } = [];
-        public Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
-            Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
-        public Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
-            Task.FromResult(Items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
-        public Task AddAsync(PumiInteraction interaction, CancellationToken ct) { Items.Add(interaction); return Task.CompletedTask; }
+        public Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(Interactions.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+        public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+            Task.FromResult(Interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct) { Interactions.Add(interaction); return Task.CompletedTask; }
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
 

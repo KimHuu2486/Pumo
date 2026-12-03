@@ -27,7 +27,6 @@ public sealed class PumiUseCasesTests
         public MutableTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 11, 23, 10, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime());
         public InMemoryUnitOfWork UnitOfWork { get; }
         public InMemoryDraftStore Drafts { get; } = new();
-        public InMemoryInteractionStore Interactions { get; } = new();
         public InMemoryLedgerFake Ledger { get; } = new();
         public InMemoryPlanningFake Planning { get; } = new();
         public DraftService DraftService { get; }
@@ -46,12 +45,11 @@ public sealed class PumiUseCasesTests
                     Planning.Restore(planningSnap);
                 };
             });
-            DraftService = new DraftService(Drafts, new LocalHeuristicTextRecognizer(), Clock, Interactions);
+            DraftService = new DraftService(Drafts, new LocalHeuristicTextRecognizer(), Clock);
             DraftWorkflow = new DraftWorkflow(UnitOfWork, DraftService, Ledger, Ledger, Planning);
             Assistant = new PumiAssistantService(
                 UnitOfWork,
                 Drafts,
-                Interactions,
                 DraftService,
                 new LocalHeuristicTextRecognizer(),
                 Ledger,
@@ -367,7 +365,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         fakeAi.NextIntent = new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
         fakeAi.NextNarration = "Ví Tiền mặt hiện có 9.999.000 ₫."; // Hallucinated wrong amount!
@@ -472,7 +470,7 @@ public sealed class PumiUseCasesTests
             NextIntent = new PumiAiIntentResult("transaction", 80_000, true, h.Clock.GetUtcNow().DateTime.Date == DateTime.UtcNow.Date ? null : new DateOnly(2026, 11, 23), "mua vé", "ngân hàng")
         };
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         var reqId = Guid.NewGuid();
         var first = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
@@ -516,7 +514,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // 1) Swapped total income & total expense -> must fall back to authoritative backend totals
         fakeAi.NextIntent = new PumiAiIntentResult("cashflow", FirstFrom: new DateOnly(2026, 11, 10), FirstTo: new DateOnly(2026, 11, 10));
@@ -551,7 +549,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistantWithAi = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // Gemini truncates hint to "Vietcombank" when user asked for "ví nguồn Vietcombank công ty"
         fakeAi.NextIntent = new PumiAiIntentResult("cashflow", SourceWalletHint: "Vietcombank");
@@ -607,7 +605,7 @@ public sealed class PumiUseCasesTests
                 FirstTo: new DateOnly(2026, 11, 30))
         };
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // User asks for 11/2025 while Gemini stub falsely returns open 11/2026 -> must NOT open U302 for 11/2026!
         var priorYearRes = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Gợi ý ngân sách tháng 11/2025 cho Ăn uống", default);
@@ -639,7 +637,7 @@ public sealed class PumiUseCasesTests
             NextIntent = new PumiAiIntentResult("transaction", 80_000, true, new DateOnly(2026, 11, 23), "mua vé", "ngân hàng")
         };
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         var reqId = Guid.NewGuid();
         var first = await assistant.QueryAsync(UserA, reqId, "chi 80k quẹt thẻ mua vé", default);
@@ -674,7 +672,7 @@ public sealed class PumiUseCasesTests
 
         var fakeAi = new ContradictingAiStub();
         var assistant = new PumiAssistantService(
-            h.UnitOfWork, h.Drafts, h.Interactions, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
 
         // 1) Synonymous phrasing ("tiền vào 200.000 ₫, tiền ra 500.000 ₫") that bypasses slot regexes MUST NOT appear in answer
         var reqSwap = Guid.NewGuid();
@@ -695,7 +693,7 @@ public sealed class PumiUseCasesTests
         var poisonedReqId = Guid.NewGuid();
         var poisonedPayload = cfRes.Answer!;
         var poisonedResp = new PumiAssistantResponse("answer", "tiền vào 200.000 ₫, tiền ra 500.000 ₫.", 0, Answer: poisonedPayload);
-        await h.Interactions.AddAsync(
+        await h.Drafts.AddInteractionAsync(
             PumiInteraction.Create(
                 UserA,
                 poisonedReqId,
@@ -753,6 +751,10 @@ public sealed class PumiUseCasesTests
     {
         private readonly List<Draft> _items = [];
         private readonly List<Draft> _pending = [];
+        private readonly List<PumiInteraction> _interactions = [];
+        private readonly List<PumiInteraction> _pendingInteractions = [];
+
+        public IReadOnlyList<PumiInteraction> Interactions => _interactions;
 
         public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct) =>
             Task.FromResult(_items.Concat(_pending).SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
@@ -769,31 +771,26 @@ public sealed class PumiUseCasesTests
             return Task.CompletedTask;
         }
 
+        public Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(_interactions.Concat(_pendingInteractions).SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+
+        public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+            Task.FromResult(_interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+
+        public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct)
+        {
+            _pendingInteractions.Add(interaction);
+            return Task.CompletedTask;
+        }
+
         public Task SaveChangesAsync(CancellationToken ct)
         {
             _items.AddRange(_pending);
             _pending.Clear();
+            _interactions.AddRange(_pendingInteractions);
+            _pendingInteractions.Clear();
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class InMemoryInteractionStore : IPumiInteractionStore
-    {
-        private readonly List<PumiInteraction> _items = [];
-
-        public Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
-            Task.FromResult(_items.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
-
-        public Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
-            Task.FromResult(_items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
-
-        public Task AddAsync(PumiInteraction interaction, CancellationToken ct)
-        {
-            _items.Add(interaction);
-            return Task.CompletedTask;
-        }
-
-        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class InMemoryLedgerFake : ILedgerQueryFacade, ILedgerCommandFacade
@@ -967,8 +964,5 @@ public sealed class PumiUseCasesTests
             LastInterpret = request;
             return Task.FromResult(NextIntent);
         }
-
-        public Task<string> NarrateAsync(PumiAiNarrateRequest request, CancellationToken ct) =>
-            Task.FromResult(NextNarration);
     }
 }

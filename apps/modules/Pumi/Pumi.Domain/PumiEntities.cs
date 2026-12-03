@@ -428,40 +428,44 @@ public static partial class TransactionTextParser
             : null;
     }
 
+    private const int RegexTimeoutMs = 250;
+
     [GeneratedRegex(
         @"(?<![\d.,])(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<unit>nghìn|ngàn|triệu|k|tr|vnd|đ)(?!\p{L})",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        RegexTimeoutMs)]
     private static partial Regex AmountPattern();
 
-    [GeneratedRegex(@"^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex GroupedVndDigitsPattern();
 
     [GeneratedRegex(
         @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d.,/\-\p{L}])",
-        RegexOptions.CultureInvariant)]
+        RegexOptions.CultureInvariant,
+        RegexTimeoutMs)]
     private static partial Regex PlainVndAmountPattern();
 
-    [GeneratedRegex(@"(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExpenseKeywordPattern();
 
-    [GeneratedRegex(@"(?<!\p{L})(?:thu|nhận|lương|thưởng|hoàn\s+tiền)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\p{L})(?:thu|nhận|lương|thưởng|hoàn\s+tiền)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex IncomeKeywordPattern();
 
-    [GeneratedRegex(@"\b\d{1,2}[/\-]\d{1,2}[/\-]\d{4}\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b\d{1,2}[/\-]\d{1,2}[/\-]\d{4}\b", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex FullDatePattern();
 
-    [GeneratedRegex(@"(?<!\d)\d{1,2}[/\-]\d{1,2}(?![/\-\d])", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\d)\d{1,2}[/\-]\d{1,2}(?![/\-\d])", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ShortDatePattern();
 
-    [GeneratedRegex(@"(?<!\d)(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\d)(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CompactSameMonthRangePattern();
 
-    [GeneratedRegex(@"(?<from>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)\s*(?:đến|tới|\-|–)\s*(?<to>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<from>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)\s*(?:đến|tới|\-|–)\s*(?<to>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExplicitPairRangePattern();
 
-    [GeneratedRegex(@"(?<!\p{L})(?:hôm\s+nay|hôm\s+qua|hôm\s+kia|ngày|chi|mua|tiêu|thu|nhận)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\p{L})(?:hôm\s+nay|hôm\s+qua|hôm\s+kia|ngày|chi|mua|tiêu|thu|nhận)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex FillerNotePrefixPattern();
 
-    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex WhitespacePattern();
 }

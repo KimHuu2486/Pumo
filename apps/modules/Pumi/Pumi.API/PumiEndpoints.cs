@@ -84,7 +84,9 @@ public static class PumiEndpoints
                     _ => false
                 }))
             {
-                return Results.BadRequest(new { detail = "Chọn ảnh PNG hoặc JPEG tối đa 5 MB." });
+                return Results.Problem(
+                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                    statusCode: StatusCodes.Status400BadRequest);
             }
 
             if (!workflow.CanRecognizeReceipts)
