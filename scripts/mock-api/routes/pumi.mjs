@@ -14,6 +14,7 @@ import { recordManualOrGoalEntry } from '../mutations.mjs';
 
 const DAILY_QUOTA = 15;
 const RECEIPT_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_AMOUNT_VND = 1_000_000_000_000_000;
 const RECEIPT_IMAGE_HEADERS = {
   'image/jpeg': Buffer.from([255, 216, 255]),
   'image/png': Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
@@ -22,7 +23,7 @@ const AMOUNT_WITH_UNIT =
   /(?<![\d.,])(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<unit>nghìn|ngàn|triệu|k|tr|vnd|đ)(?!\p{L})/iu;
 const GROUPED_VND_DIGITS = /^\d{1,3}(?:\.\d{3})+$/;
 const PLAIN_VND_AMOUNT =
-  /(?<![\d.,/-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{4,12})(?![\d.,/\p{L}-])/u;
+  /(?<![\d.,/-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{4,16})(?![\d.,/\p{L}-])/u;
 const EXPENSE_KEYWORDS =
   /(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán)(?!\p{L})/iu;
 const INCOME_KEYWORDS =
@@ -53,7 +54,11 @@ export function parsePumiVietnameseText(text) {
             ? 1_000_000
             : 1;
       const scaled = parsed * multiplier;
-      if (Number.isSafeInteger(scaled)) {
+      if (
+        Number.isSafeInteger(scaled) &&
+        scaled > 0 &&
+        scaled <= MAX_AMOUNT_VND
+      ) {
         amountVnd = scaled;
       }
     }
@@ -62,7 +67,11 @@ export function parsePumiVietnameseText(text) {
     if (plainMatch?.groups) {
       const digits = plainMatch.groups.amount.replaceAll('.', '');
       const parsed = Number(digits);
-      if (Number.isSafeInteger(parsed) && parsed >= 1_000) {
+      if (
+        Number.isSafeInteger(parsed) &&
+        parsed >= 1_000 &&
+        parsed <= MAX_AMOUNT_VND
+      ) {
         amountVnd = parsed;
       }
     }
@@ -109,18 +118,22 @@ function receiptImageHash({ mimeType, image }) {
     ? RECEIPT_IMAGE_HEADERS[mimeType]
     : undefined;
   const maxBytes = 5 * 1024 * 1024;
-  const bytes =
-    typeof image === 'string' &&
-    image.length <= Math.ceil(maxBytes / 3) * 4 &&
-    image.length % 4 === 0 &&
-    /^[A-Za-z0-9+/]+={0,2}$/.test(image)
-      ? Buffer.from(image, 'base64')
-      : Buffer.alloc(0);
   if (
-    !signature ||
-    bytes.length > maxBytes ||
-    !bytes.subarray(0, signature.length).equals(signature)
+    typeof image !== 'string' ||
+    image.length === 0 ||
+    image.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(image)
   ) {
+    throw new MockHttpError(400, 'Chọn ảnh PNG hoặc JPEG tối đa 5 MB.');
+  }
+  const bytes = Buffer.from(image, 'base64');
+  if (bytes.length === 0) {
+    throw new MockHttpError(400, 'Chọn ảnh PNG hoặc JPEG tối đa 5 MB.');
+  }
+  if (bytes.length > maxBytes) {
+    throw new MockHttpError(413, 'Ảnh hóa đơn vượt quá 5 MB.');
+  }
+  if (!signature || !bytes.subarray(0, signature.length).equals(signature)) {
     throw new MockHttpError(400, 'Chọn ảnh PNG hoặc JPEG tối đa 5 MB.');
   }
   return crypto.createHash('sha256').update(bytes).digest('hex');

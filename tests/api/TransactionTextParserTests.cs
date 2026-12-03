@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Pumo.Pumi;
+using Pumo.Shared.Validation;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -70,5 +71,25 @@ public sealed class TransactionTextParserTests
             var regex = Assert.IsAssignableFrom<Regex>(method.Invoke(null, null));
             Assert.Equal(TimeSpan.FromMilliseconds(250), regex.MatchTimeout);
         }
+    }
+
+    [Theory]
+    [InlineData("Chi 9000000000000 triệu tiền mặt")]
+    [InlineData("Chi 1000000000000001 đ")]
+    public void ParserRejectsAmountsAboveMaxVnd(string text)
+    {
+        Assert.Null(TransactionTextParser.Parse(text).Amount);
+    }
+
+    [Fact]
+    public void ParserAcceptsAmountAtMaxVnd()
+    {
+        Assert.Equal(1_000_000_000_000_000L, TransactionTextParser.Parse("Chi 1000000000000000 đ").Amount);
+    }
+
+    [Fact]
+    public void ParserMaxAmountMatchesInputRules()
+    {
+        Assert.Equal(InputRules.MaxVnd, TransactionTextParser.MaxAmountVnd);
     }
 }

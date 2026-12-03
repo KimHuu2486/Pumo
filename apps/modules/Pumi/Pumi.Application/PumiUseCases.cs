@@ -92,6 +92,8 @@ public sealed class DraftService(
     internal const int DailyQuota = 15;
     private static readonly RecognizeTextInputValidator TextValidator = new();
 
+    internal DateOnly Today => BusinessCalendar.Today(clock);
+
     public async Task<DraftSummary> ReadAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         Describe(await FindAsync(userId, id, ct));
 
@@ -380,6 +382,10 @@ public sealed class DraftWorkflow(
             try
             {
                 extracted = await drafts.ExtractAsync(trimmed, receipts, mime, bytes, gateCt);
+                if (!isReceipt && extracted.AmountVnd is null && extracted.IsExpense is null)
+                {
+                    throw new DraftRuleException("Pumi chưa nhận ra giao dịch trong câu này. Hãy nêu số tiền hoặc nhập thủ công.");
+                }
             }
             catch (DraftRuleException recognitionError)
             {
@@ -394,6 +400,18 @@ public sealed class DraftWorkflow(
                 throw;
             }
 
+            string? note = null;
+            DateOnly? occurredDate = null;
+            if (!isReceipt)
+            {
+                var today = drafts.Today;
+                var details = TransactionTextParser.ParseDetails(trimmed, today);
+                note = details.Note;
+                occurredDate = details.OccurredDate.HasValue && details.OccurredDate.Value > today
+                    ? today
+                    : details.OccurredDate;
+            }
+
             return await unitOfWork.ExecuteInTransactionAsync(async token =>
             {
                 await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
@@ -402,7 +420,15 @@ public sealed class DraftWorkflow(
                     throw new DraftRuleException("Cần tạo ví nguồn thủ công trước khi nhận diện giao dịch.");
                 }
 
-                return await drafts.PersistRecognizedAsync(userId, requestId, trimmed, isReceipt, extracted, token);
+                return await drafts.PersistRecognizedAsync(
+                    userId,
+                    requestId,
+                    trimmed,
+                    isReceipt,
+                    extracted,
+                    token,
+                    note: note,
+                    occurredDate: occurredDate);
             }, ct: gateCt);
         }, ct);
     }

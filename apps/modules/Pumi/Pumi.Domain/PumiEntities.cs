@@ -186,12 +186,17 @@ public sealed record ParsedVietnameseTransaction(
 /// <summary>Deterministic Vietnamese transaction amount, direction, date and note parser.</summary>
 public static partial class TransactionTextParser
 {
+    // Must match Pumo.Shared.Validation.InputRules.MaxVnd (Pumi.Domain does not reference Pumo.Shared).
+    public const long MaxAmountVnd = 1_000_000_000_000_000L;
+
     private static readonly string[] ExplicitDateFormats = ["d/M/yyyy", "dd/MM/yyyy", "d-M-yyyy", "dd-MM-yyyy"];
     private static readonly string[] ShortDateFormats = ["d/M", "dd/MM", "d-M", "dd-MM"];
 
     public static (long? Amount, bool? IsExpense) Parse(string text)
     {
-        var amount = ParseAmountWithUnit(text) ?? ParsePlainVndAmount(text);
+        var amount = AmountPattern().IsMatch(text)
+            ? ParseAmountWithUnit(text)
+            : ParsePlainVndAmount(text);
         var hasExpense = ExpenseKeywordPattern().IsMatch(text);
         var hasIncome = IncomeKeywordPattern().IsMatch(text);
         bool? isExpense = hasExpense == hasIncome ? null : hasExpense;
@@ -397,19 +402,19 @@ public static partial class TransactionTextParser
                 CultureInfo.InvariantCulture,
                 out var number) ||
             number <= 0 ||
-            number > long.MaxValue)
+            number > MaxAmountVnd)
         {
             return null;
         }
 
         var multiplier = unit switch
         {
-            "k" or "nghìn" or "ngàn" => 1_000,
-            "tr" or "triệu" => 1_000_000,
-            _ => 1
+            "k" or "nghìn" or "ngàn" => 1_000m,
+            "tr" or "triệu" => 1_000_000m,
+            _ => 1m
         };
         var value = number * multiplier;
-        return value <= long.MaxValue && value == decimal.Truncate(value) ? (long)value : null;
+        return value <= MaxAmountVnd && value == decimal.Truncate(value) ? (long)value : null;
     }
 
     private static long? ParsePlainVndAmount(string text)
@@ -423,7 +428,8 @@ public static partial class TransactionTextParser
         var digits = match.Groups["amount"].Value
             .Replace(".", "", StringComparison.Ordinal)
             .Replace(",", "", StringComparison.Ordinal);
-        return long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed >= 1_000
+        return long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
+               parsed is >= 1_000 and <= MaxAmountVnd
             ? parsed
             : null;
     }
@@ -440,7 +446,7 @@ public static partial class TransactionTextParser
     private static partial Regex GroupedVndDigitsPattern();
 
     [GeneratedRegex(
-        @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d.,/\-\p{L}])",
+        @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,16})(?![\d.,/\-\p{L}])",
         RegexOptions.CultureInvariant,
         RegexTimeoutMs)]
     private static partial Regex PlainVndAmountPattern();

@@ -1148,6 +1148,26 @@ public sealed class PumiUseCasesTests
         Assert.Equal("answer", (await req3Task).Kind);
     }
 
+    [Fact]
+    public async Task TextDraftRejectsNonFinancialSentenceAndKeepsDateAndNote()
+    {
+        var h = new TestHarness();
+        h.Clock.Advance(TimeSpan.FromDays(1)); // 2026-11-24
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var error = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeAsync(user, Guid.NewGuid(), "Hôm nay thời tiết thế nào?", default));
+        Assert.Equal("Pumi chưa nhận ra giao dịch trong câu này. Hãy nêu số tiền hoặc nhập thủ công.", error.Message);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        var valid = await h.DraftWorkflow.RecognizeAsync(user, Guid.NewGuid(), "Chi 85k ăn phở ngày 10/11/2026", default);
+        Assert.Equal(85_000L, valid.AmountVnd);
+        Assert.True(valid.IsExpense);
+        Assert.Equal(new DateOnly(2026, 11, 10), valid.OccurredDate);
+        Assert.Contains("ăn phở", valid.Note ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {
