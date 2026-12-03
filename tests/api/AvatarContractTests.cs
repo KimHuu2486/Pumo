@@ -165,6 +165,48 @@ public sealed class AvatarContractTests
         }
     }
 
+    /// <summary>Verifies WebP VP8X validation rejects oversized inner frames (413), animated WebP, imageless containers and invalid VP8X chunk size while accepting valid static VP8X.</summary>
+    [Fact]
+    public async Task PutAvatarRejectsVp8xOversizedInnerFrameAnimatedWebpAndImagelessContainer()
+    {
+        await using var app = await StartAvatarAppAsync();
+        using var client = app.GetTestClient();
+
+        // 1. Canvas 256x256 hiding an inner 2048x2048 VP8L frame -> 413
+        var oversizedInner = AvatarImageSamples.WebpVp8x(256, 256, 0x00, AvatarImageSamples.Vp8lChunk(2048, 2048));
+        using (var form = BuildAvatarMultipart("bomb.webp", "image/webp", oversizedInner))
+        using (var resp = await client.PutAsync("/api/v1/identity/profile/avatar", form))
+        {
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, resp.StatusCode);
+        }
+
+        // 2. Animated flag (0x02), imageless VP8X container, invalid VP8X chunk size = 12 -> 415
+        (string Name, byte[] Bytes)[] invalidVp8x =
+        [
+            ("animated-webp", AvatarImageSamples.WebpVp8x(256, 256, 0x02, AvatarImageSamples.Vp8lChunk(256, 256))),
+            ("imageless-vp8x", AvatarImageSamples.WebpVp8x(256, 256, 0x00)),
+            ("bad-vp8x-size", AvatarImageSamples.WebpVp8xWithHeaderSize(256, 256, 0x00, 12, AvatarImageSamples.Vp8lChunk(256, 256)))
+        ];
+
+        foreach (var (name, bytes) in invalidVp8x)
+        {
+            using var form = BuildAvatarMultipart(name, "image/webp", bytes);
+            using var resp = await client.PutAsync("/api/v1/identity/profile/avatar", form);
+            Assert.True(resp.StatusCode == HttpStatusCode.UnsupportedMediaType, $"{name}: {resp.StatusCode}");
+        }
+
+        // 3. Valid static VP8X with ALPH (odd payload length) + VP8 256x256 and boundary 1024x1024 VP8L
+        var validAlphVp8 = AvatarImageSamples.WebpVp8x(
+            256, 256, 0x10, AvatarImageSamples.AlphChunk(), AvatarImageSamples.Vp8Chunk(256, 256));
+        Assert.True(AvatarImageInspector.TryReadDimensions(validAlphVp8, "image/webp", out var w1, out var h1));
+        Assert.Equal((256, 256), (w1, h1));
+
+        var validBoundary = AvatarImageSamples.WebpVp8x(
+            1024, 1024, 0x00, AvatarImageSamples.Vp8lChunk(1024, 1024));
+        Assert.True(AvatarImageInspector.TryReadDimensions(validBoundary, "image/webp", out var w2, out var h2));
+        Assert.Equal((1024, 1024), (w2, h2));
+    }
+
     /// <summary>Verifies avatar writes are limited to 10 per minute for each signed-in account, not for the shared IP.</summary>
     [Fact]
     public async Task AvatarWritesAreRateLimitedPerAccount()

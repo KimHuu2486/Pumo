@@ -67,6 +67,151 @@ function detectAvatarContentType(bytes) {
   return null;
 }
 
+/** Reads a 24-bit unsigned little-endian integer.
+ * @param bytes Buffer containing image bytes.
+ * @param offset Start offset.
+ * @returns Unsigned 24-bit integer.
+ */
+function readUInt24LE(bytes, offset) {
+  return bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
+}
+
+/** Reads dimensions from a WebP VP8 lossy chunk header at chunkOffset.
+ * @param bytes Image buffer slice up to chunk payload end.
+ * @param chunkOffset Offset of FourCC "VP8 ".
+ * @returns Dimensions or null.
+ */
+function readVp8At(bytes, chunkOffset) {
+  if (
+    chunkOffset + 18 > bytes.length ||
+    (bytes[chunkOffset + 8] & 0x01) !== 0 ||
+    bytes[chunkOffset + 11] !== 0x9d ||
+    bytes[chunkOffset + 12] !== 0x01 ||
+    bytes[chunkOffset + 13] !== 0x2a
+  ) {
+    return null;
+  }
+  return {
+    width: bytes.readUInt16LE(chunkOffset + 14) & 0x3fff,
+    height: bytes.readUInt16LE(chunkOffset + 16) & 0x3fff,
+  };
+}
+
+/** Reads dimensions from a WebP VP8L lossless chunk header at chunkOffset.
+ * @param bytes Image buffer slice up to chunk payload end.
+ * @param chunkOffset Offset of FourCC "VP8L".
+ * @returns Dimensions or null.
+ */
+function readVp8LAt(bytes, chunkOffset) {
+  if (chunkOffset + 13 > bytes.length || bytes[chunkOffset + 8] !== 0x2f) {
+    return null;
+  }
+  const packed = bytes.readUInt32LE(chunkOffset + 9);
+  return {
+    width: (packed & 0x3fff) + 1,
+    height: ((packed >>> 14) & 0x3fff) + 1,
+  };
+}
+
+/** Reads declared frame dimensions for PNG, JPEG or WebP avatar images (matching AvatarImageInspector.cs).
+ * @param bytes Raw image bytes.
+ * @param contentType Detected MIME type.
+ * @returns `{ width, height }` or null when unreadable or animated WebP.
+ */
+function readAvatarDimensions(bytes, contentType) {
+  if (contentType === 'image/png') {
+    if (
+      bytes.length < 24 ||
+      bytes.subarray(12, 16).toString('ascii') !== 'IHDR'
+    ) {
+      return null;
+    }
+    return {
+      width: bytes.readInt32BE(16),
+      height: bytes.readInt32BE(20),
+    };
+  }
+
+  if (contentType === 'image/jpeg') {
+    let offset = 2;
+    while (offset + 1 < bytes.length && bytes[offset] === 0xff) {
+      const marker = bytes[offset + 1];
+      if (marker === 0xff) {
+        offset += 1;
+        continue;
+      }
+      offset += 2;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda || offset + 2 > bytes.length) {
+        return null;
+      }
+      const length = bytes.readUInt16BE(offset);
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
+        if (length < 7 || offset + 7 > bytes.length) return null;
+        return {
+          width: bytes.readUInt16BE(offset + 5),
+          height: bytes.readUInt16BE(offset + 3),
+        };
+      }
+      if (length < 2) return null;
+      offset += length;
+    }
+    return null;
+  }
+
+  if (contentType === 'image/webp') {
+    if (bytes.length < 25) return null;
+    const chunk = bytes.subarray(12, 16).toString('ascii');
+    if (chunk === 'VP8L') return readVp8LAt(bytes, 12);
+    if (bytes.length < 30) return null;
+    if (chunk === 'VP8 ') return readVp8At(bytes, 12);
+    if (chunk !== 'VP8X') return null;
+    if (bytes.readUInt32LE(16) !== 10 || (bytes[20] & 0x02) !== 0) {
+      return null;
+    }
+    const canvasW = readUInt24LE(bytes, 24) + 1;
+    const canvasH = readUInt24LE(bytes, 27) + 1;
+    let offset = 30;
+    while (offset + 8 <= bytes.length) {
+      const subChunk = bytes.subarray(offset, offset + 4).toString('ascii');
+      const subSize = bytes.readUInt32LE(offset + 4);
+      const payloadEnd = offset + 8 + subSize;
+      if (payloadEnd > bytes.length) return null;
+      const slice = bytes.subarray(0, payloadEnd);
+      if (subChunk === 'VP8 ') {
+        const frame = readVp8At(slice, offset);
+        return frame && frame.width > 0 && frame.height > 0
+          ? {
+              width: Math.max(canvasW, frame.width),
+              height: Math.max(canvasH, frame.height),
+            }
+          : null;
+      }
+      if (subChunk === 'VP8L') {
+        const frame = readVp8LAt(slice, offset);
+        return frame && frame.width > 0 && frame.height > 0
+          ? {
+              width: Math.max(canvasW, frame.width),
+              height: Math.max(canvasH, frame.height),
+            }
+          : null;
+      }
+      offset = payloadEnd + (subSize & 1);
+    }
+    return null;
+  }
+
+  return null;
+}
+
 /** Reads the multipart 'file' part bytes from an incoming Node HTTP request.
  * @param req Incoming HTTP request.
  * @returns Raw Buffer of the uploaded file part.
@@ -465,6 +610,16 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const contentType = detectAvatarContentType(bytes);
     if (!contentType) {
       throw new MockHttpError(415, 'Chọn ảnh JPG, PNG hoặc WebP.');
+    }
+    const dims = readAvatarDimensions(bytes, contentType);
+    if (!dims || dims.width <= 0 || dims.height <= 0) {
+      throw new MockHttpError(
+        415,
+        'Không đọc được kích thước ảnh. Hãy chọn ảnh JPG, PNG hoặc WebP khác.',
+      );
+    }
+    if (dims.width > 1024 || dims.height > 1024) {
+      throw new MockHttpError(413, 'Ảnh vượt quá 1024×1024 điểm ảnh.');
     }
     const updatedAt = store.nowIso();
     store.avatars.set(auth.userId, { contentType, bytes, updatedAt });
