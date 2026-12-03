@@ -510,6 +510,14 @@ describe('WEB-BUG-05 occurrence reconciliation rules', /** Groups domain tests f
       targetId: 'purpose-home',
       status: 'pending' as const,
     };
+    /** Builds a synthetic confirmed expense candidate for ranking tests.
+     * @param id Transaction ID.
+     * @param sourceId Source wallet ID.
+     * @param purposeId Purpose wallet ID.
+     * @param occurredAt ISO timestamp.
+     * @param sequence Monotonic sequence number.
+     * @returns Candidate transaction object.
+     */
     const mkTx = (
       id: string,
       sourceId: string,
