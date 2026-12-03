@@ -186,6 +186,151 @@ function findById(items, id) {
   return undefined;
 }
 
+/** Validates and formats calendar year/month/day into YYYY-MM-DD.
+ * @param year Four-digit year.
+ * @param month Calendar month (1-12).
+ * @param day Calendar day.
+ * @returns ISO date string or null when invalid.
+ */
+function makeIsoDate(year, month, day) {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    year < 1900 ||
+    year > 9998 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1
+  ) {
+    return null;
+  }
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() + 1 !== month ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Parses a Vietnamese d/M or d/M/yyyy token using defaultYear.
+ * @param token Raw date token.
+ * @param defaultYear Fallback year from business date.
+ * @returns ISO date string or null when invalid.
+ */
+function parseDateTokenMock(token, defaultYear) {
+  const parts = String(token ?? '')
+    .trim()
+    .split(/[/-]/);
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  const day = Number(parts[0]);
+  const month = Number(parts[1]);
+  const year = parts.length === 3 ? Number(parts[2]) : defaultYear;
+  return makeIsoDate(year, month, day);
+}
+
+/** Classifies explicit or relative date scope in a Vietnamese query.
+ * @param text User query text.
+ * @param today Current business date YYYY-MM-DD.
+ * @returns Date scope `{ kind: 'none' | 'valid' | 'invalid', from?: string, to?: string }`.
+ */
+function parseDateScopeMock(text, today) {
+  const todayYear = Number(today.slice(0, 4));
+  const compactMatch =
+    /(?<!\d)(\d{1,2})\s*[–-]\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/.exec(
+      text,
+    );
+  if (compactMatch) {
+    const year = compactMatch[4] ? Number(compactMatch[4]) : todayYear;
+    const month = Number(compactMatch[3]);
+    const from = makeIsoDate(year, month, Number(compactMatch[1]));
+    const to = makeIsoDate(year, month, Number(compactMatch[2]));
+    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
+      return { kind: 'valid', from, to };
+    }
+    return { kind: 'invalid' };
+  }
+
+  const pairMatch =
+    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến|tới|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/iu.exec(
+      text,
+    );
+  if (pairMatch) {
+    const from = parseDateTokenMock(pairMatch[1], todayYear);
+    const to = parseDateTokenMock(pairMatch[2], todayYear);
+    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
+      return { kind: 'valid', from, to };
+    }
+    return { kind: 'invalid' };
+  }
+
+  const fullMatch = /\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b/.exec(text);
+  if (fullMatch) {
+    const parsed = parseDateTokenMock(fullMatch[0], todayYear);
+    if (parsed && parsed <= today && parsed >= '1900-01-01') {
+      return { kind: 'valid', from: parsed, to: parsed };
+    }
+    return { kind: 'invalid' };
+  }
+
+  const monthMatch =
+    /(?<!\p{L})tháng\s+(\d{1,2})(?:\s*[/-]\s*(\d{4}))?(?!\d)/iu.exec(text);
+  if (monthMatch) {
+    const month = Number(monthMatch[1]);
+    const year = monthMatch[2] ? Number(monthMatch[2]) : todayYear;
+    const start = makeIsoDate(year, month, 1);
+    if (start && start >= '1900-01-01' && start <= today) {
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const end = makeIsoDate(year, month, lastDay);
+      return { kind: 'valid', from: start, to: end > today ? today : end };
+    }
+    return { kind: 'invalid' };
+  }
+
+  const shortMatch = /(?<!\d)\d{1,2}[/-]\d{1,2}(?![/-\d])/.exec(text);
+  if (shortMatch) {
+    const parsed = parseDateTokenMock(shortMatch[0], todayYear);
+    if (parsed && parsed <= today && parsed >= '1900-01-01') {
+      return { kind: 'valid', from: parsed, to: parsed };
+    }
+    return { kind: 'invalid' };
+  }
+
+  const lower = norm(text);
+  const monthStart = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+  if (lower.includes('tháng trước')) {
+    const prevEnd = new Date(monthStart.getTime() - 86_400_000);
+    const prevStart = new Date(
+      Date.UTC(prevEnd.getUTCFullYear(), prevEnd.getUTCMonth(), 1),
+    );
+    return {
+      kind: 'valid',
+      from: prevStart.toISOString().slice(0, 10),
+      to: prevEnd.toISOString().slice(0, 10),
+    };
+  }
+  if (lower.includes('tuần này')) {
+    const cur = new Date(`${today}T00:00:00Z`);
+    const diff = (cur.getUTCDay() + 6) % 7;
+    const start = new Date(cur.getTime() - diff * 86_400_000);
+    return { kind: 'valid', from: start.toISOString().slice(0, 10), to: today };
+  }
+  if (lower.includes('hôm nay')) {
+    return { kind: 'valid', from: today, to: today };
+  }
+  if (lower.includes('hôm qua')) {
+    const prev = new Date(
+      new Date(`${today}T00:00:00Z`).getTime() - 86_400_000,
+    );
+    const iso = prev.toISOString().slice(0, 10);
+    return { kind: 'valid', from: iso, to: iso };
+  }
+  return { kind: 'none' };
+}
+
 /** Extracts compact or explicit Vietnamese date ranges from query text.
  * @param text User query text.
  * @param today Current business date YYYY-MM-DD.
@@ -193,37 +338,48 @@ function findById(items, id) {
  */
 function extractDateRanges(text, today) {
   const ranges = [];
-  const year = today.slice(0, 4);
+  const todayYear = Number(today.slice(0, 4));
   const compact =
     /(?<!\d)(\d{1,2})\s*[–-]\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/g;
   for (const match of text.matchAll(compact)) {
-    const y = match[4] ?? year;
-    const m = match[3].padStart(2, '0');
-    const from = `${y}-${m}-${match[1].padStart(2, '0')}`;
-    const to = `${y}-${m}-${match[2].padStart(2, '0')}`;
-    if (from <= to) ranges.push({ from, to });
+    const year = match[4] ? Number(match[4]) : todayYear;
+    const month = Number(match[3]);
+    const from = makeIsoDate(year, month, Number(match[1]));
+    const to = makeIsoDate(year, month, Number(match[2]));
+    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
+      ranges.push({ from, to });
+    }
   }
   if (ranges.length > 0) return ranges;
 
   const explicit =
-    /(\d{1,2}\/\d{1,2}(?:\/\d{4})?)\s*(?:đến|tới|[–-])\s*(\d{1,2}\/\d{1,2}(?:\/\d{4})?)/giu;
+    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến|tới|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/giu;
   for (const match of text.matchAll(explicit)) {
-    /** Parses d/m or d/m/y token.
-     * @param token Date token.
-     * @returns ISO date string.
-     */
-    const toIso = (token) => {
-      const parts = token.split('/');
-      return `${parts[2] ?? year}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-    };
-    const from = toIso(match[1]);
-    const to = toIso(match[2]);
-    if (from <= to) ranges.push({ from, to });
+    const from = parseDateTokenMock(match[1], todayYear);
+    const to = parseDateTokenMock(match[2], todayYear);
+    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
+      ranges.push({ from, to });
+    }
   }
   if (ranges.length > 0) return ranges;
 
   const lower = norm(text);
   const monthStart = `${today.slice(0, 7)}-01`;
+  if (lower.includes('tháng trước') && lower.includes('tháng này')) {
+    const prevEnd = new Date(
+      new Date(`${monthStart}T00:00:00Z`).getTime() - 86_400_000,
+    );
+    const prevStart = new Date(
+      Date.UTC(prevEnd.getUTCFullYear(), prevEnd.getUTCMonth(), 1),
+    );
+    return [
+      {
+        from: prevStart.toISOString().slice(0, 10),
+        to: prevEnd.toISOString().slice(0, 10),
+      },
+      { from: monthStart, to: today },
+    ];
+  }
   if (lower.includes('tháng này')) return [{ from: monthStart, to: today }];
   if (lower.includes('hôm nay')) return [{ from: today, to: today }];
   return ranges;
@@ -927,78 +1083,96 @@ export async function handlePumiRoutes(store, req, res, url) {
         }
       }
     } else if (/tổng\s*(?:thu\s*chi|thu|chi)|thu\s*chi/iu.test(lower)) {
-      const scopedCashflow = resolveScopedFiltersMock(
-        lower,
-        activeSources,
-        activePurposes,
-      );
-      if (scopedCashflow.missingFilter) {
+      const dateScope = parseDateScopeMock(text, today);
+      if (dateScope.kind === 'invalid') {
         response = {
           kind: 'clarify',
           message:
-            'Không tìm thấy ví phù hợp với câu hỏi thống kê. Vui lòng chọn ví bên dưới.',
+            'Khoảng thời gian thống kê không hợp lệ hoặc vượt quá ngày hiện tại. Vui lòng chọn lại khoảng ngày.',
           usageToday: currentCount + 1,
           clarify: {
-            reason: 'Không tìm thấy ví thống kê',
-            missingFields: ['phạm vi ví'],
-            candidateWallets: activeSources.map(
-              /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
-                w,
-              ) => ({ id: w.id, name: w.name, kind: 'source' }),
-            ),
-            candidatePurposes: activePurposes.map(
-              /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
-                p,
-              ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
-            ),
+            reason:
+              'Khoảng thời gian thống kê không hợp lệ hoặc vượt quá ngày hiện tại. Vui lòng chọn lại khoảng ngày.',
+            missingFields: ['khoảng thời gian'],
+            candidateWallets: [],
+            candidatePurposes: [],
             candidateGoals: [],
           },
         };
       } else {
-        const matchedSource = scopedCashflow.matchedSource;
-        const matchedPurpose = scopedCashflow.matchedPurpose;
-        const ranges = extractDateRanges(text, today);
-        const from = ranges[0]?.from ?? `${today.slice(0, 7)}-01`;
-        const to = ranges[0]?.to ?? today;
-        let inc = 0;
-        let exp = 0;
-        for (const e of user.entries) {
-          const day = e.occurredAt.slice(0, 10);
-          if (
-            !e.isDeleted &&
-            !e.transferId &&
-            day >= from &&
-            day <= to &&
-            (!matchedSource || e.sourceWalletId === matchedSource.id) &&
-            (!matchedPurpose || e.purposeWalletId === matchedPurpose.id)
-          ) {
-            if (e.isExpense) exp += e.amountVnd;
-            else inc += e.amountVnd;
+        const scopedCashflow = resolveScopedFiltersMock(
+          lower,
+          activeSources,
+          activePurposes,
+        );
+        if (scopedCashflow.missingFilter) {
+          response = {
+            kind: 'clarify',
+            message:
+              'Không tìm thấy ví phù hợp với câu hỏi thống kê. Vui lòng chọn ví bên dưới.',
+            usageToday: currentCount + 1,
+            clarify: {
+              reason: 'Không tìm thấy ví thống kê',
+              missingFields: ['phạm vi ví'],
+              candidateWallets: activeSources.map(
+                /** Maps source option. @param w Source wallet. @returns Option DTO. */ (
+                  w,
+                ) => ({ id: w.id, name: w.name, kind: 'source' }),
+              ),
+              candidatePurposes: activePurposes.map(
+                /** Maps purpose option. @param p Purpose wallet. @returns Option DTO. */ (
+                  p,
+                ) => ({ id: p.id, name: p.name, kind: 'purpose' }),
+              ),
+              candidateGoals: [],
+            },
+          };
+        } else {
+          const matchedSource = scopedCashflow.matchedSource;
+          const matchedPurpose = scopedCashflow.matchedPurpose;
+          const from = dateScope.from ?? `${today.slice(0, 7)}-01`;
+          const to = dateScope.to ?? today;
+          let inc = 0;
+          let exp = 0;
+          for (const e of user.entries) {
+            const day = e.occurredAt.slice(0, 10);
+            if (
+              !e.isDeleted &&
+              !e.transferId &&
+              day >= from &&
+              day <= to &&
+              (!matchedSource || e.sourceWalletId === matchedSource.id) &&
+              (!matchedPurpose || e.purposeWalletId === matchedPurpose.id)
+            ) {
+              if (e.isExpense) exp += e.amountVnd;
+              else inc += e.amountVnd;
+            }
           }
+          const scopeParts = [];
+          if (matchedSource) scopeParts.push(`Ví nguồn ${matchedSource.name}`);
+          if (matchedPurpose)
+            scopeParts.push(`Mục đích ${matchedPurpose.name}`);
+          const scopeLabel =
+            scopeParts.length > 0 ? scopeParts.join(' · ') : 'Tất cả ví';
+          response = {
+            kind: 'answer',
+            message: `${scopeLabel} (${from}–${to}): Tổng thu ${formatVnd(inc)}, tổng chi ${formatVnd(exp)} (đã loại chuyển nội bộ).`,
+            usageToday: currentCount + 1,
+            answer: {
+              scopeLabel,
+              asOf: new Date(store.nowMs()).toISOString(),
+              startOn: from,
+              endOnInclusive: to,
+              totalIncomeVnd: inc,
+              totalExpenseVnd: exp,
+              unclassifiedExpenseVnd: 0,
+              goalExpenseVnd: 0,
+              hasUnknownData: false,
+              unknownReason: null,
+              wallets: [],
+            },
+          };
         }
-        const scopeParts = [];
-        if (matchedSource) scopeParts.push(`Ví nguồn ${matchedSource.name}`);
-        if (matchedPurpose) scopeParts.push(`Mục đích ${matchedPurpose.name}`);
-        const scopeLabel =
-          scopeParts.length > 0 ? scopeParts.join(' · ') : 'Tất cả ví';
-        response = {
-          kind: 'answer',
-          message: `${scopeLabel} (${from}–${to}): Tổng thu ${formatVnd(inc)}, tổng chi ${formatVnd(exp)} (đã loại chuyển nội bộ).`,
-          usageToday: currentCount + 1,
-          answer: {
-            scopeLabel,
-            asOf: new Date(store.nowMs()).toISOString(),
-            startOn: from,
-            endOnInclusive: to,
-            totalIncomeVnd: inc,
-            totalExpenseVnd: exp,
-            unclassifiedExpenseVnd: 0,
-            goalExpenseVnd: 0,
-            hasUnknownData: false,
-            unknownReason: null,
-            wallets: [],
-          },
-        };
       }
     } else if (/còn bao nhiêu|số dư|còn lại/iu.test(lower)) {
       const matched = [];

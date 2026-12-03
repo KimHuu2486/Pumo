@@ -1168,6 +1168,35 @@ public sealed class PumiUseCasesTests
         Assert.Contains("ăn phở", valid.Note ?? "", StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task U503_U504_ReversedInvalidOrFutureDatesReturnClarify_SingleDateQueriesExactDay_AndFeb29RespectsTimeProviderYear()
+    {
+        var h = new TestHarness();
+        h.Clock.Advance(TimeSpan.FromDays(1)); // 2026-11-24
+        var user = Guid.NewGuid();
+        var cash = h.Ledger.AddSourceWallet(user, "Tiền mặt", 2_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(user, "Ăn uống", true);
+
+        h.Ledger.SeedEntry(user, cash, food, null, 120_000, true, new DateTimeOffset(2026, 11, 10, 10, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(user, cash, food, null, 300_000, true, new DateTimeOffset(2026, 11, 11, 10, 0, 0, TimeSpan.FromHours(7)), null);
+
+        var reversed = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi từ 20/11/2026 đến 05/11/2026", default);
+        Assert.Equal("clarify", reversed.Kind);
+        Assert.Contains("Khoảng thời gian thống kê không hợp lệ", reversed.Message, StringComparison.Ordinal);
+
+        var future = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi ngày 31/12/2099", default);
+        Assert.Equal("clarify", future.Kind);
+
+        var singleDay = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi ngày 10/11/2026", default);
+        Assert.Equal("answer", singleDay.Kind);
+        Assert.Equal(new DateOnly(2026, 11, 10), singleDay.Answer!.StartOn);
+        Assert.Equal(new DateOnly(2026, 11, 10), singleDay.Answer.EndOnInclusive);
+        Assert.Equal(120_000L, singleDay.Answer.TotalExpenseVnd);
+
+        var feb29 = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi từ 01/02 đến 29/02", default);
+        Assert.Equal("clarify", feb29.Kind);
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {

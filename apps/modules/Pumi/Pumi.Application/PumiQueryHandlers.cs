@@ -125,6 +125,8 @@ internal sealed class PumiQueryHandlers(
         return (PumiInteractionKind.BalanceQuery, new PumiAssistantResponse("answer", message, 0, Answer: payload));
     }
 
+    private static readonly DateOnly MinSupportedDate = new(1900, 1, 1);
+
     internal async Task<(PumiInteractionKind Kind, PumiAssistantResponse Response)> HandleCashflowAsync(
         Guid userId,
         string text,
@@ -134,11 +136,21 @@ internal sealed class PumiQueryHandlers(
         PurposeSummary[] activePurposes,
         CancellationToken ct)
     {
-        var ranges = TransactionTextParser.ExtractDateRanges(text, today);
-        var from = intent.FirstFrom ?? (ranges.Count > 0 ? ranges[0].From : new DateOnly(today.Year, today.Month, 1));
-        var to = intent.FirstTo ?? (ranges.Count > 0 ? ranges[0].To : today);
+        var dateScope = TransactionTextParser.ParseDateScope(text, today);
+        if (dateScope.Kind == DateScopeKind.Invalid)
+        {
+            return (
+                PumiInteractionKind.Clarify,
+                PumiMessageFormatter.BuildClarifyResponse(
+                    "Khoảng thời gian thống kê không hợp lệ hoặc vượt quá ngày hiện tại. Vui lòng chọn lại khoảng ngày.",
+                    ["khoảng thời gian"],
+                    [], [], []));
+        }
 
-        if (from > to || to > today)
+        var from = intent.FirstFrom ?? (dateScope.From ?? new DateOnly(today.Year, today.Month, 1));
+        var to = intent.FirstTo ?? (dateScope.To ?? today);
+
+        if (from > to || to > today || from < MinSupportedDate)
         {
             return (
                 PumiInteractionKind.Clarify,
@@ -216,7 +228,8 @@ internal sealed class PumiQueryHandlers(
 
         if (!firstFrom.HasValue || !firstTo.HasValue || !secondFrom.HasValue || !secondTo.HasValue ||
             firstFrom.Value > firstTo.Value || secondFrom.Value > secondTo.Value ||
-            firstTo.Value > today || secondTo.Value > today)
+            firstTo.Value > today || secondTo.Value > today ||
+            firstFrom.Value < MinSupportedDate || secondFrom.Value < MinSupportedDate)
         {
             return (
                 PumiInteractionKind.Clarify,
