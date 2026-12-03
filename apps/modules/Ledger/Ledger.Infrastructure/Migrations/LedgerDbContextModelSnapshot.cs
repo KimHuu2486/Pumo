@@ -18,7 +18,7 @@ namespace Pumo.Ledger.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("ledger")
-                .HasAnnotation("ProductVersion", "10.0.4")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -181,6 +181,30 @@ namespace Pumo.Ledger.Migrations
                     b.ToTable("purpose_wallets", "ledger");
                 });
 
+            modelBuilder.Entity("Pumo.Ledger.SePayOAuthSession", b =>
+                {
+                    b.Property<string>("StateHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CodeChallenge")
+                        .IsRequired()
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("StateHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("sepay_oauth_sessions", "ledger");
+                });
+
             modelBuilder.Entity("Pumo.Ledger.SourceWallet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -203,7 +227,13 @@ namespace Pumo.Ledger.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long?>("ConfirmedBaselineVnd")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeltaBaselineAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("ExcludeBalanceUntil")
@@ -230,9 +260,15 @@ namespace Pumo.Ledger.Migrations
                     b.Property<string>("ProviderAccountId")
                         .HasColumnType("text");
 
+                    b.Property<bool>("RequiresManualDeltaConfirmation")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("SourceType")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<long>("UnappliedExpenseVnd")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("UnlinkedAt")
                         .HasColumnType("timestamp with time zone");

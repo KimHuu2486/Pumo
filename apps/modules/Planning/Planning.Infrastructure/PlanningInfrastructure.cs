@@ -202,8 +202,9 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Select(x => new GoalSummary(x.Id, x.Name, x.TargetVnd, x.SavedVnd, x.SpentVnd, GoalStatusCodes.Format(x.Status), x.Color, x.Icon))
             .ToListAsync(ct);
 
-    public Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct) =>
-        db.Goals.Where(x => x.UserId == userId && x.Status == GoalStatus.Active).SumAsync(x => x.SavedVnd, ct);
+    public async Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct) =>
+        (long)Math.Clamp(await db.Goals.Where(x => x.UserId == userId && x.Status == GoalStatus.Active)
+            .SumAsync(x => (decimal)x.SavedVnd, ct), 0, long.MaxValue);
 
     public Task<Goal?> FindGoalAsync(Guid userId, Guid goalId, CancellationToken ct) =>
         db.Goals.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == goalId, ct);

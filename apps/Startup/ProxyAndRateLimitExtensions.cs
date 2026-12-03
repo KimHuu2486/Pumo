@@ -139,6 +139,7 @@ public static class ProxyAndRateLimitExtensions
             AddPerAccountPolicy(options, "pumi-ai", pumiRateLimit);
             AddPerAccountPolicy(options, "avatar-read", avatarReadRateLimit);
             AddPerAccountPolicy(options, "avatar-write", avatarWriteRateLimit);
+            AddPerAccountPolicy(options, "sepay-webhook", configuration.GetValue<int?>("Security:SePayWebhookRateLimitPerMinute") ?? 120);
         });
 
         return services;

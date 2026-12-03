@@ -10,7 +10,9 @@ using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
+using Pumo.BuildingBlocks;
 using Pumo.BuildingBlocks.Infrastructure;
+using Pumo.Notifications;
 
 namespace Pumo.Ledger;
 
@@ -23,10 +25,18 @@ public sealed class LedgerDbContext(
     public DbSet<PurposeWallet> PurposeWallets => Set<PurposeWallet>();
     public DbSet<LedgerEntry> Entries => Set<LedgerEntry>();
     public DbSet<BankConnection> BankConnections => Set<BankConnection>();
+    /// <summary>Gets durable one-time SePay OAuth authorization attempts.</summary>
+    public DbSet<SePayOAuthSession> OAuthSessions => Set<SePayOAuthSession>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("ledger");
+        var oauthSession = modelBuilder.Entity<SePayOAuthSession>();
+        oauthSession.ToTable("sepay_oauth_sessions");
+        oauthSession.HasKey(x => x.StateHash);
+        oauthSession.Property(x => x.StateHash).HasMaxLength(64);
+        oauthSession.Property(x => x.CodeChallenge).HasMaxLength(43);
+        oauthSession.HasIndex(x => x.ExpiresAt);
 
         var source = modelBuilder.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
@@ -66,9 +76,28 @@ public sealed class LedgerDbContext(
 }
 
 /// <summary>EF Core implementation of ILedgerStore.</summary>
-internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : ILedgerStore
+internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUnitOfWork unitOfWork, INotificationPublisher notices) : ILedgerStore
 {
     private IQueryable<SourceWallet> ActiveSources => db.SourceWallets.Where(x => x.ArchivedAt == null && x.DeletedAt == null);
+
+    public async Task AddOAuthSessionAsync(SePayOAuthSession session, DateTimeOffset now, CancellationToken ct)
+    {
+        await db.OAuthSessions.Where(x => x.ExpiresAt <= now).ExecuteDeleteAsync(ct);
+        db.OAuthSessions.Add(session);
+    }
+
+    public Task<SePayOAuthSession?> FindOAuthSessionAsync(string stateHash, CancellationToken ct) =>
+        db.OAuthSessions.SingleOrDefaultAsync(x => x.StateHash == stateHash, ct);
+
+    public Task RemoveOAuthSessionAsync(SePayOAuthSession session, CancellationToken ct)
+    {
+        db.OAuthSessions.Remove(session);
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> OwnerProviderMovementExistsAsync(Guid owner, string provider, string eventId, CancellationToken ct) =>
+        db.Entries.IgnoreQueryFilters().AnyAsync(x => x.UserId == owner && x.ProviderEventId == eventId &&
+            (eventId.StartsWith(provider + ":") || db.SourceWallets.Any(w => w.Id == x.SourceWalletId && w.Provider == provider)), ct);
 
     public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
         db.BankConnections.SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
@@ -95,19 +124,44 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
         db.Entries.IgnoreQueryFilters().AnyAsync(x => x.UserId == owner && x.SourceWalletId == id, ct);
 
     public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) =>
-        ActiveSources.Where(x => x.UserId == owner && x.ExcludeBalanceUntil == DateTimeOffset.MaxValue)
+        ActiveSources.Where(x => x.UserId == owner && x.ExcludeBalanceUntil == DateTimeOffset.MaxValue &&
+                                 !x.AwaitingReconciliation && !x.RequiresManualDeltaConfirmation)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExcludeBalanceUntil, start), ct);
 
-    public Task ExpireArchivesAsync(DateTimeOffset cutoff, CancellationToken ct) =>
-        db.SourceWallets.Where(x => x.DeletedAt == null && x.ArchivedAt <= cutoff)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.DeletedAt, x => x.ArchivedAt!.Value.AddDays(30))
-                .SetProperty(x => x.Name, "Ví đã xóa")
-                .SetProperty(x => x.Provider, (string?)null)
-                .SetProperty(x => x.ProviderAccountId, (string?)null)
-                .SetProperty(x => x.BalanceVnd, x => x.BalanceVnd < 0 ? 0 : x.BalanceVnd), ct);
+    public async Task ExpireArchivesAsync(DateTimeOffset cutoff, CancellationToken ct)
+    {
+        var owners = await db.SourceWallets.Where(x => x.DeletedAt == null && x.ArchivedAt <= cutoff)
+            .Select(x => x.UserId).Distinct().OrderBy(x => x).ToArrayAsync(ct);
+        foreach (var owner in owners)
+        {
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.Owner, token);
+                // Recheck after acquiring the owner lock: restore/archive may have changed eligibility.
+                var expired = db.SourceWallets.Where(x => x.UserId == owner && x.DeletedAt == null && x.ArchivedAt <= cutoff);
+                var ids = await expired.Select(x => x.Id).ToArrayAsync(token);
+                await expired.ExecuteUpdateAsync(set => set.SetProperty(x => x.DeletedAt, x => x.ArchivedAt!.Value.AddDays(30))
+                    .SetProperty(x => x.Name, "Ví đã xóa")
+                    .SetProperty(x => x.Provider, (string?)null)
+                    .SetProperty(x => x.ProviderAccountId, (string?)null)
+                    .SetProperty(x => x.AwaitingReconciliation, false)
+                    .SetProperty(x => x.BalanceVnd, x => x.BalanceVnd < 0 ? 0 : x.BalanceVnd), token);
+                foreach (var id in ids)
+                {
+                    await notices.ResolveAsync(owner, "source", id, token);
+                }
+            }, ct: ct);
+        }
+    }
 
-    public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>
-        ActiveSources.Where(x => x.UserId == userId && (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow())).SumAsync(x => x.BalanceVnd, ct);
+    public async Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) =>
+        (long)Math.Clamp(await ActiveSources.Where(x => x.UserId == userId &&
+                                 (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow()))
+            // BUG-03: a reconciling SePay wallet counts at most its frozen confirmed balance, minus expenses
+            // imported but not yet deducted. Incomes during reconciliation and unapplied spending never leak.
+            .SumAsync(x => x.RequiresManualDeltaConfirmation
+                ? (decimal)Math.Max(0L, Math.Min(x.BalanceVnd, x.ConfirmedBaselineVnd ?? x.BalanceVnd) - x.UnappliedExpenseVnd)
+                : (decimal)x.BalanceVnd, ct), 0, long.MaxValue);
 
     public Task<Dictionary<Guid, long>> SumPurposeSpendingAsync(
         Guid userId,
@@ -309,9 +363,9 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock) : IL
         db.Entries.IgnoreQueryFilters().CountAsync(
             x => x.UserId == userId && x.ProviderEventId == null && x.CreatedAt >= dayStartUtc && x.CreatedAt < dayEndUtc, ct);
 
-    public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct) =>
+    public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct, bool? isClassified = null) =>
         db.Entries.AsNoTracking()
-            .Where(x => x.UserId == userId)
+            .Where(x => x.UserId == userId && (isClassified == null || x.IsClassified == isClassified))
             .OrderByDescending(x => x.OccurredAt)
             .ThenByDescending(x => x.Id)
             .Skip(offset)

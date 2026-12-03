@@ -211,8 +211,12 @@ public sealed class WalletService(
             {
                 wallet.Delete(now);
             }
-            else wallet.ArchivedAt = now;
+            else wallet.Archive(now);
             await store.SaveChangesAsync(token);
+            if (notices is not null)
+            {
+                await notices.ResolveAsync(owner, "source", wallet.Id, token);
+            }
             events.Publish(new SourceWalletArchivedEvent(
                 owner,
                 id,
@@ -247,6 +251,10 @@ public sealed class WalletService(
                 wallet.ExcludeBalanceUntil = await calendar.CurrentPeriodEndAsync(owner, token) ?? DateTimeOffset.MaxValue;
             }
             await store.SaveChangesAsync(token);
+            if (wallet.AwaitingReconciliation && notices is not null)
+            {
+                await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
+            }
             events.Publish(new FinancialStateChangedEvent(owner));
             return Describe(wallet);
         }, ct: ct);
@@ -282,7 +290,13 @@ public sealed class WalletService(
     {
         InputRules.Name.ValidateAndThrow(name);
         var display = name.Trim().Normalize();
-        return (display, display.ToUpperInvariant());
+        var normalized = display.ToUpperInvariant();
+        if (normalized == SourceWallet.DeletedWalletName.Normalize().ToUpperInvariant())
+        {
+            throw new LedgerRuleException("Tên ví trùng nhãn hệ thống, vui lòng chọn tên khác.");
+        }
+
+        return (display, normalized);
     }
 
     internal static WalletSummary Describe(SourceWallet wallet) =>

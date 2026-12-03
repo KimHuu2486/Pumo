@@ -48,14 +48,7 @@ public sealed class BankSynchronization(
 
             wallet.RequireReconciliation();
             await store.SaveChangesAsync(token);
-            await notices.PublishAsync(new NotificationRequest(
-                userId,
-                NotificationKinds.SyncError,
-                $"sync:{walletId}:{BusinessCalendar.Today(clock):yyyy-MM-dd}",
-                "Đồng bộ ngân hàng cần kiểm tra",
-                $"Chưa đồng bộ được ví {wallet.Name}. Số dư đang hiển thị là lần xác nhận gần nhất.",
-                "source",
-                walletId), token);
+            await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
         }, ct: ct);
 
     /// <summary>Restores an archived wallet and attempts best-effort bank reconciliation when it is linked.</summary>
@@ -82,10 +75,11 @@ public sealed class BankSynchronization(
 
                 wallet = await SynchronizeAsync(owner, walletId, wallet.Provider, gateway, ct);
             }
-            catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+            catch (Exception error) when (error is HttpRequestException or LedgerRuleException or JsonException or ValidationException ||
                                           (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 await NotifySyncFailureAsync(owner, walletId, ct);
+                wallet = (await wallets.ListWalletsAsync(owner, ct)).Single(x => x.Id == walletId);
             }
         }
 
@@ -202,6 +196,10 @@ public sealed class BankSynchronization(
         long? initialBalanceVnd,
         CancellationToken ct = default)
     {
+        if (initialBalanceVnd.HasValue)
+        {
+            InputRules.OpeningBalance.ValidateAndThrow(initialBalanceVnd.Value);
+        }
         if (existingWalletId is null && initialBalanceVnd is null)
         {
             throw new LedgerRuleException("Nhập số dư ban đầu hợp lệ khi liên kết tài khoản SePay.");
@@ -246,10 +244,10 @@ public sealed class BankSynchronization(
                     {
                         await SynchronizeAsync(ownerId, wallet.Id, SePayConnectionService.Provider, gateway, healCts.Token);
                     }
-                    catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+                    catch (Exception error) when (error is HttpRequestException or LedgerRuleException or JsonException or ValidationException ||
                                                   (error is OperationCanceledException && !ct.IsCancellationRequested))
                     {
-                        // Best-effort passive backfill after healing webhook registration.
+                        await NotifySyncFailureAsync(ownerId, wallet.Id, ct);
                     }
                 }
             }
@@ -270,16 +268,29 @@ public sealed class BankSynchronization(
             return false;
         }
 
-        await ApplyMovementAsync(SePayConnectionService.Provider, movement, ct, expectedOwnerId: userId);
-        if (!string.IsNullOrWhiteSpace(subAccount) &&
-            !string.Equals(subAccount, movement.AccountId, StringComparison.OrdinalIgnoreCase))
+        // Choose exactly one destination under the same lock as the owner-wide event check.
+        MovementValidator.ValidateAndThrow(movement);
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await ApplyMovementAsync(
-                SePayConnectionService.Provider,
-                movement with { AccountId = subAccount },
-                ct,
-                expectedOwnerId: userId);
-        }
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var linked = await store.ListActiveLinkedWalletsAsync(userId, SePayConnectionService.Provider, token);
+            var target = linked.FirstOrDefault(w => string.Equals(w.ProviderAccountId, subAccount, StringComparison.OrdinalIgnoreCase))
+                ?? linked.FirstOrDefault(w => string.Equals(w.ProviderAccountId, movement.AccountId, StringComparison.OrdinalIgnoreCase));
+            if (target is null || movement.OccurredAt.ToUniversalTime() < target.LinkedAt ||
+                await store.OwnerProviderMovementExistsAsync(userId, SePayConnectionService.Provider, movement.Id, token))
+                return;
+
+            await store.AddEntryAsync(new LedgerEntry(movement.AmountVnd, movement.OccurredAt.ToUniversalTime(), movement.Note)
+            {
+                Id = Guid.NewGuid(), UserId = userId, SourceWalletId = target.Id,
+                IsExpense = movement.IsExpense, CreatedAt = clock.GetUtcNow(), ProviderEventId = movement.Id
+            }, token);
+            target.UpdateBalanceFromMovement(movement with { AccountId = target.ProviderAccountId! });
+            await store.SaveChangesAsync(token);
+            if (target.AwaitingReconciliation)
+                await ReconciliationNotifications.PublishAsync(notices, target, clock, token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+        }, ct: ct);
 
         return true;
     }
@@ -362,7 +373,8 @@ public sealed class BankSynchronization(
         var snapshot = await gateway.ReadAccountAsync(id, ct);
         var movementPage = await gateway.ListMovementPageAsync(id, ct);
         var orderedMovements = movementPage.Movements
-            .Where(x => x.AccountId == id)
+            .Where(x => string.Equals(x.AccountId, id, StringComparison.OrdinalIgnoreCase))
+            .Select(x => x with { AccountId = id })
             .OrderBy(x => x.OccurredAt)
             .ThenBy(x => x.IsExpense)
             .ToArray();
@@ -381,7 +393,9 @@ public sealed class BankSynchronization(
             }
 
             var candidateMovements = orderedMovements
-                .Where(m => m.OccurredAt.ToUniversalTime() > wallet.LinkedAt)
+                .Where(m => provider == SePayConnectionService.Provider
+                    ? m.OccurredAt.ToUniversalTime() >= wallet.LinkedAt
+                    : m.OccurredAt.ToUniversalTime() > wallet.LinkedAt)
                 .ToArray();
             var candidateIds = candidateMovements
                 .Select(m => m.Id)
@@ -393,7 +407,7 @@ public sealed class BankSynchronization(
 
             var truncatedHistoryGap = movementPage.IsTruncated &&
                                       orderedMovements.Length > 0 &&
-                                      orderedMovements[0].OccurredAt.ToUniversalTime() > wallet.LinkedAt &&
+                                      orderedMovements[0].OccurredAt.ToUniversalTime() > (wallet.DeltaBaselineAt ?? wallet.LinkedAt) &&
                                       !existingEventIds.Contains(orderedMovements[0].Id);
 
             var now = clock.GetUtcNow();
@@ -405,6 +419,9 @@ public sealed class BankSynchronization(
                 {
                     continue;
                 }
+                if (provider == SePayConnectionService.Provider &&
+                    await store.OwnerProviderMovementExistsAsync(owner, provider, movement.Id, token))
+                    continue;
 
                 newEntries.Add(new LedgerEntry(movement.AmountVnd, movement.OccurredAt.ToUniversalTime(), movement.Note)
                 {
@@ -418,6 +435,11 @@ public sealed class BankSynchronization(
                 if (!confirmedBalanceVnd.HasValue && !truncatedHistoryGap)
                 {
                     wallet.UpdateBalanceFromMovement(movement);
+                }
+                else if (truncatedHistoryGap && !confirmedBalanceVnd.HasValue)
+                {
+                    // Imported for history only; the expense still reduces confirmed money until the owner re-confirms.
+                    wallet.RecordUnappliedMovement(movement);
                 }
             }
 
@@ -440,18 +462,11 @@ public sealed class BankSynchronization(
             }
 
             await store.SaveChangesAsync(token);
-            if (truncatedHistoryGap && wallet.AwaitingReconciliation)
+            if (wallet.AwaitingReconciliation)
             {
-                await notices.PublishAsync(new NotificationRequest(
-                    owner,
-                    NotificationKinds.SyncError,
-                    $"sync:{wallet.Id}:{BusinessCalendar.Today(clock):yyyy-MM-dd}",
-                    "Đồng bộ ngân hàng cần kiểm tra",
-                    $"Ví {wallet.Name} phát sinh hơn 500 biến động chưa đồng bộ hết. Hãy kiểm tra và xác nhận lại số dư hiện tại.",
-                    "source",
-                    wallet.Id), token);
+                await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
             }
-            else if (!wallet.AwaitingReconciliation)
+            else
             {
                 await notices.ResolveAsync(owner, "source", wallet.Id, token);
             }
@@ -481,7 +496,8 @@ public sealed class BankSynchronization(
             }
 
             var occurredAt = movement.OccurredAt.ToUniversalTime();
-            if (occurredAt <= wallet.LinkedAt ||
+            if ((provider == SePayConnectionService.Provider ? occurredAt < wallet.LinkedAt : occurredAt <= wallet.LinkedAt) ||
+                (provider == SePayConnectionService.Provider && await store.OwnerProviderMovementExistsAsync(owner.Value, provider, movement.Id, token)) ||
                 await store.ProviderMovementExistsAsync(wallet.Id, movement.Id, token))
             {
                 return;
@@ -499,6 +515,10 @@ public sealed class BankSynchronization(
 
             wallet.UpdateBalanceFromMovement(movement);
             await store.SaveChangesAsync(token);
+            if (wallet.AwaitingReconciliation)
+            {
+                await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
+            }
             events.Publish(new FinancialStateChangedEvent(wallet.UserId));
         }, ct: ct);
     }
@@ -516,7 +536,11 @@ public sealed class BankSynchronization(
 
             wallet.ReconcileBalance(account);
             await store.SaveChangesAsync(token);
-            if (!wallet.AwaitingReconciliation)
+            if (wallet.AwaitingReconciliation)
+            {
+                await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
+            }
+            else
             {
                 await notices.ResolveAsync(userId, "source", wallet.Id, token);
             }

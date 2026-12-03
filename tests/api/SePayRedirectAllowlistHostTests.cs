@@ -11,6 +11,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Pumo.BuildingBlocks;
 using Pumo.Identity;
+using Pumo.Ledger;
+using Pumo.Notifications;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -18,6 +20,83 @@ namespace Pumo.Api.Tests;
 /// <summary>Exercises SePay redirect validation through the real Production API composition root.</summary>
 public sealed class SePayRedirectAllowlistHostTests
 {
+    /// <summary>Rejects credentials and unrecognized callback paths before starting OAuth.</summary>
+    [Fact]
+    public async Task SePayOAuthAndWebhook_EnforceOneTimePkceState_RotateSecretOnReconnect_RateLimitWebhook_AndRejectUserInfoUri()
+    {
+        var state = new Pumo.Ledger.SePayOAuthStateService("key", null, isDevelopment: true);
+        Assert.Throws<Pumo.Ledger.LedgerRuleException>(() => state.ValidateRedirectUri("http://evil@localhost:5173/sepay-callback.html"));
+        Assert.Throws<Pumo.Ledger.LedgerRuleException>(() => state.ValidateRedirectUri("http://localhost:5173/evil/sepay-callback.html"));
+        var owner = Guid.NewGuid();
+        var session = new SessionSummary(Guid.NewGuid(), owner, AccountRoleCodes.UserCode, DateTimeOffset.UtcNow.AddHours(1));
+        var ledger = new SePayOAuthTests.StubLedgerStore();
+        var protector = new AesGcmTokenProtector("test-pkce-key");
+        var oauth = new SePayOAuthTests.FakeSePayOAuthClient
+        {
+            CustomAccounts = [new LinkedAccount("kept-va", "Kept", 0, DateTimeOffset.UtcNow, false)]
+        };
+        var old = new BankConnection
+        {
+            Id = Guid.NewGuid(), UserId = owner, Provider = "sepay", WebhookSecret = "old-secret",
+            RemoteWebhookId = "old-hook", ProtectedAccessToken = protector.Protect("old-access"),
+            ProtectedRefreshToken = protector.Protect("old-refresh"), AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+        };
+        ledger.Connections.Add(old);
+        foreach (var id in new[] { "old-account", "KEPT-VA" })
+        {
+            var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner };
+            wallet.Link("sepay", new LinkedAccount(id, id, 0, DateTimeOffset.UtcNow, false), "bank", DateTimeOffset.UtcNow.AddHours(-1), 100);
+            ledger.Wallets.Add(wallet);
+        }
+        await using var factory = CreateFactory(session, ledger, oauth, protector);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", SecurityHardeningTests.SignTestJwt(
+            session, factory.Services.GetRequiredService<SymmetricSecurityKey>()));
+        foreach (var uri in new[] { "https://evil@pumo.example/sepay-callback.html", "https://pumo.example/evil/sepay-callback.html" })
+        {
+            using var rejected = await client.PostAsJsonAsync("/api/v1/sepay/oauth/start", new { redirectUri = uri });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        }
+        foreach (var redirectUri in new[] { "https://pumo.example/sepay-callback.html", "https://pumo.example/api/v1/sepay/oauth/mobile-callback" })
+        {
+            using var start = await client.PostAsJsonAsync("/api/v1/sepay/oauth/start", new { redirectUri });
+            Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+            var body = await start.Content.ReadFromJsonAsync<JsonElement>();
+            var nonce = body.GetProperty("state").GetString()!;
+            var verifier = body.GetProperty("codeVerifier").GetString()!;
+            var pending = Assert.Single(ledger.OAuthSessions);
+            Assert.Equal(Microsoft.IdentityModel.Tokens.Base64UrlEncoder.Encode(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier))), pending.CodeChallenge);
+            foreach (var proof in new[] { (string?)null, new string('x', 43) })
+            {
+                using var missing = await client.PostAsJsonAsync("/api/v1/sepay/oauth/complete",
+                    new { code = "new", state = nonce, redirectUri, codeVerifier = proof });
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+            }
+            using var completed = await client.PostAsJsonAsync("/api/v1/sepay/oauth/complete",
+                new { code = "new", state = nonce, redirectUri, codeVerifier = verifier });
+            Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+            Assert.Empty(ledger.OAuthSessions);
+            using var replay = await client.PostAsJsonAsync("/api/v1/sepay/oauth/complete",
+                new { code = "new", state = nonce, redirectUri, codeVerifier = verifier });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, replay.StatusCode);
+        }
+        Assert.Contains(oauth.DeletedWebhooks, x => x.Token == "old-access" && x.WebhookId == "old-hook");
+        Assert.NotEqual("old-secret", old.WebhookSecret);
+        Assert.True(ledger.Wallets[0].AwaitingReconciliation);
+        Assert.False(ledger.Wallets[1].AwaitingReconciliation);
+        Assert.Contains(factory.Services.GetRequiredService<RecordingNotificationPublisher>().Published,
+            n => n.Kind == NotificationKinds.SyncError && n.TargetId == ledger.Wallets[0].Id);
+        client.DefaultRequestHeaders.Authorization = new("Apikey", "old-secret");
+        using var oldSecret = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{owner}", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, oldSecret.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new("Apikey", old.WebhookSecret);
+        using var validSecret = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{owner}", new { });
+        Assert.Equal(HttpStatusCode.BadRequest, validSecret.StatusCode);
+        using var limited = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{owner}", new { });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
+
     /// <summary>Verifies configured web origins and explicit callback URIs can start OAuth while unlisted origins remain rejected.</summary>
     /// <returns>A task that completes after checking the authenticated OAuth start response.</returns>
     [Theory]
@@ -51,7 +130,8 @@ public sealed class SePayRedirectAllowlistHostTests
         }
     }
 
-    private static WebApplicationFactory<Program> CreateFactory(SessionSummary session)
+    private static WebApplicationFactory<Program> CreateFactory(SessionSummary session,
+        SePayOAuthTests.StubLedgerStore? ledger = null, ISePayOAuthClient? oauth = null, ITokenProtector? protector = null)
     {
         var store = new SecurityHardeningTests.InMemoryIdentityStore();
         store.Accounts.Add(new Account { Id = session.AccountId });
@@ -74,8 +154,27 @@ public sealed class SePayRedirectAllowlistHostTests
             builder.UseSetting("SePay:TokenEncryptionKey", "dedicated-token-encryption-key-32bytes");
             builder.UseSetting("SePay:OAuthBaseUrl", "https://my.sepay.vn/");
             builder.UseSetting("SePay:ApiBaseUrl", "https://my.sepay.vn/api/v1/");
+            builder.UseSetting("SePay:PublicWebhookBaseUrl", "https://api.pumo.example");
+            builder.UseSetting("Security:SePayWebhookRateLimitPerMinute", "2");
             builder.ConfigureTestServices(services =>
             {
+                services.RemoveAll<Pumo.Ledger.ILedgerStore>();
+                services.AddSingleton<ILedgerStore>(ledger ?? new SePayOAuthTests.StubLedgerStore());
+                services.RemoveAll<INotificationPublisher>();
+                services.AddSingleton<RecordingNotificationPublisher>();
+                services.AddSingleton<INotificationPublisher>(sp => sp.GetRequiredService<RecordingNotificationPublisher>());
+                services.RemoveAll<IIntegrationEventPublisher>();
+                services.AddSingleton<IIntegrationEventPublisher, RecordingIntegrationEventPublisher>();
+                if (oauth is not null)
+                {
+                    services.RemoveAll<ISePayOAuthClient>();
+                    services.AddSingleton(oauth);
+                }
+                if (protector is not null)
+                {
+                    services.RemoveAll<ITokenProtector>();
+                    services.AddSingleton(protector);
+                }
                 services.RemoveAll<IIdentityStore>();
                 services.AddSingleton<IIdentityStore>(store);
                 services.RemoveAll<IUnitOfWork>();

@@ -16,6 +16,29 @@ namespace Pumo.Api.Tests;
 /// <summary>Verifies Ledger workflows and connection behavior covered by LedgerWorkflowTests.</summary>
 public sealed class LedgerWorkflowTests : PostgresWorkflowTests
 {
+    /// <summary>Rejects balances above the VND ceiling before addition or linking can overflow.</summary>
+    [PostgresFact]
+    public async Task LinkWalletAndCumulativeBalances_EnforceMaxVndCeilingWithoutInt64Overflow500()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+        var owner = Guid.NewGuid();
+        var at = clock.GetUtcNow();
+        foreach (var invalid in new[] { SourceWallet.MaxBalanceVnd + 1, long.MaxValue })
+            await Assert.ThrowsAsync<LedgerRuleException>(() => bank.LinkAsync(owner, "sepay",
+                new LinkedAccount($"invalid-{invalid}", "Invalid", 0, at, false), initialBalanceVnd: invalid));
+        var wallet = await bank.LinkAsync(owner, "sepay", new LinkedAccount("valid", "Valid", 0, at, false),
+            initialBalanceVnd: SourceWallet.MaxBalanceVnd);
+        Assert.Equal(SourceWallet.MaxBalanceVnd, wallet.BalanceVnd);
+        var manual = new SourceWallet();
+        manual.ApplyManualBalanceChange(SourceWallet.MaxBalanceVnd);
+        Assert.Throws<LedgerRuleException>(() => manual.ApplyManualBalanceChange(1));
+        var goal = new Goal(Guid.NewGuid(), owner, "Goal", SourceWallet.MaxBalanceVnd);
+        goal.ChangeSavings(SourceWallet.MaxBalanceVnd);
+        Assert.Throws<PlanningRuleException>(() => goal.ChangeSavings(1));
+        Assert.Equal(SourceWallet.MaxBalanceVnd, await scope.ServiceProvider.GetRequiredService<LedgerService>().GetConfirmedBalanceAsync(owner));
+    }
+
     /// <summary>Verifies archiving reclaims only unfunded reservations and restore does not reallocate.</summary>
     /// <returns>A task that completes after checking the workflow.</returns>
     [PostgresFact]
@@ -232,7 +255,7 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         var owner = Guid.NewGuid();
         const long maxVnd = Pumo.Shared.Validation.InputRules.MaxVnd;
         var goal = new Goal(Guid.NewGuid(), owner, "Accumulated savings", maxVnd);
-        goal.ChangeSavings(2 * maxVnd + 10);
+        SeedLegacySavings(goal, 2 * maxVnd + 10);
         var db = provider.GetRequiredService<PlanningDbContext>();
         db.Goals.Add(goal);
         await db.SaveChangesAsync();
@@ -259,8 +282,8 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         var today = BusinessCalendar.Today(clock);
         var first = new Goal(Guid.NewGuid(), owner, "First", Pumo.Shared.Validation.InputRules.MaxVnd);
         var second = new Goal(Guid.NewGuid(), owner, "Second", Pumo.Shared.Validation.InputRules.MaxVnd);
-        first.ChangeSavings(long.MaxValue / 2 + 1);
-        second.ChangeSavings(long.MaxValue / 2 + 1);
+        SeedLegacySavings(first, long.MaxValue / 2 + 1);
+        SeedLegacySavings(second, long.MaxValue / 2 + 1);
         var db = provider.GetRequiredService<PlanningDbContext>();
         db.Goals.AddRange(first, second);
         db.Periods.Add(new BudgetPeriod(Guid.NewGuid(), owner, today, today.AddDays(7)));
@@ -275,6 +298,12 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         Assert.Equal(-1, Assert.Single(await db.GoalMovements.Where(x => x.GoalId == first.Id || x.GoalId == second.Id)
             .ToListAsync()).AmountVnd);
     }
+
+    /// <summary>Seeds savings created before the 10^15 per-goal ceiling (#117 BUG-05), which the domain API now rejects.</summary>
+    /// <param name="goal">Goal to seed.</param>
+    /// <param name="savedVnd">Legacy saved amount, possibly above the current ceiling.</param>
+    private static void SeedLegacySavings(Goal goal, long savedVnd) =>
+        typeof(Goal).GetProperty(nameof(Goal.SavedVnd))!.GetSetMethod(nonPublic: true)!.Invoke(goal, [savedVnd]);
 
     private sealed class MaximumBalanceLedger : StubLedgerQueryFacadeBase
     {

@@ -179,7 +179,7 @@ public sealed class SePayOAuthClient(
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var isTruncated = false;
 
-        for (var page = 1; page <= MaxPages; page++)
+        for (var page = 1; page <= MaxPages + 1; page++)
         {
             var url = page == 1
                 ? $"{ApiRoot}/transactions?account_number={encoded}&limit={PageSize}"
@@ -195,6 +195,12 @@ public sealed class SePayOAuthClient(
             foreach (var item in ExtractArray(document.RootElement, "data", "transactions"))
             {
                 rawCount++;
+                // Probe the sixth page without importing it to distinguish 500 from a real history gap.
+                if (page > MaxPages)
+                {
+                    isTruncated = true;
+                    break;
+                }
                 if (TryParseTransaction(item, accountNumber, out var movement) && seenIds.Add(movement.Id))
                 {
                     result.Add(movement);
@@ -207,10 +213,6 @@ public sealed class SePayOAuthClient(
                 break;
             }
 
-            if (page == MaxPages)
-            {
-                isTruncated = true;
-            }
         }
 
         return new BankMovementPage(result, isTruncated);

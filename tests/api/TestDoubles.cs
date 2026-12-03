@@ -207,6 +207,7 @@ internal sealed class TestUserAuthHandler(
 internal sealed class RecordingNotificationPublisher : INotificationPublisher
 {
     public List<NotificationRequest> Published { get; } = [];
+    public List<(Guid UserId, string TargetType, Guid TargetId)> Resolved { get; } = [];
 
     public Task PublishAsync(NotificationRequest request, CancellationToken ct = default)
     {
@@ -214,8 +215,30 @@ internal sealed class RecordingNotificationPublisher : INotificationPublisher
         return Task.CompletedTask;
     }
 
-    public Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default) =>
-        Task.CompletedTask;
+    public Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default)
+    {
+        Resolved.Add((userId, targetType, targetId));
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class ReconciliationGateway(LinkedAccount snapshot) : IBankGateway
+{
+    public IReadOnlyList<BankMovement> Movements { get; set; } = [];
+    public bool IsTruncated { get; set; }
+    public Exception? Failure { get; set; }
+
+    public Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<LinkedAccount>>([snapshot]);
+
+    public Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct) =>
+        Failure is null ? Task.FromResult(snapshot) : Task.FromException<LinkedAccount>(Failure);
+
+    public Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) =>
+        Task.FromResult(Movements);
+
+    public Task<BankMovementPage> ListMovementPageAsync(string id, CancellationToken ct) =>
+        Task.FromResult(new BankMovementPage(Movements, IsTruncated));
 }
 
 internal sealed class RecordingIntegrationEventPublisher : IIntegrationEventPublisher
