@@ -965,4 +965,199 @@ public sealed class PumiUseCasesTests
             return Task.FromResult(NextIntent);
         }
     }
+
+    private static readonly byte[] SampleReceiptPng = [1, 2, 3, 4];
+    private static readonly byte[] AlternateReceiptPng = [5, 6, 7, 8];
+    private static readonly byte[] OverQuotaReceiptPng = [9, 9, 9];
+
+    [Fact]
+    public async Task NFR07_RejectedReceiptConsumesOneQuotaReplaysWithoutAiAndConcurrentBurstCannotExceedFifteen()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var failingCalls = 0;
+        var unreadableReceipts = new CallbackReceiptRecognizer((_, _, _) =>
+        {
+            Interlocked.Increment(ref failingCalls);
+            throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng. Vui lòng chọn ảnh rõ hơn hoặc nhập thủ công.");
+        });
+
+        var reqId = Guid.NewGuid();
+        var err1 = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", SampleReceiptPng, unreadableReceipts, default));
+        Assert.Contains("Không đọc được", err1.Message, StringComparison.Ordinal);
+        Assert.Equal(1, failingCalls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        var err2 = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", SampleReceiptPng, unreadableReceipts, default));
+        Assert.Equal(err1.Message, err2.Message);
+        Assert.Equal(1, failingCalls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        for (var i = 0; i < 13; i++)
+        {
+            var payload = new[] { (byte)i };
+            await Assert.ThrowsAsync<DraftRuleException>(() =>
+                h.DraftWorkflow.RecognizeReceiptAsync(user, Guid.NewGuid(), "image/png", payload, unreadableReceipts, default));
+        }
+
+        Assert.Equal(14, await h.DraftService.CountTodayAsync(user, default));
+        Assert.Equal(14, failingCalls);
+
+        var aiCalls = 0;
+        var slowAi = new DelayedAiStub(async ct =>
+        {
+            Interlocked.Increment(ref aiCalls);
+            await Task.Delay(15, ct);
+            return new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
+        });
+        var gatedAssistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, slowAi);
+
+        var burstTasks = Enumerable.Range(0, 12)
+            .Select(i => Task.Run(async () =>
+            {
+                try
+                {
+                    await gatedAssistant.QueryAsync(user, Guid.NewGuid(), $"Ví Tiền mặt còn bao nhiêu? #{i}", default);
+                    return true;
+                }
+                catch (DraftRuleException)
+                {
+                    return false;
+                }
+            }))
+            .ToArray();
+
+        var outcomes = await Task.WhenAll(burstTasks);
+        Assert.Equal(1, outcomes.Count(ok => ok));
+        Assert.Equal(11, outcomes.Count(ok => !ok));
+        Assert.Equal(1, aiCalls);
+        Assert.Equal(15, await h.DraftService.CountTodayAsync(user, default));
+
+        await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, Guid.NewGuid(), "image/png", OverQuotaReceiptPng, unreadableReceipts, default));
+        Assert.Equal(14, failingCalls);
+    }
+
+    [Fact]
+    public async Task NFR07_RejectedRequestIdReusedWithDifferentContentIsRejectedWithoutConsumingQuota()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var calls = 0;
+        var unreadableReceipts = new CallbackReceiptRecognizer((_, _, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng. Vui lòng chọn ảnh rõ hơn hoặc nhập thủ công.");
+        });
+
+        var reqId = Guid.NewGuid();
+        await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", SampleReceiptPng, unreadableReceipts, default));
+        Assert.Equal(1, calls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        var mismatch = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeReceiptAsync(user, reqId, "image/png", AlternateReceiptPng, unreadableReceipts, default));
+        Assert.Contains("Mã yêu cầu đã được dùng với nội dung khác.", mismatch.Message, StringComparison.Ordinal);
+        Assert.Equal(1, calls);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+    }
+
+    [Fact]
+    public async Task NFR07_QuotaGateCountsEachUserIndependently()
+    {
+        var h = new TestHarness();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(userA, "Tiền mặt", 500_000, "cash");
+        h.Ledger.AddSourceWallet(userB, "Tiền mặt", 500_000, "cash");
+
+        var unreadableReceipts = new CallbackReceiptRecognizer((_, _, _) =>
+            throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng."));
+
+        for (var i = 0; i < 13; i++)
+        {
+            await Assert.ThrowsAsync<DraftRuleException>(() =>
+                h.DraftWorkflow.RecognizeReceiptAsync(userA, Guid.NewGuid(), "image/png", [(byte)(i + 1)], unreadableReceipts, default));
+        }
+
+        await h.Assistant.QueryAsync(userA, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu?", default);
+        await h.Assistant.QueryAsync(userA, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu?", default);
+        Assert.Equal(15, await h.DraftService.CountTodayAsync(userA, default));
+
+        var userBTasks = Enumerable.Range(0, 5)
+            .Select(i => Task.Run(() => h.Assistant.QueryAsync(userB, Guid.NewGuid(), $"Ví Tiền mặt còn bao nhiêu? #{i}", default)))
+            .ToArray();
+
+        var results = await Task.WhenAll(userBTasks);
+        Assert.Equal(5, results.Length);
+        Assert.All(results, r => Assert.Equal("answer", r.Kind));
+        Assert.Equal(5, await h.DraftService.CountTodayAsync(userB, default));
+        Assert.Equal(15, await h.DraftService.CountTodayAsync(userA, default));
+    }
+
+    [Fact]
+    public async Task NFR07_CancelledWaiterReleasesQuotaGate()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var enteredFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callIndex = 0;
+
+        var blockingAi = new DelayedAiStub(async ct =>
+        {
+            var idx = Interlocked.Increment(ref callIndex);
+            if (idx == 1)
+            {
+                enteredFirst.TrySetResult();
+                await releaseFirst.Task.WaitAsync(ct);
+            }
+
+            return new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt");
+        });
+
+        var gatedAssistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, blockingAi);
+
+        var req1Task = Task.Run(() => gatedAssistant.QueryAsync(user, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu? 1", default));
+        await enteredFirst.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var cts = new CancellationTokenSource();
+        var req2Task = Task.Run(() => gatedAssistant.QueryAsync(user, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu? 2", cts.Token));
+        await Task.Delay(50);
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => req2Task);
+
+        releaseFirst.TrySetResult();
+        await req1Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var req3Task = gatedAssistant.QueryAsync(user, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu? 3", default);
+        var completed = await Task.WhenAny(req3Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(req3Task, completed);
+        Assert.Equal("answer", (await req3Task).Kind);
+    }
+
+    private sealed class CallbackReceiptRecognizer(
+        Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
+    {
+        public Task<ReceiptRecognition> RecognizeReceiptAsync(string mime, byte[] bytes, CancellationToken ct) =>
+            callback(mime, bytes, ct);
+    }
+
+    private sealed class DelayedAiStub(Func<CancellationToken, Task<PumiAiIntentResult>> callback) : IPumiAssistantAi
+    {
+        public Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct) =>
+            callback(ct);
+    }
 }
