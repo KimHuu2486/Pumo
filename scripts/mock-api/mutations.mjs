@@ -5,6 +5,7 @@ import {
   isUuid,
   isValidTimestamp,
   requirePositiveVnd,
+  shiftDateOnly,
   toVietnamIso,
   validationError,
 } from './http-helpers.mjs';
@@ -170,15 +171,75 @@ export function recordManualOrGoalEntry(store, userId, input) {
   return { entry, goalExpense };
 }
 
-/** Unlinks any recurring occurrences referencing a soft-deleted transaction.
- * @param user Per-user state bucket.
- * @param transactionId Deleted transaction UUID.
+/** Publishes or re-arms the due/overdue/upcoming reminder notification for a pending occurrence within the 7-day lookahead window.
+ * @param store Mock API store.
+ * @param userId Owner account UUID.
+ * @param occ Occurrence record.
  * @returns Nothing.
  */
-export function unlinkOccurrencesForTransaction(user, transactionId) {
+export function publishOccurrenceReminderIfWithinHorizon(store, userId, occ) {
+  if (occ.isSkipped || occ.transactionId) {
+    return;
+  }
+  const today = store.todayDate();
+  const horizon = shiftDateOnly(today, 7);
+  if (occ.dueOn < today) {
+    store.publishNotification(userId, {
+      kind: 'overdue',
+      deduplicationKey: `overdue:${occ.id}`,
+      title: `Kỳ định kỳ quá hạn: ${occ.name}`,
+      message: `Kỳ ngày ${occ.dueOn} (${occ.expectedAmountVnd.toLocaleString('vi-VN')} ₫) đã quá hạn xác nhận.`,
+      targetType: 'occurrence',
+      targetId: occ.id,
+      conditionActive: true,
+    });
+  } else if (occ.dueOn === today) {
+    store.publishNotification(userId, {
+      kind: 'due',
+      deduplicationKey: `due:${occ.id}`,
+      title: 'Kỳ định kỳ đến hạn hôm nay',
+      message: `${occ.name} (${occ.expectedAmountVnd.toLocaleString('vi-VN')} ₫) đến hạn hôm nay.`,
+      targetType: 'occurrence',
+      targetId: occ.id,
+      conditionActive: true,
+    });
+  } else if (occ.dueOn <= horizon) {
+    store.publishNotification(userId, {
+      kind: 'upcoming',
+      deduplicationKey: `upcoming:${occ.id}`,
+      title: 'Kỳ định kỳ sắp đến hạn',
+      message: `${occ.name} (${occ.expectedAmountVnd.toLocaleString('vi-VN')} ₫) sẽ đến hạn vào ${occ.dueOn}.`,
+      targetType: 'occurrence',
+      targetId: occ.id,
+      conditionActive: true,
+    });
+  }
+}
+
+/** Unlinks any recurring occurrences referencing a soft-deleted transaction and re-arms their reminders.
+ * @param storeOrUser Mock API store or per-user bucket.
+ * @param userIdOrTxId Owner account UUID or transaction UUID when called with a user bucket.
+ * @param maybeTxId Deleted transaction UUID when called with store and userId.
+ * @returns Nothing.
+ */
+export function unlinkOccurrencesForTransaction(
+  storeOrUser,
+  userIdOrTxId,
+  maybeTxId = undefined,
+) {
+  const hasStore = typeof storeOrUser?.bucket === 'function';
+  const user = hasStore ? storeOrUser.bucket(userIdOrTxId) : storeOrUser;
+  const transactionId = hasStore ? maybeTxId : userIdOrTxId;
   for (const occurrence of user.occurrences) {
     if (occurrence.transactionId === transactionId) {
       occurrence.transactionId = null;
+      if (hasStore) {
+        publishOccurrenceReminderIfWithinHorizon(
+          storeOrUser,
+          userIdOrTxId,
+          occurrence,
+        );
+      }
     }
   }
 }

@@ -98,24 +98,7 @@ public sealed class LedgerService(
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            var entry = await store.FindEntryAsync(userId, entryId, token)
-                ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
-
-            if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, token))
-                throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
-            var purposeIsActive = purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, token);
-            if (note?.Length > 500)
-                throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
-            if (note is not null && note.Contains('\0'))
-                throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
-            if (!entry.Classify(purposeId, purposeIsActive, note))
-            {
-                return Describe(entry);
-            }
-
-            await store.SaveChangesAsync(token);
-            events.Publish(new FinancialStateChangedEvent(userId));
-            return Describe(entry);
+            return await ClassifyInTransactionAsync(userId, entryId, purposeId, token, note);
         }, ct: ct);
 
     /// <summary>Records a manual entry within an owner-locked transaction.</summary>
@@ -268,6 +251,33 @@ public sealed class LedgerService(
         if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct))
             throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
         entry.AssignGoal(goalId);
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+        return Describe(entry);
+    }
+
+    /// <summary>Classifies an eligible synced ledger entry in the current transaction.</summary>
+    public async Task<EntrySummary> ClassifyInTransactionAsync(
+        Guid userId,
+        Guid entryId,
+        Guid? purposeId,
+        CancellationToken ct = default,
+        string? note = null)
+    {
+        var entry = await store.FindEntryAsync(userId, entryId, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
+        if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct))
+            throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
+        var purposeIsActive = purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, ct);
+        if (note?.Length > 500)
+            throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
+        if (note is not null && note.Contains('\0'))
+            throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
+        if (!entry.Classify(purposeId, purposeIsActive, note))
+        {
+            return Describe(entry);
+        }
+
         await store.SaveChangesAsync(ct);
         events.Publish(new FinancialStateChangedEvent(userId));
         return Describe(entry);

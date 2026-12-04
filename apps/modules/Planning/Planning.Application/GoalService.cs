@@ -176,6 +176,7 @@ public sealed class GoalService(
         }
 
         await store.SaveChangesAsync(ct);
+        events.Publish(new GoalClosedEvent(userId, id));
         events.Publish(new FinancialStateChangedEvent(userId));
         return Describe(goal);
     }
