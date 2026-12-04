@@ -639,7 +639,8 @@ public sealed class SePayOAuthClient(
             0,
             occurredAt,
             note,
-            HasAuthoritativeBalance: false);
+            HasAuthoritativeBalance: false,
+            SubAccount: subAccount);
         return true;
     }
 }

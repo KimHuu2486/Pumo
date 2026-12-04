@@ -71,6 +71,8 @@ public interface ILedgerStore
     Task RemoveOAuthSessionAsync(SePayOAuthSession session, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>Checks a namespaced provider event across all wallets, including unlinked and deleted history.</summary>
     Task<bool> OwnerProviderMovementExistsAsync(Guid owner, string provider, string eventId, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Batch checks namespaced provider events across all owner history, including unlinked and deleted wallets.</summary>
+    Task<HashSet<string>> FindExistingOwnerProviderEventIdsAsync(Guid owner, string provider, IReadOnlyCollection<string> providerEventIds, CancellationToken ct) => throw new NotSupportedException();
     Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct);
     Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct);
     Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct);
@@ -113,6 +115,8 @@ public interface ILedgerStore
     Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
     Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct);
     Task<HashSet<string>> FindExistingProviderEventIdsAsync(Guid walletId, IReadOnlyCollection<string> providerEventIds, CancellationToken ct);
+    /// <summary>Loads all stored provider entries for one owner's wallet after a confirmation cutoff, including soft-deleted history.</summary>
+    Task<List<LedgerEntry>> ListStoredProviderEntriesAfterAsync(Guid userId, Guid walletId, DateTimeOffset after, CancellationToken ct) => throw new NotSupportedException();
     Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct);
     Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct);
     Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct);

@@ -152,9 +152,11 @@ public static class ProxyAndRateLimitExtensions
         options.AddPolicy(policyName, context =>
         {
             var userSubject = context.User.FindFirst("sub")?.Value;
-            var candidateKey = !string.IsNullOrWhiteSpace(userSubject)
-                ? $"sub:{userSubject}"
-                : $"ip:{ResolveClientIpPartitionKey(context)}";
+            var candidateKey = policyName == "sepay-webhook"
+                ? $"ip:{ResolveClientIpPartitionKey(context)}:u:{context.Request.RouteValues["userId"]}"
+                : !string.IsNullOrWhiteSpace(userSubject)
+                    ? $"sub:{userSubject}"
+                    : $"ip:{ResolveClientIpPartitionKey(context)}";
             var partitionKey = tracker.Resolve(candidateKey);
 
             return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions

@@ -23,7 +23,8 @@ public sealed record BankMovement(
     long BalanceAfterVnd,
     DateTimeOffset OccurredAt,
     string? Note,
-    bool HasAuthoritativeBalance = true);
+    bool HasAuthoritativeBalance = true,
+    string? SubAccount = null);
 
 /// <summary>Purpose wallet entity used to categorize user expenses without holding physical funds.</summary>
 public sealed class PurposeWallet
@@ -108,7 +109,7 @@ public sealed class SourceWallet
     public void Unlink(string accountId, long expectedBalance, DateTimeOffset now)
     {
         if (ArchivedAt.HasValue || DeletedAt.HasValue || Provider is null ||
-            ProviderAccountId != accountId || expectedBalance is < 0 or > MaxBalanceVnd)
+            !string.Equals(ProviderAccountId, accountId, StringComparison.OrdinalIgnoreCase) || expectedBalance is < 0 or > MaxBalanceVnd)
         {
             throw new LedgerRuleException("Đồng bộ và kiểm tra lại ví trước khi ngắt liên kết.");
         }
@@ -303,9 +304,9 @@ public sealed class SourceWallet
             return;
         }
 
-        if (BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt)
+        if ((BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt) &&
+            SetProviderBalance(account.BalanceVnd, account.AsOf))
         {
-            SetProviderBalance(account.BalanceVnd, account.AsOf);
             AwaitingReconciliation = false;
             ExcludeBalanceUntil = null;
         }
@@ -326,6 +327,12 @@ public sealed class SourceWallet
             return;
         }
 
+        if (RequiresManualDeltaConfirmation || AwaitingReconciliation)
+        {
+            RecordUnappliedMovement(movement);
+            return;
+        }
+
         var delta = movement.IsExpense ? -movement.AmountVnd : movement.AmountVnd;
         if (delta < 0 && BalanceVnd < -delta)
         {
@@ -339,14 +346,7 @@ public sealed class SourceWallet
             RequireReconciliation();
             return;
         }
-        else if (!AwaitingReconciliation || BalanceConfirmedAt is not null)
-        {
-            BalanceVnd += delta;
-        }
-        else
-        {
-            RecordUnappliedMovement(movement);
-        }
+        BalanceVnd += delta;
 
         if (BalanceConfirmedAt is not null && occurredAt > BalanceConfirmedAt)
         {
@@ -362,15 +362,17 @@ public sealed class SourceWallet
         }
     }
 
-    private void SetProviderBalance(long balanceVnd, DateTimeOffset confirmedAt)
+    /// <summary>Sets a valid provider balance, keeping reconciliation required when the snapshot is out of bounds.</summary>
+    private bool SetProviderBalance(long balanceVnd, DateTimeOffset confirmedAt)
     {
         if (balanceVnd is < 0 or > MaxBalanceVnd)
         {
             RequireReconciliation();
-            return;
+            return false;
         }
         BalanceVnd = balanceVnd;
         BalanceConfirmedAt = confirmedAt.ToUniversalTime();
+        return true;
     }
 }
 
@@ -510,7 +512,7 @@ public sealed class LedgerEntry
         PurposeWalletId = purposeId;
         if (!IsExpense && note is not null)
         {
-            Note = note.Trim();
+            Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         }
         IsClassified = true;
         return true;

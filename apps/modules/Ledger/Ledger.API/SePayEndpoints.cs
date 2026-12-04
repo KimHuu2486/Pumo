@@ -215,7 +215,7 @@ public static class SePayEndpoints
                     ct);
                 return TypedResults.Ok(await bank.SynchronizeAsync(ownerId, walletId, Provider, gateway, ct, confirmedBalanceVnd));
             }
-            catch (Exception error) when (error is HttpRequestException ||
+            catch (Exception error) when (error is HttpRequestException or JsonException ||
                                           (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 await bank.NotifySyncFailureAsync(ownerId, walletId, ct);

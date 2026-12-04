@@ -22,6 +22,211 @@ namespace Pumo.Api.Tests;
 /// <summary>Verifies Ledger workflows and connection behavior covered by SePayOAuthTests.</summary>
 public sealed class SePayOAuthTests
 {
+    /// <summary>Preserves a webhook imported during polling even when the fetched page does not contain it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmDeltaBalance_WebhookDuringPagination_ReappliesStoredExpenseExactlyOnce(bool includeInPage)
+    {
+        var started = DateTimeOffset.Parse("2026-12-03T01:00:00Z");
+        var clock = new FakeTimeProvider(started);
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var snapshot = new LinkedAccount("VA", "VA", 0, started.AddHours(-1), false);
+        var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner };
+        wallet.Link("sepay", snapshot, "bank", snapshot.AsOf, 900_000);
+        store.Wallets.Add(wallet);
+        await using var app = await CreateSePayTestServerAsync(clock, store);
+        using var scope = app.Services.CreateScope();
+        var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+        var payload = JsonSerializer.SerializeToElement(new
+        {
+            id = 900, accountNumber = "VA", transferAmount = 200_000,
+            transferType = "out", transactionDate = "2026-12-03 08:00:05"
+        });
+        var movement = new BankMovement("sepay:900", "VA", 200_000, true, 0, started.AddSeconds(5), null, false);
+        var gateway = new WebhookDuringPaginationGateway(snapshot, async () =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.True(await bank.ApplySePayWebhookAsync(owner, payload));
+            Assert.Equal(700_000, wallet.BalanceVnd);
+            Assert.Single(store.Entries);
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }, includeInPage ? [movement, movement] : []);
+
+        await bank.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default, 1_000_000);
+        Assert.Equal(started, wallet.DeltaBaselineAt);
+        Assert.Equal(800_000, wallet.BalanceVnd);
+        Assert.Equal("sepay:900", Assert.Single(store.Entries).ProviderEventId);
+        Assert.Equal(1, store.StoredProviderEntriesAfterLookupCalls);
+        var replayGateway = new BatchStubGateway(snapshot, includeInPage ? [movement] : []);
+        await bank.SynchronizeAsync(owner, wallet.Id, "sepay", replayGateway, default);
+        Assert.True(await bank.ApplySePayWebhookAsync(owner, payload));
+        Assert.Equal(800_000, wallet.BalanceVnd);
+        Assert.Single(store.Entries);
+        Assert.Equal(1, store.StoredProviderEntriesAfterLookupCalls);
+    }
+
+    /// <summary>Orders stored expenses together with newly fetched incomes so a valid confirmed balance never enters a false overdraft.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmDeltaBalance_MergesStoredAndNewMovements_InChronologicalAndIncomeFirstOrder(bool sameSecond)
+    {
+        var started = DateTimeOffset.Parse("2026-12-03T01:00:00Z");
+        var clock = new FakeTimeProvider(started);
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var snapshot = new LinkedAccount("VA", "VA", 0, started.AddHours(-1), false);
+        var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner };
+        wallet.Link("sepay", snapshot, "bank", snapshot.AsOf, 900_000);
+        store.Wallets.Add(wallet);
+        await using var app = await CreateSePayTestServerAsync(clock, store);
+        using var scope = app.Services.CreateScope();
+        var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+        var income = new BankMovement("sepay:income", "VA", 100_000, false, 0,
+            started.AddSeconds(sameSecond ? 5 : 4), null, false);
+        var expense = JsonSerializer.SerializeToElement(new
+        {
+            id = 901, accountNumber = "VA", transferAmount = 200_000,
+            transferType = "out", transactionDate = "2026-12-03 08:00:05"
+        });
+        var gateway = new WebhookDuringPaginationGateway(snapshot, async () =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.True(await bank.ApplySePayWebhookAsync(owner, expense));
+        }, [income, income]);
+        await bank.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default, 100_000);
+        Assert.Equal(0, wallet.BalanceVnd);
+        Assert.False(wallet.AwaitingReconciliation);
+        Assert.Equal(started.AddSeconds(5), wallet.BalanceConfirmedAt);
+        Assert.Equal(2, store.Entries.Count);
+        Assert.Equal(1, store.StoredProviderEntriesAfterLookupCalls);
+        await bank.SynchronizeAsync(owner, wallet.Id, "sepay", new BatchStubGateway(snapshot, [income]), default);
+        Assert.True(await bank.ApplySePayWebhookAsync(owner, expense));
+        Assert.Equal(0, wallet.BalanceVnd);
+        Assert.False(wallet.AwaitingReconciliation);
+        Assert.Equal(2, store.Entries.Count);
+    }
+
+    /// <summary>Invokes a real webhook application while the sync is awaiting its movement page.</summary>
+    private sealed class WebhookDuringPaginationGateway(
+        LinkedAccount snapshot, Func<Task> duringPagination, IReadOnlyList<BankMovement> movements) : IBankGateway
+    {
+        /// <summary>Lists the fixed provider account.</summary>
+        public Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<LinkedAccount>>([snapshot]);
+        /// <summary>Returns the account snapshot before the webhook arrives.</summary>
+        public Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct) => Task.FromResult(snapshot);
+        /// <summary>Returns the configured page movements.</summary>
+        public Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) => Task.FromResult(movements);
+        /// <summary>Delivers the webhook before returning the fetched page.</summary>
+        public async Task<BankMovementPage> ListMovementPageAsync(string id, CancellationToken ct)
+        {
+            await duringPagination();
+            return new BankMovementPage(movements, false);
+        }
+    }
+
+    /// <summary>Applies movements arriving during pagination once against the balance confirmed at sync start.</summary>
+    [Fact]
+    public async Task ConfirmDeltaBalance_DuringPagination_AppliesPostStartMovementsExactlyOnce()
+    {
+        var started = DateTimeOffset.Parse("2026-12-03T01:00:00Z");
+        var clock = new FakeTimeProvider(started);
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var snapshot = new LinkedAccount("VA", "VA", 0, started.AddHours(-1), false);
+        var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner };
+        wallet.Link("sepay", snapshot, "bank", snapshot.AsOf, 900_000);
+        wallet.RequireReconciliation();
+        store.Wallets.Add(wallet);
+        using var http = new HttpClient(new StubHttpHandler((req, _) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(req.RequestUri!.Query);
+            var page = query.TryGetValue("page", out var raw) ? int.Parse(raw!) : 1;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { transactions = page > 1 ? [] : Enumerable.Range(0, 100)
+                    .Select(i => new { id = i, account_number = "VA", amount_in = i == 0 ? 0 : 1,
+                        amount_out = i == 0 ? 200_000 : 0,
+                        transaction_date = i == 0 ? "2026-12-03 08:00:05" : "2026-12-03 08:00:00" }).ToArray() })
+            });
+        }));
+        var client = new SePayOAuthClient(http, new SePayOAuthOptions("id", "secret"), clock);
+        var gateway = new PagingClientGateway(snapshot, client);
+        await using var app = await CreateSePayTestServerAsync(clock, store);
+        using var scope = app.Services.CreateScope();
+        var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+        await bank.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default, 1_000_000);
+        Assert.True(clock.GetUtcNow() > started.AddSeconds(5));
+        Assert.Equal(started, wallet.DeltaBaselineAt);
+        Assert.Equal(800_000, wallet.BalanceVnd);
+        Assert.Equal(100, store.Entries.Count);
+        Assert.Equal(1, store.BatchOwnerEventLookupCalls);
+        Assert.Equal(0, store.OwnerProviderEventLookupCalls);
+        await bank.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default);
+        await bank.ApplyMovementAsync("sepay", new BankMovement("sepay:0", "VA", 200_000, true, 0,
+            started.AddSeconds(5), null, false));
+        Assert.Equal(800_000, wallet.BalanceVnd);
+        Assert.Equal(100, store.Entries.Count);
+    }
+
+    /// <summary>Uses the real SePay parser and pagination while retaining a fixed account snapshot.</summary>
+    private sealed class PagingClientGateway(LinkedAccount snapshot, SePayOAuthClient client) : IBankGateway
+    {
+        /// <summary>Lists the fixed account used by the pagination regression.</summary>
+        public Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<LinkedAccount>>([snapshot]);
+        /// <summary>Returns the snapshot without advancing the test clock.</summary>
+        public Task<LinkedAccount> ReadAccountAsync(string id, CancellationToken ct) => Task.FromResult(snapshot);
+        /// <summary>Parses movements through the real SePay client.</summary>
+        public Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string id, CancellationToken ct) => client.ListMovementsAsync("access", id, ct);
+        /// <summary>Exercises SePay pagination, including clock advancement between pages.</summary>
+        public Task<BankMovementPage> ListMovementPageAsync(string id, CancellationToken ct) => client.ListMovementPageAsync("access", id, ct);
+    }
+
+    /// <summary>Polling the main account must defer to a linked VA even when its opening balance already includes the event.</summary>
+    [Fact]
+    public async Task SePaySync_MainAccountDefersToLinkedSubAccount_AndDeduplicatesAcrossOwner()
+    {
+        var at = DateTimeOffset.Parse("2026-12-03T00:00:00Z");
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var main = new SourceWallet { Id = Guid.NewGuid(), UserId = owner };
+        var va = new SourceWallet { Id = Guid.NewGuid(), UserId = owner };
+        main.Link("sepay", new LinkedAccount("main", "Main", 0, at, false), "bank", at, 0);
+        va.Link("sepay", new LinkedAccount("VA", "VA", 0, at.AddHours(1), false), "bank", at.AddHours(1), 500_000);
+        store.Wallets.AddRange([main, va]);
+        using var http = new HttpClient(new StubHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new { transactions = new[] {
+                new { id = 1, account_number = "main", sub_account = "va", amount_in = 500_000, transaction_date = "2026-12-03 07:30:00" },
+                new { id = 2, account_number = "main", sub_account = "va", amount_in = 100_000, transaction_date = "2026-12-03 08:30:00" }
+            } })
+        })));
+        var clock = new FakeTimeProvider(at.AddHours(2));
+        var client = new SePayOAuthClient(http, new SePayOAuthOptions("id", "secret"), clock);
+        await using var app = await CreateSePayTestServerAsync(clock, store);
+        using var scope = app.Services.CreateScope();
+        var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+        var mainGateway = new PagingClientGateway(new LinkedAccount("main", "Main", 0, at, false), client);
+        await bank.SynchronizeAsync(owner, main.Id, "sepay", mainGateway, default);
+        Assert.Empty(store.Entries);
+        Assert.Equal(0, main.BalanceVnd);
+        await bank.SynchronizeAsync(owner, va.Id, "sepay", new PagingClientGateway(new LinkedAccount("VA", "VA", 0, at, false), client), default);
+        Assert.Equal(600_000, va.BalanceVnd);
+        Assert.Single(store.Entries);
+        // After unlinking the VA, owner-wide deduplication must still protect its imported event.
+        va.Unlink("VA", 600_000, clock.GetUtcNow());
+        var replayed = (await client.ListMovementsAsync("access", "main", default)).Where(m => m.Id == "sepay:2").ToArray();
+        await bank.SynchronizeAsync(owner, main.Id, "sepay", new BatchStubGateway(
+            new LinkedAccount("main", "Main", 0, at, false), replayed), default);
+        Assert.Equal(0, main.BalanceVnd);
+        Assert.Single(store.Entries);
+        Assert.Equal(2, store.BatchOwnerEventLookupCalls);
+        Assert.Equal(0, store.OwnerProviderEventLookupCalls);
+    }
+
     /// <summary>Routes one physical SePay event to its VA and prevents replay through the main account.</summary>
     [Fact]
     public async Task SePayWebhookWithMainAccountAndSubAccountBothLinked_CreditsSingleWalletOnce()
@@ -87,6 +292,55 @@ public sealed class SePayOAuthTests
         var result = await client.ListMovementPageAsync("access", "VA", default);
         Assert.Equal(500, result.Movements.Count);
         Assert.False(result.IsTruncated);
+
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        wallet.Id = Guid.NewGuid();
+        wallet.UserId = owner;
+        store.Wallets.Add(wallet);
+        var clock = new FakeTimeProvider(at.AddHours(2));
+        var protector = new AesGcmTokenProtector("boundary-key");
+        store.Connections.Add(new BankConnection
+        {
+            Id = Guid.NewGuid(), UserId = owner, Provider = "sepay",
+            ProtectedAccessToken = protector.Protect("access"), ProtectedRefreshToken = protector.Protect("refresh"),
+            AccessTokenExpiresAt = clock.GetUtcNow().AddHours(1), WebhookSecret = "secret", RemoteWebhookId = "hook"
+        });
+        var oauth = new FakeSePayOAuthClient { CustomAccounts = [new LinkedAccount("va", "VA", 0, at, false)] };
+        await using var app = await CreateSePayTestServerAsync(clock, store, protector, oauth);
+        using var apiClient = app.GetTestClient();
+        apiClient.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+        using var synced = await apiClient.PostAsync($"/api/v1/sepay/links/{wallet.Id}/sync", null);
+        Assert.Equal(HttpStatusCode.OK, synced.StatusCode);
+        foreach (var note in new[] { "  Khoản thu hợp lệ  ", "bad\0note", "   " })
+        {
+            var entry = new LedgerEntry(1, at, "provider note")
+            {
+                Id = Guid.NewGuid(), UserId = owner, SourceWalletId = wallet.Id, ProviderEventId = Guid.NewGuid().ToString()
+            };
+            store.Entries.Add(entry);
+            using var classified = await apiClient.PutAsJsonAsync($"/api/v1/ledger/transactions/{entry.Id}/classification", new { note });
+            if (note.Contains('\0'))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, classified.StatusCode);
+                var problem = await classified.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Ghi chú chứa ký tự không hợp lệ.", problem.GetProperty("detail").GetString());
+                Assert.False(entry.IsClassified);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.OK, classified.StatusCode);
+                Assert.Equal(string.IsNullOrWhiteSpace(note) ? null : note.Trim(), entry.Note);
+                var body = await classified.Content.ReadFromJsonAsync<EntrySummary>();
+                Assert.Equal(entry.Note, body!.Note);
+            }
+        }
+        foreach (var failure in new Exception[] { new HttpRequestException("Offline"), new JsonException("Invalid JSON") })
+        {
+            oauth.AccountFailure = failure;
+            using var failed = await apiClient.PostAsync($"/api/v1/sepay/links/{wallet.Id}/sync", null);
+            Assert.Equal(HttpStatusCode.BadGateway, failed.StatusCode);
+        }
     }
 
     internal sealed class StubLedgerStore : ILedgerStore
@@ -105,9 +359,33 @@ public sealed class SePayOAuthTests
             OAuthSessions.Remove(session);
             return Task.CompletedTask;
         }
-        public Task<bool> OwnerProviderMovementExistsAsync(Guid owner, string provider, string eventId, CancellationToken ct) =>
-            Task.FromResult(Entries.Any(x => x.UserId == owner && x.ProviderEventId == eventId &&
+        /// <summary>Counts individual owner event lookups to detect polling query regressions.</summary>
+        public int OwnerProviderEventLookupCalls { get; private set; }
+        public Task<bool> OwnerProviderMovementExistsAsync(Guid owner, string provider, string eventId, CancellationToken ct)
+        {
+            OwnerProviderEventLookupCalls++;
+            return Task.FromResult(Entries.Any(x => x.UserId == owner && x.ProviderEventId == eventId &&
                 (eventId.StartsWith(provider + ":", StringComparison.Ordinal) || Wallets.Any(w => w.Id == x.SourceWalletId && w.Provider == provider))));
+        }
+        /// <summary>Checks owner event candidates in one batch, matching provider history semantics.</summary>
+        public Task<HashSet<string>> FindExistingOwnerProviderEventIdsAsync(Guid owner, string provider, IReadOnlyCollection<string> ids, CancellationToken ct)
+        {
+            BatchOwnerEventLookupCalls++;
+            return Task.FromResult(Entries.Where(x => x.UserId == owner && x.ProviderEventId is not null && ids.Contains(x.ProviderEventId) &&
+                (x.ProviderEventId.StartsWith(provider + ":", StringComparison.Ordinal) || Wallets.Any(w => w.Id == x.SourceWalletId && w.Provider == provider)))
+                .Select(x => x.ProviderEventId!).ToHashSet(StringComparer.Ordinal));
+        }
+        /// <summary>Counts owner-wide batch lookups independently of per-wallet lookups.</summary>
+        public int BatchOwnerEventLookupCalls { get; private set; }
+        /// <summary>Counts reads of stored post-baseline movements to detect per-entry queries.</summary>
+        public int StoredProviderEntriesAfterLookupCalls { get; private set; }
+        /// <summary>Loads synchronized entries for exactly one owner wallet after the cutoff.</summary>
+        public Task<List<LedgerEntry>> ListStoredProviderEntriesAfterAsync(Guid userId, Guid walletId, DateTimeOffset after, CancellationToken ct)
+        {
+            StoredProviderEntriesAfterLookupCalls++;
+            return Task.FromResult(Entries.Where(x => x.UserId == userId && x.SourceWalletId == walletId &&
+                x.ProviderEventId is not null && x.OccurredAt > after).ToList());
+        }
         public List<BankConnection> Connections { get; } = [];
         public List<SourceWallet> Wallets { get; } = [];
         public List<LedgerEntry> Entries { get; } = [];
@@ -348,6 +626,8 @@ public sealed class SePayOAuthTests
         public List<(string Token, string Url, string Secret)> WebhookCalls { get; } = [];
         public List<(string Token, string WebhookId)> DeletedWebhooks { get; } = [];
         public IReadOnlyList<LinkedAccount>? CustomAccounts { get; set; }
+        /// <summary>Injects an upstream failure when reading accounts through the sync endpoint.</summary>
+        public Exception? AccountFailure { get; set; }
 
         public string BuildAuthorizeUrl(string redirectUri, string state) =>
             $"https://my.sepay.vn/oauth/authorize?response_type=code&client_id=cid&redirect_uri={Uri.EscapeDataString(redirectUri)}&state={Uri.EscapeDataString(state)}";
@@ -368,7 +648,7 @@ public sealed class SePayOAuthTests
         }
 
         public Task<IReadOnlyList<LinkedAccount>> ListAccountsAsync(string accessToken, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<LinkedAccount>>(
+            AccountFailure is { } error ? Task.FromException<IReadOnlyList<LinkedAccount>>(error) : Task.FromResult<IReadOnlyList<LinkedAccount>>(
                 CustomAccounts ?? [new LinkedAccount($"ACC-{accessToken}", $"TCB · {accessToken}", 1_500_000, DateTimeOffset.UtcNow)]);
 
         public Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct) =>
