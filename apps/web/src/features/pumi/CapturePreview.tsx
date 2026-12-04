@@ -12,6 +12,8 @@ interface Props {
   onUse: (sample: 'meal', image: Blob) => Promise<void>;
   onUpload: () => void;
   onCancel: () => void;
+  disabled?: boolean;
+  disabledReason?: string;
   testTools?: boolean;
 }
 
@@ -25,6 +27,8 @@ export function CapturePreview({
   onUse,
   onUpload,
   onCancel,
+  disabled = false,
+  disabledReason,
   testTools = false,
 }: Props): JSX.Element {
   const [stage, setStage] = useState<'ready' | 'captured' | 'review'>('ready');
@@ -120,6 +124,7 @@ export function CapturePreview({
    * @returns Promise that settles when the camera opens or fails cleanly.
    */
   async function openDeviceCamera(): Promise<void> {
+    if (disabled) return;
     invalidatePendingCapture();
     const reqId = cameraReqIdRef.current;
     setError('');
@@ -188,6 +193,12 @@ export function CapturePreview({
    * @returns Nothing.
    */
   function handleFullscreenCapture(blob: Blob): void {
+    revokePreviewUrl();
+    const url = URL.createObjectURL(blob);
+    objectUrlRef.current = url;
+    setCapturedBlob(blob);
+    setCapturedPhoto(url);
+    setStage('review');
     setCameraOpen(false);
     void accept(blob);
   }
@@ -318,6 +329,8 @@ export function CapturePreview({
                 <button
                   type="button"
                   className="button-primary"
+                  disabled={disabled}
+                  title={disabled ? disabledReason : undefined}
                   onClick={
                     /** Requests camera access and opens fullscreen capture or native camera. @returns No value. */ () =>
                       void openDeviceCamera()

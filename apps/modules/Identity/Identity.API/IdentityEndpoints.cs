@@ -1,6 +1,7 @@
 // Purpose: Configure JWT Bearer authentication, OpenAPI security metadata and Identity/Moderation HTTP endpoints.
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -417,7 +418,8 @@ public static class IdentityEndpoints
                 return Results.NotFound();
             }
 
-            var etag = $"\"{avatar.UpdatedAt.ToUnixTimeMilliseconds()}\"";
+            var hashPrefix = Convert.ToHexStringLower(SHA256.HashData(avatar.Image).AsSpan(0, 8));
+            var etag = $"\"{avatar.UpdatedAt.UtcTicks}-{hashPrefix}\"";
             context.Response.Headers.CacheControl = "private, max-age=0, must-revalidate";
             context.Response.Headers.ETag = etag;
 

@@ -31,9 +31,11 @@ import {
 } from './notifications-api';
 import {
   cancelPumiDraft,
+  comparePumiAssistant,
   confirmPumiDraft,
   fetchPumiDailyUsage,
   fetchPumiDraft,
+  queryPumiAssistant,
   recognizePumiTextDraft,
 } from './pumi-api';
 import {
@@ -1385,9 +1387,11 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     const token = login.snapshot.token;
     expect(await fetchAvatarBlob(token)).toBeNull();
 
+    // Minimal valid 32x32 lossless WebP (RIFF + WEBP + VP8L chunk with 0x2F signature and packed (31, 31) dims)
     const webpBytes = new Uint8Array([
-      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
-      0x01, 0x02, 0x03, 0x04,
+      0x52, 0x49, 0x46, 0x46, 0x16, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      0x56, 0x50, 0x38, 0x4c, 0x0a, 0x00, 0x00, 0x00, 0x2f, 0x1f, 0xc0, 0x07,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     ]);
     const uploaded = await uploadAvatar(
       token,
@@ -1515,5 +1519,298 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         ) => !(group.purposeWalletId === null && group.totalVnd === 135_000),
       ),
     ).toBe(true);
+  });
+
+  it('aligns Pumi mock-api cashflow breakdown, awaitingReconciliation exclusion, inclusive periodEnd and purpose-to-purpose transfer suggestion with backend', /** Verifies PUMI-BUG-07 contract parity on scripts/mock-api/routes/pumi.mjs. @returns Promise settling after Pumi mock assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    let snap = login.snapshot;
+
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+
+    // Create manual wallet (550k), two purpose wallets (A, B), and one goal
+    const cashRes = await fetch('/api/v1/ledger/source-wallets', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Tiền mặt',
+        openingBalanceVnd: 550_000,
+        sourceType: 'cash',
+      }),
+    });
+    expect(cashRes.ok).toBe(true);
+    const cashId = ((await cashRes.json()) as { id: string }).id;
+
+    const purposeARes = await fetch('/api/v1/ledger/purpose-wallets', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name: 'Dự phòng' }),
+    });
+    expect(purposeARes.ok).toBe(true);
+    const purposeA = (await purposeARes.json()) as { id: string };
+
+    const purposeBRes = await fetch('/api/v1/ledger/purpose-wallets', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name: 'Ăn uống' }),
+    });
+    expect(purposeBRes.ok).toBe(true);
+    const purposeB = (await purposeBRes.json()) as { id: string };
+
+    // Create open period 2026-11-01 .. 2026-12-01 (exclusive) and allocate 300k to A, 100k to B
+    const periodRes = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        startOn: '2026-11-01',
+        cycle: 'monthly',
+      }),
+    });
+    expect(periodRes.ok).toBe(true);
+    const period = (await periodRes.json()) as { id: string };
+
+    const goalRes = await fetch('/api/v1/planning/goals', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Mua xe',
+        targetVnd: 1_000_000,
+      }),
+    });
+    expect(goalRes.ok).toBe(true);
+    const goal = (await goalRes.json()) as { id: string };
+
+    for (const [toPurposeId, amountVnd] of [
+      [purposeA.id, 300_000],
+      [purposeB.id, 100_000],
+    ] as const) {
+      const allocRes = await fetch(
+        `/api/v1/planning/periods/${period.id}/allocations`,
+        {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            fromPurposeId: null,
+            toPurposeId,
+            amountVnd,
+          }),
+        },
+      );
+      expect(allocRes.ok).toBe(true);
+    }
+
+    // Spend 200k on Ăn uống (overspent by 100k) and 50k on goal Mua xe -> cash drops 550k -> 300k, unallocated = 0
+    const overSpendRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: cashId,
+        purposeWalletId: purposeB.id,
+        isExpense: true,
+        amountVnd: 200_000,
+        occurredAt: '2026-11-10T10:00:00+07:00',
+        note: 'Ăn uống vượt hạn mức',
+      }),
+    });
+    expect(overSpendRes.ok).toBe(true);
+
+    const goalSpendRes = await fetch(
+      `/api/v1/planning/goals/${goal.id}/expenses`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: cashId,
+          amountVnd: 50_000,
+          occurredAt: '2026-11-12T10:00:00+07:00',
+          note: 'Mua phụ kiện mục tiêu',
+        }),
+      },
+    );
+    expect(goalSpendRes.ok).toBe(true);
+
+    // Link XePay account (2_000_000) and inject unclassified synced expense (100_000) + mismatching balanceAfter to trigger awaitingReconciliation
+    const xepayAcc = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'VCB Sync',
+      openingBalanceVnd: 2_000_000,
+    });
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'linkSource',
+        id: crypto.randomUUID(),
+        name: 'VCB Sync',
+        linkedAccountId: xepayAcc.id,
+        balance: xepayAcc.balanceVnd,
+        sourceType: 'bank',
+      },
+      snap,
+    );
+    const mismatchMovement = JSON.stringify({
+      id: 'evt-pumi-bug07-unclassified',
+      accountId: xepayAcc.id,
+      amountVnd: 100_000,
+      isExpense: true,
+      balanceAfterVnd: 1_500_000, // discrepancy triggers awaitingReconciliation = true
+      occurredAt: '2026-11-23T10:05:00+07:00',
+      note: 'Quẹt thẻ chưa phân loại',
+    });
+    const sig = await signXePayPayload(server.webhookKey, mismatchMovement);
+    const webhookRes = await nativeFetch(
+      `${server.baseUrl}/api/v1/xepay/webhook`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': sig,
+        },
+        body: mismatchMovement,
+      },
+    );
+    expect(webhookRes.status).toBe(204);
+
+    const linkedWallet = snap.ledger!.sources.find(
+      /** Finds VCB Sync linked wallet. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.linkedAccountId === xepayAcc.id,
+    )!;
+    await mockControl('/__mock/faults', 'POST', {
+      method: 'POST',
+      path: `/api/v1/xepay/links/${linkedWallet.id}/sync`,
+      status: 502,
+      remaining: 1,
+    });
+    const syncFaultRes = await fetch(
+      `/api/v1/xepay/links/${linkedWallet.id}/sync`,
+      { method: 'POST', headers: authHeaders },
+    );
+    expect(syncFaultRes.status).toBe(502);
+
+    // 1. Cashflow query reports unclassifiedExpenseVnd = 100k, goalExpenseVnd = 50k, hasUnknownData = true
+    const cashflow = await queryPumiAssistant(
+      token,
+      crypto.randomUUID(),
+      'Tổng thu chi tháng này',
+    );
+    expect(cashflow.kind).toBe('answer');
+    expect(cashflow.answer?.unclassifiedExpenseVnd).toBe(100_000);
+    expect(cashflow.answer?.goalExpenseVnd).toBe(50_000);
+    expect(cashflow.answer?.hasUnknownData).toBe(true);
+
+    // 2. Compare query reports hasIncompleteData = true because VCB Sync is awaitingReconciliation
+    const compared = await comparePumiAssistant(token, crypto.randomUUID(), {
+      firstFrom: '2026-11-01',
+      firstTo: '2026-11-11',
+      secondFrom: '2026-11-12',
+      secondTo: '2026-11-23',
+    });
+    expect(compared.compare?.hasIncompleteData).toBe(true);
+
+    // 3. Budget suggestion excludes awaitingReconciliation VCB Sync from confirmedBalance, uses inclusive periodEnd '2026-11-30', and suggests 'transfer' from Dự phòng -> Ăn uống
+    const suggestion = await queryPumiAssistant(
+      token,
+      crypto.randomUUID(),
+      'Gợi ý điều chỉnh ngân sách cho Ăn uống',
+    );
+    expect(suggestion.kind).toBe('suggestion');
+    expect(suggestion.suggestion?.periodEnd).toBe('2026-11-30');
+    expect(suggestion.suggestion?.confirmedBalanceVnd).toBe(300_000);
+    expect(suggestion.suggestion?.actionKind).toBe('transfer');
+    expect(suggestion.suggestion?.fromPurposeId).toBe(purposeA.id);
+    expect(suggestion.suggestion?.targetPurposeId).toBe(purposeB.id);
+  });
+
+  it('rejects out-of-domain text drafts with 422 without using quota and stores occurredDate and note like the backend', /** Verifies mock-api parity with PumiUseCases text draft rules. @returns Promise settling after Pumi mock assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    const walletRes = await fetch('/api/v1/ledger/source-wallets', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        name: 'Tiền mặt',
+        openingBalanceVnd: 550_000,
+        sourceType: 'cash',
+      }),
+    });
+    expect(walletRes.ok).toBe(true);
+
+    // Internal transfer sentence is rejected with 422 and never becomes an income/expense draft
+    await expect(
+      recognizePumiTextDraft(
+        token,
+        crypto.randomUUID(),
+        'Chuyển 500k từ ví Tiền mặt sang ví Vietcombank',
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Sentence with neither amount nor direction is rejected with 422
+    await expect(
+      recognizePumiTextDraft(token, crypto.randomUUID(), 'xin chào Pumi'),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(await fetchPumiDailyUsage(token)).toBe(0);
+
+    // Relative date and cleaned note are stored on the draft
+    const relative = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Hôm qua chi 85k ăn phở',
+    );
+    expect(relative.occurredDate).toBe('2026-11-22');
+    expect(relative.note).toBe('ăn phở');
+
+    // Explicit d/M date in the future is clamped to today
+    const future = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Mua sách 80k ngày 30/12',
+    );
+    expect(future.occurredDate).toBe('2026-11-23');
+    expect(future.note).toBe('sách');
+
+    // Text without a date keeps occurredDate null
+    const undated = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Chi 45k cơm tấm',
+    );
+    expect(undated.occurredDate).toBeNull();
+    expect(await fetchPumiDailyUsage(token)).toBe(3);
   });
 });

@@ -34,7 +34,7 @@ public sealed class PlanningQueryFacade(
 
         var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
         var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
-        var reserved = goalList.Where(g => g.Status == GoalStatusCodes.Format(GoalStatus.Active)).Sum(g => g.SavedVnd);
+        var reserved = (long)Math.Clamp(goalList.Where(g => g.Status == GoalStatusCodes.Format(GoalStatus.Active)).Sum(g => (decimal)g.SavedVnd), 0, long.MaxValue);
         var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
         return new PlanningBudgetOverview(openPeriod, budget, plan, goalList, periods);
     }

@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Pumo.BuildingBlocks;
+using Pumo.Notifications;
 
 namespace Pumo.Ledger;
 
@@ -12,7 +13,8 @@ public sealed class SePayConnectionService(
     TimeProvider clock,
     ITokenProtector? protector = null,
     ISePayOAuthClient? oauthClient = null,
-    IIntegrationEventPublisher? events = null)
+    IIntegrationEventPublisher? events = null,
+    INotificationPublisher? notices = null)
 {
     // Fixed stripes bound memory while serializing refreshes for the same owner across request scopes.
     private static readonly SemaphoreSlim[] RefreshLocks =
@@ -20,6 +22,41 @@ public sealed class SePayConnectionService(
 
     /// <summary>Identifies the SePay bank connection provider.</summary>
     public const string Provider = "sepay";
+
+    /// <summary>Stores a short-lived one-time state and returns the verifier the web or mobile caller must retain.</summary>
+    public async Task<string> RegisterOAuthStateAsync(Guid owner, string state, CancellationToken ct = default)
+    {
+        var verifier = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.BankConnection, token);
+            await store.AddOAuthSessionAsync(new SePayOAuthSession
+            {
+                StateHash = HashState(state), UserId = owner, CodeChallenge = Challenge(verifier),
+                ExpiresAt = clock.GetUtcNow().AddMinutes(10)
+            }, clock.GetUtcNow(), token);
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+        return verifier;
+    }
+
+    /// <summary>Consumes a state after validating the caller's S256 proof, before the external code exchange.</summary>
+    public Task ConsumeOAuthStateAsync(Guid owner, string state, string? verifier, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.BankConnection, token);
+            var session = await store.FindOAuthSessionAsync(HashState(state), token);
+            if (session is null || session.UserId != owner || session.ExpiresAt <= clock.GetUtcNow() ||
+                verifier is null || verifier.Length is < 43 or > 128 ||
+                !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(session.CodeChallenge), Encoding.ASCII.GetBytes(Challenge(verifier))))
+                throw new LedgerRuleException("Phiên xác thực SePay hoặc mã PKCE không hợp lệ, đã dùng hoặc hết hạn. Vui lòng kết nối lại.");
+            await store.RemoveOAuthSessionAsync(session, token);
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+
+    private static string HashState(string state) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
+    private static string Challenge(string verifier) => Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <summary>Gets whether server-side SePay OAuth 2.0 credentials and token encryption are configured.</summary>
     public bool IsConfigured => oauthClient is not null && protector is not null;
@@ -136,11 +173,24 @@ public sealed class SePayConnectionService(
         var tokens = await oauthClient!.ExchangeCodeAsync(code.Trim(), redirectUri, ct);
 
         var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
-        var webhookSecret = !string.IsNullOrWhiteSpace(existing?.WebhookSecret)
-            ? existing.WebhookSecret
-            : Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var webhookSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
-        string? remoteWebhookId = existing?.RemoteWebhookId;
+        // SePay's documented client flow here has no PKCE parameters. Pumo verifies S256 before this exchange.
+        var accounts = existing is null ? null : await oauthClient.ListAccountsAsync(tokens.AccessToken, ct);
+        if (!string.IsNullOrWhiteSpace(existing?.RemoteWebhookId))
+        {
+            try
+            {
+                await oauthClient.DeleteWebhookAsync(UnprotectToken(existing.ProtectedAccessToken), existing.RemoteWebhookId, ct);
+            }
+            catch (Exception error) when (error is HttpRequestException or LedgerRuleException ||
+                (error is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                // A stale remote registration cannot authenticate after the local secret rotation.
+            }
+        }
+
+        string? remoteWebhookId = null;
         if (!string.IsNullOrWhiteSpace(publicWebhookBaseUrl) &&
             Uri.TryCreate(publicWebhookBaseUrl.Trim(), UriKind.Absolute, out var baseUri) &&
             string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
@@ -160,11 +210,12 @@ public sealed class SePayConnectionService(
         var now = clock.GetUtcNow();
         var protectedAccess = protector!.Protect(tokens.AccessToken);
         var protectedRefresh = string.IsNullOrWhiteSpace(tokens.RefreshToken)
-            ? existing?.ProtectedRefreshToken
+            ? null
             : protector.Protect(tokens.RefreshToken);
 
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
             if (current is null)
@@ -186,15 +237,27 @@ public sealed class SePayConnectionService(
             else
             {
                 current.ProtectedAccessToken = protectedAccess;
-                if (protectedRefresh is not null)
-                {
-                    current.ProtectedRefreshToken = protectedRefresh;
-                }
+                current.ProtectedRefreshToken = protectedRefresh;
 
                 current.AccessTokenExpiresAt = tokens.ExpiresAt;
                 current.WebhookSecret = webhookSecret;
                 current.RemoteWebhookId = remoteWebhookId;
                 current.UpdatedAt = now;
+            }
+
+            if (existing is not null && accounts is not null)
+            {
+                var accountIds = accounts.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var wallet in await store.ListActiveLinkedWalletsAsync(userId, Provider, token))
+                {
+                    if (wallet.ProviderAccountId is not null && !accountIds.Contains(wallet.ProviderAccountId))
+                    {
+                        wallet.RequireReconciliation();
+                        if (notices is not null)
+                            await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
+                        events?.Publish(new FinancialStateChangedEvent(userId));
+                    }
+                }
             }
 
             await store.SaveChangesAsync(token);
@@ -262,6 +325,11 @@ public sealed class SePayConnectionService(
                     wallet.RequireReconciliation();
                     changed = true;
                     walletsMarked = true;
+                }
+
+                if (notices is not null)
+                {
+                    await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
                 }
             }
 

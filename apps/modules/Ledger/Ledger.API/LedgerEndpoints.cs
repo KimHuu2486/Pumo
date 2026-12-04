@@ -70,13 +70,20 @@ public static class LedgerEndpoints
             wallets.UpdatePurposeAsync(RequestOwner.GetId(principal), id, request.Name, request.IsActive, request.Color, request.Icon, ct));
 
         routes.MapPut("/purpose-wallets/{id:guid}/status", (ClaimsPrincipal principal, Guid id, SetPurposeStatusRequest request, WalletService wallets, CancellationToken ct) =>
-            wallets.UpdatePurposeAsync(RequestOwner.GetId(principal), id, null, request.IsActive, null, null, ct));
+            wallets.UpdatePurposeAsync(
+                RequestOwner.GetId(principal),
+                id,
+                null,
+                request.IsActive ?? throw new LedgerRuleException("Thiếu trạng thái hoạt động (isActive) của ví mục đích."),
+                null,
+                null,
+                ct));
     }
 
     private static void MapTransactions(RouteGroupBuilder routes)
     {
-        routes.MapGet("/transactions", (ClaimsPrincipal principal, int? limit, int? offset, LedgerService ledger, CancellationToken ct) =>
-            ledger.ListEntriesAsync(RequestOwner.GetId(principal), limit ?? 50, ct, offset ?? 0));
+        routes.MapGet("/transactions", (ClaimsPrincipal principal, int? limit, int? offset, bool? isClassified, LedgerService ledger, CancellationToken ct) =>
+            ledger.ListEntriesAsync(RequestOwner.GetId(principal), limit ?? 50, ct, offset ?? 0, isClassified));
 
         routes.MapGet("/report", (ClaimsPrincipal principal, DateOnly startOn, DateOnly endOnExclusive, Guid? sourceWalletId, Guid? purposeWalletId, LedgerService ledger, CancellationToken ct) =>
             ledger.GetScopedReportAsync(RequestOwner.GetId(principal), startOn, endOnExclusive, sourceWalletId, purposeWalletId, ct));
@@ -87,7 +94,7 @@ public static class LedgerEndpoints
                 request.PurposeWalletId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)));
 
         routes.MapPut("/transactions/{id:guid}/classification", (ClaimsPrincipal principal, Guid id, ClassifyTransactionRequest request, LedgerService ledger, CancellationToken ct) =>
-            ledger.ClassifyAsync(RequestOwner.GetId(principal), id, request.PurposeWalletId, ct));
+            ledger.ClassifyAsync(RequestOwner.GetId(principal), id, request.PurposeWalletId, ct, request.Note));
 
         routes.MapPut("/transactions/{id:guid}", async (ClaimsPrincipal principal, Guid id, EditManualEntryRequest request, LedgerService ledger, CancellationToken ct) =>
             TypedResults.Ok(await ledger.ChangeManualAsync(

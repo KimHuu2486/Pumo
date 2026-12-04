@@ -1148,6 +1148,194 @@ public sealed class PumiUseCasesTests
         Assert.Equal("answer", (await req3Task).Kind);
     }
 
+    [Fact]
+    public async Task TextDraftRejectsNonFinancialSentenceAndKeepsDateAndNote()
+    {
+        var h = new TestHarness();
+        h.Clock.Advance(TimeSpan.FromDays(1)); // 2026-11-24
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 500_000, "cash");
+
+        var error = await Assert.ThrowsAsync<DraftRuleException>(() =>
+            h.DraftWorkflow.RecognizeAsync(user, Guid.NewGuid(), "Hôm nay thời tiết thế nào?", default));
+        Assert.Equal("Pumi chưa nhận ra giao dịch trong câu này. Hãy nêu số tiền hoặc nhập thủ công.", error.Message);
+        Assert.Equal(1, await h.DraftService.CountTodayAsync(user, default));
+
+        var valid = await h.DraftWorkflow.RecognizeAsync(user, Guid.NewGuid(), "Chi 85k ăn phở ngày 10/11/2026", default);
+        Assert.Equal(85_000L, valid.AmountVnd);
+        Assert.True(valid.IsExpense);
+        Assert.Equal(new DateOnly(2026, 11, 10), valid.OccurredDate);
+        Assert.Contains("ăn phở", valid.Note ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task U503_U504_ReversedInvalidOrFutureDatesReturnClarify_SingleDateQueriesExactDay_AndFeb29RespectsTimeProviderYear()
+    {
+        var h = new TestHarness();
+        h.Clock.Advance(TimeSpan.FromDays(1)); // 2026-11-24
+        var user = Guid.NewGuid();
+        var cash = h.Ledger.AddSourceWallet(user, "Tiền mặt", 2_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(user, "Ăn uống", true);
+
+        h.Ledger.SeedEntry(user, cash, food, null, 120_000, true, new DateTimeOffset(2026, 11, 10, 10, 0, 0, TimeSpan.FromHours(7)), null);
+        h.Ledger.SeedEntry(user, cash, food, null, 300_000, true, new DateTimeOffset(2026, 11, 11, 10, 0, 0, TimeSpan.FromHours(7)), null);
+
+        var reversed = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi từ 20/11/2026 đến 05/11/2026", default);
+        Assert.Equal("clarify", reversed.Kind);
+        Assert.Contains("Khoảng thời gian thống kê không hợp lệ", reversed.Message, StringComparison.Ordinal);
+
+        var future = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi ngày 31/12/2099", default);
+        Assert.Equal("clarify", future.Kind);
+
+        var singleDay = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi ngày 10/11/2026", default);
+        Assert.Equal("answer", singleDay.Kind);
+        Assert.Equal(new DateOnly(2026, 11, 10), singleDay.Answer!.StartOn);
+        Assert.Equal(new DateOnly(2026, 11, 10), singleDay.Answer.EndOnInclusive);
+        Assert.Equal(120_000L, singleDay.Answer.TotalExpenseVnd);
+
+        var feb29 = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Tổng thu chi từ 01/02 đến 29/02", default);
+        Assert.Equal("clarify", feb29.Kind);
+    }
+
+    [Fact]
+    public async Task U503_AllPurposesBalanceQueryReturnsPurposeRemainingOrWarnsWhenNoOpenPeriod()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 5_000_000, "cash");
+        var foodId = h.Ledger.AddPurposeWallet(user, "Ăn uống", true);
+        var travelId = h.Ledger.AddPurposeWallet(user, "Đi lại", true);
+
+        // A) No open budget period
+        var noPeriod = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Các ví mục đích còn lại bao nhiêu?", default);
+        Assert.Equal("answer", noPeriod.Kind);
+        Assert.True(noPeriod.Answer!.HasUnknownData);
+        Assert.Equal(
+            "Chưa có kỳ ngân sách đang mở để xác định phần còn lại của các ví mục đích.",
+            noPeriod.Answer.UnknownReason);
+        Assert.Empty(noPeriod.Answer.Wallets);
+
+        // B) Open budget period with allocations
+        var period = new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1));
+        h.Planning.SetOpenPeriod(
+            user,
+            period,
+            confirmedBalance: 5_000_000,
+            availableVnd: 4_000_000,
+            shortfallVnd: 0,
+            lines: [new BudgetLine(foodId, 1_000_000, 200_000, 800_000)]);
+
+        foreach (var prompt in new[] { "Các ví mục đích còn lại bao nhiêu?", "Tất cả hạng mục còn bao nhiêu?" })
+        {
+            var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), prompt, default);
+            Assert.Equal("answer", res.Kind);
+            Assert.Equal(2, res.Answer!.Wallets.Count);
+            Assert.All(res.Answer.Wallets, w =>
+            {
+                Assert.Equal("purpose", w.WalletKind);
+                Assert.Null(w.BalanceVnd);
+            });
+            Assert.DoesNotContain(res.Answer.Wallets, w => w.Name == "Tiền mặt");
+            var foodFact = Assert.Single(res.Answer.Wallets, w => w.WalletId == foodId);
+            Assert.Equal(800_000L, foodFact.RemainingVnd);
+            var travelFact = Assert.Single(res.Answer.Wallets, w => w.WalletId == travelId);
+            Assert.Equal(0L, travelFact.RemainingVnd);
+        }
+    }
+
+    [Fact]
+    public async Task U502_ExplicitUnavailableOrPartialWallet_PurposeGoalCollision_AndInternalTransfer_NeverAutoAssignWrongTarget()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        var cashId = h.Ledger.AddSourceWallet(user, "Tiền mặt", 5_000_000, "cash");
+        var momoId = h.Ledger.AddSourceWallet(user, "Momo", 1_000_000, "ewallet");
+        h.Ledger.ArchiveSourceWallet(momoId);
+        var foodId = h.Ledger.AddPurposeWallet(user, "Ăn uống", true);
+        h.Ledger.AddPurposeWallet(user, "Ăn uống cuối tuần", false);
+        h.Ledger.AddPurposeWallet(user, "Du lịch", true);
+        var travelGoalId = h.Planning.AddGoal(user, "Du lịch Đà Lạt", 10_000_000, 1_000_000);
+
+        // (a) Explicit archived wallet "Momo" must NOT silently fall back to single active manual wallet "Tiền mặt"
+        var archivedWallet = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Chi 85k ăn uống từ ví Momo", default);
+        Assert.Equal("draft", archivedWallet.Kind);
+        Assert.Null(archivedWallet.Draft!.SourceWalletId);
+        Assert.Contains("ví nguồn", archivedWallet.Draft.MissingFields ?? []);
+        Assert.Contains(archivedWallet.Draft.CandidateSourceWallets ?? [], c => c.Id == cashId && c.Name == "Tiền mặt");
+        Assert.Equal(foodId, archivedWallet.Draft.PurposeWalletId);
+
+        // (b) Partial wallet name ("Tiền mặt công ty") and paused purpose ("Ăn uống cuối tuần") must NOT match substrings
+        var partialAndPaused = await h.Assistant.QueryAsync(
+            user, Guid.NewGuid(), "Chi 85k từ ví Tiền mặt công ty vào Ăn uống cuối tuần", default);
+        Assert.Equal("draft", partialAndPaused.Kind);
+        Assert.Null(partialAndPaused.Draft!.SourceWalletId);
+        Assert.Null(partialAndPaused.Draft.PurposeWalletId);
+        Assert.Null(partialAndPaused.Draft.GoalId);
+
+        // (c) Purpose "Du lịch" vs Goal "Du lịch Đà Lạt": longest/explicit goal match wins
+        var goalCollision = await h.Assistant.QueryAsync(
+            user, Guid.NewGuid(), "Chi 500k từ Tiền mặt cho mục tiêu Du lịch Đà Lạt", default);
+        Assert.Equal("draft", goalCollision.Kind);
+        Assert.Equal(cashId, goalCollision.Draft!.SourceWalletId);
+        Assert.Equal(travelGoalId, goalCollision.Draft.GoalId);
+        Assert.Null(goalCollision.Draft.PurposeWalletId);
+
+        // (d) Internal transfers return clarify with draft == null
+        const string expectedTransferMsg =
+            "Câu này là chuyển tiền giữa hai ví. Pumi không tạo nháp cho chuyển nội bộ; hãy dùng chức năng Chuyển tiền nội bộ.";
+        foreach (var transferText in new[]
+        {
+            "Chuyển 500k từ ví Tiền mặt sang ví Phụ",
+            "Chuyển trả 500k từ Tiền mặt qua Ngân hàng"
+        })
+        {
+            var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), transferText, default);
+            Assert.Equal("clarify", res.Kind);
+            Assert.Null(res.Draft);
+            Assert.Equal(expectedTransferMsg, res.Message);
+        }
+
+        // (e) Guard runs BEFORE AI stub even if AI returns intent = "transaction"
+        var aiStub = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult("transaction", 500_000, true, new DateOnly(2026, 11, 23), "chuyển ví", "Tiền mặt")
+        };
+        var assistantWithAi = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, aiStub);
+        var guarded = await assistantWithAi.QueryAsync(user, Guid.NewGuid(), "Chuyển 500k từ ví Tiền mặt sang ví Phụ", default);
+        Assert.Equal("clarify", guarded.Kind);
+        Assert.Null(guarded.Draft);
+        Assert.Equal(expectedTransferMsg, guarded.Message);
+        Assert.Null(aiStub.LastInterpret);
+    }
+
+    [Theory]
+    [InlineData("Chuyển 200k cho mẹ")]
+    [InlineData("Chuyển khoản 200k qua MoMo cho bạn")]
+    public async Task U502_TransferWordWithoutFromToStillCreatesExpenseDraft(string text)
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        h.Ledger.AddSourceWallet(user, "Tiền mặt", 1_000_000, "cash");
+
+        var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), text, default);
+        Assert.Equal("draft", res.Kind);
+        Assert.Equal(true, res.Draft!.IsExpense);
+        Assert.Equal(200_000L, res.Draft.AmountVnd);
+    }
+
+    [Fact]
+    public async Task U502_SingleManualWalletStillAutoAssignedWhenNoSourceNamed()
+    {
+        var h = new TestHarness();
+        var user = Guid.NewGuid();
+        var cashId = h.Ledger.AddSourceWallet(user, "Tiền mặt", 1_000_000, "cash");
+
+        var res = await h.Assistant.QueryAsync(user, Guid.NewGuid(), "Chi 50k ăn sáng", default);
+        Assert.Equal("draft", res.Kind);
+        Assert.Equal(cashId, res.Draft!.SourceWalletId);
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {

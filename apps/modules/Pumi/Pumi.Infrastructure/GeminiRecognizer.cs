@@ -88,6 +88,7 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
                             "'transaction' (record income/expense), 'balance' (wallet balance or purpose remaining), " +
                             "'cashflow' (income/expense summary by date/wallet), 'compare' (compare spending between two date ranges), " +
                             "'budget' (budget allocation/adjustment suggestion), or 'clarify' (ambiguous/out-of-scope). " +
+                            "If userText describes an internal transfer between two of the user's own wallets, return intent='clarify'. " +
                             "Extract only fields explicitly present in userText. Dates must be YYYY-MM-DD using today as reference. " +
                             "Never invent amounts, wallets, or dates."
                     }
@@ -123,36 +124,40 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
         };
 
         var jsonText = await SendGeminiAsync(body, ct);
+        RawAssistantIntent? raw;
         try
         {
-            var raw = JsonSerializer.Deserialize<RawAssistantIntent>(jsonText, JsonOptions);
-            if (raw is not null && !string.IsNullOrWhiteSpace(raw.Intent))
-            {
-                var amount = raw.AmountVnd is > 0 and <= InputRules.MaxVnd ? raw.AmountVnd : null;
-                var note = CapText(raw.Note, 200);
-                var sourceHint = CapText(raw.SourceWalletHint, 120);
-                var purposeOrGoalHint = CapText(raw.PurposeOrGoalHint, 120);
-                var clarifyReason = CapText(raw.ClarifyReason, 300);
-                return new PumiAiIntentResult(
-                    raw.Intent.Trim().ToLowerInvariant(),
-                    amount,
-                    raw.IsExpense,
-                    ParseReceiptDate(raw.OccurredDate),
-                    note,
-                    sourceHint,
-                    purposeOrGoalHint,
-                    ParseReceiptDate(raw.FirstFrom),
-                    ParseReceiptDate(raw.FirstTo),
-                    ParseReceiptDate(raw.SecondFrom),
-                    ParseReceiptDate(raw.SecondTo),
-                    clarifyReason);
-            }
+            raw = JsonSerializer.Deserialize<RawAssistantIntent>(jsonText, JsonOptions);
         }
-        catch (JsonException)
+        catch (JsonException error)
         {
+            logger?.LogWarning(error, "Gemini interpret response returned invalid JSON.");
+            throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.", error);
         }
 
-        throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
+        if (raw is null || string.IsNullOrWhiteSpace(raw.Intent))
+        {
+            throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.");
+        }
+
+        var amount = raw.AmountVnd is > 0 and <= InputRules.MaxVnd ? raw.AmountVnd : null;
+        var note = CapText(raw.Note, 200);
+        var sourceHint = CapText(raw.SourceWalletHint, 120);
+        var purposeOrGoalHint = CapText(raw.PurposeOrGoalHint, 120);
+        var clarifyReason = CapText(raw.ClarifyReason, 300);
+        return new PumiAiIntentResult(
+            raw.Intent.Trim().ToLowerInvariant(),
+            amount,
+            raw.IsExpense,
+            ParseReceiptDate(raw.OccurredDate),
+            note,
+            sourceHint,
+            purposeOrGoalHint,
+            ParseReceiptDate(raw.FirstFrom),
+            ParseReceiptDate(raw.FirstTo),
+            ParseReceiptDate(raw.SecondFrom),
+            ParseReceiptDate(raw.SecondTo),
+            clarifyReason);
     }
 
     private async Task<ReceiptRecognition> GenerateReceiptOrTextAsync(object part, CancellationToken ct)
@@ -209,25 +214,33 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
 
     private static RawReceiptRecognition ParseCandidateJson(string text)
     {
+        RawReceiptRecognition? raw;
         try
         {
-            if (JsonSerializer.Deserialize<RawReceiptRecognition>(text, JsonOptions) is { } raw &&
-                raw.AmountVnd is not (<= 0 or > InputRules.MaxVnd))
-            {
-                var merchant = string.IsNullOrWhiteSpace(raw.Merchant) ? null : raw.Merchant.Trim();
-                if (merchant?.Length > 200)
-                {
-                    throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-                }
-
-                return raw with { Merchant = merchant };
-            }
+            raw = JsonSerializer.Deserialize<RawReceiptRecognition>(text, JsonOptions);
         }
-        catch (JsonException)
+        catch (JsonException error)
         {
+            throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.", error);
         }
 
-        throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
+        if (raw is null)
+        {
+            throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.");
+        }
+
+        if (raw.AmountVnd is <= 0 or > InputRules.MaxVnd)
+        {
+            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
+        }
+
+        var merchant = string.IsNullOrWhiteSpace(raw.Merchant) ? null : raw.Merchant.Trim();
+        if (merchant?.Length > 200)
+        {
+            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
+        }
+
+        return raw with { Merchant = merchant };
     }
 
     private async Task<string> SendGeminiAsync(object request, CancellationToken ct)
@@ -255,25 +268,41 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
                 throw new HttpRequestException("Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.");
             }
 
-            using var body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
-            if (body is null || !body.RootElement.TryGetProperty("candidates", out var candidates) ||
-                candidates.GetArrayLength() == 0 || !candidates[0].TryGetProperty("content", out var content) ||
-                !content.TryGetProperty("parts", out var parts))
+            JsonDocument? body;
+            try
             {
-                throw new DraftRuleException("Gemini không trả về kết quả nhận diện.");
+                body = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: ct);
+            }
+            catch (JsonException error)
+            {
+                logger?.LogWarning(error, "Gemini API returned malformed JSON envelope.");
+                throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.", error);
             }
 
-            var message = parts.EnumerateArray().LastOrDefault(p => p.TryGetProperty("text", out _) &&
-                !(p.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True));
-
-            if (message.ValueKind != JsonValueKind.Object ||
-                !message.TryGetProperty("text", out var textProp) ||
-                textProp.ValueKind != JsonValueKind.String)
+            using (body)
             {
-                throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-            }
+                if (body is null || !body.RootElement.TryGetProperty("candidates", out var candidates) ||
+                    candidates.ValueKind != JsonValueKind.Array ||
+                    candidates.GetArrayLength() == 0 || !candidates[0].TryGetProperty("content", out var content) ||
+                    !content.TryGetProperty("parts", out var parts) ||
+                    parts.ValueKind != JsonValueKind.Array)
+                {
+                    throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.");
+                }
 
-            return textProp.GetString() ?? "";
+                var message = parts.EnumerateArray().LastOrDefault(p => p.TryGetProperty("text", out _) &&
+                    !(p.TryGetProperty("thought", out var thought) && thought.ValueKind == JsonValueKind.True));
+
+                if (message.ValueKind != JsonValueKind.Object ||
+                    !message.TryGetProperty("text", out var textProp) ||
+                    textProp.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(textProp.GetString()))
+                {
+                    throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.");
+                }
+
+                return textProp.GetString() ?? "";
+            }
         }
     }
 

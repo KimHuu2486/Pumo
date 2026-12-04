@@ -222,6 +222,83 @@ public sealed class GeminiAdapterTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"candidates":[]}""")]
+    [InlineData("""{"candidates":[{"finishReason":"SAFETY"}]}""")]
+    [InlineData("""{"candidates":[{"content":{"parts":[{"text":"{\"amountVnd\":12000,\"isExp"}]}}]}""")]
+    public async Task GeminiMalformedJsonOrEmptyCandidates_MapsTo502WithoutConsumingQuotaOrPoisoningSameRequestIdRetry(string firstBody)
+    {
+        var callCount = 0;
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton(TimeProvider.System);
+        var draftStore = new InMemoryDraftStore();
+        var uow = new RecordingUnitOfWork();
+
+        builder.Services.AddPumiModule("test-key", "gemini-2.5-flash");
+        builder.Services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IDraftStore>(draftStore));
+        builder.Services.AddSingleton<ILedgerQueryFacade>(new MinimalLedgerStub());
+        builder.Services.AddSingleton<ILedgerCommandFacade>(new NoopLedgerCommands());
+        builder.Services.AddSingleton<IPlanningQueryFacade>(new MinimalPlanningStub());
+        builder.Services.AddSingleton<IPlanningCommandFacade>(new NoopPlanningCommands());
+        builder.Services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => new StubGemini((_, _) =>
+        {
+            callCount++;
+            if (callCount == 1)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(firstBody, Encoding.UTF8, "application/json")
+                });
+            }
+
+            const string validReceiptJson = """{"amountVnd":45000,"isExpense":true,"date":"2026-11-23","merchant":"Cafe"}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = validReceiptJson } } } } } }),
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        })));
+
+        builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapPumiEndpoints();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        var requestId = Guid.NewGuid();
+        var pngBytes = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4 };
+
+        using var firstResp = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
+        {
+            requestId,
+            mimeType = "image/png",
+            image = Convert.ToBase64String(pngBytes)
+        });
+        Assert.Equal(HttpStatusCode.BadGateway, firstResp.StatusCode);
+        Assert.Equal(0, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+        Assert.Empty(draftStore.Interactions);
+
+        using var retryResp = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
+        {
+            requestId,
+            mimeType = "image/png",
+            image = Convert.ToBase64String(pngBytes)
+        });
+        Assert.Equal(HttpStatusCode.OK, retryResp.StatusCode);
+        Assert.Equal(1, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+    }
+
     private sealed class RecordingUnitOfWork : IUnitOfWork
     {
         public bool InTransaction { get; private set; }

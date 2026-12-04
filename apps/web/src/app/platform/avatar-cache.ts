@@ -33,7 +33,15 @@ export async function getAvatarUrl(
   accountId: string,
   stamp: string,
 ): Promise<string | null> {
-  if (!token || !accountId || !stamp) return null;
+  if (!token || !accountId || !stamp) {
+    if (
+      currentEntry &&
+      (!accountId || currentEntry.key.startsWith(`${accountId}:`))
+    ) {
+      clearAvatarCache();
+    }
+    return null;
+  }
   const requestKey = `${accountId}:${stamp}`;
   if (currentEntry && currentEntry.key === requestKey) {
     return currentEntry.url;

@@ -1,0 +1,159 @@
+/** Purpose: Verify PUMI-BUG-06 UI fixes in API mode: clarify candidate chips, unchanged compare guard & error preservation, cancel error display, quota camera lock and 401 session clear. */
+import { expect, test } from '@playwright/test';
+import { MOCK_API_BASE, resetMockAndClock, signInViaUi } from './helpers';
+
+test('Pumi UI renders clarify wallet candidates, preserves comparison & quota on unchanged compare click, surfaces cancel error, and clears session on 401', /** Verifies PUMI-BUG-06 UI behaviors in API mode. @param args Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+
+  // Create two VCB wallets so "Tổng chi ví VCB tháng này" triggers clarify with candidates
+  const token = await page.evaluate(
+    /** Reads API session token from localStorage. @returns Token string. */ () =>
+      localStorage.getItem('pumo.api.token') ?? '',
+  );
+  for (const name of ['VCB Lương', 'VCB Phụ']) {
+    const res = await fetch(`${MOCK_API_BASE}/api/v1/ledger/source-wallets`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        name,
+        openingBalanceVnd: 1_000_000,
+        sourceType: 'bank',
+      }),
+    });
+    expect(res.ok).toBe(true);
+  }
+
+  await page.goto('#/pumi');
+
+  // 1. Clarify candidate chips rewrite composer without auto-sending or consuming quota
+  await page.getByLabel('Yêu cầu của bạn').fill('Tổng chi ví VCB tháng này');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  const pickVcbSalary = page.getByRole('button', {
+    name: 'Chọn ví: VCB Lương',
+  });
+  await expect(pickVcbSalary).toBeVisible();
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+  await pickVcbSalary.click();
+  await expect(page.getByLabel('Yêu cầu của bạn')).toHaveValue(
+    'Tổng chi ví VCB Lương tháng này',
+  );
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+  // 2. Compare disables button when unchanged, and preserves previous comparison when 502 occurs on edited range
+  await page
+    .getByLabel('Yêu cầu của bạn')
+    .fill('So sánh chi tiêu tháng này với tháng trước');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page.getByLabel('Dữ kiện so sánh')).toBeVisible();
+  await expect(page.getByText('2/15 lượt hôm nay')).toBeVisible();
+
+  const compareBtn = page.getByRole('button', { name: 'So sánh', exact: true });
+  await expect(compareBtn).toBeDisabled();
+  await expect(page.getByText('2/15 lượt hôm nay')).toBeVisible();
+
+  await page.route(
+    '**/api/v1/pumi/assistant/compare',
+    /** Simulates 502 from compare endpoint. @param route Playwright route. @returns Promise settling after fulfillment. */ (
+      route,
+    ) =>
+      route.fulfill({
+        status: 502,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          status: 502,
+          detail: 'Dịch vụ nhận diện Gemini tạm thời không sẵn sàng.',
+        }),
+      }),
+  );
+  await page.getByLabel('Kỳ đầu từ').fill('2026-10-02');
+  await expect(compareBtn).toBeEnabled();
+  await compareBtn.click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'tạm thời không sẵn sàng' }),
+  ).toBeVisible();
+  // Previous comparison facts must remain visible after 502 error
+  await expect(page.getByLabel('Dữ kiện so sánh')).toBeVisible();
+  await page.unroute('**/api/v1/pumi/assistant/compare');
+
+  // 3. Cancel draft failure surfaces alert and keeps cancel button usable
+  await page.getByLabel('Yêu cầu của bạn').fill('Chi 55k ăn trưa tiền mặt');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  const cancelBtn = page.getByRole('button', { name: 'Hủy nháp' });
+  await expect(cancelBtn).toBeVisible();
+
+  await page.route(
+    '**/api/v1/pumi/drafts/*/cancel',
+    /** Simulates 500 on draft cancel. @param route Playwright route. @returns Promise settling after fulfillment. */ (
+      route,
+    ) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          status: 500,
+          detail: 'Không thể hủy bản nháp lúc này.',
+        }),
+      }),
+  );
+  await cancelBtn.click();
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: 'Không thể hủy bản nháp lúc này.' }),
+  ).toBeVisible();
+  await expect(cancelBtn).toBeEnabled();
+  await page.unroute('**/api/v1/pumi/drafts/*/cancel');
+
+  // 4. Camera button disabled when quota is 15/15
+  await page.route(
+    '**/api/v1/pumi/usage/today',
+    /** Simulates 15/15 daily usage. @param route Playwright route. @returns Promise settling after fulfillment. */ (
+      route,
+    ) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: '15',
+      }),
+  );
+  await page.goto('#/overview');
+  await expect(page.getByLabel('Yêu cầu của bạn')).toHaveCount(0);
+  await page.goto('#/pumi');
+  await expect(page.getByText('15/15 lượt hôm nay')).toBeVisible();
+  const cameraBtn = page.getByRole('button', {
+    name: /Chụp hóa đơn|Đã hết 15 lượt Pumi hôm nay/,
+  });
+  await expect(cameraBtn).toBeDisabled();
+  await expect(cameraBtn).toHaveAttribute(
+    'title',
+    'Đã hết 15 lượt Pumi hôm nay',
+  );
+  await page.unroute('**/api/v1/pumi/usage/today');
+
+  // 5. 401 from Pumi endpoint clears session and redirects to #/login
+  await page.route(
+    '**/api/v1/pumi/**',
+    /** Simulates expired session 401. @param route Playwright route. @returns Promise settling after fulfillment. */ (
+      route,
+    ) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          status: 401,
+          detail: 'Phiên đăng nhập đã hết hạn.',
+        }),
+      }),
+  );
+  await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page).toHaveURL(/#\/login/);
+});
