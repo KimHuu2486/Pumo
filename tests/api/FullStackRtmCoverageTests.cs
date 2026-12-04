@@ -765,4 +765,247 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         });
         Assert.NotEqual(HttpStatusCode.RequestEntityTooLarge, exactResp.StatusCode);
     }
+
+    /// <summary>Verifies BUG-06 (#117): pairing never rewrites a classified synced entry or a pre-link manual entry (FR-2-07, FR-2-08).</summary>
+    /// <returns>A task that completes after verifying both pairing guards return 422 without side effects.</returns>
+    [PostgresFact]
+    public async Task InternalTransferPairing_RejectsAlreadyClassifiedSyncEntryAndPreLinkManualEntry()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("pair-guards@example.com", "Pair Guards");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        Guid cashId;
+        Guid oldWalletId;
+        Guid foodId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            cashId = (await wallets.CreateWalletAsync(userId, "Tiền mặt", 1_000_000, default)).Id;
+            oldWalletId = (await wallets.CreateWalletAsync(userId, "Ví sắp liên kết", 500_000, default)).Id;
+            foodId = (await wallets.CreatePurposeAsync(userId, "Ăn uống", default)).Id;
+        }
+
+        // Manual incomes recorded before linking: one on a wallet that stays manual, one on a wallet that gets linked.
+        var cashIncome = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cashId, purposeWalletId = (Guid?)null, isExpense = false,
+            amountVnd = 80_000L, occurredAt = now.AddMinutes(-3), note = "Nhận tiền mặt"
+        });
+        var preLinkIncome = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = oldWalletId, purposeWalletId = (Guid?)null, isExpense = false,
+            amountVnd = 50_000L, occurredAt = now.AddMinutes(-3), note = "Thu trước khi liên kết"
+        });
+
+        Guid classifiedOutId;
+        Guid unclassifiedOutId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-old", "Bank Old", 550_000, now.AddMinutes(-1)),
+                existingWalletId: oldWalletId, expectedBalance: 550_000);
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-pair", "Bank Pair", 2_000_000, now.AddMinutes(-1)));
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-classified-out", "acc-pair", 80_000, true, 1_920_000, afterLink.AddMilliseconds(5), "Chuyển đi"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-open-out", "acc-pair", 50_000, true, 1_870_000, afterLink.AddMilliseconds(10), "Chuyển đi 2"));
+            var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId && x.ProviderEventId != null).ToListAsync();
+            classifiedOutId = synced.Single(x => x.ProviderEventId == "evt-classified-out").Id;
+            unclassifiedOutId = synced.Single(x => x.ProviderEventId == "evt-open-out").Id;
+        }
+
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/transactions/{classifiedOutId}/classification", new { purposeWalletId = foodId });
+
+        // (a) A classified synced expense cannot be turned into a transfer, neither by pairing nor by a manual counterpart.
+        using (var pairClassified = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/pair", new
+        {
+            outgoingId = classifiedOutId,
+            incomingId = cashIncome.GetProperty("id").GetGuid()
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, pairClassified.StatusCode);
+        }
+
+        using (var counterpartClassified = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/manual-counterpart", new
+        {
+            linkedEntryId = classifiedOutId,
+            manualWalletId = cashId
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, counterpartClassified.StatusCode);
+        }
+
+        // (b) A manual entry recorded before its wallet was linked is read-only history.
+        using (var pairPreLink = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/pair", new
+        {
+            outgoingId = unclassifiedOutId,
+            incomingId = preLinkIncome.GetProperty("id").GetGuid()
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, pairPreLink.StatusCode);
+        }
+
+        var entries = await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?limit=200");
+        var classified = entries!.Single(x => x.Id == classifiedOutId);
+        Assert.Equal(foodId, classified.PurposeWalletId);
+        Assert.Null(classified.TransferId);
+        Assert.Null(entries!.Single(x => x.Id == unclassifiedOutId).TransferId);
+        var walletsAfter = await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(1_080_000L, walletsAfter!.Single(w => w.Id == cashId).BalanceVnd);
+    }
+
+    /// <summary>Verifies BUG-16 (#117): manual writes reject future, pre-1900 and default timestamps, and a goal-expense edit can clear its note.</summary>
+    /// <returns>A task that completes after verifying timestamp bounds on all four manual write paths.</returns>
+    [PostgresFact]
+    public async Task ManualTransactionsAndGoalExpenses_RejectFutureOrDefaultOccurredAt_AndAllowClearingGoalExpenseNote()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("occurred-at@example.com", "Occurred At");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        Guid cashId;
+        Guid secondCashId;
+        Guid foodId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            cashId = (await wallets.CreateWalletAsync(userId, "Tiền mặt", 1_000_000, default)).Id;
+            secondCashId = (await wallets.CreateWalletAsync(userId, "Tiền mặt phụ", 100_000, default)).Id;
+            foodId = (await wallets.CreatePurposeAsync(userId, "Ăn uống", default)).Id;
+        }
+
+        object Expense(DateTimeOffset occurredAt) => new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cashId, purposeWalletId = foodId, isExpense = true,
+            amountVnd = 10_000L, occurredAt, note = "Chi"
+        };
+
+        foreach (var invalid in new[] { now.AddDays(1), new DateTimeOffset(2099, 12, 31, 23, 59, 59, TimeSpan.FromHours(7)), new DateTimeOffset(1899, 12, 31, 0, 0, 0, TimeSpan.Zero) })
+        {
+            using var rejected = await http.PostAsJsonAsync("/api/v1/ledger/transactions", Expense(invalid));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        }
+
+        // Small device clock skew stays accepted.
+        var created = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", Expense(now.AddMinutes(2)));
+        var createdId = created.GetProperty("id").GetGuid();
+
+        using (var futureEdit = await http.PutAsJsonAsync($"/api/v1/ledger/transactions/{createdId}", new
+        {
+            amountVnd = 10_000L, occurredAt = now.AddDays(3), purposeWalletId = foodId, note = "Sửa sang tương lai"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, futureEdit.StatusCode);
+        }
+
+        using (var futureTransfer = await http.PostAsJsonAsync("/api/v1/ledger/internal-transfers/manual", new
+        {
+            requestId = Guid.NewGuid(), fromWalletId = cashId, toWalletId = secondCashId, amountVnd = 20_000L,
+            occurredAt = now.AddDays(1), note = "Chuyển tương lai"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, futureTransfer.StatusCode);
+        }
+
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Bàn phím", targetVnd = 500_000L });
+        var goalId = goal.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/expenses", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cashId, amountVnd = 30_000L, occurredAt = now.AddMinutes(-5), note = "Ghi chú cũ"
+        });
+        var goalExpense = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?limit=200"))!
+            .Single(x => x.GoalId == goalId);
+        Assert.Equal("Ghi chú cũ", goalExpense.Note);
+
+        foreach (var invalid in new[] { now.AddDays(1), default(DateTimeOffset) })
+        {
+            using var rejectedGoalEdit = await http.PutAsJsonAsync($"/api/v1/planning/goals/{goalId}/expenses/{goalExpense.Id}", new
+            {
+                amountVnd = 30_000L, sourceWalletId = cashId, occurredAt = invalid, note = "Ghi chú cũ"
+            });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedGoalEdit.StatusCode);
+        }
+
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/planning/goals/{goalId}/expenses/{goalExpense.Id}", new
+        {
+            amountVnd = 30_000L, sourceWalletId = cashId, occurredAt = now.AddMinutes(-5), note = (string?)null
+        });
+        var edited = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?limit=200"))!
+            .Single(x => x.Id == goalExpense.Id);
+        Assert.Null(edited.Note);
+
+        var balances = await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(1_000_000L - 10_000L - 30_000L, balances!.Single(w => w.Id == cashId).BalanceVnd);
+        Assert.Equal(100_000L, balances!.Single(w => w.Id == secondCashId).BalanceVnd);
+    }
+
+    /// <summary>Verifies the Epic 2 part of BUG-19 (#117): server-side isClassified filter, reserved deleted-wallet label and explicit isActive.</summary>
+    /// <returns>A task that completes after verifying the three Ledger endpoint guards.</returns>
+    [PostgresFact]
+    public async Task LedgerEndpoints_FilterByIsClassified_RejectReservedDeletedWalletName_AndRequireExplicitIsActiveBoolean()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("ledger-guards@example.com", "Ledger Guards");
+        await using var _ = factory;
+        using var http = client;
+
+        var now = clock.GetUtcNow();
+        Guid cashId;
+        Guid foodId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            cashId = (await wallets.CreateWalletAsync(userId, "Tiền mặt", 1_000_000, default)).Id;
+            foodId = (await wallets.CreatePurposeAsync(userId, "Ăn uống", default)).Id;
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-filter", "Bank Filter", 2_000_000, now.AddMinutes(-1)));
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pending-1", "acc-filter", 20_000, true, 1_980_000, afterLink.AddMilliseconds(5), "Chờ phân loại 1"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-pending-2", "acc-filter", 30_000, false, 2_010_000, afterLink.AddMilliseconds(10), "Chờ phân loại 2"));
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+            {
+                requestId = Guid.NewGuid(), sourceWalletId = cashId, purposeWalletId = foodId, isExpense = true,
+                amountVnd = 1_000L, occurredAt = now.AddMinutes(-1), note = $"Thủ công {i}"
+            });
+        }
+
+        // With limit=2 the two pending movements must still be returned first-hand by the server filter.
+        var pending = await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?isClassified=false&limit=2");
+        Assert.Equal(2, pending!.Length);
+        Assert.All(pending, x => Assert.False(x.IsClassified));
+        Assert.Equal(["evt-pending-1", "evt-pending-2"], pending.Select(x => x.ProviderEventId!).Order().ToArray());
+        var classified = await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?isClassified=true&limit=200");
+        Assert.Equal(3, classified!.Length);
+        Assert.All(classified, x => Assert.True(x.IsClassified));
+
+        foreach (var reserved in new[] { "Ví đã xóa", "  ví ĐÃ xóa  " })
+        {
+            using var rejected = await http.PostAsJsonAsync("/api/v1/ledger/source-wallets", new { name = reserved, openingBalanceVnd = 0L });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        }
+
+        using (var renamed = await http.PutAsJsonAsync($"/api/v1/ledger/purpose-wallets/{foodId}", new { name = "Ví đã xóa" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, renamed.StatusCode);
+        }
+
+        using (var missingFlag = await http.PutAsJsonAsync($"/api/v1/ledger/purpose-wallets/{foodId}/status", new { }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingFlag.StatusCode);
+        }
+
+        var purposes = await http.GetFromJsonAsync<PurposeSummary[]>("/api/v1/ledger/purpose-wallets");
+        Assert.True(purposes!.Single(p => p.Id == foodId).IsActive);
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{foodId}/status", new { isActive = false });
+        purposes = await http.GetFromJsonAsync<PurposeSummary[]>("/api/v1/ledger/purpose-wallets");
+        Assert.False(purposes!.Single(p => p.Id == foodId).IsActive);
+    }
 }
