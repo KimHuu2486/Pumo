@@ -59,6 +59,7 @@ import { Sparkline } from '../../components/Sparkline';
 import { TransactionEditor } from './TransactionEditor';
 import { TransactionHistory } from './TransactionHistory';
 import { getSourceDailyBalances } from './wallet-series';
+import { reconcileSePayBalance } from './sepay-reconciliation';
 
 type Wallet = LedgerSource | LedgerPurpose;
 export type WalletSection =
@@ -128,7 +129,7 @@ export function WalletManager({
   query,
   section = 'sources',
 }: ManagerProps): JSX.Element {
-  const { reload } = useWorkspace();
+  const { reload, token } = useWorkspace();
   const testTools = resolveDemoTools(apiMode, [location.search]);
   const [dialog, setDialog] = useState<Dialog | null>(
     /** Opens the link dialog immediately when a SePay OAuth redirect callback is pending. @returns Initial dialog state. */ () =>
@@ -456,13 +457,14 @@ export function WalletManager({
     setPending(true);
     setError('');
     try {
-      await dispatch({
-        type: 'updateSource',
-        sourceId: source.id,
-        confirmedBalanceVnd,
-      });
       setNotice(
-        `Đã xác nhận số dư ${formatMoney(confirmedBalanceVnd)}. Ví SePay tiếp tục tự cập nhật.`,
+        await reconcileSePayBalance(
+          source,
+          confirmedBalanceVnd,
+          apiMode,
+          token,
+          dispatch,
+        ),
       );
     } catch (failure) {
       setError(failureMessage(failure));
@@ -1382,9 +1384,11 @@ export function WalletManager({
               ) : (
                 <div className="phase2-list">
                   <p className="muted">
-                    {apiMode && selectedTransaction.internal
-                      ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
-                      : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
+                    {selectedGoalClosed
+                      ? 'Khoản chi thuộc mục tiêu đã đóng chỉ được phép xem.'
+                      : apiMode && selectedTransaction.internal
+                        ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
+                        : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
                   </p>
                   <p>
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
@@ -1426,6 +1430,7 @@ export function WalletManager({
                   <label>
                     Tên ví khi khôi phục
                     <input
+                      maxLength={100}
                       value={
                         review.name ??
                         ledger.sources.find(

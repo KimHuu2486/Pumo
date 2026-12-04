@@ -223,6 +223,12 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
     public Task<GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct) =>
         db.GoalMovements.SingleOrDefaultAsync(x => x.GoalId == goalId && x.RequestId == requestId, ct);
 
+    /// <summary>Sums deposits minus withdrawals after an automatic grant, within the period's business date boundaries.</summary>
+    public Task<decimal> SumGoalMovementsAsync(Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, Guid excludedRequestId, CancellationToken ct) =>
+        db.GoalMovements.Where(x => x.GoalId == goalId && x.CreatedAt >= fromInclusive &&
+                                   x.CreatedAt < untilExclusive && x.RequestId != excludedRequestId)
+            .SumAsync(x => (decimal)x.AmountVnd, ct);
+
     public Task AddGoalMovementAsync(GoalMovement movement, CancellationToken ct)
     {
         db.GoalMovements.Add(movement);

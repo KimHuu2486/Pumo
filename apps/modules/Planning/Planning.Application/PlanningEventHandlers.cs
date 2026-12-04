@@ -49,7 +49,7 @@ public sealed class FinancialNotificationEventHandler(
         {
             var snapshot = await ledgerQueries.GetPeriodSnapshotAsync(userId, period.StartOn, period.EndOnExclusive, ct);
             var budget = await planning.SummarizeAsync(period, snapshot.ConfirmedBalanceVnd, reserved, snapshot.PurposeSpending, ct);
-            await AddAllocationShortfallStateAsync(userId, period, budget, requests, ct);
+            await AddAllocationShortfallStateAsync(userId, period, budget, pausedPurposes, requests, ct);
 
             foreach (var item in budget.Lines)
             {
@@ -103,6 +103,7 @@ public sealed class FinancialNotificationEventHandler(
         Guid userId,
         PeriodSummary period,
         BudgetSummary budget,
+        HashSet<Guid> pausedPurposes,
         List<NotificationRequest> requests,
         CancellationToken ct)
     {
@@ -117,28 +118,36 @@ public sealed class FinancialNotificationEventHandler(
         var allocated = budget.Lines.ToDictionary(l => l.PurposeId, l => l.AllocatedVnd);
         var activeGoalCode = GoalStatusCodes.Format(GoalStatus.Active);
         var goalList = (await goals.ListAsync(userId, ct)).ToDictionary(g => g.Id);
-        var stillMissing = shortGrants.Any(grant =>
+        Int128 remainingMissing = 0;
+        foreach (var grant in shortGrants)
         {
             if (grant.TargetType == "purpose")
             {
-                return allocated.GetValueOrDefault(grant.TargetId) < grant.PlannedVnd;
+                if (!pausedPurposes.Contains(grant.TargetId))
+                {
+                    remainingMissing += Int128.Max(0, (Int128)grant.PlannedVnd - allocated.GetValueOrDefault(grant.TargetId));
+                }
+                continue;
             }
 
-            return goalList.TryGetValue(grant.TargetId, out var goal) &&
-                   goal.Status == activeGoalCode &&
-                   goal.SavedVnd < grant.PlannedVnd &&
-                   (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd > 0;
-        });
+            if (goalList.TryGetValue(grant.TargetId, out var goal) && goal.Status == activeGoalCode)
+            {
+                var remainingNeed = Int128.Max(0, (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd);
+                var netDeposits = await goals.NetSavingsAfterGrantAsync(period, grant, ct);
+                var missing = (Int128)grant.PlannedVnd - grant.GrantedVnd - (Int128)netDeposits;
+                remainingMissing += Int128.Max(0, Int128.Min(missing, remainingNeed));
+            }
+        }
 
         requests.Add(new NotificationRequest(
             userId,
             NotificationKinds.AllocationShortfall,
             $"allocation:{period.Id}",
             "Phân bổ đầu kỳ thiếu tiền",
-            "Kỳ này còn thiếu tiền so với kế hoạch.",
+            $"Kỳ này còn thiếu {remainingMissing:N0} đ so với kế hoạch.",
             "budget-period",
             period.Id,
-            stillMissing));
+            remainingMissing > 0));
     }
 
     /// <summary>BUG-13 (#118): closes funds, allocation and budget threshold notices of periods that already ended.</summary>

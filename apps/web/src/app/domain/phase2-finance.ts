@@ -1319,7 +1319,7 @@ function restoreWallet(state: LedgerState, id: string, name?: string): void {
     const restoredName = (name ?? wallet.name).trim();
     if (
       !restoredName ||
-      restoredName.length > 80 ||
+      restoredName.length > 100 ||
       state.sources.some(
         /** Checks whether this entry meets the condition.
          * @param s Source wallet being considered.

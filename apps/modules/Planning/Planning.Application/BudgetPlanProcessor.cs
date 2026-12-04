@@ -99,13 +99,6 @@ public sealed class BudgetPlanProcessor(
                     remainingTotal += line.RemainingVnd;
                 }
 
-                long ComputeRemainingAvailable()
-                {
-                    var diff = (Int128)balance - remainingTotal - currentReserved;
-                    return diff > 0 ? (long)Int128.Min(diff, long.MaxValue) : 0L;
-                }
-
-                var remainingAvailable = ComputeRemainingAvailable();
                 var stagedChanges = false;
                 // FR-3-01: once an item is short, every lower-priority item receives 0.
                 var exhausted = false;
@@ -132,11 +125,12 @@ public sealed class BudgetPlanProcessor(
                     }
 
                     // BUG-10 (#118): early-period spending already reduced the balance, so the part of it not yet
-                    // covered by an allocation can be funded too: the cap is remainingAvailable + uncovered spending.
+                    // covered by an allocation can be funded too. Preserve any deficit before clamping to zero.
                     var uncoveredSpent = rule.TargetType == "purpose"
                         ? Math.Max(0L, spent.GetValueOrDefault(rule.TargetId) - allocatedByPurpose.GetValueOrDefault(rule.TargetId))
                         : 0L;
-                    var fundable = (long)Int128.Min((Int128)remainingAvailable + uncoveredSpent, long.MaxValue);
+                    var rawFundable = (Int128)balance - remainingTotal - currentReserved + uncoveredSpent;
+                    var fundable = rawFundable > 0 ? (long)Int128.Min(rawFundable, long.MaxValue) : 0L;
                     var granted = exhausted ? 0L : Math.Min(planned, fundable);
                     if (granted < planned)
                     {
@@ -154,13 +148,11 @@ public sealed class BudgetPlanProcessor(
                         var newRemaining = Math.Max(0L, newAllocated - used);
                         allocatedByPurpose[rule.TargetId] = newAllocated;
                         remainingTotal += newRemaining - oldRemaining;
-                        remainingAvailable = ComputeRemainingAvailable();
                     }
                     else if (granted > 0 && rule.TargetType == "goal")
                     {
                         await goals.StageAutomaticSavingsAsync(owner, rule.TargetId, requestId, granted, token);
                         currentReserved += granted;
-                        remainingAvailable = ComputeRemainingAvailable();
                     }
 
                     await planning.StageAutomaticGrantAsync(period.Id, requestId, rule, planned, granted, token);

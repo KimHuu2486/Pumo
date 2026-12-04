@@ -471,7 +471,14 @@ describe('finance edge cases', /** finance edge cases. @returns Callback outcome
     ledger = applyFinance(ledger, {
       type: 'restoreWallet',
       walletId: sourceId,
+      name: 'V'.repeat(100),
     });
+    expect(
+      ledger.sources.find(
+        /** Matches the restored wallet. @param source Candidate source. @returns Whether the ID matches. */
+        (source) => source.id === sourceId,
+      )?.name,
+    ).toHaveLength(100);
     expect(getLedgerSummary(ledger).reserved).toBe(reserved);
     expect(ledger.transactions).toHaveLength(24);
   });

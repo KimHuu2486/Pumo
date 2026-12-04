@@ -330,6 +330,19 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         await workflow.ChangeAllocationAsync(owner, period.Id, Guid.NewGuid(), null, p2.Id, 400_000);
         Assert.DoesNotContain(await notices.ListAsync(owner, 100, 0), n =>
             n.Kind == NotificationKinds.AllocationShortfall && n.ConditionActive);
+
+        // Spending can temporarily consume reserved savings: clamp only after adding uncovered spending.
+        var overdrawnOwner = Guid.NewGuid();
+        var reserve = await sp.GetRequiredService<Pumo.Planning.GoalService>().CreateAsync(overdrawnOwner, "Dự phòng", 2_000_000);
+        var overdrawnCash = await wallets.CreateWalletAsync(overdrawnOwner, "Tiền mặt", 1_100_000);
+        await workflow.ChangeGoalSavingsAsync(overdrawnOwner, reserve.Id, Guid.NewGuid(), 1_000_000);
+        var purpose = await wallets.CreatePurposeAsync(overdrawnOwner, "Chi đầu kỳ");
+        await sp.GetRequiredService<Pumo.Planning.PlanningService>().SavePlanAsync(overdrawnOwner,
+            new Pumo.Planning.BudgetPlan(today, "week", [new(purpose.Id, "purpose", 500_000, 1, true)]), today);
+        await ledger.RecordAsync(overdrawnOwner, Guid.NewGuid(), overdrawnCash.Id, purpose.Id, true, 400_000,
+            clock.GetUtcNow().AddMinutes(-1), "Chi vượt quỹ tự do");
+        var overdrawnPeriod = (await sp.GetRequiredService<Pumo.Planning.BudgetPlanProcessor>().ProcessAsync(overdrawnOwner))!;
+        Assert.Equal(100_000, Assert.Single((await workflow.ReadBudgetAsync(overdrawnOwner, overdrawnPeriod.Id)).Lines).AllocatedVnd);
     }
 
     /// <summary>BUG-11 (#118): plan amounts accept 0..10^15 and POST /periods never swallows an overlapping request.</summary>
@@ -357,12 +370,111 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         var planned = await workflow.CreatePeriodAsync(owner, today, "weekly");
         Assert.Equal(today, planned.StartOn);
         Assert.Equal(planned.Id, (await workflow.CreatePeriodAsync(owner, today, "weekly")).Id);
+        await Assert.ThrowsAsync<Pumo.Planning.PlanningRuleException>(() =>
+            workflow.CreatePeriodAsync(owner, today, "monthly"));
         // ...but a different overlapping range is rejected instead of silently returning the plan period.
         await Assert.ThrowsAsync<Pumo.Planning.PlanningRuleException>(() =>
             workflow.CreatePeriodAsync(owner, today.AddDays(-1), "weekly"));
         await Assert.ThrowsAsync<Pumo.Planning.PlanningRuleException>(() =>
             workflow.CreatePeriodAsync(owner, today.AddDays(3), "monthly"));
         Assert.Single(await planning.ListPeriodsAsync(owner));
+    }
+
+    /// <summary>BUG-13: prior savings and pre-grant deposits do not cover a new period's missing grant; only net later deposits do.</summary>
+    [PostgresFact]
+    public async Task GoalAllocationShortfallTracksNetSavingsAfterAutomaticGrantAcrossCommittedScopes()
+    {
+        var owner = Guid.NewGuid();
+        Guid goalId;
+        Guid periodId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            await sp.GetRequiredService<Pumo.Ledger.WalletService>().CreateWalletAsync(owner, "Tiền mặt", 2_200_000);
+            var goal = await sp.GetRequiredService<Pumo.Planning.GoalService>().CreateAsync(owner, "Nhà", 10_000_000);
+            goalId = goal.Id;
+            var workflow = sp.GetRequiredService<Pumo.Planning.PlanningWorkflow>();
+            await workflow.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), 1_900_000);
+            var db = sp.GetRequiredService<Pumo.Planning.PlanningDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE planning.goal_movements SET \"CreatedAt\" = {clock.GetUtcNow().AddMonths(-1)} WHERE \"GoalId\" = {goalId}");
+            await workflow.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), 100_000);
+            var today = Pumo.Shared.BusinessCalendar.Today(clock);
+            await sp.GetRequiredService<Pumo.Planning.PlanningService>().SavePlanAsync(owner,
+                new Pumo.Planning.BudgetPlan(today, "week", [new(goalId, "goal", 1_000_000, 1, true)]), today);
+            periodId = (await sp.GetRequiredService<Pumo.Planning.BudgetPlanProcessor>().ProcessAsync(owner))!.Id;
+        }
+
+        await using var committedScope = services.CreateAsyncScope();
+        var provider = committedScope.ServiceProvider;
+        var notices = provider.GetRequiredService<NotificationService>();
+        var notice = Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId);
+        Assert.Equal(notice.Id, (await provider.GetRequiredService<NotificationsDbContext>().Notifications.AsNoTracking()
+            .SingleAsync(n => n.UserId == owner && n.DeduplicationKey == $"allocation:{periodId}")).Id);
+        Assert.True(notice.ConditionActive);
+        Assert.Equal($"Kỳ này còn thiếu {800_000:N0} đ so với kế hoạch.", notice.Message);
+        var wallets = provider.GetRequiredService<Pumo.Ledger.WalletService>();
+        await wallets.CreateWalletAsync(owner, "Thu thêm", 1_000_000);
+        var workflowAfterCommit = provider.GetRequiredService<Pumo.Planning.PlanningWorkflow>();
+        await workflowAfterCommit.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), 300_000);
+        notice = Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId);
+        Assert.True(notice.ConditionActive);
+        Assert.Equal($"Kỳ này còn thiếu {500_000:N0} đ so với kế hoạch.", notice.Message);
+        await workflowAfterCommit.UpdateGoalAsync(owner, goalId, null, 2_600_000);
+        Assert.Equal($"Kỳ này còn thiếu {100_000:N0} đ so với kế hoạch.",
+            Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).Message);
+        await workflowAfterCommit.UpdateGoalAsync(owner, goalId, null, 10_000_000);
+        await workflowAfterCommit.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), -100_000);
+        notice = Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId);
+        Assert.Equal($"Kỳ này còn thiếu {600_000:N0} đ so với kế hoạch.", notice.Message);
+        await workflowAfterCommit.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), 600_000);
+        Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+        await workflowAfterCommit.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), -100_000);
+        Assert.True(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+        await workflowAfterCommit.CloseGoalAsync(owner, goalId, false);
+        Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+    }
+
+    /// <summary>BUG-13: pausing the only underfunded purpose closes the committed allocation shortfall notice.</summary>
+    [PostgresFact]
+    public async Task PausingUnderfundedPurposeResolvesAllocationShortfall()
+    {
+        var owner = Guid.NewGuid();
+        Guid purposeId;
+        Guid periodId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            var wallets = sp.GetRequiredService<Pumo.Ledger.WalletService>();
+            await wallets.CreateWalletAsync(owner, "Tiền mặt", 200_000);
+            purposeId = (await wallets.CreatePurposeAsync(owner, "Ăn uống")).Id;
+            var today = Pumo.Shared.BusinessCalendar.Today(clock);
+            await sp.GetRequiredService<Pumo.Planning.PlanningService>().SavePlanAsync(owner,
+                new Pumo.Planning.BudgetPlan(today, "week", [new(purposeId, "purpose", 1_000_000, 1, true)]), today);
+            periodId = (await sp.GetRequiredService<Pumo.Planning.BudgetPlanProcessor>().ProcessAsync(owner))!.Id;
+        }
+        await using var committedScope = services.CreateAsyncScope();
+        var provider = committedScope.ServiceProvider;
+        var notices = provider.GetRequiredService<NotificationService>();
+        Assert.True(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+        await provider.GetRequiredService<Pumo.Ledger.WalletService>().UpdatePurposeAsync(owner, purposeId, null, false, null, null);
+        Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+    }
+
+    /// <summary>Closing a goal through the workflow publishes its owner and goal identifier exactly once, including retries.</summary>
+    [PostgresFact]
+    public async Task CloseGoalPublishesExactlyOneGoalClosedEvent()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var events = new RecordingIntegrationEventPublisher();
+        var goals = ActivatorUtilities.CreateInstance<Pumo.Planning.GoalService>(sp, events);
+        var workflow = ActivatorUtilities.CreateInstance<Pumo.Planning.PlanningWorkflow>(sp, goals);
+        var owner = Guid.NewGuid();
+        var goal = await goals.CreateAsync(owner, "Máy tính", 1_000_000);
+        await workflow.CloseGoalAsync(owner, goal.Id, true);
+        await workflow.CloseGoalAsync(owner, goal.Id, true);
+        Assert.Equal(new Pumo.Planning.GoalClosedEvent(owner, goal.Id),
+            Assert.Single(events.Published.OfType<Pumo.Planning.GoalClosedEvent>()));
     }
 
     /// <summary>BUG-13 (#118): pausing a partly spent purpose raises no false alert, deleted spend is returned and closed-period notices close.</summary>
