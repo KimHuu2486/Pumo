@@ -101,13 +101,16 @@ export function WorkspaceProvider({
   }
 
   const clearSession = useCallback(
-    /** Clears persisted session credentials and transitions to unauthenticated state.
-     * @returns Promise that settles when local session is cleared.
+    /** Clears persisted session credentials when matching the rejected token, or reloads if another tab signed in.
+     * @param rejectedToken Optional token that received a 401 or expired in this tab.
+     * @returns Promise that settles when local session cleanup or rehydration completes.
      */
-    async (): Promise<void> => {
+    async (rejectedToken?: string): Promise<void> => {
       if (gateway.clearSession) {
-        const cleared = await gateway.clearSession();
-        publish(cleared);
+        const next = await gateway.clearSession(
+          rejectedToken ?? snapshotRef.current.token,
+        );
+        publish(next);
       } else {
         publish({
           ...snapshotRef.current,
@@ -137,13 +140,14 @@ export function WorkspaceProvider({
       setError('');
       const pendingReload = (
         /** Runs the callback for the current operation. @returns Promise that settles when the operation finishes. */ async () => {
+          const activeToken = snapshotRef.current.token;
           try {
             const activeRecovery = pendingRecoveryRef.current;
             const loaded =
               activeRecovery && gateway.retryPendingRecovery
                 ? await gateway.retryPendingRecovery(
                     activeRecovery,
-                    snapshotRef.current.token,
+                    activeToken,
                   )
                 : await gateway.load();
             publish(loaded);
@@ -153,7 +157,7 @@ export function WorkspaceProvider({
             updateErrorPhase('');
           } catch (failure) {
             if (failure instanceof ApiError && failure.status === 401) {
-              await clearSession();
+              await clearSession(activeToken || undefined);
               return;
             }
             if (
@@ -192,6 +196,7 @@ export function WorkspaceProvider({
      * @returns Promise settling after refresh or marking workspace stale.
      */
     async (): Promise<void> => {
+      const activeToken = snapshotRef.current.token;
       try {
         const loaded = await gateway.load();
         publish(loaded);
@@ -201,7 +206,7 @@ export function WorkspaceProvider({
         updateErrorPhase('');
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await clearSession();
+          await clearSession(activeToken || undefined);
           return;
         }
         setStale(true);
@@ -219,11 +224,21 @@ export function WorkspaceProvider({
       }
 
       return gateway.subscribeExternalChanges(
-        /** Runs the callback for the current operation.
+        /** Synchronizes external cross-tab sandbox mutations or API session changes.
          * @param externalState External state used by this operation.
+         * @param sessionSnapshot Optional synchronized workspace snapshot from another tab's login or logout.
          * @returns No value.
          */
-        (externalState) => {
+        (externalState, sessionSnapshot) => {
+          if (sessionSnapshot !== undefined) {
+            publish(sessionSnapshot);
+            setError('');
+            updateErrorPhase('');
+            setStale(false);
+            setStaleMessage('');
+            updatePendingRecovery(null);
+            return;
+          }
           setStale(true);
           setStaleMessage(DEFAULT_STALE_MESSAGE);
           const current = snapshotRef.current;
@@ -269,7 +284,7 @@ export function WorkspaceProvider({
       function scheduleExpirySlice(): void {
         const remainingMs = expiresAtMs - Date.now();
         if (remainingMs <= 0) {
-          void clearSession();
+          void clearSession(snapshot.token);
           return;
         }
         timer = window.setTimeout(
@@ -367,7 +382,7 @@ export function WorkspaceProvider({
           }
         } catch (failure) {
           if (active && failure instanceof ApiError && failure.status === 401) {
-            await clearSession();
+            await clearSession(activeToken);
           }
         } finally {
           busy = false;
@@ -474,6 +489,7 @@ export function WorkspaceProvider({
       ensureWritable();
     }
     mutationEpochRef.current += 1;
+    const activeToken = snapshotRef.current.token;
     try {
       const { result, snapshot: next } = await gateway.dispatchAccount(
         command,
@@ -519,7 +535,7 @@ export function WorkspaceProvider({
         };
       }
       if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
+        await clearSession(activeToken || undefined);
       }
       throw failure;
     }
@@ -534,6 +550,7 @@ export function WorkspaceProvider({
   ): Promise<LedgerState> {
     ensureWritable();
     mutationEpochRef.current += 1;
+    const activeToken = snapshotRef.current.token;
     try {
       const next = await gateway.dispatchFinance(command, snapshotRef.current);
       publish(next);
@@ -547,7 +564,7 @@ export function WorkspaceProvider({
         setStaleMessage(failure.message);
         updatePendingRecovery(failure.recoveryAction ?? null);
       } else if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
+        await clearSession(activeToken || undefined);
       }
       throw failure;
     }
@@ -560,6 +577,7 @@ export function WorkspaceProvider({
   async function dispatchRecurring(command: RecurringCommand): Promise<void> {
     ensureWritable();
     mutationEpochRef.current += 1;
+    const activeToken = snapshotRef.current.token;
     try {
       const next = await gateway.dispatchRecurring(
         command,
@@ -572,7 +590,7 @@ export function WorkspaceProvider({
         setStaleMessage(failure.message);
         updatePendingRecovery(failure.recoveryAction ?? null);
       } else if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
+        await clearSession(activeToken || undefined);
       }
       throw failure;
     }

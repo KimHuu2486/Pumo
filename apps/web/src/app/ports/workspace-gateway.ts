@@ -53,7 +53,7 @@ export interface IWorkspaceGateway {
   ensureBankWebhookHealth?(token: string): Promise<void>;
 
   /** Clears the active persisted session token without calling logout API. */
-  clearSession?(): Promise<WorkspaceSnapshot>;
+  clearSession?(rejectedToken?: string): Promise<WorkspaceSnapshot>;
 
   /** Retries a failed post-write follow-up operation (such as occurrence generation) and reloads workspace data. */
   retryPendingRecovery?(
@@ -73,7 +73,10 @@ export interface IWorkspaceGateway {
 
   /** Subscribes to external cross-tab mutations when backed by browser storage. */
   subscribeExternalChanges?(
-    onExternalChange: (state: Phase2State | null) => void,
+    onExternalChange: (
+      state: Phase2State | null,
+      sessionSnapshot?: WorkspaceSnapshot,
+    ) => void,
     onError: (message: string) => void,
   ): () => void;
 }

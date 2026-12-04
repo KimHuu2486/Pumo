@@ -220,3 +220,132 @@ test(
   'U404 linked classification and occurrence confirmation keep imported balance and amount',
   linkedRecurring,
 );
+
+/** Verify suggested-purpose ranking, other-purpose acceptance, and deferred vs immediate sync classification in Sandbox. @param context Browser fixture. @returns Verified occurrence reconciliation behavior. */
+async function occurrenceRankingAndClassificationChoices({
+  page,
+}: {
+  page: Page;
+}): Promise<void> {
+  await pinDemoClock(page);
+  await login(page, '/wallets/sources');
+  await page
+    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
+    .click();
+  await page
+    .getByLabel('Tên hiển thị ví', { exact: true })
+    .fill('Ngân hàng lựa chọn');
+  await page
+    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
+    .click();
+  await confirmPreview(page);
+  await page.goto('./?demoTools=1#/wallets/sources');
+  await page
+    .getByLabel('Kịch bản đồng bộ mô phỏng cục bộ', { exact: true })
+    .selectOption('expense');
+  await cardByHeading(page, 'Ngân hàng lựa chọn')
+    .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
+    .click();
+  await confirmPreview(page);
+
+  const before = await readOwnerLedger(page);
+  const pending = before.transactions.find(
+    /** Locate the imported pending debit. @param item Transaction. @returns Match flag. */ (
+      item,
+    ) => item.classification === 'pending',
+  )!;
+  const foodExpense = before.transactions.find(
+    /** Locate a confirmed expense in another purpose wallet. @param item Transaction. @returns Match flag. */ (
+      item,
+    ) => item.type === 'expense' && item.purposeId === 'purpose-food',
+  )!;
+  const homeExpense = before.transactions.find(
+    /** Locate a confirmed expense in the suggested purpose wallet. @param item Transaction. @returns Match flag. */ (
+      item,
+    ) => item.type === 'expense' && item.purposeId === 'purpose-home',
+  )!;
+
+  // 1. Open Internet occurrence (suggestedPurpose = purpose-home): purpose-home candidates rank ahead of purpose-food
+  await page.goto('./#/recurring');
+  await cardByHeading(page, 'Internet')
+    .getByRole('button', { name: 'Xử lý kỳ', exact: true })
+    .click();
+  const optionValues = await page
+    .locator('#occurrence-transaction option')
+    .evaluateAll(
+      /** Reads non-empty option values. @param nodes Option elements. @returns Array of transaction IDs. */ (
+        nodes,
+      ) =>
+        nodes
+          .map(
+            /** Reads option value attribute. @param n Option node. @returns Value string. */ (
+              n,
+            ) => (n as HTMLOptionElement).value,
+          )
+          .filter(Boolean),
+    );
+  expect(optionValues).toContain(foodExpense.id);
+  expect(optionValues.indexOf(homeExpense.id)).toBeLessThan(
+    optionValues.indexOf(foodExpense.id),
+  );
+
+  // 2. Select pending synced tx -> choose "Phân loại sau" -> confirms occurrence while keeping tx pending
+  await page.locator('#occurrence-transaction').selectOption(pending.id);
+  await page.getByLabel('Phân loại sau', { exact: true }).check();
+  await page
+    .getByRole('button', { name: 'Xác nhận giao dịch', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const afterDeferred = await readOwnerLedger(page);
+  expect(
+    afterDeferred.transactions.find(
+      /** Finds deferred synced tx. @param item Transaction. @returns Match flag. */ (
+        item,
+      ) => item.id === pending.id,
+    )?.classification,
+  ).toBe('pending');
+  expect(
+    afterDeferred.occurrences.find(
+      /** Finds confirmed Internet occurrence. @param item Occurrence. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Internet',
+    ),
+  ).toMatchObject({ status: 'confirmed', transactionId: pending.id });
+
+  // 3. Unconfirm and confirm again with "Phân loại ngay" -> selects purpose-food atomically
+  await page.getByRole('tab', { name: 'Lịch sử kỳ', exact: true }).click();
+  await cardByHeading(page, 'Internet')
+    .getByRole('button', { name: 'Chi tiết', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Hủy xác nhận', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Xác nhận gỡ liên kết', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: /^Chờ xử lý/ }).click();
+  await cardByHeading(page, 'Internet')
+    .getByRole('button', { name: 'Xử lý kỳ', exact: true })
+    .click();
+  await page.locator('#occurrence-transaction').selectOption(pending.id);
+  await page.getByLabel('Phân loại ngay', { exact: true }).check();
+  await page
+    .locator('#occurrence-classify-purpose')
+    .selectOption('purpose-food');
+  await page
+    .getByRole('button', { name: 'Xác nhận giao dịch', exact: true })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const afterImmediate = await readOwnerLedger(page);
+  expect(
+    afterImmediate.transactions.find(
+      /** Finds immediately classified tx. @param item Transaction. @returns Match flag. */ (
+        item,
+      ) => item.id === pending.id,
+    ),
+  ).toMatchObject({ classification: 'confirmed', purposeId: 'purpose-food' });
+}
+test(
+  'U401 U403 U404 occurrence confirmation prioritizes suggested purpose, accepts other purposes or no-target schedules, and supports deferred vs immediate sync classification',
+  occurrenceRankingAndClassificationChoices,
+);

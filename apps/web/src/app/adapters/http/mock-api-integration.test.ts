@@ -1848,4 +1848,295 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(undated.occurredDate).toBeNull();
     expect(await fetchPumiDailyUsage(token)).toBe(3);
   });
+
+  it('supports atomic classify-and-confirm and dropping closed required-goal on mock recurring occurrences', /** Verifies spec-121 §5.2 mock API contract for classify-and-confirm and DELETE required-goal. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    let snap = login.snapshot;
+    const token = snap.token;
+    const authHeaders = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Create active purpose, paused purpose, active goal, and XePay synced unclassified expense + classified manual expense
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createSource',
+        id: crypto.randomUUID(),
+        name: 'Tiền mặt',
+        openingBalance: 1_000_000,
+        sourceType: 'cash',
+      },
+      snap,
+    );
+    const cashSource = snap.ledger!.sources[0]!;
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createPurpose',
+        id: crypto.randomUUID(),
+        name: 'Ăn uống',
+        kind: 'expense',
+        color: '#d9691f',
+      },
+      snap,
+    );
+    const activePurpose = snap.ledger!.purposes.find(
+      /** Finds active expense purpose. @param p Purpose. @returns Match flag. */ (
+        p,
+      ) => p.name === 'Ăn uống',
+    )!;
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createPurpose',
+        id: crypto.randomUUID(),
+        name: 'Ví tạm ngưng',
+        kind: 'expense',
+        color: '#666666',
+      },
+      snap,
+    );
+    const pausedPurpose = snap.ledger!.purposes.find(
+      /** Finds paused purpose. @param p Purpose. @returns Match flag. */ (p) =>
+        p.name === 'Ví tạm ngưng',
+    )!;
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'updatePurpose',
+        purposeId: pausedPurpose.id,
+        name: pausedPurpose.name,
+        active: false,
+      },
+      snap,
+    );
+
+    const xepayAcc = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'Bank Recurring',
+      openingBalanceVnd: 1_000_000,
+    });
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'linkSource',
+        id: crypto.randomUUID(),
+        name: 'Bank Recurring',
+        linkedAccountId: xepayAcc.id,
+        balance: xepayAcc.balanceVnd,
+        sourceType: 'bank',
+      },
+      snap,
+    );
+    const movement = JSON.stringify({
+      id: 'evt-recurring-unclassified-1',
+      accountId: xepayAcc.id,
+      amountVnd: 120_000,
+      isExpense: true,
+      balanceAfterVnd: 880_000,
+      occurredAt: '2026-11-23T10:05:00+07:00',
+      note: 'Thanh toán điện đồng bộ',
+    });
+    const sig = await signXePayPayload(server.webhookKey, movement);
+    const whRes = await nativeFetch(`${server.baseUrl}/api/v1/xepay/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-XePay-Signature': sig,
+      },
+      body: movement,
+    });
+    expect(whRes.status).toBe(204);
+
+    // Record a manual classified expense too
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        operationId: crypto.randomUUID(),
+        sourceId: cashSource.id,
+        purposeId: activePurpose.id,
+        amount: 50_000,
+        date: '2026-11-23',
+        note: 'Chi thủ công đã phân loại',
+      },
+      snap,
+    );
+    const pendingTx = snap.ledger!.transactions.find(
+      /** Finds unclassified synced tx. @param tx Transaction. @returns Match flag. */ (
+        tx,
+      ) => tx.classification === 'pending',
+    )!;
+    const classifiedTx = snap.ledger!.transactions.find(
+      /** Finds classified manual tx. @param tx Transaction. @returns Match flag. */ (
+        tx,
+      ) => tx.classification === 'confirmed',
+    )!;
+
+    // Create a recurring expense schedule without requiredGoalId -> generates occurrence
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: crypto.randomUUID(),
+          name: 'Tiền điện',
+          kind: 'expense',
+          amount: 120_000,
+          sourceId: cashSource.id,
+          targetType: 'none',
+          startDate: '2026-11-23',
+          nextDueDate: '2026-11-23',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    const elecOcc = snap.ledger!.occurrences.find(
+      /** Finds electricity occurrence. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.name === 'Tiền điện',
+    )!;
+
+    // 1. Classified transaction rejected with 422
+    const classifiedRes = await fetch(
+      `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: classifiedTx.id,
+          purposeWalletId: activePurpose.id,
+        }),
+      },
+    );
+    expect(classifiedRes.status).toBe(422);
+    expect((await classifiedRes.json()).detail).toBe(
+      'Giao dịch không phù hợp để phân loại cho kỳ này.',
+    );
+
+    // 2. Paused purpose rejected with 422
+    const pausedRes = await fetch(
+      `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: pendingTx.id,
+          purposeWalletId: pausedPurpose.id,
+        }),
+      },
+    );
+    expect(pausedRes.status).toBe(422);
+    expect((await pausedRes.json()).detail).toBe(
+      'Chọn ví mục đích đang hoạt động.',
+    );
+
+    // 3. Valid classify-and-confirm succeeds -> 200 OccurrenceSummary with transactionId
+    const okRes = await fetch(
+      `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: pendingTx.id,
+          purposeWalletId: activePurpose.id,
+        }),
+      },
+    );
+    expect(okRes.status).toBe(200);
+    const okBody = await okRes.json();
+    expect(okBody.transactionId).toBe(pendingTx.id);
+
+    // 4. Calling again on processed occurrence -> 422 "Kỳ đã được xử lý."
+    const repeatRes = await fetch(
+      `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: pendingTx.id,
+          purposeWalletId: activePurpose.id,
+        }),
+      },
+    );
+    expect(repeatRes.status).toBe(422);
+    expect((await repeatRes.json()).detail).toBe('Kỳ đã được xử lý.');
+
+    // 5. Required-goal occurrence: active goal rejects DELETE required-goal with 422; closed goal succeeds with requiredGoalId: null
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createGoal',
+        id: crypto.randomUUID(),
+        name: 'Mục tiêu mua xe',
+        target: 500_000,
+        color: '#00583B',
+      },
+      snap,
+    );
+    const goal = snap.ledger!.goals.find(
+      /** Finds created goal. @param g Goal. @returns Match flag. */ (g) =>
+        g.name === 'Mục tiêu mua xe',
+    )!;
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: crypto.randomUUID(),
+          name: 'Trả góp xe',
+          kind: 'expense',
+          amount: 100_000,
+          sourceId: cashSource.id,
+          targetType: 'goal',
+          targetId: goal.id,
+          startDate: '2026-11-23',
+          nextDueDate: '2026-11-23',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    const goalOcc = snap.ledger!.occurrences.find(
+      /** Finds goal occurrence. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.name === 'Trả góp xe',
+    )!;
+
+    const activeDropRes = await fetch(
+      `/api/v1/recurring/occurrences/${goalOcc.id}/required-goal`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(activeDropRes.status).toBe(422);
+    expect((await activeDropRes.json()).detail).toBe(
+      'Mục tiêu của kỳ vẫn đang hoạt động.',
+    );
+
+    // Close the goal, then DELETE required-goal -> 200 with requiredGoalId: null
+    await gateway.dispatchFinance(
+      { type: 'cancelGoal', goalId: goal.id },
+      snap,
+    );
+    const closedDropRes = await fetch(
+      `/api/v1/recurring/occurrences/${goalOcc.id}/required-goal`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(closedDropRes.status).toBe(200);
+    const closedDropBody = await closedDropRes.json();
+    expect(closedDropBody.requiredGoalId).toBeNull();
+  });
 });

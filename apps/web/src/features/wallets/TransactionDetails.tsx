@@ -1,6 +1,5 @@
 /** Purpose: Show a read-only saved transaction without edit/delete actions. Input: persisted transaction and entities. Output: detail dialog. */
 import type { JSX } from 'react';
-import { apiMode } from '../../app/data/api-client';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { formatMoney } from '../../app/domain/money';
 import { formatDate } from '../../app/domain/prototype-selectors';
@@ -32,6 +31,16 @@ export function TransactionDetails({
   ): boolean {
     return 'goalId' in transaction && goal.id === transaction.goalId;
   }
+  const linkedGoal =
+    'goalId' in transaction && transaction.goalId && 'goals' in state
+      ? state.goals.find(matchesGoal)
+      : undefined;
+  const isInternal = 'internal' in transaction && Boolean(transaction.internal);
+  const hasClosedGoal = Boolean(
+    'goalId' in transaction &&
+    transaction.goalId &&
+    (!linkedGoal || linkedGoal.status !== 'active'),
+  );
   const mutable =
     'goals' in state &&
     source &&
@@ -40,7 +49,8 @@ export function TransactionDetails({
     source.active &&
     'origin' in transaction &&
     transaction.origin !== 'sync' &&
-    !(apiMode && 'internal' in transaction && transaction.internal);
+    !isInternal &&
+    !hasClosedGoal;
   return (
     <Modal title="Chi tiết giao dịch" onClose={onClose}>
       <p className="detail-amount">
@@ -55,21 +65,23 @@ export function TransactionDetails({
         <div>
           <dt>Ví nguồn</dt>
           <dd>
-            {source && 'status' in source && source.status !== 'active'
+            {!source || ('status' in source && source.status === 'deleted')
               ? 'Ví đã xóa'
-              : source?.name}
+              : source.name}
           </dd>
         </div>
         <div>
           <dt>Mục đích</dt>
           <dd>
-            {'goalId' in transaction && transaction.goalId && 'goals' in state
-              ? state.goals.find(matchesGoal)?.name
+            {linkedGoal
+              ? linkedGoal.name
               : purpose?.name ||
                 ('classification' in transaction &&
                 transaction.classification === 'pending'
                   ? 'Chưa phân loại'
-                  : 'Giao dịch nội bộ')}
+                  : isInternal
+                    ? 'Giao dịch nội bộ'
+                    : 'Không áp dụng')}
           </dd>
         </div>
         <div>

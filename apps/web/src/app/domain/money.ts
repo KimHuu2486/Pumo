@@ -1,12 +1,12 @@
 /** Purpose: Parse strict whole-VND input and format monetary values. */
 import { apiMode } from '../data/api-client';
 
-const MAX_SANDBOX_MONEY_VND = 999_999_999;
-const MAX_API_MONEY_VND = 999_999_999_999;
+export const MAX_SANDBOX_MONEY_VND = 999_999_999;
+export const MAX_API_MONEY_VND = 1_000_000_000_000_000;
 
 /** Parse a complete amount.
  * @param raw Input text.
- * @param allowApiRange Optional override enabling the API-mode ceiling (`999.999.999.999 ₫`).
+ * @param allowApiRange Optional override enabling the API-mode ceiling (`1.000.000.000.000.000 ₫`).
  * @returns Positive integer VND.
  */
 export function parseMoney(raw: string, allowApiRange = apiMode): number {
