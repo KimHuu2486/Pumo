@@ -108,6 +108,10 @@ public sealed class ScaffoldContractTests
             image = Convert.ToBase64String(new byte[] { 1, 2, 3, 4 })
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalidImage.StatusCode);
+        Assert.Equal("application/problem+json", invalidImage.Content.Headers.ContentType?.MediaType);
+        using var problemDoc = await invalidImage.Content.ReadFromJsonAsync<JsonDocument>();
+        Assert.Equal("Chọn ảnh PNG hoặc JPEG tối đa 5 MB.", problemDoc!.RootElement.GetProperty("detail").GetString());
+        Assert.Equal(400, problemDoc.RootElement.GetProperty("status").GetInt32());
 
         var validPngHeader = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0 };
         using var missingGemini = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new

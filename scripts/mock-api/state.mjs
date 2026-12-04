@@ -136,17 +136,110 @@ export function createMockStore(
      */
     publishNotification(userId, spec) {
       const user = store.bucket(userId);
-      let notice = null;
-      for (const item of user.notifications) {
-        if (item.deduplicationKey === spec.deduplicationKey) {
-          notice = item;
+      const nextActive = spec.conditionActive ?? true;
+      const nowIso = store.nowIso();
+
+      if (nextActive) {
+        if (spec.targetType === 'occurrence' && spec.targetId) {
+          for (const item of user.notifications) {
+            if (
+              item.targetType === 'occurrence' &&
+              item.targetId === spec.targetId &&
+              item.kind !== spec.kind &&
+              item.conditionActive
+            ) {
+              item.conditionActive = false;
+              for (const delivery of user.emailDeliveries) {
+                if (
+                  delivery.notificationId === item.id &&
+                  (delivery.status === 'pending' ||
+                    delivery.status === 'sending')
+                ) {
+                  delivery.status = 'cancelled';
+                }
+              }
+            }
+          }
+        } else if (spec.targetType === 'unclassified') {
+          for (const item of user.notifications) {
+            if (
+              item.targetType === 'unclassified' &&
+              item.targetId === (spec.targetId ?? null) &&
+              item.deduplicationKey !== spec.deduplicationKey &&
+              item.conditionActive
+            ) {
+              item.conditionActive = false;
+              for (const delivery of user.emailDeliveries) {
+                if (
+                  delivery.notificationId === item.id &&
+                  (delivery.status === 'pending' ||
+                    delivery.status === 'sending')
+                ) {
+                  delivery.status = 'cancelled';
+                }
+              }
+            }
+          }
+        }
+      }
+
+      let noticeIndex = -1;
+      for (let i = 0; i < user.notifications.length; i += 1) {
+        if (user.notifications[i].deduplicationKey === spec.deduplicationKey) {
+          noticeIndex = i;
           break;
         }
       }
-      if (notice) {
+      if (noticeIndex >= 0) {
+        const notice = user.notifications[noticeIndex];
+        const wasActive = notice.conditionActive;
         notice.title = spec.title;
         notice.message = spec.message;
-        notice.conditionActive = spec.conditionActive ?? true;
+        notice.conditionActive = nextActive;
+        if (!nextActive && wasActive) {
+          for (const delivery of user.emailDeliveries) {
+            if (
+              delivery.notificationId === notice.id &&
+              (delivery.status === 'pending' || delivery.status === 'sending')
+            ) {
+              delivery.status = 'cancelled';
+            }
+          }
+        } else if (!wasActive && nextActive) {
+          // THUC-BUG-01: Re-arming a resolved notification refreshes createdAt, clears readAt, floats it newest-first, and re-delivers email if enabled.
+          notice.createdAt = nowIso;
+          notice.readAt = null;
+          if (noticeIndex > 0) {
+            user.notifications.splice(noticeIndex, 1);
+            user.notifications.unshift(notice);
+          }
+          if (user.notificationPreferences.get(notice.kind) === true) {
+            const existingDelivery = user.emailDeliveries.find(
+              /** Finds existing email delivery for the re-armed notification.
+               * @param item Email delivery record.
+               * @returns Whether delivery matches the notification.
+               */
+              (item) => item.notificationId === notice.id,
+            );
+            if (existingDelivery) {
+              existingDelivery.status = 'sent';
+              existingDelivery.attempts = 1;
+              existingDelivery.nextAttemptAt = nowIso;
+              existingDelivery.sentAt = nowIso;
+              existingDelivery.lastError = null;
+            } else {
+              user.emailDeliveries.unshift({
+                id: crypto.randomUUID(),
+                notificationId: notice.id,
+                status: 'sent',
+                attempts: 1,
+                nextAttemptAt: nowIso,
+                sentAt: nowIso,
+                lastError: null,
+              });
+            }
+          }
+        }
         return notice;
       }
       const created = {
@@ -157,19 +250,19 @@ export function createMockStore(
         message: spec.message,
         targetType: spec.targetType,
         targetId: spec.targetId ?? null,
-        conditionActive: spec.conditionActive ?? true,
-        createdAt: store.nowIso(),
+        conditionActive: nextActive,
+        createdAt: nowIso,
         readAt: null,
       };
       user.notifications.unshift(created);
-      if (user.notificationPreferences.get(spec.kind) === true) {
+      if (nextActive && user.notificationPreferences.get(spec.kind) === true) {
         user.emailDeliveries.unshift({
           id: crypto.randomUUID(),
           notificationId: created.id,
           status: 'sent',
           attempts: 1,
-          nextAttemptAt: store.nowIso(),
-          sentAt: store.nowIso(),
+          nextAttemptAt: nowIso,
+          sentAt: nowIso,
           lastError: null,
         });
       }
@@ -187,9 +280,18 @@ export function createMockStore(
       for (const notice of user.notifications) {
         if (
           notice.targetType === targetType &&
-          (targetId === null || notice.targetId === targetId)
+          (targetId === null || notice.targetId === targetId) &&
+          notice.conditionActive
         ) {
           notice.conditionActive = false;
+          for (const delivery of user.emailDeliveries) {
+            if (
+              delivery.notificationId === notice.id &&
+              (delivery.status === 'pending' || delivery.status === 'sending')
+            ) {
+              delivery.status = 'cancelled';
+            }
+          }
         }
       }
     },

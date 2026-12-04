@@ -1,5 +1,7 @@
 // Purpose: Expose HTTP Minimal API endpoints for owned notifications, read-state and email preferences.
 using System.Security.Claims;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -15,7 +17,8 @@ public static class NotificationsEndpoints
     {
         var routes = app.MapGroup("/api/v1/notifications")
             .WithTags("Thông báo")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("", (ClaimsPrincipal user, int? limit, int? offset, NotificationService service, CancellationToken ct) =>
             service.ListAsync(RequestOwner.GetId(user), limit ?? 100, offset ?? 0, ct));
@@ -31,7 +34,9 @@ public static class NotificationsEndpoints
 
         routes.MapPut("/preferences/{kind}", async (ClaimsPrincipal user, string kind, EmailPreferenceRequest request, NotificationService service, CancellationToken ct) =>
         {
-            await service.SetPreferenceAsync(RequestOwner.GetId(user), kind, request.EmailEnabled, ct);
+            var enabled = request.EmailEnabled ?? throw new ValidationException(
+                [new ValidationFailure("EmailEnabled", "Vui lòng chọn trạng thái nhận email (emailEnabled).")]);
+            await service.SetPreferenceAsync(RequestOwner.GetId(user), kind, enabled, ct);
             return Results.NoContent();
         });
 
@@ -41,4 +46,4 @@ public static class NotificationsEndpoints
 }
 
 internal sealed record ReadNotificationsRequest(Guid? NotificationId);
-internal sealed record EmailPreferenceRequest(bool EmailEnabled);
+internal sealed record EmailPreferenceRequest(bool? EmailEnabled);

@@ -467,6 +467,16 @@ export async function handleLedgerAndXePayRoutes(
           schedule.expectedSourceId = null;
         }
       }
+      // THUC-BUG-03: Clear expectedSourceId on all unresolved occurrences (including overdue), preserving processed history.
+      for (const occ of user.occurrences) {
+        if (
+          occ.expectedSourceId === wallet.id &&
+          !occ.isSkipped &&
+          !occ.transactionId
+        ) {
+          occ.expectedSourceId = null;
+        }
+      }
       evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toWalletSummary(wallet));
       return true;
@@ -904,7 +914,7 @@ export async function handleLedgerAndXePayRoutes(
       }
       oldWallet.balanceVnd -= oldDelta;
       entry.isDeleted = true;
-      unlinkOccurrencesForTransaction(user, entry.id);
+      unlinkOccurrencesForTransaction(store, auth.userId, entry.id);
       evaluateFinancialNotifications(store, auth.userId);
       sendNoContent(res);
       return true;

@@ -4,6 +4,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors;
@@ -13,6 +14,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Pumo.Api.Startup;
 using Pumo.BuildingBlocks;
@@ -940,5 +943,158 @@ public sealed class SecurityHardeningTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
         var body = await ready.Content.ReadAsStringAsync();
         Assert.Contains("\"status\":\"unhealthy\"", body);
+    }
+
+    /// <summary>Verifies THUC-BUG-08: authenticated business route groups enforce per-sub rate limits and Epic 4 DTOs reject omitted required booleans.</summary>
+    [Fact]
+    public async Task ApiRateLimiterAndEpic4RequestBinding_EnforcePerUserRateLimit_AndRejectMissingRequiredBooleans()
+    {
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var userA = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "usera-rl@pumo.vn",
+            Name = "User A",
+            PasswordHash = hasher.Hash("usera-rl@pumo.vn", "PassA!2026")
+        };
+        var userB = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "userb-rl@pumo.vn",
+            Name = "User B",
+            PasswordHash = hasher.Hash("userb-rl@pumo.vn", "PassB!2026")
+        };
+        store.Accounts.AddRange([userA, userB]);
+
+        using var uow = new InMemoryUnitOfWork();
+        var sessionService = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
+        var sessionA = (await sessionService.LoginAsync("usera-rl@pumo.vn", "PassA!2026", moderator: false))!;
+        var sessionB = (await sessionService.LoginAsync("userb-rl@pumo.vn", "PassB!2026", moderator: false))!;
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+            builder.UseSetting("Security:AuthenticatedApiRateLimitPerMinute", "7");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+                services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+            });
+        });
+
+        var signingKey = factory.Services.GetRequiredService<SymmetricSecurityKey>();
+        var jwtA = SignTestJwt(sessionA, signingKey);
+        var jwtB = SignTestJwt(sessionB, signingKey);
+
+        using var client = factory.CreateClient();
+
+        async Task<HttpResponseMessage> SendAsAsync(string jwt, HttpMethod method, string path, object? payload = null)
+        {
+            using var req = new HttpRequestMessage(method, path);
+            req.Headers.Authorization = new("Bearer", jwt);
+            req.Headers.Add("X-Forwarded-For", "198.51.100.77");
+            if (payload is not null)
+            {
+                req.Content = JsonContent.Create(payload);
+            }
+
+            return await client.SendAsync(req);
+        }
+
+        // 1..3: Omitting required booleans on Epic 4 endpoints returns 422 ValidationProblemDetails instead of silently defaulting to false
+        using (var missingEmailEnabled = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/notifications/preferences/due", new { }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingEmailEnabled.StatusCode);
+            var problem = await missingEmailEnabled.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("EmailEnabled", out _));
+        }
+
+        using (var missingScheduleIsExpense = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Tiền nhà",
+            expectedAmountVnd = 5_000_000L,
+            frequency = "monthly",
+            firstDueOn = "2026-11-25"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingScheduleIsExpense.StatusCode);
+            var problem = await missingScheduleIsExpense.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("IsExpense", out _));
+        }
+
+        using (var missingRecordIsExpense = await SendAsAsync(
+                   jwtA,
+                   HttpMethod.Post,
+                   $"/api/v1/recurring/occurrences/{Guid.NewGuid()}/record-and-confirm",
+                   new
+                   {
+                       requestId = Guid.NewGuid(),
+                       sourceWalletId = Guid.NewGuid(),
+                       amountVnd = 100_000L,
+                       occurredAt = clock.GetUtcNow()
+                   }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingRecordIsExpense.StatusCode);
+            var problem = await missingRecordIsExpense.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("IsExpense", out _));
+        }
+
+        // 4..7: Four more requests across Notifications, Recurring, Ledger, and Planning exhaust userA's 7/min per-sub quota
+        using (var r4 = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/notifications/preferences/invalid-kind", new { emailEnabled = true }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r4.StatusCode);
+        }
+
+        using (var r5 = await SendAsAsync(jwtA, HttpMethod.Put, $"/api/v1/recurring/schedules/{Guid.NewGuid()}/status", new { status = "bad" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r5.StatusCode);
+        }
+
+        using (var r6 = await SendAsAsync(jwtA, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01"))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r6.StatusCode);
+        }
+
+        using (var r7 = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/planning/goals", new { name = "", targetVnd = -1L }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r7.StatusCode);
+        }
+
+        var sessionChecksBefore429 = store.IsSessionActiveCalls;
+        Assert.Equal(7, sessionChecksBefore429);
+
+        // 8th request by userA on any of the 4 protected business groups returns 429 + Retry-After + RFC 7807 ProblemDetails BEFORE session DB check
+        foreach (var blockedPath in new[]
+                 {
+                     "/api/v1/recurring/occurrences",
+                     "/api/v1/notifications",
+                     "/api/v1/ledger/source-wallets",
+                     "/api/v1/planning/goals"
+                 })
+        {
+            using var blocked = await SendAsAsync(jwtA, HttpMethod.Get, blockedPath);
+            Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+            Assert.Equal("60", Assert.Single(blocked.Headers.GetValues("Retry-After")));
+            Assert.Contains("application/problem+json", blocked.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+            var blockedProblem = await blocked.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(429, blockedProblem.GetProperty("status").GetInt32());
+            Assert.Equal("Quá nhiều yêu cầu", blockedProblem.GetProperty("title").GetString());
+        }
+
+        Assert.Equal(sessionChecksBefore429, store.IsSessionActiveCalls);
+
+        // User B behind the exact same NAT IP ("198.51.100.77") has an independent per-sub rate-limit bucket
+        using var userBAllowed = await SendAsAsync(jwtB, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, userBAllowed.StatusCode);
+        Assert.Equal(sessionChecksBefore429 + 1, store.IsSessionActiveCalls);
     }
 }

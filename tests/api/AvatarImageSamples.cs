@@ -55,14 +55,84 @@ internal static class AvatarImageSamples
         return bytes;
     }
 
-    /// <summary>Extended WebP: a VP8X chunk declaring the canvas size, the form Chrome canvas exports use.</summary>
-    public static byte[] WebpExtended(int width, int height)
+    /// <summary>Extended WebP: a valid VP8X chunk followed by a matching VP8L image chunk.</summary>
+    public static byte[] WebpExtended(int width, int height) =>
+        WebpVp8x(width, height, flags: 0, Vp8lChunk(width, height));
+
+    /// <summary>Builds a RIFF/WEBP container with a VP8X header and caller-supplied sub-chunks.</summary>
+    public static byte[] WebpVp8x(
+        int canvasW,
+        int canvasH,
+        byte flags,
+        params (string FourCc, byte[] Payload)[] chunks) =>
+        WebpVp8xWithHeaderSize(canvasW, canvasH, flags, vp8xChunkSize: 10, chunks);
+
+    /// <summary>Builds a RIFF/WEBP container with a custom VP8X chunk size field for malformed-header tests.</summary>
+    public static byte[] WebpVp8xWithHeaderSize(
+        int canvasW,
+        int canvasH,
+        byte flags,
+        uint vp8xChunkSize,
+        params (string FourCc, byte[] Payload)[] chunks)
     {
-        var bytes = Riff("VP8X", 30);
-        WriteUInt24(bytes.AsSpan(24), width - 1);
-        WriteUInt24(bytes.AsSpan(27), height - 1);
-        return bytes;
+        using var stream = new MemoryStream();
+        stream.Write(Encoding.ASCII.GetBytes("RIFF"));
+        stream.Write(new byte[4]); // placeholder RIFF size
+        stream.Write(Encoding.ASCII.GetBytes("WEBP"));
+        stream.Write(Encoding.ASCII.GetBytes("VP8X"));
+        var sizeBuf = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(sizeBuf, vp8xChunkSize);
+        stream.Write(sizeBuf);
+        var vp8xPayload = new byte[10];
+        vp8xPayload[0] = flags;
+        WriteUInt24(vp8xPayload.AsSpan(4), canvasW - 1);
+        WriteUInt24(vp8xPayload.AsSpan(7), canvasH - 1);
+        stream.Write(vp8xPayload);
+
+        foreach (var (fourCc, payload) in chunks)
+        {
+            stream.Write(Encoding.ASCII.GetBytes(fourCc));
+            BinaryPrimitives.WriteUInt32LittleEndian(sizeBuf, (uint)payload.Length);
+            stream.Write(sizeBuf);
+            stream.Write(payload);
+            if ((payload.Length & 1) == 1)
+            {
+                stream.WriteByte(0);
+            }
+        }
+
+        var result = stream.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(4), (uint)(result.Length - 8));
+        return result;
     }
+
+    /// <summary>Builds a minimal VP8 lossy key-frame sub-chunk payload with given dimensions.</summary>
+    public static (string FourCc, byte[] Payload) Vp8Chunk(int width, int height)
+    {
+        var payload = new byte[10];
+        payload[0] = 0x00; // key frame (bit 0 clear)
+        payload[3] = 0x9D;
+        payload[4] = 0x01;
+        payload[5] = 0x2A;
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(6), (ushort)width);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(8), (ushort)height);
+        return ("VP8 ", payload);
+    }
+
+    /// <summary>Builds a minimal VP8L lossless sub-chunk payload with given dimensions.</summary>
+    public static (string FourCc, byte[] Payload) Vp8lChunk(int width, int height)
+    {
+        var payload = new byte[5];
+        payload[0] = 0x2F;
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            payload.AsSpan(1),
+            (uint)(width - 1) | ((uint)(height - 1) << 14));
+        return ("VP8L", payload);
+    }
+
+    /// <summary>Builds a minimal odd-sized ALPH sub-chunk to exercise RIFF 2-byte padding.</summary>
+    public static (string FourCc, byte[] Payload) AlphChunk() =>
+        ("ALPH", [0x00, 0x01, 0x02]);
 
     private static byte[] Riff(string chunk, int totalBytes)
     {

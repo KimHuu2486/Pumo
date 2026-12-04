@@ -35,7 +35,7 @@ public sealed record ClaimedDeliveryContext(
 public interface INotificationStore
 {
     Task<List<NotificationSummary>> ListAsync(Guid ownerId, int limit, int offset, CancellationToken ct);
-    Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, string? targetType, DateTimeOffset readAt, CancellationToken ct);
+    Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, DateTimeOffset readAt, CancellationToken ct);
     Task<Dictionary<string, bool>> GetSavedPreferencesAsync(Guid ownerId, CancellationToken ct);
     Task UpsertPreferenceAsync(Guid ownerId, string kind, bool enabled, CancellationToken ct);
     Task<Dictionary<string, string>?> GetActiveNotificationSnapshotAsync(Guid ownerId, CancellationToken ct) =>

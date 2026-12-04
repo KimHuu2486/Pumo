@@ -76,15 +76,31 @@ public static class PumiEndpoints
             DraftWorkflow workflow,
             CancellationToken ct) =>
         {
-            if (request.Image is not { Length: > 0 and <= 5242880 } ||
-                !(request.MimeType switch
-                {
-                    "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
-                    "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
-                    _ => false
-                }))
+            if (request.Image is not { Length: > 0 })
             {
-                return Results.BadRequest(new { detail = "Chọn ảnh PNG hoặc JPEG tối đa 5 MB." });
+                return Results.Problem(
+                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (request.Image.Length > 5_242_880)
+            {
+                return Results.Problem(
+                    detail: "Ảnh hóa đơn vượt quá 5 MB.",
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            var validSignature = request.MimeType switch
+            {
+                "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+                "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
+                _ => false
+            };
+            if (!validSignature)
+            {
+                return Results.Problem(
+                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                    statusCode: StatusCodes.Status400BadRequest);
             }
 
             if (!workflow.CanRecognizeReceipts)
