@@ -1,6 +1,11 @@
 /** Purpose: Verify PUMI-BUG-06 UI fixes in API mode: clarify candidate chips, unchanged compare guard & error preservation, cancel error display, quota camera lock and 401 session clear. */
 import { expect, test } from '@playwright/test';
-import { MOCK_API_BASE, resetMockAndClock, signInViaUi } from './helpers';
+import {
+  MOCK_API_BASE,
+  readMockState,
+  resetMockAndClock,
+  signInViaUi,
+} from './helpers';
 
 test('Pumi UI renders clarify wallet candidates, preserves comparison & quota on unchanged compare click, surfaces cancel error, and clears session on 401', /** Verifies PUMI-BUG-06 UI behaviors in API mode. @param args Playwright page fixture. @returns Promise settling after assertions. */ async ({
   page,
@@ -156,4 +161,96 @@ test('Pumi UI renders clarify wallet candidates, preserves comparison & quota on
   await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
   await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
   await expect(page).toHaveURL(/#\/login/);
+});
+
+/** Counts ledger entries across every user bucket of the mock server.
+ * @returns Total number of stored ledger entries.
+ */
+async function countMockEntries(): Promise<number> {
+  const state = await readMockState();
+  return Object.values(state.users).reduce(
+    /** Adds one user's entry count. @param total Running total. @param user User bucket. @returns New total. */ (
+      total,
+      user,
+    ) => total + user.entries.length,
+    0,
+  );
+}
+
+test('TC-115: a receipt draft cannot be confirmed after its 24-hour lifetime and the ledger stays untouched', /** Verifies receipt draft expiry end to end in API mode. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+  const entriesBefore = await countMockEntries();
+
+  await page.goto('#/pumi?action=receipt');
+  await page
+    .getByLabel('Chọn ảnh hóa đơn')
+    .setInputFiles('apps/web/src/assets/receipts/meal-sample.png');
+  await page.getByRole('button', { name: 'Nhận diện hóa đơn' }).click();
+  await expect(page.locator('.pumi-draft')).toBeVisible();
+  await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Loại giao dịch').selectOption('income');
+
+  // One day and one minute later the 24-hour draft lifetime is over on the server
+  const response = await fetch(`${MOCK_API_BASE}/__mock/clock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ now: '2026-11-24T10:01:00+07:00' }),
+  });
+  expect(response.ok).toBe(true);
+
+  await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('hết hạn');
+  expect(await countMockEntries()).toBe(entriesBefore);
+});
+
+test('TC-116..TC-126: the Pumi conversation is kept in memory only, while the daily usage persists on the server', /** Verifies RAM-only conversation after a page reload. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+  await page.goto('#/pumi');
+
+  await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page.getByLabel('Dữ kiện tài chính')).toContainText('Tiền mặt');
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByLabel('Yêu cầu của bạn')).toBeVisible();
+  await expect(page.getByLabel('Dữ kiện tài chính')).toHaveCount(0);
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+});
+
+test('NFR-07: at 15/15 Pumi turns the app still records a manual expense', /** Verifies manual entry stays available when the Pumi quota is exhausted. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'pumi-limit');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+  await page.goto('#/pumi');
+  await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page.getByText('15/15 lượt hôm nay')).toBeVisible();
+  await page.getByLabel('Yêu cầu của bạn').fill('Ví Tiền mặt còn bao nhiêu?');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page.getByRole('alert')).toContainText('15 lượt');
+
+  await page.goto('#/overview');
+  await page.getByRole('button', { name: 'Ghi giao dịch' }).click();
+  await page.getByLabel('Số tiền').fill('42000');
+  await page
+    .getByLabel('Mục đích chi')
+    .selectOption('purpose:b1000000-0000-4000-8000-000000000001');
+  await page.getByLabel('Ghi chú (tùy chọn)').fill('Chi tay khi hết lượt Pumi');
+  await page.getByRole('button', { name: 'Lưu khoản chi' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.goto('#/wallets/transactions');
+  await expect(page.getByText('Chi tay khi hết lượt Pumi')).toHaveCount(1);
 });
