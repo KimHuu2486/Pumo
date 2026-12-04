@@ -6,7 +6,6 @@ import {
   fetchPumiDailyUsage,
   queryPumiAssistant,
   recognizeReceipt,
-  type ApiPumiAssistantResponseDto,
   type ApiPumiDraftDto,
 } from '../../app/adapters/http/pumi-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
@@ -24,9 +23,6 @@ import type { LedgerState } from '../../app/models/index';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import {
-  formatAnswerFromPayload,
-  formatCompareFromPayload,
-  formatSuggestionFromPayload,
   prepareReceiptDraft,
   prepareTextDraft,
   type PumiDraftInput,
@@ -37,10 +33,21 @@ import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
 import { ReceiptInput } from './ReceiptInput';
 import { CapturePreview } from './CapturePreview';
-import { PumiComparison } from './PumiComparison';
+import { PumiTurnCard } from './PumiTurnCard';
+import {
+  PUMI_DAILY_LIMIT,
+  apiSuggestions,
+  mapAssistantResponse,
+  mapServerDraftToResult,
+  sandboxSuggestions,
+} from './pumi-mapper';
 import { rewritePromptWithChoice } from './pumi-prompt';
 import { usePumiChat } from './usePumiChat';
 import type { PumiTurn } from './pumi-chat-context';
+
+// Exported only so unit tests can cover the pure mapping without rendering the component.
+// eslint-disable-next-line react-refresh/only-export-components
+export { mapServerDraftToResult };
 
 export interface PumiConversationProps {
   variant: 'page' | 'panel';
@@ -57,274 +64,6 @@ export interface PumiConversationProps {
   }) => void;
   onOpenManual?: () => void;
   testTools?: boolean;
-}
-
-const PUMI_DAILY_LIMIT = 15;
-
-const sandboxSuggestions = [
-  'Hôm nay chi 50.000 tiền mặt ăn trưa',
-  'Ví Tiền mặt còn bao nhiêu?',
-  'Gợi ý ngân sách Ăn uống',
-];
-const apiSuggestions = [
-  'Hôm nay chi 50.000 tiền mặt ăn trưa',
-  'Ví Tiền mặt còn bao nhiêu?',
-  'Tổng thu chi tháng này',
-  'So sánh chi 01–05/11 và 06–11/11',
-  'Gợi ý ngân sách Ăn uống',
-];
-
-/** Normalizes Vietnamese prompt whitespace and casing.
- * @param value Value supplied by the caller.
- * @returns Computed text.
- */
-function normalizePrompt(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
-}
-
-/** Infers draft targets locally when server metadata does not specify them.
- * @param ledger Current ledger snapshot.
- * @param rawText Original text entered by the user.
- * @returns Matched unique source and purpose IDs.
- */
-function inferDraftTargets(ledger: LedgerState, rawText: string) {
-  const lower = normalizePrompt(rawText);
-  const manualSources = ledger.sources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) => item.status === 'active' && item.mode === 'manual',
-  );
-  const matchedSources = manualSources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      lower.includes(normalizePrompt(item.name)) ||
-      (lower.includes('tiền mặt') && item.sourceType === 'cash'),
-  );
-  const sourceId =
-    matchedSources.length === 1
-      ? matchedSources[0]!.id
-      : matchedSources.length > 1
-        ? ''
-        : ledger.lastSourceId;
-
-  const activePurposes = ledger.purposes.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      item.status === 'active' && item.active && item.kind === 'expense',
-  );
-  const matchedPurposes = activePurposes.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      lower.includes(normalizePrompt(item.name)) ||
-      (/(?<![\p{L}\p{N}])(ăn|phở|cơm|bún|cà phê|trà sữa|bữa sáng|ăn sáng|ăn trưa|ăn tối)(?![\p{L}\p{N}])/u.test(
-        lower,
-      ) &&
-        normalizePrompt(item.name) === 'ăn uống'),
-  );
-  const purposeId =
-    matchedPurposes.length === 1 ? matchedPurposes[0]!.id : undefined;
-
-  return { sourceId, purposeId };
-}
-
-// Exported only so unit tests can cover the pure mapping without rendering the component.
-/** Maps a backend DraftSummary DTO into the UI draft result model.
- * @param ledger Current owner ledger snapshot.
- * @param draft Server draft DTO.
- * @param fallbackText Original text prompt or receipt label.
- * @param customMessage Optional override message from assistant.
- * @returns Mapped draft result.
- */
-// eslint-disable-next-line react-refresh/only-export-components
-export function mapServerDraftToResult(
-  ledger: LedgerState,
-  draft: ApiPumiDraftDto,
-  fallbackText: string,
-  customMessage?: string,
-): Extract<PumiResult, { kind: 'draft' }> {
-  const inferred = inferDraftTargets(
-    ledger,
-    draft.merchant ?? draft.note ?? fallbackText,
-  );
-  const draftType =
-    draft.isExpense === true
-      ? ('recordExpense' as const)
-      : draft.isExpense === false
-        ? ('recordIncome' as const)
-        : undefined;
-  const candidateSources = draft.candidateSourceWallets ?? undefined;
-  const hasTargetCandidates =
-    (draft.candidatePurposeWallets?.length ?? 0) > 0 ||
-    (draft.candidateGoals?.length ?? 0) > 0;
-  const activeManualCount = ledger.sources.filter(
-    /** Counts active manual sources for ambiguity safety. @param item Source wallet. @returns Eligibility flag. */ (
-      item,
-    ) => item.status === 'active' && item.mode === 'manual',
-  ).length;
-  const explicitMissingSource =
-    draft.missingFields?.includes('ví nguồn') ?? false;
-  const resolvedSourceId = draft.sourceWalletId
-    ? draft.sourceWalletId
-    : explicitMissingSource ||
-        (candidateSources && candidateSources.length > 0) ||
-        (!draft.expiresAt && !draft.transactionId && activeManualCount > 1)
-      ? ''
-      : inferred.sourceId;
-  const missing =
-    draft.missingFields && draft.missingFields.length > 0
-      ? draft.missingFields
-      : ([
-          !draft.amountVnd && 'số tiền',
-          draftType === undefined && 'loại thu/chi',
-          !resolvedSourceId && 'ví nguồn',
-        ].filter(Boolean) as string[]);
-
-  const message =
-    customMessage ??
-    (missing.length > 0
-      ? `Pumi chưa nhận đủ ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi xác nhận, hoặc hủy nháp.`
-      : 'Kiểm tra giao dịch trước khi ghi sổ.');
-
-  return {
-    kind: 'draft',
-    message,
-    draft: {
-      ...(draftType ? { type: draftType } : {}),
-      amount: draft.amountVnd ?? 0,
-      date: draft.occurredDate ?? draft.receiptDate ?? getScenarioDate(),
-      sourceId: resolvedSourceId,
-      purposeId:
-        draftType === 'recordExpense'
-          ? (draft.purposeWalletId ??
-            (draft.goalId || hasTargetCandidates
-              ? undefined
-              : inferred.purposeId))
-          : undefined,
-      goalId:
-        draftType === 'recordExpense' ? (draft.goalId ?? undefined) : undefined,
-      note: draft.note ?? draft.merchant ?? fallbackText.slice(0, 200),
-      origin: 'pumi',
-      expiresAt: draft.expiresAt ?? null,
-      missingFields: missing,
-      candidateSources,
-      candidatePurposes: draft.candidatePurposeWallets ?? undefined,
-      candidateGoals: draft.candidateGoals ?? undefined,
-    },
-  };
-}
-
-/** Maps a unified backend PumiAssistantResponse into a frontend PumiResult.
- * @param ledger Current owner ledger snapshot.
- * @param response Backend assistant response DTO.
- * @param promptText Original user text.
- * @returns Mapped frontend result and optional prefilled comparison state.
- */
-function mapAssistantResponse(
-  ledger: LedgerState,
-  response: ApiPumiAssistantResponseDto,
-  promptText: string,
-): {
-  result: PumiResult;
-  remoteDraftId?: string;
-  comparisonMessage?: string;
-} {
-  if (response.kind === 'draft' && response.draft) {
-    return {
-      result: mapServerDraftToResult(
-        ledger,
-        response.draft,
-        promptText,
-        response.message,
-      ),
-      remoteDraftId: response.draft.id,
-    };
-  }
-
-  if (response.kind === 'compare' && response.compare) {
-    return {
-      result: {
-        kind: 'compare',
-        message: 'Kiểm tra hai khoảng ngày rồi chọn So sánh.',
-        first: {
-          from: response.compare.firstFrom,
-          to: response.compare.firstTo,
-        },
-        second: {
-          from: response.compare.secondFrom,
-          to: response.compare.secondTo,
-        },
-        sourceId: response.compare.sourceWalletId ?? undefined,
-        purposeId: response.compare.purposeWalletId ?? undefined,
-        scopeLabel: response.compare.scopeLabel,
-        compareFacts: response.compare,
-      },
-      comparisonMessage: formatCompareFromPayload(response.compare),
-    };
-  }
-
-  if (response.kind === 'suggestion' && response.suggestion) {
-    const sug = response.suggestion;
-    const canAllocate =
-      sug.canApply &&
-      Boolean(
-        sug.targetPurposeId &&
-        sug.suggestedAmountVnd &&
-        sug.suggestedAmountVnd > 0,
-      );
-    return {
-      result: {
-        kind: 'answer',
-        message: formatSuggestionFromPayload(sug),
-        canAllocate,
-        suggestionFacts: sug,
-        ...(canAllocate && sug.targetPurposeId && sug.suggestedAmountVnd
-          ? {
-              allocation: {
-                purposeId: sug.targetPurposeId,
-                amount: sug.suggestedAmountVnd,
-                actionKind: sug.actionKind ?? 'allocate',
-                ...(sug.fromPurposeId
-                  ? { fromPurposeId: sug.fromPurposeId }
-                  : {}),
-              },
-            }
-          : {}),
-      },
-    };
-  }
-
-  if (response.kind === 'clarify') {
-    return {
-      result: {
-        kind: 'clarify',
-        message: response.message,
-        candidateWallets: response.clarify?.candidateWallets,
-        candidatePurposes: response.clarify?.candidatePurposes,
-        candidateGoals: response.clarify?.candidateGoals,
-      },
-    };
-  }
-
-  return {
-    result: {
-      kind: 'answer',
-      message: response.answer
-        ? formatAnswerFromPayload(response.answer)
-        : response.message,
-      answerFacts: response.answer ?? undefined,
-    },
-  };
 }
 
 /** Render retained Pumi conversation turns and composer inside either the full page or floating panel.
@@ -936,546 +675,71 @@ export function PumiConversation({
                 Date.parse(turn.result.draft.expiresAt) <= nowMs,
               );
             return (
-              <div key={turn.id} className="pumi-turn">
-                <div className="pumi-message pumi-message--user">
-                  <span className="sr-only">Bạn: </span>
-                  {turn.text}
-                </div>
-                <div className="pumi-message pumi-message--assistant pumi-answer">
-                  <img
-                    className="pumi-bot-avatar"
-                    src={pumiMascot}
-                    alt=""
-                    width={30}
-                    height={36}
-                  />
-                  <div className="pumi-bubble">
-                    <span className="sr-only">Pumi: </span>
-                    {turn.status === 'pending' ? (
-                      <div className="pumi-typing" role="status">
-                        <i aria-hidden="true" />
-                        <i aria-hidden="true" />
-                        <i aria-hidden="true" />
-                        <span className="sr-only">Đang xử lý…</span>
-                      </div>
-                    ) : turn.status === 'failed' ? (
-                      <>
-                        <p role="alert">{turn.error}</p>
-                        <button
-                          className="button-secondary"
-                          disabled={busy}
-                          onClick={
-                            /** Retry the same usage identity. @returns Nothing. */ () => {
-                              if (turn.result) void process(turn, turn.result);
-                            }
-                          }
-                        >
-                          Thử lại yêu cầu
-                        </button>
-                      </>
-                    ) : (
-                      turn.result && (
-                        <>
-                          <p>{turn.result.message}</p>
-                          {turn.result.kind === 'draft' && (
-                            <div
-                              className={`pumi-draft${turn.status === 'cancelled' ? ' pumi-draft--cancelled' : ''}`}
-                            >
-                              <h2>Giao dịch nháp</h2>
-                              <p>
-                                {!turn.result.draft.type
-                                  ? 'Chưa xác định loại Thu/Chi, '
-                                  : ''}
-                                {turn.result.draft.amount > 0
-                                  ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
-                                  : 'Chưa xác định số tiền'}
-                                , {turn.result.draft.note},{' '}
-                                {turn.result.draft.date}
-                              </p>
-                              {turn.status !== 'cancelled' &&
-                                turn.result.draft.candidateSources &&
-                                (turn.result.draft.candidateSources.length >
-                                  1 ||
-                                  (!turn.result.draft.sourceId &&
-                                    turn.result.draft.candidateSources.length >
-                                      0)) && (
-                                  <div className="phase2-actions">
-                                    {turn.result.draft.candidateSources.map(
-                                      /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (
-                                        option,
-                                      ) => (
-                                        <button
-                                          key={option.id}
-                                          type="button"
-                                          className={
-                                            turn.result?.kind === 'draft' &&
-                                            turn.result.draft.sourceId ===
-                                              option.id
-                                              ? 'button-primary'
-                                              : 'button-secondary'
-                                          }
-                                          disabled={
-                                            turn.status !== 'ready' ||
-                                            busy ||
-                                            isExpired
-                                          }
-                                          onClick={
-                                            /** Picks the selected source wallet for this draft. @returns No value. */ () =>
-                                              pickDraftSource(turn, option.id)
-                                          }
-                                        >
-                                          Chọn ví: {option.name}
-                                        </button>
-                                      ),
-                                    )}
-                                  </div>
-                                )}
-                              {turn.status !== 'cancelled' &&
-                                turn.result.draft.candidatePurposes &&
-                                turn.result.draft.candidatePurposes.length >
-                                  0 && (
-                                  <div className="phase2-actions">
-                                    {turn.result.draft.candidatePurposes.map(
-                                      /** Renders one selectable purpose option for an ambiguous draft. @param option Purpose option. @returns Selection button. */ (
-                                        option,
-                                      ) => (
-                                        <button
-                                          key={option.id}
-                                          type="button"
-                                          className={
-                                            turn.result?.kind === 'draft' &&
-                                            turn.result.draft.purposeId ===
-                                              option.id
-                                              ? 'button-primary'
-                                              : 'button-secondary'
-                                          }
-                                          disabled={
-                                            turn.status !== 'ready' ||
-                                            busy ||
-                                            isExpired
-                                          }
-                                          onClick={
-                                            /** Picks the selected purpose wallet for this draft. @returns No value. */ () =>
-                                              pickDraftPurpose(turn, option.id)
-                                          }
-                                        >
-                                          Chọn mục đích: {option.name}
-                                        </button>
-                                      ),
-                                    )}
-                                  </div>
-                                )}
-                              {turn.status !== 'cancelled' &&
-                                turn.result.draft.candidateGoals &&
-                                turn.result.draft.candidateGoals.length > 0 && (
-                                  <div className="phase2-actions">
-                                    {turn.result.draft.candidateGoals.map(
-                                      /** Renders one selectable goal option for an ambiguous draft. @param option Goal option. @returns Selection button. */ (
-                                        option,
-                                      ) => (
-                                        <button
-                                          key={option.id}
-                                          type="button"
-                                          className={
-                                            turn.result?.kind === 'draft' &&
-                                            turn.result.draft.goalId ===
-                                              option.id
-                                              ? 'button-primary'
-                                              : 'button-secondary'
-                                          }
-                                          disabled={
-                                            turn.status !== 'ready' ||
-                                            busy ||
-                                            isExpired
-                                          }
-                                          onClick={
-                                            /** Picks the selected savings goal for this draft. @returns No value. */ () =>
-                                              pickDraftGoal(turn, option.id)
-                                          }
-                                        >
-                                          Chọn mục tiêu: {option.name}
-                                        </button>
-                                      ),
-                                    )}
-                                  </div>
-                                )}
-                              {turn.error && <p role="alert">{turn.error}</p>}
-                              {turn.status === 'cancelled' ? (
-                                <p role="status">
-                                  <span className="phase2-badge phase2-badge--closed">
-                                    Đã hủy
-                                  </span>
-                                </p>
-                              ) : (
-                                <>
-                                  <p role="status">
-                                    {turn.status === 'saved'
-                                      ? 'Đã ghi giao dịch'
-                                      : isExpired
-                                        ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
-                                        : 'Chưa ghi vào sổ'}
-                                  </p>
-                                  <div className="phase2-actions">
-                                    <button
-                                      className="button-primary"
-                                      disabled={
-                                        turn.status !== 'ready' ||
-                                        busy ||
-                                        isExpired
-                                      }
-                                      onClick={
-                                        /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
-                                          setEditing(turn.id)
-                                      }
-                                    >
-                                      Kiểm tra và xác nhận
-                                    </button>
-                                    <button
-                                      className="button-secondary"
-                                      disabled={turn.status !== 'ready' || busy}
-                                      onClick={
-                                        /** Discard only this draft. @returns Nothing. */ () =>
-                                          void cancel(turn)
-                                      }
-                                    >
-                                      Hủy nháp
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          )}
-                          {turn.result.kind === 'compare' && (
-                            <PumiComparison
-                              ledger={ledger}
-                              result={turn.result}
-                              token={token}
-                              onUnauthorized={
-                                /** Clears expired session when comparison API returns 401. @returns Nothing. */ () => {
-                                  void clearSession();
-                                }
-                              }
-                              onUsageUpdate={
-                                /** Update remote usage count from comparison requests. @param count Updated usage count. @returns Nothing. */ (
-                                  count,
-                                ) =>
-                                  setRemoteUsage({
-                                    used: count,
-                                    limit: PUMI_DAILY_LIMIT,
-                                  })
-                              }
-                              state={
-                                turn.comparisonState ?? {
-                                  first: turn.result.first,
-                                  second: turn.result.second,
-                                  comparisonPurpose:
-                                    turn.result.purposeId ?? '',
-                                  comparisonSource: turn.result.sourceId ?? '',
-                                  scopeLabel: turn.result.scopeLabel ?? '',
-                                  comparison: '',
-                                  compareFacts: turn.result.compareFacts,
-                                  error: '',
-                                }
-                              }
-                              onChange={
-                                /** Retain comparison edits with the conversation across route changes. @param patch Updated controls or result. @returns Nothing. */ (
-                                  patch,
-                                ) => {
-                                  if (turn.result?.kind === 'compare')
-                                    update(turn.id, {
-                                      comparisonState: {
-                                        first: turn.result.first,
-                                        second: turn.result.second,
-                                        comparisonPurpose:
-                                          turn.result.purposeId ?? '',
-                                        comparisonSource:
-                                          turn.result.sourceId ?? '',
-                                        scopeLabel:
-                                          turn.result.scopeLabel ?? '',
-                                        comparison: '',
-                                        compareFacts: turn.result.compareFacts,
-                                        error: '',
-                                        ...turn.comparisonState,
-                                        ...patch,
-                                      },
-                                    });
-                                }
-                              }
-                            />
-                          )}
-                          {turn.result.kind === 'answer' &&
-                            turn.result.answerFacts && (
-                              <dl
-                                className="pumi-facts"
-                                aria-label="Dữ kiện tài chính"
-                              >
-                                <dt>Phạm vi</dt>
-                                <dd>{turn.result.answerFacts.scopeLabel}</dd>
-                                {turn.result.answerFacts.startOn &&
-                                  turn.result.answerFacts.endOnInclusive && (
-                                    <>
-                                      <dt>Kỳ thống kê</dt>
-                                      <dd>
-                                        {turn.result.answerFacts.startOn} →{' '}
-                                        {turn.result.answerFacts.endOnInclusive}
-                                      </dd>
-                                    </>
-                                  )}
-                                {turn.result.answerFacts.totalIncomeVnd !==
-                                  null &&
-                                  turn.result.answerFacts.totalIncomeVnd !==
-                                    undefined && (
-                                    <>
-                                      <dt>Tổng thu</dt>
-                                      <dd>
-                                        {turn.result.answerFacts.totalIncomeVnd.toLocaleString(
-                                          'vi-VN',
-                                        )}{' '}
-                                        ₫
-                                      </dd>
-                                    </>
-                                  )}
-                                {turn.result.answerFacts.totalExpenseVnd !==
-                                  null &&
-                                  turn.result.answerFacts.totalExpenseVnd !==
-                                    undefined && (
-                                    <>
-                                      <dt>Tổng chi</dt>
-                                      <dd>
-                                        {turn.result.answerFacts.totalExpenseVnd.toLocaleString(
-                                          'vi-VN',
-                                        )}{' '}
-                                        ₫
-                                      </dd>
-                                    </>
-                                  )}
-                                {turn.result.answerFacts.wallets.map(
-                                  /** Renders typed wallet balance or remaining fact. @param w Wallet balance fact DTO. @returns Definition pair. */ (
-                                    w,
-                                  ) => (
-                                    <div
-                                      key={w.walletId}
-                                      className="pumi-fact-wallet"
-                                    >
-                                      <dt>{w.name}</dt>
-                                      <dd>
-                                        {w.isUnknown
-                                          ? `Chưa rõ (${w.statusNote ?? 'chờ đối soát'})`
-                                          : w.walletKind === 'purpose'
-                                            ? `Thực cấp ${(w.allocatedVnd ?? 0).toLocaleString('vi-VN')} ₫, đã chi ${(w.spentVnd ?? 0).toLocaleString('vi-VN')} ₫, còn lại ${(w.remainingVnd ?? 0).toLocaleString('vi-VN')} ₫`
-                                            : `${(w.balanceVnd ?? 0).toLocaleString('vi-VN')} ₫`}
-                                      </dd>
-                                    </div>
-                                  ),
-                                )}
-                                {turn.result.answerFacts.hasUnknownData && (
-                                  <>
-                                    <dt>Trạng thái dữ liệu</dt>
-                                    <dd>
-                                      {turn.result.answerFacts.unknownReason ??
-                                        'Dữ liệu chưa xác nhận đầy đủ'}
-                                    </dd>
-                                  </>
-                                )}
-                              </dl>
-                            )}
-                          {turn.result.kind === 'answer' &&
-                            turn.result.suggestionFacts && (
-                              <dl
-                                className="pumi-facts"
-                                aria-label="Dữ kiện gợi ý ngân sách"
-                              >
-                                {turn.result.suggestionFacts.periodStart &&
-                                  turn.result.suggestionFacts.periodEnd && (
-                                    <>
-                                      <dt>Kỳ ngân sách</dt>
-                                      <dd>
-                                        {
-                                          turn.result.suggestionFacts
-                                            .periodStart
-                                        }{' '}
-                                        →{' '}
-                                        {turn.result.suggestionFacts.periodEnd}
-                                      </dd>
-                                    </>
-                                  )}
-                                <dt>Số dư xác nhận</dt>
-                                <dd>
-                                  {turn.result.suggestionFacts.confirmedBalanceVnd.toLocaleString(
-                                    'vi-VN',
-                                  )}{' '}
-                                  ₫
-                                </dd>
-                                <dt>Chưa phân bổ khả dụng</dt>
-                                <dd>
-                                  {turn.result.suggestionFacts.availableUnallocatedVnd.toLocaleString(
-                                    'vi-VN',
-                                  )}{' '}
-                                  ₫
-                                </dd>
-                                {turn.result.suggestionFacts.shortfallVnd >
-                                  0 && (
-                                  <>
-                                    <dt>Thiếu hụt</dt>
-                                    <dd>
-                                      {turn.result.suggestionFacts.shortfallVnd.toLocaleString(
-                                        'vi-VN',
-                                      )}{' '}
-                                      ₫
-                                    </dd>
-                                  </>
-                                )}
-                                <dt>Đề xuất áp dụng</dt>
-                                <dd>
-                                  {turn.result.suggestionFacts.canApply &&
-                                  turn.result.suggestionFacts.suggestedAmountVnd
-                                    ? `${turn.result.suggestionFacts.actionKind === 'transfer' ? 'Điều chuyển' : 'Phân bổ'} ${turn.result.suggestionFacts.suggestedAmountVnd.toLocaleString('vi-VN')} ₫${turn.result.suggestionFacts.fromPurposeName ? ` từ ${turn.result.suggestionFacts.fromPurposeName}` : ''} sang ${turn.result.suggestionFacts.targetPurposeName ?? ''}`
-                                    : `Không áp dụng (${turn.result.suggestionFacts.basis})`}
-                                </dd>
-                              </dl>
-                            )}
-                          {turn.result.kind === 'answer' &&
-                            turn.result.canAllocate &&
-                            turn.result.allocation &&
-                            onOpenBudget && (
-                              <button
-                                className="button-primary"
-                                onClick={
-                                  /** Open existing editable allocation flow. @returns Nothing. */ () => {
-                                    if (
-                                      turn.result?.kind === 'answer' &&
-                                      turn.result.allocation
-                                    )
-                                      onOpenBudget(turn.result.allocation);
-                                  }
-                                }
-                              >
-                                Mở Phân bổ để kiểm tra
-                              </button>
-                            )}
-                          {turn.result.kind === 'clarify' && (
-                            <>
-                              {turn.result.candidateWallets &&
-                                turn.result.candidateWallets.length > 0 && (
-                                  <div className="phase2-actions">
-                                    {turn.result.candidateWallets.map(
-                                      /** Renders one wallet candidate chip for clarify turns. @param option Wallet option. @returns Candidate button. */ (
-                                        option,
-                                      ) => (
-                                        <button
-                                          key={option.id}
-                                          type="button"
-                                          className="button-secondary"
-                                          disabled={busy}
-                                          onClick={
-                                            /** Rewrites composer with chosen wallet name without sending. @returns Nothing. */ () =>
-                                              pickClarifyCandidate(
-                                                turn.text,
-                                                (turn.result?.kind === 'clarify'
-                                                  ? (turn.result
-                                                      .candidateWallets ?? [])
-                                                  : []
-                                                ).map(
-                                                  /** Extracts option name. @param item Option. @returns Name. */ (
-                                                    item,
-                                                  ) => item.name,
-                                                ),
-                                                option.name,
-                                              )
-                                          }
-                                        >
-                                          Chọn ví: {option.name}
-                                        </button>
-                                      ),
-                                    )}
-                                  </div>
-                                )}
-                              {turn.result.candidatePurposes &&
-                                turn.result.candidatePurposes.length > 0 && (
-                                  <div className="phase2-actions">
-                                    {turn.result.candidatePurposes.map(
-                                      /** Renders one purpose candidate chip for clarify turns. @param option Purpose option. @returns Candidate button. */ (
-                                        option,
-                                      ) => (
-                                        <button
-                                          key={option.id}
-                                          type="button"
-                                          className="button-secondary"
-                                          disabled={busy}
-                                          onClick={
-                                            /** Rewrites composer with chosen purpose name without sending. @returns Nothing. */ () =>
-                                              pickClarifyCandidate(
-                                                turn.text,
-                                                (turn.result?.kind === 'clarify'
-                                                  ? (turn.result
-                                                      .candidatePurposes ?? [])
-                                                  : []
-                                                ).map(
-                                                  /** Extracts option name. @param item Option. @returns Name. */ (
-                                                    item,
-                                                  ) => item.name,
-                                                ),
-                                                option.name,
-                                              )
-                                          }
-                                        >
-                                          Chọn mục đích: {option.name}
-                                        </button>
-                                      ),
-                                    )}
-                                  </div>
-                                )}
-                              {turn.result.candidateGoals &&
-                                turn.result.candidateGoals.length > 0 && (
-                                  <div className="phase2-actions">
-                                    {turn.result.candidateGoals.map(
-                                      /** Renders one goal candidate chip for clarify turns. @param option Goal option. @returns Candidate button. */ (
-                                        option,
-                                      ) => (
-                                        <button
-                                          key={option.id}
-                                          type="button"
-                                          className="button-secondary"
-                                          disabled={busy}
-                                          onClick={
-                                            /** Rewrites composer with chosen goal name without sending. @returns Nothing. */ () =>
-                                              pickClarifyCandidate(
-                                                turn.text,
-                                                (turn.result?.kind === 'clarify'
-                                                  ? (turn.result
-                                                      .candidateGoals ?? [])
-                                                  : []
-                                                ).map(
-                                                  /** Extracts option name. @param item Option. @returns Name. */ (
-                                                    item,
-                                                  ) => item.name,
-                                                ),
-                                                option.name,
-                                              )
-                                          }
-                                        >
-                                          Chọn mục tiêu: {option.name}
-                                        </button>
-                                      ),
-                                    )}
-                                  </div>
-                                )}
-                              {onOpenManual && (
-                                <button
-                                  className="button-secondary"
-                                  onClick={onOpenManual}
-                                >
-                                  Nhập giao dịch thủ công
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </>
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
+              <PumiTurnCard
+                key={turn.id}
+                turn={turn}
+                isExpired={isExpired}
+                busy={busy}
+                ledger={ledger}
+                token={token}
+                onRetry={
+                  /** Retries a failed turn with the same usage identity. @param item Failed turn. @returns Nothing. */ (
+                    item,
+                  ) => {
+                    if (item.result) void process(item, item.result);
+                  }
+                }
+                onEditDraft={setEditing}
+                onCancelDraft={
+                  /** Cancels an unconfirmed draft turn. @param item Draft turn. @returns Nothing. */ (
+                    item,
+                  ) => {
+                    void cancel(item);
+                  }
+                }
+                onPickDraftSource={pickDraftSource}
+                onPickDraftPurpose={pickDraftPurpose}
+                onPickDraftGoal={pickDraftGoal}
+                onPickClarifyCandidate={pickClarifyCandidate}
+                onComparisonChange={
+                  /** Retains comparison edits with the conversation across route changes. @param item Comparison turn. @param patch Updated controls or result. @returns Nothing. */ (
+                    item,
+                    patch,
+                  ) => {
+                    if (item.result?.kind === 'compare')
+                      update(item.id, {
+                        comparisonState: {
+                          first: item.result.first,
+                          second: item.result.second,
+                          comparisonPurpose: item.result.purposeId ?? '',
+                          comparisonSource: item.result.sourceId ?? '',
+                          scopeLabel: item.result.scopeLabel ?? '',
+                          comparison: '',
+                          compareFacts: item.result.compareFacts,
+                          error: '',
+                          ...item.comparisonState,
+                          ...patch,
+                        },
+                      });
+                  }
+                }
+                onUsageUpdate={
+                  /** Updates remote usage count from comparison requests. @param count Updated usage count. @returns Nothing. */ (
+                    count,
+                  ) =>
+                    setRemoteUsage({
+                      used: count,
+                      limit: PUMI_DAILY_LIMIT,
+                    })
+                }
+                onUnauthorized={
+                  /** Clears expired session when comparison API returns 401. @returns Nothing. */ () => {
+                    void clearSession();
+                  }
+                }
+                onOpenBudget={onOpenBudget}
+                onOpenManual={onOpenManual}
+              />
             );
           },
         )}

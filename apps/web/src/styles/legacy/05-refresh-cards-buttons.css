@@ -1,0 +1,182 @@
+/* Purpose: Legacy refreshed design-system cards, buttons and workspace spacing. */
+/* === Pumo Refreshed Design System & Decluttered Workspaces === */
+:root {
+  --sidebar-width: 224px;
+  --target-size: 24px;
+  background-color: var(--surface-bg);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+html {
+  background-color: var(--surface-bg);
+  min-block-size: 100dvh;
+  scroll-padding-top: calc(var(--header-height) + 16px);
+}
+
+body {
+  background-color: var(--surface-bg);
+  min-block-size: 100dvh;
+  overflow-wrap: break-word;
+}
+
+#root,
+.application {
+  min-block-size: 100dvh;
+  background-color: var(--surface-bg);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:is(:focus-within, :active) {
+  position: fixed;
+  top: 12px;
+  left: 16px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: var(--radius-control);
+  background: var(--green-strong);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.large-money,
+.transaction-money,
+.recurring-amount,
+.wallet-card-balance,
+.history-summary-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cards & Buttons Refinement */
+.card,
+.phase2-card {
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: var(--card-shadow);
+}
+
+.primary,
+.button-primary {
+  background: var(--green-strong);
+  color: var(--on-primary);
+  box-shadow: var(--shadow-primary);
+  transition:
+    background-color 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.primary:hover,
+.button-primary:hover {
+  background: var(--green-strong-hover);
+}
+
+.secondary,
+.button-secondary {
+  border: 1px solid var(--border-control);
+  background: var(--surface-card);
+  color: var(--green);
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.secondary:hover,
+.button-secondary:hover {
+  background: var(--surface-tint);
+  border-color: var(--border-control-hover);
+}
+
+.compact-button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.subtle-button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.subtle-button:hover {
+  background: var(--surface-tint);
+  color: var(--green);
+}
+
+.subtle-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.subtle-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.danger-solid {
+  background: var(--status-danger-solid);
+  color: var(--on-primary);
+}
+
+.danger-solid:hover {
+  background: var(--status-danger-solid-hover);
+}
+
+.danger-outline {
+  border-color: var(--status-danger-border);
+  color: var(--status-danger-text);
+}
+
+.danger-outline:hover {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-border-hover);
+}
+
+.money-positive {
+  color: var(--money-positive);
+}
+
+.money-negative {
+  color: var(--money-negative);
+}

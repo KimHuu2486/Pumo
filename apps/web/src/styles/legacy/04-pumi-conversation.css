@@ -1,0 +1,174 @@
+/* Purpose: Legacy Pumi conversation column, thread and composer styles. */
+/* Pumi conversation: one aligned column, with a scrollable thread above the composer. */
+.pumi-chat {
+  display: flex;
+  flex-direction: column;
+  height: calc(
+    var(--pumi-viewport-height, 100dvh) - var(--header-height) - 38px
+  );
+  min-height: 0;
+  gap: 16px;
+}
+.pumi-chat > .feature-page-header {
+  flex-shrink: 0;
+}
+.pumi-thread {
+  position: relative;
+  width: min(100%, 880px);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+  padding: 8px 0 16px;
+  scroll-padding-bottom: 16px;
+}
+.pumi-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pumi-message {
+  max-width: min(88%, 780px);
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  overflow-wrap: anywhere;
+}
+.pumi-message--user {
+  align-self: flex-end;
+  background: var(--green-strong);
+  color: var(--on-primary);
+  border-bottom-right-radius: var(--radius-chip);
+}
+.pumi-message--assistant {
+  align-self: flex-start;
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: var(--radius-chip);
+}
+.pumi-message--assistant > strong {
+  font-size: 13px;
+  color: var(--muted);
+}
+.pumi-message p {
+  margin: 8px 0;
+}
+.pumi-draft {
+  margin-top: 12px;
+  padding: 14px;
+  background: var(--surface-tint);
+  border-radius: var(--radius-control);
+}
+.pumi-draft h2 {
+  font-size: 16px;
+}
+.pumi-composer {
+  position: relative;
+  flex-shrink: 0;
+  max-height: 65%;
+  overflow-y: auto;
+  width: min(100%, 880px);
+  margin-inline: auto;
+  padding: 16px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.pumi-composer textarea {
+  resize: vertical;
+  min-height: 70px;
+  max-height: 144px;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px;
+}
+.pumi-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pumi-composer-actions > .button-primary {
+  margin-left: auto;
+  min-height: 44px;
+}
+.pumi-attachment-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: var(--radius-control);
+}
+.pumi-attachment-button:hover,
+.pumi-attachment-button[aria-pressed='true'] {
+  background: var(--surface-tint);
+}
+.pumi-composer > .phase2-card {
+  max-height: 32dvh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+.pumi-empty {
+  width: min(100%, 760px);
+  margin: auto;
+  text-align: center;
+}
+.pumi-empty h2 {
+  font-size: 22px;
+  margin-bottom: 18px;
+}
+.pumi-empty .pumi-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  .pumi-chat {
+    height: calc(
+      var(--pumi-viewport-height, 100dvh) - var(--header-height) - 40px
+    );
+  }
+}
+@media (max-width: 767px) {
+  .account-profile-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pumi-chat {
+    height: calc(var(--pumi-viewport-height, 100dvh) - 104px);
+    gap: 12px;
+  }
+  .pumi-message {
+    max-width: 96%;
+    padding: 12px;
+  }
+  .pumi-composer {
+    padding: 12px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .pumi-composer textarea {
+    font-size: 16px;
+  }
+  .pumi-empty {
+    padding-block: 12px;
+  }
+  .pumi-draft .phase2-actions {
+    flex-wrap: wrap;
+  }
+}
+
+.phase2-email-preference {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.5rem;
+}
