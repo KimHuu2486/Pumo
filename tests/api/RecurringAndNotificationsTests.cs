@@ -969,7 +969,7 @@ public sealed class RecurringAndNotificationsTests
             return Task.FromResult(updated);
         }
 
-        public Task<EntrySummary> ClassifyInTransactionAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default)
+        public Task<EntrySummary> ClassifyInTransactionAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default, string? note = null)
         {
             if (purposeId.HasValue && !activePurposes.Contains(purposeId.Value))
             {
