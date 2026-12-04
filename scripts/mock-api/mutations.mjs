@@ -56,8 +56,9 @@ export function normalizeNote(note) {
     throw validationError('note', 'Ghi chú không hợp lệ.');
   }
   const trimmed = note.trim();
-  if (trimmed.length > 200) {
-    throw validationError('note', 'Ghi chú tối đa 200 ký tự.');
+  // BUG-17 (#118): match the .NET API note limit of 500 characters.
+  if (trimmed.length > 500) {
+    throw validationError('note', 'Ghi chú tối đa 500 ký tự.');
   }
   return trimmed || null;
 }

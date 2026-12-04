@@ -32,6 +32,8 @@ public interface IPlanningStore
     Task<Goal?> FindGoalAsync(Guid userId, Guid goalId, CancellationToken ct);
     Task AddGoalAsync(Goal goal, CancellationToken ct);
     Task<GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct);
+    /// <summary>Sums signed savings movements in the given interval, excluding the automatic grant's request.</summary>
+    Task<decimal> SumGoalMovementsAsync(Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, Guid excludedRequestId, CancellationToken ct);
     Task AddGoalMovementAsync(GoalMovement movement, CancellationToken ct);
     Task<GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct);
     Task<GoalExpense?> FindGoalExpenseAsync(Guid goalId, Guid transactionId, CancellationToken ct);
@@ -128,7 +130,7 @@ internal sealed class BudgetPlanRuleInputValidator : AbstractValidator<BudgetPla
     {
         RuleFor(item => item.TargetId).NotEmpty();
         RuleFor(item => item.TargetType).Must(type => type is "purpose" or "goal");
-        RuleFor(item => item.Amount).InclusiveBetween(0, 999_999_999);
+        RuleFor(item => item.Amount).InclusiveBetween(0, InputRules.MaxVnd);
         RuleFor(item => item.Priority).GreaterThanOrEqualTo(0);
     }
 }

@@ -152,6 +152,31 @@ function groupRecentByDay(transactions: LedgerTransaction[]): {
   return groups;
 }
 
+/** Builds the budget panel heading for weekly or monthly periods (BUG-19, #118).
+ * @param start Inclusive period start date (YYYY-MM-DD).
+ * @param end Inclusive period end date (YYYY-MM-DD).
+ * @param month Month number of the period start.
+ * @returns "Ngân sách tuần dd/MM – dd/MM" for periods up to 7 days, otherwise "Ngân sách tháng M".
+ */
+function budgetPeriodHeading(
+  start: string,
+  end: string,
+  month: number,
+): string {
+  const startDay = start.slice(0, 10);
+  const endDay = end.slice(0, 10);
+  const days =
+    Math.round(
+      (Date.parse(`${endDay}T00:00:00Z`) -
+        Date.parse(`${startDay}T00:00:00Z`)) /
+        86_400_000,
+    ) + 1;
+  if (Number.isFinite(days) && days > 0 && days <= 7) {
+    return `Ngân sách tuần ${startDay.slice(8, 10)}/${startDay.slice(5, 7)} – ${endDay.slice(8, 10)}/${endDay.slice(5, 7)}`;
+  }
+  return `Ngân sách tháng ${month}`;
+}
+
 /** Render the redesigned Overview dashboard centered on total assets and the allocation strip.
  * @param props Snapshot, query range and modal action callbacks.
  * @returns Rendered overview page.
@@ -299,6 +324,11 @@ export function OverviewPage({
   );
 
   const periodMonth = Number(state.period.start.slice(5, 7));
+  const budgetHeading = budgetPeriodHeading(
+    state.period.start,
+    state.period.end,
+    periodMonth,
+  );
   const today = getScenarioDate();
   const paceRatio = getPaceRatio(state.period, today);
   const pumiPanel = usePumiPanel();
@@ -393,7 +423,7 @@ export function OverviewPage({
           aria-labelledby="overview-budgets-heading"
         >
           <div className="overview-panel-head">
-            <h2 id="overview-budgets-heading">Ngân sách tháng {periodMonth}</h2>
+            <h2 id="overview-budgets-heading">{budgetHeading}</h2>
             <a className="subtle-link" href="#/budgets">
               Mở Kế hoạch
             </a>
@@ -522,7 +552,11 @@ export function OverviewPage({
                               <li key={tx.id}>
                                 <a
                                   className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                  href={`#/wallets/manage?transactionId=${tx.id}`}
+                                  href={
+                                    tx.classification === 'pending'
+                                      ? `#/wallets/pending?transactionId=${tx.id}`
+                                      : `#/wallets/manage?transactionId=${tx.id}`
+                                  }
                                 >
                                   <span
                                     className="overview-tx-icon"

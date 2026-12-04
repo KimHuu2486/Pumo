@@ -89,6 +89,14 @@ export function fetchSePayStatus(token: string): Promise<ApiSePayStatusDto> {
   return api<ApiSePayStatusDto>(`${SEPAY_BASE}/status`, token);
 }
 
+/** Re-registers a missing SePay webhook and backfills recent movements for the current user (U209 step 7).
+ * @param token Session token for the authenticated request.
+ * @returns SePay connection status after healing.
+ */
+export function healSePayConnection(token: string): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(`${SEPAY_BASE}/heal`, token, 'POST');
+}
+
 const SEPAY_PKCE_STORAGE_PREFIX = 'pumo.sepay.pkce.';
 
 /** Remembers the one-time PKCE verifier for a SePay OAuth state across redirects and deep links.

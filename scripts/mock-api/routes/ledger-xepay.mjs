@@ -83,6 +83,40 @@ function isProviderAccountLinked(store, accountId) {
   return false;
 }
 
+/** Enforces the NFR-07 wallet caps like the .NET API: 20 source wallets (archived included) and 100 wallets combined (BUG-19).
+ * @param user Owner data bucket.
+ * @param source Whether a source wallet (true) or a purpose wallet (false) is being created.
+ * @returns Nothing; throws a domain error when a cap is reached.
+ */
+function assertWalletQuota(user, source) {
+  const sourceCount = user.sourceWallets.filter(
+    /** Counts source wallets that are not permanently deleted.
+     * @param item Source wallet.
+     * @returns Whether the wallet still counts toward the cap.
+     */
+    (item) => item.deletedAt === null,
+  ).length;
+  const purposeCount = user.purposeWallets.length;
+  if ((source && sourceCount >= 20) || sourceCount + purposeCount >= 100) {
+    throw domainError('Đã đạt hạn mức ví.');
+  }
+}
+
+/** Checks whether a ledger entry is confirmed for a recurring occurrence (BUG-19).
+ * @param user Owner data bucket.
+ * @param entryId Ledger entry identifier.
+ * @returns Whether a recurring occurrence references the entry.
+ */
+function hasLinkedOccurrence(user, entryId) {
+  return (user.occurrences ?? []).some(
+    /** Matches an occurrence confirmed with the entry.
+     * @param occurrence Recurring occurrence.
+     * @returns Whether the occurrence references the entry.
+     */
+    (occurrence) => occurrence.transactionId === entryId,
+  );
+}
+
 /** Applies a single XePay bank movement to a linked wallet and ledger if not already recorded.
  * @param store Mock API store.
  * @param userId Owner account UUID.
@@ -277,7 +311,7 @@ export async function handleLedgerAndXePayRoutes(
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const body = await readJsonBody(req);
-    const name = requireTrimmedText(body.name, 'name', 80, 'Tên ví nguồn');
+    const name = requireTrimmedText(body.name, 'name', 100, 'Tên ví nguồn');
     const openingBalanceVnd = requireNonNegativeVnd(
       body.openingBalanceVnd,
       'openingBalanceVnd',
@@ -285,6 +319,7 @@ export async function handleLedgerAndXePayRoutes(
     const sourceType = validateOptionalSourceType(body.sourceType) ?? 'cash';
     const color = validateOptionalColor(body.color) ?? '#00583B';
     const icon = validateOptionalIcon(body.icon) ?? sourceType;
+    assertWalletQuota(user, true);
 
     const normalized = normalizeWalletName(name);
     const duplicate = user.sourceWallets.some(
@@ -353,7 +388,7 @@ export async function handleLedgerAndXePayRoutes(
         const nextName = requireTrimmedText(
           body.name,
           'name',
-          80,
+          100,
           'Tên ví nguồn',
         );
         const normalized = normalizeWalletName(nextName);
@@ -385,6 +420,24 @@ export async function handleLedgerAndXePayRoutes(
       if (nextColor) wallet.color = nextColor;
       const nextIcon = validateOptionalIcon(body.icon);
       if (nextIcon) wallet.icon = nextIcon;
+      if (
+        body.confirmedBalanceVnd !== undefined &&
+        body.confirmedBalanceVnd !== null
+      ) {
+        // BUG-07 (#118): the owner's confirmed balance re-baselines a SePay wallet and clears reconciliation.
+        if (wallet.provider !== 'sepay') {
+          throw domainError('Chỉ xác nhận số dư cho ví SePay đã liên kết.');
+        }
+        const confirmed = requireNonNegativeVnd(
+          body.confirmedBalanceVnd,
+          'confirmedBalanceVnd',
+        );
+        wallet.balanceVnd = confirmed;
+        wallet.balanceConfirmedAt = store.nowIso();
+        wallet.awaitingReconciliation = false;
+        wallet.excludeBalanceUntil = null;
+        evaluateFinancialNotifications(store, auth.userId);
+      }
       sendJson(res, 200, toWalletSummary(wallet));
       return true;
     }
@@ -439,7 +492,7 @@ export async function handleLedgerAndXePayRoutes(
       const body = await readJsonBody(req, true);
       const candidateName =
         body.name !== undefined
-          ? requireTrimmedText(body.name, 'name', 80, 'Tên ví nguồn')
+          ? requireTrimmedText(body.name, 'name', 100, 'Tên ví nguồn')
           : wallet.name;
       const normalized = normalizeWalletName(candidateName);
       const duplicate = user.sourceWallets.some(
@@ -478,23 +531,30 @@ export async function handleLedgerAndXePayRoutes(
         throw validationError('accountId', 'Thiếu mã tài khoản XePay.');
       }
       const balanceVnd = requireNonNegativeVnd(body.balanceVnd, 'balanceVnd');
+      // BUG-07 (#118): a SePay wallet awaiting reconciliation unlinks with the owner's bank balance.
+      const sePayReconciling =
+        wallet.provider === 'sepay' && wallet.awaitingReconciliation;
       if (
         wallet.archivedAt ||
         wallet.deletedAt ||
         !wallet.provider ||
         wallet.providerAccountId !== body.accountId ||
-        wallet.awaitingReconciliation ||
-        wallet.balanceVnd !== balanceVnd
+        (wallet.awaitingReconciliation && !sePayReconciling) ||
+        (!sePayReconciling && wallet.balanceVnd !== balanceVnd)
       ) {
         throw domainError(
           'Đồng bộ và kiểm tra lại ví trước khi ngắt liên kết.',
         );
+      }
+      if (sePayReconciling) {
+        wallet.balanceVnd = balanceVnd;
       }
       wallet.provider = null;
       wallet.providerAccountId = null;
       wallet.linkedAt = null;
       wallet.balanceConfirmedAt = null;
       wallet.excludeBalanceUntil = null;
+      wallet.awaitingReconciliation = false;
       sendJson(res, 200, toWalletSummary(wallet));
       return true;
     }
@@ -511,9 +571,10 @@ export async function handleLedgerAndXePayRoutes(
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const body = await readJsonBody(req);
-    const name = requireTrimmedText(body.name, 'name', 80, 'Tên ví mục đích');
+    const name = requireTrimmedText(body.name, 'name', 100, 'Tên ví mục đích');
     const color = validateOptionalColor(body.color) ?? '#00583B';
     const icon = validateOptionalIcon(body.icon) ?? 'wallet';
+    assertWalletQuota(user, false);
 
     const normalized = normalizeWalletName(name);
     const duplicate = user.purposeWallets.some(
@@ -573,7 +634,7 @@ export async function handleLedgerAndXePayRoutes(
         const nextName = requireTrimmedText(
           body.name,
           'name',
-          80,
+          100,
           'Tên ví mục đích',
         );
         const normalized = normalizeWalletName(nextName);
@@ -1090,6 +1151,12 @@ export async function handleLedgerAndXePayRoutes(
         'Hai giao dịch không đủ điều kiện ghép cặp chuyển nội bộ.',
       );
     }
+    if (
+      hasLinkedOccurrence(user, outgoing.id) ||
+      hasLinkedOccurrence(user, incoming.id)
+    ) {
+      throw domainError('Hủy xác nhận kỳ trước khi ghép giao dịch nội bộ.');
+    }
     const transferId = crypto.randomUUID();
     outgoing.transferId = transferId;
     outgoing.purposeWalletId = null;
@@ -1140,6 +1207,9 @@ export async function handleLedgerAndXePayRoutes(
       throw domainError(
         'Giao dịch đồng bộ không ở trạng thái chờ phân loại để tạo đối ứng.',
       );
+    }
+    if (hasLinkedOccurrence(user, linked.id)) {
+      throw domainError('Hủy xác nhận kỳ trước khi tạo giao dịch đối ứng.');
     }
     if (
       !manualWallet ||
@@ -1193,6 +1263,19 @@ export async function handleLedgerAndXePayRoutes(
     return true;
   }
 
+  // --- SePay webhook heal (BUG-08): no SePay connection exists in the local mock, so healing is a no-op ---
+  if (method === 'POST' && pathname === '/api/v1/sepay/heal') {
+    requireAuth(store, req, 'User');
+    sendJson(res, 200, {
+      oAuthEnabled: false,
+      xePayEnabled: true,
+      connected: false,
+      connectedAt: null,
+      webhookRegistered: false,
+    });
+    return true;
+  }
+
   // --- XePay Management ---
   if (method === 'GET' && pathname === '/api/v1/xepay/accounts') {
     const auth = requireAuth(store, req, 'User');
@@ -1224,7 +1307,7 @@ export async function handleLedgerAndXePayRoutes(
     if (!ALLOWED_INSTITUTIONS.has(institution)) {
       throw validationError('institution', 'Đơn vị tài chính không hợp lệ.');
     }
-    const name = requireTrimmedText(body.name, 'name', 80, 'Tên tài khoản');
+    const name = requireTrimmedText(body.name, 'name', 100, 'Tên tài khoản');
     const openingBalanceVnd = requireNonNegativeVnd(
       body.openingBalanceVnd ?? 0,
       'openingBalanceVnd',
@@ -1299,7 +1382,7 @@ export async function handleLedgerAndXePayRoutes(
         const nextName = requireTrimmedText(
           body.name,
           'name',
-          80,
+          100,
           'Tên ví nguồn',
         );
         const normalized = normalizeWalletName(nextName);
@@ -1333,7 +1416,7 @@ export async function handleLedgerAndXePayRoutes(
     const name = requireTrimmedText(
       body.name ?? ext.name,
       'name',
-      80,
+      100,
       'Tên ví nguồn',
     );
     const normalized = normalizeWalletName(name);

@@ -40,7 +40,7 @@ import {
   type ApiLedgerEntryDto,
   type ApiSourceWalletDto,
   fetchRecentLedgerEntries,
-  fetchSePayStatus,
+  healSePayConnection,
   fetchSourceWallets,
   sendLedgerCommand,
 } from './ledger-api';
@@ -417,10 +417,11 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
     /** Ensures SePay webhook registration and initial backfill are healthy when active SePay wallets exist.
      * @param token Session token for the authenticated request.
-     * @returns Promise settling after status check completes.
+     * @returns Promise settling after the heal request completes.
      */
     async ensureBankWebhookHealth(token: string): Promise<void> {
-      await fetchSePayStatus(token);
+      // BUG-08 (#118): /status is read-only; /heal re-registers the webhook and backfills movements.
+      await healSePayConnection(token);
     },
 
     /** Dispatches account.

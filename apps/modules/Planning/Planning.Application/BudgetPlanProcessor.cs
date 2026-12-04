@@ -99,14 +99,9 @@ public sealed class BudgetPlanProcessor(
                     remainingTotal += line.RemainingVnd;
                 }
 
-                long ComputeRemainingAvailable()
-                {
-                    var diff = (Int128)balance - remainingTotal - currentReserved;
-                    return diff > 0 ? (long)Int128.Min(diff, long.MaxValue) : 0L;
-                }
-
-                var remainingAvailable = ComputeRemainingAvailable();
                 var stagedChanges = false;
+                // FR-3-01: once an item is short, every lower-priority item receives 0.
+                var exhausted = false;
 
                 foreach (var rule in autoRules)
                 {
@@ -129,7 +124,19 @@ public sealed class BudgetPlanProcessor(
                         planned = remainingNeed <= 0 ? 0L : (long)Int128.Min(planned, remainingNeed);
                     }
 
-                    var granted = Math.Min(planned, remainingAvailable);
+                    // BUG-10 (#118): early-period spending already reduced the balance, so the part of it not yet
+                    // covered by an allocation can be funded too. Preserve any deficit before clamping to zero.
+                    var uncoveredSpent = rule.TargetType == "purpose"
+                        ? Math.Max(0L, spent.GetValueOrDefault(rule.TargetId) - allocatedByPurpose.GetValueOrDefault(rule.TargetId))
+                        : 0L;
+                    var rawFundable = (Int128)balance - remainingTotal - currentReserved + uncoveredSpent;
+                    var fundable = rawFundable > 0 ? (long)Int128.Min(rawFundable, long.MaxValue) : 0L;
+                    var granted = exhausted ? 0L : Math.Min(planned, fundable);
+                    if (granted < planned)
+                    {
+                        exhausted = true;
+                    }
+
                     var requestId = Guid.NewGuid();
                     if (granted > 0 && rule.TargetType == "purpose")
                     {
@@ -141,13 +148,11 @@ public sealed class BudgetPlanProcessor(
                         var newRemaining = Math.Max(0L, newAllocated - used);
                         allocatedByPurpose[rule.TargetId] = newAllocated;
                         remainingTotal += newRemaining - oldRemaining;
-                        remainingAvailable = ComputeRemainingAvailable();
                     }
                     else if (granted > 0 && rule.TargetType == "goal")
                     {
                         await goals.StageAutomaticSavingsAsync(owner, rule.TargetId, requestId, granted, token);
                         currentReserved += granted;
-                        remainingAvailable = ComputeRemainingAvailable();
                     }
 
                     await planning.StageAutomaticGrantAsync(period.Id, requestId, rule, planned, granted, token);

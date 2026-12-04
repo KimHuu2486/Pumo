@@ -171,6 +171,41 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     },
   );
 
+  it.each([0, 1_000_000_000_000_000, 1_000_000_000_000_001])(
+    'enforces the API ceiling for an opening balance of %s',
+    /** Verifies accepted bounds and the existing 422 field error contract over HTTP.
+     * @param openingBalanceVnd Requested opening balance.
+     * @returns Promise settling after response assertions.
+     */ async (openingBalanceVnd) => {
+      const gateway = createHttpWorkspaceGateway();
+      const login = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const response = await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${login.snapshot.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'Kiểm tra số dư', openingBalanceVnd }),
+      });
+      if (openingBalanceVnd <= 1_000_000_000_000_000) {
+        expect(response.status).toBe(201);
+      } else {
+        expect(response.status).toBe(422);
+        expect(await response.json()).toMatchObject({
+          errors: { openingBalanceVnd: ['Số dư ban đầu không được âm.'] },
+        });
+      }
+    },
+  );
+
   it('completes Wave 1: login, profile, 10 dashboard GETs, reload persistence, empty scenario and post-login retry isolation', /** Verifies AC-01, empty state, and post-login retry without duplicate POST /login. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();

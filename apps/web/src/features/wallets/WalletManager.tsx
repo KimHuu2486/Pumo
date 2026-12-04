@@ -59,6 +59,7 @@ import { Sparkline } from '../../components/Sparkline';
 import { TransactionEditor } from './TransactionEditor';
 import { TransactionHistory } from './TransactionHistory';
 import { getSourceDailyBalances } from './wallet-series';
+import { reconcileSePayBalance } from './sepay-reconciliation';
 
 type Wallet = LedgerSource | LedgerPurpose;
 export type WalletSection =
@@ -128,7 +129,7 @@ export function WalletManager({
   query,
   section = 'sources',
 }: ManagerProps): JSX.Element {
-  const { reload } = useWorkspace();
+  const { reload, token } = useWorkspace();
   const testTools = resolveDemoTools(apiMode, [location.search]);
   const [dialog, setDialog] = useState<Dialog | null>(
     /** Opens the link dialog immediately when a SePay OAuth redirect callback is pending. @returns Initial dialog state. */ () =>
@@ -441,6 +442,37 @@ export function WalletManager({
     setNotice('');
   }
 
+  /** Confirms the owner's real bank balance for a SePay wallet awaiting reconciliation (BUG-07).
+   * @param source SePay source wallet awaiting reconciliation.
+   * @param confirmedBalanceVnd Balance the owner read in the bank app.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function confirmSePayBalance(
+    source: LedgerSource,
+    confirmedBalanceVnd: number,
+  ): Promise<void> {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    setError('');
+    try {
+      setNotice(
+        await reconcileSePayBalance(
+          source,
+          confirmedBalanceVnd,
+          apiMode,
+          token,
+          dispatch,
+        ),
+      );
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
   /** Handles sync source for the current view.
    * @param source Source wallet.
    * @returns Promise that settles when the operation finishes.
@@ -656,6 +688,20 @@ export function WalletManager({
           </p>
         )}
 
+        {source.mode === 'linked' &&
+          source.provider === 'sepay' &&
+          source.awaitingReconciliation && (
+            <SePayReconcileForm
+              source={source}
+              pending={pending}
+              onConfirm={
+                /** Confirms the typed bank balance. @param value Confirmed balance in VND. @returns No value. */ (
+                  value,
+                ) => void confirmSePayBalance(source, value)
+              }
+            />
+          )}
+
         <div className="wallet-card-footer">
           {txCount > 0 && (
             <span className="wallet-tx-count">{txCount} giao dịch</span>
@@ -705,9 +751,12 @@ export function WalletManager({
               <button
                 type="button"
                 className="secondary compact-button"
-                disabled={pending || source.awaitingReconciliation}
+                disabled={
+                  pending ||
+                  (source.awaitingReconciliation && source.provider !== 'sepay')
+                }
                 title={
-                  source.awaitingReconciliation
+                  source.awaitingReconciliation && source.provider !== 'sepay'
                     ? 'Đồng bộ thành công trước khi ngắt liên kết'
                     : undefined
                 }
@@ -982,6 +1031,14 @@ export function WalletManager({
   }
 
   const selectedTransaction = currentDialog?.transaction;
+  // BUG-12 (#118): manual expenses of a completed or cancelled goal are read-only (FR-2-09, U211 4d).
+  const selectedGoalClosed =
+    Boolean(selectedTransaction?.goalId) &&
+    ledger.goals.some(
+      /** Checks whether the transaction's goal is no longer active. @param goal Savings goal. @returns Whether the goal is closed. */ (
+        goal,
+      ) => goal.id === selectedTransaction?.goalId && goal.status !== 'active',
+    );
   let mutable = false;
   if (selectedTransaction) {
     for (const source of ledger.sources) {
@@ -990,7 +1047,8 @@ export function WalletManager({
           source.status === 'active' &&
           source.mode === 'manual' &&
           selectedTransaction.origin !== 'sync' &&
-          !(apiMode && selectedTransaction.internal);
+          !(apiMode && selectedTransaction.internal) &&
+          !selectedGoalClosed;
       }
     }
   }
@@ -1326,9 +1384,11 @@ export function WalletManager({
               ) : (
                 <div className="phase2-list">
                   <p className="muted">
-                    {apiMode && selectedTransaction.internal
-                      ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
-                      : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
+                    {selectedGoalClosed
+                      ? 'Khoản chi thuộc mục tiêu đã đóng chỉ được phép xem.'
+                      : apiMode && selectedTransaction.internal
+                        ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
+                        : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
                   </p>
                   <p>
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
@@ -1370,6 +1430,7 @@ export function WalletManager({
                   <label>
                     Tên ví khi khôi phục
                     <input
+                      maxLength={100}
                       value={
                         review.name ??
                         ledger.sources.find(
@@ -1385,6 +1446,38 @@ export function WalletManager({
                         ) => setReview({ ...review, name: e.target.value })
                       }
                     />
+                  </label>
+                )}
+              {review.type === 'unlinkSource' &&
+                ledger.sources.some(
+                  /** Checks whether the wallet is a SePay wallet awaiting reconciliation. @param s Source wallet being considered. @returns Whether the entry matches. */ (
+                    s,
+                  ) =>
+                    s.id === review.walletId &&
+                    s.provider === 'sepay' &&
+                    s.awaitingReconciliation,
+                ) && (
+                  <label>
+                    Số dư mang sang ví thủ công (theo ứng dụng ngân hàng)
+                    <div className="money-input">
+                      <input
+                        inputMode="numeric"
+                        value={String(review.balance)}
+                        onChange={
+                          /** Updates the balance carried into the manual wallet. @param e Input change event. @returns No value. */ (
+                            e,
+                          ) =>
+                            setReview({
+                              ...review,
+                              balance: Math.min(
+                                Number(e.target.value.replace(/\D/g, '') || 0),
+                                MAX_WALLET_VND,
+                              ),
+                            })
+                        }
+                      />
+                      <span>₫</span>
+                    </div>
                   </label>
                 )}
               <ImpactPreview
@@ -1759,7 +1852,7 @@ function WalletForm({
           name="name"
           autoFocus
           value={draft.name}
-          maxLength={80}
+          maxLength={apiMode ? 100 : 80}
           onChange={change}
           placeholder={
             kind === 'source'
@@ -2001,6 +2094,9 @@ function mapProviderAccount(
   };
 }
 
+/** Per-wallet balance ceiling shared with the .NET API (10^15 VND, BUG-17). */
+const MAX_WALLET_VND = 1_000_000_000_000_000;
+
 /** Parses a non-negative whole-VND initial balance entered during wallet link initialization.
  * @param raw Raw text entered by the user.
  * @returns Non-negative integer VND or null when invalid.
@@ -2010,10 +2106,87 @@ function parseInitialLinkBalance(raw: string): number | null {
   if (!cleaned) return null;
   if (!/^(?:\d+|[1-9]\d{0,2}(?:[.,]\d{3})+)$/.test(cleaned)) return null;
   const value = Number(cleaned.replaceAll('.', '').replaceAll(',', ''));
-  if (!Number.isSafeInteger(value) || value < 0 || value > 999_999_999_999) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_WALLET_VND) {
     return null;
   }
   return value;
+}
+
+/** Renders the owner balance confirmation form for a SePay wallet awaiting reconciliation (BUG-07, U209 6c).
+ * @param props Component props.
+ * @param props.source SePay source wallet awaiting reconciliation.
+ * @param props.pending Whether another wallet operation is running.
+ * @param props.onConfirm Callback receiving the confirmed balance in VND.
+ * @returns Rendered interface.
+ */
+function SePayReconcileForm({
+  source,
+  pending,
+  onConfirm,
+}: {
+  source: LedgerSource;
+  pending: boolean;
+  onConfirm: (confirmedBalanceVnd: number) => void;
+}): JSX.Element {
+  const inputId = useId();
+  const [raw, setRaw] = useState('');
+  const [invalid, setInvalid] = useState(false);
+
+  /** Validates the entered bank balance and confirms it.
+   * @param event Form submit event.
+   * @returns No value.
+   */
+  function submit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const value = parseInitialLinkBalance(raw);
+    if (value === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    onConfirm(value);
+  }
+
+  return (
+    <form
+      className="sepay-reconcile-form"
+      aria-label={`Xác nhận số dư ${source.name}`}
+      onSubmit={submit}
+    >
+      <p className="caption">
+        Ví đang chờ đối soát. Nhập số dư hiện tại trong ứng dụng ngân hàng để ví
+        tiếp tục tự cập nhật.
+      </p>
+      <label htmlFor={inputId}>Số dư thực tế trên ngân hàng</label>
+      <div className="money-input">
+        <input
+          id={inputId}
+          inputMode="numeric"
+          value={raw}
+          aria-invalid={invalid}
+          disabled={pending}
+          onChange={
+            /** Stores the typed balance. @param e Input change event. @returns No value. */ (
+              e,
+            ) => setRaw(e.target.value)
+          }
+        />
+        <span>₫</span>
+      </div>
+      {invalid && (
+        <p role="alert" className="error-banner">
+          Nhập số dư nguyên từ 0 đến 1.000.000.000.000.000 ₫.
+        </p>
+      )}
+      <button
+        type="submit"
+        className="secondary compact-button"
+        disabled={pending || !raw.trim()}
+      >
+        Xác nhận số dư
+      </button>
+    </form>
+  );
 }
 
 let inFlightSePayComplete: Promise<ApiSePayStatusDto> | null = null;
@@ -2789,7 +2962,7 @@ function LinkForm({
             <input
               id="link-name"
               name="name"
-              maxLength={80}
+              maxLength={apiMode ? 100 : 80}
               value={name}
               onChange={change}
               placeholder={account?.name}
@@ -3048,7 +3221,7 @@ function TransferForm({ ledger, onSave, onClose }: WorkflowProps): JSX.Element {
           id="transfer-note"
           name="note"
           value={draft.note}
-          maxLength={200}
+          maxLength={apiMode ? 500 : 200}
           onChange={change}
         />
       </Field>
@@ -3305,7 +3478,7 @@ function EditTransactionForm({
           id="edit-note"
           name="note"
           value={draft.note}
-          maxLength={200}
+          maxLength={apiMode ? 500 : 200}
           onChange={change}
         />
       </Field>
