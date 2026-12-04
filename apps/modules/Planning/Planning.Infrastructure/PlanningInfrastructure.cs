@@ -69,8 +69,13 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Distinct()
             .ToListAsync(ct);
 
-    public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct) =>
-        db.Periods.AnyAsync(x => x.UserId == userId && x.StartOn <= today && x.EndOnExclusive > effectiveFrom, ct);
+    public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct)
+    {
+        // BUG-19 (#118): besides the open period, a future manual period that already covers effectiveFrom
+        // also collides with the new plan version.
+        var latestStart = effectiveFrom > today ? effectiveFrom : today;
+        return db.Periods.AnyAsync(x => x.UserId == userId && x.StartOn <= latestStart && x.EndOnExclusive > effectiveFrom, ct);
+    }
 
     public async Task UpsertFuturePlanVersionAsync(
         Guid userId,
@@ -202,8 +207,9 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Select(x => new GoalSummary(x.Id, x.Name, x.TargetVnd, x.SavedVnd, x.SpentVnd, GoalStatusCodes.Format(x.Status), x.Color, x.Icon))
             .ToListAsync(ct);
 
-    public Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct) =>
-        db.Goals.Where(x => x.UserId == userId && x.Status == GoalStatus.Active).SumAsync(x => x.SavedVnd, ct);
+    public async Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct) =>
+        (long)Math.Clamp(await db.Goals.Where(x => x.UserId == userId && x.Status == GoalStatus.Active)
+            .SumAsync(x => (decimal)x.SavedVnd, ct), 0, long.MaxValue);
 
     public Task<Goal?> FindGoalAsync(Guid userId, Guid goalId, CancellationToken ct) =>
         db.Goals.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == goalId, ct);
@@ -216,6 +222,12 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
 
     public Task<GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct) =>
         db.GoalMovements.SingleOrDefaultAsync(x => x.GoalId == goalId && x.RequestId == requestId, ct);
+
+    /// <summary>Sums deposits minus withdrawals after an automatic grant, within the period's business date boundaries.</summary>
+    public Task<decimal> SumGoalMovementsAsync(Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, Guid excludedRequestId, CancellationToken ct) =>
+        db.GoalMovements.Where(x => x.GoalId == goalId && x.CreatedAt >= fromInclusive &&
+                                   x.CreatedAt < untilExclusive && x.RequestId != excludedRequestId)
+            .SumAsync(x => (decimal)x.AmountVnd, ct);
 
     public Task AddGoalMovementAsync(GoalMovement movement, CancellationToken ct)
     {
@@ -281,6 +293,8 @@ public static class PlanningModule
         services.AddScoped<BudgetPlanProcessor>();
         services.AddScoped<PlanningWorkflow>();
         services.AddScoped<IIntegrationEventHandler<PurposeWalletPausedEvent>, ReclaimAllocationOnPurposePausedHandler>();
+        // Reclaim paused purpose remainders before notifications evaluate the resulting budget (BUG-13).
+        services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, ReclaimPausedPurposeRemainderHandler>();
         services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, FinancialNotificationEventHandler>();
         services.AddHostedService<BudgetPlanWorker>();
         return services;

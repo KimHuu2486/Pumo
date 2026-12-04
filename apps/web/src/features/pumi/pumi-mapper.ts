@@ -116,6 +116,9 @@ export function mapServerDraftToResult(
         ? ('recordIncome' as const)
         : undefined;
   const candidateSources = draft.candidateSourceWallets ?? undefined;
+  const hasTargetCandidates =
+    (draft.candidatePurposeWallets?.length ?? 0) > 0 ||
+    (draft.candidateGoals?.length ?? 0) > 0;
   const activeManualCount = ledger.sources.filter(
     /** Counts active manual sources for ambiguity safety. @param item Source wallet. @returns Eligibility flag. */ (
       item,
@@ -156,7 +159,9 @@ export function mapServerDraftToResult(
       purposeId:
         draftType === 'recordExpense'
           ? (draft.purposeWalletId ??
-            (draft.goalId ? undefined : inferred.purposeId))
+            (draft.goalId || hasTargetCandidates
+              ? undefined
+              : inferred.purposeId))
           : undefined,
       goalId:
         draftType === 'recordExpense' ? (draft.goalId ?? undefined) : undefined,

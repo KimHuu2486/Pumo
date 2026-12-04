@@ -143,11 +143,14 @@ public sealed class DomainModelUnitTests
             linkedAt.AddMinutes(5), "Out-of-order debit", HasAuthoritativeBalance: false));
         Assert.True(wallet.AwaitingReconciliation);
         Assert.Null(wallet.BalanceConfirmedAt);
-        Assert.Equal(DateTimeOffset.MaxValue, wallet.ExcludeBalanceUntil);
+        Assert.True(wallet.RequiresManualDeltaConfirmation);
+        Assert.Null(wallet.ExcludeBalanceUntil);
 
         // Path 1: Owner re-confirms current SePay balance -> clears reconciliation hold and resumes delta tracking.
         wallet.ConfirmDeltaBalance(850_000, linkedAt.AddMinutes(10));
         Assert.False(wallet.AwaitingReconciliation);
+        Assert.False(wallet.RequiresManualDeltaConfirmation);
+        Assert.Equal(linkedAt.AddMinutes(10), wallet.DeltaBaselineAt);
         Assert.Null(wallet.ExcludeBalanceUntil);
         Assert.Equal(850_000, wallet.BalanceVnd);
 
@@ -165,6 +168,7 @@ public sealed class DomainModelUnitTests
         wallet.Unlink("SEPAY-VA-9", expectedBalance: 300_000, linkedAt.AddMinutes(20));
         Assert.Null(wallet.Provider);
         Assert.False(wallet.AwaitingReconciliation);
+        Assert.False(wallet.RequiresManualDeltaConfirmation);
         Assert.Null(wallet.ExcludeBalanceUntil);
         Assert.Equal(300_000, wallet.BalanceVnd);
     }

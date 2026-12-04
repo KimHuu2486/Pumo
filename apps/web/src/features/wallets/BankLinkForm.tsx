@@ -325,7 +325,7 @@ export function LinkForm({
             <input
               id="link-name"
               name="name"
-              maxLength={80}
+              maxLength={apiMode ? 100 : 80}
               value={name}
               onChange={change}
               placeholder={account?.name}

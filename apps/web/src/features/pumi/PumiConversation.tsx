@@ -45,6 +45,10 @@ import { rewritePromptWithChoice } from './pumi-prompt';
 import { usePumiChat } from './usePumiChat';
 import type { PumiTurn } from './pumi-chat-context';
 
+// Exported only so unit tests can cover the pure mapping without rendering the component.
+// eslint-disable-next-line react-refresh/only-export-components
+export { mapServerDraftToResult };
+
 export interface PumiConversationProps {
   variant: 'page' | 'panel';
   ledger: LedgerState;

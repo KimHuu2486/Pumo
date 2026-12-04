@@ -23,7 +23,8 @@ public sealed record BankMovement(
     long BalanceAfterVnd,
     DateTimeOffset OccurredAt,
     string? Note,
-    bool HasAuthoritativeBalance = true);
+    bool HasAuthoritativeBalance = true,
+    string? SubAccount = null);
 
 /// <summary>Purpose wallet entity used to categorize user expenses without holding physical funds.</summary>
 public sealed class PurposeWallet
@@ -49,12 +50,51 @@ public sealed class SourceWallet
     public DateTimeOffset? UnlinkedAt { get; private set; }
     public DateTimeOffset? ExcludeBalanceUntil { get; set; }
 
+    /// <summary>Gets the owner-confirmed cutoff whose movements are already included in a delta balance.</summary>
+    public DateTimeOffset? DeltaBaselineAt { get; private set; }
+
+    /// <summary>Gets whether delta funds and spending must remain quarantined until explicit owner confirmation.</summary>
+    public bool RequiresManualDeltaConfirmation { get; private set; }
+
+    /// <summary>Gets the delta balance frozen when reconciliation started; later incomes never raise confirmed money above it.</summary>
+    public long? ConfirmedBaselineVnd { get; private set; }
+
+    /// <summary>Gets expenses imported into history while reconciling but not yet deducted from the delta balance.</summary>
+    public long UnappliedExpenseVnd { get; private set; }
+
+    /// <summary>Records a delta movement kept in history without changing the balance, so its expense still limits confirmed money.</summary>
+    public void RecordUnappliedMovement(BankMovement movement)
+    {
+        if (!IsDeltaProvider || !movement.IsExpense ||
+            (DeltaBaselineAt is { } baseline && movement.OccurredAt.ToUniversalTime() <= baseline))
+        {
+            return;
+        }
+
+        UnappliedExpenseVnd = (long)Math.Min((decimal)UnappliedExpenseVnd + movement.AmountVnd, MaxBalanceVnd);
+    }
+
+    private void ClearReconciliationHold()
+    {
+        RequiresManualDeltaConfirmation = false;
+        ConfirmedBaselineVnd = null;
+        UnappliedExpenseVnd = 0;
+    }
+
+    /// <summary>Archives the wallet and dismisses its active warning while preserving any unconfirmed-money quarantine.</summary>
+    public void Archive(DateTimeOffset now)
+    {
+        ArchivedAt = now;
+        AwaitingReconciliation = false;
+    }
+
     public void Delete(DateTimeOffset now)
     {
         DeletedAt = now;
-        Name = "Ví đã xóa";
+        Name = DeletedWalletName;
         Provider = null;
         ProviderAccountId = null;
+        AwaitingReconciliation = false;
         if (BalanceVnd < 0)
         {
             BalanceVnd = 0;
@@ -63,10 +103,13 @@ public sealed class SourceWallet
 
     public const long MaxBalanceVnd = 1_000_000_000_000_000L;
 
+    /// <summary>System label given to deleted source wallets; users cannot choose it as a wallet name.</summary>
+    public const string DeletedWalletName = "Ví đã xóa";
+
     public void Unlink(string accountId, long expectedBalance, DateTimeOffset now)
     {
         if (ArchivedAt.HasValue || DeletedAt.HasValue || Provider is null ||
-            ProviderAccountId != accountId || expectedBalance is < 0 or > MaxBalanceVnd)
+            !string.Equals(ProviderAccountId, accountId, StringComparison.OrdinalIgnoreCase) || expectedBalance is < 0 or > MaxBalanceVnd)
         {
             throw new LedgerRuleException("Đồng bộ và kiểm tra lại ví trước khi ngắt liên kết.");
         }
@@ -85,6 +128,7 @@ public sealed class SourceWallet
         LinkedAt = null;
         UnlinkedAt = now;
         AwaitingReconciliation = false;
+        ClearReconciliationHold();
         BalanceConfirmedAt = null;
         ExcludeBalanceUntil = null;
     }
@@ -103,7 +147,9 @@ public sealed class SourceWallet
         }
 
         SetProviderBalance(confirmedBalanceVnd, confirmedAt);
+        DeltaBaselineAt = confirmedAt.ToUniversalTime();
         AwaitingReconciliation = false;
+        ClearReconciliationHold();
         ExcludeBalanceUntil = null;
     }
 
@@ -126,7 +172,7 @@ public sealed class SourceWallet
             throw new LedgerRuleException("Chọn ví nguồn thủ công của bạn.");
         }
 
-        if (deltaVnd < -BalanceVnd || deltaVnd > long.MaxValue - BalanceVnd)
+        if ((decimal)BalanceVnd + deltaVnd is < 0 or > MaxBalanceVnd)
         {
             throw new LedgerRuleException("Số dư sau giao dịch không hợp lệ.");
         }
@@ -150,17 +196,27 @@ public sealed class SourceWallet
             throw new LedgerRuleException("Ví nguồn đã được liên kết.");
         }
 
-        if (initialBalanceVnd is < 0)
+        if (initialBalanceVnd is < 0 or > MaxBalanceVnd ||
+            (initialBalanceVnd ?? account.BalanceVnd) is < 0 or > MaxBalanceVnd)
         {
             throw new LedgerRuleException("Số dư ban đầu không hợp lệ.");
         }
 
         var effectiveLinkedAt = (linkedAt ?? account.AsOf).ToUniversalTime();
         Provider = provider;
+        if (IsDeltaProvider)
+        {
+            // SePay timestamps have second precision; other providers keep their exact link boundary.
+            effectiveLinkedAt = new DateTimeOffset(effectiveLinkedAt.Ticks - effectiveLinkedAt.Ticks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
+        }
+
         ProviderAccountId = account.Id;
         LinkedAt = effectiveLinkedAt;
         SourceType = sourceType;
         AwaitingReconciliation = false;
+        ClearReconciliationHold();
+        // Provider timestamps have second precision: include the entire first second of a new link.
+        DeltaBaselineAt = IsDeltaProvider ? effectiveLinkedAt.AddTicks(-1) : null;
 
         if (!IsDeltaProvider && account.HasAuthoritativeBalance)
         {
@@ -180,6 +236,12 @@ public sealed class SourceWallet
         }
 
         AwaitingReconciliation = true;
+        if (IsDeltaProvider)
+        {
+            RequiresManualDeltaConfirmation = true;
+            // Freeze the last confirmed money once; incomes during reconciliation cannot raise it.
+            ConfirmedBaselineVnd ??= Math.Max(0, BalanceVnd);
+        }
     }
 
     public void UpdateBalanceFromMovement(BankMovement movement)
@@ -229,12 +291,11 @@ public sealed class SourceWallet
         EnsureLinkedAccount(account.Id);
         if (IsDeltaProvider)
         {
-            if (BalanceConfirmedAt is not null && BalanceVnd >= 0)
+            // A provider snapshot contains no authoritative SePay balance and cannot confirm money.
+            if (DeltaBaselineAt is null)
             {
-                AwaitingReconciliation = false;
-                ExcludeBalanceUntil = null;
+                RequireReconciliation();
             }
-
             return;
         }
 
@@ -243,9 +304,9 @@ public sealed class SourceWallet
             return;
         }
 
-        if (BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt)
+        if ((BalanceConfirmedAt is null || account.AsOf >= BalanceConfirmedAt) &&
+            SetProviderBalance(account.BalanceVnd, account.AsOf))
         {
-            SetProviderBalance(account.BalanceVnd, account.AsOf);
             AwaitingReconciliation = false;
             ExcludeBalanceUntil = null;
         }
@@ -253,23 +314,39 @@ public sealed class SourceWallet
 
     private void ApplyDeltaMovement(BankMovement movement, DateTimeOffset occurredAt)
     {
+        // Legacy rows have no reliable manual cutoff. Record history, then require a new owner baseline.
+        if (DeltaBaselineAt is not { } baseline)
+        {
+            RequireReconciliation();
+            RecordUnappliedMovement(movement);
+            return;
+        }
+
+        if (occurredAt <= baseline)
+        {
+            return;
+        }
+
+        if (RequiresManualDeltaConfirmation || AwaitingReconciliation)
+        {
+            RecordUnappliedMovement(movement);
+            return;
+        }
+
         var delta = movement.IsExpense ? -movement.AmountVnd : movement.AmountVnd;
         if (delta < 0 && BalanceVnd < -delta)
         {
             BalanceVnd = 0;
             BalanceConfirmedAt = null;
-            ExcludeBalanceUntil = DateTimeOffset.MaxValue;
             RequireReconciliation();
             return;
         }
-        else if (delta > 0 && delta > long.MaxValue - BalanceVnd)
+        else if (delta > 0 && (decimal)BalanceVnd + delta > MaxBalanceVnd)
         {
-            throw new LedgerRuleException("Số dư sau giao dịch không hợp lệ.");
+            RequireReconciliation();
+            return;
         }
-        else if (!AwaitingReconciliation || BalanceConfirmedAt is not null)
-        {
-            BalanceVnd += delta;
-        }
+        BalanceVnd += delta;
 
         if (BalanceConfirmedAt is not null && occurredAt > BalanceConfirmedAt)
         {
@@ -279,16 +356,23 @@ public sealed class SourceWallet
 
     private void EnsureLinkedAccount(string accountId)
     {
-        if (Provider is null || ProviderAccountId != accountId)
+        if (Provider is null || !string.Equals(ProviderAccountId, accountId, StringComparison.OrdinalIgnoreCase))
         {
             throw new LedgerRuleException("Chọn tài khoản đã liên kết.");
         }
     }
 
-    private void SetProviderBalance(long balanceVnd, DateTimeOffset confirmedAt)
+    /// <summary>Sets a valid provider balance, keeping reconciliation required when the snapshot is out of bounds.</summary>
+    private bool SetProviderBalance(long balanceVnd, DateTimeOffset confirmedAt)
     {
+        if (balanceVnd is < 0 or > MaxBalanceVnd)
+        {
+            RequireReconciliation();
+            return false;
+        }
         BalanceVnd = balanceVnd;
         BalanceConfirmedAt = confirmedAt.ToUniversalTime();
+        return true;
     }
 }
 
@@ -384,11 +468,8 @@ public sealed class LedgerEntry
             OccurredAt = occurredAt.Value.ToUniversalTime();
         }
 
-        if (note is not null)
-        {
-            Note = note;
-        }
-
+        // Goal-expense edits submit the full form, so a null note clears the previous note.
+        Note = note;
         AmountVnd = amount;
     }
 
@@ -406,7 +487,7 @@ public sealed class LedgerEntry
         IsClassified = true;
     }
 
-    public bool Classify(Guid? purposeId, bool purposeIsActive)
+    public bool Classify(Guid? purposeId, bool purposeIsActive, string? note = null)
     {
         if (ProviderEventId is null || TransferId.HasValue || GoalId.HasValue || IsExpense != purposeId.HasValue)
         {
@@ -429,6 +510,10 @@ public sealed class LedgerEntry
         }
 
         PurposeWalletId = purposeId;
+        if (!IsExpense && note is not null)
+        {
+            Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        }
         IsClassified = true;
         return true;
     }
@@ -438,6 +523,12 @@ public sealed class LedgerEntry
         if (TransferId.HasValue || GoalId.HasValue)
         {
             throw new LedgerRuleException("Giao dịch đã thuộc một cặp chuyển nội bộ hoặc đã gắn mục tiêu.");
+        }
+
+        // FR-2-08: classification of a synced movement is one-way and cannot be rewritten into a transfer.
+        if (ProviderEventId is not null && IsClassified)
+        {
+            throw new LedgerRuleException("Giao dịch đồng bộ đã phân loại không thể ghép thành chuyển nội bộ.");
         }
 
         TransferId = transferId;

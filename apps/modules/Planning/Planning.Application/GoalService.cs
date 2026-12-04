@@ -28,6 +28,14 @@ public sealed class GoalService(
     public Task<long> ReservedAsync(Guid userId, CancellationToken ct = default) =>
         store.SumReservedGoalsAsync(userId, ct);
 
+    /// <summary>Computes net deposits after a period's automatic grant, excluding that grant even when timestamps tie.</summary>
+    internal Task<decimal> NetSavingsAfterGrantAsync(PeriodSummary period, AutomaticGrantSummary grant, CancellationToken ct)
+    {
+        var start = Pumo.Shared.BusinessCalendar.StartOfDayUtc(period.StartOn);
+        var end = Pumo.Shared.BusinessCalendar.StartOfDayUtc(period.EndOnExclusive);
+        return store.SumGoalMovementsAsync(grant.TargetId, grant.CreatedAt > start ? grant.CreatedAt : start, end, grant.Id, ct);
+    }
+
     /// <summary>Creates a new savings goal after validating its name, target amount and appearance.</summary>
     public async Task<GoalSummary> CreateAsync(
         Guid userId,
@@ -176,6 +184,7 @@ public sealed class GoalService(
         }
 
         await store.SaveChangesAsync(ct);
+        events.Publish(new GoalClosedEvent(userId, id));
         events.Publish(new FinancialStateChangedEvent(userId));
         return Describe(goal);
     }

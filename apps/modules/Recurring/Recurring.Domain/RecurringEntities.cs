@@ -203,6 +203,10 @@ public sealed class Schedule
         Status = status;
         return true;
     }
+
+    public void ClearExpectedSource() => ExpectedSourceId = null;
+
+    public void ClearRequiredGoal() => RequiredGoalId = null;
 }
 
 /// <summary>Generated recurring occurrence awaiting confirmation, reconciliation or skip.</summary>
@@ -233,7 +237,30 @@ public sealed class Occurrence
         TransactionId = transactionId;
     }
 
-    public void UndoConfirmation() => TransactionId = null;
+    public void UndoConfirmation()
+    {
+        if (IsSkipped || !TransactionId.HasValue)
+        {
+            throw new RecurringRuleException("Kỳ định kỳ chưa ở trạng thái đã xác nhận.");
+        }
+
+        TransactionId = null;
+    }
+
+    public void DropRequiredGoal()
+    {
+        if (IsSkipped || TransactionId.HasValue)
+        {
+            throw new RecurringRuleException("Kỳ đã được xử lý.");
+        }
+
+        if (!RequiredGoalId.HasValue)
+        {
+            throw new RecurringRuleException("Kỳ không có mục tiêu bắt buộc.");
+        }
+
+        RequiredGoalId = null;
+    }
 
     public void Skip()
     {

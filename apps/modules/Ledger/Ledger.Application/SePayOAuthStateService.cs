@@ -68,6 +68,7 @@ public sealed class SePayOAuthStateService
     {
         if (string.IsNullOrWhiteSpace(redirectUri) ||
             !Uri.TryCreate(redirectUri.Trim(), UriKind.Absolute, out var uri) ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
             !string.IsNullOrEmpty(uri.Query) ||
             !string.IsNullOrEmpty(uri.Fragment))
         {
@@ -89,8 +90,8 @@ public sealed class SePayOAuthStateService
 
         var origin = uri.GetLeftPart(UriPartial.Authority);
         var isWebCallbackPath =
-            uri.AbsolutePath.EndsWith("/sepay-callback.html", StringComparison.OrdinalIgnoreCase) ||
-            uri.AbsolutePath.EndsWith("/sepay-callback", StringComparison.OrdinalIgnoreCase);
+            new[] { "/sepay-callback.html", "/sepay-callback", "/Pumo/sepay-callback.html", "/Pumo/sepay-callback" }
+                .Contains(uri.AbsolutePath, StringComparer.OrdinalIgnoreCase);
         if (isWebCallbackPath &&
             (_allowedOrigins.Contains(origin) || (_isDevelopment && NetworkOriginRules.IsLoopbackOrPrivateLan(uri))))
         {

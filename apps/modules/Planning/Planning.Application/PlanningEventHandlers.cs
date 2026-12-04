@@ -27,26 +27,38 @@ public sealed class FinancialNotificationEventHandler(
         }
 
         var today = BusinessCalendar.Today(clock);
+        var requests = new List<NotificationRequest>();
+        await ResolveClosedPeriodNoticesAsync(userId, today, requests, ct);
         var openPeriods = await planning.ListOpenPeriodsAsync(userId, today, ct);
         if (openPeriods.Count == 0)
         {
+            if (requests.Count > 0)
+            {
+                await notifications.PublishBatchAsync(userId, requests, ct);
+            }
+
             return;
         }
 
         var reserved = await goals.ReservedAsync(userId, ct);
-        var requests = new List<NotificationRequest>();
+        // BUG-13 (#118): a paused purpose has its unspent budget reclaimed, so spent == allocated is expected
+        // and must not raise budget threshold alerts.
+        var pausedPurposes = (await ledgerQueries.ListPurposeWalletsAsync(userId, ct))
+            .Where(p => !p.IsActive).Select(p => p.Id).ToHashSet();
         foreach (var period in openPeriods)
         {
             var snapshot = await ledgerQueries.GetPeriodSnapshotAsync(userId, period.StartOn, period.EndOnExclusive, ct);
             var budget = await planning.SummarizeAsync(period, snapshot.ConfirmedBalanceVnd, reserved, snapshot.PurposeSpending, ct);
+            await AddAllocationShortfallStateAsync(userId, period, budget, pausedPurposes, requests, ct);
 
             foreach (var item in budget.Lines)
             {
                 var name = snapshot.PurposeNames.GetValueOrDefault(item.PurposeId, "Ví mục đích");
-                var near = item.AllocatedVnd > 0 &&
+                var paused = pausedPurposes.Contains(item.PurposeId);
+                var near = !paused && item.AllocatedVnd > 0 &&
                            (decimal)item.SpentVnd / item.AllocatedVnd >= 0.8m &&
                            item.SpentVnd < item.AllocatedVnd;
-                var exceeded = item.SpentVnd > 0 && item.SpentVnd >= item.AllocatedVnd;
+                var exceeded = !paused && item.SpentVnd > 0 && item.SpentVnd >= item.AllocatedVnd;
 
                 requests.Add(new NotificationRequest(
                     userId,
@@ -81,6 +93,126 @@ public sealed class FinancialNotificationEventHandler(
         }
 
         await notifications.PublishBatchAsync(userId, requests, ct);
+    }
+
+    /// <summary>
+    /// BUG-13 (#118): keeps the start-of-period shortfall notice active only while an automatic grant that fell
+    /// short is still not covered (purpose allocation below plan, or an active goal still needing money).
+    /// </summary>
+    private async Task AddAllocationShortfallStateAsync(
+        Guid userId,
+        PeriodSummary period,
+        BudgetSummary budget,
+        HashSet<Guid> pausedPurposes,
+        List<NotificationRequest> requests,
+        CancellationToken ct)
+    {
+        var shortGrants = (await planning.AutomaticHistoryAsync(userId, period.Id, ct))
+            .Where(g => g.GrantedVnd < g.PlannedVnd)
+            .ToArray();
+        if (shortGrants.Length == 0)
+        {
+            return;
+        }
+
+        var allocated = budget.Lines.ToDictionary(l => l.PurposeId, l => l.AllocatedVnd);
+        var activeGoalCode = GoalStatusCodes.Format(GoalStatus.Active);
+        var goalList = (await goals.ListAsync(userId, ct)).ToDictionary(g => g.Id);
+        Int128 remainingMissing = 0;
+        foreach (var grant in shortGrants)
+        {
+            if (grant.TargetType == "purpose")
+            {
+                if (!pausedPurposes.Contains(grant.TargetId))
+                {
+                    remainingMissing += Int128.Max(0, (Int128)grant.PlannedVnd - allocated.GetValueOrDefault(grant.TargetId));
+                }
+                continue;
+            }
+
+            if (goalList.TryGetValue(grant.TargetId, out var goal) && goal.Status == activeGoalCode)
+            {
+                var remainingNeed = Int128.Max(0, (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd);
+                var netDeposits = await goals.NetSavingsAfterGrantAsync(period, grant, ct);
+                var missing = (Int128)grant.PlannedVnd - grant.GrantedVnd - (Int128)netDeposits;
+                remainingMissing += Int128.Max(0, Int128.Min(missing, remainingNeed));
+            }
+        }
+
+        requests.Add(new NotificationRequest(
+            userId,
+            NotificationKinds.AllocationShortfall,
+            $"allocation:{period.Id}",
+            "Phân bổ đầu kỳ thiếu tiền",
+            $"Kỳ này còn thiếu {remainingMissing:N0} đ so với kế hoạch.",
+            "budget-period",
+            period.Id,
+            remainingMissing > 0));
+    }
+
+    /// <summary>BUG-13 (#118): closes funds, allocation and budget threshold notices of periods that already ended.</summary>
+    private async Task ResolveClosedPeriodNoticesAsync(
+        Guid userId,
+        DateOnly today,
+        List<NotificationRequest> requests,
+        CancellationToken ct)
+    {
+        // Only recently closed periods can still hold active notices; older ones were resolved by earlier events.
+        var closed = (await planning.ListPeriodsAsync(userId, ct))
+            .Where(p => p.EndOnExclusive <= today && p.EndOnExclusive > today.AddDays(-62));
+        foreach (var period in closed)
+        {
+            requests.Add(Resolved(userId, NotificationKinds.FundsShortfall, $"funds:{period.Id}", "budget-period", period.Id));
+            requests.Add(Resolved(userId, NotificationKinds.AllocationShortfall, $"allocation:{period.Id}", "budget-period", period.Id));
+            var purposeIds = (await planning.HistoryAsync(userId, period.Id, ct)).Select(a => a.PurposeId).Distinct();
+            foreach (var purposeId in purposeIds)
+            {
+                requests.Add(Resolved(userId, NotificationKinds.BudgetNear, $"budget:{period.Id}:{purposeId}:near", "purpose", purposeId));
+                requests.Add(Resolved(userId, NotificationKinds.BudgetExceeded, $"budget:{period.Id}:{purposeId}:exceeded", "purpose", purposeId));
+            }
+        }
+    }
+
+    private static NotificationRequest Resolved(Guid userId, string kind, string key, string targetType, Guid targetId) =>
+        new(userId, kind, key, "", "", targetType, targetId, false);
+}
+
+/// <summary>
+/// BUG-13 (#118): returns budget left on a paused purpose wallet (for example after its spending was deleted or
+/// reduced) to free funds, so a paused wallet never keeps RemainingVnd &gt; 0.
+/// </summary>
+public sealed class ReclaimPausedPurposeRemainderHandler(
+    PlanningService planning,
+    GoalService goals,
+    ILedgerQueryFacade ledgerQueries,
+    TimeProvider clock) : IIntegrationEventHandler<FinancialStateChangedEvent>
+{
+    /// <summary>Reclaims the remaining allocation of every paused purpose wallet in the open period.</summary>
+    public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
+    {
+        var userId = integrationEvent.UserId;
+        var today = BusinessCalendar.Today(clock);
+        var openPeriod = (await planning.ListOpenPeriodsAsync(userId, today, ct)).FirstOrDefault();
+        if (openPeriod is null)
+        {
+            return;
+        }
+
+        var paused = (await ledgerQueries.ListPurposeWalletsAsync(userId, ct))
+            .Where(p => !p.IsActive).Select(p => p.Id).ToHashSet();
+        if (paused.Count == 0)
+        {
+            return;
+        }
+
+        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
+        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
+        var reserved = await goals.ReservedAsync(userId, ct);
+        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        foreach (var line in budget.Lines.Where(l => paused.Contains(l.PurposeId) && l.RemainingVnd > 0))
+        {
+            await planning.ChangeAllocationAsync(budget, Guid.NewGuid(), line.PurposeId, null, line.RemainingVnd, ct);
+        }
     }
 }
 
@@ -156,9 +288,13 @@ public sealed class RebalanceOnSourceArchive(
 
         var plan = await planning.GetPlanAsync(owner, today, ct);
         var priorities = plan?.Items.ToDictionary(x => x.TargetId, x => x.Priority) ?? [];
+        // BUG-19 (#118): equal priorities keep the plan's array order; only items outside the plan fall back to Id.
+        var planOrder = plan?.Items.Select((x, index) => (x.TargetId, index)).ToDictionary(x => x.TargetId, x => x.index) ?? [];
         var reservations = saved.Where(x => x.SavedVnd > 0).Select(x => (x.Id, Amount: x.SavedVnd, Goal: true))
             .Concat((budget?.Lines ?? []).Where(x => x.RemainingVnd > 0).Select(x => (Id: x.PurposeId, Amount: x.RemainingVnd, Goal: false)))
-            .OrderBy(x => priorities.GetValueOrDefault(x.Id, int.MaxValue)).ThenBy(x => x.Id);
+            .OrderBy(x => priorities.GetValueOrDefault(x.Id, int.MaxValue))
+            .ThenBy(x => planOrder.GetValueOrDefault(x.Id, int.MaxValue))
+            .ThenBy(x => x.Id);
         foreach (var item in reservations)
         {
             var keep = Math.Min(item.Amount, Math.Max(0, balance));

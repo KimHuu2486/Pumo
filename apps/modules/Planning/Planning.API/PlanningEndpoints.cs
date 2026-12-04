@@ -15,7 +15,8 @@ public static class PlanningEndpoints
     {
         var routes = app.MapGroup("/api/v1/planning")
             .WithTags("Ngân sách")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+            .RequireRateLimiting("authenticated-api");
 
         MapBudgets(routes);
         MapGoals(routes);

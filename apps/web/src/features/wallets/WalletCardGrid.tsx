@@ -19,6 +19,7 @@ import type {
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
 import { Sparkline } from '../../components/Sparkline';
+import { SePayReconcileForm } from './SePayReconcileForm';
 import { sourceTypeLabel, walletIcon } from './wallet-helpers';
 import { getSourceDailyBalances } from './wallet-series';
 import type { Dialog, Wallet, WalletSection } from './wallet-types';
@@ -43,6 +44,10 @@ export interface WalletCardGridProps {
     action: 'archive' | 'pause' | 'resume' | 'restore',
   ) => void;
   onSyncSource: (source: LedgerSource) => Promise<void>;
+  onConfirmSePayBalance: (
+    source: LedgerSource,
+    confirmedBalanceVnd: number,
+  ) => Promise<void>;
   onUnlinkSource: (command: FinanceCommand) => void;
 }
 
@@ -63,6 +68,7 @@ export function WalletCardGrid({
   onOpenDialog,
   onTriggerLifecycle,
   onSyncSource,
+  onConfirmSePayBalance,
   onUnlinkSource,
 }: WalletCardGridProps): JSX.Element {
   /** Handles source card for the current view.
@@ -190,6 +196,20 @@ export function WalletCardGrid({
           </p>
         )}
 
+        {source.mode === 'linked' &&
+          source.provider === 'sepay' &&
+          source.awaitingReconciliation && (
+            <SePayReconcileForm
+              source={source}
+              pending={pending}
+              onConfirm={
+                /** Confirms the typed bank balance. @param value Confirmed balance in VND. @returns No value. */ (
+                  value,
+                ) => void onConfirmSePayBalance(source, value)
+              }
+            />
+          )}
+
         <div className="wallet-card-footer">
           {txCount > 0 && (
             <span className="wallet-tx-count">{txCount} giao dịch</span>
@@ -239,9 +259,12 @@ export function WalletCardGrid({
               <button
                 type="button"
                 className="secondary compact-button"
-                disabled={pending || source.awaitingReconciliation}
+                disabled={
+                  pending ||
+                  (source.awaitingReconciliation && source.provider !== 'sepay')
+                }
                 title={
-                  source.awaitingReconciliation
+                  source.awaitingReconciliation && source.provider !== 'sepay'
                     ? 'Đồng bộ thành công trước khi ngắt liên kết'
                     : undefined
                 }

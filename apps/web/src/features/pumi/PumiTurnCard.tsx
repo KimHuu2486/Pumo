@@ -119,7 +119,9 @@ export function PumiTurnCard({
                     </p>
                     {turn.status !== 'cancelled' &&
                       turn.result.draft.candidateSources &&
-                      turn.result.draft.candidateSources.length > 1 && (
+                      (turn.result.draft.candidateSources.length > 1 ||
+                        (!turn.result.draft.sourceId &&
+                          turn.result.draft.candidateSources.length > 0)) && (
                         <div className="phase2-actions">
                           {turn.result.draft.candidateSources.map(
                             /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (

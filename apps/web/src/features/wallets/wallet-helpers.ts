@@ -65,6 +65,9 @@ export function mapProviderAccount(
   };
 }
 
+/** Per-wallet balance ceiling shared with the .NET API (10^15 VND, BUG-17). */
+export const MAX_WALLET_VND = 1_000_000_000_000_000;
+
 /** Parses a non-negative whole-VND initial balance entered during wallet link initialization.
  * @param raw Raw text entered by the user.
  * @returns Non-negative integer VND or null when invalid.
@@ -74,7 +77,7 @@ export function parseInitialLinkBalance(raw: string): number | null {
   if (!cleaned) return null;
   if (!/^(?:\d+|[1-9]\d{0,2}(?:[.,]\d{3})+)$/.test(cleaned)) return null;
   const value = Number(cleaned.replaceAll('.', '').replaceAll(',', ''));
-  if (!Number.isSafeInteger(value) || value < 0 || value > 999_999_999_999) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_WALLET_VND) {
     return null;
   }
   return value;

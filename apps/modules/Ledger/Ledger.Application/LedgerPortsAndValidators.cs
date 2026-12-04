@@ -63,6 +63,16 @@ public interface ISePayOAuthClient
 /// <summary>Persistence port for source wallets, purpose wallets, ledger entries and financial aggregations.</summary>
 public interface ILedgerStore
 {
+    /// <summary>Persists an OAuth nonce and removes expired nonce records.</summary>
+    Task AddOAuthSessionAsync(SePayOAuthSession session, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Loads an OAuth nonce for consumption under the owner's bank-connection lock.</summary>
+    Task<SePayOAuthSession?> FindOAuthSessionAsync(string stateHash, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Deletes a consumed OAuth nonce.</summary>
+    Task RemoveOAuthSessionAsync(SePayOAuthSession session, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Checks a namespaced provider event across all wallets, including unlinked and deleted history.</summary>
+    Task<bool> OwnerProviderMovementExistsAsync(Guid owner, string provider, string eventId, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Batch checks namespaced provider events across all owner history, including unlinked and deleted wallets.</summary>
+    Task<HashSet<string>> FindExistingOwnerProviderEventIdsAsync(Guid owner, string provider, IReadOnlyCollection<string> providerEventIds, CancellationToken ct) => throw new NotSupportedException();
     Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct);
     Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct);
     Task AddBankConnectionAsync(BankConnection connection, CancellationToken ct);
@@ -105,10 +115,12 @@ public interface ILedgerStore
     Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
     Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct);
     Task<HashSet<string>> FindExistingProviderEventIdsAsync(Guid walletId, IReadOnlyCollection<string> providerEventIds, CancellationToken ct);
+    /// <summary>Loads all stored provider entries for one owner's wallet after a confirmation cutoff, including soft-deleted history.</summary>
+    Task<List<LedgerEntry>> ListStoredProviderEntriesAfterAsync(Guid userId, Guid walletId, DateTimeOffset after, CancellationToken ct) => throw new NotSupportedException();
     Task<bool> TransferIncomingLegExistsAsync(Guid userId, Guid transferId, Guid toWalletId, CancellationToken ct);
     Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct);
     Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct);
-    Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct);
+    Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct, bool? isClassified = null);
     Task<List<SpendingGroup>> AggregateScopedReportAsync(
         Guid userId,
         DateTimeOffset fromUtc,
@@ -159,6 +171,25 @@ internal sealed class SourceTypeValidator : TextInputValidator
             .Must(type => type is "cash" or "bank" or "ewallet")
             .WithMessage("Loại ví nguồn không hợp lệ.")
             .OverridePropertyName("SourceType");
+}
+
+/// <summary>Shared bounds for user-entered transaction timestamps (U206/U207: not after the current time).</summary>
+internal static class OccurredAtRules
+{
+    /// <summary>Earliest accepted transaction timestamp.</summary>
+    internal static readonly DateTimeOffset MinOccurredAt = new(1900, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Clock-skew allowance between the client device and the server.</summary>
+    internal static readonly TimeSpan FutureTolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>Rejects default, pre-1900 or future timestamps for manual ledger writes.</summary>
+    internal static void EnsureValid(DateTimeOffset occurredAt, DateTimeOffset now)
+    {
+        if (occurredAt == default || occurredAt < MinOccurredAt || occurredAt > now + FutureTolerance)
+        {
+            throw new LedgerRuleException("Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.");
+        }
+    }
 }
 
 internal sealed class ManualEntryInputValidator : AbstractValidator<ManualEntryInput>

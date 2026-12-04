@@ -36,7 +36,9 @@ import { TransactionHistory } from './TransactionHistory';
 import { TransferForm } from './TransferForm';
 import { WalletCardGrid } from './WalletCardGrid';
 import { WalletForm } from './WalletForm';
+import { reconcileSePayBalance } from './sepay-reconciliation';
 import {
+  MAX_WALLET_VND,
   dialogTitle,
   failureMessage,
   transactionIdFromQuery,
@@ -60,7 +62,7 @@ export function WalletManager({
   query,
   section = 'sources',
 }: ManagerProps): JSX.Element {
-  const { reload } = useWorkspace();
+  const { reload, token } = useWorkspace();
   const testTools = resolveDemoTools(apiMode, [location.search]);
   const [dialog, setDialog] = useState<Dialog | null>(
     /** Opens the link dialog immediately when a SePay OAuth redirect callback is pending. @returns Initial dialog state. */ () =>
@@ -373,6 +375,37 @@ export function WalletManager({
     setNotice('');
   }
 
+  /** Confirms the owner's real bank balance for a SePay wallet awaiting reconciliation (BUG-07).
+   * @param source SePay source wallet awaiting reconciliation.
+   * @param confirmedBalanceVnd Balance the owner read in the bank app.
+   * @returns Promise that settles when the operation finishes.
+   */
+  async function confirmSePayBalance(
+    source: LedgerSource,
+    confirmedBalanceVnd: number,
+  ): Promise<void> {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    setError('');
+    try {
+      setNotice(
+        await reconcileSePayBalance(
+          source,
+          confirmedBalanceVnd,
+          apiMode,
+          token,
+          dispatch,
+        ),
+      );
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
   /** Handles sync source for the current view.
    * @param source Source wallet.
    * @returns Promise that settles when the operation finishes.
@@ -479,6 +512,14 @@ export function WalletManager({
   }
 
   const selectedTransaction = currentDialog?.transaction;
+  // BUG-12 (#118): manual expenses of a completed or cancelled goal are read-only (FR-2-09, U211 4d).
+  const selectedGoalClosed =
+    Boolean(selectedTransaction?.goalId) &&
+    ledger.goals.some(
+      /** Checks whether the transaction's goal is no longer active. @param goal Savings goal. @returns Whether the goal is closed. */ (
+        goal,
+      ) => goal.id === selectedTransaction?.goalId && goal.status !== 'active',
+    );
   let mutable = false;
   if (selectedTransaction) {
     for (const source of ledger.sources) {
@@ -487,7 +528,8 @@ export function WalletManager({
           source.status === 'active' &&
           source.mode === 'manual' &&
           selectedTransaction.origin !== 'sync' &&
-          !(apiMode && selectedTransaction.internal);
+          !(apiMode && selectedTransaction.internal) &&
+          !selectedGoalClosed;
       }
     }
   }
@@ -696,6 +738,7 @@ export function WalletManager({
           onOpenDialog={openDialog}
           onTriggerLifecycle={triggerLifecycle}
           onSyncSource={syncSource}
+          onConfirmSePayBalance={confirmSePayBalance}
           onUnlinkSource={setReview}
         />
       )}
@@ -783,9 +826,11 @@ export function WalletManager({
               ) : (
                 <div className="phase2-list">
                   <p className="muted">
-                    {apiMode && selectedTransaction.internal
-                      ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
-                      : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
+                    {selectedGoalClosed
+                      ? 'Khoản chi thuộc mục tiêu đã đóng chỉ được phép xem.'
+                      : apiMode && selectedTransaction.internal
+                        ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
+                        : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
                   </p>
                   <p>
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
@@ -827,6 +872,7 @@ export function WalletManager({
                   <label>
                     Tên ví khi khôi phục
                     <input
+                      maxLength={100}
                       value={
                         review.name ??
                         ledger.sources.find(
@@ -842,6 +888,38 @@ export function WalletManager({
                         ) => setReview({ ...review, name: e.target.value })
                       }
                     />
+                  </label>
+                )}
+              {review.type === 'unlinkSource' &&
+                ledger.sources.some(
+                  /** Checks whether the wallet is a SePay wallet awaiting reconciliation. @param s Source wallet being considered. @returns Whether the entry matches. */ (
+                    s,
+                  ) =>
+                    s.id === review.walletId &&
+                    s.provider === 'sepay' &&
+                    s.awaitingReconciliation,
+                ) && (
+                  <label>
+                    Số dư mang sang ví thủ công (theo ứng dụng ngân hàng)
+                    <div className="money-input">
+                      <input
+                        inputMode="numeric"
+                        value={String(review.balance)}
+                        onChange={
+                          /** Updates the balance carried into the manual wallet. @param e Input change event. @returns No value. */ (
+                            e,
+                          ) =>
+                            setReview({
+                              ...review,
+                              balance: Math.min(
+                                Number(e.target.value.replace(/\D/g, '') || 0),
+                                MAX_WALLET_VND,
+                              ),
+                            })
+                        }
+                      />
+                      <span>₫</span>
+                    </div>
                   </label>
                 )}
               <ImpactPreview

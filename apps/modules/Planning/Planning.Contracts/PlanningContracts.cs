@@ -71,6 +71,12 @@ public interface IPlanningQueryFacade
     Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default);
 }
 
+/// <summary>
+/// Published when a savings goal is completed or cancelled (BUG-09, #118) so other modules, such as Recurring,
+/// can drop references that required the goal to stay active (U403 3d, U404 4b).
+/// </summary>
+public sealed record GoalClosedEvent(Guid UserId, Guid GoalId) : Pumo.BuildingBlocks.IIntegrationEvent;
+
 /// <summary>Write facade exposing goal expense recording to cross-module workflows.</summary>
 public interface IPlanningCommandFacade
 {

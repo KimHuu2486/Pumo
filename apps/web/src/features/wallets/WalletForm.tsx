@@ -129,7 +129,7 @@ export function WalletForm({
           name="name"
           autoFocus
           value={draft.name}
-          maxLength={80}
+          maxLength={apiMode ? 100 : 80}
           onChange={change}
           placeholder={
             kind === 'source'

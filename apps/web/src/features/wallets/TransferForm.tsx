@@ -1,7 +1,7 @@
 /** Purpose: Render the internal transfer form between active manual source wallets. */
 import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
-import { businessTime } from '../../app/data/api-client';
+import { apiMode, businessTime } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
@@ -143,7 +143,7 @@ export function TransferForm({
           id="transfer-note"
           name="note"
           value={draft.note}
-          maxLength={200}
+          maxLength={apiMode ? 500 : 200}
           onChange={change}
         />
       </Field>

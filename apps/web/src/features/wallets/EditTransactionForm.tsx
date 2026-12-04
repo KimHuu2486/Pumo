@@ -238,7 +238,7 @@ export function EditTransactionForm({
           id="edit-note"
           name="note"
           value={draft.note}
-          maxLength={200}
+          maxLength={apiMode ? 500 : 200}
           onChange={change}
         />
       </Field>

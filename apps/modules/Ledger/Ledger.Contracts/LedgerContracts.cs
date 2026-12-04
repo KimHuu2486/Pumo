@@ -118,6 +118,12 @@ public interface ILedgerCommandFacade
     Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct);
     Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand command, CancellationToken ct = default);
     Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default);
+    Task<EntrySummary> ClassifyInTransactionAsync(
+        Guid userId,
+        Guid entryId,
+        Guid? purposeId,
+        CancellationToken ct = default,
+        string? note = null);
     Task AdjustManualGoalExpenseInTransactionAsync(
         Guid userId,
         Guid entryId,

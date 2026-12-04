@@ -32,8 +32,11 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'MOCK_API_PORT=3101 node scripts/mock-api/server.mjs',
+      command: 'node scripts/mock-api/server.mjs',
       url: 'http://127.0.0.1:3101/health',
+      env: {
+        MOCK_API_PORT: '3101',
+      },
       reuseExistingServer: !process.env.CI,
     },
     {

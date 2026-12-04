@@ -91,6 +91,57 @@ export function parsePumiVietnameseText(text) {
   return { amountVnd, isExpense };
 }
 
+const FILLER_NOTE_PREFIX =
+  /(?<!\p{L})(?:hôm\s+nay|hôm\s+qua|hôm\s+kia|ngày|chi|mua|tiêu|thu|nhận)(?!\p{L})/giu;
+const FULL_DATE_TOKEN = /\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b/g;
+const SHORT_DATE_TOKEN = /(?<!\d)\d{1,2}[/-]\d{1,2}(?![/\-\d])/g;
+const NOTE_MAX_LENGTH = 200;
+const UNRECOGNIZED_TRANSACTION_MSG =
+  'Pumi chưa nhận ra giao dịch trong câu này. Hãy nêu số tiền hoặc nhập thủ công.';
+
+/** Extracts the occurred date and cleaned note from a text draft, matching TransactionTextParser.ParseDetails.
+ * @param text Trimmed user prompt text.
+ * @param today Current business date YYYY-MM-DD.
+ * @returns `{ occurredDate, note }` where occurredDate is clamped to today and null when the text names no date.
+ */
+export function parsePumiTextDetails(text, today) {
+  const defaultYear = Number(today.slice(0, 4));
+  const fullMatch = text.match(new RegExp(FULL_DATE_TOKEN.source));
+  const shortMatch = text.match(new RegExp(SHORT_DATE_TOKEN.source));
+  const lower = text.toLowerCase();
+  let occurredDate =
+    (fullMatch && parseDateTokenMock(fullMatch[0], defaultYear)) ||
+    (shortMatch && parseDateTokenMock(shortMatch[0], defaultYear)) ||
+    null;
+  if (!occurredDate) {
+    const offsetDays = lower.includes('hôm kia')
+      ? -2
+      : lower.includes('hôm qua')
+        ? -1
+        : lower.includes('hôm nay')
+          ? 0
+          : null;
+    if (offsetDays !== null) {
+      const base = new Date(`${today}T00:00:00Z`);
+      base.setUTCDate(base.getUTCDate() + offsetDays);
+      occurredDate = base.toISOString().slice(0, 10);
+    }
+  }
+  if (occurredDate && occurredDate > today) occurredDate = today;
+
+  const trimmed = text.trim();
+  const cleaned = trimmed
+    .replace(FILLER_NOTE_PREFIX, ' ')
+    .replace(new RegExp(AMOUNT_WITH_UNIT.source, 'giu'), ' ')
+    .replace(new RegExp(PLAIN_VND_AMOUNT.source, 'gu'), ' ')
+    .replace(FULL_DATE_TOKEN, ' ')
+    .replace(SHORT_DATE_TOKEN, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[ ,.\-:]+|[ ,.\-:]+$/g, '');
+  const note = (cleaned.trim() ? cleaned : trimmed).slice(0, NOTE_MAX_LENGTH);
+  return { occurredDate, note };
+}
+
 /** Projects an internal Pumi draft record to DraftSummary DTO.
  * @param draft Internal draft object.
  * @returns Public DraftSummary DTO.
@@ -1865,16 +1916,30 @@ export async function handlePumiRoutes(store, req, res, url) {
       throw domainError('Bạn đã dùng hết 15 lượt trợ lý Pumi hôm nay.');
     }
 
-    const recognized = isReceipt
-      ? {
-          imageHash,
-          amountVnd: 45_000,
-          isExpense: null,
-          receiptDate: today,
-          merchant: 'Hóa đơn mẫu',
-          expiresAt: new Date(store.nowMs() + RECEIPT_TTL_MS).toISOString(),
-        }
-      : { text, ...parsePumiVietnameseText(text) };
+    let recognized;
+    if (isReceipt) {
+      recognized = {
+        imageHash,
+        amountVnd: 45_000,
+        isExpense: null,
+        receiptDate: today,
+        merchant: 'Hóa đơn mẫu',
+        expiresAt: new Date(store.nowMs() + RECEIPT_TTL_MS).toISOString(),
+      };
+    } else {
+      if (INTERNAL_TRANSFER_PHRASE.test(norm(text))) {
+        throw domainError(INTERNAL_TRANSFER_CLARIFY_MSG);
+      }
+      const parsed = parsePumiVietnameseText(text);
+      if (parsed.amountVnd === null && parsed.isExpense === null) {
+        throw domainError(UNRECOGNIZED_TRANSACTION_MSG);
+      }
+      recognized = {
+        text,
+        ...parsed,
+        ...parsePumiTextDetails(text, today),
+      };
+    }
     const draft = {
       id: crypto.randomUUID(),
       requestId: body.requestId,
