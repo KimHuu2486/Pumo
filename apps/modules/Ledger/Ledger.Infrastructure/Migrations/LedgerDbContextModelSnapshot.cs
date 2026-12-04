@@ -128,6 +128,8 @@ namespace Pumo.Ledger.Migrations
 
                     b.HasIndex("UserId", "CreatedAt");
 
+                    b.HasIndex("UserId", "ProviderEventId");
+
                     b.HasIndex("UserId", "PurposeWalletId");
 
                     b.HasIndex("UserId", "RequestId")

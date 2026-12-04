@@ -20,6 +20,53 @@ namespace Pumo.Api.Tests;
 /// <summary>Verifies Ledger workflows and connection behavior covered by LinkedWalletApiTests.</summary>
 public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
 {
+    /// <summary>Executes case-insensitive account lookups and owner event batches against PostgreSQL, including deleted history.</summary>
+    [PostgresFact]
+    public async Task SePayAccountLookups_IgnoreCase_AndOwnerEventBatchPreservesDeletedHistory()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var bank = sp.GetRequiredService<BankSynchronization>();
+        var store = sp.GetRequiredService<ILedgerStore>();
+        var db = sp.GetRequiredService<LedgerDbContext>();
+        var owner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var at = clock.GetUtcNow().AddHours(-1);
+        var account = new LinkedAccount($"VA-{owner:N}", "VA", 0, at, false);
+        var linked = await bank.LinkAsync(owner, "sepay", account, initialBalanceVnd: 100_000);
+        var lower = account.Id.ToLowerInvariant();
+        Assert.Equal(owner, await store.FindOwnerByLinkedAccountAsync("sepay", lower, default));
+        Assert.Equal(linked.Id, (await store.FindLinkedWalletByAccountAsync("sepay", lower, default))!.Id);
+        Assert.Contains(lower, await store.FindLinkedAccountIdsAsync("sepay", [lower], default));
+        Assert.True(await store.LinkedAccountOrNameExistsAsync("sepay", lower, other, "OTHER", null, default));
+        await Assert.ThrowsAsync<LedgerRuleException>(() => bank.LinkAsync(other, "sepay", account with { Id = lower }, initialBalanceVnd: 0));
+        await bank.ApplyMovementAsync("sepay", new BankMovement("sepay:case", lower, 10_000, false, 0,
+            clock.GetUtcNow().AddSeconds(1), null, false));
+        await bank.SynchronizeAsync(owner, linked.Id, "sepay", new ReconciliationGateway(account with { Id = lower }), default);
+        var wallet = await db.SourceWallets.SingleAsync(x => x.Id == linked.Id);
+        Assert.Equal(110_000, wallet.BalanceVnd);
+        // The prefix preserves event identity after the wallet is unlinked and its history is soft deleted.
+        wallet.Unlink(lower, 110_000, clock.GetUtcNow());
+        var entry = await db.Entries.SingleAsync(x => x.SourceWalletId == wallet.Id);
+        entry.Remove();
+        await db.SaveChangesAsync();
+        Assert.Contains("sepay:case", await store.FindExistingOwnerProviderEventIdsAsync(owner, "sepay", ["sepay:case", "absent"], default));
+        Assert.Empty(await store.FindExistingOwnerProviderEventIdsAsync(other, "sepay", ["sepay:case"], default));
+        // PostgreSQL stores timestamps at microsecond precision, so move the cutoff back by a full microsecond.
+        Assert.Equal(entry.Id, Assert.Single(await store.ListStoredProviderEntriesAfterAsync(
+            owner, wallet.Id, entry.OccurredAt.AddTicks(-10), default)).Id);
+        Assert.Empty(await store.ListStoredProviderEntriesAfterAsync(owner, wallet.Id, entry.OccurredAt, default));
+        Assert.Empty(await store.ListStoredProviderEntriesAfterAsync(other, wallet.Id, at, default));
+        Assert.Empty(await store.ListStoredProviderEntriesAfterAsync(owner, Guid.NewGuid(), at, default));
+        // A later manual entry must not be replayed as a synchronized provider movement.
+        db.Entries.Add(new LedgerEntry(1, entry.OccurredAt.AddSeconds(1), null)
+        {
+            Id = Guid.NewGuid(), UserId = owner, SourceWalletId = wallet.Id, CreatedAt = clock.GetUtcNow()
+        });
+        await db.SaveChangesAsync();
+        Assert.Single(await store.ListStoredProviderEntriesAfterAsync(owner, wallet.Id, at, default));
+    }
+
     /// <summary>Verifies manual transaction on linked wallet is rejected without changing ledger.</summary>
     /// <returns>A task that completes after checking the workflow.</returns>
     [PostgresFact]
@@ -248,6 +295,11 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
 
         // Same transition DisconnectAsync performs: the wallet must keep counting its last confirmed money.
         var entity = await db.SourceWallets.SingleAsync(x => x.Id == linked.Id);
+        var confirmedAt = entity.BalanceConfirmedAt;
+        var planning = sp.GetRequiredService<PlanningWorkflow>();
+        var food = await wallets.CreatePurposeAsync(owner, "Food");
+        var period = await planning.CreatePeriodAsync(owner, BusinessCalendar.Today(clock), "weekly");
+        await planning.ChangeAllocationAsync(owner, period.Id, Guid.NewGuid(), null, food.Id, 1_000_000);
         entity.RequireReconciliation();
         await db.SaveChangesAsync();
         Assert.Equal(1_000_000, await ledger.GetConfirmedBalanceAsync(owner));
@@ -256,10 +308,17 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
             clock.GetUtcNow().AddMinutes(1), null, false));
         Assert.Equal(1_000_000, await ledger.GetConfirmedBalanceAsync(owner));
 
-        // Spending still applies: 1.300.000 - 600.000 = 700.000 is below the frozen 1.000.000.
+        // Unconfirmed income cannot offset the expense against the frozen 1.000.000.
         await bank.ApplyMovementAsync("sepay", new BankMovement("freeze-out", account.Id, 600_000, true, 0,
             clock.GetUtcNow().AddMinutes(2), null, false));
-        Assert.Equal(700_000, await ledger.GetConfirmedBalanceAsync(owner));
+        Assert.Equal(400_000, await ledger.GetConfirmedBalanceAsync(owner));
+        Assert.Equal(1_000_000, entity.BalanceVnd);
+        Assert.Equal(confirmedAt, entity.BalanceConfirmedAt);
+        var expense = await db.Entries.SingleAsync(x => x.SourceWalletId == linked.Id && x.IsExpense);
+        await ledger.ClassifyAsync(owner, expense.Id, food.Id);
+        var budget = await planning.ReadBudgetAsync(owner, period.Id);
+        Assert.Equal(400_000, budget.ConfirmedBalanceVnd);
+        Assert.Equal(0, budget.AvailableVnd);
         Assert.True((await wallets.ListWalletsAsync(owner)).Single(x => x.Id == linked.Id).AwaitingReconciliation);
 
         await wallets.UpdateSourceAsync(owner, linked.Id, null, null, null, null, confirmedBalanceVnd: 1_050_000);
@@ -442,6 +501,17 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
                 n.Kind == NotificationKinds.SyncError && n.TargetId == linked.Id && n.ConditionActive);
             if (reason == "delete") Assert.NotNull(archived.DeletedAt);
         }
+
+        // A healthy restored authoritative wallet must never create an unread sync-error notice.
+        var healthyOwner = Guid.NewGuid();
+        var healthyAccount = new LinkedAccount($"healthy-{healthyOwner}", "Healthy", 100_000, clock.GetUtcNow());
+        var healthy = await bank.LinkAsync(healthyOwner, "xepay", healthyAccount);
+        await wallets.ArchiveAsync(healthyOwner, healthy.Id, default);
+        var restoredHealthy = await bank.RestoreAndSyncAsync(healthyOwner, healthy.Id, null,
+            sp.GetRequiredService<SePayConnectionService>(), new ReconciliationGateway(healthyAccount));
+        Assert.False(restoredHealthy.AwaitingReconciliation);
+        Assert.DoesNotContain(await notifications.ListAsync(healthyOwner, 100, 0), n =>
+            n.Kind == NotificationKinds.SyncError && n.TargetId == healthy.Id);
 
         // Expiry must wait for the same owner lock and recheck eligibility after the concurrent write.
         var expiryOwner = Guid.NewGuid();

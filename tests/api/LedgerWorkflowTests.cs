@@ -30,6 +30,19 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         var wallet = await bank.LinkAsync(owner, "sepay", new LinkedAccount("valid", "Valid", 0, at, false),
             initialBalanceVnd: SourceWallet.MaxBalanceVnd);
         Assert.Equal(SourceWallet.MaxBalanceVnd, wallet.BalanceVnd);
+        foreach (var snapshotBalance in new[] { -1L, SourceWallet.MaxBalanceVnd + 1, long.MaxValue, SourceWallet.MaxBalanceVnd })
+        {
+            var source = new SourceWallet();
+            source.Link("xepay", new LinkedAccount("ceiling", "Ceiling", 100, at), "bank", at);
+            source.RequireReconciliation();
+            source.ExcludeBalanceUntil = DateTimeOffset.MaxValue;
+            source.ReconcileBalance(new LinkedAccount("CEILING", "Ceiling", snapshotBalance, at.AddMinutes(1)));
+            var valid = snapshotBalance == SourceWallet.MaxBalanceVnd;
+            Assert.Equal(!valid, source.AwaitingReconciliation);
+            Assert.Equal(valid ? snapshotBalance : 100, source.BalanceVnd);
+            Assert.Equal(valid ? at.AddMinutes(1) : at, source.BalanceConfirmedAt);
+            Assert.Equal(valid ? (DateTimeOffset?)null : DateTimeOffset.MaxValue, source.ExcludeBalanceUntil);
+        }
         var manual = new SourceWallet();
         manual.ApplyManualBalanceChange(SourceWallet.MaxBalanceVnd);
         Assert.Throws<LedgerRuleException>(() => manual.ApplyManualBalanceChange(1));

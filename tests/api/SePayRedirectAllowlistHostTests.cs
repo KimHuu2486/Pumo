@@ -95,6 +95,8 @@ public sealed class SePayRedirectAllowlistHostTests
         Assert.Equal(HttpStatusCode.BadRequest, validSecret.StatusCode);
         using var limited = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{owner}", new { });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        using var otherOwner = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{Guid.NewGuid()}", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, otherOwner.StatusCode);
     }
 
     /// <summary>Verifies configured web origins and explicit callback URIs can start OAuth while unlisted origins remain rejected.</summary>

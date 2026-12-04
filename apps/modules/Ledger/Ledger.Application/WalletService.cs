@@ -226,7 +226,7 @@ public sealed class WalletService(
         }, ct: ct);
 
     /// <summary>Restores an archived wallet within thirty days and requires reconciliation for linked balances.</summary>
-    public Task<WalletSummary> RestoreAsync(Guid owner, Guid id, string? name, CancellationToken ct) =>
+    public Task<WalletSummary> RestoreAsync(Guid owner, Guid id, string? name, CancellationToken ct, bool publishReconciliationNotice = true) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(owner, AdvisoryLockNamespaces.Owner, token);
@@ -251,7 +251,7 @@ public sealed class WalletService(
                 wallet.ExcludeBalanceUntil = await calendar.CurrentPeriodEndAsync(owner, token) ?? DateTimeOffset.MaxValue;
             }
             await store.SaveChangesAsync(token);
-            if (wallet.AwaitingReconciliation && notices is not null)
+            if (publishReconciliationNotice && wallet.AwaitingReconciliation && notices is not null)
             {
                 await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
             }

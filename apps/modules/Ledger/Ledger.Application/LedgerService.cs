@@ -106,6 +106,8 @@ public sealed class LedgerService(
             var purposeIsActive = purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, token);
             if (note?.Length > 500)
                 throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
+            if (note is not null && note.Contains('\0'))
+                throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
             if (!entry.Classify(purposeId, purposeIsActive, note))
             {
                 return Describe(entry);

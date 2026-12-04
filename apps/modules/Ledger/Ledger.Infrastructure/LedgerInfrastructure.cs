@@ -59,6 +59,7 @@ public sealed class LedgerDbContext(
             table.HasCheckConstraint("valid_goal_link", """ "GoalId" IS NULL OR ("IsExpense" AND "PurposeWalletId" IS NULL AND "TransferId" IS NULL) """);
         });
         entry.HasIndex(x => new { x.SourceWalletId, x.ProviderEventId }).IsUnique();
+        entry.HasIndex(x => new { x.UserId, x.ProviderEventId });
         entry.HasIndex(x => new { x.UserId, x.CreatedAt });
         entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id });
         entry.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
@@ -98,6 +99,22 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
     public Task<bool> OwnerProviderMovementExistsAsync(Guid owner, string provider, string eventId, CancellationToken ct) =>
         db.Entries.IgnoreQueryFilters().AnyAsync(x => x.UserId == owner && x.ProviderEventId == eventId &&
             (eventId.StartsWith(provider + ":") || db.SourceWallets.Any(w => w.Id == x.SourceWalletId && w.Provider == provider)), ct);
+
+    /// <summary>Finds already imported owner events in one query while preserving deleted and unlinked provider history.</summary>
+    public async Task<HashSet<string>> FindExistingOwnerProviderEventIdsAsync(
+        Guid owner, string provider, IReadOnlyCollection<string> providerEventIds, CancellationToken ct)
+    {
+        if (providerEventIds.Count == 0)
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        var prefix = provider + ":";
+        var existing = await db.Entries.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.UserId == owner && x.ProviderEventId != null && providerEventIds.Contains(x.ProviderEventId) &&
+                (x.ProviderEventId.StartsWith(prefix) || db.SourceWallets.Any(w => w.Id == x.SourceWalletId && w.Provider == provider)))
+            .Select(x => x.ProviderEventId!)
+            .ToListAsync(ct);
+        return existing.ToHashSet(StringComparer.Ordinal);
+    }
 
     public Task<BankConnection?> FindBankConnectionAsync(Guid userId, string provider, CancellationToken ct) =>
         db.BankConnections.SingleOrDefaultAsync(x => x.UserId == userId && x.Provider == provider, ct);
@@ -227,7 +244,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
         Guid? excludeWalletId,
         CancellationToken ct) =>
         db.SourceWallets.AnyAsync(
-            x => (x.Provider == provider && x.ProviderAccountId == providerAccountId) ||
+            x => (x.Provider == provider && x.ProviderAccountId != null && x.ProviderAccountId.ToLower() == providerAccountId.ToLower()) ||
                  (x.DeletedAt == null && x.UserId == userId && x.Id != excludeWalletId && x.NormalizedName == normalizedName), ct);
 
     public async Task<HashSet<string>> FindLinkedAccountIdsAsync(
@@ -237,22 +254,23 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
     {
         if (accountIds.Count == 0)
         {
-            return new HashSet<string>(StringComparer.Ordinal);
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
+        var normalizedAccountIds = accountIds.Select(id => id.ToLowerInvariant()).ToArray();
         var linked = await db.SourceWallets.AsNoTracking()
             .Where(x => x.Provider == provider &&
                         x.ProviderAccountId != null &&
-                        accountIds.Contains(x.ProviderAccountId))
+                        normalizedAccountIds.Contains(x.ProviderAccountId.ToLower()))
             .Select(x => x.ProviderAccountId!)
             .ToListAsync(ct);
 
-        return linked.ToHashSet(StringComparer.Ordinal);
+        return linked.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     public Task<Guid?> FindOwnerByLinkedAccountAsync(string provider, string providerAccountId, CancellationToken ct) =>
         db.SourceWallets
-            .Where(x => x.Provider == provider && x.ProviderAccountId == providerAccountId)
+            .Where(x => x.Provider == provider && x.ProviderAccountId != null && x.ProviderAccountId.ToLower() == providerAccountId.ToLower())
             .Select(x => (Guid?)x.UserId)
             .SingleOrDefaultAsync(ct);
 
@@ -269,7 +287,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
         ActiveSources.Where(x => x.UserId == userId && x.Provider == provider).ToListAsync(ct);
 
     public Task<SourceWallet?> FindLinkedWalletByAccountAsync(string provider, string providerAccountId, CancellationToken ct) =>
-        ActiveSources.SingleOrDefaultAsync(x => x.Provider == provider && x.ProviderAccountId == providerAccountId, ct);
+        ActiveSources.SingleOrDefaultAsync(x => x.Provider == provider && x.ProviderAccountId != null && x.ProviderAccountId.ToLower() == providerAccountId.ToLower(), ct);
 
     public Task<Dictionary<Guid, SourceWallet>> FindManualWalletsByIdsAsync(
         Guid userId,
@@ -321,6 +339,14 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
 
     public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) =>
         db.Entries.AnyAsync(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId, ct);
+
+    /// <summary>Reads synchronized movements after the baseline in one owner- and wallet-scoped query, retaining soft-deleted history.</summary>
+    public Task<List<LedgerEntry>> ListStoredProviderEntriesAfterAsync(
+        Guid userId, Guid walletId, DateTimeOffset after, CancellationToken ct) =>
+        db.Entries.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.UserId == userId && x.SourceWalletId == walletId &&
+                        x.ProviderEventId != null && x.OccurredAt > after)
+            .ToListAsync(ct);
 
     public async Task<HashSet<string>> FindExistingProviderEventIdsAsync(
         Guid walletId,
