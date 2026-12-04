@@ -171,4 +171,215 @@ public sealed class DraftWorkflowTests
             Assert.Equal(2, await sp.GetRequiredService<DraftService>().CountTodayAsync(userId));
         }
     }
+    private static readonly byte[] SampleReceiptPng = [137, 80, 78, 71, 13, 10, 26, 10];
+
+    private static async Task<(Guid UserId, WalletSummary Wallet, PurposeSummary Purpose)> SeedUserWithWalletAsync(
+        ServiceProvider provider,
+        long openingBalanceVnd)
+    {
+        var userId = Guid.NewGuid();
+        using var scope = provider.CreateScope();
+        var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
+        var wallet = await wallets.CreateWalletAsync(userId, $"Ví {Guid.NewGuid():N}"[..18], openingBalanceVnd);
+        var purpose = await wallets.CreatePurposeAsync(userId, $"Ăn uống {Guid.NewGuid():N}"[..18]);
+        return (userId, wallet, purpose);
+    }
+
+    private static async Task<Guid> RecognizeFixedReceiptAsync(ServiceProvider provider, Guid userId)
+    {
+        using var scope = provider.CreateScope();
+        var workflow = scope.ServiceProvider.GetRequiredService<DraftWorkflow>();
+        var draft = await workflow.RecognizeReceiptAsync(
+            userId, Guid.NewGuid(), "image/png", SampleReceiptPng, new FixedReceiptRecognizer(), default);
+        return draft.Id;
+    }
+
+    [PostgresFact]
+    public async Task Postgres_ConfirmRejectedByInsufficientBalance_KeepsDraftPendingAndRetrySucceeds()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 3, 0, 0, TimeSpan.Zero));
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, clock);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+
+        var (userId, wallet, purpose) = await SeedUserWithWalletAsync(provider, 100_000);
+        var draftId = await RecognizeFixedReceiptAsync(provider, userId);
+
+        // 5b: amount above the manual wallet balance is rejected and the draft stays confirmable
+        using (var overspendScope = provider.CreateScope())
+        {
+            var sp = overspendScope.ServiceProvider;
+            await Assert.ThrowsAsync<LedgerRuleException>(() =>
+                sp.GetRequiredService<DraftWorkflow>().ConfirmAsync(
+                    userId, draftId, wallet.Id, purpose.Id, null, true, 100_001, clock.GetUtcNow(), "WinMart", default));
+        }
+
+        using (var verifyScope = provider.CreateScope())
+        {
+            var sp = verifyScope.ServiceProvider;
+            var draft = await sp.GetRequiredService<DraftService>().ReadAsync(userId, draftId);
+            var balance = (await sp.GetRequiredService<ILedgerQueryFacade>().ListSourceWalletsAsync(userId))
+                .Single(w => w.Id == wallet.Id).BalanceVnd;
+            Assert.Null(draft.TransactionId);
+            Assert.False(draft.Cancelled);
+            Assert.Equal(100_000, balance);
+        }
+
+        // The same draft can still be confirmed with a valid amount, and boundary 100_000 empties the wallet exactly
+        using (var retryScope = provider.CreateScope())
+        {
+            var sp = retryScope.ServiceProvider;
+            var confirmed = await sp.GetRequiredService<DraftWorkflow>().ConfirmAsync(
+                userId, draftId, wallet.Id, purpose.Id, null, true, 100_000, clock.GetUtcNow(), "WinMart", default);
+            Assert.NotNull(confirmed.TransactionId);
+            var balance = (await sp.GetRequiredService<ILedgerQueryFacade>().ListSourceWalletsAsync(userId))
+                .Single(w => w.Id == wallet.Id).BalanceVnd;
+            Assert.Equal(0, balance);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Postgres_ConfirmRejectedAtDailyManualCap_KeepsDraftPendingUntilNextBusinessDay()
+    {
+        // 22:00 UTC+7: three hours later the Vietnam business day has rolled over, well inside the 24h receipt draft lifetime
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, clock);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+
+        var (userId, wallet, purpose) = await SeedUserWithWalletAsync(provider, 1_000_000);
+        var draftId = await RecognizeFixedReceiptAsync(provider, userId);
+
+        using (var fillScope = provider.CreateScope())
+        {
+            var ledger = fillScope.ServiceProvider.GetRequiredService<LedgerService>();
+            for (var index = 0; index < 200; index++)
+            {
+                await ledger.RecordAsync(
+                    userId, Guid.NewGuid(), wallet.Id, null, false, 1_000, clock.GetUtcNow().AddMinutes(-1), $"Seed {index}");
+            }
+        }
+
+        // 5a: transaction 201 of the day is refused, the draft is kept and no money moves
+        using (var capScope = provider.CreateScope())
+        {
+            var ex = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+                capScope.ServiceProvider.GetRequiredService<DraftWorkflow>().ConfirmAsync(
+                    userId, draftId, wallet.Id, purpose.Id, null, true, 65_000, clock.GetUtcNow(), "WinMart", default));
+            Assert.Contains("200", ex.Message, StringComparison.Ordinal);
+        }
+
+        using (var verifyScope = provider.CreateScope())
+        {
+            var sp = verifyScope.ServiceProvider;
+            var draft = await sp.GetRequiredService<DraftService>().ReadAsync(userId, draftId);
+            var balance = (await sp.GetRequiredService<ILedgerQueryFacade>().ListSourceWalletsAsync(userId))
+                .Single(w => w.Id == wallet.Id).BalanceVnd;
+            Assert.Null(draft.TransactionId);
+            Assert.False(draft.Cancelled);
+            Assert.Equal(1_200_000, balance);
+        }
+
+        // Next business day (01:00 UTC+7) the same draft confirms
+        clock.Advance(TimeSpan.FromHours(3));
+        using (var nextDayScope = provider.CreateScope())
+        {
+            var confirmed = await nextDayScope.ServiceProvider.GetRequiredService<DraftWorkflow>().ConfirmAsync(
+                userId, draftId, wallet.Id, purpose.Id, null, true, 65_000, clock.GetUtcNow(), "WinMart", default);
+            Assert.NotNull(confirmed.TransactionId);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Postgres_ParallelConfirmationsOfOneDraftWriteExactlyOneLedgerEntryAndDeductOnce()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 3, 0, 0, TimeSpan.Zero));
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, clock);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+
+        var (userId, wallet, purpose) = await SeedUserWithWalletAsync(provider, 500_000);
+        var draftId = await RecognizeFixedReceiptAsync(provider, userId);
+        var occurredAt = clock.GetUtcNow();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            using var scope = provider.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<DraftWorkflow>().ConfirmAsync(
+                userId, draftId, wallet.Id, purpose.Id, null, true, 65_000, occurredAt, "WinMart", default);
+        }));
+
+        Assert.All(results, result => Assert.NotNull(result.TransactionId));
+        Assert.Single(results.Select(result => result.TransactionId).Distinct());
+
+        using var verifyScope = provider.CreateScope();
+        var sp = verifyScope.ServiceProvider;
+        var entries = await sp.GetRequiredService<LedgerDbContext>().Entries
+            .CountAsync(entry => entry.UserId == userId && entry.SourceWalletId == wallet.Id);
+        var balance = (await sp.GetRequiredService<ILedgerQueryFacade>().ListSourceWalletsAsync(userId))
+            .Single(w => w.Id == wallet.Id).BalanceVnd;
+        Assert.Equal(1, entries);
+        Assert.Equal(435_000, balance);
+    }
+
+    [PostgresFact]
+    public async Task Postgres_TwentyParallelRecognitionsAllowFifteenAndQuotaReopensAtVietnamMidnight()
+    {
+        // 23:59:00 UTC+7 on 2026-11-24 == 16:59:00Z; the next Vietnam business day starts at 17:00:00Z
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 16, 59, 0, TimeSpan.Zero));
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, clock);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+
+        var (userId, _, _) = await SeedUserWithWalletAsync(provider, 1_000_000);
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 20).Select(async index =>
+        {
+            using var scope = provider.CreateScope();
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+                    .RecognizeAsync(userId, Guid.NewGuid(), $"Chi {40 + index}k ăn trưa");
+                return (Accepted: true, Error: (Exception?)null);
+            }
+            catch (DraftRuleException error)
+            {
+                return (Accepted: false, Error: error);
+            }
+        }));
+
+        Assert.Equal(15, outcomes.Count(outcome => outcome.Accepted));
+        Assert.Equal(5, outcomes.Count(outcome => outcome.Error is not null));
+        using (var countScope = provider.CreateScope())
+        {
+            Assert.Equal(15, await countScope.ServiceProvider.GetRequiredService<DraftService>().CountTodayAsync(userId));
+        }
+
+        // One second before the boundary the cap still holds
+        clock.Current = new DateTimeOffset(2026, 11, 24, 16, 59, 59, TimeSpan.Zero);
+        using (var stillClosedScope = provider.CreateScope())
+        {
+            await Assert.ThrowsAsync<DraftRuleException>(() =>
+                stillClosedScope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+                    .RecognizeAsync(userId, Guid.NewGuid(), "Chi 99k ăn tối"));
+        }
+
+        // 17:00:00Z == 00:00 UTC+7 of the next business day: the quota counter restarts
+        clock.Current = new DateTimeOffset(2026, 11, 24, 17, 0, 0, TimeSpan.Zero);
+        using (var reopenedScope = provider.CreateScope())
+        {
+            var sp = reopenedScope.ServiceProvider;
+            var reopened = await sp.GetRequiredService<DraftWorkflow>().RecognizeAsync(userId, Guid.NewGuid(), "Chi 99k ăn tối");
+            Assert.NotNull(reopened);
+            Assert.Equal(1, await sp.GetRequiredService<DraftService>().CountTodayAsync(userId));
+        }
+    }
 }

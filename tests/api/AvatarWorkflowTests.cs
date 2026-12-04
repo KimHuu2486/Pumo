@@ -264,6 +264,184 @@ public sealed class AvatarWorkflowTests : PostgresWorkflowTests
         Assert.NotEqual(etag1, get2.Headers.ETag!.Tag);
     }
 
+    /// <summary>Starts the identity HTTP surface on PostgreSQL with every request authenticated as <paramref name="userId"/>.</summary>
+    private async Task<WebApplication> StartAvatarAppAsync(Guid userId)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(new SymmetricSecurityKey(new byte[32]));
+        builder.Services.AddModulePostgres(testConnection);
+        builder.Services.AddNotificationsModule(new ConfigurationBuilder().Build());
+        builder.Services.AddIdentityModule();
+        builder.Services.AddSingleton(new FixedUserId(userId));
+        builder.Services.AddAuthentication("Test")
+            .AddScheme<AuthenticationSchemeOptions, FixedUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+        builder.Services.AddRateLimiter(_ => { });
+
+        var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask);
+        await app.StartAsync();
+        return app;
+    }
+
+    private static async Task<HttpStatusCode> PutAvatarAsync(
+        HttpClient client,
+        byte[] bytes,
+        string mime = "image/png",
+        string route = "/api/v1/identity/profile/avatar",
+        IDictionary<string, string>? extraHeaders = null,
+        IDictionary<string, string>? extraFormFields = null)
+    {
+        using var form = new MultipartFormDataContent();
+        var filePart = new ByteArrayContent(bytes);
+        filePart.Headers.ContentType = new MediaTypeHeaderValue(mime);
+        form.Add(filePart, "file", "avatar");
+        foreach (var (key, value) in extraFormFields ?? new Dictionary<string, string>())
+        {
+            form.Add(new StringContent(value), key);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, route) { Content = form };
+        foreach (var (key, value) in extraHeaders ?? new Dictionary<string, string>())
+        {
+            request.Headers.TryAddWithoutValidation(key, value);
+        }
+
+        using var response = await client.SendAsync(request);
+        return response.StatusCode;
+    }
+
+    /// <summary>Verifies TC-019 boundaries over HTTP: 128 KiB and 1024x1024 are accepted, 128 KiB + 1 byte and 1025 pixels on either side return 413, in every supported format.</summary>
+    [PostgresFact]
+    public async Task HttpAvatarBoundaries_Accept128KiBAnd1024Px_AndRejectOneOverInEveryFormat()
+    {
+        var user = await CreateUserAsync("avatar-bva@example.com");
+        await using var app = await StartAvatarAppAsync(user.Id);
+        using var client = app.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.OK, await PutAvatarAsync(client, AvatarImageSamples.WebpLossy(256, 256, 131_072), "image/webp"));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await PutAvatarAsync(client, AvatarImageSamples.WebpLossy(256, 256, 131_073), "image/webp"));
+
+        (string Format, string Mime, Func<int, int, byte[]> Build)[] formats =
+        [
+            ("png-IHDR", "image/png", AvatarImageSamples.Png),
+            ("jpeg-SOF0", "image/jpeg", (w, h) => AvatarImageSamples.Jpeg(w, h, 0xC0)),
+            ("jpeg-SOF2", "image/jpeg", (w, h) => AvatarImageSamples.Jpeg(w, h, 0xC2)),
+            ("webp-VP8", "image/webp", (w, h) => AvatarImageSamples.WebpLossy(w, h)),
+            ("webp-VP8L", "image/webp", AvatarImageSamples.WebpLossless),
+            ("webp-VP8X", "image/webp", AvatarImageSamples.WebpExtended)
+        ];
+
+        foreach (var (format, mime, build) in formats)
+        {
+            Assert.True(
+                HttpStatusCode.OK == await PutAvatarAsync(client, build(1024, 1024), mime),
+                $"{format} 1024x1024 must be accepted");
+            Assert.True(
+                HttpStatusCode.RequestEntityTooLarge == await PutAvatarAsync(client, build(1025, 1024), mime),
+                $"{format} 1025x1024 must return 413");
+            Assert.True(
+                HttpStatusCode.RequestEntityTooLarge == await PutAvatarAsync(client, build(1024, 1025), mime),
+                $"{format} 1024x1025 must return 413");
+        }
+    }
+
+    /// <summary>Verifies NFR-01: one account can never read, overwrite or delete another account's avatar, whatever identifier it sends.</summary>
+    [PostgresFact]
+    public async Task HttpAvatar_AccountCannotReadOverwriteOrDeleteAnotherAccountsAvatar()
+    {
+        var owner = await CreateUserAsync("avatar-owner@example.com");
+        var intruder = await CreateUserAsync("avatar-intruder@example.com");
+        var ownerAvatar = AvatarImageSamples.WebpLossy(256, 256, 64);
+        var intruderAvatar = AvatarImageSamples.WebpLossy(128, 128, 96);
+
+        await using var ownerApp = await StartAvatarAppAsync(owner.Id);
+        await using var intruderApp = await StartAvatarAppAsync(intruder.Id);
+        using var ownerClient = ownerApp.GetTestClient();
+        using var intruderClient = intruderApp.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.OK, await PutAvatarAsync(ownerClient, ownerAvatar, "image/webp"));
+
+        // Read: the intruder has no avatar of their own and cannot reach the owner's through identifiers in query, header or route
+        var spoofedHeaders = new Dictionary<string, string>
+        {
+            ["X-User-Id"] = owner.Id.ToString(),
+            ["X-Account-Id"] = owner.Id.ToString(),
+            ["X-Test-Sub"] = owner.Id.ToString()
+        };
+        foreach (var route in new[]
+        {
+            "/api/v1/identity/profile/avatar",
+            $"/api/v1/identity/profile/avatar?userId={owner.Id}&accountId={owner.Id}",
+            $"/api/v1/identity/profile/avatar/{owner.Id}"
+        })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, route);
+            foreach (var (key, value) in spoofedHeaders)
+            {
+                request.Headers.TryAddWithoutValidation(key, value);
+            }
+
+            using var response = await intruderClient.SendAsync(request);
+            Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"GET {route}: {response.StatusCode}");
+        }
+
+        // Write: the intruder uploading with the owner's identifiers only changes the intruder's own avatar
+        Assert.Equal(
+            HttpStatusCode.OK,
+            await PutAvatarAsync(
+                intruderClient,
+                intruderAvatar,
+                "image/webp",
+                $"/api/v1/identity/profile/avatar?userId={owner.Id}&accountId={owner.Id}",
+                spoofedHeaders,
+                new Dictionary<string, string> { ["userId"] = owner.Id.ToString(), ["accountId"] = owner.Id.ToString() }));
+
+        using (var ownerRead = await ownerClient.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.OK, ownerRead.StatusCode);
+            Assert.Equal(ownerAvatar, await ownerRead.Content.ReadAsByteArrayAsync());
+        }
+
+        using (var intruderRead = await intruderClient.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(intruderAvatar, await intruderRead.Content.ReadAsByteArrayAsync());
+        }
+
+        // Delete: removing the intruder's own avatar leaves the owner's untouched, and the owner is the only one who can remove it
+        using (var intruderDelete = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/identity/profile/avatar?userId={owner.Id}"))
+        {
+            foreach (var (key, value) in spoofedHeaders)
+            {
+                intruderDelete.Headers.TryAddWithoutValidation(key, value);
+            }
+
+            using var response = await intruderClient.SendAsync(intruderDelete);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        using (var ownerStillThere = await ownerClient.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.OK, ownerStillThere.StatusCode);
+            Assert.Equal(ownerAvatar, await ownerStillThere.Content.ReadAsByteArrayAsync());
+        }
+
+        using (var intruderGone = await intruderClient.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, intruderGone.StatusCode);
+        }
+
+        using (var ownerDelete = await ownerClient.DeleteAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, ownerDelete.StatusCode);
+        }
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset fixedUtc) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => fixedUtc;
