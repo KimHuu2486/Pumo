@@ -626,7 +626,7 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
             .Select(o => o.GetProperty("dueOn").GetString()!)
             .OrderBy(d => d)
             .ToArray();
-        Assert.Equal(["2028-01-31", "2028-02-29"], leapMonthlyDates);
+        Assert.Equal(["2028-01-31", "2028-02-29", "2029-02-28"], leapMonthlyDates);
 
         var leapYearlyDates = allOccs!
             .Where(o => o.GetProperty("scheduleId").GetGuid() == leapYearlyId)
