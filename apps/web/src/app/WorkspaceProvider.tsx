@@ -140,13 +140,14 @@ export function WorkspaceProvider({
       setError('');
       const pendingReload = (
         /** Runs the callback for the current operation. @returns Promise that settles when the operation finishes. */ async () => {
+          const activeToken = snapshotRef.current.token;
           try {
             const activeRecovery = pendingRecoveryRef.current;
             const loaded =
               activeRecovery && gateway.retryPendingRecovery
                 ? await gateway.retryPendingRecovery(
                     activeRecovery,
-                    snapshotRef.current.token,
+                    activeToken,
                   )
                 : await gateway.load();
             publish(loaded);
@@ -156,7 +157,7 @@ export function WorkspaceProvider({
             updateErrorPhase('');
           } catch (failure) {
             if (failure instanceof ApiError && failure.status === 401) {
-              await clearSession();
+              await clearSession(activeToken || undefined);
               return;
             }
             if (
@@ -195,6 +196,7 @@ export function WorkspaceProvider({
      * @returns Promise settling after refresh or marking workspace stale.
      */
     async (): Promise<void> => {
+      const activeToken = snapshotRef.current.token;
       try {
         const loaded = await gateway.load();
         publish(loaded);
@@ -204,7 +206,7 @@ export function WorkspaceProvider({
         updateErrorPhase('');
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 401) {
-          await clearSession();
+          await clearSession(activeToken || undefined);
           return;
         }
         setStale(true);
@@ -282,7 +284,7 @@ export function WorkspaceProvider({
       function scheduleExpirySlice(): void {
         const remainingMs = expiresAtMs - Date.now();
         if (remainingMs <= 0) {
-          void clearSession();
+          void clearSession(snapshot.token);
           return;
         }
         timer = window.setTimeout(
@@ -487,6 +489,7 @@ export function WorkspaceProvider({
       ensureWritable();
     }
     mutationEpochRef.current += 1;
+    const activeToken = snapshotRef.current.token;
     try {
       const { result, snapshot: next } = await gateway.dispatchAccount(
         command,
@@ -532,7 +535,7 @@ export function WorkspaceProvider({
         };
       }
       if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
+        await clearSession(activeToken || undefined);
       }
       throw failure;
     }
@@ -547,6 +550,7 @@ export function WorkspaceProvider({
   ): Promise<LedgerState> {
     ensureWritable();
     mutationEpochRef.current += 1;
+    const activeToken = snapshotRef.current.token;
     try {
       const next = await gateway.dispatchFinance(command, snapshotRef.current);
       publish(next);
@@ -560,7 +564,7 @@ export function WorkspaceProvider({
         setStaleMessage(failure.message);
         updatePendingRecovery(failure.recoveryAction ?? null);
       } else if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
+        await clearSession(activeToken || undefined);
       }
       throw failure;
     }
@@ -573,6 +577,7 @@ export function WorkspaceProvider({
   async function dispatchRecurring(command: RecurringCommand): Promise<void> {
     ensureWritable();
     mutationEpochRef.current += 1;
+    const activeToken = snapshotRef.current.token;
     try {
       const next = await gateway.dispatchRecurring(
         command,
@@ -585,7 +590,7 @@ export function WorkspaceProvider({
         setStaleMessage(failure.message);
         updatePendingRecovery(failure.recoveryAction ?? null);
       } else if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
+        await clearSession(activeToken || undefined);
       }
       throw failure;
     }

@@ -188,7 +188,12 @@ export function requirePositiveVnd(value, field = 'amountVnd') {
  * @returns Validated non-negative integer amount.
  */
 export function requireNonNegativeVnd(value, field = 'openingBalanceVnd') {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > 1_000_000_000_000_000
+  ) {
     throw validationError(field, 'Số dư ban đầu không được âm.');
   }
   return value;

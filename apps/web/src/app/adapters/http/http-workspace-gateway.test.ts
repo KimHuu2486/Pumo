@@ -593,6 +593,36 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(updated?.transactions[0]?.amount).toBe(10_000);
   });
 
+  it('calls POST /api/v1/sepay/heal from ensureBankWebhookHealth on session startup', /** Verifies BUG-08 (#118): webhook health uses the healing endpoint instead of the read-only status. @returns Promise settling after assertions. */ async () => {
+    const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Records SePay requests and answers with a connection status. @param input URL. @param init Request options. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+          init?: RequestInit,
+        ) => {
+          calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+          return new Response(
+            JSON.stringify({
+              oAuthEnabled: true,
+              xePayEnabled: false,
+              connected: true,
+              connectedAt: '2026-12-03T08:00:00+07:00',
+              webhookRegistered: true,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      ),
+    );
+
+    await createHttpWorkspaceGateway().ensureBankWebhookHealth?.(token);
+
+    expect(calls).toEqual(['POST /api/v1/sepay/heal']);
+  });
+
   it('preserves a newly signed-in tab token in localStorage when a stale tab receives 401 and notifies subscribeExternalChanges on token change', /** Verifies multi-tab 401 token preservation and storage event synchronization without reload loops. @returns Promise settling after assertions. */ async () => {
     const tokenUser1 = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
     const user2Id = '22222222-2222-4222-8222-222222222222';

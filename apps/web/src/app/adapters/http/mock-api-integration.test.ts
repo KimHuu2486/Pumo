@@ -171,6 +171,41 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     },
   );
 
+  it.each([0, 1_000_000_000_000_000, 1_000_000_000_000_001])(
+    'enforces the API ceiling for an opening balance of %s',
+    /** Verifies accepted bounds and the existing 422 field error contract over HTTP.
+     * @param openingBalanceVnd Requested opening balance.
+     * @returns Promise settling after response assertions.
+     */ async (openingBalanceVnd) => {
+      const gateway = createHttpWorkspaceGateway();
+      const login = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const response = await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${login.snapshot.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'Kiểm tra số dư', openingBalanceVnd }),
+      });
+      if (openingBalanceVnd <= 1_000_000_000_000_000) {
+        expect(response.status).toBe(201);
+      } else {
+        expect(response.status).toBe(422);
+        expect(await response.json()).toMatchObject({
+          errors: { openingBalanceVnd: ['Số dư ban đầu không được âm.'] },
+        });
+      }
+    },
+  );
+
   it('completes Wave 1: login, profile, 10 dashboard GETs, reload persistence, empty scenario and post-login retry isolation', /** Verifies AC-01, empty state, and post-login retry without duplicate POST /login. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();
@@ -841,6 +876,537 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     await expect(fetchPumiDailyUsage(token)).rejects.toThrow(ApiError);
   });
 
+  it('enforces 7-day recurring lookahead, multi-month step advancement, pause/update cleanup, and idempotent confirmation parity with .NET 10', /** Verifies THUC-BUG-01..06 & THUC-BUG-09 Mock API parity with .NET 10 for Epic 4 schedules, occurrences, and notifications. @returns Promise settling after assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    let snap = login.snapshot;
+    const token = snap.token;
+    const authHeaders = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Dead legacy route /api/v1/recurring/notifications must return 404 (THUC-BUG-09)
+    const legacyRouteRes = await fetch('/api/v1/recurring/notifications', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(legacyRouteRes.status).toBe(404);
+
+    // Explicit boolean checks on schedule & notification preference endpoints (THUC-BUG-08)
+    const missingBoolPref = await fetch(
+      '/api/v1/notifications/preferences/due',
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+    );
+    expect(missingBoolPref.status).toBe(422);
+
+    const missingBoolSchedule = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Thiếu cờ thu chi',
+        expectedAmountVnd: 100_000,
+        frequency: 'monthly',
+        firstDueOn: '2026-11-23',
+      }),
+    });
+    expect(missingBoolSchedule.status).toBe(422);
+
+    // Create source wallets, purpose wallets, and goal
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createSource',
+        id: crypto.randomUUID(),
+        name: 'Ví chính',
+        openingBalance: 5_000_000,
+        sourceType: 'cash',
+      },
+      snap,
+    );
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createSource',
+        id: crypto.randomUUID(),
+        name: 'Ví phụ sắp lưu trữ',
+        openingBalance: 1_000_000,
+        sourceType: 'bank',
+      },
+      snap,
+    );
+    const mainWallet = snap.ledger!.sources.find(
+      /** Finds primary manual wallet. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Ví chính',
+    )!;
+    const archiveWallet = snap.ledger!.sources.find(
+      /** Finds secondary wallet to archive. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Ví phụ sắp lưu trữ',
+    )!;
+
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createPurpose',
+        id: crypto.randomUUID(),
+        name: 'Hóa đơn nhà',
+        kind: 'expense',
+        color: '#00583B',
+      },
+      snap,
+    );
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createPurpose',
+        id: crypto.randomUUID(),
+        name: 'Mục đích phụ',
+        kind: 'expense',
+        color: '#2563EB',
+      },
+      snap,
+    );
+    const homePurpose = snap.ledger!.purposes.find(
+      /** Finds home bill purpose wallet. @param item Purpose wallet. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Hóa đơn nhà',
+    )!;
+    const otherPausedPurpose = snap.ledger!.purposes.find(
+      /** Finds secondary purpose wallet. @param item Purpose wallet. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Mục đích phụ',
+    )!;
+
+    // 1. 7-day lookahead (today + 6 materializes; today + 8 waits) + update/pause/resume cleanup (THUC-BUG-05 & THUC-BUG-09)
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: crypto.randomUUID(),
+          name: 'Tiền điện 6 ngày tới',
+          kind: 'expense',
+          amount: 450_000,
+          sourceId: archiveWallet.id,
+          targetType: 'purpose',
+          targetId: homePurpose.id,
+          startDate: '2026-11-29',
+          nextDueDate: '2026-11-29',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: crypto.randomUUID(),
+          name: 'Tiền nước 8 ngày tới',
+          kind: 'expense',
+          amount: 180_000,
+          sourceId: mainWallet.id,
+          targetType: 'purpose',
+          targetId: homePurpose.id,
+          startDate: '2026-12-01',
+          nextDueDate: '2026-12-01',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+
+    const dayPlusSixSchedule = snap.ledger!.schedules.find(
+      /** Finds schedule starting at today + 6. @param item Schedule row. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Tiền điện 6 ngày tới',
+    )!;
+    expect(
+      snap.ledger!.occurrences.some(
+        /** Checks that today + 6 occurrence is materialized within 7-day lookahead. @param item Occurrence row. @returns Match flag. */ (
+          item,
+        ) =>
+          item.scheduleId === dayPlusSixSchedule.id &&
+          item.dueDate === '2026-11-29',
+      ),
+    ).toBe(true);
+    expect(
+      snap.ledger!.occurrences.some(
+        /** Checks that today + 8 occurrence is not materialized prematurely. @param item Occurrence row. @returns Match flag. */ (
+          item,
+        ) => item.name === 'Tiền nước 8 ngày tới',
+      ),
+    ).toBe(false);
+
+    // Pause removes future pending occurrence & resolves upcoming notification; Resume immediately re-materializes it (THUC-BUG-05)
+    snap = await gateway.dispatchRecurring(
+      { type: 'pauseSchedule', scheduleId: dayPlusSixSchedule.id },
+      snap,
+    );
+    expect(
+      snap.ledger!.occurrences.some(
+        /** Verifies future occurrence was removed on pause. @param item Occurrence row. @returns Match flag. */ (
+          item,
+        ) => item.scheduleId === dayPlusSixSchedule.id,
+      ),
+    ).toBe(false);
+    expect(
+      snap.ledger!.notifications.every(
+        /** Verifies occurrence notifications were resolved on pause. @param item Notification row. @returns Resolved flag. */ (
+          item,
+        ) => item.type !== 'due' || !item.conditionActive,
+      ),
+    ).toBe(true);
+
+    snap = await gateway.dispatchRecurring(
+      { type: 'resumeSchedule', scheduleId: dayPlusSixSchedule.id },
+      snap,
+    );
+    expect(
+      snap.ledger!.occurrences.some(
+        /** Verifies resuming schedule immediately re-generates upcoming occurrence in 7-day window. @param item Occurrence row. @returns Match flag. */ (
+          item,
+        ) =>
+          item.scheduleId === dayPlusSixSchedule.id &&
+          item.dueDate === '2026-11-29',
+      ),
+    ).toBe(true);
+    expect(
+      snap.ledger!.notifications.some(
+        /** Verifies upcoming reminder notification is active right after resume. @param item Notification row. @returns Active flag. */ (
+          item,
+        ) => item.type === 'due' && item.conditionActive,
+      ),
+    ).toBe(true);
+
+    // THUC-BUG-03: Pause both purposes -> updating schedule while keeping its existing paused suggestedPurposeId succeeds (204), switching to another paused purpose rejects (422)
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'updatePurpose',
+        purposeId: homePurpose.id,
+        name: homePurpose.name,
+        active: false,
+      },
+      snap,
+    );
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'updatePurpose',
+        purposeId: otherPausedPurpose.id,
+        name: otherPausedPurpose.name,
+        active: false,
+      },
+      snap,
+    );
+    const keepPausedRes = await fetch(
+      `/api/v1/recurring/schedules/${dayPlusSixSchedule.id}`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Tiền điện cập nhật',
+          expectedAmountVnd: 490_000,
+          isExpense: true,
+          frequency: 'monthly',
+          interval: 1,
+          expectedSourceId: archiveWallet.id,
+          firstDueOn: '2026-11-29',
+          suggestedPurposeId: homePurpose.id,
+          requiredGoalId: null,
+        }),
+      },
+    );
+    expect(keepPausedRes.status).toBe(204);
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    const switchPausedRes = await fetch(
+      `/api/v1/recurring/schedules/${dayPlusSixSchedule.id}`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Tiền điện cập nhật',
+          expectedAmountVnd: 490_000,
+          isExpense: true,
+          frequency: 'monthly',
+          interval: 1,
+          expectedSourceId: archiveWallet.id,
+          firstDueOn: '2026-11-29',
+          suggestedPurposeId: otherPausedPurpose.id,
+          requiredGoalId: null,
+        }),
+      },
+    );
+    expect(switchPausedRes.status).toBe(422);
+
+    // Re-activate homePurpose and advance clock past 2026-11-29 so occurrence becomes overdue -> archiving archiveWallet clears expectedSourceId even on overdue occurrence (THUC-BUG-03)
+    await gateway.dispatchFinance(
+      {
+        type: 'updatePurpose',
+        purposeId: homePurpose.id,
+        name: homePurpose.name,
+        active: true,
+      },
+      snap,
+    );
+    await mockControl('/__mock/clock', 'POST', {
+      now: '2026-12-02T10:00:00+07:00',
+    });
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const archiveRes = await fetch(
+      `/api/v1/ledger/source-wallets/${archiveWallet.id}/archive`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(archiveRes.status).toBe(200);
+    snap = await gateway.load();
+    const overdueOcc = snap.ledger!.occurrences.find(
+      /** Finds the overdue 2026-11-29 occurrence. @param item Occurrence row. @returns Match flag. */ (
+        item,
+      ) =>
+        item.scheduleId === dayPlusSixSchedule.id &&
+        item.dueDate === '2026-11-29',
+    )!;
+    expect(overdueOcc.sourceId).toBe('');
+    expect(overdueOcc.amount).toBe(490_000);
+
+    // 2. Idempotent confirmation (200 OK), Undo & soft-delete notification re-arming with refreshed createdAt & cleared readAt (THUC-BUG-01, THUC-BUG-06, THUC-BUG-09)
+    await updateNotificationPreference(token, 'overdue', true);
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        operationId: crypto.randomUUID(),
+        sourceId: mainWallet.id,
+        purposeId: homePurpose.id,
+        amount: 490_000,
+        date: '2026-12-02',
+        time: '09:00',
+        note: 'Thanh toán tiền điện quá hạn',
+      },
+      snap,
+    );
+    const recordedTx = snap.ledger!.transactions.find(
+      /** Finds manual electricity payment. @param item Transaction row. @returns Match flag. */ (
+        item,
+      ) => item.note === 'Thanh toán tiền điện quá hạn',
+    )!;
+
+    const firstConfirm = await fetch(
+      `/api/v1/recurring/occurrences/${overdueOcc.id}/confirmation`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ transactionId: recordedTx.id }),
+      },
+    );
+    expect(firstConfirm.status).toBe(200);
+
+    // Repeat confirmation with same transactionId returns 200 OK idempotently without mutating entry even if assignGoalId is supplied
+    const repeatSameTx = await fetch(
+      `/api/v1/recurring/occurrences/${overdueOcc.id}/confirmation`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: recordedTx.id,
+          assignGoalId: crypto.randomUUID(),
+        }),
+      },
+    );
+    expect(repeatSameTx.status).toBe(200);
+    expect((await repeatSameTx.json()).transactionId).toBe(recordedTx.id);
+
+    // Repeat confirmation with different transactionId returns 422
+    const repeatDifferentTx = await fetch(
+      `/api/v1/recurring/occurrences/${overdueOcc.id}/confirmation`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ transactionId: crypto.randomUUID() }),
+      },
+    );
+    expect(repeatDifferentTx.status).toBe(422);
+
+    // Mark all notifications read, advance clock to T2, then Undo confirmation -> refreshes createdAt, clears readAt, floats to top & queues email (THUC-BUG-01 & THUC-BUG-06)
+    await fetch('/api/v1/notifications/read', {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({ notificationId: null }),
+    });
+    await mockControl('/__mock/clock', 'POST', {
+      now: '2026-12-02T15:30:00+07:00',
+    });
+    const undoRes = await fetch(
+      `/api/v1/recurring/occurrences/${overdueOcc.id}/confirmation`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(undoRes.status).toBe(204);
+
+    // Calling DELETE confirmation again when unconfirmed returns 422 (THUC-BUG-06)
+    const undoUnconfirmedRes = await fetch(
+      `/api/v1/recurring/occurrences/${overdueOcc.id}/confirmation`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(undoUnconfirmedRes.status).toBe(422);
+
+    const noticesAfterUndo = (await (
+      await fetch('/api/v1/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{
+      targetId: string | null;
+      kind: string;
+      conditionActive: boolean;
+      readAt: string | null;
+      createdAt: string;
+    }>;
+    expect(noticesAfterUndo[0]).toMatchObject({
+      targetId: overdueOcc.id,
+      kind: 'overdue',
+      conditionActive: true,
+      readAt: null,
+      createdAt: '2026-12-02T15:30:00.000+07:00',
+    });
+
+    // Re-confirm then soft-delete the linked manual transaction -> unlinks occurrence & re-arms reminder (THUC-BUG-06)
+    await fetch(`/api/v1/recurring/occurrences/${overdueOcc.id}/confirmation`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({ transactionId: recordedTx.id }),
+    });
+    const deleteTxRes = await fetch(
+      `/api/v1/ledger/transactions/${recordedTx.id}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(deleteTxRes.status).toBe(204);
+    const noticesAfterTxDelete = (await (
+      await fetch('/api/v1/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ targetId: string | null; conditionActive: boolean }>;
+    expect(
+      noticesAfterTxDelete.find(
+        /** Finds overdue occurrence notification after linked tx deletion. @param item Notification DTO. @returns Match flag. */ (
+          item,
+        ) => item.targetId === overdueOcc.id,
+      )?.conditionActive,
+    ).toBe(true);
+
+    // 3. Unbounded multi-month step advancement past 24 occurrences + month-end & leap-year clamping (THUC-BUG-09)
+    await mockControl('/__mock/clock', 'POST', {
+      now: '2027-01-31T09:00:00+07:00',
+    });
+    /** Signs in fresh after >30-day simulated clock jumps so the 30-day session TTL remains valid. @returns Fresh Bearer access token. */
+    async function issueFreshToken(): Promise<string> {
+      const res = await fetch('/api/v1/identity/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'empty@example.com',
+          password: 'PumoDemo!2026',
+          moderator: false,
+        }),
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { accessToken: string }).accessToken;
+    }
+
+    let stepToken = await issueFreshToken();
+    const clampCreateRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${stepToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Thuê máy chủ cuối tháng',
+        expectedAmountVnd: 200_000,
+        isExpense: true,
+        frequency: 'monthly',
+        interval: 1,
+        expectedSourceId: mainWallet.id,
+        firstDueOn: '2027-01-31',
+        suggestedPurposeId: homePurpose.id,
+        requiredGoalId: null,
+      }),
+    });
+    expect(clampCreateRes.status).toBe(201);
+    const { id: clampScheduleId } = (await clampCreateRes.json()) as {
+      id: string;
+    };
+
+    for (let monthOffset = 0; monthOffset < 26; monthOffset += 1) {
+      const year = 2027 + Math.floor(monthOffset / 12);
+      const month = (monthOffset % 12) + 1;
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const simDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T09:00:00+07:00`;
+      await mockControl('/__mock/clock', 'POST', { now: simDate });
+      stepToken = await issueFreshToken();
+      const genRes = await fetch('/api/v1/recurring/occurrences/generate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stepToken}` },
+      });
+      expect(genRes.status).toBe(204);
+    }
+
+    const allOccs = (await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${stepToken}` },
+      })
+    ).json()) as Array<{ scheduleId: string; dueOn: string }>;
+    const clampDates = allOccs
+      .filter(
+        /** Filters occurrences belonging to the month-end clamping schedule. @param item Occurrence DTO. @returns Match flag. */ (
+          item,
+        ) => item.scheduleId === clampScheduleId,
+      )
+      .map(
+        /** Extracts dueOn date string. @param item Occurrence DTO. @returns Date string. */ (
+          item,
+        ) => item.dueOn,
+      )
+      .sort();
+    expect(clampDates.length).toBeGreaterThanOrEqual(26);
+    expect(clampDates).toContain('2027-02-28');
+    expect(clampDates).toContain('2028-02-29');
+    expect(clampDates).toContain('2029-01-31');
+    expect(clampDates).toContain('2029-02-28');
+  });
+
   it('uploads, fetches and deletes account avatar via mock HTTP API', /** Verifies PUT/GET/DELETE /api/v1/identity/profile/avatar end-to-end against mock server. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();
@@ -1207,6 +1773,80 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(suggestion.suggestion?.actionKind).toBe('transfer');
     expect(suggestion.suggestion?.fromPurposeId).toBe(purposeA.id);
     expect(suggestion.suggestion?.targetPurposeId).toBe(purposeB.id);
+  });
+
+  it('rejects out-of-domain text drafts with 422 without using quota and stores occurredDate and note like the backend', /** Verifies mock-api parity with PumiUseCases text draft rules. @returns Promise settling after Pumi mock assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    const walletRes = await fetch('/api/v1/ledger/source-wallets', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        name: 'Tiền mặt',
+        openingBalanceVnd: 550_000,
+        sourceType: 'cash',
+      }),
+    });
+    expect(walletRes.ok).toBe(true);
+
+    // Internal transfer sentence is rejected with 422 and never becomes an income/expense draft
+    await expect(
+      recognizePumiTextDraft(
+        token,
+        crypto.randomUUID(),
+        'Chuyển 500k từ ví Tiền mặt sang ví Vietcombank',
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Sentence with neither amount nor direction is rejected with 422
+    await expect(
+      recognizePumiTextDraft(token, crypto.randomUUID(), 'xin chào Pumi'),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(await fetchPumiDailyUsage(token)).toBe(0);
+
+    // Relative date and cleaned note are stored on the draft
+    const relative = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Hôm qua chi 85k ăn phở',
+    );
+    expect(relative.occurredDate).toBe('2026-11-22');
+    expect(relative.note).toBe('ăn phở');
+
+    // Explicit d/M date in the future is clamped to today
+    const future = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Mua sách 80k ngày 30/12',
+    );
+    expect(future.occurredDate).toBe('2026-11-23');
+    expect(future.note).toBe('sách');
+
+    // Text without a date keeps occurredDate null
+    const undated = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Chi 45k cơm tấm',
+    );
+    expect(undated.occurredDate).toBeNull();
+    expect(await fetchPumiDailyUsage(token)).toBe(3);
   });
 
   it('supports atomic classify-and-confirm and dropping closed required-goal on mock recurring occurrences', /** Verifies spec-121 §5.2 mock API contract for classify-and-confirm and DELETE required-goal. @returns Promise settling after assertions. */ async () => {

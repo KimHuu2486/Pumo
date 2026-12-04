@@ -138,6 +138,7 @@ function inferDraftTargets(ledger: LedgerState, rawText: string) {
   return { sourceId, purposeId };
 }
 
+// Exported only so unit tests can cover the pure mapping without rendering the component.
 /** Maps a backend DraftSummary DTO into the UI draft result model.
  * @param ledger Current owner ledger snapshot.
  * @param draft Server draft DTO.
@@ -145,7 +146,8 @@ function inferDraftTargets(ledger: LedgerState, rawText: string) {
  * @param customMessage Optional override message from assistant.
  * @returns Mapped draft result.
  */
-function mapServerDraftToResult(
+// eslint-disable-next-line react-refresh/only-export-components
+export function mapServerDraftToResult(
   ledger: LedgerState,
   draft: ApiPumiDraftDto,
   fallbackText: string,
@@ -162,6 +164,9 @@ function mapServerDraftToResult(
         ? ('recordIncome' as const)
         : undefined;
   const candidateSources = draft.candidateSourceWallets ?? undefined;
+  const hasTargetCandidates =
+    (draft.candidatePurposeWallets?.length ?? 0) > 0 ||
+    (draft.candidateGoals?.length ?? 0) > 0;
   const activeManualCount = ledger.sources.filter(
     /** Counts active manual sources for ambiguity safety. @param item Source wallet. @returns Eligibility flag. */ (
       item,
@@ -202,7 +207,9 @@ function mapServerDraftToResult(
       purposeId:
         draftType === 'recordExpense'
           ? (draft.purposeWalletId ??
-            (draft.goalId ? undefined : inferred.purposeId))
+            (draft.goalId || hasTargetCandidates
+              ? undefined
+              : inferred.purposeId))
           : undefined,
       goalId:
         draftType === 'recordExpense' ? (draft.goalId ?? undefined) : undefined,
@@ -987,8 +994,11 @@ export function PumiConversation({
                               </p>
                               {turn.status !== 'cancelled' &&
                                 turn.result.draft.candidateSources &&
-                                turn.result.draft.candidateSources.length >
-                                  1 && (
+                                (turn.result.draft.candidateSources.length >
+                                  1 ||
+                                  (!turn.result.draft.sourceId &&
+                                    turn.result.draft.candidateSources.length >
+                                      0)) && (
                                   <div className="phase2-actions">
                                     {turn.result.draft.candidateSources.map(
                                       /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (

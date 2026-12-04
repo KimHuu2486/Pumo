@@ -126,7 +126,7 @@ export function ReportComparison({
             failure: unknown,
           ) => {
             if (failure instanceof ApiError && failure.status === 401) {
-              void clearSession?.();
+              void clearSession?.(token);
               return;
             }
             if (!cancelled) {

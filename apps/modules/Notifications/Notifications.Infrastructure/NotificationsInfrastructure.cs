@@ -11,7 +11,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
+using Pumo.BuildingBlocks;
 using Pumo.BuildingBlocks.Infrastructure;
+using Pumo.Ledger;
 
 namespace Pumo.Notifications;
 
@@ -65,11 +67,10 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
                 x.ConditionActive, x.CreatedAt, x.ReadAt))
             .ToListAsync(ct);
 
-    public Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, string? targetType, DateTimeOffset readAt, CancellationToken ct) =>
+    public Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, DateTimeOffset readAt, CancellationToken ct) =>
         db.Notifications
             .Where(x => x.UserId == ownerId && x.ReadAt == null &&
-                        (notificationId == null || x.Id == notificationId) &&
-                        (targetType == null || x.TargetType == targetType))
+                        (notificationId == null || x.Id == notificationId))
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.ReadAt, readAt), ct);
 
     public Task<Dictionary<string, bool>> GetSavedPreferencesAsync(Guid ownerId, CancellationToken ct) =>
@@ -163,16 +164,51 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
 
         if (inserted == 0)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            var rearmed = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE notifications.notifications
-                SET "ReadAt" = CASE WHEN NOT "ConditionActive" THEN NULL ELSE "ReadAt" END,
-                    "ConditionActive" = true,
+                SET "ConditionActive" = true,
+                    "CreatedAt" = {now},
+                    "ReadAt" = NULL,
                     "Title" = {request.Title},
                     "Message" = {request.Message}
                 WHERE "UserId" = {request.UserId}
                   AND "DeduplicationKey" = {request.DeduplicationKey}
-                  AND (NOT "ConditionActive" OR "Title" <> {request.Title} OR "Message" <> {request.Message})
+                  AND NOT "ConditionActive"
                 """, ct);
+
+            if (rearmed > 0)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO notifications.email_deliveries
+                        ("Id", "NotificationId", "Status", "Attempts", "NextAttemptAt", "LeaseToken", "LeaseUntil", "SentAt", "LastError")
+                    SELECT {Guid.NewGuid()}, n."Id", 'pending', 0, {now}, NULL, NULL, NULL, NULL
+                    FROM notifications.notifications n
+                    WHERE n."UserId" = {request.UserId}
+                      AND n."DeduplicationKey" = {request.DeduplicationKey}
+                      AND EXISTS (SELECT 1 FROM notifications.notification_preferences
+                          WHERE "UserId" = {request.UserId} AND "Kind" = {request.Kind} AND "EmailEnabled")
+                    ON CONFLICT ("NotificationId") DO UPDATE
+                    SET "Status" = 'pending',
+                        "Attempts" = 0,
+                        "NextAttemptAt" = EXCLUDED."NextAttemptAt",
+                        "LeaseToken" = NULL,
+                        "LeaseUntil" = NULL,
+                        "SentAt" = NULL,
+                        "LastError" = NULL
+                    """, ct);
+            }
+            else
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE notifications.notifications
+                    SET "Title" = {request.Title},
+                        "Message" = {request.Message}
+                    WHERE "UserId" = {request.UserId}
+                      AND "DeduplicationKey" = {request.DeduplicationKey}
+                      AND "ConditionActive"
+                      AND ("Title" <> {request.Title} OR "Message" <> {request.Message})
+                    """, ct);
+            }
         }
         else
         {
@@ -404,14 +440,18 @@ public sealed class UnclassifiedDigestWorker(
     protected override async ValueTask<bool> ShouldRunSweepAsync(CancellationToken stoppingToken)
     {
         await using var scope = Scopes.CreateAsyncScope();
-        return scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>().IsDigestWindowOpen;
+        var processor = scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>();
+        return processor.IsDigestWindowOpen || await processor.HasActiveUnclassifiedNoticesAsync(stoppingToken);
     }
 
     /// <inheritdoc />
     protected override async Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var owners = await services.GetRequiredService<UnclassifiedDigestProcessor>().ListOwnersAsync(stoppingToken);
+        var processor = services.GetRequiredService<UnclassifiedDigestProcessor>();
+        var owners = processor.IsDigestWindowOpen
+            ? await processor.ListOwnersAsync(stoppingToken)
+            : await services.GetRequiredService<INotificationStore>().ListActiveTargetOwnersAsync("unclassified", stoppingToken);
         await ExecutePerOwnerAsync(
             owners,
             (sp, owner, ct) => sp.GetRequiredService<UnclassifiedDigestProcessor>().ProcessOwnerAsync(owner, ct),
@@ -445,6 +485,7 @@ public static class NotificationsModule
         services.AddSingleton<IEmailSender, BrevoEmailSender>();
         services.AddHostedService<EmailDeliveryWorker>();
         services.AddScoped<UnclassifiedDigestProcessor>();
+        services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, UnclassifiedNotificationEventHandler>();
         services.AddHostedService<UnclassifiedDigestWorker>();
         return services;
     }

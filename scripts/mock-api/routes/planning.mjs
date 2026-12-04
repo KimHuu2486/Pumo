@@ -7,6 +7,7 @@ import {
   isDateOnly,
   isUuid,
   readJsonBody,
+  requireNonNegativeVnd,
   requirePositiveVnd,
   requireTrimmedText,
   sendJson,
@@ -109,7 +110,14 @@ export async function handlePlanningRoutes(store, req, res, url) {
         );
       }
       seenTargets.add(key);
-      const amount = requirePositiveVnd(item.amount, 'amount');
+      // BUG-11 (#118): plan items accept 0..10^15 like the .NET API (0 = not funded yet).
+      const amount = requireNonNegativeVnd(item.amount, 'amount');
+      if (amount > 1_000_000_000_000_000) {
+        throw validationError(
+          'amount',
+          'Mức cấp tối đa 1.000.000.000.000.000 ₫.',
+        );
+      }
       const priority =
         typeof item.priority === 'number' &&
         Number.isInteger(item.priority) &&
@@ -755,7 +763,7 @@ export async function handlePlanningRoutes(store, req, res, url) {
         goal.spentVnd -= entry.amountVnd;
         user.goalExpenses.delete(entry.id);
         entry.isDeleted = true;
-        unlinkOccurrencesForTransaction(user, entry.id);
+        unlinkOccurrencesForTransaction(store, auth.userId, entry.id);
         evaluateFinancialNotifications(store, auth.userId);
         sendNoContent(res);
         return true;
@@ -862,8 +870,10 @@ export async function handlePlanningRoutes(store, req, res, url) {
         body.targetVnd !== undefined
           ? requirePositiveVnd(body.targetVnd, 'targetVnd')
           : goal.targetVnd;
+      // BUG-17 / CHG-08 (#118): an overspent goal may still change name, color or icon while targetVnd is unchanged.
       if (
         body.targetVnd !== undefined &&
+        nextTarget !== goal.targetVnd &&
         nextTarget < goal.savedVnd + goal.spentVnd
       ) {
         throw domainError(
@@ -955,6 +965,23 @@ export async function handlePlanningRoutes(store, req, res, url) {
       }
       goal.savedVnd = 0;
       goal.status = targetStatus;
+      // THUC-BUG-02: Mirror GoalClosedEvent handler in Recurring — clear requiredGoalId on schedules and future pending occurrences (dueOn > today).
+      const today = store.todayDate();
+      for (const schedule of user.schedules) {
+        if (schedule.requiredGoalId === goal.id) {
+          schedule.requiredGoalId = null;
+        }
+      }
+      for (const occ of user.occurrences) {
+        if (
+          occ.requiredGoalId === goal.id &&
+          !occ.isSkipped &&
+          !occ.transactionId &&
+          occ.dueOn > today
+        ) {
+          occ.requiredGoalId = null;
+        }
+      }
       evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toGoalSummary(goal));
       return true;

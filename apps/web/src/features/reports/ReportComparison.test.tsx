@@ -86,7 +86,7 @@ function buildLedgerWithCount(count: number) {
  * @returns WorkspaceContextValue stub.
  */
 function buildWorkspaceValue(
-  clearSession: () => Promise<void>,
+  clearSession: (rejectedToken?: string) => Promise<void>,
 ): WorkspaceContextValue {
   return {
     state: null,
@@ -345,6 +345,7 @@ describe('ReportComparison', /** Groups component tests for capped server compar
 
     await submitComparison(container);
     expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(clearSession).toHaveBeenCalledWith('jwt-report-test');
     expect(container.querySelector('.phase2-summary')).toBeNull();
   });
 });

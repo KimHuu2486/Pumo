@@ -94,7 +94,7 @@ public static class ProxyAndRateLimitExtensions
         return services;
     }
 
-    /// <summary>Configures bounded fixed-window rate limiting policies for authentication, avatar and Pumi AI endpoints.</summary>
+    /// <summary>Configures bounded fixed-window rate limiting policies for authentication, business API, avatar and Pumi AI endpoints.</summary>
     public static IServiceCollection AddPumoRateLimiting(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -103,6 +103,8 @@ public static class ProxyAndRateLimitExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         var authRateLimit = configuration.GetValue<int?>("Security:AuthRateLimitPerMinute")
             ?? (isDevelopment ? 1000 : 10);
+        var authenticatedApiRateLimit = configuration.GetValue<int?>("Security:AuthenticatedApiRateLimitPerMinute")
+            ?? (isDevelopment ? 2000 : 600);
         var pumiRateLimit = configuration.GetValue<int?>("Security:PumiRateLimitPerMinute")
             ?? (isDevelopment ? 200 : 12);
         var avatarReadRateLimit = configuration.GetValue<int?>("Security:AvatarReadRateLimitPerMinute")
@@ -117,13 +119,16 @@ public static class ProxyAndRateLimitExtensions
             options.OnRejected = async (context, ct) =>
             {
                 context.HttpContext.Response.Headers.RetryAfter = "60";
-                context.HttpContext.Response.ContentType = "application/problem+json; charset=utf-8";
-                await context.HttpContext.Response.WriteAsJsonAsync(new
-                {
-                    title = "Quá nhiều yêu cầu",
-                    status = StatusCodes.Status429TooManyRequests,
-                    detail = "Bạn thao tác quá nhanh. Vui lòng thử lại sau 1 phút."
-                }, ct);
+                await context.HttpContext.Response.WriteAsJsonAsync(
+                    new
+                    {
+                        title = "Quá nhiều yêu cầu",
+                        status = StatusCodes.Status429TooManyRequests,
+                        detail = "Bạn thao tác quá nhanh. Vui lòng thử lại sau 1 phút."
+                    },
+                    options: null,
+                    contentType: "application/problem+json; charset=utf-8",
+                    cancellationToken: ct);
             };
             options.AddPolicy("auth", context =>
             {
@@ -136,9 +141,11 @@ public static class ProxyAndRateLimitExtensions
                     AutoReplenishment = true
                 });
             });
+            AddPerAccountPolicy(options, "authenticated-api", authenticatedApiRateLimit);
             AddPerAccountPolicy(options, "pumi-ai", pumiRateLimit);
             AddPerAccountPolicy(options, "avatar-read", avatarReadRateLimit);
             AddPerAccountPolicy(options, "avatar-write", avatarWriteRateLimit);
+            AddPerAccountPolicy(options, "sepay-webhook", configuration.GetValue<int?>("Security:SePayWebhookRateLimitPerMinute") ?? 120);
         });
 
         return services;
@@ -151,9 +158,11 @@ public static class ProxyAndRateLimitExtensions
         options.AddPolicy(policyName, context =>
         {
             var userSubject = context.User.FindFirst("sub")?.Value;
-            var candidateKey = !string.IsNullOrWhiteSpace(userSubject)
-                ? $"sub:{userSubject}"
-                : $"ip:{ResolveClientIpPartitionKey(context)}";
+            var candidateKey = policyName == "sepay-webhook"
+                ? $"ip:{ResolveClientIpPartitionKey(context)}:u:{context.Request.RouteValues["userId"]}"
+                : !string.IsNullOrWhiteSpace(userSubject)
+                    ? $"sub:{userSubject}"
+                    : $"ip:{ResolveClientIpPartitionKey(context)}";
             var partitionKey = tracker.Resolve(candidateKey);
 
             return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions

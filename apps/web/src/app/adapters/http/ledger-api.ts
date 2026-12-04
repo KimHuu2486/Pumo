@@ -89,24 +89,68 @@ export function fetchSePayStatus(token: string): Promise<ApiSePayStatusDto> {
   return api<ApiSePayStatusDto>(`${SEPAY_BASE}/status`, token);
 }
 
-/** Starts a per-user SePay OAuth 2.0 authorization flow.
+/** Re-registers a missing SePay webhook and backfills recent movements for the current user (U209 step 7).
+ * @param token Session token for the authenticated request.
+ * @returns SePay connection status after healing.
+ */
+export function healSePayConnection(token: string): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(`${SEPAY_BASE}/heal`, token, 'POST');
+}
+
+const SEPAY_PKCE_STORAGE_PREFIX = 'pumo.sepay.pkce.';
+
+/** Remembers the one-time PKCE verifier for a SePay OAuth state across redirects and deep links.
+ * @param state Signed OAuth state returned by the API.
+ * @param codeVerifier PKCE verifier returned together with the state.
+ * @returns No value.
+ */
+function rememberSePayCodeVerifier(state: string, codeVerifier: string): void {
+  try {
+    window.localStorage.setItem(
+      `${SEPAY_PKCE_STORAGE_PREFIX}${state}`,
+      codeVerifier,
+    );
+  } catch {
+    // Storage may be unavailable; completion then fails closed on the server.
+  }
+}
+
+/** Reads and removes the PKCE verifier remembered for a SePay OAuth state.
+ * @param state Signed OAuth state echoed back by SePay.
+ * @returns Stored verifier, or undefined when none was found.
+ */
+function takeSePayCodeVerifier(state: string): string | undefined {
+  try {
+    const key = `${SEPAY_PKCE_STORAGE_PREFIX}${state}`;
+    const verifier = window.localStorage.getItem(key) ?? undefined;
+    window.localStorage.removeItem(key);
+    return verifier;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Starts a per-user SePay OAuth 2.0 authorization flow and remembers its PKCE verifier.
  * @param token Session token for the authenticated request.
  * @param redirectUri Registered OAuth callback URL.
  * @returns Authorize URL and signed state token.
  */
-export function startSePayOAuth(
+export async function startSePayOAuth(
   token: string,
   redirectUri: string,
 ): Promise<{ authorizeUrl: string; state: string }> {
-  return api<{ authorizeUrl: string; state: string }>(
-    `${SEPAY_BASE}/oauth/start`,
-    token,
-    'POST',
-    { redirectUri },
-  );
+  const started = await api<{
+    authorizeUrl: string;
+    state: string;
+    codeVerifier?: string;
+  }>(`${SEPAY_BASE}/oauth/start`, token, 'POST', { redirectUri });
+  if (started.codeVerifier) {
+    rememberSePayCodeVerifier(started.state, started.codeVerifier);
+  }
+  return { authorizeUrl: started.authorizeUrl, state: started.state };
 }
 
-/** Completes a SePay OAuth 2.0 authorization code exchange for the current user.
+/** Completes a SePay OAuth 2.0 authorization code exchange for the current user, attaching the stored PKCE verifier.
  * @param token Session token for the authenticated request.
  * @param payload Code, signed state and registered redirect URI.
  * @returns Updated SePay connection status snapshot.
@@ -115,12 +159,10 @@ export function completeSePayOAuth(
   token: string,
   payload: { code: string; state: string; redirectUri: string },
 ): Promise<ApiSePayStatusDto> {
-  return api<ApiSePayStatusDto>(
-    `${SEPAY_BASE}/oauth/complete`,
-    token,
-    'POST',
-    payload,
-  );
+  return api<ApiSePayStatusDto>(`${SEPAY_BASE}/oauth/complete`, token, 'POST', {
+    ...payload,
+    codeVerifier: takeSePayCodeVerifier(payload.state),
+  });
 }
 
 /** Disconnects the current user's SePay OAuth 2.0 connection.
