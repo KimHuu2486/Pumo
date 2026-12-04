@@ -724,6 +724,48 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         Assert.DoesNotContain("585.000", compare.GetProperty("message").GetString());
     }
 
+    /// <summary>Verifies that POST /api/v1/pumi/drafts/receipt returns 413 ProblemDetails for 5 MB + 1 byte without consuming quota.</summary>
+    /// <returns>A task that completes after verifying receipt size boundaries.</returns>
+    [PostgresFact]
+    public async Task ReceiptUpload5MbPlusOneByteReturns413WithoutConsumingQuota()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("receipt-413@example.com", "Receipt 413");
+        await using var _ = factory;
+        using var http = client;
+
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new
+        {
+            name = "Tiền mặt",
+            openingBalanceVnd = 500_000L
+        });
+
+        byte[] pngHeader = [137, 80, 78, 71, 13, 10, 26, 10];
+        var oversized = new byte[5_242_881];
+        Array.Copy(pngHeader, oversized, pngHeader.Length);
+
+        using var oversizedResp = await http.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
+        {
+            requestId = Guid.NewGuid(),
+            mimeType = "image/png",
+            image = Convert.ToBase64String(oversized)
+        });
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversizedResp.StatusCode);
+        Assert.Equal("application/problem+json", oversizedResp.Content.Headers.ContentType?.MediaType);
+        var problem = await oversizedResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Ảnh hóa đơn vượt quá 5 MB.", problem.GetProperty("detail").GetString());
+        Assert.Equal(0, await http.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+
+        var exactLimit = new byte[5_242_880];
+        Array.Copy(pngHeader, exactLimit, pngHeader.Length);
+        using var exactResp = await http.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
+        {
+            requestId = Guid.NewGuid(),
+            mimeType = "image/png",
+            image = Convert.ToBase64String(exactLimit)
+        });
+        Assert.NotEqual(HttpStatusCode.RequestEntityTooLarge, exactResp.StatusCode);
+    }
+
     /// <summary>Verifies BUG-06 (#117): pairing never rewrites a classified synced entry or a pre-link manual entry (FR-2-07, FR-2-08).</summary>
     /// <returns>A task that completes after verifying both pairing guards return 422 without side effects.</returns>
     [PostgresFact]

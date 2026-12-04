@@ -95,8 +95,9 @@ internal sealed partial class PumiIntentClassifier(
 
         if (effectiveAmount.HasValue || effectiveExpense.HasValue)
         {
-            var sourceHint = PumiEntityResolver.MatchWalletHintToken(lower, sources);
-            var targetHint = PumiEntityResolver.MatchTargetHintToken(lower, purposes, goals);
+            var sourceHint = PumiEntityResolver.ExtractTransactionSourceHint(lower)
+                ?? PumiEntityResolver.MatchWalletHintToken(lower, sources);
+            var targetHint = PumiEntityResolver.ExtractTransactionTargetHint(lower);
             return new PumiAiIntentResult(
                 "transaction",
                 AmountVnd: effectiveAmount,

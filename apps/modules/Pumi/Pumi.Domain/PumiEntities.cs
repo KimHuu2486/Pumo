@@ -183,15 +183,31 @@ public sealed record ParsedVietnameseTransaction(
     DateOnly? OccurredDate,
     string? Note);
 
+/// <summary>Classification of date scope parsed from a Vietnamese Pumi query.</summary>
+public enum DateScopeKind
+{
+    None,
+    Valid,
+    Invalid
+}
+
+/// <summary>Result of parsing an explicit or relative date scope from a Vietnamese Pumi query.</summary>
+public sealed record DateScope(DateScopeKind Kind, DateOnly? From, DateOnly? To);
+
 /// <summary>Deterministic Vietnamese transaction amount, direction, date and note parser.</summary>
 public static partial class TransactionTextParser
 {
+    // Must match Pumo.Shared.Validation.InputRules.MaxVnd (Pumi.Domain does not reference Pumo.Shared).
+    public const long MaxAmountVnd = 1_000_000_000_000_000L;
+    private static readonly DateOnly MinSupportedDate = new(1900, 1, 1);
+
     private static readonly string[] ExplicitDateFormats = ["d/M/yyyy", "dd/MM/yyyy", "d-M-yyyy", "dd-MM-yyyy"];
-    private static readonly string[] ShortDateFormats = ["d/M", "dd/MM", "d-M", "dd-MM"];
 
     public static (long? Amount, bool? IsExpense) Parse(string text)
     {
-        var amount = ParseAmountWithUnit(text) ?? ParsePlainVndAmount(text);
+        var amount = AmountPattern().IsMatch(text)
+            ? ParseAmountWithUnit(text)
+            : ParsePlainVndAmount(text);
         var hasExpense = ExpenseKeywordPattern().IsMatch(text);
         var hasIncome = IncomeKeywordPattern().IsMatch(text);
         bool? isExpense = hasExpense == hasIncome ? null : hasExpense;
@@ -205,6 +221,120 @@ public static partial class TransactionTextParser
         var occurredDate = ParseRelativeOrExplicitDate(text, today);
         var note = ExtractNote(text);
         return new ParsedVietnameseTransaction(amount, isExpense, occurredDate, note);
+    }
+
+    /// <summary>Classifies explicit or relative date scope mentioned in a Vietnamese query against <paramref name="today"/>.</summary>
+    public static DateScope ParseDateScope(string text, DateOnly today)
+    {
+        var compactMatch = CompactSameMonthRangePattern().Match(text);
+        if (compactMatch.Success)
+        {
+            if (int.TryParse(compactMatch.Groups["d1"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var d1) &&
+                int.TryParse(compactMatch.Groups["d2"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var d2) &&
+                int.TryParse(compactMatch.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var m))
+            {
+                var year = compactMatch.Groups["y"].Success &&
+                           int.TryParse(compactMatch.Groups["y"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var y)
+                    ? y
+                    : today.Year;
+                if (TryMakeDate(year, m, d1, out var from) &&
+                    TryMakeDate(year, m, d2, out var to) &&
+                    from <= to &&
+                    to <= today &&
+                    from >= MinSupportedDate)
+                {
+                    return new DateScope(DateScopeKind.Valid, from, to);
+                }
+            }
+
+            return new DateScope(DateScopeKind.Invalid, null, null);
+        }
+
+        var pairMatch = ExplicitPairRangePattern().Match(text);
+        if (pairMatch.Success)
+        {
+            var from = ParseDateToken(pairMatch.Groups["from"].Value, today.Year);
+            var to = ParseDateToken(pairMatch.Groups["to"].Value, today.Year);
+            if (from.HasValue && to.HasValue &&
+                from.Value <= to.Value &&
+                to.Value <= today &&
+                from.Value >= MinSupportedDate)
+            {
+                return new DateScope(DateScopeKind.Valid, from.Value, to.Value);
+            }
+
+            return new DateScope(DateScopeKind.Invalid, null, null);
+        }
+
+        var fullMatch = FullDatePattern().Match(text);
+        if (fullMatch.Success)
+        {
+            var parsed = ParseDateToken(fullMatch.Value, today.Year);
+            if (parsed.HasValue && parsed.Value <= today && parsed.Value >= MinSupportedDate)
+            {
+                return new DateScope(DateScopeKind.Valid, parsed.Value, parsed.Value);
+            }
+
+            return new DateScope(DateScopeKind.Invalid, null, null);
+        }
+
+        var monthMatch = ExplicitMonthPattern().Match(text);
+        if (monthMatch.Success)
+        {
+            if (int.TryParse(monthMatch.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var month) &&
+                month is >= 1 and <= 12)
+            {
+                var year = monthMatch.Groups["y"].Success &&
+                           int.TryParse(monthMatch.Groups["y"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var y)
+                    ? y
+                    : today.Year;
+                if (TryMakeDate(year, month, 1, out var start) && start >= MinSupportedDate && start <= today)
+                {
+                    var monthEnd = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+                    return new DateScope(DateScopeKind.Valid, start, monthEnd > today ? today : monthEnd);
+                }
+            }
+
+            return new DateScope(DateScopeKind.Invalid, null, null);
+        }
+
+        var shortMatch = ShortDatePattern().Match(text);
+        if (shortMatch.Success)
+        {
+            var parsed = ParseDateToken(shortMatch.Value, today.Year);
+            if (parsed.HasValue && parsed.Value <= today && parsed.Value >= MinSupportedDate)
+            {
+                return new DateScope(DateScopeKind.Valid, parsed.Value, parsed.Value);
+            }
+
+            return new DateScope(DateScopeKind.Invalid, null, null);
+        }
+
+        var lower = text.Trim().ToLowerInvariant();
+        var thisMonthStart = new DateOnly(today.Year, today.Month, 1);
+        if (lower.Contains("tháng trước", StringComparison.Ordinal))
+        {
+            return new DateScope(DateScopeKind.Valid, thisMonthStart.AddMonths(-1), thisMonthStart.AddDays(-1));
+        }
+
+        if (lower.Contains("tuần này", StringComparison.Ordinal))
+        {
+            var diff = ((int)today.DayOfWeek + 6) % 7;
+            return new DateScope(DateScopeKind.Valid, today.AddDays(-diff), today);
+        }
+
+        if (lower.Contains("hôm nay", StringComparison.Ordinal))
+        {
+            return new DateScope(DateScopeKind.Valid, today, today);
+        }
+
+        if (lower.Contains("hôm qua", StringComparison.Ordinal))
+        {
+            var yesterday = today.AddDays(-1);
+            return new DateScope(DateScopeKind.Valid, yesterday, yesterday);
+        }
+
+        return new DateScope(DateScopeKind.None, null, null);
     }
 
     /// <summary>Extracts up to two calendar date ranges from Vietnamese query text (e.g. "01-05/11 và 06-11/11" or "từ 01/11 đến 11/11").</summary>
@@ -291,16 +421,16 @@ public static partial class TransactionTextParser
     {
         var fullMatch = FullDatePattern().Match(text);
         if (fullMatch.Success &&
-            DateOnly.TryParseExact(fullMatch.Value, ExplicitDateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var fullDate))
+            ParseDateToken(fullMatch.Value, today.Year) is { } fullDate)
         {
             return fullDate;
         }
 
         var shortMatch = ShortDatePattern().Match(text);
         if (shortMatch.Success &&
-            DateOnly.TryParseExact(shortMatch.Value, ShortDateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var shortDate))
+            ParseDateToken(shortMatch.Value, today.Year) is { } shortDate)
         {
-            return new DateOnly(today.Year, shortDate.Month, shortDate.Day);
+            return shortDate;
         }
 
         var lower = text.ToLowerInvariant();
@@ -349,9 +479,10 @@ public static partial class TransactionTextParser
             return full;
         }
 
-        if (DateOnly.TryParseExact(trimmed, ShortDateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var shortDate))
+        var normalized = trimmed.Replace('-', '/');
+        if (DateOnly.TryParseExact($"{normalized}/{defaultYear}", ExplicitDateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var shortWithYear))
         {
-            return new DateOnly(defaultYear, shortDate.Month, shortDate.Day);
+            return shortWithYear;
         }
 
         return null;
@@ -397,19 +528,19 @@ public static partial class TransactionTextParser
                 CultureInfo.InvariantCulture,
                 out var number) ||
             number <= 0 ||
-            number > long.MaxValue)
+            number > MaxAmountVnd)
         {
             return null;
         }
 
         var multiplier = unit switch
         {
-            "k" or "nghìn" or "ngàn" => 1_000,
-            "tr" or "triệu" => 1_000_000,
-            _ => 1
+            "k" or "nghìn" or "ngàn" => 1_000m,
+            "tr" or "triệu" => 1_000_000m,
+            _ => 1m
         };
         var value = number * multiplier;
-        return value <= long.MaxValue && value == decimal.Truncate(value) ? (long)value : null;
+        return value <= MaxAmountVnd && value == decimal.Truncate(value) ? (long)value : null;
     }
 
     private static long? ParsePlainVndAmount(string text)
@@ -423,7 +554,8 @@ public static partial class TransactionTextParser
         var digits = match.Groups["amount"].Value
             .Replace(".", "", StringComparison.Ordinal)
             .Replace(",", "", StringComparison.Ordinal);
-        return long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed >= 1_000
+        return long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
+               parsed is >= 1_000 and <= MaxAmountVnd
             ? parsed
             : null;
     }
@@ -440,12 +572,12 @@ public static partial class TransactionTextParser
     private static partial Regex GroupedVndDigitsPattern();
 
     [GeneratedRegex(
-        @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,12})(?![\d.,/\-\p{L}])",
+        @"(?<![\d.,/\-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,16})(?![\d.,/\-\p{L}])",
         RegexOptions.CultureInvariant,
         RegexTimeoutMs)]
     private static partial Regex PlainVndAmountPattern();
 
-    [GeneratedRegex(@"(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán|chuyển(?:\s+khoản)?)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExpenseKeywordPattern();
 
     [GeneratedRegex(@"(?<!\p{L})(?:thu|nhận|lương|thưởng|hoàn\s+tiền)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
@@ -456,6 +588,9 @@ public static partial class TransactionTextParser
 
     [GeneratedRegex(@"(?<!\d)\d{1,2}[/\-]\d{1,2}(?![/\-\d])", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ShortDatePattern();
+
+    [GeneratedRegex(@"(?<!\p{L})tháng\s+(?<m>\d{1,2})(?:\s*[/\-]\s*(?<y>\d{4}))?(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex ExplicitMonthPattern();
 
     [GeneratedRegex(@"(?<!\d)(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CompactSameMonthRangePattern();

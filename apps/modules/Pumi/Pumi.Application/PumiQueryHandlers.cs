@@ -32,6 +32,7 @@ internal sealed class PumiQueryHandlers(
             return (PumiInteractionKind.Clarify, scoped.Clarify);
         }
 
+        var allPurposesRequested = PumiEntityResolver.IsAllPurposesPhrase(PumiEntityResolver.Normalize(text));
         var now = clock.GetUtcNow();
         var overview = await planningQueries.GetBudgetOverviewAsync(userId, ct);
         var facts = new List<PumiWalletBalanceFact>();
@@ -77,6 +78,40 @@ internal sealed class PumiQueryHandlers(
                     $"Kỳ {overview.OpenPeriod.StartOn:dd/MM}–{overview.OpenPeriod.EndOnExclusive.AddDays(-1):dd/MM}"));
             }
         }
+        else if (allPurposesRequested)
+        {
+            if (overview.OpenPeriod is null || overview.Budget is null)
+            {
+                hasUnknown = true;
+                unknownReason = "Chưa có kỳ ngân sách đang mở để xác định phần còn lại của các ví mục đích.";
+            }
+            else if (activePurposes.Length == 0)
+            {
+                hasUnknown = true;
+                unknownReason = "Tài khoản chưa có ví mục đích nào đang hoạt động.";
+            }
+            else
+            {
+                foreach (var purposeWallet in activePurposes)
+                {
+                    var line = overview.Budget.Lines.SingleOrDefault(l => l.PurposeId == purposeWallet.Id);
+                    var allocated = line?.AllocatedVnd ?? 0;
+                    var spent = line?.SpentVnd ?? 0;
+                    var remaining = line?.RemainingVnd ?? 0;
+                    facts.Add(new PumiWalletBalanceFact(
+                        purposeWallet.Id,
+                        purposeWallet.Name,
+                        "purpose",
+                        null,
+                        remaining,
+                        allocated,
+                        spent,
+                        now,
+                        false,
+                        $"Kỳ {overview.OpenPeriod.StartOn:dd/MM}–{overview.OpenPeriod.EndOnExclusive.AddDays(-1):dd/MM}"));
+                }
+            }
+        }
         else
         {
             if (activeSources.Length == 0 && activePurposes.Length == 0)
@@ -109,7 +144,11 @@ internal sealed class PumiQueryHandlers(
         }
 
         var payload = new PumiAnswerPayload(
-            facts.Count == 1 ? facts[0].Name : "Tất cả ví đang hoạt động",
+            facts.Count == 1
+                ? facts[0].Name
+                : allPurposesRequested
+                    ? "Tất cả ví mục đích"
+                    : "Tất cả ví đang hoạt động",
             now,
             overview.OpenPeriod?.StartOn,
             overview.OpenPeriod?.EndOnExclusive.AddDays(-1),
@@ -125,6 +164,8 @@ internal sealed class PumiQueryHandlers(
         return (PumiInteractionKind.BalanceQuery, new PumiAssistantResponse("answer", message, 0, Answer: payload));
     }
 
+    private static readonly DateOnly MinSupportedDate = new(1900, 1, 1);
+
     internal async Task<(PumiInteractionKind Kind, PumiAssistantResponse Response)> HandleCashflowAsync(
         Guid userId,
         string text,
@@ -134,11 +175,21 @@ internal sealed class PumiQueryHandlers(
         PurposeSummary[] activePurposes,
         CancellationToken ct)
     {
-        var ranges = TransactionTextParser.ExtractDateRanges(text, today);
-        var from = intent.FirstFrom ?? (ranges.Count > 0 ? ranges[0].From : new DateOnly(today.Year, today.Month, 1));
-        var to = intent.FirstTo ?? (ranges.Count > 0 ? ranges[0].To : today);
+        var dateScope = TransactionTextParser.ParseDateScope(text, today);
+        if (dateScope.Kind == DateScopeKind.Invalid)
+        {
+            return (
+                PumiInteractionKind.Clarify,
+                PumiMessageFormatter.BuildClarifyResponse(
+                    "Khoảng thời gian thống kê không hợp lệ hoặc vượt quá ngày hiện tại. Vui lòng chọn lại khoảng ngày.",
+                    ["khoảng thời gian"],
+                    [], [], []));
+        }
 
-        if (from > to || to > today)
+        var from = intent.FirstFrom ?? (dateScope.From ?? new DateOnly(today.Year, today.Month, 1));
+        var to = intent.FirstTo ?? (dateScope.To ?? today);
+
+        if (from > to || to > today || from < MinSupportedDate)
         {
             return (
                 PumiInteractionKind.Clarify,
@@ -216,7 +267,8 @@ internal sealed class PumiQueryHandlers(
 
         if (!firstFrom.HasValue || !firstTo.HasValue || !secondFrom.HasValue || !secondTo.HasValue ||
             firstFrom.Value > firstTo.Value || secondFrom.Value > secondTo.Value ||
-            firstTo.Value > today || secondTo.Value > today)
+            firstTo.Value > today || secondTo.Value > today ||
+            firstFrom.Value < MinSupportedDate || secondFrom.Value < MinSupportedDate)
         {
             return (
                 PumiInteractionKind.Clarify,

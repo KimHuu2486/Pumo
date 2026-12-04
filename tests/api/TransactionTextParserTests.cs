@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Pumo.Pumi;
+using Pumo.Shared.Validation;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -70,5 +71,57 @@ public sealed class TransactionTextParserTests
             var regex = Assert.IsAssignableFrom<Regex>(method.Invoke(null, null));
             Assert.Equal(TimeSpan.FromMilliseconds(250), regex.MatchTimeout);
         }
+    }
+
+    [Theory]
+    [InlineData("Chi 9000000000000 triệu tiền mặt")]
+    [InlineData("Chi 1000000000000001 đ")]
+    public void ParserRejectsAmountsAboveMaxVnd(string text)
+    {
+        Assert.Null(TransactionTextParser.Parse(text).Amount);
+    }
+
+    [Fact]
+    public void ParserAcceptsAmountAtMaxVnd()
+    {
+        Assert.Equal(1_000_000_000_000_000L, TransactionTextParser.Parse("Chi 1000000000000000 đ").Amount);
+    }
+
+    [Fact]
+    public void ParserMaxAmountMatchesInputRules()
+    {
+        Assert.Equal(InputRules.MaxVnd, TransactionTextParser.MaxAmountVnd);
+    }
+
+    [Theory]
+    [InlineData("Tổng thu chi tháng này", "None", null, null)]
+    [InlineData("Tổng thu chi từ 01/11/2026 đến 20/11/2026", "Valid", "2026-11-01", "2026-11-20")]
+    [InlineData("Tổng thu chi ngày 10/11/2026", "Valid", "2026-11-10", "2026-11-10")]
+    [InlineData("Tổng thu chi ngày 10/11", "Valid", "2026-11-10", "2026-11-10")]
+    [InlineData("Tổng thu chi tháng 10/2026", "Valid", "2026-10-01", "2026-10-31")]
+    [InlineData("Tổng thu chi từ 20/11/2026 đến 05/11/2026", "Invalid", null, null)]
+    [InlineData("Tổng thu chi ngày 31/12/2099", "Invalid", null, null)]
+    [InlineData("Tổng thu chi tháng 12/2099", "Invalid", null, null)]
+    [InlineData("Tổng thu chi ngày 31/02/2026", "Invalid", null, null)]
+    [InlineData("Tổng thu chi ngày 29/02", "Invalid", null, null)]
+    [InlineData("Tổng thu chi từ 01/01/1899 đến 05/01/1899", "Invalid", null, null)]
+    public void ParseDateScopeClassifiesDates(string text, string kind, string? from, string? to)
+    {
+        var today = new DateOnly(2026, 11, 24);
+        var scope = TransactionTextParser.ParseDateScope(text, today);
+        Assert.Equal(Enum.Parse<DateScopeKind>(kind), scope.Kind);
+        Assert.Equal(from is null ? (DateOnly?)null : DateOnly.Parse(from), scope.From);
+        Assert.Equal(to is null ? (DateOnly?)null : DateOnly.Parse(to), scope.To);
+    }
+
+    [Fact]
+    public void ShortDate29FebIsValidInLeapYearAndNeverThrows()
+    {
+        var leapScope = TransactionTextParser.ParseDateScope("Tổng thu chi ngày 29/02", new DateOnly(2028, 3, 10));
+        Assert.Equal(new DateScope(DateScopeKind.Valid, new DateOnly(2028, 2, 29), new DateOnly(2028, 2, 29)), leapScope);
+
+        var nonLeapDetails = TransactionTextParser.ParseDetails("Chi 50k ngày 29/02", new DateOnly(2026, 3, 10));
+        Assert.Equal(50_000L, nonLeapDetails.AmountVnd);
+        Assert.Null(nonLeapDetails.OccurredDate);
     }
 }

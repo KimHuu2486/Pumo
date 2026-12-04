@@ -45,25 +45,50 @@ internal sealed class PumiTransactionDraftHandler(
             return (null, clarify);
         }
 
-        var matchedSources = PumiEntityResolver.MatchSources(manualSources, intent.SourceWalletHint ?? text);
+        var normalizedText = PumiEntityResolver.Normalize(text);
+        var explicitSourcePhrase = PumiEntityResolver.ExtractTransactionSourceHint(normalizedText);
+        var explicitSourceHint = !string.IsNullOrWhiteSpace(explicitSourcePhrase)
+            ? explicitSourcePhrase
+            : intent.SourceWalletHint;
+
         Guid? selectedSourceId = null;
         PumiNamedOption[]? candidateSources = null;
 
-        if (matchedSources.Count == 1)
+        if (!string.IsNullOrWhiteSpace(explicitSourceHint))
         {
-            selectedSourceId = matchedSources[0].Id;
-        }
-        else if (matchedSources.Count > 1)
-        {
-            candidateSources = matchedSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray();
-        }
-        else if (string.IsNullOrWhiteSpace(intent.SourceWalletHint) && manualSources.Length == 1)
-        {
-            selectedSourceId = manualSources[0].Id;
+            var matchedSources = PumiEntityResolver.MatchSourcesExactOrType(manualSources, explicitSourceHint);
+            if (matchedSources.Count == 1)
+            {
+                selectedSourceId = matchedSources[0].Id;
+            }
+            else if (matchedSources.Count > 1)
+            {
+                candidateSources = matchedSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray();
+            }
+            else
+            {
+                candidateSources = manualSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray();
+            }
         }
         else
         {
-            candidateSources = manualSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray();
+            var matchedSources = PumiEntityResolver.MatchSourcesWholePhraseInText(manualSources, normalizedText);
+            if (matchedSources.Count == 1)
+            {
+                selectedSourceId = matchedSources[0].Id;
+            }
+            else if (matchedSources.Count > 1)
+            {
+                candidateSources = matchedSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray();
+            }
+            else if (manualSources.Length == 1)
+            {
+                selectedSourceId = manualSources[0].Id;
+            }
+            else
+            {
+                candidateSources = manualSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray();
+            }
         }
 
         Guid? selectedPurposeId = null;
@@ -73,26 +98,31 @@ internal sealed class PumiTransactionDraftHandler(
 
         if (intent.IsExpense != false)
         {
-            var matchedPurposes = PumiEntityResolver.MatchPurposes(activePurposes, intent.PurposeOrGoalHint ?? text);
-            if (matchedPurposes.Count == 1)
+            var explicitTargetHint = PumiEntityResolver.ExtractTransactionTargetHint(normalizedText)
+                ?? intent.PurposeOrGoalHint;
+            var (resolvedPurpose, resolvedGoal, ambiguousOrUnmatched) = PumiEntityResolver.ResolveTransactionTarget(
+                normalizedText,
+                explicitTargetHint,
+                activePurposes,
+                activeGoals);
+            if (resolvedPurpose is not null)
             {
-                selectedPurposeId = matchedPurposes[0].Id;
+                selectedPurposeId = resolvedPurpose.Id;
             }
-            else if (matchedPurposes.Count > 1)
+            else if (resolvedGoal is not null)
             {
-                candidatePurposes = matchedPurposes.Select(PumiMessageFormatter.ToPurposeOption).ToArray();
+                selectedGoalId = resolvedGoal.Id;
             }
-
-            if (selectedPurposeId is null && (candidatePurposes is null || candidatePurposes.Length == 0))
+            else if (ambiguousOrUnmatched)
             {
-                var matchedGoals = PumiEntityResolver.MatchGoals(activeGoals, intent.PurposeOrGoalHint ?? text);
-                if (matchedGoals.Count == 1)
+                if (activePurposes.Length > 0)
                 {
-                    selectedGoalId = matchedGoals[0].Id;
+                    candidatePurposes = activePurposes.Select(PumiMessageFormatter.ToPurposeOption).ToArray();
                 }
-                else if (matchedGoals.Count > 1)
+
+                if (activeGoals.Length > 0)
                 {
-                    candidateGoals = matchedGoals.Select(PumiMessageFormatter.ToGoalOption).ToArray();
+                    candidateGoals = activeGoals.Select(PumiMessageFormatter.ToGoalOption).ToArray();
                 }
             }
         }

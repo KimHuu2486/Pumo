@@ -91,13 +91,7 @@ public static class AvatarImageInspector
         var chunk = bytes.Slice(12, 4);
         if (chunk.SequenceEqual("VP8L"u8))
         {
-            if (bytes[20] != 0x2F)
-            {
-                return default;
-            }
-
-            var packed = BinaryPrimitives.ReadUInt32LittleEndian(bytes[21..]);
-            return ((int)(packed & 0x3FFF) + 1, (int)((packed >> 14) & 0x3FFF) + 1);
+            return ReadVp8LAt(bytes, 12);
         }
 
         if (bytes.Length < 30)
@@ -105,20 +99,83 @@ public static class AvatarImageInspector
             return default;
         }
 
-        if (chunk.SequenceEqual("VP8X"u8))
+        if (chunk.SequenceEqual("VP8 "u8))
         {
-            return (ReadUInt24(bytes[24..]) + 1, ReadUInt24(bytes[27..]) + 1);
+            return ReadVp8At(bytes, 12);
         }
 
-        // A still VP8 image is a key frame (low bit clear) that carries the start code before its size.
-        if (!chunk.SequenceEqual("VP8 "u8) || (bytes[20] & 0x01) != 0 || bytes[23] != 0x9D || bytes[24] != 0x01 || bytes[25] != 0x2A)
+        if (!chunk.SequenceEqual("VP8X"u8))
+        {
+            return default;
+        }
+
+        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..]) != 10 || (bytes[20] & 0x02) != 0)
+        {
+            return default;
+        }
+
+        var canvasW = ReadUInt24(bytes[24..]) + 1;
+        var canvasH = ReadUInt24(bytes[27..]) + 1;
+
+        long offset = 30;
+        while (offset + 8 <= bytes.Length)
+        {
+            var chunkOffset = (int)offset;
+            var subChunk = bytes.Slice(chunkOffset, 4);
+            var subSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(chunkOffset + 4)..]);
+            var payloadEnd = offset + 8L + subSize;
+            if (payloadEnd > bytes.Length)
+            {
+                return default;
+            }
+
+            if (subChunk.SequenceEqual("VP8 "u8))
+            {
+                var (frameW, frameH) = ReadVp8At(bytes[..(int)payloadEnd], chunkOffset);
+                return frameW > 0 && frameH > 0
+                    ? (Math.Max(canvasW, frameW), Math.Max(canvasH, frameH))
+                    : default;
+            }
+
+            if (subChunk.SequenceEqual("VP8L"u8))
+            {
+                var (frameW, frameH) = ReadVp8LAt(bytes[..(int)payloadEnd], chunkOffset);
+                return frameW > 0 && frameH > 0
+                    ? (Math.Max(canvasW, frameW), Math.Max(canvasH, frameH))
+                    : default;
+            }
+
+            offset = payloadEnd + (subSize & 1L);
+        }
+
+        return default;
+    }
+
+    private static (int Width, int Height) ReadVp8At(ReadOnlySpan<byte> bytes, int chunkOffset)
+    {
+        if (chunkOffset + 18 > bytes.Length ||
+            (bytes[chunkOffset + 8] & 0x01) != 0 ||
+            bytes[chunkOffset + 11] != 0x9D ||
+            bytes[chunkOffset + 12] != 0x01 ||
+            bytes[chunkOffset + 13] != 0x2A)
         {
             return default;
         }
 
         return (
-            BinaryPrimitives.ReadUInt16LittleEndian(bytes[26..]) & 0x3FFF,
-            BinaryPrimitives.ReadUInt16LittleEndian(bytes[28..]) & 0x3FFF);
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[(chunkOffset + 14)..]) & 0x3FFF,
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[(chunkOffset + 16)..]) & 0x3FFF);
+    }
+
+    private static (int Width, int Height) ReadVp8LAt(ReadOnlySpan<byte> bytes, int chunkOffset)
+    {
+        if (chunkOffset + 13 > bytes.Length || bytes[chunkOffset + 8] != 0x2F)
+        {
+            return default;
+        }
+
+        var packed = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(chunkOffset + 9)..]);
+        return ((int)(packed & 0x3FFF) + 1, (int)((packed >> 14) & 0x3FFF) + 1);
     }
 
     private static int ReadUInt24(ReadOnlySpan<byte> bytes) => bytes[0] | (bytes[1] << 8) | (bytes[2] << 16);
