@@ -1208,4 +1208,78 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(suggestion.suggestion?.fromPurposeId).toBe(purposeA.id);
     expect(suggestion.suggestion?.targetPurposeId).toBe(purposeB.id);
   });
+
+  it('rejects out-of-domain text drafts with 422 without using quota and stores occurredDate and note like the backend', /** Verifies mock-api parity with PumiUseCases text draft rules. @returns Promise settling after Pumi mock assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    const token = login.snapshot.token;
+    const walletRes = await fetch('/api/v1/ledger/source-wallets', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        name: 'Tiền mặt',
+        openingBalanceVnd: 550_000,
+        sourceType: 'cash',
+      }),
+    });
+    expect(walletRes.ok).toBe(true);
+
+    // Internal transfer sentence is rejected with 422 and never becomes an income/expense draft
+    await expect(
+      recognizePumiTextDraft(
+        token,
+        crypto.randomUUID(),
+        'Chuyển 500k từ ví Tiền mặt sang ví Vietcombank',
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Sentence with neither amount nor direction is rejected with 422
+    await expect(
+      recognizePumiTextDraft(token, crypto.randomUUID(), 'xin chào Pumi'),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(await fetchPumiDailyUsage(token)).toBe(0);
+
+    // Relative date and cleaned note are stored on the draft
+    const relative = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Hôm qua chi 85k ăn phở',
+    );
+    expect(relative.occurredDate).toBe('2026-11-22');
+    expect(relative.note).toBe('ăn phở');
+
+    // Explicit d/M date in the future is clamped to today
+    const future = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Mua sách 80k ngày 30/12',
+    );
+    expect(future.occurredDate).toBe('2026-11-23');
+    expect(future.note).toBe('sách');
+
+    // Text without a date keeps occurredDate null
+    const undated = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Chi 45k cơm tấm',
+    );
+    expect(undated.occurredDate).toBeNull();
+    expect(await fetchPumiDailyUsage(token)).toBe(3);
+  });
 });
