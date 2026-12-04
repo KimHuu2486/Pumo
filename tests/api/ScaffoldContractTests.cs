@@ -248,10 +248,15 @@ public sealed class ScaffoldContractTests
         Assert.Equal(2_010_000, wallet.BalanceVnd);
         Assert.False(wallet.AwaitingReconciliation);
 
-        // Non-authoritative sync snapshot must not overwrite delta balance back to 0, and clears transient reconciliation flags when confirmed
+        // Non-authoritative snapshots preserve the delta balance and require explicit owner confirmation.
         wallet.RequireReconciliation();
         wallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
+        Assert.True(wallet.AwaitingReconciliation);
+        Assert.True(wallet.RequiresManualDeltaConfirmation);
+        Assert.Equal(2_010_000, wallet.BalanceVnd);
+        wallet.ConfirmDeltaBalance(2_010_000, linkedAt.AddMinutes(10));
         Assert.False(wallet.AwaitingReconciliation);
+        Assert.False(wallet.RequiresManualDeltaConfirmation);
         Assert.Equal(2_010_000, wallet.BalanceVnd);
 
         // Outgoing exceeding estimated Delta balance clamps to 0 and keeps AwaitingReconciliation on non-authoritative sync

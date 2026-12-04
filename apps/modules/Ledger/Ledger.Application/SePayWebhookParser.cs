@@ -13,7 +13,9 @@ public static class SePayJsonParsing
         "yyyy-MM-dd HH:mm:ss",
         "yyyy-MM-dd'T'HH:mm:ss",
         "yyyy-MM-dd HH:mm:ss.fff",
-        "yyyy-MM-dd'T'HH:mm:ss.fff"
+        "yyyy-MM-dd'T'HH:mm:ss.fff",
+        "yyyy-MM-dd HH:mm:ss.FFFFFFF",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF"
     ];
 
     /// <summary>Parses an ISO-8601 offset timestamp or a Vietnam local timestamp (UTC+7).</summary>
@@ -26,6 +28,8 @@ public static class SePayJsonParsing
         }
 
         var trimmed = raw.Trim();
+        if (trimmed.EndsWith('z'))
+            trimmed = trimmed[..^1] + "Z";
         if (DateTimeOffset.TryParse(
                 trimmed,
                 CultureInfo.InvariantCulture,

@@ -29,6 +29,7 @@ public sealed class LedgerTransfers(
     {
         ManualTransferValidator.ValidateAndThrow(
             new ManualTransferInput(requestId, fromId, toId, amount, occurredAt, note));
+        OccurredAtRules.EnsureValid(occurredAt, clock.GetUtcNow());
 
         occurredAt = new DateTimeOffset(occurredAt.UtcTicks - occurredAt.UtcTicks % 10, TimeSpan.Zero);
         return unitOfWork.ExecuteInTransactionAsync(async token =>
@@ -122,6 +123,17 @@ public sealed class LedgerTransfers(
             if (!await store.OwnsSourceWalletAsync(userId, outgoing.SourceWalletId, token) ||
                 !await store.OwnsSourceWalletAsync(userId, incoming.SourceWalletId, token))
                 throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
+
+            // FR-2-07: manual entries recorded before a wallet was linked are read-only history.
+            foreach (var manualLeg in new[] { outgoing, incoming }.Where(x => x.ProviderEventId is null))
+            {
+                var manualWallet = await store.FindSourceWalletAsync(userId, manualLeg.SourceWalletId, token);
+                if (manualWallet is null || manualWallet.Provider is not null)
+                {
+                    throw new LedgerRuleException("Giao dịch thủ công của ví đã liên kết ngân hàng chỉ được xem.");
+                }
+            }
+
             var transferId = Guid.NewGuid();
             outgoing.JoinTransfer(transferId);
             incoming.JoinTransfer(transferId);
