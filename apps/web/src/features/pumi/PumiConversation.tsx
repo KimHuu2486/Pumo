@@ -207,7 +207,7 @@ export function mapServerDraftToResult(
       purposeId:
         draftType === 'recordExpense'
           ? (draft.purposeWalletId ??
-            (!draft.expiresAt || draft.goalId || hasTargetCandidates
+            (draft.goalId || hasTargetCandidates
               ? undefined
               : inferred.purposeId))
           : undefined,

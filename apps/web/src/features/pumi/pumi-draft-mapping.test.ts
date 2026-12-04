@@ -79,13 +79,13 @@ describe('mapServerDraftToResult purpose resolution', /** Groups purpose resolut
     expect(result.draft.purposeId).toBeUndefined();
   });
 
-  it('keeps the purpose empty for a text draft that the server left unresolved', /** Text drafts have no expiresAt and the server owns target resolution. @returns No value. */ () => {
+  it('keeps inferring the purpose when the server returns neither a target nor candidates', /** Without candidates the server left the target open and the client hint still applies. @returns No value. */ () => {
     const result = mapServerDraftToResult(
       makeLedger(),
       makeDraft({ purposeWalletId: null }),
       'fallback',
     );
-    expect(result.draft.purposeId).toBeUndefined();
+    expect(result.draft.purposeId).toBe(FOOD_ID);
   });
 
   it('uses the purpose chosen by the server', /** Server value always wins. @returns No value. */ () => {
