@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.Identity;
+using Pumo.Notifications;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -132,5 +133,66 @@ public sealed class IdentityWorkflowTests : PostgresWorkflowTests
         var userChallenge = await verification.RequestCodeAsync("member@pumo.vn", "Member", "PumoTest!2026", false, default);
         await verification.ConfirmCodeAsync("member@pumo.vn", userChallenge!.Code, null, false, default);
         Assert.Null(await moderation.EnsureBootstrapModeratorAsync("member@pumo.vn", "PumoMod!2026", "Not Mod", default));
+    }
+
+    /// <summary>TC-004..TC-008 (FR-1-02): new-device alert, uniform login failure, temporary lockout, OTP reset recovery and Mod lock.</summary>
+    [PostgresFact]
+    public async Task EmailLoginFlowCoversNewDeviceUniformFailureLockoutResetAndModLock()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var moderation = scope.ServiceProvider.GetRequiredService<ModerationService>();
+        var notifications = scope.ServiceProvider.GetRequiredService<NotificationService>();
+        const string password = "PumoTest!2026";
+        const string wrong = "Wrong!Password1";
+        const string deviceA = "aaaaaaaabbbbbbbbccccccccdddddddd";
+        const string deviceB = "11111111222222223333333344444444";
+
+        async Task<AccountSummary> RegisterAsync(string email)
+        {
+            var challenge = await verification.RequestCodeAsync(email, "FR102", password, false, default);
+            return await verification.ConfirmCodeAsync(email, challenge!.Code, null, false, default);
+        }
+
+        // TC-004: the first device gives no alert; a different device gives exactly one new-device notification.
+        var userA = await RegisterAsync("fr102-a@example.com");
+        Assert.NotNull(await sessions.LoginAsync("fr102-a@example.com", password, false, default, deviceA));
+        Assert.DoesNotContain(await notifications.ListAsync(userA.Id, 20, 0, default), n => n.Kind == NotificationKinds.NewDevice);
+        Assert.NotNull(await sessions.LoginAsync("fr102-a@example.com", password, false, default, deviceB));
+        Assert.Single(await notifications.ListAsync(userA.Id, 20, 0, default), n => n.Kind == NotificationKinds.NewDevice);
+
+        // TC-005: four wrong passwords fail like an unknown email and the fifth attempt with the right password still succeeds.
+        Assert.Null(await sessions.LoginAsync("fr102-nobody@example.com", wrong, false, default));
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            Assert.Null(await sessions.LoginAsync("fr102-a@example.com", wrong, false, default));
+        }
+
+        Assert.NotNull(await sessions.LoginAsync("fr102-a@example.com", password, false, default));
+
+        // TC-006: five wrong passwords start the 15-minute lock; the right password is then refused with the lock message.
+        var userB = await RegisterAsync("fr102-b@example.com");
+        var activeSession = await sessions.LoginAsync("fr102-b@example.com", password, false, default);
+        Assert.NotNull(activeSession);
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.Null(await sessions.LoginAsync("fr102-b@example.com", wrong, false, default));
+        }
+
+        var locked = await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            sessions.LoginAsync("fr102-b@example.com", password, false, default));
+        Assert.Equal("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.", locked.Message);
+
+        // TC-007: OTP password reset lifts the temporary lock at once and revokes the old session.
+        var reset = await verification.RequestCodeAsync("fr102-b@example.com", null, null, true, default);
+        await verification.ConfirmCodeAsync("fr102-b@example.com", reset!.Code, "Recovered!2026", true, default);
+        Assert.False(await sessions.IsActiveAsync(userB.Id, activeSession!.Id, activeSession.Role, default));
+        Assert.NotNull(await sessions.LoginAsync("fr102-b@example.com", "Recovered!2026", false, default));
+
+        // TC-008: a User locked by a Moderator cannot sign in again.
+        var mod = await moderation.EnsureBootstrapModeratorAsync("fr102-mod@pumo.vn", "PumoMod!2026", "FR102 Mod", default);
+        await moderation.SetLockAsync(mod!.Id, userB.Id, true, "Khóa kiểm thử", default);
+        Assert.Null(await sessions.LoginAsync("fr102-b@example.com", "Recovered!2026", false, default));
     }
 }
