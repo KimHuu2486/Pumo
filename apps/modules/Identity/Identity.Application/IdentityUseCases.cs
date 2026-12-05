@@ -910,6 +910,57 @@ public sealed class ModerationService(
         }, ct: ct);
     }
 
+    /// <summary>Records a User sign-in outcome by email and raises a repeated-failure alert when thresholds are met (FR-1-12, FR-1-13).</summary>
+    public async Task RecordLoginOutcomeAsync(
+        string email,
+        bool success,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct = default)
+    {
+        var normalized = email?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(normalized))
+        {
+            return;
+        }
+
+        var account = await store.FindAccountByEmailAsync(normalized, ct);
+        if (account is null || account.Role != AccountRole.User)
+        {
+            return;
+        }
+
+        await RecordUserActivityAsync(
+            account.Id,
+            success ? UserActivityEvents.LoginSuccess : UserActivityEvents.LoginFailure,
+            "authentication",
+            deviceLabel,
+            ipAddress,
+            ct);
+        if (!success)
+        {
+            await RecordSecurityAnomalyAsync(account.Id, ModAlertCodes.RepeatedLoginFailure, clock.GetUtcNow(), ct);
+        }
+    }
+
+    /// <summary>Records an HTTP 429 rejection for a User and raises a rate-limit alert when thresholds are met (FR-1-13).</summary>
+    public async Task RecordRateLimitRejectionAsync(
+        Guid userId,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct = default)
+    {
+        var account = await store.FindAccountByIdAsync(userId, ct);
+        if (account is null || account.Role != AccountRole.User)
+        {
+            return;
+        }
+
+        await RecordUserActivityAsync(
+            userId, UserActivityEvents.RateLimited, "security", deviceLabel, ipAddress, ct);
+        await RecordSecurityAnomalyAsync(userId, ModAlertCodes.RateLimitExceeded, clock.GetUtcNow(), ct);
+    }
+
     private static ModAlertSummary ToAlertSummary(ModAlert a) => new(
         a.Id, a.AccountId, a.Kind, a.Count, a.FirstSeenAt, a.LastSeenAt,
         a.Status, a.ResolvedByModId, a.ResolutionReason, a.ResolvedAt);

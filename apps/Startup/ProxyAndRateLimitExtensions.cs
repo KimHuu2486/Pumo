@@ -119,6 +119,7 @@ public static class ProxyAndRateLimitExtensions
             options.OnRejected = async (context, ct) =>
             {
                 context.HttpContext.Response.Headers.RetryAfter = "60";
+                await global::Pumo.Identity.Api.ActivityLog.RecordRateLimitedAsync(context.HttpContext);
                 await context.HttpContext.Response.WriteAsJsonAsync(
                     new
                     {
