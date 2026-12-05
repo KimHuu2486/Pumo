@@ -294,10 +294,7 @@ function enforceOtpRateLimit(store, email) {
   const cutoff = store.nowMs() - OTP_RATE_WINDOW_MS;
   let recentCount = 0;
   for (const challenge of store.otpChallenges) {
-    if (
-      challenge.email === email &&
-      challenge.createdMs >= cutoff
-    ) {
+    if (challenge.email === email && challenge.createdMs >= cutoff) {
       recentCount += 1;
     }
   }
@@ -437,7 +434,15 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
-    enforceOtpRateLimit(store, email);
+    try {
+      enforceOtpRateLimit(store, email);
+    } catch (error) {
+      if (!(error instanceof MockHttpError) || error.status !== 422) {
+        throw error;
+      }
+      sendNoContent(res);
+      return true;
+    }
     const account = findAccountByEmail(store, email);
     if (!account || account.role !== 'User' || account.locked) {
       sendNoContent(res);
@@ -504,19 +509,20 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     }
     const account = findAccountByEmail(store, email);
     const expectedRole = moderator ? 'Mod' : 'User';
-    if (
-      !account ||
-      account.locked ||
-      account.role !== expectedRole
-    ) {
-      throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
+    if (!account || account.locked || account.role !== expectedRole) {
+      throw new MockHttpError(401, '');
     }
 
     const nowMs = store.nowMs();
 
     if (account.role === 'User') {
       if ((account.lockoutUntilMs ?? 0) > nowMs) {
-        throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
+        if (account.password !== password) {
+          throw new MockHttpError(401, '');
+        }
+        throw domainError(
+          'Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.',
+        );
       }
 
       if (account.lockoutUntilMs != null) {
@@ -526,15 +532,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
 
     if (account.password !== password) {
       if (account.role === 'User') {
-        account.failedLoginAttempts =
-          (account.failedLoginAttempts ?? 0) + 1;
+        account.failedLoginAttempts = (account.failedLoginAttempts ?? 0) + 1;
 
         if (account.failedLoginAttempts >= MAX_FAILED_LOGINS) {
           account.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
         }
       }
 
-      throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
+      throw new MockHttpError(401, '');
     }
 
     clearLoginFailures(account);
@@ -790,13 +795,17 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
        */
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
     );
-    sendJson(res, 200, ordered.slice(0, 100).map((entry) => ({
-      ...entry,
-      modName: store.accounts.get(entry.modId)?.name ?? null,
-      modEmail: store.accounts.get(entry.modId)?.email ?? null,
-      userName: store.accounts.get(entry.userId)?.name ?? null,
-      userEmail: store.accounts.get(entry.userId)?.email ?? null,
-    })));
+    sendJson(
+      res,
+      200,
+      ordered.slice(0, 100).map((entry) => ({
+        ...entry,
+        modName: store.accounts.get(entry.modId)?.name ?? null,
+        modEmail: store.accounts.get(entry.modId)?.email ?? null,
+        userName: store.accounts.get(entry.userId)?.name ?? null,
+        userEmail: store.accounts.get(entry.userId)?.email ?? null,
+      })),
+    );
     return true;
   }
 

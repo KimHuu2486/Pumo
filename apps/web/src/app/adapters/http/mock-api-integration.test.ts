@@ -516,7 +516,11 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       expect((await login('WrongPassword!2026')).status).toBe(401);
     }
 
-    expect((await login('PumoDemo!2026')).status).toBe(401);
+    const invalid = await login('WrongPassword!2026');
+    expect(invalid.status).toBe(401);
+    expect(await invalid.text()).toBe('');
+
+    expect((await login('PumoDemo!2026')).status).toBe(422);
   });
 
   it('does not issue password reset OTPs for unknown, moderator or locked accounts', async () => {
@@ -561,7 +565,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       expect((await request()).status).toBe(204);
     }
 
-    expect((await request()).status).toBe(422);
+    expect((await request()).status).toBe(204);
   });
 
   it('searches moderator accounts beyond the first 100 results', async () => {
