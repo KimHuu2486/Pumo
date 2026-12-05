@@ -103,34 +103,54 @@ export function ModWorkspace({
     null,
   );
   const [selectedAction, setSelectedAction] = useState<ModAction | null>(null);
-  const [serverUsers, setServerUsers] = useState<ModDirectoryEntry[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
+  const [searchResult, setSearchResult] = useState<{
+    query: string;
+    source: typeof data.users;
+    users: ModDirectoryEntry[];
+    error: string;
+  } | null>(null);
+
+  const normalizedQuery = query.trim();
+  const remoteSearch = Boolean(
+    searchAccounts && view === 'users' && normalizedQuery,
+  );
+  const currentResult =
+    searchResult?.query === normalizedQuery &&
+    searchResult.source === data.users
+      ? searchResult
+      : null;
+
+  const searching = remoteSearch && !currentResult;
+  const searchError = remoteSearch ? (currentResult?.error ?? '') : '';
 
   useEffect(() => {
-    if (!searchAccounts || view !== 'users' || !query.trim()) {
-      setServerUsers([]);
-      setSearching(false);
-      setSearchError('');
+    if (!searchAccounts || view !== 'users' || !normalizedQuery) {
       return;
     }
 
     let cancelled = false;
-    setSearching(true);
-    setSearchError('');
-    setServerUsers([]);
 
     const timer = setTimeout(() => {
-      void searchAccounts(query.trim())
+      void searchAccounts(normalizedQuery)
         .then((users) => {
-          if (!cancelled) setServerUsers(users);
+          if (!cancelled) {
+            setSearchResult({
+              query: normalizedQuery,
+              source: data.users,
+              users,
+              error: '',
+            });
+          }
         })
         .catch(() => {
-          if (!cancelled)
-            setSearchError('Không thể tìm kiếm tài khoản. Vui lòng thử lại.');
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
+          if (!cancelled) {
+            setSearchResult({
+              query: normalizedQuery,
+              source: data.users,
+              users: [],
+              error: 'Không thể tìm kiếm tài khoản. Vui lòng thử lại.',
+            });
+          }
         });
     }, 300);
 
@@ -138,7 +158,7 @@ export function ModWorkspace({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, searchAccounts, view, data.users]);
+  }, [normalizedQuery, searchAccounts, view, data.users]);
 
   const localUsers = data.users.filter(
     /** Match user name or address. @param user Safe account metadata. @returns Match flag. */ (
@@ -148,8 +168,9 @@ export function ModWorkspace({
         .toLocaleLowerCase('vi')
         .includes(query.trim().toLocaleLowerCase('vi')),
   );
-  const filteredUsers =
-    searchAccounts && query.trim() ? serverUsers : localUsers;
+  const filteredUsers = remoteSearch
+    ? (currentResult?.users ?? [])
+    : localUsers;
 
   const selectedEvents = data.activity.filter(
     /** Apply optional user/event filters. @param event Safe event. @returns Keep flag. */ (
@@ -205,7 +226,12 @@ export function ModWorkspace({
                 onChange={
                   /** Search the directory. @param event Input change. @returns No value. */ (
                     event,
-                  ) => setQuery(event.target.value)
+                  ) => {
+                    if (event.target.value.trim() !== normalizedQuery) {
+                      setSearchResult(null);
+                    }
+                    setQuery(event.target.value);
+                  }
                 }
               />
             </Field>
