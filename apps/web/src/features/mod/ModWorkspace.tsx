@@ -524,12 +524,14 @@ export function ModWorkspace({
             </dd>
             <dt>User bị tác động</dt>
             <dd>
-              {selectedAction.targetEmail ??
+              {[selectedAction.targetName, selectedAction.targetEmail]
+                .filter(Boolean)
+                .join(' — ') ||
                 data.users.find(
                   /** Resolve action target. @param user Public user. @returns Match flag. */ (
                     user,
                   ) => user.id === selectedAction.targetId,
-                )?.email ??
+                )?.email ||
                 selectedAction.targetId}
             </dd>
             <dt>Loại thao tác</dt>

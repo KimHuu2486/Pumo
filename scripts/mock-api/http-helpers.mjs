@@ -97,10 +97,13 @@ export function requireValidPassword(value, field = 'password') {
       'Mật khẩu phải từ 8 ký tự trở lên, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.',
     );
   }
-  const hasUpper = /[A-Z]/.test(value);
-  const hasLower = /[a-z]/.test(value);
-  const hasDigit = /\d/.test(value);
-  const hasSymbol = /[^\p{L}\p{N}\s]/u.test(value);
+  if (value.includes('\0')) {
+    throw validationError(field, 'Mật khẩu chứa ký tự không hợp lệ.');
+  }
+  const hasUpper = /\p{Lu}/u.test(value);
+  const hasLower = /\p{Ll}/u.test(value);
+  const hasDigit = /\p{Nd}/u.test(value);
+  const hasSymbol = /[\p{P}\p{S}]/u.test(value);
   if (!hasUpper || !hasLower || !hasDigit || !hasSymbol) {
     throw validationError(
       field,
