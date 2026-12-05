@@ -54,6 +54,7 @@ public interface IIdentityStore
     Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct);
     Task AddChallengeAsync(Otp challenge, CancellationToken ct);
     Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct);
+    Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct);
 
     Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct);
     Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct);
@@ -338,7 +339,10 @@ public sealed class VerificationService(
             }
 
             var purpose = reset ? "reset" : "register";
-            await store.InvalidateActiveChallengesAsync(email, purpose, token);
+            if (deliver is null)
+            {
+                await store.InvalidateActiveChallengesAsync(email, purpose, token);
+            }
             var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
             var challengeId = Guid.NewGuid();
             await store.AddChallengeAsync(new Otp
@@ -350,7 +354,8 @@ public sealed class VerificationService(
                 PendingPasswordHash = reset ? null : hasher.Hash(password!),
                 PendingName = reset ? null : name!.Trim(),
                 CreatedAt = now,
-                ExpiresAt = now.AddMinutes(5)
+                ExpiresAt = now.AddMinutes(5),
+                DeliveryPending = deliver is not null
             }, token);
 
             await store.SaveChangesAsync(token);
@@ -379,6 +384,13 @@ public sealed class VerificationService(
                 }, ct: CancellationToken.None);
                 throw;
             }
+
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+                await store.CompleteChallengeDeliveryAsync(created.Value.ChallengeId, token);
+                await store.SaveChangesAsync(token);
+            }, ct: CancellationToken.None);
         }
 
         return created.Value.Issued;

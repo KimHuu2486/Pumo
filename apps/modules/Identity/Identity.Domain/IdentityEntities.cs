@@ -159,7 +159,10 @@ public sealed class Otp
     public int Attempts { get; private set; }
     public bool Consumed { get; private set; }
 
-    public bool IsUsableAt(DateTimeOffset now) => !Consumed && ExpiresAt > now;
+    public bool DeliveryPending { get; set; }
+
+    public bool IsUsableAt(DateTimeOffset now) =>
+        !Consumed && !DeliveryPending && ExpiresAt > now;
 
     public void RecordFailedAttempt()
     {

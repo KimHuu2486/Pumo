@@ -159,8 +159,32 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
             .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
+            .Where(x => !x.DeliveryPending)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefaultAsync(ct);
+
+    public async Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct)
+    {
+        var current = await db.Challenges.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == challengeId && !x.Consumed && x.DeliveryPending, ct);
+
+        if (current is null)
+            return;
+
+        await db.Challenges
+            .Where(x => x.Email == current.Email
+                && x.Purpose == current.Purpose
+                && x.Id != current.Id
+                && !x.Consumed
+                && (!x.DeliveryPending || x.CreatedAt <= current.CreatedAt))
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Consumed, true)
+                .SetProperty(x => x.PendingPasswordHash, (string?)null)
+                .SetProperty(x => x.PendingName, (string?)null), ct);
+
+        var tracked = await db.Challenges.SingleAsync(x => x.Id == challengeId, ct);
+        tracked.DeliveryPending = false;
+    }
 
     public Task AddChallengeAsync(Otp challenge, CancellationToken ct)
     {

@@ -59,4 +59,82 @@ public sealed class IdentityBugfixTests : LedgerPlanningApiWorkflowTests
         var account = await verification.ConfirmCodeAsync(email, " " + issued!.Code + " ", null, false, default);
         Assert.Equal(email, account.Email);
     }
+
+    [PostgresFact]
+    public async Task RequestCode_WhenDeliveryFails_PreservesPreviousOtp()
+    {
+        const string email = "bug02@example.com";
+
+        await using var scope = services.CreateAsyncScope();
+        var verification = scope.ServiceProvider
+            .GetRequiredService<VerificationService>();
+
+        var first = await verification.RequestCodeAsync(
+            email, "Bug02", Password, false, default);
+
+        Assert.NotNull(first);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            verification.RequestCodeAsync(
+                email, "Bug02", Password, false, default,
+                deliver: (_, _) => Task.FromException(
+                    new InvalidOperationException("Email delivery failed"))));
+
+        var account = await verification.ConfirmCodeAsync(
+            email, first!.Code, null, false, default);
+
+        Assert.Equal(email, account.Email);
+    }
+
+    [PostgresFact]
+    public async Task RequestCode_ConcurrentDelivery_KeepsNewestOtp()
+    {
+        const string email = "bug02-concurrent@example.com";
+
+        await using var scope1 = services.CreateAsyncScope();
+        await using var scope2 = services.CreateAsyncScope();
+
+        var first = scope1.ServiceProvider.GetRequiredService<VerificationService>();
+        var second = scope2.ServiceProvider.GetRequiredService<VerificationService>();
+
+        var started = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var older = first.RequestCodeAsync(
+            email, "Bug02", Password, false, default,
+            deliver: async (_, ct) =>
+            {
+                started.TrySetResult(true);
+                await release.Task.WaitAsync(ct);
+            });
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        try
+        {
+            var newer = await second.RequestCodeAsync(
+                email, "Bug02", NewPassword, false, default,
+                deliver: (_, _) => Task.CompletedTask);
+
+            Assert.NotNull(newer);
+
+            release.TrySetResult(true);
+            await older.WaitAsync(TimeSpan.FromSeconds(10));
+
+            await using var scope3 = services.CreateAsyncScope();
+            var verification = scope3.ServiceProvider
+                .GetRequiredService<VerificationService>();
+
+            var account = await verification.ConfirmCodeAsync(
+                email, newer!.Code, null, false, default);
+
+            Assert.Equal(email, account.Email);
+        }
+        finally
+        {
+            release.TrySetResult(true);
+        }
+    }
 }
