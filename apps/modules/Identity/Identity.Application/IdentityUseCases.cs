@@ -408,7 +408,9 @@ public sealed class VerificationService(
         code = code?.Trim() ?? string.Empty;
         if (code.Length != 6 || !code.All(char.IsAsciiDigit))
         {
-            throw new IdentityRuleException("Mã xác thực gồm đúng 6 chữ số.");
+            throw new ValidationException(
+                [new FluentValidation.Results.ValidationFailure(
+                    "Code", "Mã xác thực gồm đúng 6 chữ số.")]);
         }
 
         if (reset)

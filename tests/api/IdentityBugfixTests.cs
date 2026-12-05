@@ -50,10 +50,12 @@ public sealed class IdentityBugfixTests : LedgerPlanningApiWorkflowTests
         await using var scope = services.CreateAsyncScope();
         var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
         var issued = await verification.RequestCodeAsync(email, "Bug07", Password, false, default);
-        foreach (var bad in new[] { "12ab", "" })
+        foreach (var bad in new[] { "12ab", "", "12345", "1234567", "abcdef", "１２３４５６" })
         {
-            await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
                 verification.ConfirmCodeAsync(email, bad, null, false, default));
+
+            Assert.Contains(error.Errors, failure => failure.PropertyName == "Code");
         }
 
         var account = await verification.ConfirmCodeAsync(email, " " + issued!.Code + " ", null, false, default);
