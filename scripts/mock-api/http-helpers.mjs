@@ -100,7 +100,7 @@ export function requireValidPassword(value, field = 'password') {
   const hasUpper = /[A-Z]/.test(value);
   const hasLower = /[a-z]/.test(value);
   const hasDigit = /\d/.test(value);
-  const hasSymbol = /[^A-Za-z0-9\s]/.test(value);
+  const hasSymbol = /[^\p{L}\p{N}\s]/u.test(value);
   if (!hasUpper || !hasLower || !hasDigit || !hasSymbol) {
     throw validationError(
       field,

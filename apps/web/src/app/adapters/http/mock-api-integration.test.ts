@@ -500,6 +500,70 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     }
   });
 
+  it('enforces temporary login lockout after five failed attempts', async () => {
+    const login = (password: string) =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+          password,
+          moderator: false,
+        }),
+      });
+
+    for (let i = 0; i < 5; i++) {
+      expect((await login('WrongPassword!2026')).status).toBe(401);
+    }
+
+    expect((await login('PumoDemo!2026')).status).toBe(401);
+  });
+
+  it('does not issue password reset OTPs for unknown, moderator or locked accounts', async () => {
+    const account = [...server.store.accounts.values()].find(
+      (item) => item.email === 'kimhuu@example.com',
+    );
+    expect(account).toBeDefined();
+    account!.locked = true;
+
+    const before = server.store.otpChallenges.length;
+
+    for (const email of [
+      'unknown@example.com',
+      'mod@example.com',
+      'kimhuu@example.com',
+    ]) {
+      const response = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/password/reset/request`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        },
+      );
+      expect(response.status).toBe(204);
+    }
+
+    expect(server.store.otpChallenges).toHaveLength(before);
+  });
+
+  it('enforces the OTP request quota for password recovery', async () => {
+    const request = () =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/password/reset/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+        }),
+      });
+
+    for (let i = 0; i < 3; i++) {
+      expect((await request()).status).toBe(204);
+    }
+
+    expect((await request()).status).toBe(422);
+  });
+
   it('searches moderator accounts beyond the first 100 results', async () => {
     for (let i = 0; i < 105; i++) {
       const id = `bug04-${i}`;

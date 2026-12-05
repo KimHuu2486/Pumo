@@ -23,6 +23,8 @@ const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RATE_WINDOW_MS = 15 * 60 * 1000;
 const OTP_MAX_REQUESTS = 3;
 const OTP_MAX_ATTEMPTS = 3;
+const MAX_FAILED_LOGINS = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
 const MAX_AVATAR_BYTES = 131_072;
 
 /** Detects supported image MIME type from raw binary magic bytes.
@@ -278,19 +280,22 @@ function findAccountByEmail(store, email) {
   return null;
 }
 
-/** Enforces the 3-requests-per-15-minutes OTP rate limit for an email and purpose.
+function clearLoginFailures(account) {
+  account.failedLoginAttempts = 0;
+  account.lockoutUntilMs = null;
+}
+
+/** Enforces the OTP request limit across all purposes for an email.
  * @param store Mock API store.
- * @param email Lowercase email string.
- * @param purpose Challenge purpose ('register' or 'reset').
+ * @param email Normalized email address.
  * @returns Nothing.
  */
-function enforceOtpRateLimit(store, email, purpose) {
+function enforceOtpRateLimit(store, email) {
   const cutoff = store.nowMs() - OTP_RATE_WINDOW_MS;
   let recentCount = 0;
   for (const challenge of store.otpChallenges) {
     if (
       challenge.email === email &&
-      challenge.purpose === purpose &&
       challenge.createdMs >= cutoff
     ) {
       recentCount += 1;
@@ -379,9 +384,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (findAccountByEmail(store, email)) {
       throw domainError('Email này đã được đăng ký.');
     }
-    enforceOtpRateLimit(store, email, 'register');
+    enforceOtpRateLimit(store, email);
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const nowMs = store.nowMs();
+    for (const challenge of store.otpChallenges) {
+      if (challenge.email === email) {
+        challenge.used = true;
+      }
+    }
     store.otpChallenges.push({
       email,
       purpose: 'register',
@@ -427,14 +437,19 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
-    enforceOtpRateLimit(store, email, 'reset');
+    enforceOtpRateLimit(store, email);
     const account = findAccountByEmail(store, email);
-    if (!account) {
+    if (!account || account.role !== 'User' || account.locked) {
       sendNoContent(res);
       return true;
     }
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const nowMs = store.nowMs();
+    for (const challenge of store.otpChallenges) {
+      if (challenge.email === email) {
+        challenge.used = true;
+      }
+    }
     store.otpChallenges.push({
       email,
       purpose: 'reset',
@@ -455,12 +470,13 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
     const newPassword = requireValidPassword(body.newPassword, 'newPassword');
-    verifyOtpChallenge(store, email, 'reset', body.code);
     const account = findAccountByEmail(store, email);
-    if (!account) {
-      throw domainError('Không tìm thấy tài khoản tương ứng.');
+    if (!account || account.role !== 'User' || account.locked) {
+      throw domainError('Mã xác thực không tồn tại hoặc đã hết hạn.');
     }
+    verifyOtpChallenge(store, email, 'reset', body.code);
     account.password = newPassword;
+    clearLoginFailures(account);
     revokeSessions(store, account.id, null);
     if (account.role === 'User') {
       store.publishNotification(account.id, {
@@ -491,11 +507,37 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (
       !account ||
       account.locked ||
-      account.password !== password ||
       account.role !== expectedRole
     ) {
       throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
     }
+
+    const nowMs = store.nowMs();
+
+    if (account.role === 'User') {
+      if ((account.lockoutUntilMs ?? 0) > nowMs) {
+        throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
+      }
+
+      if (account.lockoutUntilMs != null) {
+        clearLoginFailures(account);
+      }
+    }
+
+    if (account.password !== password) {
+      if (account.role === 'User') {
+        account.failedLoginAttempts =
+          (account.failedLoginAttempts ?? 0) + 1;
+
+        if (account.failedLoginAttempts >= MAX_FAILED_LOGINS) {
+          account.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
+        }
+      }
+
+      throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
+    }
+
+    clearLoginFailures(account);
     const session = createSessionForAccount(
       store,
       account,
@@ -699,6 +741,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       throw domainError('Mật khẩu mới phải khác mật khẩu hiện tại.');
     }
     auth.account.password = newPassword;
+    clearLoginFailures(auth.account);
     revokeSessions(store, auth.userId, null);
     if (auth.account.role === 'User') {
       store.publishNotification(auth.userId, {
@@ -773,6 +816,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (!target || target.role !== 'User') {
       throw domainError('Chỉ có thể khóa hoặc mở khóa tài khoản người dùng.');
     }
+    if (target.locked === body.locked) {
+      sendJson(res, 200, toAccountSummary(target));
+      return true;
+    }
+
     target.locked = body.locked;
     if (body.locked) {
       revokeSessions(store, target.id, null);
