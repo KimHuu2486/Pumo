@@ -150,7 +150,10 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
             .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Consumed, true), ct);
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Consumed, true)
+                .SetProperty(x => x.PendingPasswordHash, (string?)null)
+                .SetProperty(x => x.PendingName, (string?)null), ct);
 
     public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
@@ -191,13 +194,6 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .OrderByDescending(x => x.CreatedAt)
             .ThenByDescending(x => x.ExpiresAt)
             .ToListAsync(ct);
-
-    public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct) =>
-        db.Sessions
-            .Where(x => x.AccountId == accountId && x.Id == sessionId)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.DeviceLabel, deviceLabel)
-                .SetProperty(x => x.CreatedAt, createdAt), ct);
 
     public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct) =>
         db.Sessions

@@ -674,11 +674,9 @@ public sealed class SecurityHardeningTests
         using var uow = new InMemoryUnitOfWork();
         var service = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
 
-        var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
-        await service.RecordSessionDeviceAsync(account.Id, first.Id, "Safari trên iPhone");
+        var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false, deviceLabel: "Safari trên iPhone"))!;
         clock.Advance(TimeSpan.FromMinutes(1));
-        var second = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
-        await service.RecordSessionDeviceAsync(account.Id, second.Id, "Brave trên Windows");
+        var second = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false, deviceLabel: "Brave trên Windows"))!;
 
         var active = await service.ListActiveAsync(account.Id, second.Id);
         Assert.Equal(2, active.Count);

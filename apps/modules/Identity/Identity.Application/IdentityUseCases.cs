@@ -58,7 +58,6 @@ public interface IIdentityStore
     Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
     Task<bool> IsSessionActiveAsync(Guid accountId, Guid sessionId, AccountRole expectedRole, DateTimeOffset now, CancellationToken ct);
     Task<int> RevokeSessionsAsync(Guid accountId, Guid? sessionId, DateTimeOffset revokedAt, CancellationToken ct);
-    Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct);
     Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct);
 
     Task<List<AccountSummary>> SearchUsersAsync(string normalizedQuery, CancellationToken ct);
@@ -81,7 +80,6 @@ public sealed class SessionService(
     INotificationPublisher notifications,
     IPasswordHasherPort hasher)
 {
-    private const int EmailLockNamespace = 11;
     private static string? dummyPasswordHash;
 
     /// <summary>Validates credentials and creates a revocable session.</summary>
@@ -90,7 +88,8 @@ public sealed class SessionService(
         string password,
         bool moderator,
         CancellationToken ct = default,
-        string? deviceId = null)
+        string? deviceId = null,
+        string? deviceLabel = null)
     {
         if (string.IsNullOrWhiteSpace(email) || !InputRules.CurrentPassword.Validate(password).IsValid)
         {
@@ -100,7 +99,7 @@ public sealed class SessionService(
         email = email.Trim().ToLowerInvariant();
         return await unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var now = clock.GetUtcNow();
             var account = await store.FindAccountByEmailAsync(email, token);
             var expectedRole = moderator ? AccountRole.Mod : AccountRole.User;
@@ -113,20 +112,24 @@ public sealed class SessionService(
                 return null;
             }
 
+            if (!passwordValid)
+            {
+                if (!account.IsLockedOutAt(now))
+                {
+                    account.RecordFailedLogin(now);
+                    await store.SaveChangesAsync(token);
+                }
+
+                return null;
+            }
+
             if (account.IsLockedOutAt(now))
             {
                 throw new IdentityRuleException("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.");
             }
 
-            if (!passwordValid)
-            {
-                account.RecordFailedLogin(now);
-                await store.SaveChangesAsync(token);
-                return null;
-            }
-
             account.ClearLoginFailures();
-            return await IssueSessionAsync(account, deviceId, token);
+            return await IssueSessionAsync(account, deviceId, deviceLabel, token);
         }, ct: ct);
     }
 
@@ -151,13 +154,13 @@ public sealed class SessionService(
     }
 
     public Task<SessionSummary?> LoginGoogleAsync(string subject, string email, string? displayName,
-        bool authoritativeEmail, string deviceId, CancellationToken ct)
+        bool authoritativeEmail, string deviceId, CancellationToken ct, string? deviceLabel = null)
     {
         email = email.Trim().ToLowerInvariant();
         return unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
         {
             await unitOfWork.AcquireKeyLockAsync(subject, 12, token);
-            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var account = await store.FindByGoogleSubjectAsync(subject, token);
             if (account is null)
             {
@@ -177,17 +180,25 @@ public sealed class SessionService(
                 account.GoogleSubject = subject;
             }
             if (account.Role != AccountRole.User || account.Locked) return null;
-            return await IssueSessionAsync(account, deviceId, token);
+            return await IssueSessionAsync(account, deviceId, deviceLabel, token);
         }, ct: ct);
     }
 
-    private async Task<SessionSummary> IssueSessionAsync(Account account, string? deviceId, CancellationToken token)
+    private async Task<SessionSummary> IssueSessionAsync(
+        Account account,
+        string? deviceId,
+        string? deviceLabel,
+        CancellationToken token)
     {
         var now = clock.GetUtcNow();
+        var normalizedLabel = string.IsNullOrWhiteSpace(deviceLabel)
+            ? "Trình duyệt Web"
+            : (deviceLabel.Trim().Length <= 120 ? deviceLabel.Trim() : deviceLabel.Trim()[..120].TrimEnd());
         var session = new Session
         {
             Id = Guid.NewGuid(),
             AccountId = account.Id,
+            DeviceLabel = normalizedLabel,
             CreatedAt = now,
             ExpiresAt = now.AddDays(account.Role == AccountRole.Mod ? 1 : 30)
         };
@@ -256,10 +267,6 @@ public sealed class SessionService(
     public Task<int> RevokeAsync(Guid accountId, Guid? sessionId, CancellationToken ct = default) =>
         store.RevokeSessionsAsync(accountId, sessionId, clock.GetUtcNow(), ct);
 
-    /// <summary>Records human-readable device metadata and creation timestamp for a newly issued session.</summary>
-    public Task RecordSessionDeviceAsync(Guid accountId, Guid sessionId, string deviceLabel, CancellationToken ct = default) =>
-        store.UpdateSessionMetadataAsync(accountId, sessionId, deviceLabel, clock.GetUtcNow(), ct);
-
     /// <summary>Revokes all active sessions owned by the account except the specified current session.</summary>
     public Task<int> RevokeOthersAsync(Guid accountId, Guid keepSessionId, CancellationToken ct = default) =>
         store.RevokeOtherSessionsAsync(accountId, keepSessionId, clock.GetUtcNow(), ct);
@@ -274,8 +281,6 @@ public sealed class VerificationService(
     IPasswordHasherPort hasher,
     SessionService sessions)
 {
-    private const int EmailLockNamespace = 11;
-
     /// <summary>Issues a 6-digit OTP verification challenge subject to rate limits.</summary>
     public async Task<VerificationCode?> RequestCodeAsync(
         string email,
@@ -294,14 +299,16 @@ public sealed class VerificationService(
 
         var created = await unitOfWork.ExecuteInTransactionAsync<(Guid ChallengeId, VerificationCode Issued)?>(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
-            var exists = await store.EmailExistsAsync(email, token);
-            if (reset && !exists)
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            var existingAccount = await store.FindAccountByEmailAsync(email, token);
+            if (reset)
             {
-                return null;
+                if (existingAccount is null || existingAccount.Role != AccountRole.User || existingAccount.Locked)
+                {
+                    return null;
+                }
             }
-
-            if (!reset && exists)
+            else if (existingAccount is not null)
             {
                 throw new IdentityRuleException("Email đã được sử dụng.");
             }
@@ -354,7 +361,7 @@ public sealed class VerificationService(
             {
                 await unitOfWork.ExecuteInTransactionAsync(async cleanupCt =>
                 {
-                    await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, cleanupCt);
+                    await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, cleanupCt);
                     await store.RemoveChallengeAsync(created.Value.ChallengeId, cleanupCt);
                     await store.SaveChangesAsync(cleanupCt);
                 }, ct: CancellationToken.None);
@@ -381,7 +388,7 @@ public sealed class VerificationService(
 
         var (summary, failedCode) = await unitOfWork.ExecuteInTransactionAsync<(AccountSummary? Summary, bool FailedCode)>(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var purpose = reset ? "reset" : "register";
             var now = clock.GetUtcNow();
             var challenge = await store.FindLatestActiveChallengeAsync(email, purpose, token);
@@ -398,7 +405,15 @@ public sealed class VerificationService(
             }
 
             var account = await store.FindAccountByEmailAsync(email, token);
-            if (reset && account is not null)
+            if (reset && account is not null && (account.Locked || account.Role != AccountRole.User))
+            {
+                // Moderator or locked accounts cannot recover by OTP; burn the code and answer like a wrong code.
+                challenge.Consume();
+                await store.SaveChangesAsync(token);
+                return (null, true);
+            }
+
+            if (reset && account is { Role: AccountRole.User, Locked: false })
             {
                 account.PasswordHash = hasher.Hash(email, newPassword!);
                 account.ClearLoginFailures();
@@ -474,7 +489,6 @@ public sealed class AccountService(
     SessionService sessions,
     TimeProvider? clock = null)
 {
-    private const int EmailLockNamespace = 11;
     private readonly TimeProvider time = clock ?? TimeProvider.System;
 
     /// <summary>Detects supported image MIME types solely from file magic bytes.</summary>
@@ -593,7 +607,7 @@ public sealed class AccountService(
 
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var account = await store.FindAccountByIdAsync(id, token)
                 ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
 
@@ -625,8 +639,6 @@ public sealed class ModerationService(
     SessionService sessions,
     IPasswordHasherPort hasher)
 {
-    private const int EmailLockNamespace = 11;
-
     /// <summary>Idempotently provisions a bootstrap Moderator account when none exists for the configured email.</summary>
     public async Task<AccountSummary?> EnsureBootstrapModeratorAsync(
         string email,
@@ -641,7 +653,7 @@ public sealed class ModerationService(
 
         return await unitOfWork.ExecuteInTransactionAsync<AccountSummary?>(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(normalizedEmail!, EmailLockNamespace, token);
+            await unitOfWork.AcquireKeyLockAsync(normalizedEmail!, AdvisoryLockNamespaces.Email, token);
             var existing = await store.FindAccountByEmailAsync(normalizedEmail!, token);
             if (existing is not null)
             {
@@ -671,7 +683,7 @@ public sealed class ModerationService(
 
         return await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(email, EmailLockNamespace, token);
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var account = await store.FindAccountByIdAsync(userId, token);
             if (account is null || account.Role != AccountRole.User)
             {
