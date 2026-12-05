@@ -57,7 +57,7 @@ public sealed class ScaffoldContractTests
 
         await using var app = builder.Build();
         app.UsePumoExceptionHandling();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask, googleClientId: null);
+        app.MapLocalIdentityEndpoints(googleClientId: null);
         await app.StartAsync();
 
         using var client = app.GetTestClient();

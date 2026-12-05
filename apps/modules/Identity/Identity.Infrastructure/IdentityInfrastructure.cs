@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Identity;
@@ -50,7 +51,7 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
     private const int SaltSize = 16;
     private const int SubkeySize = 32;
 
-    public string Hash(string scope, string secret)
+    public string Hash(string secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
         Span<byte> salt = stackalloc byte[SaltSize];
@@ -68,7 +69,7 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
         return Convert.ToBase64String(output);
     }
 
-    public bool Verify(string scope, string hashedSecret, string candidate)
+    public bool Verify(string hashedSecret, string candidate)
     {
         if (string.IsNullOrEmpty(hashedSecret) || candidate is null)
         {
@@ -150,7 +151,10 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
             .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Consumed, true), ct);
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Consumed, true)
+                .SetProperty(x => x.PendingPasswordHash, (string?)null)
+                .SetProperty(x => x.PendingName, (string?)null), ct);
 
     public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
@@ -191,13 +195,6 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .OrderByDescending(x => x.CreatedAt)
             .ThenByDescending(x => x.ExpiresAt)
             .ToListAsync(ct);
-
-    public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct) =>
-        db.Sessions
-            .Where(x => x.AccountId == accountId && x.Id == sessionId)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.DeviceLabel, deviceLabel)
-                .SetProperty(x => x.CreatedAt, createdAt), ct);
 
     public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct) =>
         db.Sessions
@@ -324,6 +321,7 @@ public static class IdentityModule
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
         services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        services.TryAddSingleton<IOtpEmailSender, UnconfiguredOtpEmailSender>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
         services.AddScoped<AccountService>();
@@ -331,4 +329,12 @@ public static class IdentityModule
         services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
         return services;
     }
+}
+
+internal sealed class UnconfiguredOtpEmailSender : IOtpEmailSender
+{
+    public bool IsConfigured => false;
+
+    public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
+        throw new OtpDeliveryException("OTP email transport is not configured.");
 }

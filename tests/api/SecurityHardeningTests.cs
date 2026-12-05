@@ -30,17 +30,16 @@ namespace Pumo.Api.Tests;
 /// <summary>Regression tests for API security hardening controls and Identity use cases.</summary>
 public sealed class SecurityHardeningTests
 {
-    internal static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key)
+    internal static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key) =>
+        IdentityAuthentication.Sign(session, key);
+
+    private static string SignRawJwt(IEnumerable<Claim> claims, SymmetricSecurityKey key, DateTimeOffset expiresAt)
     {
         var token = new JwtSecurityToken(
             "Pumo",
             "Pumo",
-            [
-                new Claim("sub", session.AccountId.ToString()),
-                new Claim("sid", session.Id.ToString()),
-                new Claim("role", session.Role)
-            ],
-            expires: session.ExpiresAt.UtcDateTime,
+            claims,
+            expires: expiresAt.UtcDateTime,
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
         return new JwtSecurityTokenHandler().WriteToken(token);
@@ -51,13 +50,13 @@ public sealed class SecurityHardeningTests
         public int VerifyCalls { get; private set; }
         public string? LastVerifiedHash { get; private set; }
 
-        public string Hash(string scope, string secret) => $"hashed:{scope}:{secret}";
+        public string Hash(string secret) => $"hashed:{secret}";
 
-        public bool Verify(string scope, string hashedSecret, string candidate)
+        public bool Verify(string hashedSecret, string candidate)
         {
             VerifyCalls++;
             LastVerifiedHash = hashedSecret;
-            return hashedSecret == $"hashed:{scope}:{candidate}";
+            return hashedSecret == $"hashed:{candidate}";
         }
     }
 
@@ -164,18 +163,6 @@ public sealed class SecurityHardeningTests
             }
 
             return Task.FromResult(matched.Count);
-        }
-
-        public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct)
-        {
-            var session = Sessions.SingleOrDefault(x => x.AccountId == accountId && x.Id == sessionId);
-            if (session is not null)
-            {
-                session.DeviceLabel = deviceLabel;
-                session.CreatedAt = createdAt;
-            }
-
-            return Task.CompletedTask;
         }
 
         public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct)
@@ -509,7 +496,7 @@ public sealed class SecurityHardeningTests
         Assert.Contains("ConnectionStrings:PumoDirect", ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Verifies DB session checks run after UseRateLimiter so 429 floods never hit PostgreSQL and unauthenticated IP fallbacks remain active.</summary>
+    /// <summary>Verifies DB session checks run after UseRateLimiter, malformed static JWT claims fail at UseAuthentication without DB calls, and revocation returns 401.</summary>
     [Fact]
     public async Task SessionValidationRunsAfterRateLimiterSkippingDatabaseOn429AndEnforcingRevocation()
     {
@@ -521,7 +508,7 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "ratelimit@pumo.vn",
             Name = "Rate Limit User",
-            PasswordHash = hasher.Hash("ratelimit@pumo.vn", "Pass!2026")
+            PasswordHash = hasher.Hash("Pass!2026")
         };
         store.Accounts.Add(user);
 
@@ -538,17 +525,11 @@ public sealed class SecurityHardeningTests
         builder.Services.AddSingleton<IUnitOfWork>(_ => new InMemoryUnitOfWork());
         builder.Services.AddScoped<SessionService>();
         builder.Services.AddPumoAuthentication(new string('s', 32));
-        builder.Services.PostConfigure<JwtBearerOptions>(
-            JwtBearerDefaults.AuthenticationScheme,
-            options => options.Events = new JwtBearerEvents());
+        builder.Services.AddPumoForwardedHeaders(builder.Configuration);
         builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopment: false);
 
         await using var app = builder.Build();
-        app.Use((context, next) =>
-        {
-            context.Connection.RemoteIpAddress = IPAddress.Loopback;
-            return next();
-        });
+        app.UsePumoSecurityHeaders();
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UsePumoSessionValidation();
@@ -567,11 +548,49 @@ public sealed class SecurityHardeningTests
                 .LoginAsync("ratelimit@pumo.vn", "Pass!2026", moderator: false))!;
         }
 
-        var jwt = SignTestJwt(
-            issuedSession,
-            app.Services.GetRequiredService<SymmetricSecurityKey>());
+        var signingKey = app.Services.GetRequiredService<SymmetricSecurityKey>();
+        var jwt = IdentityAuthentication.Sign(issuedSession, signingKey);
 
         using var client = app.GetTestClient();
+
+        // Malformed static claims (non-Guid sub, non-Guid sid, blank role) fail CPU-only OnTokenValidated with 401 and zero DB queries.
+        var malformedTokens = new[]
+        {
+            SignRawJwt([new Claim("sub", "not-a-guid"), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", "User")], signingKey, issuedSession.ExpiresAt),
+            SignRawJwt([new Claim("sub", issuedSession.AccountId.ToString()), new Claim("sid", "not-a-guid"), new Claim("role", "User")], signingKey, issuedSession.ExpiresAt),
+            SignRawJwt([new Claim("sub", issuedSession.AccountId.ToString()), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", " ")], signingKey, issuedSession.ExpiresAt)
+        };
+        foreach (var malformedJwt in malformedTokens)
+        {
+            using var malformedReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/session-check");
+            malformedReq.Headers.Authorization = new("Bearer", malformedJwt);
+            using var malformedResp = await client.SendAsync(malformedReq);
+            Assert.Equal(HttpStatusCode.Unauthorized, malformedResp.StatusCode);
+            Assert.Equal(0, store.IsSessionActiveCalls);
+        }
+
+        // Malformed sub cannot mint fresh per-user rate-limit buckets; it falls back to the caller IP bucket before touching DB.
+        using (var malformedRl1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
+        {
+            malformedRl1.Headers.Authorization = new("Bearer", SignRawJwt(
+                [new Claim("sub", "spoof-bucket-1"), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", "User")],
+                signingKey,
+                issuedSession.ExpiresAt));
+            malformedRl1.Headers.Add("X-Forwarded-For", "198.51.100.88");
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(malformedRl1)).StatusCode);
+            Assert.Equal(0, store.IsSessionActiveCalls);
+        }
+
+        using (var malformedRl2 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
+        {
+            malformedRl2.Headers.Authorization = new("Bearer", SignRawJwt(
+                [new Claim("sub", "spoof-bucket-2"), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", "User")],
+                signingKey,
+                issuedSession.ExpiresAt));
+            malformedRl2.Headers.Add("X-Forwarded-For", "198.51.100.88");
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(malformedRl2)).StatusCode);
+            Assert.Equal(0, store.IsSessionActiveCalls);
+        }
 
         using (var authed1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
         {
@@ -602,10 +621,117 @@ public sealed class SecurityHardeningTests
         Assert.Contains("Bearer", revokedResp.Headers.WwwAuthenticate.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Verifies LoginAsync still executes password hash verification for unknown emails to resist timing enumeration.</summary>
+    /// <summary>Verifies /api/v1/identity routes emit Cache-Control: no-store while GET /profile/avatar keeps private conditional caching.</summary>
+    [Fact]
+    public async Task IdentityEndpointsEmitNoStoreCacheControlWhilePreservingAvatarPrivateConditionalCache()
+    {
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var user = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "cache@pumo.vn",
+            Name = "Cache User",
+            PasswordHash = hasher.Hash("Pass!2026")
+        };
+        store.Accounts.Add(user);
+        store.Avatars[user.Id] = new AccountAvatar
+        {
+            AccountId = user.Id,
+            ContentType = "image/webp",
+            Image = AvatarImageSamples.WebpLossy(64, 64, 256),
+            UpdatedAt = clock.GetUtcNow()
+        };
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<IIdentityStore>(store);
+        builder.Services.AddSingleton<IPasswordHasherPort>(hasher);
+        builder.Services.AddSingleton<INotificationPublisher>(new RecordingNotificationPublisher());
+        builder.Services.AddSingleton<IUnitOfWork>(_ => new InMemoryUnitOfWork());
+        builder.Services.AddSingleton<IOtpEmailSender>(new StubUnconfiguredOtpEmailSender());
+        builder.Services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        builder.Services.AddScoped<SessionService>();
+        builder.Services.AddScoped<VerificationService>();
+        builder.Services.AddScoped<AccountService>();
+        builder.Services.AddPumoAuthentication(new string('c', 32));
+        builder.Services.AddPumoForwardedHeaders(builder.Configuration);
+        builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopment: false);
+
+        await using var app = builder.Build();
+        app.UsePumoSecurityHeaders();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseRateLimiter();
+        app.UsePumoSessionValidation();
+        app.UseAuthorization();
+        app.MapLocalIdentityEndpoints();
+        await app.StartAsync();
+
+        SessionSummary session;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            session = (await scope.ServiceProvider.GetRequiredService<SessionService>()
+                .LoginAsync("cache@pumo.vn", "Pass!2026", moderator: false))!;
+        }
+
+        var jwt = IdentityAuthentication.Sign(session, app.Services.GetRequiredService<SymmetricSecurityKey>());
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
+
+        using (var profileResp = await client.GetAsync("/api/v1/identity/profile"))
+        {
+            Assert.Equal(HttpStatusCode.OK, profileResp.StatusCode);
+            Assert.True(profileResp.Headers.CacheControl?.NoStore);
+        }
+
+        using (var avatarResp = await client.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.OK, avatarResp.StatusCode);
+            Assert.NotNull(avatarResp.Headers.ETag);
+            var cc = avatarResp.Headers.CacheControl;
+            Assert.NotNull(cc);
+            Assert.False(cc!.NoStore);
+            Assert.True(cc.Private);
+            Assert.Equal(TimeSpan.Zero, cc.MaxAge);
+            Assert.True(cc.MustRevalidate);
+        }
+    }
+
+    private sealed class StubUnconfiguredOtpEmailSender : IOtpEmailSender
+    {
+        public bool IsConfigured => false;
+
+        public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
+            throw new OtpDeliveryException("OTP email transport is not configured.");
+    }
+
+    /// <summary>Verifies device labels are cut on whole characters and control or lone surrogate characters are removed.</summary>
+    [Fact]
+    public void DeviceLabelNeverSplitsSurrogatePairsOrKeepsControlCharacters()
+    {
+        var result = DeviceLabelRules.Normalize(new string('a', 119) + "📱" + "tail");
+        Assert.Equal(new string('a', 119), result);
+        Assert.Equal("Windows", DeviceLabelRules.Normalize("Win\tdows"));
+        Assert.Equal("Trình duyệt Web", DeviceLabelRules.Normalize("\t\0 "));
+        Assert.Equal("Trình duyệt Web", DeviceLabelRules.Normalize("\uD83D"));
+        Assert.Equal("Chrome", DeviceLabelRules.Normalize("  Chrome  "));
+    }
+
+    /// <summary>Verifies LoginAsync still executes password hash verification for unknown emails and isolates dummy hashes per hasher type.</summary>
     [Fact]
     public async Task LoginAsyncRunsPasswordVerificationEvenWhenAccountDoesNotExist()
     {
+        var pbkdf2Service = new SessionService(
+            new InMemoryUnitOfWork(),
+            new InMemoryIdentityStore(),
+            TimeProvider.System,
+            new RecordingNotificationPublisher(),
+            new Pbkdf2PasswordHasher());
+        Assert.Null(await pbkdf2Service.LoginAsync("missing-pbkdf2@pumo.vn", "WrongPass!123", moderator: false));
+
         var hasher = new SpyPasswordHasher();
         using var uow = new InMemoryUnitOfWork();
         var service = new SessionService(
@@ -618,7 +744,7 @@ public sealed class SecurityHardeningTests
         var session = await service.LoginAsync("missing@pumo.vn", "WrongPass!123", moderator: false);
         Assert.Null(session);
         Assert.Equal(1, hasher.VerifyCalls);
-        Assert.False(string.IsNullOrWhiteSpace(hasher.LastVerifiedHash));
+        Assert.Equal("hashed:Pumo!TimingGuard2026", hasher.LastVerifiedHash);
     }
 
     /// <summary>Verifies 5 consecutive failed logins trigger a 15-minute lockout that clears automatically after expiry.</summary>
@@ -633,7 +759,7 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "user@pumo.vn",
             Name = "User",
-            PasswordHash = hasher.Hash("user@pumo.vn", "CorrectPass!2026")
+            PasswordHash = hasher.Hash("CorrectPass!2026")
         };
         store.Accounts.Add(account);
         using var uow = new InMemoryUnitOfWork();
@@ -644,12 +770,18 @@ public sealed class SecurityHardeningTests
             Assert.Null(await service.LoginAsync("user@pumo.vn", "WrongPass!2026", moderator: false));
         }
 
+        var originalLockoutUntil = account.LockoutUntil;
         Assert.Equal(5, account.FailedLoginAttempts);
         Assert.True(account.IsLockedOutAt(clock.GetUtcNow()));
         await Assert.ThrowsAsync<IdentityRuleException>(() =>
             service.LoginAsync("user@pumo.vn", "CorrectPass!2026", moderator: false));
 
-        clock.Advance(Account.LockoutDuration);
+        // Wrong-password probes during active lockout return null (no 422 existence oracle) and never extend LockoutUntil.
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Null(await service.LoginAsync("user@pumo.vn", "WrongPass!2026", moderator: false));
+        Assert.Equal(originalLockoutUntil, account.LockoutUntil);
+
+        clock.Advance(TimeSpan.FromMinutes(5));
         var session = await service.LoginAsync("user@pumo.vn", "CorrectPass!2026", moderator: false);
         Assert.NotNull(session);
         Assert.Equal(0, account.FailedLoginAttempts);
@@ -668,17 +800,15 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "sessions@pumo.vn",
             Name = "Sessions User",
-            PasswordHash = hasher.Hash("sessions@pumo.vn", "CorrectPass!2026")
+            PasswordHash = hasher.Hash("CorrectPass!2026")
         };
         store.Accounts.Add(account);
         using var uow = new InMemoryUnitOfWork();
         var service = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
 
-        var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
-        await service.RecordSessionDeviceAsync(account.Id, first.Id, "Safari trên iPhone");
+        var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false, deviceLabel: "Safari trên iPhone"))!;
         clock.Advance(TimeSpan.FromMinutes(1));
-        var second = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
-        await service.RecordSessionDeviceAsync(account.Id, second.Id, "Brave trên Windows");
+        var second = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false, deviceLabel: "Brave trên Windows"))!;
 
         var active = await service.ListActiveAsync(account.Id, second.Id);
         Assert.Equal(2, active.Count);
@@ -747,16 +877,25 @@ public sealed class SecurityHardeningTests
         var store = new InMemoryIdentityStore();
         using var uow = new InMemoryUnitOfWork();
         var notifications = new RecordingNotificationPublisher();
-        var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Admin", hasher.Hash("mod@pumo.vn", "ModPass!2026"));
+        var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Admin", hasher.Hash("ModPass!2026"));
         var user = new Account
         {
             Id = Guid.NewGuid(),
             Email = "existing@pumo.vn",
             Name = "Existing",
-            PasswordHash = hasher.Hash("existing@pumo.vn", "UserPass!2026")
+            PasswordHash = hasher.Hash("UserPass!2026")
         };
+        var lockedUser = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "locked@pumo.vn",
+            Name = "Locked",
+            PasswordHash = hasher.Hash("LockedPass!2026")
+        };
+        lockedUser.SetLock(true);
         store.Accounts.Add(mod);
         store.Accounts.Add(user);
+        store.Accounts.Add(lockedUser);
 
         var sessions = new SessionService(uow, store, clock, notifications, hasher);
         var verification = new VerificationService(uow, store, clock, notifications, hasher, sessions);
@@ -769,6 +908,10 @@ public sealed class SecurityHardeningTests
         Assert.False(mod.IsLockedOutAt(clock.GetUtcNow()));
         Assert.NotNull(await sessions.LoginAsync("mod@pumo.vn", "ModPass!2026", moderator: true));
 
+        // Public password-reset OTP flow silently ignores Moderator and moderator-locked accounts.
+        Assert.Null(await verification.RequestCodeAsync("mod@pumo.vn", null, null, reset: true));
+        Assert.Null(await verification.RequestCodeAsync("locked@pumo.vn", null, null, reset: true));
+
         // 4th password reset request returns null silently (same as unknown email) instead of throwing 422.
         for (var i = 0; i < 3; i++)
         {
@@ -777,6 +920,13 @@ public sealed class SecurityHardeningTests
 
         Assert.Null(await verification.RequestCodeAsync("existing@pumo.vn", null, null, reset: true));
         Assert.Null(await verification.RequestCodeAsync("unknown@pumo.vn", null, null, reset: true));
+
+        // Confirming a previously issued reset OTP fails if the user account was locked before confirmation.
+        var activeReset = store.Challenges.Where(x => x.Email == "existing@pumo.vn" && !x.Consumed).OrderByDescending(x => x.CreatedAt).First();
+        var rawCode = activeReset.CodeHash.Replace("hashed:", "", StringComparison.Ordinal);
+        user.SetLock(true);
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync("existing@pumo.vn", rawCode, "NewPass!2026", reset: true));
     }
 
     /// <summary>Verifies device hashes are scoped per account and repeat sign-ins on the same device do not trigger spurious new-browser alerts.</summary>
@@ -787,8 +937,8 @@ public sealed class SecurityHardeningTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
         var notifications = new RecordingNotificationPublisher();
-        var userA = new Account { Id = Guid.NewGuid(), Email = "a@pumo.vn", Name = "A", PasswordHash = hasher.Hash("a@pumo.vn", "PassA!2026") };
-        var userB = new Account { Id = Guid.NewGuid(), Email = "b@pumo.vn", Name = "B", PasswordHash = hasher.Hash("b@pumo.vn", "PassB!2026") };
+        var userA = new Account { Id = Guid.NewGuid(), Email = "a@pumo.vn", Name = "A", PasswordHash = hasher.Hash("PassA!2026") };
+        var userB = new Account { Id = Guid.NewGuid(), Email = "b@pumo.vn", Name = "B", PasswordHash = hasher.Hash("PassB!2026") };
         store.Accounts.AddRange([userA, userB]);
 
         using var uow = new InMemoryUnitOfWork();
@@ -957,20 +1107,20 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "usera-rl@pumo.vn",
             Name = "User A",
-            PasswordHash = hasher.Hash("usera-rl@pumo.vn", "PassA!2026")
+            PasswordHash = hasher.Hash("PassA!2026")
         };
         var userB = new Account
         {
             Id = Guid.NewGuid(),
             Email = "userb-rl@pumo.vn",
             Name = "User B",
-            PasswordHash = hasher.Hash("userb-rl@pumo.vn", "PassB!2026")
+            PasswordHash = hasher.Hash("PassB!2026")
         };
         var mod = Account.CreateModerator(
             Guid.NewGuid(),
             "mod-rl@pumo.vn",
             "Moderator RL",
-            hasher.Hash("mod-rl@pumo.vn", "ModPass!2026"));
+            hasher.Hash("ModPass!2026"));
         store.Accounts.AddRange([userA, userB, mod]);
 
         using var uow = new InMemoryUnitOfWork();
