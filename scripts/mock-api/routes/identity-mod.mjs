@@ -25,6 +25,69 @@ const OTP_MAX_REQUESTS = 3;
 const OTP_MAX_ATTEMPTS = 3;
 const MAX_AVATAR_BYTES = 131_072;
 
+const ANOMALY_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_FAILURE_THRESHOLD = 5;
+
+/** Records one sanitized login outcome for a User and coalesces repeated-failure alerts.
+ * @param store Mock store.
+ * @param account Matched User account.
+ * @param success Whether the login succeeded.
+ * @param req Incoming request.
+ * @param deviceLabel Client device label.
+ * @returns Nothing.
+ */
+function recordLoginActivity(store, account, success, req, deviceLabel) {
+  const nowMs = store.nowMs();
+  const nowIso = store.nowIso();
+  store.userActivities.unshift({
+    id: crypto.randomUUID(),
+    accountId: account.id,
+    event: success ? 'login-success' : 'login-failure',
+    category: 'authentication',
+    occurredAt: nowIso,
+    device:
+      typeof deviceLabel === 'string' && deviceLabel.trim()
+        ? deviceLabel.trim().slice(0, 120)
+        : 'Trình duyệt Web',
+    ipAddress: req.socket?.remoteAddress ?? '',
+  });
+  if (success) {
+    return;
+  }
+  const recent = store.userActivities.filter(
+    (row) =>
+      row.accountId === account.id &&
+      row.event === 'login-failure' &&
+      nowMs - Date.parse(row.occurredAt) <= ANOMALY_WINDOW_MS,
+  ).length;
+  if (recent < LOGIN_FAILURE_THRESHOLD) {
+    return;
+  }
+  const open = store.modAlerts.find(
+    (a) =>
+      a.accountId === account.id &&
+      a.kind === 'repeated-login-failure' &&
+      a.status === 'pending',
+  );
+  if (open) {
+    open.count += 1;
+    open.lastSeenAt = nowIso;
+    return;
+  }
+  store.modAlerts.unshift({
+    id: crypto.randomUUID(),
+    accountId: account.id,
+    kind: 'repeated-login-failure',
+    count: recent,
+    firstSeenAt: nowIso,
+    lastSeenAt: nowIso,
+    status: 'pending',
+    resolvedByModId: null,
+    resolutionReason: null,
+    resolvedAt: null,
+  });
+}
+
 /** Detects supported image MIME type from raw binary magic bytes.
  * @param bytes Buffer containing image bytes.
  * @returns Detected MIME type or null.
@@ -494,6 +557,9 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       account.password !== password ||
       account.role !== expectedRole
     ) {
+      if (account && account.role === 'User' && !moderator) {
+        recordLoginActivity(store, account, false, req, body.deviceLabel);
+      }
       throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
     }
     const session = createSessionForAccount(
@@ -502,6 +568,9 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       req,
       body.deviceLabel,
     );
+    if (account.role === 'User') {
+      recordLoginActivity(store, account, true, req, body.deviceLabel);
+    }
     sendJson(
       res,
       200,
@@ -742,6 +811,79 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
     );
     sendJson(res, 200, ordered);
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/mod/activity') {
+    requireAuth(store, req, 'Mod');
+    const userId = url.searchParams.get('userId');
+    const eventKind = url.searchParams.get('eventKind');
+    const limit = Math.min(
+      200,
+      Math.max(1, Number(url.searchParams.get('limit')) || 100),
+    );
+    const rows = store.userActivities
+      .filter(
+        (row) =>
+          (!userId || row.accountId === userId) &&
+          (!eventKind || row.event === eventKind),
+      )
+      .slice(0, limit);
+    sendJson(res, 200, rows);
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/mod/alerts') {
+    requireAuth(store, req, 'Mod');
+    const status = url.searchParams.get('status');
+    const rows = store.modAlerts
+      .filter((a) => !status || a.status === status)
+      .slice(0, 200);
+    sendJson(res, 200, rows);
+    return true;
+  }
+
+  const alertMatch = pathname.match(
+    /^\/api\/v1\/mod\/alerts\/([^/]+)\/resolution$/,
+  );
+  if (method === 'PUT' && alertMatch) {
+    const auth = requireAuth(store, req, 'Mod');
+    const alertId = alertMatch[1];
+    if (!isUuid(alertId)) {
+      throw validationError('id', 'Mã cảnh báo không hợp lệ.');
+    }
+    const body = await readJsonBody(req);
+    if (body.decision !== 'lock' && body.decision !== 'dismiss') {
+      throw validationError('decision', 'Quyết định xử lý không hợp lệ.');
+    }
+    const reason = requireTrimmedText(body.reason, 'reason', 300, 'Lý do');
+    const alert = store.modAlerts.find((a) => a.id === alertId);
+    if (!alert) {
+      throw domainError('Không tìm thấy cảnh báo.');
+    }
+    if (alert.status !== 'pending') {
+      throw domainError('Cảnh báo này đã được xử lý.');
+    }
+    if (body.decision === 'lock') {
+      const target = store.accounts.get(alert.accountId);
+      if (!target || target.role !== 'User') {
+        throw domainError('Không tìm thấy tài khoản người dùng.');
+      }
+      target.locked = true;
+      revokeSessions(store, target.id, null);
+      store.modHistory.unshift({
+        modId: auth.userId,
+        userId: target.id,
+        locked: true,
+        reason,
+        createdAt: store.nowIso(),
+      });
+    }
+    alert.status = body.decision === 'lock' ? 'locked' : 'dismissed';
+    alert.resolvedByModId = auth.userId;
+    alert.resolutionReason = reason;
+    alert.resolvedAt = store.nowIso();
+    sendJson(res, 200, alert);
     return true;
   }
 

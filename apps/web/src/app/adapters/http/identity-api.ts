@@ -310,14 +310,20 @@ export async function fetchAvatarBlob(token: string): Promise<Blob | null> {
 export async function fetchModerationDirectory(token: string): Promise<{
   accounts: LocalAccount[];
   actions: ModAction[];
+  activity: AccountActivity[];
+  alerts: AccountAlert[];
 }> {
-  const [accounts, history] = await Promise.all([
+  const [accounts, history, activity, alerts] = await Promise.all([
     api<ApiProfileDto[]>(`${MOD_BASE}/accounts`, token),
     api<ApiModHistoryDto[]>(`${MOD_BASE}/history`, token),
+    fetchModerationActivity(token),
+    fetchModerationAlerts(token),
   ]);
 
   return {
     accounts: accounts.map(mapApiProfile),
+    activity,
+    alerts,
     actions: history.map(
       /** Transforms one element for the caller. @param entry Ledger entry. @param index Zero-based position in the input array. @returns Transformed element. */ (
         entry,
@@ -387,8 +393,6 @@ export async function fetchModerationActivity(
   userId?: string,
   eventKind?: AccountActivity['event'],
 ): Promise<AccountActivity[]> {
-  // TODO(ncnhh, #115): Nối hàm này vào fetchModerationDirectory (hoặc lazy-load khi mở tab /mod/activity)
-  // sau khi hoàn thiện GET /api/v1/mod/activity phía .NET 10 và mock-api.
   const params = new URLSearchParams();
   if (userId) params.set('userId', userId);
   if (eventKind) params.set('eventKind', eventKind);
@@ -423,7 +427,6 @@ export async function fetchModerationAlerts(
   token: string,
   status?: AccountAlert['status'],
 ): Promise<AccountAlert[]> {
-  // TODO(ncnhh, #115): Nối hàm này vào fetchModerationDirectory sau khi hoàn thiện GET /api/v1/mod/alerts phía .NET 10 và mock-api.
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
   const rows = await api<ApiModAlertDto[]>(`${MOD_BASE}/alerts${query}`, token);
   return rows.map(
@@ -458,7 +461,6 @@ export function resolveModerationAlert(
   decision: 'lock' | 'dismiss',
   reason: string,
 ): Promise<void> {
-  // TODO(ncnhh, #115): Gọi hàm này tại case 'account.resolveAlert' trong http-workspace-gateway.ts sau khi cài xong backend.
   return api(
     `${MOD_BASE}/alerts/${encodeURIComponent(alertId)}/resolution`,
     token,
