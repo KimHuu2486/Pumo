@@ -6,7 +6,7 @@ using Xunit;
 namespace Pumo.Api.Tests;
 
 /// <summary>Regression tests for password change and OTP confirmation fixes.</summary>
-public sealed class IdentityBugfixTests : PostgresWorkflowTests
+public sealed class IdentityBugfixTests : LedgerPlanningApiWorkflowTests
 {
     private const string Password = "PumoTest!2026";
     private const string NewPassword = "PumoNew!2026";
