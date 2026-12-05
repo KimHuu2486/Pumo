@@ -425,6 +425,12 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       'Kiểm tra khóa tài khoản',
     );
 
+    expect(locked.snapshot.state?.identities.modActions[0]).toMatchObject({
+      actorEmail: 'mod@example.com',
+      targetName: 'Nguyễn Minh An',
+      targetEmail: signedIn.snapshot.account!.email,
+    });
+
     // Locked user token is immediately rejected with 401
     const revokedProfile = await nativeFetch(
       `${server.baseUrl}/api/v1/identity/profile`,

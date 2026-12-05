@@ -741,7 +741,13 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
        */
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
     );
-    sendJson(res, 200, ordered);
+    sendJson(res, 200, ordered.slice(0, 100).map((entry) => ({
+      ...entry,
+      modName: store.accounts.get(entry.modId)?.name ?? null,
+      modEmail: store.accounts.get(entry.modId)?.email ?? null,
+      userName: store.accounts.get(entry.userId)?.name ?? null,
+      userEmail: store.accounts.get(entry.userId)?.email ?? null,
+    })));
     return true;
   }
 

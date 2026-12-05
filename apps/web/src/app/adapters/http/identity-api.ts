@@ -34,6 +34,10 @@ export interface ApiActiveSessionDto {
 interface ApiModHistoryDto {
   modId: string;
   userId: string;
+  modName?: string | null;
+  modEmail?: string | null;
+  userName?: string | null;
+  userEmail?: string | null;
   locked: boolean;
   reason: string;
   createdAt: string;
@@ -321,6 +325,10 @@ export async function fetchModerationDirectory(token: string): Promise<{
         id: `${entry.createdAt}:${index}`,
         actorId: entry.modId,
         targetId: entry.userId,
+        actorName: entry.modName ?? undefined,
+        actorEmail: entry.modEmail ?? undefined,
+        targetName: entry.userName ?? undefined,
+        targetEmail: entry.userEmail ?? undefined,
         type: entry.locked ? ('lock' as const) : ('unlock' as const),
         reason: entry.reason,
         at: entry.createdAt,

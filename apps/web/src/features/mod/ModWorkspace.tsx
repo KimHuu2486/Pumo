@@ -388,11 +388,14 @@ export function ModWorkspace({
                           : 'Bỏ qua cảnh báo'}
                     </h2>
                     <p>
-                      {data.users.find(
-                        /** Resolve target name. @param user Public user. @returns Match flag. */ (
-                          user,
-                        ) => user.id === action.targetId,
-                      )?.name ?? action.targetId}
+                      {action.targetName ??
+                        data.users.find(
+                          /** Resolve target name. @param user Public user. @returns Match flag. */ (
+                            user,
+                          ) => user.id === action.targetId,
+                        )?.name ??
+                        action.targetEmail ??
+                        action.targetId}
                       , {time(action.at)}
                     </p>
                     <button
@@ -468,14 +471,20 @@ export function ModWorkspace({
         >
           <dl>
             <dt>Mod thực hiện</dt>
-            <dd>{selectedAction.actorId}</dd>
+            <dd>
+              {[selectedAction.actorName, selectedAction.actorEmail]
+                .filter(Boolean)
+                .join(' — ') || selectedAction.actorId}
+            </dd>
             <dt>User bị tác động</dt>
             <dd>
-              {data.users.find(
-                /** Resolve action target. @param user Public user. @returns Match flag. */ (
-                  user,
-                ) => user.id === selectedAction.targetId,
-              )?.email ?? selectedAction.targetId}
+              {selectedAction.targetEmail ??
+                data.users.find(
+                  /** Resolve action target. @param user Public user. @returns Match flag. */ (
+                    user,
+                  ) => user.id === selectedAction.targetId,
+                )?.email ??
+                selectedAction.targetId}
             </dd>
             <dt>Loại thao tác</dt>
             <dd>

@@ -265,7 +265,16 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         db.ModActions.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt)
             .Take(100)
-            .Select(x => new ModerationEntry(x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt))
+            .Select(x => new ModerationEntry(
+                x.ModId,
+                x.UserId,
+                x.Locked,
+                x.Reason,
+                x.CreatedAt,
+                db.Accounts.Where(a => a.Id == x.ModId).Select(a => a.Name).FirstOrDefault(),
+                db.Accounts.Where(a => a.Id == x.ModId).Select(a => a.Email).FirstOrDefault(),
+                db.Accounts.Where(a => a.Id == x.UserId).Select(a => a.Name).FirstOrDefault(),
+                db.Accounts.Where(a => a.Id == x.UserId).Select(a => a.Email).FirstOrDefault()))
             .ToListAsync(ct);
 
     public Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct) =>

@@ -1024,6 +1024,9 @@ public sealed class SecurityHardeningTests
         var history = Assert.Single(await moderation.ModHistoryAsync());
         Assert.True(history.Locked);
         Assert.Equal("Kiểm tra khóa tài khoản", history.Reason);
+        Assert.Equal(mod.Id, history.ModId);
+        Assert.Equal(created.Id, history.UserId);
+
     }
 
     /// <summary>Verifies Production CORS blocks dev localhost ports and spoofed 10.x domain names while allowing configured origins.</summary>
