@@ -187,6 +187,25 @@ public sealed class SecurityHardeningTests
             return Task.CompletedTask;
         }
 
+        public Task AddUserActivityAsync(UserActivity activity, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<List<UserActivityEntry>> ListUserActivitiesAsync(Guid? userId, string? eventKind, int limit, CancellationToken ct) =>
+            Task.FromResult(new List<UserActivityEntry>());
+
+        public Task<int> CountUserActivitiesSinceAsync(Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct) =>
+            Task.FromResult(0);
+
+        public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) =>
+            Task.FromResult<ModAlert?>(null);
+
+        public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
+            Task.FromResult<ModAlert?>(null);
+
+        public Task AddAlertAsync(ModAlert alert, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) =>
+            Task.FromResult(new List<ModAlertSummary>());
+
         public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
             Task.FromResult(ModActions
                 .OrderByDescending(x => x.CreatedAt)

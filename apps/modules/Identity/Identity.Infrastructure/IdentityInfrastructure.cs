@@ -253,6 +253,51 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
+    public Task AddUserActivityAsync(UserActivity activity, CancellationToken ct)
+    {
+        db.UserActivities.Add(activity);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<UserActivityEntry>> ListUserActivitiesAsync(
+        Guid? userId, string? eventKind, int limit, CancellationToken ct) =>
+        db.UserActivities.AsNoTracking()
+            .Where(x => (userId == null || x.AccountId == userId)
+                     && (eventKind == null || x.Event == eventKind))
+            .OrderByDescending(x => x.OccurredAt)
+            .Take(limit)
+            .Select(x => new UserActivityEntry(
+                x.Id, x.AccountId, x.Event, x.Category, x.OccurredAt, x.DeviceLabel, x.IpAddress))
+            .ToListAsync(ct);
+
+    public Task<int> CountUserActivitiesSinceAsync(
+        Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct) =>
+        db.UserActivities.CountAsync(
+            x => x.AccountId == accountId && x.Event == eventKind && x.OccurredAt >= since, ct);
+
+    public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) =>
+        db.ModAlerts.SingleOrDefaultAsync(
+            x => x.AccountId == accountId && x.Kind == kind && x.Status == ModAlertCodes.Pending, ct);
+
+    public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
+        db.ModAlerts.SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task AddAlertAsync(ModAlert alert, CancellationToken ct)
+    {
+        db.ModAlerts.Add(alert);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) =>
+        db.ModAlerts.AsNoTracking()
+            .Where(x => status == null || x.Status == status)
+            .OrderByDescending(x => x.LastSeenAt)
+            .Take(200)
+            .Select(x => new ModAlertSummary(
+                x.Id, x.AccountId, x.Kind, x.Count, x.FirstSeenAt, x.LastSeenAt,
+                x.Status, x.ResolvedByModId, x.ResolutionReason, x.ResolvedAt))
+            .ToListAsync(ct);
+
     public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
         db.ModActions.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt)

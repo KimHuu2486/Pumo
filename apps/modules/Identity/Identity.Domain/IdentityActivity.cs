@@ -11,9 +11,10 @@ public static class UserActivityEvents
     public const string PasswordReset = "password-reset";
     public const string ProfileUpdate = "profile-update";
     public const string Business = "business";
+    public const string RateLimited = "rate-limited";
 
     public static readonly string[] All =
-        [LoginSuccess, LoginFailure, Logout, PasswordChange, PasswordReset, ProfileUpdate, Business];
+        [LoginSuccess, LoginFailure, Logout, PasswordChange, PasswordReset, ProfileUpdate, Business, RateLimited];
 }
 
 /// <summary>Allowed security alert kinds and statuses.</summary>
@@ -51,4 +52,12 @@ public sealed class ModAlert
     public Guid? ResolvedByModId { get; set; }
     public string? ResolutionReason { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
+}
+
+/// <summary>Allowed activity categories. Business events carry only a module category.</summary>
+public static class UserActivityCategories
+{
+    public static readonly string[] Business =
+        ["wallet", "transaction", "planning", "schedule", "notification", "pumi"];
+    public static readonly string[] NonBusiness = ["authentication", "profile", "security"];
 }

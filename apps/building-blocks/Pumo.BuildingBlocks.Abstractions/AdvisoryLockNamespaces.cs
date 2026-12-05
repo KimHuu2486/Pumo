@@ -22,6 +22,9 @@ public static class AdvisoryLockNamespaces
     /// <summary>Per-user notification lock serializing deduplicated notification publication and preferences.</summary>
     public const int Notification = 23;
 
+    /// <summary>Per-user-and-kind lock serializing security alert coalescing for the Mod Portal.</summary>
+    public const int ModAlert = 24;
+
     /// <summary>Session-level worker leader lock seed ensuring one replica runs each background sweep.</summary>
     public const int WorkerLeader = 91;
 

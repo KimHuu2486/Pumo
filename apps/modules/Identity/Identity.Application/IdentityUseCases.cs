@@ -69,6 +69,14 @@ public interface IIdentityStore
     Task AddModActionAsync(ModAction action, CancellationToken ct);
     Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct);
 
+    Task AddUserActivityAsync(UserActivity activity, CancellationToken ct);
+    Task<List<UserActivityEntry>> ListUserActivitiesAsync(Guid? userId, string? eventKind, int limit, CancellationToken ct);
+    Task<int> CountUserActivitiesSinceAsync(Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct);
+    Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct);
+    Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct);
+    Task AddAlertAsync(ModAlert alert, CancellationToken ct);
+    Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct);
+
     Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct);
     Task<DateTimeOffset?> FindAvatarStampAsync(Guid accountId, CancellationToken ct);
     Task UpsertAvatarAsync(AccountAvatar avatar, CancellationToken ct);
@@ -702,32 +710,40 @@ public sealed class ModerationService(
                 throw new IdentityRuleException("Không tìm thấy tài khoản người dùng.");
             }
 
-            if (account.SetLock(locked))
+            return await ApplyLockAsync(modId, account, locked, reason, token);
+        }, ct: ct);
+    }
+
+    private async Task<AccountSummary> ApplyLockAsync(
+        Guid modId, Account account, bool locked, string reason, CancellationToken token)
+    {
+        if (account.SetLock(locked))
+        {
+            if (locked)
             {
-                if (locked)
-                {
-                    await sessions.RevokeAsync(userId, null, token);
-                }
-
-                await store.AddModActionAsync(new ModAction
-                {
-                    Id = Guid.NewGuid(),
-                    ModId = modId,
-                    UserId = userId,
-                    Locked = locked,
-                    Reason = reason.Trim(),
-                    CreatedAt = clock.GetUtcNow()
-                }, token);
-
-                await store.SaveChangesAsync(token);
+                await sessions.RevokeAsync(account.Id, null, token);
             }
 
-            return VerificationService.ToSummary(account);
-        }, ct: ct);
+            await store.AddModActionAsync(new ModAction
+            {
+                Id = Guid.NewGuid(),
+                ModId = modId,
+                UserId = account.Id,
+                Locked = locked,
+                Reason = reason.Trim(),
+                CreatedAt = clock.GetUtcNow()
+            }, token);
+
+            await store.SaveChangesAsync(token);
+        }
+
+        return VerificationService.ToSummary(account);
     }
 
     public Task<List<ModerationEntry>> ModHistoryAsync(CancellationToken ct = default) =>
         store.ListModHistoryAsync(ct);
+
+    private static readonly TimeSpan AnomalyWindow = TimeSpan.FromMinutes(10);
 
     /// <summary>Lists immutable, financial-data-free user activity logs for Mod Portal inspection (FR-1-12 / U109).</summary>
     public Task<List<UserActivityEntry>> ListUserActivityAsync(
@@ -736,17 +752,16 @@ public sealed class ModerationService(
         int limit = 100,
         CancellationToken ct = default)
     {
-        // TODO(ncnhh, #115): Truy vấn bảng identity.user_activities theo thứ tự OccurredAt giảm dần,
-        // lọc tùy chọn theo userId và eventKind, giới hạn limit trong khoảng [1..200], chỉ đọc và không chứa dữ liệu tài chính.
-        _ = userId;
-        _ = eventKind;
-        _ = limit;
-        _ = ct;
-        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt truy vấn nhật ký hoạt động User (FR-1-12).");
+        if (eventKind is not null && !UserActivityEvents.All.Contains(eventKind))
+        {
+            throw new IdentityRuleException("Loại sự kiện không hợp lệ.");
+        }
+
+        return store.ListUserActivitiesAsync(userId, eventKind, Math.Clamp(limit, 1, 200), ct);
     }
 
     /// <summary>Appends a sanitized authentication, profile or business-category activity record (FR-1-12 / U109).</summary>
-    public Task RecordUserActivityAsync(
+    public async Task RecordUserActivityAsync(
         Guid userId,
         string eventKind,
         string category,
@@ -754,15 +769,31 @@ public sealed class ModerationService(
         string ipAddress,
         CancellationToken ct = default)
     {
-        // TODO(ncnhh, #115): Kiểm tra eventKind thuộc {login-success, login-failure, logout, password-change, password-reset, profile-update, business}
-        // và category thuộc {authentication, profile, wallet, transaction, planning, schedule, notification, pumi}, lưu vào identity.user_activities.
-        _ = userId;
-        _ = eventKind;
-        _ = category;
-        _ = deviceLabel;
-        _ = ipAddress;
-        _ = ct;
-        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt ghi nhận nhật ký hoạt động User không chứa PII tài chính (FR-1-12).");
+        if (!UserActivityEvents.All.Contains(eventKind))
+        {
+            throw new IdentityRuleException("Loại sự kiện không hợp lệ.");
+        }
+
+        var validCategory = eventKind == UserActivityEvents.Business
+            ? UserActivityCategories.Business.Contains(category)
+            : UserActivityCategories.NonBusiness.Contains(category);
+        if (!validCategory)
+        {
+            throw new IdentityRuleException("Nhóm hoạt động không hợp lệ.");
+        }
+
+        var ip = ipAddress ?? "";
+        await store.AddUserActivityAsync(new UserActivity
+        {
+            Id = Guid.NewGuid(),
+            AccountId = userId,
+            Event = eventKind,
+            Category = category,
+            OccurredAt = clock.GetUtcNow(),
+            DeviceLabel = DeviceLabelRules.Normalize(deviceLabel),
+            IpAddress = ip.Length <= 45 ? ip : ip[..45]
+        }, ct);
+        await store.SaveChangesAsync(ct);
     }
 
     /// <summary>Lists security anomaly alerts for Moderator review, optionally filtered by status (FR-1-13 / U110).</summary>
@@ -770,47 +801,116 @@ public sealed class ModerationService(
         string? status = null,
         CancellationToken ct = default)
     {
-        // TODO(ncnhh, #115): Truy vấn bảng identity.mod_alerts theo thứ tự LastSeenAt giảm dần,
-        // lọc tùy chọn theo status thuộc {pending, locked, dismissed}.
-        _ = status;
-        _ = ct;
-        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt danh sách cảnh báo hành vi bất thường trên Mod Portal (FR-1-13).");
+        if (status is not null
+            && status is not (ModAlertCodes.Pending or ModAlertCodes.Locked or ModAlertCodes.Dismissed))
+        {
+            throw new IdentityRuleException("Trạng thái cảnh báo không hợp lệ.");
+        }
+
+        return store.ListAlertsAsync(status, ct);
     }
 
     /// <summary>Evaluates rolling 10-minute anomaly thresholds and coalesces open alerts per user and kind (FR-1-13 / U110).</summary>
-    public Task<ModAlertSummary?> RecordSecurityAnomalyAsync(
+    public async Task<ModAlertSummary?> RecordSecurityAnomalyAsync(
         Guid userId,
         string alertKind,
         DateTimeOffset occurredAt,
         CancellationToken ct = default)
     {
-        // TODO(ncnhh, #115): Gộp sự kiện bất thường dưới khóa chủ tài khoản:
-        // - repeated-login-failure: >= 5 lần đăng nhập thất bại trong 10 phút
-        // - rate-limit-exceeded: >= 3 lần bị chặn HTTP 429 trong 10 phút
-        // Nếu đã có cảnh báo cùng (userId, alertKind) ở trạng thái pending thì cộng dồn Count và cập nhật LastSeenAt, không tạo trùng.
-        _ = userId;
-        _ = alertKind;
-        _ = occurredAt;
-        _ = ct;
-        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt phát hiện và gộp cảnh báo bất thường (FR-1-13).");
+        var (sourceEvent, threshold) = alertKind switch
+        {
+            ModAlertCodes.RepeatedLoginFailure => (UserActivityEvents.LoginFailure, 5),
+            ModAlertCodes.RateLimitExceeded => (UserActivityEvents.RateLimited, 3),
+            _ => throw new IdentityRuleException("Loại cảnh báo không hợp lệ.")
+        };
+
+        return await unitOfWork.ExecuteInTransactionAsync<ModAlertSummary?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(
+                $"{userId}:{alertKind}", AdvisoryLockNamespaces.ModAlert, token);
+
+            var count = await store.CountUserActivitiesSinceAsync(
+                userId, sourceEvent, occurredAt - AnomalyWindow, token);
+            if (count < threshold)
+            {
+                return null;
+            }
+
+            var alert = await store.FindPendingAlertAsync(userId, alertKind, token);
+            if (alert is null)
+            {
+                alert = new ModAlert
+                {
+                    Id = Guid.NewGuid(),
+                    AccountId = userId,
+                    Kind = alertKind,
+                    Count = count,
+                    FirstSeenAt = occurredAt,
+                    LastSeenAt = occurredAt
+                };
+                await store.AddAlertAsync(alert, token);
+            }
+            else
+            {
+                alert.Count++;
+                alert.LastSeenAt = occurredAt;
+            }
+
+            await store.SaveChangesAsync(token);
+            return ToAlertSummary(alert);
+        }, ct: ct);
     }
 
     /// <summary>Resolves a pending security alert by locking the user account or dismissing the alert with a mandatory reason (FR-1-13 / U110).</summary>
-    public Task<ModAlertSummary> ResolveAlertAsync(
+    public async Task<ModAlertSummary> ResolveAlertAsync(
         Guid modId,
         Guid alertId,
         string decision,
         string reason,
         CancellationToken ct = default)
     {
-        // TODO(ncnhh, #115): Kiểm tra InputRules.Reason cho reason và decision thuộc {"lock", "dismiss"}:
-        // - Nếu "lock": khóa tài khoản User, thu hồi toàn bộ phiên, ghi identity.mod_actions và cập nhật cảnh báo sang "locked".
-        // - Nếu "dismiss": cập nhật cảnh báo sang "dismissed", lưu ResolvedByModId, ResolutionReason, ResolvedAt.
-        _ = modId;
-        _ = alertId;
-        _ = decision;
-        _ = reason;
-        _ = ct;
-        throw new NotImplementedException("TODO(ncnhh, #115): Cài đặt xử lý cảnh báo bất thường bởi Mod (FR-1-13).");
+        InputRules.Reason.ValidateAndThrow(reason);
+        if (decision is not ("lock" or "dismiss"))
+        {
+            throw new IdentityRuleException("Quyết định xử lý không hợp lệ.");
+        }
+
+        var preview = await store.FindAlertByIdAsync(alertId, ct)
+            ?? throw new IdentityRuleException("Không tìm thấy cảnh báo.");
+        var email = await store.FindEmailByIdAsync(preview.AccountId, userRoleOnly: true, ct)
+            ?? throw new IdentityRuleException("Không tìm thấy tài khoản người dùng.");
+
+        return await unitOfWork.ExecuteInTransactionAsync<ModAlertSummary>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            var alert = await store.FindAlertByIdAsync(alertId, token)
+                ?? throw new IdentityRuleException("Không tìm thấy cảnh báo.");
+            if (alert.Status != ModAlertCodes.Pending)
+            {
+                throw new IdentityRuleException("Cảnh báo này đã được xử lý.");
+            }
+
+            if (decision == "lock")
+            {
+                var account = await store.FindAccountByIdAsync(alert.AccountId, token);
+                if (account is null || account.Role != AccountRole.User)
+                {
+                    throw new IdentityRuleException("Không tìm thấy tài khoản người dùng.");
+                }
+
+                await ApplyLockAsync(modId, account, true, reason, token);
+            }
+
+            alert.Status = decision == "lock" ? ModAlertCodes.Locked : ModAlertCodes.Dismissed;
+            alert.ResolvedByModId = modId;
+            alert.ResolutionReason = reason.Trim();
+            alert.ResolvedAt = clock.GetUtcNow();
+            await store.SaveChangesAsync(token);
+            return ToAlertSummary(alert);
+        }, ct: ct);
     }
+
+    private static ModAlertSummary ToAlertSummary(ModAlert a) => new(
+        a.Id, a.AccountId, a.Kind, a.Count, a.FirstSeenAt, a.LastSeenAt,
+        a.Status, a.ResolvedByModId, a.ResolutionReason, a.ResolvedAt);
 }
