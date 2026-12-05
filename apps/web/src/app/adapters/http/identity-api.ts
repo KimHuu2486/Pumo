@@ -306,6 +306,18 @@ export async function fetchAvatarBlob(token: string): Promise<Blob | null> {
  * @param token Session token for the authenticated request.
  * @returns Result of the operation.
  */
+export async function searchModerationAccounts(
+  token: string,
+  query: string,
+): Promise<LocalAccount[]> {
+  const params = new URLSearchParams({ query: query.trim() });
+  const accounts = await api<ApiProfileDto[]>(
+    `${MOD_BASE}/accounts?${params.toString()}`,
+    token,
+  );
+  return accounts.map(mapApiProfile);
+}
+
 export async function fetchModerationDirectory(token: string): Promise<{
   accounts: LocalAccount[];
   actions: ModAction[];

@@ -1,5 +1,5 @@
 /** Purpose: Expose only allowlisted moderator directory, activity, alerts and action-history views. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import type {
@@ -15,6 +15,7 @@ import { Modal } from '../../components/Modal';
 import { AccountStatusDialog } from './AccountStatusDialog';
 export interface ModWorkspaceProps {
   data: ModWorkspaceData;
+  searchAccounts?: (query: string) => Promise<ModDirectoryEntry[]>;
   dispatch: AccountDispatch;
   view?: 'users' | 'activity' | 'alerts' | 'actions';
 }
@@ -87,6 +88,7 @@ function ActivityList({
 export function ModWorkspace({
   data,
   dispatch,
+  searchAccounts,
   view = 'users',
 }: ModWorkspaceProps): JSX.Element {
   const [query, setQuery] = useState('');
@@ -101,7 +103,44 @@ export function ModWorkspace({
     null,
   );
   const [selectedAction, setSelectedAction] = useState<ModAction | null>(null);
-  const filteredUsers = data.users.filter(
+  const [serverUsers, setServerUsers] = useState<ModDirectoryEntry[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+
+  useEffect(() => {
+    if (!searchAccounts || view !== 'users' || !query.trim()) {
+      setServerUsers([]);
+      setSearching(false);
+      setSearchError('');
+      return;
+    }
+
+    let cancelled = false;
+    setSearching(true);
+    setSearchError('');
+    setServerUsers([]);
+
+    const timer = setTimeout(() => {
+      void searchAccounts(query.trim())
+        .then((users) => {
+          if (!cancelled) setServerUsers(users);
+        })
+        .catch(() => {
+          if (!cancelled)
+            setSearchError('Không thể tìm kiếm tài khoản. Vui lòng thử lại.');
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, searchAccounts, view, data.users]);
+
+  const localUsers = data.users.filter(
     /** Match user name or address. @param user Safe account metadata. @returns Match flag. */ (
       user,
     ) =>
@@ -109,6 +148,9 @@ export function ModWorkspace({
         .toLocaleLowerCase('vi')
         .includes(query.trim().toLocaleLowerCase('vi')),
   );
+  const filteredUsers =
+    searchAccounts && query.trim() ? serverUsers : localUsers;
+
   const selectedEvents = data.activity.filter(
     /** Apply optional user/event filters. @param event Safe event. @returns Keep flag. */ (
       event,
@@ -169,7 +211,11 @@ export function ModWorkspace({
             </Field>
           </div>
           <div className="phase2-list">
-            {filteredUsers.length ? (
+            {searching ? (
+              <p role="status">Đang tìm kiếm tài khoản…</p>
+            ) : searchError ? (
+              <p role="alert">{searchError}</p>
+            ) : filteredUsers.length ? (
               filteredUsers.map(
                 /** Render public user card. @param user Safe account metadata. @returns Account controls. */ (
                   user,

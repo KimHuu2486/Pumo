@@ -14,6 +14,17 @@ export interface MockApiServerInstance {
   baseUrl: string;
   webhookKey: string;
   store: {
+    accounts: Map<
+      string,
+      {
+        id: string;
+        email: string;
+        name: string;
+        password: string;
+        role: 'User' | 'Mod';
+        locked: boolean;
+      }
+    >;
     otpChallenges: readonly {
       email: string;
       purpose: 'register' | 'reset';

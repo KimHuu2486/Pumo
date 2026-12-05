@@ -460,6 +460,52 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(unlockedLogin.snapshot.account?.status).toBe('active');
   });
 
+  it('searches moderator accounts beyond the first 100 results', async () => {
+    for (let i = 0; i < 105; i++) {
+      const id = `bug04-${i}`;
+      server.store.accounts.set(id, {
+        id,
+        email: `aaa-${String(i).padStart(3, '0')}@example.com`,
+        name: `Search User ${i}`,
+        password: 'PumoDemo!2026',
+        role: 'User',
+        locked: false,
+      });
+    }
+
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+
+    const token = login.snapshot.token;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const initial = await fetch(`${server.baseUrl}/api/v1/mod/accounts`, {
+      headers,
+    });
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toHaveLength(100);
+
+    const result = await fetch(
+      `${server.baseUrl}/api/v1/mod/accounts?query=aaa-104`,
+      { headers },
+    );
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual([
+      expect.objectContaining({
+        email: 'aaa-104@example.com',
+      }),
+    ]);
+  });
+
   it('completes Ledger, Planning, Recurring, Notifications, XePay, Pumi and Partial-Success flows with reload persistence', /** Verifies AC-03 through AC-07, HMAC webhook, idempotency and write-200 + read-500 recovery. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const login = await gateway.dispatchAccount(

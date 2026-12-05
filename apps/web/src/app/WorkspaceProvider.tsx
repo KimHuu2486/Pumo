@@ -191,6 +191,15 @@ export function WorkspaceProvider({
     [gateway, clearSession],
   );
 
+  const searchModerationAccounts = useCallback(
+    async (query: string) => {
+      if (!gateway.searchModerationAccounts)
+        throw new Error('Tìm kiếm máy chủ chưa được hỗ trợ.');
+      return gateway.searchModerationAccounts(snapshotRef.current.token, query);
+    },
+    [gateway],
+  );
+
   const refreshAfterWrite = useCallback(
     /** Refreshes the workspace after a direct adapter write without replacing the UI on read failure.
      * @returns Promise settling after refresh or marking workspace stale.
@@ -671,6 +680,9 @@ export function WorkspaceProvider({
         clearSession,
         upgrade,
         dispatchAccount,
+        searchModerationAccounts: gateway.searchModerationAccounts
+          ? searchModerationAccounts
+          : undefined,
         dispatchFinance,
         dispatchRecurring,
         recordQuickExpense,

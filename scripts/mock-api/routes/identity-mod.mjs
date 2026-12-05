@@ -727,7 +727,8 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       }
       accounts.push(toAccountSummary(account));
     }
-    sendJson(res, 200, accounts);
+    accounts.sort((a, b) => a.email.localeCompare(b.email));
+    sendJson(res, 200, accounts.slice(0, 100));
     return true;
   }
 

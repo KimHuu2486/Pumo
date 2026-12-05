@@ -25,6 +25,7 @@ import type {
 import {
   confirmOtpChallenge,
   fetchModerationDirectory,
+  searchModerationAccounts,
   fetchProfile,
   loginWithEmail,
   loginWithGoogle,
@@ -321,6 +322,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
   return {
     supportsNotificationsPolling: true,
+    searchModerationAccounts,
 
     /** Handles load for the current view.
      * @returns Result of type `Promise<WorkspaceSnapshot>`.
