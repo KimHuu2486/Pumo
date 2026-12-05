@@ -20,6 +20,8 @@ public sealed class IdentityDbContext(
     public DbSet<KnownDevice> KnownDevices => Set<KnownDevice>();
     public DbSet<ModAction> ModActions => Set<ModAction>();
     public DbSet<AccountAvatar> AccountAvatars => Set<AccountAvatar>();
+    public DbSet<UserActivity> UserActivities => Set<UserActivity>();
+    public DbSet<ModAlert> ModAlerts => Set<ModAlert>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -39,6 +41,20 @@ public sealed class IdentityDbContext(
         model.Entity<AccountAvatar>().ToTable("account_avatars").HasKey(x => x.AccountId);
         model.Entity<AccountAvatar>().Property(x => x.ContentType).HasMaxLength(32);
         model.Entity<AccountAvatar>().HasOne<Account>().WithOne().HasForeignKey<AccountAvatar>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<UserActivity>().ToTable("user_activities");
+        model.Entity<UserActivity>().HasIndex(x => new { x.AccountId, x.OccurredAt }).IsDescending(false, true);
+        model.Entity<UserActivity>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<UserActivity>().Property(x => x.Event).HasMaxLength(32);
+        model.Entity<UserActivity>().Property(x => x.Category).HasMaxLength(32);
+        model.Entity<UserActivity>().Property(x => x.DeviceLabel).HasMaxLength(120);
+        model.Entity<UserActivity>().Property(x => x.IpAddress).HasMaxLength(45);
+        model.Entity<ModAlert>().ToTable("mod_alerts");
+        model.Entity<ModAlert>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ModAlert>().Property(x => x.Kind).HasMaxLength(40);
+        model.Entity<ModAlert>().Property(x => x.Status).HasMaxLength(16);
+        model.Entity<ModAlert>().Property(x => x.ResolutionReason).HasMaxLength(1000);
+        model.Entity<ModAlert>().HasIndex(x => new { x.AccountId, x.Kind }).IsUnique().HasFilter("\"Status\" = 'pending'");
+        model.Entity<ModAlert>().HasIndex(x => x.LastSeenAt);
     }
 }
 
