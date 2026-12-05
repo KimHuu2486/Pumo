@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Identity;
@@ -50,7 +51,7 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
     private const int SaltSize = 16;
     private const int SubkeySize = 32;
 
-    public string Hash(string scope, string secret)
+    public string Hash(string secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
         Span<byte> salt = stackalloc byte[SaltSize];
@@ -68,7 +69,7 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
         return Convert.ToBase64String(output);
     }
 
-    public bool Verify(string scope, string hashedSecret, string candidate)
+    public bool Verify(string hashedSecret, string candidate)
     {
         if (string.IsNullOrEmpty(hashedSecret) || candidate is null)
         {
@@ -320,6 +321,7 @@ public static class IdentityModule
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
         services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        services.TryAddSingleton<IOtpEmailSender, UnconfiguredOtpEmailSender>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
         services.AddScoped<AccountService>();
@@ -327,4 +329,12 @@ public static class IdentityModule
         services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
         return services;
     }
+}
+
+internal sealed class UnconfiguredOtpEmailSender : IOtpEmailSender
+{
+    public bool IsConfigured => false;
+
+    public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
+        throw new OtpDeliveryException("OTP email transport is not configured.");
 }

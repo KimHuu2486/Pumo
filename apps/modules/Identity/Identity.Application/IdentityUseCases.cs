@@ -1,4 +1,6 @@
 // Purpose: Define Identity ports and implement authentication, verification, profile and moderation use cases.
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using FluentValidation;
@@ -11,8 +13,11 @@ namespace Pumo.Identity;
 /// <summary>Cryptographic secret hashing port decoupled from ASP.NET Core web packages.</summary>
 public interface IPasswordHasherPort
 {
-    string Hash(string scope, string secret);
-    bool Verify(string scope, string hashedSecret, string candidate);
+    /// <summary>Hashes a plaintext secret using a salted cryptographic key derivation function.</summary>
+    string Hash(string secret);
+
+    /// <summary>Verifies a candidate plaintext secret against a stored password hash in constant time.</summary>
+    bool Verify(string hashedSecret, string candidate);
 }
 
 /// <summary>Verified Google OpenID Connect identity claims resolved by Infrastructure.</summary>
@@ -80,9 +85,9 @@ public sealed class SessionService(
     INotificationPublisher notifications,
     IPasswordHasherPort hasher)
 {
-    private static string? dummyPasswordHash;
+    private static readonly ConcurrentDictionary<Type, Lazy<string>> DummyPasswordHashes = new();
 
-    /// <summary>Validates credentials and creates a revocable session.</summary>
+    /// <summary>Validates credentials and creates a revocable session with atomic device metadata.</summary>
     public async Task<SessionSummary?> LoginAsync(
         string email,
         string password,
@@ -105,8 +110,10 @@ public sealed class SessionService(
             var expectedRole = moderator ? AccountRole.Mod : AccountRole.User;
             var candidateHash = account is { PasswordHash.Length: > 0 }
                 ? account.PasswordHash
-                : (dummyPasswordHash ??= hasher.Hash("dummy@pumo.invalid", "Pumo!TimingGuard2026"));
-            var passwordValid = hasher.Verify(email, candidateHash, password);
+                : DummyPasswordHashes.GetOrAdd(
+                    hasher.GetType(),
+                    _ => new Lazy<string>(() => hasher.Hash("Pumo!TimingGuard2026"), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            var passwordValid = hasher.Verify(candidateHash, password);
             if (account is null || account.Locked || account.Role != expectedRole)
             {
                 return null;
@@ -153,13 +160,20 @@ public sealed class SessionService(
             .ToList();
     }
 
-    public Task<SessionSummary?> LoginGoogleAsync(string subject, string email, string? displayName,
-        bool authoritativeEmail, string deviceId, CancellationToken ct, string? deviceLabel = null)
+    /// <summary>Authenticates a verified Google account and creates a revocable session with atomic device metadata.</summary>
+    public Task<SessionSummary?> LoginGoogleAsync(
+        string subject,
+        string email,
+        string? displayName,
+        bool authoritativeEmail,
+        string deviceId,
+        CancellationToken ct,
+        string? deviceLabel = null)
     {
         email = email.Trim().ToLowerInvariant();
         return unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
         {
-            await unitOfWork.AcquireKeyLockAsync(subject, 12, token);
+            await unitOfWork.AcquireKeyLockAsync(subject, AdvisoryLockNamespaces.IdentityLookup, token);
             await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var account = await store.FindByGoogleSubjectAsync(subject, token);
             if (account is null)
@@ -325,15 +339,15 @@ public sealed class VerificationService(
 
             var purpose = reset ? "reset" : "register";
             await store.InvalidateActiveChallengesAsync(email, purpose, token);
-            var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+            var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
             var challengeId = Guid.NewGuid();
             await store.AddChallengeAsync(new Otp
             {
                 Id = challengeId,
                 Email = email,
                 Purpose = purpose,
-                CodeHash = hasher.Hash(email, code),
-                PendingPasswordHash = reset ? null : hasher.Hash(email, password!),
+                CodeHash = hasher.Hash(code),
+                PendingPasswordHash = reset ? null : hasher.Hash(password!),
                 PendingName = reset ? null : name!.Trim(),
                 CreatedAt = now,
                 ExpiresAt = now.AddMinutes(5)
@@ -395,7 +409,7 @@ public sealed class VerificationService(
                 throw new IdentityRuleException("Mã xác thực sai hoặc hết hạn.");
             }
 
-            if (string.IsNullOrEmpty(code) || !hasher.Verify(email, challenge.CodeHash, code))
+            if (string.IsNullOrEmpty(code) || !hasher.Verify(challenge.CodeHash, code))
             {
                 challenge.RecordFailedAttempt();
                 await store.SaveChangesAsync(token);
@@ -413,7 +427,7 @@ public sealed class VerificationService(
 
             if (reset && account is { Role: AccountRole.User, Locked: false })
             {
-                account.PasswordHash = hasher.Hash(email, newPassword!);
+                account.PasswordHash = hasher.Hash(newPassword!);
                 account.ClearLoginFailures();
                 await sessions.RevokeAsync(account.Id, null, token);
             }
@@ -609,12 +623,12 @@ public sealed class AccountService(
             var account = await store.FindAccountByIdAsync(id, token)
                 ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
 
-            if (account.Locked || !hasher.Verify(email, account.PasswordHash, previous))
+            if (account.Locked || !hasher.Verify(account.PasswordHash, previous))
             {
                 throw new IdentityRuleException("Mật khẩu hiện tại không hợp lệ.");
             }
 
-            account.PasswordHash = hasher.Hash(email, replacement);
+            account.PasswordHash = hasher.Hash(replacement);
             await sessions.RevokeAsync(id, null, token);
             await store.SaveChangesAsync(token);
             await notifications.PublishAsync(new NotificationRequest(
@@ -662,7 +676,7 @@ public sealed class ModerationService(
                 Guid.NewGuid(),
                 normalizedEmail!,
                 name.Trim(),
-                hasher.Hash(normalizedEmail!, password));
+                hasher.Hash(password));
             await store.AddAccountAsync(moderator, token);
             await store.SaveChangesAsync(token);
             return VerificationService.ToSummary(moderator);

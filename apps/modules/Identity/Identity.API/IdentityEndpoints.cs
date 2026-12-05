@@ -3,6 +3,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -70,9 +71,13 @@ public static class IdentityAuthentication
             {
                 ValidIssuer = Issuer,
                 ValidAudience = Issuer,
+                ValidateIssuer = true,
+                ValidateAudience = true,
                 IssuerSigningKey = key,
                 ValidateIssuerSigningKey = true,
                 ValidateLifetime = true,
+                RequireExpirationTime = true,
+                RequireSignedTokens = true,
                 ClockSkew = TimeSpan.Zero,
                 RoleClaimType = "role",
                 NameClaimType = JwtRegisteredClaimNames.Sub,
@@ -80,23 +85,58 @@ public static class IdentityAuthentication
             };
             options.Events = new JwtBearerEvents
             {
-                OnTokenValidated = async context =>
+                OnTokenValidated = context =>
                 {
-                    var sessions = context.HttpContext.RequestServices.GetRequiredService<SessionService>();
-                    if (!Guid.TryParse(context.Principal?.FindFirstValue("sub"), out var account) ||
-                        !Guid.TryParse(context.Principal?.FindFirstValue("sid"), out var session) ||
-                        context.Principal?.FindFirstValue("role") is not { } role ||
-                        !await sessions.IsActiveAsync(account, session, role, context.HttpContext.RequestAborted))
+                    if (!Guid.TryParse(context.Principal?.FindFirstValue("sub"), out _) ||
+                        !Guid.TryParse(context.Principal?.FindFirstValue("sid"), out _) ||
+                        string.IsNullOrWhiteSpace(context.Principal?.FindFirstValue("role")))
                     {
-                        context.Fail("Inactive Pumo session.");
+                        context.Fail("Malformed Pumo session claims.");
                     }
+
+                    return Task.CompletedTask;
                 }
             };
         });
     }
 
-    internal static string Sign(SessionSummary session, SymmetricSecurityKey key)
+    /// <summary>
+    /// Verifies server-side session liveness in PostgreSQL strictly after <c>UseRateLimiter()</c> and only on endpoints
+    /// requiring authorization so rate-limited floods never trigger database session queries before HTTP 429 rejection.
+    /// </summary>
+    public static IApplicationBuilder UsePumoSessionValidation(this IApplicationBuilder app)
     {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.Use(async (context, next) =>
+        {
+            if (context.User.Identity?.IsAuthenticated == true)
+            {
+                var endpoint = context.GetEndpoint();
+                if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is null &&
+                    endpoint?.Metadata.GetMetadata<IAuthorizeData>() is not null)
+                {
+                    var sessions = context.RequestServices.GetRequiredService<SessionService>();
+                    if (!Guid.TryParse(context.User.FindFirstValue("sub"), out var accountId) ||
+                        !Guid.TryParse(context.User.FindFirstValue("sid"), out var sessionId) ||
+                        context.User.FindFirstValue("role") is not { } role ||
+                        !await sessions.IsActiveAsync(accountId, sessionId, role, context.RequestAborted))
+                    {
+                        context.User = new ClaimsPrincipal(new ClaimsIdentity());
+                        await context.ChallengeAsync(JwtBearerDefaults.AuthenticationScheme);
+                        return;
+                    }
+                }
+            }
+
+            await next();
+        });
+    }
+
+    /// <summary>Signs a revocable session access JWT using HMAC-SHA256.</summary>
+    public static string Sign(SessionSummary session, SymmetricSecurityKey key)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(key);
         var token = new JwtSecurityToken(
             Issuer,
             Issuer,
@@ -155,16 +195,29 @@ public static class IdentityEndpoints
             : Results.Ok(new TokenResponse(IdentityAuthentication.Sign(session, key), session.ExpiresAt));
     }
 
+    /// <summary>Maps local account registration, password recovery, login, Google OAuth, session and profile endpoints.</summary>
     public static void MapLocalIdentityEndpoints(
         this IEndpointRouteBuilder app,
-        Func<bool> isOtpEmailReady,
-        Func<VerificationCode, bool, CancellationToken, Task> sendOtp,
         string? googleClientId = null)
     {
-        var routes = app.MapGroup("/api/v1/identity").WithTags("Tài khoản");
+        var routes = app.MapGroup("/api/v1/identity")
+            .WithTags("Tài khoản")
+            .AddEndpointFilter(async (context, next) =>
+            {
+                var request = context.HttpContext.Request;
+                var isAvatarRead = request.Path.StartsWithSegments("/api/v1/identity/profile/avatar") &&
+                                   (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method));
+                if (!isAvatarRead)
+                {
+                    context.HttpContext.Response.Headers.CacheControl = "no-store";
+                }
+
+                return await next(context);
+            });
         var otpRequests = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
-            if (!isOtpEmailReady())
+            var otpSender = context.HttpContext.RequestServices.GetRequiredService<IOtpEmailSender>();
+            if (!otpSender.IsConfigured)
             {
                 return Results.Problem("Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -179,10 +232,10 @@ public static class IdentityEndpoints
         });
         routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
 
-        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,
-                (issued, token) => sendOtp(issued, false, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: false, token));
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
@@ -190,10 +243,10 @@ public static class IdentityEndpoints
             verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct))
             .RequireRateLimiting("auth");
 
-        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, null, null, true, ct,
-                (issued, token) => sendOtp(issued, true, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: true, token));
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
@@ -413,7 +466,6 @@ public static class IdentityEndpoints
 }
 
 internal sealed record RegisterAccountRequest(string Email, string Name, string Password);
-public sealed class OtpDeliveryException(Exception cause) : Exception("OTP email delivery failed.", cause);
 
 internal sealed record ConfirmOtpRequest(string Email, string Code, string? NewPassword);
 internal sealed record RequestResetRequest(string Email);

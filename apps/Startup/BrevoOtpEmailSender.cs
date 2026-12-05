@@ -1,7 +1,6 @@
 // Purpose: Bridge Notifications IEmailSender to Identity IOtpEmailSender with bounded timeout and structured failure logging.
 using System.Net.Sockets;
 using Pumo.Identity;
-using Pumo.Identity.Api;
 using Pumo.Notifications;
 
 namespace Pumo.Api.Startup;
@@ -9,7 +8,7 @@ namespace Pumo.Api.Startup;
 /// <summary>Composition-root adapter delivering Identity OTP verification emails via the Notifications email transport.</summary>
 internal sealed class BrevoOtpEmailSender(
     IEmailSender emailSender,
-    ILogger<BrevoOtpEmailSender> logger)
+    ILogger<BrevoOtpEmailSender> logger) : IOtpEmailSender
 {
     public bool IsConfigured => emailSender.IsConfigured;
 
