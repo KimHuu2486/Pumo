@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.Identity;
+using Pumo.Notifications;
 using Xunit;
 
 namespace Pumo.Api.Tests;
