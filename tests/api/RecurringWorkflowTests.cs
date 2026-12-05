@@ -635,4 +635,266 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
             .ToArray();
         Assert.Equal(["2028-02-29", "2029-02-28"], leapYearlyDates);
     }
+
+    /// <summary>Verifies R2-BE-09 (#135): active source-wallet guard on confirmation, retry idempotency on classify-and-confirm, and immediate 7-day lookahead regeneration on schedule update.</summary>
+    [PostgresFact]
+    public async Task OccurrenceConfirmationAndScheduleUpdate_EnforceActiveSourceWallet_IdempotentClassifyAndConfirm_AndImmediateLookaheadRegeneration()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("recurring-r2-be09@example.com", "Recurring R2 BE09");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var now = clock.GetUtcNow();
+
+        var archivableManual = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví sắp lưu trữ", openingBalanceVnd = 500_000L });
+        var archivableManualId = archivableManual.GetProperty("id").GetGuid();
+        var expirableManual = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví quá hạn 30 ngày", openingBalanceVnd = 500_000L });
+        var expirableManualId = expirableManual.GetProperty("id").GetGuid();
+        var activePurpose = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Sinh hoạt" });
+        var activePurposeId = activePurpose.GetProperty("id").GetGuid();
+        var otherPurpose = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Đi lại" });
+        var otherPurposeId = otherPurpose.GetProperty("id").GetGuid();
+
+        var manualOnArchivable = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = archivableManualId,
+            purposeWalletId = activePurposeId,
+            isExpense = true,
+            amountVnd = 90_000L,
+            occurredAt = now.AddMinutes(-10),
+            note = "Chi trên ví sắp lưu trữ"
+        });
+        var manualOnArchivableTxId = manualOnArchivable.GetProperty("id").GetGuid();
+
+        var manualOnExpirable = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = expirableManualId,
+            purposeWalletId = activePurposeId,
+            isExpense = true,
+            amountVnd = 95_000L,
+            occurredAt = now.AddMinutes(-9),
+            note = "Chi trên ví đã xóa sau 30 ngày"
+        });
+        var manualOnExpirableTxId = manualOnExpirable.GetProperty("id").GetGuid();
+
+        Guid archivedLinkedId;
+        Guid classifySyncedTxId;
+        Guid deferSyncedTxId;
+        Guid incomeSyncedTxId;
+        Guid archivedSyncedTxId;
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+
+            await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-r2-active", "VCB Active", 3_000_000, now.AddHours(-1)));
+            archivedLinkedId = (await bank.LinkAsync(userId, "xepay", new LinkedAccount("acc-r2-arch", "ACB Archived", 1_000_000, now.AddHours(-1)))).Id;
+            var afterLink = clock.GetUtcNow();
+            await Task.Delay(25);
+
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-r2-classify", "acc-r2-active", 180_000, true, 2_820_000, afterLink.AddMilliseconds(5), "Tiền điện đồng bộ"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-r2-defer", "acc-r2-active", 120_000, true, 2_700_000, afterLink.AddMilliseconds(10), "Cước mạng phân loại sau"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-r2-income", "acc-r2-active", 500_000, false, 3_200_000, afterLink.AddMilliseconds(15), "Thưởng định kỳ"));
+            await bank.ApplyMovementAsync("xepay", new BankMovement("evt-r2-arch-exp", "acc-r2-arch", 110_000, true, 890_000, afterLink.AddMilliseconds(20), "Biến động ví lưu trữ"));
+
+            var synced = await db.Entries.AsNoTracking().Where(x => x.UserId == userId && x.ProviderEventId != null).ToListAsync();
+            classifySyncedTxId = synced.Single(x => x.ProviderEventId == "evt-r2-classify").Id;
+            deferSyncedTxId = synced.Single(x => x.ProviderEventId == "evt-r2-defer").Id;
+            incomeSyncedTxId = synced.Single(x => x.ProviderEventId == "evt-r2-income").Id;
+            archivedSyncedTxId = synced.Single(x => x.ProviderEventId == "evt-r2-arch-exp").Id;
+        }
+
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/ledger/source-wallets/{archivableManualId}/archive", new { });
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/ledger/source-wallets/{archivedLinkedId}/archive", new { });
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/ledger/source-wallets/{expirableManualId}/archive", new { });
+
+        await using (var expireScope = services.CreateAsyncScope())
+        {
+            var db = expireScope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            await db.SourceWallets
+                .Where(x => x.Id == expirableManualId)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.DeletedAt, now));
+        }
+
+        // 1. R2-BE-09 (c): PUT /schedules/{id} on an Active schedule immediately regenerates occurrences in [today, today + 7] and publishes notifications
+        var activeSched = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Hóa đơn điện",
+            expectedAmountVnd = 180_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(10)
+        });
+        var activeSchedId = activeSched.GetProperty("id").GetGuid();
+
+        var pausedSched = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Lịch đang tạm dừng",
+            expectedAmountVnd = 75_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(10)
+        });
+        var pausedSchedId = pausedSched.GetProperty("id").GetGuid();
+        using (var pauseResp = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{pausedSchedId}/status", new { status = "paused" }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, pauseResp.StatusCode);
+        }
+
+        using (var initialGen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, initialGen.StatusCode);
+        }
+        Assert.Empty((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!);
+
+        // Move active schedule into 7-day window WITHOUT calling POST /occurrences/generate -> materializes immediately!
+        using (var updateActive = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{activeSchedId}", new
+        {
+            name = "Hóa đơn điện cập nhật",
+            expectedAmountVnd = 185_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(3)
+        }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, updateActive.StatusCode);
+        }
+
+        // Updating paused schedule into 7-day window does NOT materialize occurrences
+        using (var updatePaused = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{pausedSchedId}", new
+        {
+            name = "Lịch đang tạm dừng",
+            expectedAmountVnd = 80_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(2)
+        }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, updatePaused.StatusCode);
+        }
+
+        var occsAfterUpdate = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var regeneratedOcc = Assert.Single(occsAfterUpdate!);
+        var expenseOccId = regeneratedOcc.GetProperty("id").GetGuid();
+        Assert.Equal(today.AddDays(3).ToString("yyyy-MM-dd"), regeneratedOcc.GetProperty("dueOn").GetString());
+        Assert.Equal(185_000L, regeneratedOcc.GetProperty("expectedAmountVnd").GetInt64());
+
+        var noticesAfterUpdate = await http.GetFromJsonAsync<NotificationSummary[]>("/api/v1/notifications");
+        Assert.Contains(noticesAfterUpdate!, n => n.Kind == NotificationKinds.Upcoming && n.TargetId == expenseOccId && n.ConditionActive);
+
+        // 2. R2-BE-09 (a): ConfirmExisting & ClassifyAndConfirm reject archived/deleted source wallets while preserving FR-4-04 "Phân loại sau" on active wallets
+        var deferSched = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Cước Internet",
+            expectedAmountVnd = 120_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today
+        });
+        var deferSchedId = deferSched.GetProperty("id").GetGuid();
+
+        var incomeSched = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Thưởng định kỳ",
+            expectedAmountVnd = 500_000L,
+            isExpense = false,
+            frequency = "monthly",
+            firstDueOn = today
+        });
+        var incomeSchedId = incomeSched.GetProperty("id").GetGuid();
+
+        using (var genMore = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, genMore.StatusCode);
+        }
+
+        var currentOccs = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences");
+        var deferOccId = currentOccs!.Single(o => o.GetProperty("scheduleId").GetGuid() == deferSchedId).GetProperty("id").GetGuid();
+        var incomeOccId = currentOccs!.Single(o => o.GetProperty("scheduleId").GetGuid() == incomeSchedId).GetProperty("id").GetGuid();
+
+        foreach (var invalidWalletTxId in new[] { manualOnArchivableTxId, archivedSyncedTxId, manualOnExpirableTxId })
+        {
+            using var rejectedConfirm = await http.PutAsJsonAsync(
+                $"/api/v1/recurring/occurrences/{deferOccId}/confirmation",
+                new { transactionId = invalidWalletTxId });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedConfirm.StatusCode);
+        }
+
+        using (var rejectedArchivedClassify = await http.PostAsJsonAsync(
+                   $"/api/v1/recurring/occurrences/{deferOccId}/classify-and-confirm",
+                   new { transactionId = archivedSyncedTxId, purposeWalletId = activePurposeId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedArchivedClassify.StatusCode);
+        }
+
+        var deferredOk = await SendJsonAsync(
+            http,
+            HttpMethod.Put,
+            $"/api/v1/recurring/occurrences/{deferOccId}/confirmation",
+            new { transactionId = deferSyncedTxId });
+        Assert.Equal(deferSyncedTxId, deferredOk.GetProperty("transactionId").GetGuid());
+
+        // 3. R2-BE-09 (b): ClassifyAndConfirm returns 200 OK idempotently on retry with matching { transactionId, purposeWalletId } and 422 on mismatched parameters
+        var firstClassify = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{expenseOccId}/classify-and-confirm",
+            new { transactionId = classifySyncedTxId, purposeWalletId = activePurposeId });
+        Assert.Equal(classifySyncedTxId, firstClassify.GetProperty("transactionId").GetGuid());
+
+        var retrySameClassify = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{expenseOccId}/classify-and-confirm",
+            new { transactionId = classifySyncedTxId, purposeWalletId = activePurposeId });
+        Assert.Equal(classifySyncedTxId, retrySameClassify.GetProperty("transactionId").GetGuid());
+
+        // Even if the purpose wallet is subsequently paused, retrying the already-committed classify-and-confirm returns 200 OK idempotently
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{activePurposeId}/status", new { isActive = false });
+        var retryAfterPurposePaused = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{expenseOccId}/classify-and-confirm",
+            new { transactionId = classifySyncedTxId, purposeWalletId = activePurposeId });
+        Assert.Equal(classifySyncedTxId, retryAfterPurposePaused.GetProperty("transactionId").GetGuid());
+
+        using (var mismatchPurpose = await http.PostAsJsonAsync(
+                   $"/api/v1/recurring/occurrences/{expenseOccId}/classify-and-confirm",
+                   new { transactionId = classifySyncedTxId, purposeWalletId = otherPurposeId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatchPurpose.StatusCode);
+        }
+
+        using (var mismatchTx = await http.PostAsJsonAsync(
+                   $"/api/v1/recurring/occurrences/{expenseOccId}/classify-and-confirm",
+                   new { transactionId = deferSyncedTxId, purposeWalletId = activePurposeId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatchTx.StatusCode);
+        }
+
+        var firstIncomeClassify = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{incomeOccId}/classify-and-confirm",
+            new { transactionId = incomeSyncedTxId, purposeWalletId = (Guid?)null });
+        Assert.Equal(incomeSyncedTxId, firstIncomeClassify.GetProperty("transactionId").GetGuid());
+
+        var retryIncomeClassify = await SendJsonAsync(
+            http,
+            HttpMethod.Post,
+            $"/api/v1/recurring/occurrences/{incomeOccId}/classify-and-confirm",
+            new { transactionId = incomeSyncedTxId, purposeWalletId = (Guid?)null });
+        Assert.Equal(incomeSyncedTxId, retryIncomeClassify.GetProperty("transactionId").GetGuid());
+
+        using (var mismatchIncomePurpose = await http.PostAsJsonAsync(
+                   $"/api/v1/recurring/occurrences/{incomeOccId}/classify-and-confirm",
+                   new { transactionId = incomeSyncedTxId, purposeWalletId = otherPurposeId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatchIncomePurpose.StatusCode);
+        }
+    }
 }

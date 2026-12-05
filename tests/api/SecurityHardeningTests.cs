@@ -966,12 +966,18 @@ public sealed class SecurityHardeningTests
             Name = "User B",
             PasswordHash = hasher.Hash("userb-rl@pumo.vn", "PassB!2026")
         };
-        store.Accounts.AddRange([userA, userB]);
+        var mod = Account.CreateModerator(
+            Guid.NewGuid(),
+            "mod-rl@pumo.vn",
+            "Moderator RL",
+            hasher.Hash("mod-rl@pumo.vn", "ModPass!2026"));
+        store.Accounts.AddRange([userA, userB, mod]);
 
         using var uow = new InMemoryUnitOfWork();
         var sessionService = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
         var sessionA = (await sessionService.LoginAsync("usera-rl@pumo.vn", "PassA!2026", moderator: false))!;
         var sessionB = (await sessionService.LoginAsync("userb-rl@pumo.vn", "PassB!2026", moderator: false))!;
+        var sessionMod = (await sessionService.LoginAsync("mod-rl@pumo.vn", "ModPass!2026", moderator: true))!;
 
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -988,12 +994,16 @@ public sealed class SecurityHardeningTests
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
                 services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
                 services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+                services.PostConfigure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
             });
         });
 
         var signingKey = factory.Services.GetRequiredService<SymmetricSecurityKey>();
         var jwtA = SignTestJwt(sessionA, signingKey);
         var jwtB = SignTestJwt(sessionB, signingKey);
+        var jwtMod = SignTestJwt(sessionMod, signingKey);
 
         using var client = factory.CreateClient();
 
@@ -1072,16 +1082,42 @@ public sealed class SecurityHardeningTests
         var sessionChecksBefore429 = store.IsSessionActiveCalls;
         Assert.Equal(7, sessionChecksBefore429);
 
-        // 8th request by userA on any of the 4 protected business groups returns 429 + Retry-After + RFC 7807 ProblemDetails BEFORE session DB check
-        foreach (var blockedPath in new[]
-                 {
-                     "/api/v1/recurring/occurrences",
-                     "/api/v1/notifications",
-                     "/api/v1/ledger/source-wallets",
-                     "/api/v1/planning/goals"
-                 })
+        // 8th+ request by userA on ALL protected "authenticated-api" routes (including R2-BE-10 SePay, Pumi draft management, and Identity session/profile/logout) returns 429 BEFORE session DB check
+        (HttpMethod Method, string Path, object? Body)[] blockedRoutes =
+        [
+            (HttpMethod.Get, "/api/v1/recurring/occurrences", null),
+            (HttpMethod.Get, "/api/v1/notifications", null),
+            (HttpMethod.Get, "/api/v1/ledger/source-wallets", null),
+            (HttpMethod.Get, "/api/v1/planning/goals", null),
+            (HttpMethod.Get, "/api/v1/sepay/status", null),
+            (HttpMethod.Post, "/api/v1/sepay/heal", new { }),
+            (HttpMethod.Post, "/api/v1/sepay/oauth/start", new { redirectUri = "https://pumo.uk/sepay-callback.html" }),
+            (HttpMethod.Post, "/api/v1/sepay/oauth/complete", new { code = "c", state = "s", redirectUri = "https://pumo.uk/sepay-callback.html", codeVerifier = "v" }),
+            (HttpMethod.Delete, "/api/v1/sepay/connection", null),
+            (HttpMethod.Get, "/api/v1/sepay/accounts", null),
+            (HttpMethod.Post, "/api/v1/sepay/links", new { accountId = "acc-1" }),
+            (HttpMethod.Post, $"/api/v1/sepay/links/{Guid.NewGuid()}/sync", null),
+            (HttpMethod.Get, $"/api/v1/pumi/drafts/{Guid.NewGuid()}", null),
+            (HttpMethod.Get, "/api/v1/pumi/usage/today", null),
+            (HttpMethod.Post, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/cancel", null),
+            (HttpMethod.Put, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/confirmation", new
+            {
+                sourceWalletId = Guid.NewGuid(),
+                isExpense = true,
+                amountVnd = 50_000L,
+                occurredAt = clock.GetUtcNow()
+            }),
+            (HttpMethod.Get, "/api/v1/identity/profile", null),
+            (HttpMethod.Put, "/api/v1/identity/profile", new { name = "User A" }),
+            (HttpMethod.Get, "/api/v1/identity/sessions", null),
+            (HttpMethod.Delete, $"/api/v1/identity/sessions/{Guid.NewGuid()}", null),
+            (HttpMethod.Delete, "/api/v1/identity/sessions?keepCurrent=true", null),
+            (HttpMethod.Post, "/api/v1/identity/logout", new { allDevices = false })
+        ];
+
+        foreach (var (method, blockedPath, body) in blockedRoutes)
         {
-            using var blocked = await SendAsAsync(jwtA, HttpMethod.Get, blockedPath);
+            using var blocked = await SendAsAsync(jwtA, method, blockedPath, body);
             Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
             Assert.Equal("60", Assert.Single(blocked.Headers.GetValues("Retry-After")));
             Assert.Contains("application/problem+json", blocked.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
@@ -1092,9 +1128,66 @@ public sealed class SecurityHardeningTests
 
         Assert.Equal(sessionChecksBefore429, store.IsSessionActiveCalls);
 
+        // Specialized policies ("avatar-read", "avatar-write", "auth", "pumi-ai", "sepay-webhook") and anonymous mobile callback are NOT overwritten by userA's exhausted "authenticated-api" bucket
+        using (var avatarRead = await SendAsAsync(jwtA, HttpMethod.Get, "/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, avatarRead.StatusCode);
+        }
+
+        using (var avatarDelete = await SendAsAsync(jwtA, HttpMethod.Delete, "/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, avatarDelete.StatusCode);
+        }
+
+        using (var passwordWrong = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/identity/password", new { currentPassword = "Wrong", newPassword = "NewStrongPassword!2026" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, passwordWrong.StatusCode);
+        }
+
+        using (var pumiAiReceipt = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/pumi/drafts/receipt", new { requestId = Guid.NewGuid(), mimeType = "image/png", image = Array.Empty<byte>() }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, pumiAiReceipt.StatusCode);
+        }
+
+        using (var publicWebhook = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{userA.Id}", new { id = 1 }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, publicWebhook.StatusCode);
+        }
+
+        using (var mobileCallback = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback?code=abc&state=xyz"))
+        {
+            Assert.Equal(HttpStatusCode.OK, mobileCallback.StatusCode);
+        }
+
+        var sessionChecksAfterSpecialized = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksBefore429 + 4, sessionChecksAfterSpecialized);
+
+        // R2-BE-10: Moderator routes (/api/v1/mod/*) also enforce per-sub "authenticated-api" rate limiting
+        for (var i = 0; i < 7; i++)
+        {
+            using var modAllowed = await SendAsAsync(jwtMod, HttpMethod.Get, "/api/v1/mod/history");
+            Assert.Equal(HttpStatusCode.OK, modAllowed.StatusCode);
+        }
+
+        var sessionChecksAfterMod7 = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksAfterSpecialized + 7, sessionChecksAfterMod7);
+
+        foreach (var (modMethod, modPath, modBody) in new (HttpMethod, string, object?)[]
+                 {
+                     (HttpMethod.Get, "/api/v1/mod/accounts", null),
+                     (HttpMethod.Get, "/api/v1/mod/history", null),
+                     (HttpMethod.Put, $"/api/v1/mod/accounts/{userB.Id}/lock", new { locked = true, reason = "Kiểm tra rate limit" })
+                 })
+        {
+            using var modBlocked = await SendAsAsync(jwtMod, modMethod, modPath, modBody);
+            Assert.Equal(HttpStatusCode.TooManyRequests, modBlocked.StatusCode);
+        }
+
+        Assert.Equal(sessionChecksAfterMod7, store.IsSessionActiveCalls);
+
         // User B behind the exact same NAT IP ("198.51.100.77") has an independent per-sub rate-limit bucket
         using var userBAllowed = await SendAsAsync(jwtB, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, userBAllowed.StatusCode);
-        Assert.Equal(sessionChecksBefore429 + 1, store.IsSessionActiveCalls);
+        Assert.Equal(sessionChecksAfterMod7 + 1, store.IsSessionActiveCalls);
     }
 }

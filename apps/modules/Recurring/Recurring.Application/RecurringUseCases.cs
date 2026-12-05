@@ -487,6 +487,10 @@ public sealed class OccurrenceWorkflow(
             await ValidateScheduleReferencesAsync(
                 ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token, existing.SuggestedPurposeId);
             await recurring.UpdateInTransactionAsync(ownerId, id, details, token);
+            if (existing.Status == ScheduleStatus.Active)
+            {
+                await recurring.GenerateInTransactionAsync(ownerId, token);
+            }
         }, ct: ct);
     }
 
@@ -526,6 +530,11 @@ public sealed class OccurrenceWorkflow(
             if (entry.TransferId.HasValue)
             {
                 throw new RecurringRuleException("Chuyển nội bộ không dùng để xác nhận kỳ.");
+            }
+
+            if (!await ledgerQueries.OwnsSourceWalletAsync(ownerId, entry.SourceWalletId, token))
+            {
+                throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ.");
             }
 
             var effectiveGoalId = assignGoalId ?? entry.GoalId;
@@ -568,8 +577,33 @@ public sealed class OccurrenceWorkflow(
             var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
                 ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
 
-            if (occurrence.IsSkipped || occurrence.TransactionId.HasValue)
+            if (occurrence.IsSkipped)
             {
+                throw new RecurringRuleException("Kỳ đã được xử lý.");
+            }
+
+            if (occurrence.TransactionId.HasValue)
+            {
+                if (occurrence.TransactionId.Value == transactionId && !occurrence.RequiredGoalId.HasValue)
+                {
+                    try
+                    {
+                        var confirmedEntry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
+                        if (confirmedEntry.ProviderEventId is not null &&
+                            confirmedEntry.IsClassified &&
+                            !confirmedEntry.TransferId.HasValue &&
+                            !confirmedEntry.GoalId.HasValue &&
+                            confirmedEntry.IsExpense == occurrence.IsExpense &&
+                            confirmedEntry.PurposeWalletId == purposeWalletId)
+                        {
+                            return RecurringService.DescribeOccurrence(occurrence);
+                        }
+                    }
+                    catch (DomainRuleException)
+                    {
+                    }
+                }
+
                 throw new RecurringRuleException("Kỳ đã được xử lý.");
             }
 
@@ -586,6 +620,11 @@ public sealed class OccurrenceWorkflow(
             catch (DomainRuleException)
             {
                 throw new RecurringRuleException("Giao dịch không phù hợp để phân loại cho kỳ này.");
+            }
+
+            if (!await ledgerQueries.OwnsSourceWalletAsync(ownerId, entry.SourceWalletId, token))
+            {
+                throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ.");
             }
 
             if (entry.ProviderEventId is null || entry.IsClassified || entry.TransferId.HasValue ||

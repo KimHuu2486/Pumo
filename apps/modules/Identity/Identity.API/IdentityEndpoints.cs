@@ -325,17 +325,20 @@ public static class IdentityEndpoints
             var sessionId = RequestOwner.GetSessionId(user);
             await sessions.RevokeAsync(RequestOwner.GetId(user), request.AllDevices ? null : sessionId, ct);
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/sessions", (ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
             sessions.ListActiveAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user), ct))
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapDelete("/sessions/{id:guid}", async (Guid id, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
             var revoked = await sessions.RevokeAsync(RequestOwner.GetId(user), id, ct);
             return revoked > 0 ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapDelete("/sessions", async (bool? keepCurrent, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
@@ -348,13 +351,18 @@ public static class IdentityEndpoints
                 await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
             }
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/profile", (ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
-            accounts.ProfileAsync(RequestOwner.GetId(user), null, ct)).RequireAuthorization();
+            accounts.ProfileAsync(RequestOwner.GetId(user), null, ct))
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/profile", (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
-            accounts.ProfileAsync(RequestOwner.GetId(user), request.Name ?? "", ct)).RequireAuthorization();
+            accounts.ProfileAsync(RequestOwner.GetId(user), request.Name ?? "", ct))
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/profile/avatar", async (
             IFormFile file,
@@ -466,7 +474,8 @@ public static class IdentityEndpoints
     {
         var routes = app.MapGroup("/api/v1/mod")
             .WithTags("Mod")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.Mod));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.Mod))
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/accounts", (string? query, ModerationService moderation, CancellationToken ct) =>
             moderation.SearchAsync(query, ct));

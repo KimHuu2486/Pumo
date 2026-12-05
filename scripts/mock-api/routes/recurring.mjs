@@ -344,6 +344,21 @@ function generateOccurrencesForUser(store, userId) {
   }
 }
 
+/** Checks whether the owner has an active, non-archived, non-deleted source wallet with the given ID.
+ * @param user Owner data bucket.
+ * @param sourceWalletId Source wallet UUID.
+ * @returns Whether the source wallet is active.
+ */
+function hasActiveSourceWallet(user, sourceWalletId) {
+  return user.sourceWallets.some(
+    /** Matches active owned source wallet.
+     * @param item Source wallet record.
+     * @returns Match flag.
+     */
+    (item) => item.id === sourceWalletId && !item.archivedAt && !item.deletedAt,
+  );
+}
+
 /** Contract A (`POST /api/v1/recurring/occurrences/{id}/classify-and-confirm`, Role: User):
  * Atomically classifies an unclassified synced transaction and confirms a pending occurrence without a required goal.
  * Body: `{ transactionId: UUID, purposeWalletId: UUID | null }`.
@@ -368,13 +383,36 @@ function classifyAndConfirmOccurrenceHandler(store, userId, occ, body) {
   if (purposeWalletId !== null && !isUuid(purposeWalletId)) {
     throw validationError('purposeWalletId', 'Ví mục đích không hợp lệ.');
   }
-  if (occ.isSkipped || occ.transactionId) {
+  if (occ.isSkipped) {
+    throw domainError('Kỳ đã được xử lý.');
+  }
+  const user = store.bucket(userId);
+  if (occ.transactionId) {
+    if (occ.transactionId === body.transactionId && !occ.requiredGoalId) {
+      const confirmedEntry = user.entries.find(
+        /** Finds already-linked non-deleted entry for idempotent retry check.
+         * @param item Ledger entry.
+         * @returns Match flag.
+         */
+        (item) => item.id === body.transactionId && !item.isDeleted,
+      );
+      if (
+        confirmedEntry &&
+        confirmedEntry.providerEventId &&
+        confirmedEntry.isClassified &&
+        !confirmedEntry.transferId &&
+        !confirmedEntry.goalId &&
+        confirmedEntry.isExpense === occ.isExpense &&
+        (confirmedEntry.purposeWalletId ?? null) === purposeWalletId
+      ) {
+        return occ;
+      }
+    }
     throw domainError('Kỳ đã được xử lý.');
   }
   if (occ.requiredGoalId) {
     throw domainError('Kỳ có mục tiêu bắt buộc; hãy xác nhận bằng mục tiêu.');
   }
-  const user = store.bucket(userId);
   const entry = user.entries.find(
     /** Finds non-deleted candidate entry.
      * @param item Ledger entry.
@@ -391,6 +429,9 @@ function classifyAndConfirmOccurrenceHandler(store, userId, occ, body) {
     entry.isExpense !== occ.isExpense
   ) {
     throw domainError('Giao dịch không phù hợp để phân loại cho kỳ này.');
+  }
+  if (!hasActiveSourceWallet(user, entry.sourceWalletId)) {
+    throw domainError('Giao dịch thuộc ví đã lưu trữ.');
   }
   const alreadyLinked = user.occurrences.some(
     /** Checks whether transaction already confirms another occurrence.
@@ -595,6 +636,9 @@ export async function handleRecurringRoutes(store, req, res, url) {
         schedule.interval,
       );
     }
+    if (schedule.status === 'active') {
+      generateOccurrencesForUser(store, auth.userId);
+    }
     sendNoContent(res);
     return true;
   }
@@ -724,6 +768,9 @@ export async function handleRecurringRoutes(store, req, res, url) {
       );
       if (!entry || entry.transferId || entry.isExpense !== occ.isExpense) {
         throw domainError('Giao dịch không phù hợp với kỳ định kỳ này.');
+      }
+      if (!hasActiveSourceWallet(user, entry.sourceWalletId)) {
+        throw domainError('Giao dịch thuộc ví đã lưu trữ.');
       }
       const alreadyLinked = user.occurrences.some(
         /** Checks whether transaction already confirms another occurrence.
