@@ -1,0 +1,62 @@
+// Purpose: Regression tests for Epic 1 bugs 01, 06 and 07 (issue #123).
+using Microsoft.Extensions.DependencyInjection;
+using Pumo.Identity;
+using Xunit;
+
+namespace Pumo.Api.Tests;
+
+/// <summary>Regression tests for password change and OTP confirmation fixes.</summary>
+public sealed class IdentityBugfixTests : PostgresWorkflowTests
+{
+    private const string Password = "PumoTest!2026";
+    private const string NewPassword = "PumoNew!2026";
+
+    /// <summary>BUG-01: changing the password clears temporary login lockout.</summary>
+    [PostgresFact]
+    public async Task ChangePassword_ClearsFailedLoginLockout()
+    {
+        const string email = "bug01@example.com";
+        var userId = await RegisterVerifiedUserAsync(email, "Bug01", Password);
+        await using var scope = services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var accounts = scope.ServiceProvider.GetRequiredService<AccountService>();
+        for (var i = 0; i < 5; i++)
+        {
+            try { await sessions.LoginAsync(email, "sai-mat-khau", false, default); } catch (IdentityRuleException) { }
+        }
+
+        await accounts.ChangePasswordAsync(userId, Password, NewPassword, default);
+        Assert.NotNull(await sessions.LoginAsync(email, NewPassword, false, default));
+    }
+
+    /// <summary>BUG-06: Google-only accounts are told to use OTP instead of a bogus current-password error.</summary>
+    [PostgresFact]
+    public async Task ChangePassword_ForAccountWithoutPassword_PointsToOtpFlow()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var accounts = scope.ServiceProvider.GetRequiredService<AccountService>();
+        var session = await sessions.LoginGoogleAsync("bug06-sub", "bug06@gmail.com", "Bug06", true, "browser", default);
+        var ex = await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            accounts.ChangePasswordAsync(session!.AccountId, "", NewPassword, default));
+        Assert.Contains("Quên mật khẩu", ex.Message);
+    }
+
+    /// <summary>BUG-07: malformed codes do not burn attempts and surrounding spaces are trimmed.</summary>
+    [PostgresFact]
+    public async Task ConfirmCode_MalformedInputDoesNotBurnAttempts_AndTrimsSpaces()
+    {
+        const string email = "bug07@example.com";
+        await using var scope = services.CreateAsyncScope();
+        var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+        var issued = await verification.RequestCodeAsync(email, "Bug07", Password, false, default);
+        foreach (var bad in new[] { "12ab", "" })
+        {
+            await Assert.ThrowsAsync<IdentityRuleException>(() =>
+                verification.ConfirmCodeAsync(email, bad, null, false, default));
+        }
+
+        var account = await verification.ConfirmCodeAsync(email, " " + issued!.Code + " ", null, false, default);
+        Assert.Equal(email, account.Email);
+    }
+}

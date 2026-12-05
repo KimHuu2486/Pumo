@@ -393,6 +393,12 @@ public sealed class VerificationService(
         CancellationToken ct = default)
     {
         email = NormalizeEmail(email);
+        code = code?.Trim() ?? string.Empty;
+        if (code.Length != 6 || !code.All(char.IsAsciiDigit))
+        {
+            throw new IdentityRuleException("Mã xác thực gồm đúng 6 chữ số.");
+        }
+
         if (reset)
         {
             InputRules.Password.ValidateAndThrow(newPassword);
@@ -612,7 +618,6 @@ public sealed class AccountService(
     public async Task ChangePasswordAsync(Guid id, string previous, string replacement, CancellationToken ct = default)
     {
         InputRules.Password.ValidateAndThrow(replacement);
-        InputRules.CurrentPassword.ValidateAndThrow(previous);
 
         var email = await store.FindEmailByIdAsync(id, userRoleOnly: false, ct)
             ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
@@ -623,12 +628,20 @@ public sealed class AccountService(
             var account = await store.FindAccountByIdAsync(id, token)
                 ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
 
+            if (!account.Locked && string.IsNullOrEmpty(account.PasswordHash))
+            {
+                throw new IdentityRuleException(
+                    "Tài khoản chưa có mật khẩu. Vui lòng dùng Quên mật khẩu để tạo mật khẩu lần đầu.");
+            }
+
+            InputRules.CurrentPassword.ValidateAndThrow(previous);
             if (account.Locked || !hasher.Verify(account.PasswordHash, previous))
             {
                 throw new IdentityRuleException("Mật khẩu hiện tại không hợp lệ.");
             }
 
             account.PasswordHash = hasher.Hash(replacement);
+            account.ClearLoginFailures();
             await sessions.RevokeAsync(id, null, token);
             await store.SaveChangesAsync(token);
             await notifications.PublishAsync(new NotificationRequest(
