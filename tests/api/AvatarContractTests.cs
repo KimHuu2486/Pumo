@@ -59,7 +59,7 @@ public sealed class AvatarContractTests
         app.UsePumoExceptionHandling();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask);
+        app.MapLocalIdentityEndpoints();
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -83,7 +83,7 @@ public sealed class AvatarContractTests
         app.UsePumoExceptionHandling();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask);
+        app.MapLocalIdentityEndpoints();
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -273,7 +273,7 @@ public sealed class AvatarContractTests
         }
 
         app.UseAuthorization();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask);
+        app.MapLocalIdentityEndpoints();
         await app.StartAsync();
         return app;
     }
