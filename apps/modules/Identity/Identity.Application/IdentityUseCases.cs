@@ -191,9 +191,7 @@ public sealed class SessionService(
         CancellationToken token)
     {
         var now = clock.GetUtcNow();
-        var normalizedLabel = string.IsNullOrWhiteSpace(deviceLabel)
-            ? "Trình duyệt Web"
-            : (deviceLabel.Trim().Length <= 120 ? deviceLabel.Trim() : deviceLabel.Trim()[..120].TrimEnd());
+        var normalizedLabel = DeviceLabelRules.Normalize(deviceLabel);
         var session = new Session
         {
             Id = Guid.NewGuid(),

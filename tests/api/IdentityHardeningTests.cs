@@ -150,4 +150,16 @@ public sealed class IdentityHardeningTests : PostgresWorkflowTests
             .Sessions.AsNoTracking().SingleAsync(x => x.Id == sessionId);
         Assert.Equal("Safari trên iPhone", stored.DeviceLabel);
     }
+
+    /// <summary>Verifies device labels are cut on whole characters and control or lone surrogate characters are removed.</summary>
+    [Fact]
+    public void DeviceLabelNeverSplitsSurrogatePairsOrKeepsControlCharacters()
+    {
+        var result = DeviceLabelRules.Normalize(new string('a', 119) + "📱" + "tail");
+        Assert.Equal(new string('a', 119), result);
+        Assert.Equal("Windows", DeviceLabelRules.Normalize("Win\tdows"));
+        Assert.Equal("Trình duyệt Web", DeviceLabelRules.Normalize("\t\0 "));
+        Assert.Equal("Trình duyệt Web", DeviceLabelRules.Normalize("\uD83D"));
+        Assert.Equal("Chrome", DeviceLabelRules.Normalize("  Chrome  "));
+    }
 }

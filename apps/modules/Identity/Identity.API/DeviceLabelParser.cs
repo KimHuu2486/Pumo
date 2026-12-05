@@ -9,16 +9,16 @@ internal static class DeviceLabelParser
     {
         if (!string.IsNullOrWhiteSpace(clientProvidedLabel))
         {
-            var sanitized = new string(clientProvidedLabel.Trim().Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+            var sanitized = DeviceLabelRules.Normalize(clientProvidedLabel, "");
             if (sanitized.Length > 0)
             {
-                return sanitized.Length <= 120 ? sanitized : sanitized[..120].TrimEnd();
+                return sanitized;
             }
         }
 
         var ua = context.Request.Headers.UserAgent.ToString();
         var chUa = context.Request.Headers["Sec-CH-UA"].ToString();
-        var chPlatform = context.Request.Headers["Sec-CH-UA-Platform"].ToString().Trim('"', ' ');
+        var chPlatform = DeviceLabelRules.Normalize(context.Request.Headers["Sec-CH-UA-Platform"].ToString().Trim('"', ' '), "");
 
         var browser = chUa.Contains("Brave", StringComparison.OrdinalIgnoreCase) || ua.Contains("Brave", StringComparison.OrdinalIgnoreCase)
             ? "Brave"
