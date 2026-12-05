@@ -697,8 +697,8 @@ export async function applyAccount(
   );
   if (!target) return fail('Không tìm thấy tài khoản User.');
   const reason = command.reason.trim();
-  if (!reason || reason.length > 200)
-    return fail('Lý do cần từ 1 đến 200 ký tự.');
+  if (!reason || reason.length > 500)
+    return fail('Lý do cần từ 1 đến 500 ký tự.');
   const action =
     command.type === 'account.setStatus'
       ? command.status === 'locked'

@@ -811,7 +811,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (typeof body.locked !== 'boolean') {
       throw validationError('locked', 'Trạng thái khóa không hợp lệ.');
     }
-    const reason = requireTrimmedText(body.reason, 'reason', 300, 'Lý do');
+    const reason = requireTrimmedText(body.reason, 'reason', 500, 'Lý do');
     const target = store.accounts.get(targetId);
     if (!target || target.role !== 'User') {
       throw domainError('Chỉ có thể khóa hoặc mở khóa tài khoản người dùng.');

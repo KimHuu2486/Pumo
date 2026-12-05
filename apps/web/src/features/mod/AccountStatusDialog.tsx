@@ -117,7 +117,7 @@ export function AccountStatusDialog({
             <textarea
               id="mod-reason"
               required
-              maxLength={200}
+              maxLength={500}
               value={reason}
               onChange={
                 /** Save the reason draft. @param event Input change. @returns No value. */ (
