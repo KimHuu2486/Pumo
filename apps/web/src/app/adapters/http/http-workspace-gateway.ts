@@ -729,7 +729,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         if (
           failure instanceof ApiError &&
           failure.status === 401 &&
-          command.type !== 'account.login'
+          command.type !== 'account.login' &&
+          command.type !== 'account.google'
         ) {
           const sharedToken = await readSharedSessionToken();
           if (sharedToken && current.token && sharedToken !== current.token) {
