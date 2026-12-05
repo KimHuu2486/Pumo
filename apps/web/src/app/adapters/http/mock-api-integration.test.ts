@@ -460,6 +460,46 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(unlockedLogin.snapshot.account?.status).toBe('active');
   });
 
+  it('requires OTP setup before changing a password on a passwordless account', async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+
+    const account = [...server.store.accounts.values()].find(
+      (item) => item.email === 'mod@example.com',
+    );
+    expect(account).toBeDefined();
+    account!.password = '';
+
+    for (const currentPassword of ['', 'Dummy!2026']) {
+      const response = await fetch(
+        `${server.baseUrl}/api/v1/identity/password`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${login.snapshot.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword: 'PumoNew!2026',
+          }),
+        },
+      );
+      expect(response.status).toBe(422);
+      expect(await response.text()).toContain('Quên mật khẩu');
+      expect(account!.password).toBe('');
+    }
+  });
+
   it('searches moderator accounts beyond the first 100 results', async () => {
     for (let i = 0; i < 105; i++) {
       const id = `bug04-${i}`;

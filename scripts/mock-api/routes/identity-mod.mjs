@@ -686,6 +686,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const body = await readJsonBody(req);
     const currentPassword =
       typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    if (!auth.account.password) {
+      throw domainError(
+        'Tài khoản chưa có mật khẩu. Vui lòng sử dụng chức năng Quên mật khẩu để thiết lập mật khẩu qua OTP.',
+      );
+    }
     if (currentPassword !== auth.account.password) {
       throw domainError('Mật khẩu hiện tại không đúng.');
     }
