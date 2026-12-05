@@ -137,21 +137,18 @@ export function ModWorkspace({
         label="Chức năng Mod"
         items={[
           { label: 'Tài khoản', href: '#/mod/users', active: view === 'users' },
-          // TODO(ncnhh, #115): Gỡ điều kiện !apiMode ở đây và các nhánh view === 'activity' / 'alerts' bên dưới khi nối xong API #115
-          ...(!apiMode
-            ? [
-                {
-                  label: 'Nhật ký',
-                  href: '#/mod/activity',
-                  active: view === 'activity',
-                },
-                {
-                  label: 'Cảnh báo',
-                  href: '#/mod/alerts',
-                  active: view === 'alerts',
-                },
-              ]
-            : []),
+          ...[
+            {
+              label: 'Nhật ký',
+              href: '#/mod/activity',
+              active: view === 'activity',
+            },
+            {
+              label: 'Cảnh báo',
+              href: '#/mod/alerts',
+              active: view === 'alerts',
+            },
+          ],
           {
             label: 'Lịch sử thao tác',
             href: '#/mod/actions',
@@ -193,17 +190,15 @@ export function ModWorkspace({
                       </strong>
                     </p>
                     <div className="dialog-actions">
-                      {!apiMode && (
-                        <button
-                          className="secondary"
-                          onClick={
-                            /** Open related activity. @returns No value. */ () =>
-                              setActivityUser(user)
-                          }
-                        >
-                          Xem nhật ký
-                        </button>
-                      )}
+                      <button
+                        className="secondary"
+                        onClick={
+                          /** Open related activity. @returns No value. */ () =>
+                            setActivityUser(user)
+                        }
+                      >
+                        Xem nhật ký
+                      </button>
                       <button
                         className="secondary"
                         onClick={
@@ -229,151 +224,141 @@ export function ModWorkspace({
           </div>
         </>
       )}
-      {view === 'activity' &&
-        (apiMode ? (
-          <p role="status" className="phase2-empty">
-            Máy chủ chưa cung cấp nhật ký hoạt động.
-          </p>
-        ) : (
-          <>
-            <div className="phase2-form-row">
-              <Field id="activity-user" label="Tài khoản">
-                <select
-                  id="activity-user"
-                  value={selectedUserId}
-                  onChange={
-                    /** Filter account events. @param event Input change. @returns No value. */ (
-                      event,
-                    ) => setSelectedUserId(event.target.value)
-                  }
-                >
-                  <option value="">Tất cả User</option>
-                  {data.users.map(
-                    /** Render a user filter. @param user Public account. @returns Option. */ (
-                      user,
-                    ) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name} — {user.email}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </Field>
-              <Field id="activity-type" label="Loại sự kiện">
-                <select
-                  id="activity-type"
-                  value={eventType}
-                  onChange={
-                    /** Filter event kind. @param event Input change. @returns No value. */ (
-                      event,
-                    ) => setEventType(event.target.value)
-                  }
-                >
-                  <option value="">Tất cả loại</option>
-                  {Object.entries(EVENT_LABELS).map(
-                    /** Render a type filter. @param entry Event key and label. @returns Option. */ ([
-                      key,
-                      label,
-                    ]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </Field>
-            </div>
-            <ActivityList events={selectedEvents} users={data.users} />
-          </>
-        ))}
-      {view === 'alerts' &&
-        (apiMode ? (
-          <p role="status" className="phase2-empty">
-            Máy chủ chưa cung cấp cảnh báo bất thường.
-          </p>
-        ) : (
-          <div className="phase2-list">
-            {data.alerts.length ? (
-              [...data.alerts].reverse().map(
-                /** Render one alert with safe related activity and two decisions. @param alert Safe alert. @returns Alert controls. */ (
-                  alert,
-                ) => {
-                  const user = data.users.find(
-                    /** Resolve alert user. @param item Public user. @returns Match flag. */ (
-                      item,
-                    ) => item.id === alert.accountId,
-                  );
-                  return (
-                    <article className="phase2-card" key={alert.id}>
-                      <h2>
-                        {alert.type === 'rate-limit-exceeded'
-                          ? 'Vượt giới hạn tần suất gọi API'
-                          : 'Nhiều lần đăng nhập thất bại'}
-                      </h2>
-                      <p>
-                        {user?.name ?? alert.accountId}, {time(alert.at)}
-                      </p>
-                      <p>
-                        Trạng thái:{' '}
-                        {alert.status === 'pending'
-                          ? 'Chưa xử lý'
-                          : alert.status === 'locked'
-                            ? 'Đã khóa tài khoản'
-                            : 'Đã bỏ qua'}
-                      </p>
-                      {alert.reason && <p>Lý do: {alert.reason}</p>}
-                      <div className="dialog-actions">
-                        {user && (
+      {view === 'activity' && (
+        <>
+          <div className="phase2-form-row">
+            <Field id="activity-user" label="Tài khoản">
+              <select
+                id="activity-user"
+                value={selectedUserId}
+                onChange={
+                  /** Filter account events. @param event Input change. @returns No value. */ (
+                    event,
+                  ) => setSelectedUserId(event.target.value)
+                }
+              >
+                <option value="">Tất cả User</option>
+                {data.users.map(
+                  /** Render a user filter. @param user Public account. @returns Option. */ (
+                    user,
+                  ) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name} — {user.email}
+                    </option>
+                  ),
+                )}
+              </select>
+            </Field>
+            <Field id="activity-type" label="Loại sự kiện">
+              <select
+                id="activity-type"
+                value={eventType}
+                onChange={
+                  /** Filter event kind. @param event Input change. @returns No value. */ (
+                    event,
+                  ) => setEventType(event.target.value)
+                }
+              >
+                <option value="">Tất cả loại</option>
+                {Object.entries(EVENT_LABELS).map(
+                  /** Render a type filter. @param entry Event key and label. @returns Option. */ ([
+                    key,
+                    label,
+                  ]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ),
+                )}
+              </select>
+            </Field>
+          </div>
+          <ActivityList events={selectedEvents} users={data.users} />
+        </>
+      )}
+      {view === 'alerts' && (
+        <div className="phase2-list">
+          {data.alerts.length ? (
+            [...data.alerts].reverse().map(
+              /** Render one alert with safe related activity and two decisions. @param alert Safe alert. @returns Alert controls. */ (
+                alert,
+              ) => {
+                const user = data.users.find(
+                  /** Resolve alert user. @param item Public user. @returns Match flag. */ (
+                    item,
+                  ) => item.id === alert.accountId,
+                );
+                return (
+                  <article className="phase2-card" key={alert.id}>
+                    <h2>
+                      {alert.type === 'rate-limit-exceeded'
+                        ? 'Vượt giới hạn tần suất gọi API'
+                        : 'Nhiều lần đăng nhập thất bại'}
+                    </h2>
+                    <p>
+                      {user?.name ?? alert.accountId}, {time(alert.at)}
+                    </p>
+                    <p>
+                      Trạng thái:{' '}
+                      {alert.status === 'pending'
+                        ? 'Chưa xử lý'
+                        : alert.status === 'locked'
+                          ? 'Đã khóa tài khoản'
+                          : 'Đã bỏ qua'}
+                    </p>
+                    {alert.reason && <p>Lý do: {alert.reason}</p>}
+                    <div className="dialog-actions">
+                      {user && (
+                        <button
+                          className="secondary"
+                          onClick={
+                            /** Inspect related user activity. @returns No value. */ () =>
+                              setActivityUser(user)
+                          }
+                        >
+                          Xem nhật ký liên quan
+                        </button>
+                      )}
+                      {user && alert.status === 'pending' && (
+                        <>
                           <button
                             className="secondary"
                             onClick={
-                              /** Inspect related user activity. @returns No value. */ () =>
-                                setActivityUser(user)
+                              /** Review dismiss decision. @returns No value. */ () =>
+                                setDialog({
+                                  user,
+                                  decision: 'dismiss',
+                                  alertId: alert.id,
+                                })
                             }
                           >
-                            Xem nhật ký liên quan
+                            Bỏ qua cảnh báo
                           </button>
-                        )}
-                        {user && alert.status === 'pending' && (
-                          <>
-                            <button
-                              className="secondary"
-                              onClick={
-                                /** Review dismiss decision. @returns No value. */ () =>
-                                  setDialog({
-                                    user,
-                                    decision: 'dismiss',
-                                    alertId: alert.id,
-                                  })
-                              }
-                            >
-                              Bỏ qua cảnh báo
-                            </button>
-                            <button
-                              className="primary"
-                              onClick={
-                                /** Review lock decision. @returns No value. */ () =>
-                                  setDialog({
-                                    user,
-                                    decision: 'lock',
-                                    alertId: alert.id,
-                                  })
-                              }
-                            >
-                              Khóa tài khoản
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </article>
-                  );
-                },
-              )
-            ) : (
-              <p>Chưa có cảnh báo.</p>
-            )}
-          </div>
-        ))}
+                          <button
+                            className="primary"
+                            onClick={
+                              /** Review lock decision. @returns No value. */ () =>
+                                setDialog({
+                                  user,
+                                  decision: 'lock',
+                                  alertId: alert.id,
+                                })
+                            }
+                          >
+                            Khóa tài khoản
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </article>
+                );
+              },
+            )
+          ) : (
+            <p>Chưa có cảnh báo.</p>
+          )}
+        </div>
+      )}
       {view === 'actions' && (
         <div className="phase2-list">
           {data.actions.length ? (
