@@ -37,7 +37,8 @@ public static class SePayEndpoints
 
         var routes = app.MapGroup("/api/v1/sepay")
             .WithTags("SePay")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+            .RequireRateLimiting("authenticated-api");
 
         routes.AddEndpointFilter(async (context, next) =>
         {
