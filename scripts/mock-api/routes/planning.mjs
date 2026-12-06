@@ -73,6 +73,13 @@ export async function handlePlanningRoutes(store, req, res, url) {
     if (!isDateOnly(body.effectiveFrom)) {
       throw validationError('effectiveFrom', 'Ngày hiệu lực không hợp lệ.');
     }
+    const today = store.todayDate();
+    if (body.effectiveFrom < today) {
+      throw validationError(
+        'effectiveFrom',
+        'Ngày hiệu lực kế hoạch không được nhỏ hơn hôm nay.',
+      );
+    }
     if (body.cadence !== 'week' && body.cadence !== 'month') {
       throw validationError(
         'cadence',
@@ -142,6 +149,19 @@ export async function handlePlanningRoutes(store, req, res, url) {
         priority,
         auto: Boolean(item.auto),
       });
+    }
+    const latestStart = body.effectiveFrom > today ? body.effectiveFrom : today;
+    const hasOverlappingPeriod = user.periods.some(
+      /** Checks whether an open or future period overlaps the requested plan start date.
+       * @param period Existing budget period.
+       * @returns Whether the period overlaps the requested effective date.
+       */
+      (period) =>
+        period.startOn <= latestStart &&
+        period.endOnExclusive > body.effectiveFrom,
+    );
+    if (hasOverlappingPeriod) {
+      throw domainError('Kế hoạch mới có hiệu lực từ kỳ tiếp theo.');
     }
     user.budgetPlan = {
       effectiveFrom: body.effectiveFrom,

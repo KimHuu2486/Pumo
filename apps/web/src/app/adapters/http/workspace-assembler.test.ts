@@ -275,4 +275,49 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
       ),
     ).toEqual(['auto', 'supplement', 'reclaim', 'transfer', 'transfer']);
   });
+
+  it.each([
+    ['month', '2026-11-23', '2026-11-23', '2026-12-22'],
+    ['month', '2026-10-25', '2026-10-25', '2026-11-24'],
+    ['month', '2026-08-31', '2026-10-31', '2026-11-29'],
+    ['week', '2026-11-12', '2026-11-19', '2026-11-25'],
+  ] as const)(
+    'anchors fallback period to effective budget plan (%s from %s -> %s..%s)',
+    /** Verifies R2-WEB-03b (#136) fallbackPeriod uses the effective plan anchor matching BudgetPlanProcessor.
+     * @param cadence Plan cadence.
+     * @param effectiveFrom Plan effective date.
+     * @param expectedStart Expected inclusive period start.
+     * @param expectedEnd Expected inclusive period end.
+     * @returns Promise settling after assertions.
+     */ async (cadence, effectiveFrom, expectedStart, expectedEnd) => {
+      vi.spyOn(Date, 'now').mockReturnValue(
+        Date.parse('2026-11-23T10:00:00+07:00'),
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          /** Returns empty persisted collections with an effective budget plan. @param input Requested URL. @returns JSON response. */ async (
+            input: RequestInfo | URL,
+          ) => {
+            const path = String(input);
+            const body = path.endsWith('/plan')
+              ? {
+                  plan: {
+                    effectiveFrom,
+                    cadence,
+                    items: [],
+                  },
+                }
+              : [];
+            return new Response(JSON.stringify(body), { status: 200 });
+          },
+        ),
+      );
+
+      const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
+      expect(ledger.period.start).toBe(expectedStart);
+      expect(ledger.period.end).toBe(expectedEnd);
+      expect(ledger.period.persisted).toBeUndefined();
+    },
+  );
 });

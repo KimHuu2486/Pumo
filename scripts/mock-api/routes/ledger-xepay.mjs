@@ -555,6 +555,7 @@ export async function handleLedgerAndXePayRoutes(
       wallet.balanceConfirmedAt = null;
       wallet.excludeBalanceUntil = null;
       wallet.awaitingReconciliation = false;
+      store.resolveNotifications(auth.userId, 'source', wallet.id);
       // R2-MOCK-01 (#136): unlink can restore confirmed funds after reconciliation.
       evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toWalletSummary(wallet));

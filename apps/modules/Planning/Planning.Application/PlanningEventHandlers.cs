@@ -209,9 +209,14 @@ public sealed class ReclaimPausedPurposeRemainderHandler(
         var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
         var reserved = await goals.ReservedAsync(userId, ct);
         var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
-        foreach (var line in budget.Lines.Where(l => paused.Contains(l.PurposeId) && l.RemainingVnd > 0))
+        var targets = budget.Lines
+            .Where(l => paused.Contains(l.PurposeId) && l.RemainingVnd > 0)
+            .Select(l => (l.PurposeId, l.RemainingVnd))
+            .ToArray();
+        foreach (var (purposeId, remaining) in targets)
         {
-            await planning.ChangeAllocationAsync(budget, Guid.NewGuid(), line.PurposeId, null, line.RemainingVnd, ct);
+            budget = await PausedPurposeReclaimer.ReclaimAsync(
+                planning, openPeriod, balance, reserved, spending, budget, purposeId, remaining, ct);
         }
     }
 }
@@ -247,27 +252,36 @@ public sealed class ReclaimAllocationOnPurposePausedHandler(
             return;
         }
 
-        // Funding request IDs distinguish a later pause after reactivation and new allocations.
-        var fundingRequests = (await planning.HistoryAsync(userId, openPeriod.Id, ct))
-            .Where(x => x.PurposeId == integrationEvent.PurposeId && x.AmountVnd > 0)
-            .Select(x => x.RequestId).Order().ToArray();
-        var generation = $"{openPeriod.Id}:{integrationEvent.PurposeId}:{string.Join(',', fundingRequests)}";
-        for (var chunkIndex = 0; remaining > 0; chunkIndex++)
+        await PausedPurposeReclaimer.ReclaimAsync(
+            planning, openPeriod, balance, reserved, spending, budget, integrationEvent.PurposeId, remaining, ct);
+    }
+}
+
+file static class PausedPurposeReclaimer
+{
+    internal static async Task<BudgetSummary> ReclaimAsync(
+        PlanningService planning,
+        PeriodSummary openPeriod,
+        long balance,
+        long reserved,
+        IReadOnlyDictionary<Guid, long> spending,
+        BudgetSummary budget,
+        Guid purposeId,
+        long remaining,
+        CancellationToken ct)
+    {
+        while (remaining > 0)
         {
             var amount = Math.Min(remaining, InputRules.MaxVnd);
-            var hash = System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes($"pause:{generation}:{chunkIndex}"));
-            await planning.ChangeAllocationAsync(
-                budget,
-                new Guid(hash.AsSpan(0, 16)),
-                from: integrationEvent.PurposeId,
-                to: null,
-                amount,
-                ct);
+            await planning.ChangeAllocationAsync(budget, Guid.NewGuid(), from: purposeId, to: null, amount, ct);
             remaining -= amount;
             if (remaining > 0)
+            {
                 budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+            }
         }
+
+        return budget;
     }
 }
 

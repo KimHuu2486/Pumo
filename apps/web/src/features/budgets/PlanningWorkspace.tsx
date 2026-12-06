@@ -324,6 +324,9 @@ export function PlanningWorkspace({
       ) => item.id === id,
     );
     const defaultPurpose = ledger.purposes.find(expensePurpose)?.id ?? '';
+    const today = getScenarioDate();
+    const initialPlanDate =
+      apiMode && ledger.period.start < today ? today : ledger.period.start;
     setMode(next);
     setSelected(id);
     setError('');
@@ -341,7 +344,7 @@ export function PlanningWorkspace({
           ? ledger.budgetPlan.effectiveFrom
           : ledger.period.persisted === true || ledger.period.processed
             ? nextPeriodStart()
-            : ledger.period.start,
+            : initialPlanDate,
       cadence: ledger.budgetPlan?.cadence ?? 'month',
       color:
         goal?.color ??
@@ -1178,6 +1181,7 @@ export function PlanningWorkspace({
                       id="plan-date"
                       name="date"
                       type="date"
+                      min={apiMode ? getScenarioDate() : undefined}
                       value={draft.date}
                       onChange={change}
                     />

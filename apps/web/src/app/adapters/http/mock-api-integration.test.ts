@@ -425,7 +425,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     );
     const plan = {
       cadence: 'month',
-      effectiveFrom: '2026-11-01',
+      effectiveFrom: '2026-11-23',
       items: [
         {
           targetType: 'purpose',
@@ -463,8 +463,8 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       {},
     );
     expect(processed.period).toMatchObject({
-      startOn: '2026-11-01',
-      endOnExclusive: '2026-12-01',
+      startOn: '2026-11-23',
+      endOnExclusive: '2026-12-23',
     });
     await request('/api/v1/planning/periods/process', {});
     const bundles = await request<ApiPeriodAllocationsBundleDto[]>(
@@ -527,7 +527,11 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         }),
       ]),
     );
-    await request('/api/v1/planning/plan', plan, 'PUT');
+    const nextPlan = {
+      ...plan,
+      effectiveFrom: processed.period.endOnExclusive,
+    };
+    await request('/api/v1/planning/plan', nextPlan, 'PUT');
     const retained = await request<{ plan: typeof plan }>(
       '/api/v1/planning/plan',
       undefined,
@@ -542,9 +546,9 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     await request(
       '/api/v1/planning/plan',
       {
-        ...plan,
+        ...nextPlan,
         items: [
-          ...plan.items,
+          ...nextPlan.items,
           {
             targetType: 'purpose',
             targetId: unused!.id,
@@ -557,6 +561,134 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       'PUT',
       422,
     );
+  });
+
+  it('rejects past or overlapping budget plan dates and uses effectiveFrom for mid-month manual allocation', /** Verifies R2-WEB-03b (#136) plan date validation, overlap rejection and anchored mid-month period creation. @returns Promise settling after assertions. */ async () => {
+    const nowSpy = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.parse('2026-11-23T10:00:00+07:00'));
+    try {
+      const gateway = createHttpWorkspaceGateway();
+      const login = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'empty@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const headers = {
+        Authorization: `Bearer ${login.snapshot.token}`,
+        'Content-Type': 'application/json',
+      };
+      const pastResponse = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2026-11-01',
+          items: [],
+        }),
+      });
+      expect(pastResponse.status).toBe(422);
+      expect(await pastResponse.json()).toMatchObject({
+        errors: {
+          effectiveFrom: ['Ngày hiệu lực kế hoạch không được nhỏ hơn hôm nay.'],
+        },
+      });
+
+      const sourceRes = await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví chính',
+          openingBalanceVnd: 1_000_000,
+        }),
+      });
+      expect(sourceRes.status).toBe(201);
+      const purposeRes = await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Ăn uống' }),
+      });
+      expect(purposeRes.status).toBe(201);
+      const purpose = (await purposeRes.json()) as { id: string };
+
+      const saveMidMonth = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2026-11-23',
+          items: [
+            {
+              targetType: 'purpose',
+              targetId: purpose.id,
+              priority: 0,
+              amount: 500_000,
+              auto: false,
+            },
+          ],
+        }),
+      });
+      expect(saveMidMonth.status).toBe(200);
+
+      const loaded = await gateway.load();
+      expect(loaded.ledger?.period.start).toBe('2026-11-23');
+      expect(loaded.ledger?.period.end).toBe('2026-12-22');
+
+      const allocated = await gateway.dispatchFinance(
+        {
+          type: 'allocateBudget',
+          purposeId: purpose.id,
+          amount: 200_000,
+          operationId: crypto.randomUUID(),
+        },
+        loaded,
+      );
+      expect(allocated.ledger?.period).toMatchObject({
+        persisted: true,
+        start: '2026-11-23',
+        end: '2026-12-22',
+      });
+
+      const overlappingOpen = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2026-11-25',
+          items: [],
+        }),
+      });
+      expect(overlappingOpen.status).toBe(422);
+      expect(await overlappingOpen.json()).toMatchObject({
+        detail: 'Kế hoạch mới có hiệu lực từ kỳ tiếp theo.',
+      });
+
+      const futurePeriodRes = await fetch('/api/v1/planning/periods', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ startOn: '2027-01-01', cycle: 'monthly' }),
+      });
+      expect(futurePeriodRes.status).toBe(201);
+      const overlappingFuture = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2027-01-10',
+          items: [],
+        }),
+      });
+      expect(overlappingFuture.status).toBe(422);
+      expect(await overlappingFuture.json()).toMatchObject({
+        detail: 'Kế hoạch mới có hiệu lực từ kỳ tiếp theo.',
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it.each([
@@ -585,6 +717,9 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         Authorization: `Bearer ${login.snapshot.token}`,
         'Content-Type': 'application/json',
       };
+      await mockControl('/__mock/clock', 'POST', {
+        now: `${effectiveFrom}T10:00:00+07:00`,
+      });
       expect(
         (
           await fetch('/api/v1/planning/plan', {
@@ -594,6 +729,9 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
           })
         ).status,
       ).toBe(200);
+      await mockControl('/__mock/clock', 'POST', {
+        now: '2026-11-23T10:00:00+07:00',
+      });
       const response = await fetch('/api/v1/planning/periods/process', {
         method: 'POST',
         headers,
@@ -1115,6 +1253,29 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       },
       current,
     );
+    const mockStore = server.store as unknown as {
+      publishNotification: (
+        userId: string,
+        spec: {
+          kind: string;
+          deduplicationKey: string;
+          title: string;
+          message: string;
+          targetType: string;
+          targetId: string;
+          conditionActive: boolean;
+        },
+      ) => unknown;
+    };
+    mockStore.publishNotification(SEED_IDS.userId, {
+      kind: 'sync-error',
+      deduplicationKey: `sync-error:${linkedWallet!.id}`,
+      title: 'Cần đối soát trước khi ngắt liên kết',
+      message: 'Kiểm tra số dư trước khi ngắt liên kết.',
+      targetType: 'source',
+      targetId: linkedWallet!.id,
+      conditionActive: true,
+    });
     current = await gateway.dispatchFinance(
       {
         type: 'unlinkSource',
@@ -1131,6 +1292,16 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         ) => s.id === linkedWallet!.id,
       )?.mode,
     ).toBe('manual');
+    expect(
+      current.ledger!.notifications.some(
+        /** Checks whether any active source notification remains for the unlinked wallet. @param notice Notification record. @returns Whether still active for the wallet. */ (
+          notice,
+        ) =>
+          notice.targetType === 'source' &&
+          notice.referenceId === linkedWallet!.id &&
+          notice.conditionActive,
+      ),
+    ).toBe(false);
 
     // --- Pumi: recognize text -> fetch draft -> confirm -> cancel second draft -> verify daily usage ---
     expect(await fetchPumiDailyUsage(token)).toBe(0);

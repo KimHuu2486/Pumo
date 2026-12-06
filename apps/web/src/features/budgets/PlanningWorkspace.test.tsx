@@ -5,16 +5,27 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPhase2Ledger } from '../../app/data/phase2-fixture';
-import type { FinanceCommand } from '../../app/domain/phase2-finance';
+import {
+  applyFinance,
+  type FinanceCommand,
+} from '../../app/domain/phase2-finance';
 import { PlanningWorkspace } from './PlanningWorkspace';
+
+const mockApi = vi.hoisted(
+  /** Initializes mutable apiMode flag for API vs Sandbox plan form tests. @returns Mutable test config. */ () => ({
+    apiMode: true,
+  }),
+);
 
 vi.mock(
   '../../app/data/api-client',
-  /** Enables API behavior for plan forms. @returns API module with HTTP mode enabled. */ async () => ({
+  /** Enables toggling API and Sandbox behavior for plan forms. @returns API module with controllable apiMode. */ async () => ({
     ...(await vi.importActual<typeof import('../../app/data/api-client')>(
       '../../app/data/api-client',
     )),
-    apiMode: true,
+    get apiMode(): boolean {
+      return mockApi.apiMode;
+    },
   }),
 );
 
@@ -27,6 +38,7 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
   let root: Root;
   beforeEach(
     /** Creates a fresh React host. @returns No value. */ () => {
+      mockApi.apiMode = true;
       host = document.createElement('div');
       document.body.append(host);
       root = createRoot(host);
@@ -36,6 +48,7 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     /** Releases the rendered form. @returns No value. */ () => {
       act(/** Unmounts React. @returns No value. */ () => root.unmount());
       host.remove();
+      vi.restoreAllMocks();
     },
   );
 
@@ -148,7 +161,10 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     );
   });
 
-  it('defaults the first plan to the current period start and shows a grant badge only with processed true', /** Verifies first-time setup and the processing badge for manual and automatically funded periods. @returns No value. */ () => {
+  it('clamps first API-mode plan date to today with min bound, keeps Sandbox period start, and shows grant badge only with processed true', /** Verifies R2-WEB-03b and R2-WEB-09 (#136) date clamping and processing badges. @returns No value. */ () => {
+    vi.spyOn(Date, 'now').mockReturnValue(
+      Date.parse('2026-11-23T10:00:00+07:00'),
+    );
     const ledger = createPhase2Ledger();
     ledger.budgetPlan = undefined;
     ledger.demoNow = '2026-11-23T10:00:00+07:00';
@@ -162,16 +178,35 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     ledger.periods = [ledger.period];
     const dispatch = vi.fn().mockResolvedValue(undefined);
     act(
-      /** Renders a manual period. @returns No value. */ () =>
+      /** Renders a manual period in API mode. @returns No value. */ () =>
         root.render(<PlanningWorkspace ledger={ledger} dispatch={dispatch} />),
     );
     expect(host.textContent).toContain('Chờ xử lý đầu kỳ');
     expect(host.textContent).not.toContain('Đã cấp đầu kỳ');
     openPlan();
-    expect(host.querySelector<HTMLInputElement>('#plan-date')?.value).toBe(
-      '2026-11-01',
+    const apiDateInput = host.querySelector<HTMLInputElement>('#plan-date');
+    expect(apiDateInput?.value).toBe('2026-11-23');
+    expect(apiDateInput?.min).toBe('2026-11-23');
+
+    // Sandbox keeps ledger.period.start and does not clamp with min.
+    mockApi.apiMode = false;
+    act(
+      /** Renders the same unpersisted first period in Sandbox mode. @returns No value. */ () =>
+        root.render(
+          <PlanningWorkspace
+            key="sandbox-first"
+            ledger={ledger}
+            dispatch={dispatch}
+          />,
+        ),
     );
+    openPlan();
+    const sandboxDateInput = host.querySelector<HTMLInputElement>('#plan-date');
+    expect(sandboxDateInput?.value).toBe('2026-11-01');
+    expect(sandboxDateInput?.getAttribute('min')).toBeNull();
+
     // R2-WEB-09 (#136): a real manual period already occupies this date range.
+    mockApi.apiMode = true;
     ledger.period = { ...ledger.period, persisted: true };
     ledger.periods = [ledger.period];
     act(
@@ -195,5 +230,70 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
         root.render(<PlanningWorkspace ledger={ledger} dispatch={dispatch} />),
     );
     expect(host.textContent).toContain('Đã cấp đầu kỳ');
+  });
+
+  it('allows saving a plan with a retained suspended purpose in Sandbox mode without preview error', /** Verifies R2-WEB-03a (#136) Sandbox preview and submit succeed when an existing plan rule belongs to a paused purpose. @returns Promise settling after assertions. */ async () => {
+    mockApi.apiMode = false;
+    const base = createPhase2Ledger();
+    const expensePurposes = base.purposes.filter(
+      /** Selects active expense purposes from the fixture. @param purpose Purpose wallet. @returns Whether selectable. */ (
+        purpose,
+      ) => purpose.kind === 'expense' && purpose.active,
+    );
+    const pausedPurpose = expensePurposes[0]!;
+    const activePurpose = expensePurposes[1]!;
+    let ledger = applyFinance(base, {
+      type: 'saveBudgetPlan',
+      plan: {
+        effectiveFrom: '2026-12-01',
+        cadence: 'month',
+        items: [
+          {
+            targetId: pausedPurpose.id,
+            targetType: 'purpose',
+            amount: 300_000,
+            auto: true,
+            priority: 0,
+          },
+          {
+            targetId: activePurpose.id,
+            targetType: 'purpose',
+            amount: 500_000,
+            auto: true,
+            priority: 1,
+          },
+        ],
+      },
+    });
+    ledger = applyFinance(ledger, {
+      type: 'updatePurpose',
+      purposeId: pausedPurpose.id,
+      active: false,
+    });
+    const dispatch = vi.fn(
+      /** Applies the Sandbox finance command through the domain engine. @param command Dispatched command. @returns Resolved promise after domain validation. */ async (
+        command: FinanceCommand,
+      ) => {
+        applyFinance(ledger, command);
+      },
+    );
+    act(
+      /** Renders PlanningWorkspace in Sandbox mode. @returns No value. */ () =>
+        root.render(<PlanningWorkspace ledger={ledger} dispatch={dispatch} />),
+    );
+    openPlan();
+    expect(host.textContent).not.toContain('Mục đích không phù hợp');
+    expect(host.textContent).not.toContain('Dữ liệu tài chính không hợp lệ');
+    await act(
+      /** Submits the Sandbox plan form. @returns Promise settling after dispatch. */ async () => {
+        host
+          .querySelector('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      },
+    );
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Đã cập nhật kế hoạch tài chính.');
   });
 });

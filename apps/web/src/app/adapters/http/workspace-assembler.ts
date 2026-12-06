@@ -17,10 +17,74 @@ import {
   fetchGoals,
   fetchPeriodBundles,
   fetchPeriods,
+  type ApiPeriodDto,
 } from './planning-api';
 import { fetchOccurrences, fetchSchedules } from './recurring-api';
 
 const DEFAULT_GOAL_COLOR = '#00583B';
+
+/** Adds whole calendar months to a YYYY-MM-DD anchor date, clamping short month ends.
+ * @param anchorDate Base date in YYYY-MM-DD format.
+ * @param months Whole months to add.
+ * @returns Clamped date in YYYY-MM-DD format.
+ */
+function addCalendarMonths(anchorDate: string, months: number): string {
+  const year = Number(anchorDate.slice(0, 4));
+  const month = Number(anchorDate.slice(5, 7)) - 1;
+  const day = Number(anchorDate.slice(8, 10));
+  const target = new Date(Date.UTC(year, month + months, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
+/** Builds an anchored fallback period when an effective budget plan exists without an opened period for today.
+ * @param base Default empty-ledger period template.
+ * @param plan Active budget plan whose effectiveFrom is on or before today.
+ * @param periods Persisted budget periods returned by Planning API.
+ * @param today Current business date in YYYY-MM-DD format.
+ * @returns Fallback period whose range matches BudgetPlanProcessor.
+ */
+function buildAnchoredFallbackPeriod(
+  base: LedgerState['period'],
+  plan: NonNullable<LedgerState['budgetPlan']>,
+  periods: ApiPeriodDto[],
+  today: string,
+): LedgerState['period'] {
+  const anchor = plan.effectiveFrom;
+  let offset =
+    plan.cadence === 'week'
+      ? Math.floor((Date.parse(today) - Date.parse(anchor)) / (7 * 86400000))
+      : (Number(today.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+        Number(today.slice(5, 7)) -
+        Number(anchor.slice(5, 7));
+  if (plan.cadence === 'month' && addCalendarMonths(anchor, offset) > today) {
+    offset -= 1;
+  }
+  let startOn =
+    plan.cadence === 'week'
+      ? addCalendarDays(anchor, offset * 7)
+      : addCalendarMonths(anchor, offset);
+  let endOnExclusive =
+    plan.cadence === 'week'
+      ? addCalendarDays(anchor, (offset + 1) * 7)
+      : addCalendarMonths(anchor, offset + 1);
+  for (const existing of periods) {
+    if (existing.endOnExclusive <= today && existing.endOnExclusive > startOn) {
+      startOn = existing.endOnExclusive;
+    }
+    if (existing.startOn > today && existing.startOn < endOnExclusive) {
+      endOnExclusive = existing.startOn;
+    }
+  }
+  return {
+    ...base,
+    start: startOn,
+    end: addCalendarDays(endOnExclusive, -1),
+  };
+}
 
 /** Formats local time.
  * @param isoTimestamp ISO-8601 date and time.
@@ -307,13 +371,20 @@ export async function loadAssembledLedger(
   );
 
   const fallbackPeriod =
-    state.budgetPlan?.cadence === 'week'
-      ? {
-          ...state.period,
-          start: startOfCalendarWeek(today),
-          end: addCalendarDays(startOfCalendarWeek(today), 6),
-        }
-      : state.period;
+    state.budgetPlan && state.budgetPlan.effectiveFrom <= today
+      ? buildAnchoredFallbackPeriod(
+          state.period,
+          state.budgetPlan,
+          periods,
+          today,
+        )
+      : state.budgetPlan?.cadence === 'week'
+        ? {
+            ...state.period,
+            start: startOfCalendarWeek(today),
+            end: addCalendarDays(startOfCalendarWeek(today), 6),
+          }
+        : state.period;
 
   state.period =
     mappedPeriods.find(

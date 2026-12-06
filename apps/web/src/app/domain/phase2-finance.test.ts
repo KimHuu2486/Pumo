@@ -1210,3 +1210,154 @@ it('assigns next unused data palette color when creating purpose or goal without
   expect(created.color).toBe(expectedColor);
   expect(created.color).not.toBe('#24a57f');
 });
+
+it('retains existing paused purpose rules in saveBudgetPlan while rejecting newly added paused or deleted purposes and closed goals', /** Verifies R2-WEB-03a (#136) plan-saving rules for paused, deleted and closed targets. @returns Nothing. */ () => {
+  let state = createLedger(createDemoFixture());
+  state = applyFinance(state, {
+    type: 'createPurpose',
+    id: 'purpose-paused-new',
+    name: 'Tạm ngưng mới',
+    kind: 'expense',
+  });
+  state = applyFinance(state, {
+    type: 'createPurpose',
+    id: 'purpose-deleted-old',
+    name: 'Đã xóa',
+    kind: 'expense',
+  });
+  state = applyFinance(state, {
+    type: 'createGoal',
+    id: 'goal-closed-plan',
+    name: 'Mục tiêu đóng',
+    target: 500000,
+  });
+  const initialPlan = {
+    cadence: 'month' as const,
+    effectiveFrom: '2026-12-01',
+    items: [
+      {
+        targetId: 'purpose-food',
+        targetType: 'purpose' as const,
+        amount: 300000,
+        priority: 0,
+        auto: true,
+      },
+      {
+        targetId: 'purpose-deleted-old',
+        targetType: 'purpose' as const,
+        amount: 100000,
+        priority: 1,
+        auto: false,
+      },
+    ],
+  };
+  state = applyFinance(state, { type: 'saveBudgetPlan', plan: initialPlan });
+  state = applyFinance(state, {
+    type: 'updatePurpose',
+    purposeId: 'purpose-food',
+    active: false,
+  });
+  state = applyFinance(state, {
+    type: 'updatePurpose',
+    purposeId: 'purpose-paused-new',
+    active: false,
+  });
+  state = applyFinance(state, {
+    type: 'archiveWallet',
+    walletId: 'purpose-deleted-old',
+  });
+  state = applyFinance(state, {
+    type: 'cancelGoal',
+    goalId: 'goal-closed-plan',
+  });
+
+  // Saving an edited plan that retains the previously included paused purpose succeeds.
+  const updated = applyFinance(state, {
+    type: 'saveBudgetPlan',
+    plan: {
+      cadence: 'month',
+      effectiveFrom: '2026-12-01',
+      items: [
+        {
+          targetId: 'purpose-food',
+          targetType: 'purpose',
+          amount: 300000,
+          priority: 0,
+          auto: false,
+        },
+      ],
+    },
+  });
+  expect(updated.budgetPlan?.items).toHaveLength(1);
+  expect(updated.budgetPlan?.items[0]?.targetId).toBe('purpose-food');
+
+  // Adding a newly paused purpose not already in the plan must fail.
+  expect(
+    /** Attempts to add a paused purpose that is not in the existing plan. @returns Rejected result. */ () =>
+      applyFinance(updated, {
+        type: 'saveBudgetPlan',
+        plan: {
+          cadence: 'month',
+          effectiveFrom: '2026-12-01',
+          items: [
+            {
+              targetId: 'purpose-food',
+              targetType: 'purpose',
+              amount: 300000,
+              priority: 0,
+              auto: false,
+            },
+            {
+              targetId: 'purpose-paused-new',
+              targetType: 'purpose',
+              amount: 50000,
+              priority: 1,
+              auto: false,
+            },
+          ],
+        },
+      }),
+  ).toThrow('Mục đích không phù hợp');
+
+  // Retaining a deleted purpose must still fail.
+  expect(
+    /** Attempts to retain an immediately deleted purpose in the plan. @returns Rejected result. */ () =>
+      applyFinance(state, {
+        type: 'saveBudgetPlan',
+        plan: {
+          cadence: 'month',
+          effectiveFrom: '2026-12-01',
+          items: [
+            {
+              targetId: 'purpose-deleted-old',
+              targetType: 'purpose',
+              amount: 100000,
+              priority: 0,
+              auto: false,
+            },
+          ],
+        },
+      }),
+  ).toThrow('Mục đích không phù hợp');
+
+  // Adding a closed goal must still fail.
+  expect(
+    /** Attempts to save a closed goal into the plan. @returns Rejected result. */ () =>
+      applyFinance(updated, {
+        type: 'saveBudgetPlan',
+        plan: {
+          cadence: 'month',
+          effectiveFrom: '2026-12-01',
+          items: [
+            {
+              targetId: 'goal-closed-plan',
+              targetType: 'goal',
+              amount: 100000,
+              priority: 0,
+              auto: false,
+            },
+          ],
+        },
+      }),
+  ).toThrow('Mục tiêu đã đóng');
+});

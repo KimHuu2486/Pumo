@@ -430,6 +430,11 @@ public sealed class SePayOAuthTests
                 Assert.Equal(entry.Note, body!.Note);
             }
         }
+        var notices = (RecordingNotificationPublisher)app.Services.GetRequiredService<INotificationPublisher>();
+        using (var invalidBalance = await apiClient.PostAsync($"/api/v1/sepay/links/{wallet.Id}/sync?confirmedBalanceVnd=-1", null))
+            Assert.True(invalidBalance.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity,
+                $"Expected 400 or 422, got {(int)invalidBalance.StatusCode}");
+        Assert.DoesNotContain(notices.Published, n => n.Kind == NotificationKinds.SyncError);
         foreach (var failure in new Exception[] { new HttpRequestException("Offline"), new JsonException("Invalid JSON") })
         {
             oauth.AccountFailure = failure;

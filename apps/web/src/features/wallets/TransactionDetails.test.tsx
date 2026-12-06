@@ -98,6 +98,29 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
     expect(container.querySelector('dialog')?.textContent).toContain(
       'Phân loại',
     );
+    const archivedLedger: LedgerState = {
+      ...ledger,
+      sources: ledger.sources.map(
+        /** Marks the transaction source wallet as archived. @param item Source wallet. @returns Updated source wallet. */ (
+          item,
+        ) =>
+          item.id === transaction.sourceId
+            ? { ...item, status: 'archived', active: false }
+            : item,
+      ),
+    };
+    act(
+      /** Opens a pending entry whose source wallet is archived. @returns No value. */ () =>
+        root.render(
+          <WalletManager
+            ledger={archivedLedger}
+            dispatch={vi.fn()}
+            section="pending"
+            query={query}
+          />,
+        ),
+    );
+    expect(container.querySelector('dialog form')).toBeNull();
     act(
       /** Opens the same entry from history. @returns No value. */ () =>
         root.render(

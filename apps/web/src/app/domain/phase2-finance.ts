@@ -1365,9 +1365,26 @@ function saveBudgetPlan(state: LedgerState, plan: BudgetPlan): void {
       item.priority < 0
     )
       fail('validation', 'Dự kiến hoặc ưu tiên không hợp lệ');
-    if (item.targetType === 'purpose')
-      activePurpose(state, item.targetId, 'expense');
-    else activeGoal(state, item.targetId);
+    if (item.targetType === 'purpose') {
+      const purpose = findPurpose(state, item.targetId);
+      const retained = Boolean(
+        state.budgetPlan?.items.some(
+          /** Checks whether the current plan already includes this purpose rule.
+           * @param saved Previously saved plan rule.
+           * @returns Whether the target matches.
+           */
+          (saved) =>
+            saved.targetType === item.targetType &&
+            saved.targetId === item.targetId,
+        ),
+      );
+      if (
+        purpose.kind !== 'expense' ||
+        purpose.status === 'deleted' ||
+        (!purpose.active && !retained)
+      )
+        fail('validation', 'Mục đích không phù hợp');
+    } else activeGoal(state, item.targetId);
   }
   state.budgetPlan = structuredClone(plan);
 }
