@@ -2215,7 +2215,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     const okBody = await okRes.json();
     expect(okBody.transactionId).toBe(pendingTx.id);
 
-    // 4. Calling again on processed occurrence -> 422 "Kỳ đã được xử lý."
+    // 4. Calling again on processed occurrence with identical { transactionId, purposeWalletId } returns 200 idempotently, while mismatched purposeWalletId returns 422 "Kỳ đã được xử lý." (R2-BE-09)
     const repeatRes = await fetch(
       `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
       {
@@ -2227,8 +2227,109 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         }),
       },
     );
-    expect(repeatRes.status).toBe(422);
-    expect((await repeatRes.json()).detail).toBe('Kỳ đã được xử lý.');
+    expect(repeatRes.status).toBe(200);
+    expect((await repeatRes.json()).transactionId).toBe(pendingTx.id);
+
+    const mismatchRepeatRes = await fetch(
+      `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: pendingTx.id,
+          purposeWalletId: pausedPurpose.id,
+        }),
+      },
+    );
+    expect(mismatchRepeatRes.status).toBe(422);
+    expect((await mismatchRepeatRes.json()).detail).toBe('Kỳ đã được xử lý.');
+
+    // 4b. R2-BE-09 (a) & (c) on mock-api: PUT /schedules/{id} on active schedule immediately regenerates 7-day occurrence, and PUT /confirmation rejects archived source wallet entry
+    const farScheduleRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Phí dịch vụ tòa nhà',
+        expectedAmountVnd: 150_000,
+        isExpense: true,
+        frequency: 'monthly',
+        interval: 1,
+        expectedSourceId: null,
+        firstDueOn: '2026-12-05',
+        suggestedPurposeId: null,
+        requiredGoalId: null,
+      }),
+    });
+    expect(farScheduleRes.status).toBe(201);
+    const { id: farScheduleId } = (await farScheduleRes.json()) as {
+      id: string;
+    };
+    const moveIntoHorizonRes = await fetch(
+      `/api/v1/recurring/schedules/${farScheduleId}`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Phí dịch vụ tòa nhà',
+          expectedAmountVnd: 160_000,
+          isExpense: true,
+          frequency: 'monthly',
+          interval: 1,
+          expectedSourceId: null,
+          firstDueOn: '2026-11-26',
+          suggestedPurposeId: null,
+          requiredGoalId: null,
+        }),
+      },
+    );
+    expect(moveIntoHorizonRes.status).toBe(204);
+    const occsAfterMove = (await (
+      await fetch('/api/v1/recurring/occurrences', { headers: authHeaders })
+    ).json()) as Array<{ id: string; scheduleId: string; dueOn: string }>;
+    const regeneratedBuildingOcc = occsAfterMove.find(
+      /** Finds regenerated building-fee occurrence. @param item Occurrence DTO. @returns Match flag. */ (
+        item,
+      ) => item.scheduleId === farScheduleId,
+    );
+    expect(regeneratedBuildingOcc?.dueOn).toBe('2026-11-26');
+
+    const archWalletRes = await fetch('/api/v1/ledger/source-wallets', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Ví phụ sắp lưu trữ',
+        openingBalanceVnd: 200_000,
+        sourceType: 'cash',
+      }),
+    });
+    const { id: archWalletId } = (await archWalletRes.json()) as { id: string };
+    const archTxRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: archWalletId,
+        purposeWalletId: activePurpose.id,
+        isExpense: true,
+        amountVnd: 60_000,
+        occurredAt: '2026-11-23T10:15:00+07:00',
+        note: 'Chi từ ví sắp lưu trữ',
+      }),
+    });
+    const { id: archTxId } = (await archTxRes.json()) as { id: string };
+    await fetch(`/api/v1/ledger/source-wallets/${archWalletId}/archive`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    const confirmArchivedRes = await fetch(
+      `/api/v1/recurring/occurrences/${regeneratedBuildingOcc!.id}/confirmation`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ transactionId: archTxId }),
+      },
+    );
+    expect(confirmArchivedRes.status).toBe(422);
 
     // 5. Required-goal occurrence: active goal rejects DELETE required-goal with 422; closed goal succeeds with requiredGoalId: null
     snap = await gateway.dispatchFinance(

@@ -18,10 +18,12 @@ public static class PumiEndpoints
             .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
 
         routes.MapGet("/drafts/{id:guid}", (ClaimsPrincipal principal, Guid id, DraftService drafts, CancellationToken ct) =>
-            drafts.ReadAsync(RequestOwner.GetId(principal), id, ct));
+            drafts.ReadAsync(RequestOwner.GetId(principal), id, ct))
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
-            drafts.CountTodayAsync(RequestOwner.GetId(principal), ct));
+            drafts.CountTodayAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
 
         var recognition = routes.MapGroup("")
             .RequireRateLimiting("pumi-ai")
@@ -124,7 +126,7 @@ public static class PumiEndpoints
         {
             await workflow.CancelAsync(RequestOwner.GetId(principal), id, ct);
             return TypedResults.NoContent();
-        });
+        }).RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/drafts/{id:guid}/confirmation", async (
             ClaimsPrincipal principal,
@@ -134,7 +136,8 @@ public static class PumiEndpoints
             CancellationToken ct) =>
             TypedResults.Ok(await workflow.ConfirmAsync(
                 RequestOwner.GetId(principal), id, request.SourceWalletId, request.PurposeWalletId,
-                request.GoalId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)));
+                request.GoalId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)))
+            .RequireRateLimiting("authenticated-api");
     }
 }
 
