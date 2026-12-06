@@ -2,6 +2,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
+using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Shared;
+using Pumo.Shared.Validation;
 
 namespace Pumo.Ledger.Api;
 
@@ -208,6 +210,11 @@ public static class SePayEndpoints
 
             var ownerId = RequestOwner.GetId(principal);
             var gateway = connections.CreateUserGateway(ownerId);
+            if (confirmedBalanceVnd.HasValue)
+            {
+                InputRules.OpeningBalance.ValidateAndThrow(confirmedBalanceVnd.Value);
+            }
+
             try
             {
                 await connections.EnsureWebhookRegisteredAsync(
@@ -216,7 +223,7 @@ public static class SePayEndpoints
                     ct);
                 return TypedResults.Ok(await bank.SynchronizeAsync(ownerId, walletId, Provider, gateway, ct, confirmedBalanceVnd));
             }
-            catch (Exception error) when (error is HttpRequestException or JsonException ||
+            catch (Exception error) when (error is HttpRequestException or JsonException or FluentValidation.ValidationException ||
                                           (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 await bank.NotifySyncFailureAsync(ownerId, walletId, ct);

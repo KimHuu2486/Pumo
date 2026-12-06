@@ -33,16 +33,6 @@ import {
   toGoalSummary,
 } from '../state.mjs';
 
-/** Computes the Monday start date of the calendar week containing dateOnly.
- * @param dateOnly Calendar date in YYYY-MM-DD format.
- * @returns Monday start date in YYYY-MM-DD format.
- */
-function startOfWeek(dateOnly) {
-  const parsed = new Date(`${dateOnly}T00:00:00Z`);
-  const offset = (parsed.getUTCDay() + 6) % 7;
-  return shiftDateOnly(dateOnly, -offset);
-}
-
 /** Computes available unallocated VND funds across current budgets and active goals.
  * @param store Mock API store.
  * @param userId Owner account UUID.
@@ -83,6 +73,13 @@ export async function handlePlanningRoutes(store, req, res, url) {
     if (!isDateOnly(body.effectiveFrom)) {
       throw validationError('effectiveFrom', 'Ngày hiệu lực không hợp lệ.');
     }
+    const today = store.todayDate();
+    if (body.effectiveFrom < today) {
+      throw validationError(
+        'effectiveFrom',
+        'Ngày hiệu lực kế hoạch không được nhỏ hơn hôm nay.',
+      );
+    }
     if (body.cadence !== 'week' && body.cadence !== 'month') {
       throw validationError(
         'cadence',
@@ -110,6 +107,27 @@ export async function handlePlanningRoutes(store, req, res, url) {
         );
       }
       seenTargets.add(key);
+      // R2-WEB-03 (#136): preserve existing suspended rules, but reject newly added ones.
+      const existingRule = user.budgetPlan?.items.some(
+        /** Checks whether the plan already owns this rule. @param saved Saved rule. @returns Whether the target matches. */
+        (saved) =>
+          saved.targetType === item.targetType &&
+          saved.targetId === item.targetId,
+      );
+      const targetExists =
+        item.targetType === 'purpose'
+          ? user.purposeWallets.some(
+              /** Checks purpose ownership and suspension policy. @param purpose Purpose wallet. @returns Whether allowed. */
+              (purpose) =>
+                purpose.id === item.targetId &&
+                (purpose.isActive || existingRule),
+            )
+          : user.goals.some(
+              /** Checks active goal ownership. @param goal Savings goal. @returns Whether allowed. */
+              (goal) => goal.id === item.targetId && goal.status === 'active',
+            );
+      if (!targetExists)
+        throw domainError('Mục đích hoặc mục tiêu không còn hoạt động.');
       // BUG-11 (#118): plan items accept 0..10^15 like the .NET API (0 = not funded yet).
       const amount = requireNonNegativeVnd(item.amount, 'amount');
       if (amount > 1_000_000_000_000_000) {
@@ -132,6 +150,19 @@ export async function handlePlanningRoutes(store, req, res, url) {
         auto: Boolean(item.auto),
       });
     }
+    const latestStart = body.effectiveFrom > today ? body.effectiveFrom : today;
+    const hasOverlappingPeriod = user.periods.some(
+      /** Checks whether an open or future period overlaps the requested plan start date.
+       * @param period Existing budget period.
+       * @returns Whether the period overlaps the requested effective date.
+       */
+      (period) =>
+        period.startOn <= latestStart &&
+        period.endOnExclusive > body.effectiveFrom,
+    );
+    if (hasOverlappingPeriod) {
+      throw domainError('Kế hoạch mới có hiệu lực từ kỳ tiếp theo.');
+    }
     user.budgetPlan = {
       effectiveFrom: body.effectiveFrom,
       cadence: body.cadence,
@@ -147,7 +178,7 @@ export async function handlePlanningRoutes(store, req, res, url) {
     const user = store.bucket(auth.userId);
     await readJsonBody(req, true);
     const plan = user.budgetPlan;
-    if (!plan) {
+    if (!plan || plan.effectiveFrom > store.todayDate()) {
       sendJson(res, 200, { period: null });
       return true;
     }
@@ -157,12 +188,30 @@ export async function handlePlanningRoutes(store, req, res, url) {
       return true;
     }
     const today = store.todayDate();
-    const startOn =
-      plan.cadence === 'week' ? startOfWeek(today) : `${today.slice(0, 7)}-01`;
-    const endOnExclusive =
+    // R2-WEB-03 (#136): anchor periods to effectiveFrom, matching BudgetPlanProcessor.
+    const anchor = plan.effectiveFrom;
+    let offset =
       plan.cadence === 'week'
-        ? shiftDateOnly(startOn, 7)
-        : addMonthsDateOnly(startOn, 1);
+        ? Math.floor((Date.parse(today) - Date.parse(anchor)) / (7 * 86400000))
+        : (Number(today.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+          Number(today.slice(5, 7)) -
+          Number(anchor.slice(5, 7));
+    if (plan.cadence === 'month' && addMonthsDateOnly(anchor, offset) > today)
+      offset--;
+    let startOn =
+      plan.cadence === 'week'
+        ? shiftDateOnly(anchor, offset * 7)
+        : addMonthsDateOnly(anchor, offset);
+    let endOnExclusive =
+      plan.cadence === 'week'
+        ? shiftDateOnly(anchor, (offset + 1) * 7)
+        : addMonthsDateOnly(anchor, offset + 1);
+    for (const previous of user.periods) {
+      if (previous.endOnExclusive <= today && previous.endOnExclusive > startOn)
+        startOn = previous.endOnExclusive;
+      if (previous.startOn > today && previous.startOn < endOnExclusive)
+        endOnExclusive = previous.startOn;
+    }
 
     const period = {
       id: crypto.randomUUID(),
@@ -181,16 +230,26 @@ export async function handlePlanningRoutes(store, req, res, url) {
     );
     const nowIso = store.nowIso();
     let hadShortfall = false;
+    // R2-MOCK-01 (#136): lower priorities receive zero once a higher rule is short.
+    let exhausted = false;
 
     for (const rule of sortedRules) {
       if (!rule.auto) {
         continue;
       }
-      const available = computeBudgetSummary(
-        store,
-        auth.userId,
-        period,
-      ).availableVnd;
+      const summary = computeBudgetSummary(store, auth.userId, period);
+      const line = summary.lines.find(
+        /** Finds spending already incurred before the automatic grant. @param item Budget line. @returns Whether this rule owns the line. */
+        (item) => item.purposeId === rule.targetId,
+      );
+      const uncoveredSpent =
+        rule.targetType === 'purpose' && line
+          ? Math.max(0, line.spentVnd - line.allocatedVnd)
+          : 0;
+      const available = Math.max(
+        0,
+        summary.availableVnd - summary.shortfallVnd + uncoveredSpent,
+      );
       if (rule.targetType === 'purpose') {
         const purpose = user.purposeWallets.find(
           /** Finds active purpose wallet for grant.
@@ -200,8 +259,11 @@ export async function handlePlanningRoutes(store, req, res, url) {
           (item) => item.id === rule.targetId && item.isActive,
         );
         if (!purpose) continue;
-        const grantedVnd = Math.min(rule.amount, available);
-        if (grantedVnd < rule.amount) hadShortfall = true;
+        const grantedVnd = exhausted ? 0 : Math.min(rule.amount, available);
+        if (grantedVnd < rule.amount) {
+          hadShortfall = true;
+          exhausted = true;
+        }
         const grantId = crypto.randomUUID();
         user.automaticGrants.push({
           id: grantId,
@@ -231,14 +293,21 @@ export async function handlePlanningRoutes(store, req, res, url) {
           (item) => item.id === rule.targetId && item.status === 'active',
         );
         if (!goal) continue;
-        const grantedVnd = Math.min(rule.amount, available);
-        if (grantedVnd < rule.amount) hadShortfall = true;
+        const plannedVnd = Math.min(
+          rule.amount,
+          Math.max(0, goal.targetVnd - goal.spentVnd - goal.savedVnd),
+        );
+        const grantedVnd = exhausted ? 0 : Math.min(plannedVnd, available);
+        if (grantedVnd < plannedVnd) {
+          hadShortfall = true;
+          exhausted = true;
+        }
         user.automaticGrants.push({
           id: crypto.randomUUID(),
           periodId: period.id,
           targetId: goal.id,
           targetType: 'goal',
-          plannedVnd: rule.amount,
+          plannedVnd,
           grantedVnd,
           createdAt: nowIso,
         });

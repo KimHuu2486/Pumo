@@ -331,6 +331,13 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
     public Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct) =>
         db.Entries.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == entryId, ct);
 
+    /// <summary>Queries owned, non-deleted goal expense identifiers by their occurrence timestamps.</summary>
+    public async Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct) =>
+        await db.Entries.AsNoTracking()
+            .Where(x => x.UserId == userId && x.GoalId == goalId && x.IsExpense &&
+                        x.OccurredAt >= fromInclusive && x.OccurredAt < untilExclusive)
+            .Select(x => x.Id).ToListAsync(ct);
+
     public Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
         db.Entries.IgnoreQueryFilters().SingleOrDefaultAsync(x => x.UserId == userId && x.RequestId == requestId, ct);
 

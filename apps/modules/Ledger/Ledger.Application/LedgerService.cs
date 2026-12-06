@@ -54,6 +54,10 @@ public sealed class LedgerService(
     public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
         store.IsPurposeActiveAsync(userId, purposeId, ct);
 
+    /// <summary>Lists owned goal expense entries in the interval for cross-module top-up evaluation.</summary>
+    public Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct = default) =>
+        store.ListGoalExpenseEntryIdsAsync(userId, goalId, fromInclusive, untilExclusive, ct);
+
     /// <summary>Checks whether the user has a manual source wallet.</summary>
     public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) =>
         store.HasManualWalletAsync(userId, ct);

@@ -848,6 +848,9 @@ public sealed class PumiUseCasesTests
         public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
         public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(0);
+        /// <summary>Provides owned goal expense identifiers for Planning notification evaluation.</summary>
+        public Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
         public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
             Task.FromResult(_purposes.Any(x => x.UserId == userId && x.Purpose.Id == purposeId && x.Purpose.IsActive));
         public Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) =>

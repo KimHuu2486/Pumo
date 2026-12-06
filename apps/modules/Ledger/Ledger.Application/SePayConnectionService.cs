@@ -120,7 +120,7 @@ public sealed class SePayConnectionService(
         {
             remoteWebhookId = await oauthClient!.EnsureWebhookAsync(accessToken, webhookUrl, webhookSecret, ct);
         }
-        catch (Exception error) when (error is HttpRequestException ||
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
                                       (error is OperationCanceledException && !ct.IsCancellationRequested))
         {
             return false;
@@ -176,7 +176,7 @@ public sealed class SePayConnectionService(
         var webhookSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
         // SePay's documented client flow here has no PKCE parameters. Pumo verifies S256 before this exchange.
-        var accounts = existing is null ? null : await oauthClient.ListAccountsAsync(tokens.AccessToken, ct);
+        var accounts = await oauthClient.ListAccountsAsync(tokens.AccessToken, ct);
         if (!string.IsNullOrWhiteSpace(existing?.RemoteWebhookId))
         {
             try
@@ -200,7 +200,8 @@ public sealed class SePayConnectionService(
             {
                 remoteWebhookId = await oauthClient.EnsureWebhookAsync(tokens.AccessToken, webhookUrl, webhookSecret, ct);
             }
-            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+            catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
+                                          (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 // Best-effort webhook auto-setup; clear stale remote ID if webhook registration failed.
                 remoteWebhookId = null;
@@ -245,18 +246,15 @@ public sealed class SePayConnectionService(
                 current.UpdatedAt = now;
             }
 
-            if (existing is not null && accounts is not null)
+            var accountIds = accounts.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var wallet in await store.ListActiveLinkedWalletsAsync(userId, Provider, token))
             {
-                var accountIds = accounts.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                foreach (var wallet in await store.ListActiveLinkedWalletsAsync(userId, Provider, token))
+                if (wallet.ProviderAccountId is null || !accountIds.Contains(wallet.ProviderAccountId))
                 {
-                    if (wallet.ProviderAccountId is not null && !accountIds.Contains(wallet.ProviderAccountId))
-                    {
-                        wallet.RequireReconciliation();
-                        if (notices is not null)
-                            await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
-                        events?.Publish(new FinancialStateChangedEvent(userId));
-                    }
+                    wallet.RequireReconciliation();
+                    if (notices is not null)
+                        await ReconciliationNotifications.PublishAsync(notices, wallet, clock, token);
+                    events?.Publish(new FinancialStateChangedEvent(userId));
                 }
             }
 

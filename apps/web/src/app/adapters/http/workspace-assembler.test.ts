@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LocalAccount } from '../../models/index';
 import { loadAssembledLedger } from './workspace-assembler';
+import type { ApiLedgerEntryDto } from './ledger-api';
 
 const TEST_ACCOUNT: LocalAccount = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -17,6 +18,91 @@ const TEST_ACCOUNT: LocalAccount = {
 };
 
 describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @returns No value. */ () => {
+  it('keeps the entire pending queue beyond 5000 recent entries and deduplicates overlapping pages', /** Verifies R2-WEB-02 (#136) paginates pending entries independently of the recent history cap. @returns Promise settling after assertions. */ async () => {
+    /** Builds an API transaction fixture. @param index Stable entry index. @param isClassified Classification flag. @returns Ledger entry DTO. */
+    function entry(index: number, isClassified: boolean): ApiLedgerEntryDto {
+      return {
+        id: `tx-${index}`,
+        sourceWalletId: 'src-cash',
+        purposeWalletId: null,
+        amountVnd: 1,
+        isExpense: false,
+        occurredAt: '2026-11-10T05:00:00Z',
+        note: '',
+        providerEventId: `event-${index}`,
+        isClassified,
+        transferId: null,
+        goalId: null,
+      };
+    }
+    const recent = Array.from(
+      { length: 5000 },
+      /** Builds one recent entry. @param _unused Unused array value. @param index Entry index. @returns Ledger entry. */ (
+        _unused,
+        index,
+      ) => entry(index, index !== 0),
+    );
+    const pending = [
+      recent[0]!,
+      ...Array.from(
+        { length: 201 },
+        /** Builds older pending entries. @param _unused Unused array value. @param index Entry index. @returns Ledger entry. */ (
+          _unused,
+          index,
+        ) => entry(5000 + index, false),
+      ),
+    ];
+    const requests: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves independent recent and pending pages. @param input Requested API URL. @returns JSON response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const path = String(input);
+          requests.push(path);
+          const url = new URL(path, 'http://localhost');
+          let body: unknown = [];
+          if (url.pathname.endsWith('/transactions')) {
+            const offset = Number(url.searchParams.get('offset'));
+            const rows =
+              url.searchParams.get('isClassified') === 'false'
+                ? pending
+                : recent;
+            body = rows.slice(offset, offset + 200);
+          } else if (url.pathname.endsWith('/plan')) body = { plan: null };
+          return new Response(JSON.stringify(body), { status: 200 });
+        },
+      ),
+    );
+    const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
+    expect(ledger.transactions).toHaveLength(5201);
+    expect(
+      ledger.transactions.filter(
+        /** Selects pending entries. @param tx Transaction. @returns Whether pending. */ (
+          tx,
+        ) => tx.classification === 'pending',
+      ),
+    ).toHaveLength(202);
+    expect(
+      new Set(
+        ledger.transactions.map(
+          /** Reads transaction ID. @param tx Transaction. @returns Stable ID. */ (
+            tx,
+          ) => tx.id,
+        ),
+      ).size,
+    ).toBe(5201);
+    expect(requests).toContain(
+      '/api/v1/ledger/transactions?limit=200&offset=200&isClassified=false',
+    );
+    expect(requests).toContain(
+      '/api/v1/ledger/transactions?limit=200&offset=4800',
+    );
+    expect(requests).not.toContain(
+      '/api/v1/ledger/transactions?limit=200&offset=5000',
+    );
+  });
   afterEach(
     /** Runs the callback for the current operation. @returns No value. */ () => {
       vi.restoreAllMocks();
@@ -73,6 +159,8 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
                 goalId: null,
               },
             ],
+            '/api/v1/ledger/transactions?limit=200&offset=0&isClassified=false':
+              [],
             '/api/v1/planning/goals': [],
             '/api/v1/planning/periods': [
               {
@@ -164,7 +252,12 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
 
     const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
 
-    expect(requestedPaths).toHaveLength(10);
+    expect(requestedPaths).toHaveLength(11);
+    // R2-WEB-09 (#136): manual allocations are not evidence of automatic processing.
+    expect(ledger.periods[0]?.processed).toBe(true);
+    expect(ledger.periods[1]?.processed).toBe(false);
+    expect(ledger.periods[1]?.persisted).toBe(true);
+    expect(ledger.periods[2]?.processed).toBe(false);
     expect(
       requestedPaths.some(
         /** Checks whether this entry meets the condition. @param path Route or API path. @returns Whether the entry matches. */ (
@@ -182,4 +275,49 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
       ),
     ).toEqual(['auto', 'supplement', 'reclaim', 'transfer', 'transfer']);
   });
+
+  it.each([
+    ['month', '2026-11-23', '2026-11-23', '2026-12-22'],
+    ['month', '2026-10-25', '2026-10-25', '2026-11-24'],
+    ['month', '2026-08-31', '2026-10-31', '2026-11-29'],
+    ['week', '2026-11-12', '2026-11-19', '2026-11-25'],
+  ] as const)(
+    'anchors fallback period to effective budget plan (%s from %s -> %s..%s)',
+    /** Verifies R2-WEB-03b (#136) fallbackPeriod uses the effective plan anchor matching BudgetPlanProcessor.
+     * @param cadence Plan cadence.
+     * @param effectiveFrom Plan effective date.
+     * @param expectedStart Expected inclusive period start.
+     * @param expectedEnd Expected inclusive period end.
+     * @returns Promise settling after assertions.
+     */ async (cadence, effectiveFrom, expectedStart, expectedEnd) => {
+      vi.spyOn(Date, 'now').mockReturnValue(
+        Date.parse('2026-11-23T10:00:00+07:00'),
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          /** Returns empty persisted collections with an effective budget plan. @param input Requested URL. @returns JSON response. */ async (
+            input: RequestInfo | URL,
+          ) => {
+            const path = String(input);
+            const body = path.endsWith('/plan')
+              ? {
+                  plan: {
+                    effectiveFrom,
+                    cadence,
+                    items: [],
+                  },
+                }
+              : [];
+            return new Response(JSON.stringify(body), { status: 200 });
+          },
+        ),
+      );
+
+      const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
+      expect(ledger.period.start).toBe(expectedStart);
+      expect(ledger.period.end).toBe(expectedEnd);
+      expect(ledger.period.persisted).toBeUndefined();
+    },
+  );
 });

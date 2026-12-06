@@ -67,13 +67,18 @@ export function completeSePayOAuthOnce(
 export interface UseSePayOAuthParams {
   token: string;
   sources: LedgerSource[];
+  refreshAfterWrite: () => Promise<void>;
 }
 
 /** Manages SePay OAuth status, multi-channel callback completion, provider switching and bank account loading.
  * @param params Active JWT token and current ledger sources for unlinked selection.
  * @returns OAuth state values and action handlers for BankLinkForm.
  */
-export function useSePayOAuth({ token, sources }: UseSePayOAuthParams) {
+export function useSePayOAuth({
+  token,
+  sources,
+  refreshAfterWrite,
+}: UseSePayOAuthParams) {
   const [provider, setProvider] = useState<'sepay' | 'xepay'>(
     apiMode ? 'sepay' : 'xepay',
   );
@@ -172,6 +177,8 @@ export function useSePayOAuth({ token, sources }: UseSePayOAuthParams) {
                   pendingResult.state,
                   getSePayRedirectUri(),
                 );
+                // R2-WEB-01 (#136): refresh wallet reconciliation flags after OAuth.
+                await refreshAfterWrite();
               } finally {
                 if (!cancelled) setAuthorizing(false);
               }
@@ -184,6 +191,7 @@ export function useSePayOAuth({ token, sources }: UseSePayOAuthParams) {
             setAuthorizing(true);
             try {
               status = await inFlightSePayComplete.promise;
+              await refreshAfterWrite();
             } finally {
               if (!cancelled) setAuthorizing(false);
             }
@@ -243,7 +251,7 @@ export function useSePayOAuth({ token, sources }: UseSePayOAuthParams) {
         cancelled = true;
       };
     },
-    [token],
+    [token, refreshAfterWrite],
   );
 
   /** Switches between SePay and XePay providers and loads accounts if ready.
@@ -419,6 +427,8 @@ export function useSePayOAuth({ token, sources }: UseSePayOAuthParams) {
                 /** Updates status and fetches the newly authorized user's bank accounts. @param status Updated SePay status. @returns Promise resolving after loading accounts. */ async (
                   status,
                 ) => {
+                  // R2-WEB-01 (#136)
+                  await refreshAfterWrite();
                   setSePayStatus(status);
                   const options = await fetchProviderAccounts('sepay');
                   setAccounts(options);
@@ -505,6 +515,8 @@ export function useSePayOAuth({ token, sources }: UseSePayOAuthParams) {
     setError('');
     try {
       await disconnectSePayConnection(token);
+      // R2-WEB-01 (#136)
+      await refreshAfterWrite();
       setSePayStatus(
         /** Clears connection flags while keeping capability flags. @param current Current SePay status. @returns Updated status. */ (
           current,

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(
   /** Creates hoisted spies for SePay ledger API calls. @returns Mocked API functions. */ () => ({
+    refreshAfterWrite: vi.fn().mockResolvedValue(undefined),
     completeSePayOAuth: vi.fn(),
     disconnectSePayConnection: vi.fn(),
     fetchProviderBankAccounts: vi.fn(),
@@ -124,7 +125,11 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
     let latest!: ReturnType<typeof useSePayOAuth>;
     /** Test harness rendering hook state. @returns Empty placeholder node. */
     function Harness() {
-      latest = useSePayOAuth({ token: 'jwt-sepay', sources: [] });
+      latest = useSePayOAuth({
+        token: 'jwt-sepay',
+        sources: [],
+        refreshAfterWrite: apiMocks.refreshAfterWrite,
+      });
       return createElement('div', null, latest.error || 'ok');
     }
 
@@ -178,6 +183,22 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
     expect(latest.sePayStatus?.connected).toBe(true);
     expect(latest.accounts).toHaveLength(1);
     expect(latest.accountId).toBe('sepay-acc-1');
+    // R2-WEB-01 (#136): both successful writes refresh the authoritative snapshot.
+    expect(apiMocks.refreshAfterWrite).toHaveBeenCalledTimes(1);
+    await act(
+      /** Disconnects OAuth and waits for the workspace refresh. @returns Promise settling after disconnect. */
+      async () => {
+        await latest.disconnectSePay();
+      },
+    );
+    expect(apiMocks.disconnectSePayConnection).toHaveBeenCalledTimes(1);
+    expect(apiMocks.refreshAfterWrite).toHaveBeenCalledTimes(2);
+    expect(
+      apiMocks.completeSePayOAuth.mock.invocationCallOrder[0],
+    ).toBeLessThan(apiMocks.refreshAfterWrite.mock.invocationCallOrder[0]!);
+    expect(
+      apiMocks.disconnectSePayConnection.mock.invocationCallOrder[0],
+    ).toBeLessThan(apiMocks.refreshAfterWrite.mock.invocationCallOrder[1]!);
   });
 
   it('surfaces a cancelled or failed OAuth result without completing', /** Verifies denied OAuth callback surfaces the error without invoking completeSePayOAuth. @returns Promise settling after assertions. */ async () => {
@@ -203,7 +224,11 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
     let latest!: ReturnType<typeof useSePayOAuth>;
     /** Test harness rendering hook state. @returns Empty placeholder node. */
     function Harness() {
-      latest = useSePayOAuth({ token: 'jwt-sepay', sources: [] });
+      latest = useSePayOAuth({
+        token: 'jwt-sepay',
+        sources: [],
+        refreshAfterWrite: apiMocks.refreshAfterWrite,
+      });
       return createElement('div', null, latest.error);
     }
 
@@ -215,6 +240,8 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
       },
     );
 
+    const refreshCallsBeforeCancellation =
+      apiMocks.refreshAfterWrite.mock.calls.length;
     let connectPromise!: Promise<void>;
     await act(
       /** Starts OAuth flow. @returns Promise settling after startSePayOAuth resolves. */ async () => {
@@ -243,6 +270,9 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
     expect(apiMocks.completeSePayOAuth).not.toHaveBeenCalled();
     expect(latest.error).toContain('Người dùng đã hủy cấp quyền');
     expect(latest.authorizing).toBe(false);
+    expect(apiMocks.refreshAfterWrite).toHaveBeenCalledTimes(
+      refreshCallsBeforeCancellation,
+    );
   });
 
   it('ignores a duplicate OAuth code already handled', /** Verifies completeSePayOAuthOnce deduplicates concurrent calls and pending redirect storage does not exchange twice under StrictMode. @returns Promise settling after assertions. */ async () => {
@@ -296,7 +326,11 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
 
     /** StrictMode mount harness consuming stored OAuth result. @returns Placeholder element. */
     function RedirectHarness() {
-      const state = useSePayOAuth({ token: 'jwt-dedup', sources: [] });
+      const state = useSePayOAuth({
+        token: 'jwt-dedup',
+        sources: [],
+        refreshAfterWrite: apiMocks.refreshAfterWrite,
+      });
       return createElement('div', null, state.loading ? 'loading' : 'ready');
     }
 
@@ -311,5 +345,6 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
     );
 
     expect(apiMocks.completeSePayOAuth).toHaveBeenCalledTimes(1);
+    expect(apiMocks.refreshAfterWrite).toHaveBeenCalled();
   });
 });

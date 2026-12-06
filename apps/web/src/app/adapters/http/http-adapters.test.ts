@@ -228,6 +228,20 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
         toPurposeId: 'pur-food',
       },
     });
+    // R2-WEB-09 (#136): reuse a saved manual period even without automatic grants.
+    ledger.period = { ...ledger.period, id: 'period-manual', persisted: true };
+    ledger.periods = [ledger.period];
+    calls.length = 0;
+    await sendPlanningCommand('jwt', ledger, {
+      type: 'allocateBudget',
+      operationId: 'op-2',
+      purposeId: 'pur-food',
+      amount: 100_000,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      '/api/v1/planning/periods/period-manual/allocations',
+    );
   });
 
   it('rejects unsupported purpose archiving in ledger-api while routing source archiving', /** Verifies ledger-api only archives source wallets per contract. @returns Promise that settles when assertions finish. */ async () => {

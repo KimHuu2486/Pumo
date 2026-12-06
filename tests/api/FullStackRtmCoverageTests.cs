@@ -641,11 +641,23 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 
         await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", planPayload);
 
-        // Pausing the purpose after saving the plan: saving a new plan targeting it is rejected (422), and start-of-period processor skips it!
+        // R2-BE-08 (#136): retain the saved paused rule while the start-of-period processor skips it.
         await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{pausedId}/status", new { isActive = false });
         using (var saveInactiveTarget = await http.PutAsJsonAsync("/api/v1/planning/plan", planPayload))
         {
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, saveInactiveTarget.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, saveInactiveTarget.StatusCode);
+        }
+        var newPaused = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "New paused" });
+        var newPausedId = newPaused.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{newPausedId}/status", new { isActive = false });
+        using (var addInactiveTarget = await http.PutAsJsonAsync("/api/v1/planning/plan", new
+        {
+            planPayload.cadence,
+            planPayload.effectiveFrom,
+            items = planPayload.items.Append(new { targetType = "purpose", targetId = newPausedId, amount = 1L, auto = true, priority = 5 })
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, addInactiveTarget.StatusCode);
         }
 
         var processed = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods/process", new { });

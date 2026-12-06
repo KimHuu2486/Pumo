@@ -34,6 +34,8 @@ public interface IPlanningStore
     Task<GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct);
     /// <summary>Sums signed savings movements in the given interval, excluding the automatic grant's request.</summary>
     Task<decimal> SumGoalMovementsAsync(Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, Guid excludedRequestId, CancellationToken ct);
+    /// <summary>Sums current direct top-ups for the goal's eligible ledger expense entries.</summary>
+    Task<decimal> SumGoalExpenseTopupsAsync(Guid goalId, IReadOnlyList<Guid> transactionIds, CancellationToken ct);
     Task AddGoalMovementAsync(GoalMovement movement, CancellationToken ct);
     Task<GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct);
     Task<GoalExpense?> FindGoalExpenseAsync(Guid goalId, Guid transactionId, CancellationToken ct);

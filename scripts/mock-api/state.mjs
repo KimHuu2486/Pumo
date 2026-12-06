@@ -277,13 +277,21 @@ export function createMockStore(
      * @param userId Target account UUID.
      * @param targetType Notification targetType.
      * @param targetId Optional target UUID.
+     * @param deduplicationKey Optional exact notification key to avoid resolving unrelated conditions.
      * @returns Nothing.
      */
-    resolveNotifications(userId, targetType, targetId = null) {
+    resolveNotifications(
+      userId,
+      targetType,
+      targetId = null,
+      deduplicationKey = null,
+    ) {
       const user = store.bucket(userId);
       for (const notice of user.notifications) {
         if (
           notice.targetType === targetType &&
+          (deduplicationKey === null ||
+            notice.deduplicationKey === deduplicationKey) &&
           (targetId === null || notice.targetId === targetId) &&
           notice.conditionActive
         ) {
@@ -524,7 +532,13 @@ export function evaluateFinancialNotifications(store, userId) {
       conditionActive: true,
     });
   } else {
-    store.resolveNotifications(userId, 'budget-period', period.id);
+    // R2-MOCK-01 (#136): resolving funds-shortfall must preserve allocation-shortfall.
+    store.resolveNotifications(
+      userId,
+      'budget-period',
+      period.id,
+      `funds-shortfall:${period.id}`,
+    );
   }
 
   for (const line of summary.lines) {
@@ -532,10 +546,28 @@ export function evaluateFinancialNotifications(store, userId) {
       /** Finds purpose wallet by ID. @param item Purpose record. @returns Match flag. */
       (item) => item.id === line.purposeId,
     );
-    if (!purpose || line.allocatedVnd <= 0) {
-      continue;
+    if (!purpose) continue;
+    // R2-MOCK-01 (#136): suspended wallets cannot keep budget threshold alerts active.
+    const ratio =
+      purpose.isActive && line.allocatedVnd > 0
+        ? line.spentVnd / line.allocatedVnd
+        : 0;
+    if (ratio < 1) {
+      store.resolveNotifications(
+        userId,
+        'purpose',
+        purpose.id,
+        `budget-exceeded:${period.id}:${purpose.id}`,
+      );
     }
-    const ratio = line.spentVnd / line.allocatedVnd;
+    if (ratio < 0.8 || ratio >= 1) {
+      store.resolveNotifications(
+        userId,
+        'purpose',
+        purpose.id,
+        `budget-near:${period.id}:${purpose.id}`,
+      );
+    }
     if (ratio >= 1) {
       store.publishNotification(userId, {
         kind: 'budget-exceeded',
@@ -556,8 +588,6 @@ export function evaluateFinancialNotifications(store, userId) {
         targetId: purpose.id,
         conditionActive: true,
       });
-    } else {
-      store.resolveNotifications(userId, 'purpose', purpose.id);
     }
   }
 }
