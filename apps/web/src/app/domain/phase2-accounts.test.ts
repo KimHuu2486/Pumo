@@ -373,6 +373,27 @@ it('preserves the source and denies missing reasons, wrong portals and expired M
       )
     ).error,
   ).toBeDefined();
+  for (const length of [500, 501]) {
+    const result = await applyAccount(
+      mod.identities,
+      {
+        type: 'account.setStatus',
+        targetId: 'user-review',
+        status: 'locked',
+        reason: 'a'.repeat(length),
+      },
+      { now: NOW, sessionToken: mod.session!.token },
+    );
+
+    if (length === 500) {
+      expect(result.error).toBeUndefined();
+      expect(result.identities.modActions.at(-1)?.reason).toHaveLength(500);
+    } else {
+      expect(result.error).toBeDefined();
+      expect(result.identities.modActions).toHaveLength(0);
+    }
+  }
+
   expect(JSON.stringify(seed)).toBe(original);
 });
 it('atomically handles both alert decisions and preserves profile/password on rejection', /** Verify moderator choices and sensitive profile validation. @returns Completion. */ async () => {

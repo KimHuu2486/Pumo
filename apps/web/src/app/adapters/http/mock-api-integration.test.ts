@@ -425,6 +425,29 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       'Kiểm tra khóa tài khoản',
     );
 
+    expect(locked.snapshot.state?.identities.modActions[0]).toMatchObject({
+      actorEmail: 'mod@example.com',
+      targetName: 'Nguyễn Minh An',
+      targetEmail: signedIn.snapshot.account!.email,
+    });
+    const modHistoryCountAfterLock = server.store.modHistory.length;
+    const duplicateLock = await nativeFetch(
+      `${server.baseUrl}/api/v1/mod/accounts/${signedIn.snapshot.account!.id}/lock`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${modLogin.snapshot.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          locked: true,
+          reason: 'Khóa lặp lại cùng trạng thái',
+        }),
+      },
+    );
+    expect(duplicateLock.status).toBe(200);
+    expect(server.store.modHistory).toHaveLength(modHistoryCountAfterLock);
+
     // Locked user token is immediately rejected with 401
     const revokedProfile = await nativeFetch(
       `${server.baseUrl}/api/v1/identity/profile`,
@@ -452,6 +475,206 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       guest,
     );
     expect(unlockedLogin.snapshot.account?.status).toBe('active');
+  });
+
+  it('requires OTP setup before changing a password on a passwordless account', /** Verifies passwordless accounts are rejected when attempting direct password change. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+
+    const account = [...server.store.accounts.values()].find(
+      /** Matches the seeded moderator account by email. @param item Mock account record. @returns True when email matches. */ (
+        item,
+      ) => item.email === 'mod@example.com',
+    );
+    expect(account).toBeDefined();
+    account!.password = '';
+
+    for (const currentPassword of ['', 'Dummy!2026']) {
+      const response = await fetch(
+        `${server.baseUrl}/api/v1/identity/password`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${login.snapshot.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword: 'PumoNew!2026',
+          }),
+        },
+      );
+      expect(response.status).toBe(422);
+      expect(await response.text()).toContain('Quên mật khẩu');
+      expect(account!.password).toBe('');
+    }
+  });
+
+  it('enforces temporary login lockout after five failed attempts', /** Verifies 5 failed user logins trigger temporary 15-minute lockout. @returns Promise settling after assertions. */ async () => {
+    /** Sends a user login POST request with the given password.
+     * @param password Candidate password string.
+     * @returns HTTP response promise.
+     */
+    const login = (password: string) =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+          password,
+          moderator: false,
+        }),
+      });
+
+    for (let i = 0; i < 5; i++) {
+      expect((await login('WrongPassword!2026')).status).toBe(401);
+    }
+
+    const invalid = await login('WrongPassword!2026');
+    expect(invalid.status).toBe(401);
+    expect(await invalid.text()).toBe('');
+
+    expect((await login('PumoDemo!2026')).status).toBe(422);
+  });
+
+  it('does not issue password reset OTPs for unknown, moderator or locked accounts and validates OTP format before account lookup', /** Verifies anti-enumeration behavior on password reset request and confirm endpoints. @returns Promise settling after assertions. */ async () => {
+    const account = [...server.store.accounts.values()].find(
+      /** Matches the seeded user account by email. @param item Mock account record. @returns True when email matches. */ (
+        item,
+      ) => item.email === 'kimhuu@example.com',
+    );
+    expect(account).toBeDefined();
+    account!.locked = true;
+
+    const before = server.store.otpChallenges.length;
+
+    for (const email of [
+      'unknown@example.com',
+      'mod@example.com',
+      'kimhuu@example.com',
+    ]) {
+      const response = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/password/reset/request`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        },
+      );
+      expect(response.status).toBe(204);
+
+      const confirmInvalidCode = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/password/reset/confirm`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email,
+            code: '12ab',
+            newPassword: 'PumoNew!2026',
+          }),
+        },
+      );
+      expect(confirmInvalidCode.status).toBe(422);
+      const problem = (await confirmInvalidCode.json()) as {
+        errors?: Record<string, string[]>;
+      };
+      expect(problem.errors?.code).toBeDefined();
+    }
+
+    expect(server.store.otpChallenges).toHaveLength(before);
+  });
+
+  it('enforces the OTP request quota for password recovery and invalidates prior reset codes', /** Verifies 3-per-15-minutes reset OTP quota and invalidation of superseded challenges. @returns Promise settling after assertions. */ async () => {
+    /** Sends a password reset OTP request for the seeded user account.
+     * @returns HTTP response promise.
+     */
+    const request = () =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/password/reset/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+        }),
+      });
+
+    expect((await request()).status).toBe(204);
+    const firstChallenge = server.store.otpChallenges.at(-1);
+    expect(firstChallenge?.used).toBe(false);
+
+    expect((await request()).status).toBe(204);
+    expect(firstChallenge?.used).toBe(true);
+
+    expect((await request()).status).toBe(204);
+    const countAfterThree = server.store.otpChallenges.length;
+
+    expect((await request()).status).toBe(204);
+    expect(server.store.otpChallenges).toHaveLength(countAfterThree);
+  });
+
+  it('searches moderator accounts beyond the first 100 results', /** Verifies server-side moderator account search finds matches past the initial 100-row directory cap. @returns Promise settling after assertions. */ async () => {
+    for (let i = 0; i < 105; i++) {
+      const id = `bug04-${i}`;
+      server.store.accounts.set(id, {
+        id,
+        email: `aaa-${String(i).padStart(3, '0')}@example.com`,
+        name: `Search User ${i}`,
+        password: 'PumoDemo!2026',
+        role: 'User',
+        locked: false,
+      });
+    }
+
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+
+    const token = login.snapshot.token;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const initial = await fetch(`${server.baseUrl}/api/v1/mod/accounts`, {
+      headers,
+    });
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toHaveLength(100);
+
+    const result = await fetch(
+      `${server.baseUrl}/api/v1/mod/accounts?query=aaa-104`,
+      { headers },
+    );
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual([
+      expect.objectContaining({
+        email: 'aaa-104@example.com',
+      }),
+    ]);
+
+    const adapterMatches = await gateway.searchModerationAccounts!(
+      token,
+      'aaa-104',
+    );
+    expect(adapterMatches).toEqual([
+      expect.objectContaining({
+        email: 'aaa-104@example.com',
+      }),
+    ]);
   });
 
   it('completes Ledger, Planning, Recurring, Notifications, XePay, Pumi and Partial-Success flows with reload persistence', /** Verifies AC-03 through AC-07, HMAC webhook, idempotency and write-200 + read-500 recovery. @returns Promise settling after assertions. */ async () => {

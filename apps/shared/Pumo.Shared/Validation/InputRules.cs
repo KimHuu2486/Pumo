@@ -18,8 +18,8 @@ public static partial class InputRules
         ["wallet", "cash", "bank", "ewallet", "food", "shopping", "home", "travel", "target"],
         StringComparer.Ordinal);
 
-    public static IValidator<string?> Name { get; } = new RequiredTextValidator(nameof(Name), 100);
-    public static IValidator<string?> Reason { get; } = new RequiredTextValidator(nameof(Reason), 500);
+    public static IValidator<string?> Name { get; } = new RequiredTextValidator(nameof(Name), 100, "Tên");
+    public static IValidator<string?> Reason { get; } = new RequiredTextValidator(nameof(Reason), 500, "Lý do");
     public static IValidator<string?> Email { get; } = new EmailInputValidator();
     public static IValidator<string?> Password { get; } = new PasswordInputValidator();
     public static IValidator<string?> CurrentPassword { get; } = new CurrentPasswordInputValidator();
@@ -58,7 +58,7 @@ public static partial class InputRules
     private static partial Regex HexColorRegex();
 }
 
-public abstract class TextInputValidator(string propertyName) : AbstractValidator<string?>
+public abstract class TextInputValidator(string propertyName, string? displayLabel = null) : AbstractValidator<string?>
 {
     /// <summary>Reports a missing scalar input as a field error instead of FluentValidation's null-model exception.</summary>
     /// <param name="context">The scalar validation request.</param>
@@ -68,13 +68,13 @@ public abstract class TextInputValidator(string propertyName) : AbstractValidato
     {
         if (context.InstanceToValidate is null)
         {
-            result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} không được để trống."));
+            result.Errors.Add(new ValidationFailure(propertyName, $"{displayLabel ?? propertyName} không được để trống."));
             return false;
         }
 
         if (context.InstanceToValidate.Contains('\0'))
         {
-            result.Errors.Add(new ValidationFailure(propertyName, $"{propertyName} chứa ký tự không hợp lệ."));
+            result.Errors.Add(new ValidationFailure(propertyName, $"{displayLabel ?? propertyName} chứa ký tự không hợp lệ."));
             return false;
         }
 
@@ -87,12 +87,12 @@ public sealed class RequiredTextValidator : TextInputValidator
     /// <summary>Builds a required trimmed text rule for a named field.</summary>
     /// <param name="propertyName">The field to report.</param>
     /// <param name="maximumLength">The maximum trimmed length.</param>
-    public RequiredTextValidator(string propertyName, int maximumLength) : base(propertyName)
+    public RequiredTextValidator(string propertyName, int maximumLength, string? displayLabel = null) : base(propertyName, displayLabel)
     {
         RuleFor(value => value).Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage($"{propertyName} không được để trống.")
+            .NotEmpty().WithMessage($"{displayLabel ?? propertyName} không được để trống.")
             .Must(value => value!.Trim().Length <= maximumLength)
-            .WithMessage($"{propertyName} tối đa {maximumLength} ký tự.")
+            .WithMessage($"{displayLabel ?? propertyName} tối đa {maximumLength} ký tự.")
             .OverridePropertyName(propertyName);
     }
 }
@@ -102,7 +102,8 @@ internal sealed class EmailInputValidator : TextInputValidator
     /// <summary>Builds the existing email policy; callers normalize before validation.</summary>
     public EmailInputValidator() : base("Email")
     {
-        RuleFor(value => value).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(254)
+        RuleFor(value => value).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Email không được để trống.")
+            .MaximumLength(254).WithMessage("Email tối đa 254 ký tự.")
             .Must(value => MailAddress.TryCreate(value!, out var address) && address.Address == value &&
                 value!.Count(character => character == '@') == 1 && address.Host.Contains('.'))
             .WithMessage("Email không hợp lệ.").OverridePropertyName("Email");
@@ -112,9 +113,10 @@ internal sealed class EmailInputValidator : TextInputValidator
 internal sealed class PasswordInputValidator : TextInputValidator
 {
     /// <summary>Builds the shared registration, reset and password change policy.</summary>
-    public PasswordInputValidator() : base("Password")
+    public PasswordInputValidator() : base("Password", "Mật khẩu")
     {
-        RuleFor(value => value).Cascade(CascadeMode.Stop).NotEmpty().Length(8, 256)
+        RuleFor(value => value).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Mật khẩu không được để trống.")
+            .Length(8, 256).WithMessage("Mật khẩu phải từ 8 đến 256 ký tự.")
             .Must(value => value!.Any(char.IsUpper) && value.Any(char.IsLower) && value.Any(char.IsDigit) &&
                 value.Any(character => char.IsPunctuation(character) || char.IsSymbol(character)))
             .WithMessage("Mật khẩu cần chữ hoa, chữ thường, số và ký tự đặc biệt.")
@@ -125,6 +127,6 @@ internal sealed class PasswordInputValidator : TextInputValidator
 internal sealed class CurrentPasswordInputValidator : TextInputValidator
 {
     /// <summary>Bounds an existing password without applying the new-password character policy.</summary>
-    public CurrentPasswordInputValidator() : base("CurrentPassword") => RuleFor(value => value)
+    public CurrentPasswordInputValidator() : base("CurrentPassword", "Mật khẩu hiện tại") => RuleFor(value => value)
         .Length(1, 256).WithMessage("Mật khẩu hiện tại không hợp lệ.").OverridePropertyName("CurrentPassword");
 }

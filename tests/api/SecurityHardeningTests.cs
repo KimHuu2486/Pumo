@@ -105,7 +105,29 @@ public sealed class SecurityHardeningTests
         }
 
         public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
-            Task.FromResult(Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed).OrderByDescending(x => x.CreatedAt).FirstOrDefault());
+            Task.FromResult(Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed && !x.DeliveryPending).OrderByDescending(x => x.CreatedAt).FirstOrDefault());
+
+        public Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct)
+        {
+            var current = Challenges.SingleOrDefault(x =>
+                x.Id == challengeId && !x.Consumed && x.DeliveryPending);
+
+            if (current is null)
+                return Task.CompletedTask;
+
+            foreach (var c in Challenges.Where(x =>
+                x.Email == current.Email
+                && x.Purpose == current.Purpose
+                && x.Id != current.Id
+                && !x.Consumed
+                && (!x.DeliveryPending || x.CreatedAt <= current.CreatedAt)))
+            {
+                c.Consume();
+            }
+
+            current.DeliveryPending = false;
+            return Task.CompletedTask;
+        }
 
         public Task AddChallengeAsync(Otp challenge, CancellationToken ct)
         {
@@ -1003,6 +1025,9 @@ public sealed class SecurityHardeningTests
         var history = Assert.Single(await moderation.ModHistoryAsync());
         Assert.True(history.Locked);
         Assert.Equal("Kiểm tra khóa tài khoản", history.Reason);
+        Assert.Equal(mod.Id, history.ModId);
+        Assert.Equal(created.Id, history.UserId);
+
     }
 
     /// <summary>Verifies Production CORS blocks dev localhost ports and spoofed 10.x domain names while allowing configured origins.</summary>

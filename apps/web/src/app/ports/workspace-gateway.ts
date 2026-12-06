@@ -22,6 +22,11 @@ export interface IWorkspaceGateway {
   /** Loads the current session, account profile and ledger/moderation workspace. */
   load(): Promise<WorkspaceSnapshot>;
 
+  searchModerationAccounts?(
+    token: string,
+    query: string,
+  ): Promise<LocalAccount[]>;
+
   /** Executes an authentication, registration, profile or moderation command. */
   dispatchAccount(
     command: AccountCommand,

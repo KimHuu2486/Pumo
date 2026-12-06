@@ -1,5 +1,5 @@
 /** Purpose: Expose only allowlisted moderator directory, activity, alerts and action-history views. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import type {
@@ -15,6 +15,7 @@ import { Modal } from '../../components/Modal';
 import { AccountStatusDialog } from './AccountStatusDialog';
 export interface ModWorkspaceProps {
   data: ModWorkspaceData;
+  searchAccounts?: (query: string) => Promise<ModDirectoryEntry[]>;
   dispatch: AccountDispatch;
   view?: 'users' | 'activity' | 'alerts' | 'actions';
 }
@@ -87,6 +88,7 @@ function ActivityList({
 export function ModWorkspace({
   data,
   dispatch,
+  searchAccounts,
   view = 'users',
 }: ModWorkspaceProps): JSX.Element {
   const [query, setQuery] = useState('');
@@ -101,7 +103,76 @@ export function ModWorkspace({
     null,
   );
   const [selectedAction, setSelectedAction] = useState<ModAction | null>(null);
-  const filteredUsers = data.users.filter(
+  const [searchResult, setSearchResult] = useState<{
+    query: string;
+    source: typeof data.users;
+    users: ModDirectoryEntry[];
+    error: string;
+  } | null>(null);
+
+  const normalizedQuery = query.trim();
+  const remoteSearch = Boolean(
+    searchAccounts && view === 'users' && normalizedQuery,
+  );
+  const currentResult =
+    searchResult?.query === normalizedQuery &&
+    searchResult.source === data.users
+      ? searchResult
+      : null;
+
+  const searching = remoteSearch && !currentResult;
+  const searchError = remoteSearch ? (currentResult?.error ?? '') : '';
+
+  useEffect(
+    /** Debounces server-side moderator account search queries. @returns Cleanup callback cancelling pending timers. */ () => {
+      if (!searchAccounts || view !== 'users' || !normalizedQuery) {
+        return;
+      }
+
+      let cancelled = false;
+
+      const timer = setTimeout(
+        /** Dispatches the debounced server-side account search. @returns No value. */ () => {
+          void searchAccounts(normalizedQuery)
+            .then(
+              /** Stores matching user accounts when the effect is still active. @param users Matching user accounts from server search. @returns No value. */ (
+                users,
+              ) => {
+                if (!cancelled) {
+                  setSearchResult({
+                    query: normalizedQuery,
+                    source: data.users,
+                    users,
+                    error: '',
+                  });
+                }
+              },
+            )
+            .catch(
+              /** Records a fallback search error when server search fails. @returns No value. */ () => {
+                if (!cancelled) {
+                  setSearchResult({
+                    query: normalizedQuery,
+                    source: data.users,
+                    users: [],
+                    error: 'Không thể tìm kiếm tài khoản. Vui lòng thử lại.',
+                  });
+                }
+              },
+            );
+        },
+        300,
+      );
+
+      return /** Cancels the pending debounce timer on query change or unmount. @returns No value. */ () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    },
+    [normalizedQuery, searchAccounts, view, data.users],
+  );
+
+  const localUsers = data.users.filter(
     /** Match user name or address. @param user Safe account metadata. @returns Match flag. */ (
       user,
     ) =>
@@ -109,6 +180,10 @@ export function ModWorkspace({
         .toLocaleLowerCase('vi')
         .includes(query.trim().toLocaleLowerCase('vi')),
   );
+  const filteredUsers = remoteSearch
+    ? (currentResult?.users ?? [])
+    : localUsers;
+
   const selectedEvents = data.activity.filter(
     /** Apply optional user/event filters. @param event Safe event. @returns Keep flag. */ (
       event,
@@ -163,13 +238,22 @@ export function ModWorkspace({
                 onChange={
                   /** Search the directory. @param event Input change. @returns No value. */ (
                     event,
-                  ) => setQuery(event.target.value)
+                  ) => {
+                    if (event.target.value.trim() !== normalizedQuery) {
+                      setSearchResult(null);
+                    }
+                    setQuery(event.target.value);
+                  }
                 }
               />
             </Field>
           </div>
           <div className="phase2-list">
-            {filteredUsers.length ? (
+            {searching ? (
+              <p role="status">Đang tìm kiếm tài khoản…</p>
+            ) : searchError ? (
+              <p role="alert">{searchError}</p>
+            ) : filteredUsers.length ? (
               filteredUsers.map(
                 /** Render public user card. @param user Safe account metadata. @returns Account controls. */ (
                   user,
@@ -388,11 +472,14 @@ export function ModWorkspace({
                           : 'Bỏ qua cảnh báo'}
                     </h2>
                     <p>
-                      {data.users.find(
-                        /** Resolve target name. @param user Public user. @returns Match flag. */ (
-                          user,
-                        ) => user.id === action.targetId,
-                      )?.name ?? action.targetId}
+                      {action.targetName ??
+                        data.users.find(
+                          /** Resolve target name. @param user Public user. @returns Match flag. */ (
+                            user,
+                          ) => user.id === action.targetId,
+                        )?.name ??
+                        action.targetEmail ??
+                        action.targetId}
                       , {time(action.at)}
                     </p>
                     <button
@@ -468,14 +555,22 @@ export function ModWorkspace({
         >
           <dl>
             <dt>Mod thực hiện</dt>
-            <dd>{selectedAction.actorId}</dd>
+            <dd>
+              {[selectedAction.actorName, selectedAction.actorEmail]
+                .filter(Boolean)
+                .join(' — ') || selectedAction.actorId}
+            </dd>
             <dt>User bị tác động</dt>
             <dd>
-              {data.users.find(
-                /** Resolve action target. @param user Public user. @returns Match flag. */ (
-                  user,
-                ) => user.id === selectedAction.targetId,
-              )?.email ?? selectedAction.targetId}
+              {[selectedAction.targetName, selectedAction.targetEmail]
+                .filter(Boolean)
+                .join(' — ') ||
+                data.users.find(
+                  /** Resolve action target. @param user Public user. @returns Match flag. */ (
+                    user,
+                  ) => user.id === selectedAction.targetId,
+                )?.email ||
+                selectedAction.targetId}
             </dd>
             <dt>Loại thao tác</dt>
             <dd>

@@ -769,7 +769,9 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         }
 
         var history = await modClient.GetFromJsonAsync<JsonElement[]>("/api/v1/mod/history");
-        Assert.Contains(history!, h => h.GetProperty("reason").GetString() == "Kiểm tra thu hồi phiên tức thì khi khóa tài khoản");
+        var entry = Assert.Single(history!, h => h.GetProperty("reason").GetString() == "Kiểm tra thu hồi phiên tức thì khi khóa tài khoản");
+        foreach (var field in new[] { "modName", "modEmail", "userName", "userEmail" })
+            Assert.False(string.IsNullOrWhiteSpace(entry.GetProperty(field).GetString()));
     }
 
     /// <summary>Verifies Pumi AI user-intent safety over HTTP: clarifies ambiguous wallets instead of guessing, guards draft confirm/cancel idempotency and grounds comparisons on real PostgreSQL totals.</summary>

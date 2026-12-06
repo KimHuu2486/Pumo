@@ -431,6 +431,7 @@ function GuardedRouteView({
     reload,
     reset,
     dispatchAccount,
+    searchModerationAccounts,
     dispatchFinance,
     dispatchRecurring,
   } = useWorkspace();
@@ -511,6 +512,17 @@ function GuardedRouteView({
           }),
           true,
         );
+      } else if (
+        account &&
+        (path === '/register' ||
+          (account.role === 'mod' &&
+            (path === '/recover' || path === '/recover-password')))
+      ) {
+        navigate(
+          account.role === 'mod' ? '/mod/users' : '/overview',
+          undefined,
+          true,
+        );
       } else if (account && (path === '/login' || path === '/mod-portal')) {
         const desired = query.get('next') ?? '';
         const [destination, search = ''] = desired.split('?');
@@ -524,6 +536,7 @@ function GuardedRouteView({
                 '/login',
                 '/register',
                 '/recover',
+                '/recover-password',
                 '/mod-portal',
                 '/mod/login',
               ].includes(destination));
@@ -662,6 +675,15 @@ function GuardedRouteView({
   }
 
   if (
+    account &&
+    (path === '/register' ||
+      (account.role === 'mod' &&
+        (path === '/recover' || path === '/recover-password')))
+  ) {
+    return <main className="status-page">Đang mở trang…</main>;
+  }
+
+  if (
     publicRoute &&
     (!account || path === '/recover' || path === '/recover-password')
   ) {
@@ -793,6 +815,7 @@ function GuardedRouteView({
           >
             <ModWorkspace
               data={modData}
+              searchAccounts={searchModerationAccounts}
               dispatch={dispatchAccount}
               view={view}
             />

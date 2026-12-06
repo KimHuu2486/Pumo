@@ -34,6 +34,10 @@ export interface ApiActiveSessionDto {
 interface ApiModHistoryDto {
   modId: string;
   userId: string;
+  modName?: string | null;
+  modEmail?: string | null;
+  userName?: string | null;
+  userEmail?: string | null;
   locked: boolean;
   reason: string;
   createdAt: string;
@@ -298,9 +302,26 @@ export async function fetchAvatarBlob(token: string): Promise<Blob | null> {
   return await response.blob();
 }
 
+/** Searches Moderator Portal user accounts by name or email substring.
+ * @param token Session token for the authenticated request.
+ * @param query Search query string.
+ * @returns Matching user accounts.
+ */
+export async function searchModerationAccounts(
+  token: string,
+  query: string,
+): Promise<LocalAccount[]> {
+  const params = new URLSearchParams({ query: query.trim() });
+  const accounts = await api<ApiProfileDto[]>(
+    `${MOD_BASE}/accounts?${params.toString()}`,
+    token,
+  );
+  return accounts.map(mapApiProfile);
+}
+
 /** Loads Moderator Portal user directory and lock/unlock history concurrently.
  * @param token Session token for the authenticated request.
- * @returns Result of the operation.
+ * @returns Moderator directory accounts and lock/unlock history actions.
  */
 export async function fetchModerationDirectory(token: string): Promise<{
   accounts: LocalAccount[];
@@ -321,6 +342,10 @@ export async function fetchModerationDirectory(token: string): Promise<{
         id: `${entry.createdAt}:${index}`,
         actorId: entry.modId,
         targetId: entry.userId,
+        actorName: entry.modName ?? undefined,
+        actorEmail: entry.modEmail ?? undefined,
+        targetName: entry.userName ?? undefined,
+        targetEmail: entry.userEmail ?? undefined,
         type: entry.locked ? ('lock' as const) : ('unlock' as const),
         reason: entry.reason,
         at: entry.createdAt,

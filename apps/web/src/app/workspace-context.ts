@@ -28,6 +28,9 @@ export interface WorkspaceContextValue {
   migrationRaw: string | null;
   reload: () => Promise<void>;
   refreshAfterWrite: () => Promise<void>;
+  searchModerationAccounts?: (
+    query: string,
+  ) => Promise<import('./models/index').LocalAccount[]>;
   clearSession: (rejectedToken?: string) => Promise<void>;
   upgrade: () => Promise<void>;
   dispatchAccount: (command: AccountCommand) => Promise<AccountResult>;
