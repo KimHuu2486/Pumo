@@ -897,4 +897,133 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatchIncomePurpose.StatusCode);
         }
     }
+
+    /// <summary>Verifies Issue #147 (Item 1) on PostgreSQL: undoing or soft-deleting the linked entry of a future occurrence on a Paused/Deleted schedule drops the zombie row without re-arming reminders, while keeping due-today occurrences silent.</summary>
+    [PostgresFact]
+    public async Task PausedOrDeletedSchedule_UndoAndSoftDelete_DropFutureOccurrencesWithoutZombieNotifications_WhileKeepingDueRowSilent()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("recurring-zombie-r3@example.com", "Recurring R3");
+        await using var _ = factory;
+        using var http = client;
+
+        var today = BusinessCalendar.Today(clock);
+        var now = clock.GetUtcNow();
+
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví chính", openingBalanceVnd = 2_000_000L });
+        var walletId = wallet.GetProperty("id").GetGuid();
+        var purpose = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Hóa đơn" });
+        var purposeId = purpose.GetProperty("id").GetGuid();
+
+        async Task<Guid> CreateManualExpenseAsync(string note)
+        {
+            var res = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+            {
+                requestId = Guid.NewGuid(),
+                sourceWalletId = walletId,
+                purposeWalletId = purposeId,
+                isExpense = true,
+                amountVnd = 100_000L,
+                occurredAt = now.AddMinutes(-2),
+                note
+            });
+            return res.GetProperty("id").GetGuid();
+        }
+
+        // 1. Paused schedule: future occurrence confirmed before pause -> DELETE /confirmation drops future occurrence & rolls back nextDueOn
+        var pausedSched = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Lịch tạm dừng R3",
+            expectedAmountVnd = 100_000L,
+            isExpense = true,
+            frequency = "monthly",
+            firstDueOn = today.AddDays(3)
+        });
+        var pausedSchedId = pausedSched.GetProperty("id").GetGuid();
+        using (var gen1 = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen1.StatusCode);
+        }
+
+        var pausedOccId = (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!
+            .Single(o => o.GetProperty("scheduleId").GetGuid() == pausedSchedId)
+            .GetProperty("id").GetGuid();
+        var txPausedId = await CreateManualExpenseAsync("Trả trước kỳ tạm dừng");
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/recurring/occurrences/{pausedOccId}/confirmation", new { transactionId = txPausedId });
+
+        using (var pauseResp = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{pausedSchedId}/status", new { status = "paused" }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, pauseResp.StatusCode);
+        }
+
+        using (var undoPaused = await http.DeleteAsync($"/api/v1/recurring/occurrences/{pausedOccId}/confirmation"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, undoPaused.StatusCode);
+        }
+
+        Assert.DoesNotContain(
+            (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!,
+            o => o.GetProperty("id").GetGuid() == pausedOccId);
+        var pausedScheduleDto = (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/schedules"))!
+            .Single(s => s.GetProperty("id").GetGuid() == pausedSchedId);
+        Assert.Equal(today.AddDays(3).ToString("yyyy-MM-dd"), pausedScheduleDto.GetProperty("nextDueOn").GetString());
+
+        // 2. Deleted schedule: future confirmed occurrence unlinked via soft-delete of tx is removed; due-today occurrence stays preserved without notifications or worker due listing
+        var deletedSched = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Lịch xóa R3",
+            expectedAmountVnd = 100_000L,
+            isExpense = true,
+            frequency = "daily",
+            firstDueOn = today,
+            interval = 2
+        });
+        var deletedSchedId = deletedSched.GetProperty("id").GetGuid();
+        using (var gen2 = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, gen2.StatusCode);
+        }
+
+        var deletedOccs = (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!
+            .Where(o => o.GetProperty("scheduleId").GetGuid() == deletedSchedId)
+            .ToArray();
+        var deletedDueId = deletedOccs.Single(o => o.GetProperty("dueOn").GetString() == today.ToString("yyyy-MM-dd")).GetProperty("id").GetGuid();
+        var deletedFutureId = deletedOccs.Single(o => o.GetProperty("dueOn").GetString() == today.AddDays(2).ToString("yyyy-MM-dd")).GetProperty("id").GetGuid();
+
+        var txDueId = await CreateManualExpenseAsync("Kỳ hôm nay lịch xóa");
+        var txFutureId = await CreateManualExpenseAsync("Kỳ tương lai lịch xóa");
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/recurring/occurrences/{deletedDueId}/confirmation", new { transactionId = txDueId });
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/recurring/occurrences/{deletedFutureId}/confirmation", new { transactionId = txFutureId });
+
+        using (var delSchedResp = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{deletedSchedId}/status", new { status = "deleted" }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, delSchedResp.StatusCode);
+        }
+
+        using (var delFutureTx = await http.DeleteAsync($"/api/v1/ledger/transactions/{txFutureId}"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, delFutureTx.StatusCode);
+        }
+
+        using (var undoDue = await http.DeleteAsync($"/api/v1/recurring/occurrences/{deletedDueId}/confirmation"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, undoDue.StatusCode);
+        }
+
+        var remainingOccs = (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!;
+        Assert.DoesNotContain(remainingOccs, o => o.GetProperty("id").GetGuid() == deletedFutureId);
+        var retainedDue = Assert.Single(remainingOccs, o => o.GetProperty("id").GetGuid() == deletedDueId);
+        Assert.Equal(JsonValueKind.Null, retainedDue.GetProperty("transactionId").ValueKind);
+
+        using (var regen = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, regen.StatusCode);
+        }
+
+        var allNotices = (await http.GetFromJsonAsync<NotificationSummary[]>("/api/v1/notifications"))!;
+        Assert.DoesNotContain(allNotices, n => (n.TargetId == deletedFutureId || n.TargetId == deletedDueId) && n.ConditionActive);
+
+        await using var checkScope = services.CreateAsyncScope();
+        var recurringService = checkScope.ServiceProvider.GetRequiredService<RecurringService>();
+        Assert.DoesNotContain(userId, await recurringService.ListOwnersDueAsync());
+    }
 }

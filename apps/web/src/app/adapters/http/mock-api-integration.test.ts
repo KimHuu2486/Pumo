@@ -3138,4 +3138,262 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       'dismissed',
     );
   });
+
+  it('drops future occurrences when unconfirming/unlinking on paused or deleted schedules and clamps notification pagination', /** Verifies Issue #147 mock parity for zombie future occurrence cleanup and GET /notifications limit/offset clamping. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 1. Notification pagination parity: out-of-range integers clamp [1, 200] & >= 0 while non-integers return 400
+    expect(
+      (
+        await fetch('/api/v1/notifications?limit=500&offset=-5', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch('/api/v1/notifications?limit=0&offset=-1', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch('/api/v1/notifications?limit=abc', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await fetch('/api/v1/notifications?offset=1.5', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(400);
+
+    // 2. Paused schedule: confirming future occurrence, pausing, then DELETE confirmation removes future row and pulls nextDueOn back
+    const pausedRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Mock Paused Future',
+        expectedAmountVnd: 100_000,
+        isExpense: true,
+        frequency: 'monthly',
+        firstDueOn: '2026-11-26',
+      }),
+    });
+    const pausedSchedId = (await pausedRes.json()).id as string;
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    let occurrences = (await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{
+      id: string;
+      scheduleId: string;
+      dueOn: string;
+      transactionId: string | null;
+    }>;
+    const pausedFutureOcc = occurrences.find(
+      /** Finds occurrence for paused schedule test. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === pausedSchedId,
+    )!;
+
+    await fetch(
+      `/api/v1/recurring/occurrences/${pausedFutureOcc.id}/record-and-confirm`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: SEED_IDS.walletCash,
+          purposeWalletId: SEED_IDS.purposeFood,
+          isExpense: true,
+          amountVnd: 100_000,
+          occurredAt: '2026-11-23T09:00:00+07:00',
+          note: 'Trả kỳ tương lai tạm dừng',
+        }),
+      },
+    );
+    await fetch(`/api/v1/recurring/schedules/${pausedSchedId}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    const undoPausedRes = await fetch(
+      `/api/v1/recurring/occurrences/${pausedFutureOcc.id}/confirmation`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
+    );
+    expect(undoPausedRes.status).toBe(204);
+
+    occurrences = await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json();
+    expect(
+      occurrences.some(
+        /** Checks paused future occurrence was removed. @param o Occurrence row. @returns Match flag. */ (
+          o,
+        ) => o.id === pausedFutureOcc.id,
+      ),
+    ).toBe(false);
+    const schedulesAfterUndo = (await (
+      await fetch('/api/v1/recurring/schedules', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ id: string; nextDueOn: string }>;
+    expect(
+      schedulesAfterUndo.find(
+        /** Finds paused schedule. @param s Schedule row. @returns Match flag. */ (
+          s,
+        ) => s.id === pausedSchedId,
+      )?.nextDueOn,
+    ).toBe('2026-11-26');
+
+    // 3. Deleted schedule: unlinking soft-deleted tx drops future occurrence, while due-today occurrence stays preserved without active notifications
+    const deletedRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Mock Deleted Schedule',
+        expectedAmountVnd: 90_000,
+        isExpense: true,
+        frequency: 'daily',
+        interval: 2,
+        firstDueOn: '2026-11-23',
+      }),
+    });
+    const deletedSchedId = (await deletedRes.json()).id as string;
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    occurrences = await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json();
+    const dueOcc = occurrences.find(
+      /** Finds today occurrence on deleted schedule. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === deletedSchedId && o.dueOn === '2026-11-23',
+    )!;
+    const futureOcc = occurrences.find(
+      /** Finds future occurrence on deleted schedule. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === deletedSchedId && o.dueOn === '2026-11-25',
+    )!;
+
+    const txDue = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${dueOcc.id}/record-and-confirm`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            sourceWalletId: SEED_IDS.walletCash,
+            purposeWalletId: SEED_IDS.purposeFood,
+            isExpense: true,
+            amountVnd: 90_000,
+            occurredAt: '2026-11-23T09:10:00+07:00',
+            note: 'Kỳ hôm nay',
+          }),
+        },
+      )
+    ).json();
+    const txFuture = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${futureOcc.id}/record-and-confirm`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            sourceWalletId: SEED_IDS.walletCash,
+            purposeWalletId: SEED_IDS.purposeFood,
+            isExpense: true,
+            amountVnd: 90_000,
+            occurredAt: '2026-11-23T09:15:00+07:00',
+            note: 'Kỳ tương lai',
+          }),
+        },
+      )
+    ).json();
+
+    await fetch(`/api/v1/recurring/schedules/${deletedSchedId}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'deleted' }),
+    });
+    await fetch(`/api/v1/ledger/transactions/${txFuture.transactionId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    await fetch(`/api/v1/ledger/transactions/${txDue.transactionId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    occurrences = await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json();
+    expect(
+      occurrences.some(
+        /** Checks future occurrence on deleted schedule was removed. @param o Occurrence row. @returns Match flag. */ (
+          o,
+        ) => o.id === futureOcc.id,
+      ),
+    ).toBe(false);
+    const preservedDue = occurrences.find(
+      /** Checks today occurrence on deleted schedule was kept intact. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.id === dueOcc.id,
+    );
+    expect(preservedDue?.transactionId).toBeNull();
+
+    const notices = (await (
+      await fetch('/api/v1/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ targetId: string | null; conditionActive: boolean }>;
+    expect(
+      notices.some(
+        /** Verifies no active reminder exists for removed/deleted occurrences. @param n Notification item. @returns Active match flag. */ (
+          n,
+        ) =>
+          (n.targetId === futureOcc.id || n.targetId === dueOcc.id) &&
+          n.conditionActive,
+      ),
+    ).toBe(false);
+  });
 });

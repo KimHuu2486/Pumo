@@ -17,6 +17,7 @@ import {
 import {
   publishOccurrenceReminderIfWithinHorizon,
   recordManualOrGoalEntry,
+  reopenUnlinkedOccurrence,
   syncUnclassifiedNotification,
 } from '../mutations.mjs';
 import { evaluateFinancialNotifications } from '../state.mjs';
@@ -339,8 +340,27 @@ function generateOccurrencesForUser(store, userId) {
     }
   }
 
+  const deletedScheduleIds = new Set(
+    user.schedules
+      .filter(
+        /** Selects deleted schedules excluded from occurrence reminder sweeps.
+         * @param item Schedule record.
+         * @returns Whether schedule is deleted.
+         */
+        (item) => item.status === 'deleted',
+      )
+      .map(
+        /** Extracts deleted schedule ID.
+         * @param item Schedule record.
+         * @returns Schedule ID.
+         */
+        (item) => item.id,
+      ),
+  );
   for (const occ of user.occurrences) {
-    publishOccurrenceReminderIfWithinHorizon(store, userId, occ);
+    if (!deletedScheduleIds.has(occ.scheduleId)) {
+      publishOccurrenceReminderIfWithinHorizon(store, userId, occ);
+    }
   }
 }
 
@@ -501,6 +521,473 @@ function dropOccurrenceRequiredGoalHandler(store, userId, occ) {
   return occ;
 }
 
+/** Lists non-deleted recurring schedules owned by the authenticated user.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @returns Nothing.
+ */
+function listSchedulesHandler(store, req, res) {
+  const auth = requireAuth(store, req, 'User');
+  const active = store.bucket(auth.userId).schedules.filter(
+    /** Excludes permanently deleted schedules.
+     * @param item Schedule record.
+     * @returns Whether schedule is visible.
+     */
+    (item) => item.status !== 'deleted',
+  );
+  sendJson(res, 200, active);
+}
+
+/** Creates a new active recurring schedule without materializing occurrences yet (AC-05).
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @returns Promise resolving when response is written.
+ */
+async function createScheduleHandler(store, req, res) {
+  const auth = requireAuth(store, req, 'User');
+  const user = store.bucket(auth.userId);
+  const today = store.todayDate();
+  const input = parseScheduleInput(await readJsonBody(req), today);
+  validateScheduleReferences(user, input, null);
+  const schedule = {
+    id: crypto.randomUUID(),
+    ...input,
+    nextDueOn: input.firstDueOn,
+    status: 'active',
+  };
+  advanceDueDateToAtLeast(schedule, today);
+  user.schedules.push(schedule);
+  sendJson(res, 201, { id: schedule.id });
+}
+
+/** Transitions a recurring schedule between active, paused, and deleted states.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @param schedule Target schedule record.
+ * @param userId Authenticated owner UUID.
+ * @returns Promise resolving when response is written.
+ */
+async function updateScheduleStatusHandler(store, req, res, schedule, userId) {
+  const body = await readJsonBody(req);
+  if (
+    body.status !== 'active' &&
+    body.status !== 'paused' &&
+    body.status !== 'deleted'
+  ) {
+    throw validationError('status', 'Trạng thái lịch định kỳ không hợp lệ.');
+  }
+  if (schedule.status === body.status) {
+    sendNoContent(res);
+    return;
+  }
+  if (schedule.status === 'deleted') {
+    throw domainError('Lịch đã xóa.');
+  }
+  const today = store.todayDate();
+  schedule.status = body.status;
+  if (body.status === 'active') {
+    advanceDueDateToAtLeast(schedule, today);
+    generateOccurrencesForUser(store, userId);
+  } else {
+    const { earliestRemovedDueOn } = removeFuturePendingOccurrences(
+      store,
+      userId,
+      schedule.id,
+      today,
+    );
+    if (earliestRemovedDueOn !== null) {
+      schedule.nextDueOn = earliestRemovedDueOn;
+    }
+  }
+  sendNoContent(res);
+}
+
+/** Revises recurring schedule parameters and immediately regenerates active 7-day lookahead occurrences.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @param schedule Target schedule record.
+ * @param user Owner mock state bucket.
+ * @param userId Authenticated owner UUID.
+ * @returns Promise resolving when response is written.
+ */
+async function updateScheduleHandler(store, req, res, schedule, user, userId) {
+  if (schedule.status === 'deleted') {
+    throw domainError('Không tìm thấy lịch định kỳ.');
+  }
+  const input = parseScheduleInput(await readJsonBody(req), '1900-01-01');
+  validateScheduleReferences(user, input, schedule.suggestedPurposeId);
+  const today = store.todayDate();
+  const { retainedDates } = removeFuturePendingOccurrences(
+    store,
+    userId,
+    schedule.id,
+    today,
+  );
+
+  schedule.name = input.name;
+  schedule.expectedAmountVnd = input.expectedAmountVnd;
+  schedule.isExpense = input.isExpense;
+  schedule.frequency = input.frequency;
+  schedule.interval = input.interval;
+  schedule.expectedSourceId = input.expectedSourceId;
+  schedule.firstDueOn = input.firstDueOn;
+  schedule.nextDueOn = input.firstDueOn;
+  schedule.suggestedPurposeId = input.suggestedPurposeId;
+  schedule.requiredGoalId = input.requiredGoalId;
+  advanceDueDateToAtLeast(schedule, today);
+  while (retainedDates.has(schedule.nextDueOn)) {
+    schedule.nextDueOn = advanceDueDate(
+      schedule.firstDueOn,
+      schedule.nextDueOn,
+      schedule.frequency,
+      schedule.interval,
+    );
+  }
+  if (schedule.status === 'active') {
+    generateOccurrencesForUser(store, userId);
+  }
+  sendNoContent(res);
+}
+
+/** Dispatches PUT schedule detail or status mutations after validating schedule ownership.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @param scheduleId Target schedule UUID segment.
+ * @param isStatus Whether the route targets `/status`.
+ * @returns Promise resolving when response is written.
+ */
+async function handleScheduleMutation(store, req, res, scheduleId, isStatus) {
+  const auth = requireAuth(store, req, 'User');
+  const user = store.bucket(auth.userId);
+  if (!isUuid(scheduleId)) {
+    throw validationError('id', 'Mã lịch định kỳ không hợp lệ.');
+  }
+  const schedule = user.schedules.find(
+    /** Finds schedule by ID.
+     * @param item Schedule record.
+     * @returns Match flag.
+     */
+    (item) => item.id === scheduleId,
+  );
+  if (!schedule) {
+    throw domainError('Không tìm thấy lịch định kỳ.');
+  }
+  if (isStatus) {
+    await updateScheduleStatusHandler(store, req, res, schedule, auth.userId);
+    return;
+  }
+  await updateScheduleHandler(store, req, res, schedule, user, auth.userId);
+}
+
+/** Lists all unresolved occurrences alongside the newest 200 processed occurrences.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @returns Nothing.
+ */
+function listOccurrencesHandler(store, req, res) {
+  const auth = requireAuth(store, req, 'User');
+  const allOccurrences = store.bucket(auth.userId).occurrences;
+  const unresolved = allOccurrences
+    .filter(
+      /** Retains all unresolved occurrences regardless of age.
+       * @param item Occurrence record.
+       * @returns Whether occurrence is pending.
+       */
+      (item) => !item.isSkipped && !item.transactionId,
+    )
+    .sort(
+      /** Sorts unresolved occurrences newest due date first.
+       * @param a First occurrence.
+       * @param b Second occurrence.
+       * @returns Comparator value.
+       */
+      (a, b) => b.dueOn.localeCompare(a.dueOn),
+    );
+  const processed = allOccurrences
+    .filter(
+      /** Selects confirmed or skipped historical occurrences.
+       * @param item Occurrence record.
+       * @returns Whether occurrence is processed.
+       */
+      (item) => item.isSkipped || Boolean(item.transactionId),
+    )
+    .sort(
+      /** Sorts processed occurrences newest due date first.
+       * @param a First occurrence.
+       * @param b Second occurrence.
+       * @returns Comparator value.
+       */
+      (a, b) => b.dueOn.localeCompare(a.dueOn),
+    )
+    .slice(0, 200);
+  sendJson(res, 200, [...unresolved, ...processed]);
+}
+
+/** Skips a pending occurrence and resolves its reminder notifications.
+ * @param store Mock API store.
+ * @param res Outgoing HTTP response.
+ * @param auth Authenticated user context.
+ * @param occ Target occurrence record.
+ * @returns Nothing.
+ */
+function skipOccurrenceHandler(store, res, auth, occ) {
+  if (occ.transactionId) {
+    throw domainError('Kỳ đã xác nhận không thể bỏ qua.');
+  }
+  occ.isSkipped = true;
+  store.resolveNotifications(auth.userId, 'occurrence', occ.id);
+  sendNoContent(res);
+}
+
+/** Undoes an occurrence confirmation and removes future pending rows on paused or deleted schedules.
+ * @param store Mock API store.
+ * @param res Outgoing HTTP response.
+ * @param auth Authenticated user context.
+ * @param occ Target occurrence record.
+ * @returns Nothing.
+ */
+function undoOccurrenceConfirmationHandler(store, res, auth, occ) {
+  if (occ.isSkipped || !occ.transactionId) {
+    throw domainError('Kỳ chưa được xác nhận.');
+  }
+  reopenUnlinkedOccurrence(store, auth.userId, occ);
+  sendNoContent(res);
+}
+
+/** Confirms a pending occurrence against an existing active-wallet transaction.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @param auth Authenticated user context.
+ * @param user Owner mock state bucket.
+ * @param occ Target occurrence record.
+ * @returns Promise resolving when response is written.
+ */
+async function confirmOccurrenceHandler(store, req, res, auth, user, occ) {
+  const body = await readJsonBody(req);
+  if (!isUuid(body.transactionId)) {
+    throw validationError('transactionId', 'Mã giao dịch không hợp lệ.');
+  }
+  if (
+    body.assignGoalId !== undefined &&
+    body.assignGoalId !== null &&
+    !isUuid(body.assignGoalId)
+  ) {
+    throw validationError('assignGoalId', 'Mục tiêu không hợp lệ.');
+  }
+  // THUC-BUG-02 & THUC-BUG-09: Enforce already-processed state and same-transactionId idempotency BEFORE cross-module mutations.
+  if (occ.isSkipped) {
+    throw domainError('Kỳ đã được xử lý.');
+  }
+  if (occ.transactionId) {
+    if (occ.transactionId === body.transactionId) {
+      sendJson(res, 200, occ);
+      return;
+    }
+    throw domainError('Kỳ đã được xử lý.');
+  }
+
+  const entry = user.entries.find(
+    /** Finds candidate ledger entry.
+     * @param item Ledger entry.
+     * @returns Match flag.
+     */
+    (item) => item.id === body.transactionId && !item.isDeleted,
+  );
+  if (!entry || entry.transferId || entry.isExpense !== occ.isExpense) {
+    throw domainError('Giao dịch không phù hợp với kỳ định kỳ này.');
+  }
+  if (!hasActiveSourceWallet(user, entry.sourceWalletId)) {
+    throw domainError('Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.');
+  }
+  const alreadyLinked = user.occurrences.some(
+    /** Checks whether transaction already confirms another occurrence.
+     * @param item Occurrence record.
+     * @returns Conflict flag.
+     */
+    (item) => item.id !== occ.id && item.transactionId === entry.id,
+  );
+  if (alreadyLinked) {
+    throw domainError('Giao dịch này đã được dùng để xác nhận kỳ khác.');
+  }
+
+  if (occ.requiredGoalId) {
+    if (entry.goalId && entry.goalId !== occ.requiredGoalId) {
+      throw domainError('Giao dịch không thuộc mục tiêu bắt buộc của kỳ.');
+    }
+    if (!entry.goalId) {
+      if (
+        body.assignGoalId === occ.requiredGoalId &&
+        entry.providerEventId &&
+        !entry.isClassified
+      ) {
+        const goal = user.goals.find(
+          /** Finds required savings goal.
+           * @param item Goal record.
+           * @returns Match flag.
+           */
+          (item) => item.id === occ.requiredGoalId && item.status === 'active',
+        );
+        if (!goal) {
+          throw domainError('Mục tiêu bắt buộc của kỳ đã đóng.');
+        }
+        const fromSavedVnd = Math.min(goal.savedVnd, entry.amountVnd);
+        const topupVnd = entry.amountVnd - fromSavedVnd;
+        goal.savedVnd -= fromSavedVnd;
+        goal.spentVnd += entry.amountVnd;
+        entry.goalId = goal.id;
+        entry.purposeWalletId = null;
+        entry.isClassified = true;
+        user.goalExpenses.set(entry.id, {
+          transactionId: entry.id,
+          goalId: goal.id,
+          fromSavedVnd,
+          topupVnd,
+        });
+        syncUnclassifiedNotification(store, auth.userId);
+      } else {
+        throw domainError(
+          'Kỳ định kỳ yêu cầu giao dịch thuộc mục tiêu đã chọn.',
+        );
+      }
+    }
+  }
+
+  occ.transactionId = entry.id;
+  store.resolveNotifications(auth.userId, 'occurrence', occ.id);
+  evaluateFinancialNotifications(store, auth.userId);
+  sendJson(res, 200, occ);
+}
+
+/** Atomically records a manual entry and confirms the target recurring occurrence.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @param auth Authenticated user context.
+ * @param occ Target occurrence record.
+ * @returns Promise resolving when response is written.
+ */
+async function recordAndConfirmOccurrenceHandler(store, req, res, auth, occ) {
+  const body = await readJsonBody(req);
+  if (!isUuid(body.requestId)) {
+    throw validationError('requestId', 'Mã yêu cầu không hợp lệ.');
+  }
+  if (typeof body.isExpense !== 'boolean') {
+    throw validationError('isExpense', 'Loại thu/chi không hợp lệ.');
+  }
+  const fingerprintPayload = {
+    occurrenceId: occ.id,
+    sourceWalletId: body.sourceWalletId,
+    purposeWalletId: body.purposeWalletId ?? null,
+    goalId: body.goalId ?? null,
+    isExpense: body.isExpense,
+    amountVnd: body.amountVnd,
+    occurredAt: body.occurredAt,
+    note: body.note ?? null,
+  };
+  const replay = store.checkIdempotency(
+    auth.userId,
+    `recurring:record:${occ.id}`,
+    body.requestId,
+    fingerprintPayload,
+  );
+  if (replay) {
+    sendJson(res, 200, replay);
+    return;
+  }
+
+  if (occ.isSkipped || occ.transactionId) {
+    throw domainError('Kỳ đã được xử lý.');
+  }
+  if (body.isExpense !== occ.isExpense) {
+    throw domainError('Loại thu/chi không khớp với kỳ định kỳ.');
+  }
+  if (occ.requiredGoalId && body.goalId !== occ.requiredGoalId) {
+    throw domainError('Kỳ định kỳ yêu cầu ghi chi vào đúng mục tiêu bắt buộc.');
+  }
+
+  const { entry } = recordManualOrGoalEntry(store, auth.userId, body);
+  occ.transactionId = entry.id;
+  store.resolveNotifications(auth.userId, 'occurrence', occ.id);
+  store.saveIdempotency(
+    auth.userId,
+    `recurring:record:${occ.id}`,
+    body.requestId,
+    fingerprintPayload,
+    occ,
+  );
+  sendJson(res, 200, occ);
+}
+
+/** Dispatches an occurrence action after validating ownership and occurrence existence.
+ * @param store Mock API store.
+ * @param req Incoming HTTP request.
+ * @param res Outgoing HTTP response.
+ * @param occId Target occurrence UUID segment.
+ * @param action Occurrence sub-resource action name.
+ * @returns Promise resolving to true when handled, or false for unmatched HTTP method.
+ */
+async function handleOccurrenceAction(store, req, res, occId, action) {
+  const method = req.method.toUpperCase();
+  const auth = requireAuth(store, req, 'User');
+  const user = store.bucket(auth.userId);
+  if (!isUuid(occId)) {
+    throw validationError('id', 'Mã kỳ định kỳ không hợp lệ.');
+  }
+  const occ = user.occurrences.find(
+    /** Finds occurrence by ID.
+     * @param item Occurrence record.
+     * @returns Match flag.
+     */
+    (item) => item.id === occId,
+  );
+  if (!occ) {
+    throw domainError('Không tìm thấy kỳ định kỳ.');
+  }
+
+  if (method === 'POST' && action === 'skip') {
+    skipOccurrenceHandler(store, res, auth, occ);
+    return true;
+  }
+  if (method === 'DELETE' && action === 'confirmation') {
+    undoOccurrenceConfirmationHandler(store, res, auth, occ);
+    return true;
+  }
+  if (method === 'PUT' && action === 'confirmation') {
+    await confirmOccurrenceHandler(store, req, res, auth, user, occ);
+    return true;
+  }
+  if (method === 'POST' && action === 'record-and-confirm') {
+    await recordAndConfirmOccurrenceHandler(store, req, res, auth, occ);
+    return true;
+  }
+  if (method === 'POST' && action === 'classify-and-confirm') {
+    const updated = classifyAndConfirmOccurrenceHandler(
+      store,
+      auth.userId,
+      occ,
+      await readJsonBody(req),
+    );
+    sendJson(res, 200, updated);
+    return true;
+  }
+  if (method === 'DELETE' && action === 'required-goal') {
+    sendJson(
+      res,
+      200,
+      dropOccurrenceRequiredGoalHandler(store, auth.userId, occ),
+    );
+    return true;
+  }
+  return false;
+}
+
 /** Routes Recurring bounded-context HTTP endpoints.
  * @param store Mock API store.
  * @param req Incoming HTTP request.
@@ -513,33 +1000,11 @@ export async function handleRecurringRoutes(store, req, res, url) {
   const method = req.method.toUpperCase();
 
   if (method === 'GET' && pathname === '/api/v1/recurring/schedules') {
-    const auth = requireAuth(store, req, 'User');
-    const active = store.bucket(auth.userId).schedules.filter(
-      /** Excludes permanently deleted schedules.
-       * @param item Schedule record.
-       * @returns Whether schedule is visible.
-       */
-      (item) => item.status !== 'deleted',
-    );
-    sendJson(res, 200, active);
+    listSchedulesHandler(store, req, res);
     return true;
   }
-
   if (method === 'POST' && pathname === '/api/v1/recurring/schedules') {
-    const auth = requireAuth(store, req, 'User');
-    const user = store.bucket(auth.userId);
-    const today = store.todayDate();
-    const input = parseScheduleInput(await readJsonBody(req), today);
-    validateScheduleReferences(user, input, null);
-    const schedule = {
-      id: crypto.randomUUID(),
-      ...input,
-      nextDueOn: input.firstDueOn,
-      status: 'active',
-    };
-    advanceDueDateToAtLeast(schedule, today);
-    user.schedules.push(schedule);
-    sendJson(res, 201, { id: schedule.id });
+    await createScheduleHandler(store, req, res);
     return true;
   }
 
@@ -547,99 +1012,13 @@ export async function handleRecurringRoutes(store, req, res, url) {
     /^\/api\/v1\/recurring\/schedules\/([^/]+)(\/status)?$/,
   );
   if (scheduleMatch && method === 'PUT') {
-    const auth = requireAuth(store, req, 'User');
-    const user = store.bucket(auth.userId);
-    const scheduleId = scheduleMatch[1];
-    const isStatus = Boolean(scheduleMatch[2]);
-    if (!isUuid(scheduleId)) {
-      throw validationError('id', 'Mã lịch định kỳ không hợp lệ.');
-    }
-    const schedule = user.schedules.find(
-      /** Finds schedule by ID.
-       * @param item Schedule record.
-       * @returns Match flag.
-       */
-      (item) => item.id === scheduleId,
-    );
-    if (!schedule) {
-      throw domainError('Không tìm thấy lịch định kỳ.');
-    }
-
-    if (isStatus) {
-      const body = await readJsonBody(req);
-      if (
-        body.status !== 'active' &&
-        body.status !== 'paused' &&
-        body.status !== 'deleted'
-      ) {
-        throw validationError(
-          'status',
-          'Trạng thái lịch định kỳ không hợp lệ.',
-        );
-      }
-      if (schedule.status === body.status) {
-        sendNoContent(res);
-        return true;
-      }
-      if (schedule.status === 'deleted') {
-        throw domainError('Lịch đã xóa.');
-      }
-      const today = store.todayDate();
-      schedule.status = body.status;
-      if (body.status === 'active') {
-        advanceDueDateToAtLeast(schedule, today);
-        generateOccurrencesForUser(store, auth.userId);
-      } else {
-        const { earliestRemovedDueOn } = removeFuturePendingOccurrences(
-          store,
-          auth.userId,
-          schedule.id,
-          today,
-        );
-        if (earliestRemovedDueOn !== null) {
-          schedule.nextDueOn = earliestRemovedDueOn;
-        }
-      }
-      sendNoContent(res);
-      return true;
-    }
-
-    if (schedule.status === 'deleted') {
-      throw domainError('Không tìm thấy lịch định kỳ.');
-    }
-    const input = parseScheduleInput(await readJsonBody(req), '1900-01-01');
-    validateScheduleReferences(user, input, schedule.suggestedPurposeId);
-    const today = store.todayDate();
-    const { retainedDates } = removeFuturePendingOccurrences(
+    await handleScheduleMutation(
       store,
-      auth.userId,
-      schedule.id,
-      today,
+      req,
+      res,
+      scheduleMatch[1],
+      Boolean(scheduleMatch[2]),
     );
-
-    schedule.name = input.name;
-    schedule.expectedAmountVnd = input.expectedAmountVnd;
-    schedule.isExpense = input.isExpense;
-    schedule.frequency = input.frequency;
-    schedule.interval = input.interval;
-    schedule.expectedSourceId = input.expectedSourceId;
-    schedule.firstDueOn = input.firstDueOn;
-    schedule.nextDueOn = input.firstDueOn;
-    schedule.suggestedPurposeId = input.suggestedPurposeId;
-    schedule.requiredGoalId = input.requiredGoalId;
-    advanceDueDateToAtLeast(schedule, today);
-    while (retainedDates.has(schedule.nextDueOn)) {
-      schedule.nextDueOn = advanceDueDate(
-        schedule.firstDueOn,
-        schedule.nextDueOn,
-        schedule.frequency,
-        schedule.interval,
-      );
-    }
-    if (schedule.status === 'active') {
-      generateOccurrencesForUser(store, auth.userId);
-    }
-    sendNoContent(res);
     return true;
   }
 
@@ -652,44 +1031,8 @@ export async function handleRecurringRoutes(store, req, res, url) {
     sendNoContent(res);
     return true;
   }
-
   if (method === 'GET' && pathname === '/api/v1/recurring/occurrences') {
-    const auth = requireAuth(store, req, 'User');
-    const allOccurrences = store.bucket(auth.userId).occurrences;
-    const unresolved = allOccurrences
-      .filter(
-        /** Retains all unresolved occurrences regardless of age.
-         * @param item Occurrence record.
-         * @returns Whether occurrence is pending.
-         */
-        (item) => !item.isSkipped && !item.transactionId,
-      )
-      .sort(
-        /** Sorts unresolved occurrences newest due date first.
-         * @param a First occurrence.
-         * @param b Second occurrence.
-         * @returns Comparator value.
-         */
-        (a, b) => b.dueOn.localeCompare(a.dueOn),
-      );
-    const processed = allOccurrences
-      .filter(
-        /** Selects confirmed or skipped historical occurrences.
-         * @param item Occurrence record.
-         * @returns Whether occurrence is processed.
-         */
-        (item) => item.isSkipped || Boolean(item.transactionId),
-      )
-      .sort(
-        /** Sorts processed occurrences newest due date first.
-         * @param a First occurrence.
-         * @param b Second occurrence.
-         * @returns Comparator value.
-         */
-        (a, b) => b.dueOn.localeCompare(a.dueOn),
-      )
-      .slice(0, 200);
-    sendJson(res, 200, [...unresolved, ...processed]);
+    listOccurrencesHandler(store, req, res);
     return true;
   }
 
@@ -697,218 +1040,7 @@ export async function handleRecurringRoutes(store, req, res, url) {
     /^\/api\/v1\/recurring\/occurrences\/([^/]+)\/(skip|confirmation|record-and-confirm|classify-and-confirm|required-goal)$/,
   );
   if (occMatch) {
-    const auth = requireAuth(store, req, 'User');
-    const user = store.bucket(auth.userId);
-    const occId = occMatch[1];
-    const action = occMatch[2];
-    if (!isUuid(occId)) {
-      throw validationError('id', 'Mã kỳ định kỳ không hợp lệ.');
-    }
-    const occ = user.occurrences.find(
-      /** Finds occurrence by ID.
-       * @param item Occurrence record.
-       * @returns Match flag.
-       */
-      (item) => item.id === occId,
-    );
-    if (!occ) {
-      throw domainError('Không tìm thấy kỳ định kỳ.');
-    }
-
-    if (method === 'POST' && action === 'skip') {
-      if (occ.transactionId) {
-        throw domainError('Kỳ đã xác nhận không thể bỏ qua.');
-      }
-      occ.isSkipped = true;
-      store.resolveNotifications(auth.userId, 'occurrence', occ.id);
-      sendNoContent(res);
-      return true;
-    }
-
-    if (method === 'DELETE' && action === 'confirmation') {
-      if (occ.isSkipped || !occ.transactionId) {
-        throw domainError('Kỳ chưa được xác nhận.');
-      }
-      occ.transactionId = null;
-      publishOccurrenceReminderIfWithinHorizon(store, auth.userId, occ);
-      sendNoContent(res);
-      return true;
-    }
-
-    if (method === 'PUT' && action === 'confirmation') {
-      const body = await readJsonBody(req);
-      if (!isUuid(body.transactionId)) {
-        throw validationError('transactionId', 'Mã giao dịch không hợp lệ.');
-      }
-      if (
-        body.assignGoalId !== undefined &&
-        body.assignGoalId !== null &&
-        !isUuid(body.assignGoalId)
-      ) {
-        throw validationError('assignGoalId', 'Mục tiêu không hợp lệ.');
-      }
-      // THUC-BUG-02 & THUC-BUG-09: Enforce already-processed state and same-transactionId idempotency BEFORE cross-module mutations.
-      if (occ.isSkipped) {
-        throw domainError('Kỳ đã được xử lý.');
-      }
-      if (occ.transactionId) {
-        if (occ.transactionId === body.transactionId) {
-          sendJson(res, 200, occ);
-          return true;
-        }
-        throw domainError('Kỳ đã được xử lý.');
-      }
-
-      const entry = user.entries.find(
-        /** Finds candidate ledger entry.
-         * @param item Ledger entry.
-         * @returns Match flag.
-         */
-        (item) => item.id === body.transactionId && !item.isDeleted,
-      );
-      if (!entry || entry.transferId || entry.isExpense !== occ.isExpense) {
-        throw domainError('Giao dịch không phù hợp với kỳ định kỳ này.');
-      }
-      if (!hasActiveSourceWallet(user, entry.sourceWalletId)) {
-        throw domainError('Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.');
-      }
-      const alreadyLinked = user.occurrences.some(
-        /** Checks whether transaction already confirms another occurrence.
-         * @param item Occurrence record.
-         * @returns Conflict flag.
-         */
-        (item) => item.id !== occ.id && item.transactionId === entry.id,
-      );
-      if (alreadyLinked) {
-        throw domainError('Giao dịch này đã được dùng để xác nhận kỳ khác.');
-      }
-
-      if (occ.requiredGoalId) {
-        if (entry.goalId && entry.goalId !== occ.requiredGoalId) {
-          throw domainError('Giao dịch không thuộc mục tiêu bắt buộc của kỳ.');
-        }
-        if (!entry.goalId) {
-          if (
-            body.assignGoalId === occ.requiredGoalId &&
-            entry.providerEventId &&
-            !entry.isClassified
-          ) {
-            const goal = user.goals.find(
-              /** Finds required savings goal.
-               * @param item Goal record.
-               * @returns Match flag.
-               */
-              (item) =>
-                item.id === occ.requiredGoalId && item.status === 'active',
-            );
-            if (!goal) {
-              throw domainError('Mục tiêu bắt buộc của kỳ đã đóng.');
-            }
-            const fromSavedVnd = Math.min(goal.savedVnd, entry.amountVnd);
-            const topupVnd = entry.amountVnd - fromSavedVnd;
-            goal.savedVnd -= fromSavedVnd;
-            goal.spentVnd += entry.amountVnd;
-            entry.goalId = goal.id;
-            entry.purposeWalletId = null;
-            entry.isClassified = true;
-            user.goalExpenses.set(entry.id, {
-              transactionId: entry.id,
-              goalId: goal.id,
-              fromSavedVnd,
-              topupVnd,
-            });
-            syncUnclassifiedNotification(store, auth.userId);
-          } else {
-            throw domainError(
-              'Kỳ định kỳ yêu cầu giao dịch thuộc mục tiêu đã chọn.',
-            );
-          }
-        }
-      }
-
-      occ.transactionId = entry.id;
-      store.resolveNotifications(auth.userId, 'occurrence', occ.id);
-      evaluateFinancialNotifications(store, auth.userId);
-      sendJson(res, 200, occ);
-      return true;
-    }
-
-    if (method === 'POST' && action === 'record-and-confirm') {
-      const body = await readJsonBody(req);
-      if (!isUuid(body.requestId)) {
-        throw validationError('requestId', 'Mã yêu cầu không hợp lệ.');
-      }
-      if (typeof body.isExpense !== 'boolean') {
-        throw validationError('isExpense', 'Loại thu/chi không hợp lệ.');
-      }
-      const fingerprintPayload = {
-        occurrenceId: occ.id,
-        sourceWalletId: body.sourceWalletId,
-        purposeWalletId: body.purposeWalletId ?? null,
-        goalId: body.goalId ?? null,
-        isExpense: body.isExpense,
-        amountVnd: body.amountVnd,
-        occurredAt: body.occurredAt,
-        note: body.note ?? null,
-      };
-      const replay = store.checkIdempotency(
-        auth.userId,
-        `recurring:record:${occ.id}`,
-        body.requestId,
-        fingerprintPayload,
-      );
-      if (replay) {
-        sendJson(res, 200, replay);
-        return true;
-      }
-
-      if (occ.isSkipped || occ.transactionId) {
-        throw domainError('Kỳ đã được xử lý.');
-      }
-      if (body.isExpense !== occ.isExpense) {
-        throw domainError('Loại thu/chi không khớp với kỳ định kỳ.');
-      }
-      if (occ.requiredGoalId && body.goalId !== occ.requiredGoalId) {
-        throw domainError(
-          'Kỳ định kỳ yêu cầu ghi chi vào đúng mục tiêu bắt buộc.',
-        );
-      }
-
-      const { entry } = recordManualOrGoalEntry(store, auth.userId, body);
-      occ.transactionId = entry.id;
-      store.resolveNotifications(auth.userId, 'occurrence', occ.id);
-      store.saveIdempotency(
-        auth.userId,
-        `recurring:record:${occ.id}`,
-        body.requestId,
-        fingerprintPayload,
-        occ,
-      );
-      sendJson(res, 200, occ);
-      return true;
-    }
-
-    if (method === 'POST' && action === 'classify-and-confirm') {
-      const body = await readJsonBody(req);
-      const updated = classifyAndConfirmOccurrenceHandler(
-        store,
-        auth.userId,
-        occ,
-        body,
-      );
-      sendJson(res, 200, updated);
-      return true;
-    }
-
-    if (method === 'DELETE' && action === 'required-goal') {
-      const updated = dropOccurrenceRequiredGoalHandler(
-        store,
-        auth.userId,
-        occ,
-      );
-      sendJson(res, 200, updated);
-      return true;
-    }
+    return handleOccurrenceAction(store, req, res, occMatch[1], occMatch[2]);
   }
 
   return false;

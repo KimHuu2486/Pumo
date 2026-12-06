@@ -475,6 +475,66 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
     ).toBe('generate-occurrences');
   });
 
+  it('calls occurrences/generate only on POST createSchedule and skips it on PUT updateSchedule', /** Verifies AC-05 2-step generation on POST while avoiding redundant generate calls on PUT schedule updates. @returns Promise settling after assertions. */ async () => {
+    const calls = mockFetch(
+      /** Returns 201 for POST schedules and 204 for PUT/generate. @param url Request URL. @param init Request options. @returns Mock HTTP response. */ (
+        url,
+        init,
+      ) => {
+        if (url.endsWith('/schedules') && init?.method === 'POST') {
+          return new Response(JSON.stringify({ id: 'sched-created' }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(null, { status: 204 });
+      },
+    );
+    const ledger = createEmptyLedger(TEST_ACCOUNT, '2026-11-11T10:00:00+07:00');
+    const newSchedule = {
+      id: 'sched-existing',
+      name: 'Tiền mạng',
+      kind: 'expense' as const,
+      amount: 220_000,
+      sourceId: '',
+      targetType: 'none' as const,
+      startDate: '2026-11-11',
+      nextDueDate: '2026-11-11',
+      unit: 'month' as const,
+      interval: 1,
+      status: 'active' as const,
+    };
+
+    await sendRecurringCommand('jwt', ledger, {
+      type: 'saveSchedule',
+      schedule: newSchedule,
+    });
+    expect(
+      calls.map(
+        /** Formats recorded HTTP call for assertion. @param c Recorded call entry. @returns Method and URL string. */ (
+          c,
+        ) => `${c.method} ${c.url}`,
+      ),
+    ).toEqual([
+      'POST /api/v1/recurring/schedules',
+      'POST /api/v1/recurring/occurrences/generate',
+    ]);
+
+    calls.length = 0;
+    await sendRecurringCommand(
+      'jwt',
+      { ...ledger, schedules: [newSchedule] },
+      { type: 'saveSchedule', schedule: { ...newSchedule, amount: 250_000 } },
+    );
+    expect(
+      calls.map(
+        /** Formats recorded HTTP call for assertion. @param c Recorded call entry. @returns Method and URL string. */ (
+          c,
+        ) => `${c.method} ${c.url}`,
+      ),
+    ).toEqual(['PUT /api/v1/recurring/schedules/sched-existing']);
+  });
+
   it('calls Pumi assistant query, comparison and receipt upload endpoints with multipart/json payloads', /** Verifies U501-U506 assistant & receipt HTTP adapter calls. @returns Promise that settles when assertions finish. */ async () => {
     const calls = mockFetch(
       /** Returns scripted Pumi assistant & receipt DTOs by path. @param url Request URL. @returns Mock HTTP response. */ (

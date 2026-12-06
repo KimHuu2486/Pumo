@@ -12,6 +12,7 @@ namespace Pumo.Api.Startup;
 public static class ProxyAndRateLimitExtensions
 {
     private const int MaxTrackedBuckets = 10_000;
+    private const int MaxLoggedRejectionsPerMinute = 5;
 
     private static readonly string[] DefaultInternalProxyCidrs =
     [
@@ -111,7 +112,7 @@ public static class ProxyAndRateLimitExtensions
             ?? (isDevelopment ? 1000 : 60);
         var avatarWriteRateLimit = configuration.GetValue<int?>("Security:AvatarWriteRateLimitPerMinute")
             ?? (isDevelopment ? 200 : 10);
-        var authTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "overflow");
+        var rejectionLogTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "rejection-log-overflow");
 
         services.AddRateLimiter(options =>
         {
@@ -119,7 +120,13 @@ public static class ProxyAndRateLimitExtensions
             options.OnRejected = async (context, ct) =>
             {
                 context.HttpContext.Response.Headers.RetryAfter = "60";
-                await global::Pumo.Identity.Api.ActivityLog.RecordRateLimitedAsync(context.HttpContext);
+                var userSubject = context.HttpContext.User.FindFirst("sub")?.Value;
+                if (!string.IsNullOrWhiteSpace(userSubject) &&
+                    rejectionLogTracker.TryConsumeQuota(userSubject, MaxLoggedRejectionsPerMinute))
+                {
+                    await global::Pumo.Identity.Api.ActivityLog.RecordRateLimitedAsync(context.HttpContext);
+                }
+
                 await context.HttpContext.Response.WriteAsJsonAsync(
                     new
                     {
@@ -131,41 +138,41 @@ public static class ProxyAndRateLimitExtensions
                     contentType: "application/problem+json; charset=utf-8",
                     cancellationToken: ct);
             };
-            options.AddPolicy("auth", context =>
-            {
-                var partitionKey = authTracker.Resolve(ResolveClientIpPartitionKey(context));
-                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = Math.Max(1, authRateLimit),
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                    AutoReplenishment = true
-                });
-            });
+            AddFixedWindowPolicy(options, "auth", authRateLimit, ResolveClientIpPartitionKey);
             AddPerAccountPolicy(options, "authenticated-api", authenticatedApiRateLimit);
             AddPerAccountPolicy(options, "pumi-ai", pumiRateLimit);
             AddPerAccountPolicy(options, "avatar-read", avatarReadRateLimit);
             AddPerAccountPolicy(options, "avatar-write", avatarWriteRateLimit);
-            AddPerAccountPolicy(options, "sepay-webhook", configuration.GetValue<int?>("Security:SePayWebhookRateLimitPerMinute") ?? 120);
+            AddFixedWindowPolicy(
+                options,
+                "sepay-webhook",
+                configuration.GetValue<int?>("Security:SePayWebhookRateLimitPerMinute") ?? 120,
+                context => $"ip:{ResolveClientIpPartitionKey(context)}:u:{context.Request.RouteValues["userId"]}");
         });
 
         return services;
     }
 
     // Authenticated routes are limited per JWT subject so accounts behind one NAT do not share a budget.
-    private static void AddPerAccountPolicy(RateLimiterOptions options, string policyName, int permitLimit)
+    private static void AddPerAccountPolicy(RateLimiterOptions options, string policyName, int permitLimit) =>
+        AddFixedWindowPolicy(options, policyName, permitLimit, context =>
+        {
+            var userSubject = context.User.FindFirst("sub")?.Value;
+            return !string.IsNullOrWhiteSpace(userSubject)
+                ? $"sub:{userSubject}"
+                : $"ip:{ResolveClientIpPartitionKey(context)}";
+        });
+
+    private static void AddFixedWindowPolicy(
+        RateLimiterOptions options,
+        string policyName,
+        int permitLimit,
+        Func<HttpContext, string> keySelector)
     {
         var tracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, $"{policyName}-overflow");
         options.AddPolicy(policyName, context =>
         {
-            var userSubject = context.User.FindFirst("sub")?.Value;
-            var candidateKey = policyName == "sepay-webhook"
-                ? $"ip:{ResolveClientIpPartitionKey(context)}:u:{context.Request.RouteValues["userId"]}"
-                : !string.IsNullOrWhiteSpace(userSubject)
-                    ? $"sub:{userSubject}"
-                    : $"ip:{ResolveClientIpPartitionKey(context)}";
-            var partitionKey = tracker.Resolve(candidateKey);
-
+            var partitionKey = tracker.Resolve(keySelector(context));
             return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = Math.Max(1, permitLimit),
@@ -179,25 +186,13 @@ public static class ProxyAndRateLimitExtensions
     private sealed class BoundedWindowPartitionTracker(int maxBuckets, string overflowKey)
     {
         private readonly Lock _windowLock = new();
-        private readonly ConcurrentDictionary<string, byte> _buckets = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, int> _buckets = new(StringComparer.Ordinal);
         private long _currentWindow = Environment.TickCount64 / 60_000;
         private int _bucketCount;
 
         public string Resolve(string candidateKey)
         {
-            var nowWindow = Environment.TickCount64 / 60_000;
-            if (nowWindow > Volatile.Read(ref _currentWindow))
-            {
-                lock (_windowLock)
-                {
-                    if (nowWindow > _currentWindow)
-                    {
-                        _buckets.Clear();
-                        Volatile.Write(ref _bucketCount, 0);
-                        Volatile.Write(ref _currentWindow, nowWindow);
-                    }
-                }
-            }
+            RotateWindowIfNeeded();
 
             if (_buckets.ContainsKey(candidateKey))
             {
@@ -215,6 +210,46 @@ public static class ProxyAndRateLimitExtensions
             }
 
             return candidateKey;
+        }
+
+        public bool TryConsumeQuota(string key, int limit)
+        {
+            RotateWindowIfNeeded();
+
+            var bucketKey = _buckets.ContainsKey(key) || Volatile.Read(ref _bucketCount) < maxBuckets
+                ? key
+                : overflowKey;
+
+            if (_buckets.TryAdd(bucketKey, 1))
+            {
+                Interlocked.Increment(ref _bucketCount);
+                return 1 <= limit;
+            }
+
+            var count = _buckets.AddOrUpdate(
+                bucketKey,
+                1,
+                (_, current) => current > limit ? current : current + 1);
+            return count <= limit;
+        }
+
+        private void RotateWindowIfNeeded()
+        {
+            var nowWindow = Environment.TickCount64 / 60_000;
+            if (nowWindow <= Volatile.Read(ref _currentWindow))
+            {
+                return;
+            }
+
+            lock (_windowLock)
+            {
+                if (nowWindow > _currentWindow)
+                {
+                    _buckets.Clear();
+                    Volatile.Write(ref _bucketCount, 0);
+                    Volatile.Write(ref _currentWindow, nowWindow);
+                }
+            }
         }
     }
 

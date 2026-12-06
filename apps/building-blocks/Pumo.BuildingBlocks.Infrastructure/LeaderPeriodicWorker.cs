@@ -20,9 +20,6 @@ public abstract class LeaderPeriodicWorker(
     /// <summary>Clock driving both periodic ticks and business timestamps.</summary>
     protected TimeProvider Clock { get; } = clock ?? throw new ArgumentNullException(nameof(clock));
 
-    /// <summary>Returns whether the current tick is eligible to attempt acquiring the leader lock.</summary>
-    protected virtual ValueTask<bool> ShouldRunSweepAsync(CancellationToken stoppingToken) => ValueTask.FromResult(true);
-
     /// <summary>Executes one leader-locked sweep using the supplied scoped service provider.</summary>
     protected abstract Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken);
 
@@ -62,11 +59,6 @@ public abstract class LeaderPeriodicWorker(
             {
                 try
                 {
-                    if (!await ShouldRunSweepAsync(stoppingToken))
-                    {
-                        continue;
-                    }
-
                     await using var lease = await leaderLock.TryAcquireAsync(lockName, stoppingToken);
                     if (lease is null)
                     {
