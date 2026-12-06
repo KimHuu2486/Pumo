@@ -534,7 +534,7 @@ public sealed class OccurrenceWorkflow(
 
             if (!await ledgerQueries.OwnsSourceWalletAsync(ownerId, entry.SourceWalletId, token))
             {
-                throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ.");
+                throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.");
             }
 
             var effectiveGoalId = assignGoalId ?? entry.GoalId;
@@ -601,6 +601,7 @@ public sealed class OccurrenceWorkflow(
                     }
                     catch (DomainRuleException)
                     {
+                        // Giao dịch đã bị xóa mềm hoặc không còn thuộc chủ sổ thì coi như không idempotent và rơi xuống trả 422.
                     }
                 }
 
@@ -624,7 +625,7 @@ public sealed class OccurrenceWorkflow(
 
             if (!await ledgerQueries.OwnsSourceWalletAsync(ownerId, entry.SourceWalletId, token))
             {
-                throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ.");
+                throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.");
             }
 
             if (entry.ProviderEventId is null || entry.IsClassified || entry.TransferId.HasValue ||

@@ -431,7 +431,7 @@ function classifyAndConfirmOccurrenceHandler(store, userId, occ, body) {
     throw domainError('Giao dịch không phù hợp để phân loại cho kỳ này.');
   }
   if (!hasActiveSourceWallet(user, entry.sourceWalletId)) {
-    throw domainError('Giao dịch thuộc ví đã lưu trữ.');
+    throw domainError('Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.');
   }
   const alreadyLinked = user.occurrences.some(
     /** Checks whether transaction already confirms another occurrence.
@@ -770,7 +770,7 @@ export async function handleRecurringRoutes(store, req, res, url) {
         throw domainError('Giao dịch không phù hợp với kỳ định kỳ này.');
       }
       if (!hasActiveSourceWallet(user, entry.sourceWalletId)) {
-        throw domainError('Giao dịch thuộc ví đã lưu trữ.');
+        throw domainError('Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.');
       }
       const alreadyLinked = user.occurrences.some(
         /** Checks whether transaction already confirms another occurrence.
