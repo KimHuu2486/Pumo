@@ -2463,4 +2463,201 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     const closedDropBody = await closedDropRes.json();
     expect(closedDropBody.requiredGoalId).toBeNull();
   });
+
+  it('records sanitized User activity events, excludes Mod actions, supports server-side activity filtering and resolves alerts', /** Verifies FR-1-12 and FR-1-13 parity on Mock HTTP server and HTTP workspace gateway. @returns Promise settling after assertions. */ async () => {
+    server.store.googleClientId = 'mock-google-client-id';
+    server.store.googleTokens.set('google-cred-kimhuu', {
+      subject: 'google-sub-kimhuu',
+      email: 'kimhuu@example.com',
+      name: 'Kim Hữu',
+      emailVerified: true,
+      authoritative: true,
+    });
+
+    const userGateway = createHttpWorkspaceGateway();
+    const guest = await userGateway.load();
+
+    // Moderator actions (login, profile update, logout) must NEVER pollute userActivities
+    const modGateway = createHttpWorkspaceGateway();
+    const modLogin = await modGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+    const modRenamed = await modGateway.dispatchAccount(
+      { type: 'account.updateProfile', name: 'Mod Kiểm Duyệt' },
+      modLogin.snapshot,
+    );
+    await modGateway.dispatchAccount(
+      { type: 'account.logout', scope: 'current' },
+      modRenamed.snapshot,
+    );
+    expect(server.store.userActivities).toHaveLength(0);
+
+    // User Google sign-in + profile update + password change + password reset + 5 failed logins
+    const googleSignedIn = await userGateway.dispatchAccount(
+      {
+        type: 'account.google',
+        credential: 'google-cred-kimhuu',
+        email: 'kimhuu@example.com',
+        outcome: 'confirm',
+      },
+      guest,
+    );
+    const userId = googleSignedIn.snapshot.account!.id;
+
+    const profileUpdated = await userGateway.dispatchAccount(
+      { type: 'account.updateProfile', name: 'Kim Hữu Mới' },
+      googleSignedIn.snapshot,
+    );
+    const loggedOut = await userGateway.dispatchAccount(
+      { type: 'account.logout', scope: 'current' },
+      profileUpdated.snapshot,
+    );
+    const reloggedIn = await userGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      loggedOut.snapshot,
+    );
+    await userGateway.dispatchAccount(
+      {
+        type: 'account.changePassword',
+        currentPassword: 'PumoDemo!2026',
+        password: 'PumoChanged!2026',
+      },
+      reloggedIn.snapshot,
+    );
+
+    // Request and confirm password reset via OTP
+    await nativeFetch(
+      `${server.baseUrl}/api/v1/identity/password/reset/request`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'kimhuu@example.com' }),
+      },
+    );
+    const resetCode = server.store.otpChallenges.at(-1)!.code;
+    const resetConfirm = await nativeFetch(
+      `${server.baseUrl}/api/v1/identity/password/reset/confirm`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+          code: resetCode,
+          newPassword: 'PumoReset!2026',
+        }),
+      },
+    );
+    expect(resetConfirm.status).toBe(200);
+
+    // 5 failed logins generate 1 coalesced pending repeated-login-failure alert
+    for (let i = 0; i < 5; i++) {
+      const failRes = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/login`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: 'kimhuu@example.com',
+            password: 'WrongPassword!2026',
+            moderator: false,
+          }),
+        },
+      );
+      expect(failRes.status).toBe(401);
+    }
+
+    // Push 105 newer synthetic rate-limited events for another user so userId's password-reset falls outside top 100
+    const otherUserId = crypto.randomUUID();
+    for (let i = 0; i < 105; i++) {
+      server.store.userActivities.unshift({
+        id: crypto.randomUUID(),
+        accountId: otherUserId,
+        event: 'rate-limited',
+        category: 'security',
+        occurredAt: server.store.nowIso(),
+        device: 'Trình duyệt Web',
+        ipAddress: 'unknown',
+      });
+    }
+
+    const modSession = await modGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+    expect(modSession.snapshot.state?.identities.activity).toHaveLength(100);
+    expect(modSession.snapshot.state?.identities.activity[0]?.event).toBe(
+      'rate-limited',
+    );
+
+    // Server-side activity filtering retrieves userId's password-reset and profile-update beyond top 100
+    const filteredReset = await modGateway.searchModerationActivity!(
+      modSession.snapshot.token,
+      userId,
+      'password-reset',
+    );
+    expect(filteredReset).toHaveLength(1);
+    expect(filteredReset[0]?.address.length).toBeGreaterThan(0);
+
+    const allForUser = await modGateway.searchModerationActivity!(
+      modSession.snapshot.token,
+      userId,
+    );
+    expect(
+      allForUser.map(
+        /** Extracts event kind from activity entry. @param item Activity record. @returns Event kind. */ (
+          item,
+        ) => item.event,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'login-success',
+        'profile-update',
+        'password-change',
+        'logout',
+        'password-reset',
+        'login-failure',
+      ]),
+    );
+
+    // Resolve pending alert with dismiss and mandatory reason (up to 500 chars)
+    const alerts = modSession.snapshot.state?.identities.alerts ?? [];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      accountId: userId,
+      type: 'repeated-login-failure',
+      count: 5,
+      status: 'pending',
+    });
+
+    const resolved = await modGateway.dispatchAccount(
+      {
+        type: 'account.resolveAlert',
+        alertId: alerts[0]!.id,
+        decision: 'dismiss',
+        reason: 'Người dùng quên mật khẩu, đã xác minh qua kênh hỗ trợ.',
+      },
+      modSession.snapshot,
+    );
+    expect(resolved.result.error).toBeUndefined();
+    expect(resolved.result.message).toContain('bỏ qua cảnh báo');
+    expect(resolved.snapshot.state?.identities.alerts[0]?.status).toBe(
+      'dismissed',
+    );
+  });
 });

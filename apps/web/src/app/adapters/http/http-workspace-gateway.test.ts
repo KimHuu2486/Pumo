@@ -870,7 +870,12 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
               { status: 200, headers: { 'Content-Type': 'application/json' } },
             );
           }
-          if (url === '/api/v1/mod/accounts' || url === '/api/v1/mod/history') {
+          if (
+            url === '/api/v1/mod/accounts' ||
+            url === '/api/v1/mod/history' ||
+            url === '/api/v1/mod/activity' ||
+            url === '/api/v1/mod/alerts'
+          ) {
             return new Response('[]', {
               status: 200,
               headers: { 'Content-Type': 'application/json' },

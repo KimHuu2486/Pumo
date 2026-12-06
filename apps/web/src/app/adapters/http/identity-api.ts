@@ -1,6 +1,11 @@
 /** Purpose: Encapsulate Identity & Moderation bounded-context HTTP API calls. */
 import { api, ApiError } from '../../data/api-client';
-import type { LocalAccount, ModAction } from '../../models/index';
+import type {
+  AccountActivity,
+  AccountAlert,
+  LocalAccount,
+  ModAction,
+} from '../../models/index';
 import { detectDeviceLabel } from '../../platform/device-label';
 import { resolveApiUrl } from '../../platform/runtime';
 
@@ -326,14 +331,20 @@ export async function searchModerationAccounts(
 export async function fetchModerationDirectory(token: string): Promise<{
   accounts: LocalAccount[];
   actions: ModAction[];
+  activity: AccountActivity[];
+  alerts: AccountAlert[];
 }> {
-  const [accounts, history] = await Promise.all([
+  const [accounts, history, activity, alerts] = await Promise.all([
     api<ApiProfileDto[]>(`${MOD_BASE}/accounts`, token),
     api<ApiModHistoryDto[]>(`${MOD_BASE}/history`, token),
+    fetchModerationActivity(token),
+    fetchModerationAlerts(token),
   ]);
 
   return {
     accounts: accounts.map(mapApiProfile),
+    activity,
+    alerts,
     actions: history.map(
       /** Transforms one element for the caller. @param entry Ledger entry. @param index Zero-based position in the input array. @returns Transformed element. */ (
         entry,
@@ -371,4 +382,117 @@ export function setModerationAccountLock(
     locked,
     reason,
   });
+}
+
+export interface ApiUserActivityDto {
+  id: string;
+  accountId: string;
+  event: AccountActivity['event'];
+  category: AccountActivity['category'];
+  occurredAt: string;
+  device: string;
+  ipAddress: string;
+}
+
+export interface ApiModAlertDto {
+  id: string;
+  accountId: string;
+  kind: AccountAlert['type'];
+  count: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  status: AccountAlert['status'];
+  resolvedByModId?: string | null;
+  resolutionReason?: string | null;
+  resolvedAt?: string | null;
+}
+
+/** Fetches sanitized user activity logs for the Moderator Portal (FR-1-12 / U109).
+ * @param token Moderator JWT session token.
+ * @param userId Optional target User ID filter.
+ * @param eventKind Optional event kind filter.
+ * @returns Sanitized activity list mapped to frontend models.
+ */
+export async function fetchModerationActivity(
+  token: string,
+  userId?: string,
+  eventKind?: AccountActivity['event'],
+): Promise<AccountActivity[]> {
+  const params = new URLSearchParams();
+  if (userId) params.set('userId', userId);
+  if (eventKind) params.set('eventKind', eventKind);
+  const query = params.size > 0 ? `?${params.toString()}` : '';
+  const rows = await api<ApiUserActivityDto[]>(
+    `${MOD_BASE}/activity${query}`,
+    token,
+  );
+  return rows.map(
+    /** Maps one API activity DTO to the frontend AccountActivity model.
+     * @param row Sanitized server activity record.
+     * @returns Mapped AccountActivity entry.
+     */
+    (row) => ({
+      id: row.id,
+      accountId: row.accountId,
+      event: row.event,
+      category: row.category,
+      at: row.occurredAt,
+      device: row.device,
+      address: row.ipAddress,
+    }),
+  );
+}
+
+/** Fetches aggregated security anomaly alerts for the Moderator Portal (FR-1-13 / U110).
+ * @param token Moderator JWT session token.
+ * @param status Optional alert status filter.
+ * @returns Security alert list mapped to frontend models.
+ */
+export async function fetchModerationAlerts(
+  token: string,
+  status?: AccountAlert['status'],
+): Promise<AccountAlert[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : '';
+  const rows = await api<ApiModAlertDto[]>(`${MOD_BASE}/alerts${query}`, token);
+  return rows.map(
+    /** Maps one API alert DTO to the frontend AccountAlert model.
+     * @param row Aggregated server alert record.
+     * @returns Mapped AccountAlert entry.
+     */
+    (row) => ({
+      id: row.id,
+      accountId: row.accountId,
+      type: row.kind,
+      count: row.count,
+      at: row.lastSeenAt,
+      status: row.status,
+      ...(row.resolutionReason ? { reason: row.resolutionReason } : {}),
+      ...(row.resolvedByModId ? { resolvedBy: row.resolvedByModId } : {}),
+      ...(row.resolvedAt ? { resolvedAt: row.resolvedAt } : {}),
+    }),
+  );
+}
+
+/** Submits a moderator lock or dismiss resolution for a security alert (FR-1-13 / U110).
+ * @param token Moderator JWT session token.
+ * @param alertId Target security alert ID.
+ * @param decision Moderator decision ('lock' or 'dismiss').
+ * @param reason Mandatory moderation reason.
+ * @returns Promise that settles when the resolution completes.
+ */
+export function resolveModerationAlert(
+  token: string,
+  alertId: string,
+  decision: 'lock' | 'dismiss',
+  reason: string,
+): Promise<void> {
+  return api(
+    `${MOD_BASE}/alerts/${encodeURIComponent(alertId)}/resolution`,
+    token,
+    'PUT',
+    {
+      decision,
+      reason,
+    },
+  );
 }

@@ -4,7 +4,12 @@ import type { AccountCommand, AccountResult } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
 import type { RecurringCommand } from '../domain/phase2-recurring';
 import type { TestScenario } from '../data/phase2-test-fixtures';
-import type { LedgerState, LocalAccount, Phase2State } from '../models/index';
+import type {
+  AccountActivity,
+  LedgerState,
+  LocalAccount,
+  Phase2State,
+} from '../models/index';
 
 /** Snapshot returned when loading or mutating the active workspace session. */
 export interface WorkspaceSnapshot {
@@ -26,6 +31,12 @@ export interface IWorkspaceGateway {
     token: string,
     query: string,
   ): Promise<LocalAccount[]>;
+
+  searchModerationActivity?(
+    token: string,
+    userId?: string,
+    eventKind?: AccountActivity['event'],
+  ): Promise<AccountActivity[]>;
 
   /** Executes an authentication, registration, profile or moderation command. */
   dispatchAccount(

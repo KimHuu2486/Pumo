@@ -213,6 +213,36 @@ export function WorkspaceProvider({
     [gateway, clearSession],
   );
 
+  const searchModerationActivity = useCallback(
+    /** Queries sanitized Moderator Portal activity logs on the server and clears expired sessions on HTTP 401.
+     * @param userId Optional target User ID filter.
+     * @param eventKind Optional activity event kind filter.
+     * @returns Matching sanitized user activity records.
+     */
+    async (
+      userId?: string,
+      eventKind?: import('./models/index').AccountActivity['event'],
+    ) => {
+      if (!gateway.searchModerationActivity) {
+        throw new Error('Truy vấn nhật ký máy chủ chưa được hỗ trợ.');
+      }
+      const activeToken = snapshotRef.current.token;
+      try {
+        return await gateway.searchModerationActivity(
+          activeToken,
+          userId,
+          eventKind,
+        );
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await clearSession(activeToken || undefined);
+        }
+        throw failure;
+      }
+    },
+    [gateway, clearSession],
+  );
+
   const refreshAfterWrite = useCallback(
     /** Refreshes the workspace after a direct adapter write without replacing the UI on read failure.
      * @returns Promise settling after refresh or marking workspace stale.
@@ -695,6 +725,9 @@ export function WorkspaceProvider({
         dispatchAccount,
         searchModerationAccounts: gateway.searchModerationAccounts
           ? searchModerationAccounts
+          : undefined,
+        searchModerationActivity: gateway.searchModerationActivity
+          ? searchModerationActivity
           : undefined,
         dispatchFinance,
         dispatchRecurring,

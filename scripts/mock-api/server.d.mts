@@ -23,6 +23,7 @@ export interface MockApiServerInstance {
         password: string;
         role: 'User' | 'Mod';
         locked: boolean;
+        googleSubject?: string | null;
       }
     >;
     otpChallenges: readonly {
@@ -38,6 +39,39 @@ export interface MockApiServerInstance {
       reason: string;
       createdAt: string;
     }[];
+    userActivities: {
+      id: string;
+      accountId: string;
+      event: string;
+      category: string;
+      occurredAt: string;
+      device: string;
+      ipAddress: string;
+    }[];
+    modAlerts: {
+      id: string;
+      accountId: string;
+      kind: string;
+      count: number;
+      firstSeenAt: string;
+      lastSeenAt: string;
+      status: 'pending' | 'locked' | 'dismissed';
+      resolvedByModId: string | null;
+      resolutionReason: string | null;
+      resolvedAt: string | null;
+    }[];
+    googleClientId: string | null;
+    googleTokens: Map<
+      string,
+      {
+        subject: string;
+        email: string;
+        name?: string;
+        emailVerified?: boolean;
+        authoritative?: boolean;
+      }
+    >;
+    nowIso(): string;
   };
   close(): Promise<void>;
 }

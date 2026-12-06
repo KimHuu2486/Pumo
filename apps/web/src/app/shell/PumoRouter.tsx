@@ -432,6 +432,7 @@ function GuardedRouteView({
     reset,
     dispatchAccount,
     searchModerationAccounts,
+    searchModerationActivity,
     dispatchFinance,
     dispatchRecurring,
   } = useWorkspace();
@@ -816,6 +817,7 @@ function GuardedRouteView({
             <ModWorkspace
               data={modData}
               searchAccounts={searchModerationAccounts}
+              searchActivity={searchModerationActivity}
               dispatch={dispatchAccount}
               view={view}
             />

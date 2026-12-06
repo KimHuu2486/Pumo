@@ -171,6 +171,11 @@ if (hasAuthAndDatabase)
 {
     app.UsePumoSessionValidation();
     app.UseAuthorization();
+    app.Use(async (context, next) =>
+    {
+        await next();
+        await ActivityLog.TryRecordBusinessMutationAsync(context);
+    });
 }
 
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))

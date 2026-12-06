@@ -250,9 +250,12 @@ public static class IdentityEndpoints
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
-        routes.MapPost("/password/reset/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
-            verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct))
-            .RequireRateLimiting("auth");
+        routes.MapPost("/password/reset/confirm", async (ConfirmOtpRequest request, VerificationService verification, HttpContext context, CancellationToken ct) =>
+        {
+            var summary = await verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct);
+            await ActivityLog.RecordAsync(context, summary.Id, UserActivityEvents.PasswordReset, "authentication");
+            return summary;
+        }).RequireRateLimiting("auth");
 
         routes.MapPost("/login", async (
             LoginAccountRequest request,
@@ -264,6 +267,11 @@ public static class IdentityEndpoints
             var deviceId = ReadDeviceId(context);
             var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
             var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId, deviceLabel);
+            if (!request.Moderator)
+            {
+                await ActivityLog.LoginAsync(context, request.Email, session is not null, deviceLabel);
+            }
+
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
@@ -293,13 +301,19 @@ public static class IdentityEndpoints
             var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
             var session = await sessions.LoginGoogleAsync(identity.Subject, identity.Email, identity.Name,
                 authoritative, deviceId, ct, deviceLabel);
+            await ActivityLog.LoginAsync(context, identity.Email, session is not null, deviceLabel);
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
-        routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, HttpContext context, CancellationToken ct) =>
         {
+            var userId = RequestOwner.GetId(user);
             var sessionId = RequestOwner.GetSessionId(user);
-            await sessions.RevokeAsync(RequestOwner.GetId(user), request.AllDevices ? null : sessionId, ct);
+            await sessions.RevokeAsync(userId, request.AllDevices ? null : sessionId, ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
+            }
             return TypedResults.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("authenticated-api");
@@ -335,10 +349,17 @@ public static class IdentityEndpoints
             .RequireAuthorization()
             .RequireRateLimiting("authenticated-api");
 
-        routes.MapPut("/profile", (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
-            accounts.ProfileAsync(RequestOwner.GetId(user), request.Name ?? "", ct))
-            .RequireAuthorization()
-            .RequireRateLimiting("authenticated-api");
+        routes.MapPut("/profile", async (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, HttpContext context, CancellationToken ct) =>
+        {
+            var userId = RequestOwner.GetId(user);
+            var profile = await accounts.ProfileAsync(userId, request.Name ?? "", ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            }
+            return profile;
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/profile/avatar", async (
             IFormFile file,
@@ -438,9 +459,14 @@ public static class IdentityEndpoints
           .RequireRateLimiting("avatar-write")
           .Produces(StatusCodes.Status204NoContent);
 
-        routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
+        routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, HttpContext context, CancellationToken ct) =>
         {
-            await accounts.ChangePasswordAsync(RequestOwner.GetId(user), request.CurrentPassword, request.NewPassword, ct);
+            var userId = RequestOwner.GetId(user);
+            await accounts.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.PasswordChange, "authentication");
+            }
             return TypedResults.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("auth");
@@ -471,6 +497,39 @@ public static class IdentityEndpoints
         })
         .Produces<AccountSummary>()
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        routes.MapGet("/activity", async (
+            Guid? userId,
+            string? eventKind,
+            int? limit,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            return Results.Ok(await moderation.ListUserActivityAsync(userId, eventKind, limit ?? 100, ct));
+        })
+        .Produces<List<UserActivityEntry>>();
+
+        routes.MapGet("/alerts", async (
+            string? status,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            return Results.Ok(await moderation.ListAlertsAsync(status, ct));
+        })
+        .Produces<List<ModAlertSummary>>();
+
+        routes.MapPut("/alerts/{id:guid}/resolution", async (
+            ClaimsPrincipal principal,
+            Guid id,
+            ResolveModAlertRequest request,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            var moderatorId = RequestOwner.GetId(principal);
+            return Results.Ok(await moderation.ResolveAlertAsync(moderatorId, id, request.Decision, request.Reason, ct));
+        })
+        .Produces<ModAlertSummary>()
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 }
 
@@ -484,3 +543,4 @@ internal sealed record LogoutRequest(bool AllDevices = false);
 internal sealed record UpdateProfileRequest(string? Name);
 internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 internal sealed record LockAccountRequest(bool Locked, string Reason);
+internal sealed record ResolveModAlertRequest(string Decision, string Reason);

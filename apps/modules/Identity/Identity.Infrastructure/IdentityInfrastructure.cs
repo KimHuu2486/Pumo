@@ -20,6 +20,8 @@ public sealed class IdentityDbContext(
     public DbSet<KnownDevice> KnownDevices => Set<KnownDevice>();
     public DbSet<ModAction> ModActions => Set<ModAction>();
     public DbSet<AccountAvatar> AccountAvatars => Set<AccountAvatar>();
+    public DbSet<UserActivity> UserActivities => Set<UserActivity>();
+    public DbSet<ModAlert> ModAlerts => Set<ModAlert>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -39,6 +41,20 @@ public sealed class IdentityDbContext(
         model.Entity<AccountAvatar>().ToTable("account_avatars").HasKey(x => x.AccountId);
         model.Entity<AccountAvatar>().Property(x => x.ContentType).HasMaxLength(32);
         model.Entity<AccountAvatar>().HasOne<Account>().WithOne().HasForeignKey<AccountAvatar>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<UserActivity>().ToTable("user_activities");
+        model.Entity<UserActivity>().HasIndex(x => new { x.AccountId, x.OccurredAt }).IsDescending(false, true);
+        model.Entity<UserActivity>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<UserActivity>().Property(x => x.Event).HasMaxLength(32);
+        model.Entity<UserActivity>().Property(x => x.Category).HasMaxLength(32);
+        model.Entity<UserActivity>().Property(x => x.DeviceLabel).HasMaxLength(120);
+        model.Entity<UserActivity>().Property(x => x.IpAddress).HasMaxLength(45);
+        model.Entity<ModAlert>().ToTable("mod_alerts");
+        model.Entity<ModAlert>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ModAlert>().Property(x => x.Kind).HasMaxLength(40);
+        model.Entity<ModAlert>().Property(x => x.Status).HasMaxLength(16);
+        model.Entity<ModAlert>().Property(x => x.ResolutionReason).HasMaxLength(1000);
+        model.Entity<ModAlert>().HasIndex(x => new { x.AccountId, x.Kind }).IsUnique().HasFilter("\"Status\" = 'pending'");
+        model.Entity<ModAlert>().HasIndex(x => x.LastSeenAt);
     }
 }
 
@@ -261,6 +277,51 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
+    public Task AddUserActivityAsync(UserActivity activity, CancellationToken ct)
+    {
+        db.UserActivities.Add(activity);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<UserActivityEntry>> ListUserActivitiesAsync(
+        Guid? userId, string? eventKind, int limit, CancellationToken ct) =>
+        db.UserActivities.AsNoTracking()
+            .Where(x => (userId == null || x.AccountId == userId)
+                     && (eventKind == null || x.Event == eventKind))
+            .OrderByDescending(x => x.OccurredAt)
+            .Take(limit)
+            .Select(x => new UserActivityEntry(
+                x.Id, x.AccountId, x.Event, x.Category, x.OccurredAt, x.DeviceLabel, x.IpAddress))
+            .ToListAsync(ct);
+
+    public Task<int> CountUserActivitiesSinceAsync(
+        Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct) =>
+        db.UserActivities.CountAsync(
+            x => x.AccountId == accountId && x.Event == eventKind && x.OccurredAt >= since, ct);
+
+    public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) =>
+        db.ModAlerts.SingleOrDefaultAsync(
+            x => x.AccountId == accountId && x.Kind == kind && x.Status == ModAlertCodes.Pending, ct);
+
+    public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
+        db.ModAlerts.SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task AddAlertAsync(ModAlert alert, CancellationToken ct)
+    {
+        db.ModAlerts.Add(alert);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) =>
+        db.ModAlerts.AsNoTracking()
+            .Where(x => status == null || x.Status == status)
+            .OrderByDescending(x => x.LastSeenAt)
+            .Take(200)
+            .Select(x => new ModAlertSummary(
+                x.Id, x.AccountId, x.Kind, x.Count, x.FirstSeenAt, x.LastSeenAt,
+                x.Status, x.ResolvedByModId, x.ResolutionReason, x.ResolvedAt))
+            .ToListAsync(ct);
+
     public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
         db.ModActions.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt)
@@ -345,6 +406,24 @@ public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDi
             .SingleOrDefaultAsync(ct);
 }
 
+/// <summary>Cross-module adapter delegating sanitized category-only business activity logs to <see cref="ModerationService"/>.</summary>
+public sealed class UserActivityRecorderAdapter(ModerationService moderation) : IUserActivityRecorder
+{
+    public Task RecordBusinessCategoryAsync(
+        Guid userId,
+        string category,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct = default) =>
+        moderation.RecordUserActivityAsync(
+            userId,
+            UserActivityEvents.Business,
+            category,
+            deviceLabel,
+            ipAddress,
+            ct);
+}
+
 /// <summary>DI registration entry point for the Identity bounded context.</summary>
 public static class IdentityModule
 {
@@ -360,6 +439,7 @@ public static class IdentityModule
         services.AddScoped<AccountService>();
         services.AddScoped<ModerationService>();
         services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
+        services.AddScoped<IUserActivityRecorder, UserActivityRecorderAdapter>();
         return services;
     }
 }

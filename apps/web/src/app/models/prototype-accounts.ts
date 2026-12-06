@@ -66,10 +66,12 @@ export const accountActivitySchema = z
       'password-reset',
       'profile-update',
       'business',
+      'rate-limited',
     ]),
     category: z.enum([
       'authentication',
       'profile',
+      'security',
       'wallet',
       'transaction',
       'planning',
@@ -78,8 +80,8 @@ export const accountActivitySchema = z
       'pumi',
     ]),
     at: z.string(),
-    device: z.literal('Trình duyệt mô phỏng'),
-    address: z.literal('192.0.2.10'),
+    device: z.string().min(1).max(160),
+    address: z.string().min(1).max(64),
   })
   .strict();
 export type AccountActivity = z.infer<typeof accountActivitySchema>;
@@ -102,7 +104,8 @@ export const accountAlertSchema = z
   .object({
     id: z.string(),
     accountId: z.string(),
-    type: z.literal('repeated-login-failure'),
+    type: z.enum(['repeated-login-failure', 'rate-limit-exceeded']),
+    count: z.number().int().positive().optional(),
     at: z.string(),
     status: z.enum(['pending', 'locked', 'dismissed']),
     reason: z.string().optional(),

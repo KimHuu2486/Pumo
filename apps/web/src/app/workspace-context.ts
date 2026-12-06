@@ -31,6 +31,10 @@ export interface WorkspaceContextValue {
   searchModerationAccounts?: (
     query: string,
   ) => Promise<import('./models/index').LocalAccount[]>;
+  searchModerationActivity?: (
+    userId?: string,
+    eventKind?: import('./models/index').AccountActivity['event'],
+  ) => Promise<import('./models/index').AccountActivity[]>;
   clearSession: (rejectedToken?: string) => Promise<void>;
   upgrade: () => Promise<void>;
   dispatchAccount: (command: AccountCommand) => Promise<AccountResult>;
