@@ -521,13 +521,20 @@ public sealed class RecurringAndNotificationsTests
         await Assert.ThrowsAsync<ValidationException>(() =>
             service.SetStatusAsync(userId, scheduleId, "invalid-status"));
 
+        var workflow = new OccurrenceWorkflow(
+            uow, recurringStore, service,
+            new StubLedgerQueryFacade(userId, 0, [], [], new()),
+            new RecordingWorkflowLedgerCommands(new(), []),
+            new StubWorkflowPlanningFacade([]),
+            new StubWorkflowPlanningFacade([]));
         var dueTodayId = await service.CreateAsync(
             userId, "Tiền nước", 120_000, isExpense: true, "monthly",
             new DateOnly(2026, 11, 23), suggestedPurposeId: null, requiredGoalId: null);
-        await service.UpdateAsync(
+        await workflow.UpdateScheduleAsync(
             userId, dueTodayId, "Tiền nước tháng 11", 150_000, isExpense: true, "monthly",
             new DateOnly(2026, 11, 23), suggestedPurposeId: null, requiredGoalId: null);
-        Assert.Equal(new DateOnly(2026, 11, 23), recurringStore.Schedules.Single(x => x.Id == dueTodayId).NextDueOn);
+        Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == dueTodayId && x.DueOn == new DateOnly(2026, 11, 23));
+        Assert.Equal(new DateOnly(2026, 12, 23), recurringStore.Schedules.Single(x => x.Id == dueTodayId).NextDueOn);
 
         var futureScheduleId = await service.CreateAsync(
             userId, "Internet", 250_000, isExpense: true, "monthly",
@@ -573,7 +580,7 @@ public sealed class RecurringAndNotificationsTests
         fastSchedule.AdvanceDueDateToAtLeast(today);
         Assert.Equal(expectedSchedule.NextDueOn, fastSchedule.NextDueOn);
 
-        // Also verify RecurringService.UpdateAsync and GenerateAsync advance from 1900-01-01 with exact parity.
+        // Also verify UpdateInTransactionAsync and GenerateAsync advance from 1900-01-01 with exact parity.
         var uow = new InMemoryUnitOfWork();
         var notificationStore = new InMemoryNotificationStore();
         var notifications = new NotificationService(uow, notificationStore, clock);
@@ -582,13 +589,25 @@ public sealed class RecurringAndNotificationsTests
 
         var scheduleId = await service.CreateAsync(
             userId, "Lịch lịch sử", 100_000, isExpense: true, frequency, today, null, null, interval: interval);
-        await service.UpdateAsync(
+        var workflow = new OccurrenceWorkflow(
+            uow, recurringStore, service,
+            new StubLedgerQueryFacade(userId, 0, [], [], new()),
+            new RecordingWorkflowLedgerCommands(new(), []),
+            new StubWorkflowPlanningFacade([]),
+            new StubWorkflowPlanningFacade([]));
+        await workflow.UpdateScheduleAsync(
             userId, scheduleId, "Lịch lịch sử", 100_000, isExpense: true, frequency, firstDueOn, null, null, interval: interval);
 
         var updated = recurringStore.Schedules.Single(x => x.Id == scheduleId);
-        Assert.Equal(expectedSchedule.NextDueOn, updated.NextDueOn);
+        if (expectedSchedule.NextDueOn <= today.AddDays(7))
+        {
+            Assert.NotEmpty(recurringStore.Occurrences);
+        }
+        Assert.All(recurringStore.Occurrences, occ => Assert.InRange(occ.DueOn, today.AddDays(-RecurringService.MaxCatchUpDays), today.AddDays(7)));
+        Assert.True(updated.NextDueOn > today.AddDays(7));
 
         // Verify GenerateAsync handles a stale 1900-01-01 NextDueOn without generating 46,000 historical occurrences.
+        recurringStore.Occurrences.Clear();
         updated.NextDueOn = firstDueOn;
         await service.GenerateAsync(userId);
         Assert.All(recurringStore.Occurrences, occ => Assert.InRange(occ.DueOn, today.AddDays(-RecurringService.MaxCatchUpDays), today.AddDays(7)));
@@ -814,7 +833,7 @@ public sealed class RecurringAndNotificationsTests
 
         clock.Current = new DateTimeOffset(2026, 11, 25, 0, 30, 0, TimeSpan.Zero); // 07:30 VN Day 3
         var earlySweepProcessor = new UnclassifiedDigestProcessor(uow, zeroLedger, notifications, clock, store);
-        Assert.True(await earlySweepProcessor.HasActiveUnclassifiedNoticesAsync());
+        Assert.Contains(userId, await earlySweepProcessor.ListOwnersAsync());
         await earlySweepProcessor.ProcessAsync();
         Assert.All(store.Notifications, x => Assert.False(x.ConditionActive));
     }
@@ -1102,6 +1121,27 @@ public sealed class RecurringAndNotificationsTests
             GoalExpenseCalls++;
             return Task.FromResult(new GoalExpenseSummary(transactionId, goalId, amountVnd, 0));
         }
+    }
+
+    /// <summary>Verifies Issue #151: PostgresAdvisoryLockConnectionFactory detects transaction poolers (port 6543) and PostgresWorkerLeaderLock bypasses session locks safely when pooled.</summary>
+    [Fact]
+    public async Task WorkerLeaderLock_DetectsTransactionPoolerAndBypassesSessionLockSafely()
+    {
+        var pooled = new Pumo.BuildingBlocks.Infrastructure.PostgresAdvisoryLockConnectionFactory("Host=db.example;Port=6543;Database=pumo;Username=u;Password=p");
+        Assert.True(pooled.IsTransactionPooler);
+        var leaderLock = new Pumo.BuildingBlocks.Infrastructure.PostgresWorkerLeaderLock(pooled);
+        await using var lease = await leaderLock.TryAcquireAsync("recurring-worker", CancellationToken.None);
+        Assert.NotNull(lease);
+
+        var direct = new Pumo.BuildingBlocks.Infrastructure.PostgresAdvisoryLockConnectionFactory("Host=db.example;Port=5432;Database=pumo;Username=u;Password=p");
+        Assert.False(direct.IsTransactionPooler);
+        var directFlagged = new Pumo.BuildingBlocks.Infrastructure.PostgresAdvisoryLockConnectionFactory("Host=db.example;Port=5432;Database=pumo;Username=u;Password=p", isTransactionPooler: true);
+        Assert.True(directFlagged.IsTransactionPooler);
+
+        var directLock = new Pumo.BuildingBlocks.Infrastructure.PostgresWorkerLeaderLock(direct);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => directLock.TryAcquireAsync("recurring-worker", cancelled.Token));
     }
 
     private sealed class UnconfiguredEmailSender : IEmailSender

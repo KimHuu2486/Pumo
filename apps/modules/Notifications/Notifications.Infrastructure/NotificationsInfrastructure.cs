@@ -34,6 +34,9 @@ public sealed class NotificationsDbContext(
         var notification = modelBuilder.Entity<Notification>().ToTable("notifications");
         notification.HasIndex(x => new { x.UserId, x.DeduplicationKey }).IsUnique();
         notification.HasIndex(x => new { x.UserId, x.CreatedAt });
+        notification.HasIndex(x => new { x.TargetType, x.UserId })
+            .HasDatabaseName("ix_notifications_active_target_owners")
+            .HasFilter("\"ConditionActive\"");
         notification.Property(x => x.Kind).HasMaxLength(50);
         notification.Property(x => x.DeduplicationKey).HasMaxLength(240);
         notification.Property(x => x.Title).HasMaxLength(200);

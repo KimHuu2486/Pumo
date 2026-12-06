@@ -126,32 +126,6 @@ public sealed class RecurringService(
             return await CreateInTransactionAsync(userId, details, token);
         }, ct: ct);
 
-    public Task UpdateAsync(
-        Guid userId,
-        Guid id,
-        string name,
-        long amount,
-        bool isExpense,
-        string frequency,
-        DateOnly firstDueOn,
-        Guid? suggestedPurposeId,
-        Guid? requiredGoalId,
-        CancellationToken ct = default,
-        int interval = 1,
-        Guid? expectedSourceId = null)
-    {
-        var details = new ScheduleDetails(
-            name, amount, isExpense, frequency, firstDueOn,
-            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
-        ScheduleValidator.ValidateWithMinimumDate(details, MinHistoricalFirstDueOn);
-
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
-        {
-            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            await UpdateInTransactionAsync(userId, id, details, token);
-        }, ct: ct);
-    }
-
     internal async Task<Guid> CreateInTransactionAsync(
         Guid userId,
         ScheduleDetails details,

@@ -227,6 +227,7 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
     }
 }
 
+var buildCommit = app.Configuration["PUMO_BUILD_COMMIT"]?.Trim();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/ready", async (CancellationToken ct) =>
@@ -238,11 +239,16 @@ app.MapGet("/health/ready", async (CancellationToken ct) =>
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    return await readinessProbe.CheckAsync(ct)
-        ? Results.Ok(new { status = "ok", database = "ok" })
-        : Results.Json(
+    if (!await readinessProbe.CheckAsync(ct))
+    {
+        return Results.Json(
             new { status = "unhealthy", database = "unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    return string.IsNullOrEmpty(buildCommit)
+        ? Results.Ok(new { status = "ok", database = "ok" })
+        : Results.Ok(new { status = "ok", database = "ok", commit = buildCommit });
 });
 app.Run();
 

@@ -112,6 +112,7 @@ public static class ProxyAndRateLimitExtensions
             ?? (isDevelopment ? 1000 : 60);
         var avatarWriteRateLimit = configuration.GetValue<int?>("Security:AvatarWriteRateLimitPerMinute")
             ?? (isDevelopment ? 200 : 10);
+        // shortcut: >10k distinct rate-limited principals/min share one 5-log overflow bucket; upgrade to Count-Min Sketch if needed.
         var rejectionLogTracker = new BoundedWindowPartitionTracker(MaxTrackedBuckets, "rejection-log-overflow");
 
         services.AddRateLimiter(options =>

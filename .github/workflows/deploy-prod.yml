@@ -21,7 +21,6 @@ concurrency:
 jobs:
   verify:
     name: Run CI quality gates
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'web-only' }}
     uses: ./.github/workflows/ci.yml
 
   api-prod:
@@ -166,7 +165,7 @@ jobs:
     if: >-
       ${{
         always() && !cancelled() &&
-        (needs.verify.result == 'success' || (inputs.target == 'web-only' && needs.verify.result == 'skipped')) &&
+        needs.verify.result == 'success' &&
         (needs.api-prod.result == 'success' || (inputs.target == 'web-only' && needs.api-prod.result == 'skipped'))
       }}
     runs-on: ubuntu-latest

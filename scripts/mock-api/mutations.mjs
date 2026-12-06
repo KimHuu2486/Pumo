@@ -265,7 +265,7 @@ export function unlinkOccurrencesForTransaction(
   const user = hasStore ? storeOrUser.bucket(userIdOrTxId) : storeOrUser;
   const transactionId = hasStore ? maybeTxId : userIdOrTxId;
   for (const occurrence of [...user.occurrences]) {
-    if (occurrence.transactionId === transactionId) {
+    if (occurrence.transactionId === transactionId && !occurrence.isSkipped) {
       if (hasStore) {
         reopenUnlinkedOccurrence(storeOrUser, userIdOrTxId, occurrence);
       } else {

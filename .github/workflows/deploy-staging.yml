@@ -57,6 +57,8 @@ jobs:
           push: true
           tags: |
             ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
+          build-args: |
+            BUILD_COMMIT=${{ env.TARGET_SHA }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
@@ -66,6 +68,7 @@ jobs:
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
           TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
+          STAGING_TAG: ${{ steps.meta.outputs.image }}:staging
         run: |
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
             echo "ERROR: RENDER_DEPLOY_HOOK_URL secret is not configured."
@@ -78,7 +81,8 @@ jobs:
           esac
           HTTP_CODE=$(curl --silent --show-error --output /tmp/render-hook.txt --write-out '%{http_code}' -X POST "$HOOK_URL")
           if [ "$HTTP_CODE" = "400" ]; then
-            echo "Render deploy hook returned HTTP 400 with imgURL; retrying plain deploy hook..."
+            echo "Render deploy hook returned HTTP 400 with imgURL; promoting :staging before plain deploy hook..."
+            docker buildx imagetools create --tag "$STAGING_TAG" "$TARGET_IMAGE"
             curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK_URL"
           elif [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
             cat /tmp/render-hook.txt || true
@@ -96,10 +100,10 @@ jobs:
             exit 0
           fi
           READY_URL="${STAGING_API_BASE_URL%/}/health/ready"
-          echo "Checking staging readiness at ${READY_URL} (up to 180s)..."
+          echo "Checking staging readiness at ${READY_URL} for commit ${TARGET_SHA} (up to 180s)..."
           for attempt in $(seq 1 36); do
             STATUS=$(curl --silent --show-error --output /tmp/staging-health-ready.json --write-out '%{http_code}' --max-time 10 "${READY_URL}" || echo "000")
-            if [ "$STATUS" = "200" ]; then
+            if [ "$STATUS" = "200" ] && python3 -c 'import json,sys; d=json.load(open("/tmp/staging-health-ready.json")); sys.exit(0 if d.get("status")=="ok" and d.get("commit")==sys.argv[1] else 1)' "$TARGET_SHA"; then
               echo "Staging API readiness check passed (HTTP 200): $(cat /tmp/staging-health-ready.json)"
               exit 0
             fi
