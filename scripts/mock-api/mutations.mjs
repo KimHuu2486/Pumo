@@ -217,6 +217,39 @@ export function publishOccurrenceReminderIfWithinHorizon(store, userId, occ) {
   }
 }
 
+/** Reopens a confirmed occurrence after undo or transaction removal, dropping future pending rows on non-active schedules.
+ * @param store Mock API store.
+ * @param userId Owner account UUID.
+ * @param occ Occurrence record being reopened.
+ * @returns Nothing.
+ */
+export function reopenUnlinkedOccurrence(store, userId, occ) {
+  const user = store.bucket(userId);
+  occ.transactionId = null;
+  const today = store.todayDate();
+  const schedule = user.schedules.find(
+    /** Finds parent schedule for the reopened occurrence.
+     * @param item Schedule record.
+     * @returns Match flag.
+     */
+    (item) => item.id === occ.scheduleId,
+  );
+  if (occ.dueOn > today && schedule && schedule.status !== 'active') {
+    const index = user.occurrences.indexOf(occ);
+    if (index >= 0) {
+      user.occurrences.splice(index, 1);
+    }
+    if (schedule.status === 'paused' && occ.dueOn < schedule.nextDueOn) {
+      schedule.nextDueOn = occ.dueOn;
+    }
+    store.resolveNotifications(userId, 'occurrence', occ.id);
+    return;
+  }
+  if (schedule?.status !== 'deleted') {
+    publishOccurrenceReminderIfWithinHorizon(store, userId, occ);
+  }
+}
+
 /** Unlinks any recurring occurrences referencing a soft-deleted transaction and re-arms their reminders.
  * @param storeOrUser Mock API store or per-user bucket.
  * @param userIdOrTxId Owner account UUID or transaction UUID when called with a user bucket.
@@ -231,15 +264,12 @@ export function unlinkOccurrencesForTransaction(
   const hasStore = typeof storeOrUser?.bucket === 'function';
   const user = hasStore ? storeOrUser.bucket(userIdOrTxId) : storeOrUser;
   const transactionId = hasStore ? maybeTxId : userIdOrTxId;
-  for (const occurrence of user.occurrences) {
+  for (const occurrence of [...user.occurrences]) {
     if (occurrence.transactionId === transactionId) {
-      occurrence.transactionId = null;
       if (hasStore) {
-        publishOccurrenceReminderIfWithinHorizon(
-          storeOrUser,
-          userIdOrTxId,
-          occurrence,
-        );
+        reopenUnlinkedOccurrence(storeOrUser, userIdOrTxId, occurrence);
+      } else {
+        occurrence.transactionId = null;
       }
     }
   }

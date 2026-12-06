@@ -92,6 +92,15 @@ export function RecurringPage({
 
   const today = getScenarioDate();
   const upcomingCutoff = addCalendarDays(today, 7);
+  const sourceNames = new Map(
+    ledger.sources.map(
+      /** Maps each source wallet ID to its display name.
+       * @param source Source wallet record.
+       * @returns Tuple of source wallet ID and name.
+       */
+      (source) => [source.id, source.name],
+    ),
+  );
 
   const rows = ledger.occurrences
     .filter(
@@ -215,11 +224,7 @@ export function RecurringPage({
                       </span>
 
                       <span>
-                        {ledger.sources.find(
-                          /** Matches the record being looked up. @param s Source wallet being considered. @returns Whether the record matches. */ (
-                            s,
-                          ) => s.id === item.sourceId,
-                        )?.name || 'Chưa gán ví nguồn'}
+                        {sourceNames.get(item.sourceId) || 'Chưa gán ví nguồn'}
                       </span>
                     </p>
                   </div>
@@ -314,11 +319,7 @@ export function RecurringPage({
                       </span>
 
                       <span>
-                        {ledger.sources.find(
-                          /** Matches the record being looked up. @param s Source wallet being considered. @returns Whether the record matches. */ (
-                            s,
-                          ) => s.id === item.sourceId,
-                        )?.name || 'Chưa cài đặt ví'}
+                        {sourceNames.get(item.sourceId) || 'Chưa cài đặt ví'}
                       </span>
                     </p>
                   </div>

@@ -271,23 +271,26 @@ public sealed class UnclassifiedDigestProcessor(
             }
         }, ct: ct);
 
+    /// <summary>Resolves the distinct wallet owners requiring evaluation during an unclassified-digest sweep.</summary>
+    public async Task<IReadOnlyList<Guid>> ResolveSweepOwnersAsync(CancellationToken ct = default)
+    {
+        if (IsDigestWindowOpen)
+        {
+            return await ListOwnersAsync(ct);
+        }
+
+        if (notificationStore is not null)
+        {
+            return await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct);
+        }
+
+        return [];
+    }
+
     /// <summary>Evaluates unclassified bank movements across eligible wallet owners.</summary>
     public async Task ProcessAsync(CancellationToken ct = default)
     {
-        IReadOnlyList<Guid> owners;
-        if (IsDigestWindowOpen)
-        {
-            owners = await ListOwnersAsync(ct);
-        }
-        else if (notificationStore is not null)
-        {
-            owners = await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct);
-        }
-        else
-        {
-            return;
-        }
-
+        var owners = await ResolveSweepOwnersAsync(ct);
         foreach (var owner in owners)
         {
             await ProcessOwnerAsync(owner, ct);

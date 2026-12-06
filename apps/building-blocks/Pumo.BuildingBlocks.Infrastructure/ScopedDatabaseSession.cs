@@ -17,9 +17,6 @@ public sealed class ScopedDatabaseSession(NpgsqlDataSource dataSource) : IAsyncD
     public DbTransaction? CurrentTransaction { get; private set; }
     public IsolationLevel? CurrentIsolationLevel { get; private set; }
 
-    /// <summary>Gets the number of distinct transaction-scoped advisory locks currently held in the active transaction.</summary>
-    public int HeldAdvisoryLockCount => _heldAdvisoryLocks.Count;
-
     /// <summary>Registers a module DbContext in this scope and enlists it if a transaction is already active.</summary>
     public void Track(DbContext context)
     {

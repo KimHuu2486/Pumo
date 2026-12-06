@@ -109,17 +109,19 @@ export async function sendRecurringCommand(
         },
         existing ? 'PUT' : 'POST',
       );
-      try {
-        await generateRecurringOccurrences(token);
-      } catch (failure) {
-        if (failure instanceof ApiError && failure.status === 401) {
-          throw failure;
+      if (!existing) {
+        try {
+          await generateRecurringOccurrences(token);
+        } catch (failure) {
+          if (failure instanceof ApiError && failure.status === 401) {
+            throw failure;
+          }
+          throw new PostWriteRefreshError(
+            'Lịch định kỳ đã được máy chủ ghi nhận, nhưng chưa sinh được kỳ phát sinh mới. Bấm "Sinh lại kỳ và tải lại dữ liệu" để thử lại mà không tạo trùng lịch.',
+            failure,
+            'generate-occurrences',
+          );
         }
-        throw new PostWriteRefreshError(
-          'Lịch định kỳ đã được máy chủ ghi nhận, nhưng chưa sinh được kỳ phát sinh mới. Bấm "Sinh lại kỳ và tải lại dữ liệu" để thử lại mà không tạo trùng lịch.',
-          failure,
-          'generate-occurrences',
-        );
       }
       return true;
     }

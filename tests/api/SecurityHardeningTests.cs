@@ -1341,6 +1341,11 @@ public sealed class SecurityHardeningTests
         }
 
         Assert.Equal(sessionChecksBefore429, store.IsSessionActiveCalls);
+        // Issue #147 (Item 2): OnRejected throttles 429 DB logging per sub at MaxLoggedRejectionsPerMinute (5) while still crossing threshold 3 to create a ModAlert
+        Assert.Equal(5, store.UserActivities.Count(a => a.AccountId == userA.Id && a.Event == UserActivityEvents.RateLimited));
+        var userARateAlert = Assert.Single(store.ModAlerts, a => a.AccountId == userA.Id && a.Kind == ModAlertCodes.RateLimitExceeded);
+        Assert.Equal(ModAlertCodes.Pending, userARateAlert.Status);
+        Assert.True(userARateAlert.Count >= 3);
 
         // Specialized policies ("avatar-read", "avatar-write", "auth", "pumi-ai", "sepay-webhook") and anonymous mobile callback are NOT overwritten by userA's exhausted "authenticated-api" bucket
         using (var avatarRead = await SendAsAsync(jwtA, HttpMethod.Get, "/api/v1/identity/profile/avatar"))

@@ -75,29 +75,22 @@ export function ScheduleDialog({
       item,
     ) => item.active && item.kind === draft.kind,
   );
-  const pausedSelectedPurpose =
-    draft.targetType === 'purpose' &&
-    draft.targetId &&
-    !activeCompatiblePurposes.some(
-      /** Checks whether the currently assigned purpose is still active. @param item Purpose. @returns Match flag. */ (
-        item,
-      ) => item.id === draft.targetId,
-    )
-      ? ledger.purposes.find(
-          /** Looks up metadata for the paused or missing purpose wallet. @param item Purpose. @returns Match flag. */ (
-            item,
-          ) => item.id === draft.targetId,
-        )
-      : undefined;
   const showPausedTargetOption = Boolean(
     draft.targetType === 'purpose' &&
     draft.targetId &&
     !activeCompatiblePurposes.some(
-      /** Checks whether the selected purpose is absent from active options. @param item Purpose. @returns Match flag. */ (
+      /** Checks whether the currently assigned purpose is active and compatible. @param item Purpose. @returns Match flag. */ (
         item,
       ) => item.id === draft.targetId,
     ),
   );
+  const pausedSelectedPurpose = showPausedTargetOption
+    ? ledger.purposes.find(
+        /** Looks up metadata for the paused or missing purpose wallet. @param item Purpose. @returns Match flag. */ (
+          item,
+        ) => item.id === draft.targetId,
+      )
+    : undefined;
   return (
     <Modal
       title={schedule ? 'Sửa lịch định kỳ' : 'Tạo lịch định kỳ'}

@@ -229,12 +229,15 @@ public sealed class RecurringAndNotificationsTests
         public List<Schedule> Schedules { get; } = [];
         public List<Occurrence> Occurrences { get; } = [];
 
-        public Task<List<Guid>> ListOwnersDueAsync(DateOnly until, CancellationToken ct) =>
-            Task.FromResult(Schedules
-                .Where(x => x.Status == ScheduleStatus.Active && x.NextDueOn <= until)
-                .Select(x => x.UserId)
-                .Distinct()
-                .ToList());
+        public Task<List<Guid>> ListOwnersDueAsync(DateOnly until, CancellationToken ct)
+        {
+            var deletedSchedules = Schedules.Where(x => x.Status == ScheduleStatus.Deleted).Select(x => x.Id).ToHashSet();
+            var due = Schedules.Where(x => x.Status == ScheduleStatus.Active && x.NextDueOn <= until).Select(x => x.UserId);
+            var pending = Occurrences
+                .Where(x => !x.IsSkipped && x.TransactionId == null && x.DueOn <= until && !deletedSchedules.Contains(x.ScheduleId))
+                .Select(x => x.UserId);
+            return Task.FromResult(due.Union(pending).ToList());
+        }
 
         public Task<List<ScheduleSummary>> ListSchedulesAsync(Guid userId, CancellationToken ct) =>
             Task.FromResult(Schedules
@@ -297,10 +300,13 @@ public sealed class RecurringAndNotificationsTests
             return Task.CompletedTask;
         }
 
-        public Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct) =>
-            Task.FromResult(Occurrences
-                .Where(x => x.UserId == userId && x.DueOn <= until && !x.IsSkipped && x.TransactionId == null)
+        public Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct)
+        {
+            var deletedSchedules = Schedules.Where(x => x.Status == ScheduleStatus.Deleted).Select(x => x.Id).ToHashSet();
+            return Task.FromResult(Occurrences
+                .Where(x => x.UserId == userId && x.DueOn <= until && !x.IsSkipped && x.TransactionId == null && !deletedSchedules.Contains(x.ScheduleId))
                 .ToList());
+        }
 
         public Task<List<OccurrenceSummary>> ListOccurrencesAsync(Guid userId, CancellationToken ct)
         {
@@ -330,16 +336,10 @@ public sealed class RecurringAndNotificationsTests
         public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
             Task.FromResult(Occurrences.Any(x => x.UserId == userId && x.TransactionId == transactionId));
 
-        public Task<List<Occurrence>> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct)
-        {
-            var matched = Occurrences.Where(x => x.UserId == userId && x.TransactionId == transactionId && !x.IsSkipped).ToList();
-            foreach (var item in matched)
-            {
-                item.UndoConfirmation();
-            }
+        public Task<List<Occurrence>> FindLinkedOccurrencesAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
+            Task.FromResult(Occurrences.Where(x => x.UserId == userId && x.TransactionId == transactionId && !x.IsSkipped).ToList());
 
-            return Task.FromResult(matched);
-        }
+        public void RemoveOccurrence(Occurrence occurrence) => Occurrences.Remove(occurrence);
 
         public Task ClearArchivedSourceAsync(Guid userId, Guid walletId, CancellationToken ct)
         {
@@ -845,7 +845,7 @@ public sealed class RecurringAndNotificationsTests
         var ledgerQueries = new StubLedgerQueryFacade(userId, 0, activePurposes, ownedSources, entries);
         var ledgerCommands = new RecordingWorkflowLedgerCommands(entries, activePurposes);
         var planningFacade = new StubWorkflowPlanningFacade(activeGoals);
-        var workflow = new OccurrenceWorkflow(uow, service, ledgerQueries, ledgerCommands, planningFacade, planningFacade);
+        var workflow = new OccurrenceWorkflow(uow, recurringStore, service, ledgerQueries, ledgerCommands, planningFacade, planningFacade);
 
         // THUC-BUG-03: CreateScheduleAsync runs ScheduleValidator before querying Ledger/Planning
         await Assert.ThrowsAsync<ValidationException>(() =>
@@ -982,6 +982,65 @@ public sealed class RecurringAndNotificationsTests
             workflow.ConfirmExistingAsync(userId, dueGoalOcc.Id, otherTxId, activeGoal2));
         Assert.Equal(0, ledgerCommands.AssignGoalCalls);
         Assert.Equal(0, planningFacade.GoalExpenseCalls);
+    }
+
+    /// <summary>Verifies Issue #147 (Item 1): undoing or unlinking a future occurrence on a Paused/Deleted schedule removes it without creating a zombie reminder, while keeping already-due rows on Deleted schedules silent.</summary>
+    [Fact]
+    public async Task UndoAndUnlink_OnPausedOrDeletedSchedule_RemovesFutureOccurrenceWithoutZombie_AndKeepsDeletedDueSilent()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 23, 3, 0, 0, TimeSpan.Zero)); // 2026-11-23 VN
+        var today = BusinessCalendar.Today(clock);
+        using var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+        var recurringStore = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, recurringStore, clock, notifications);
+        var unlinkHandler = new UnlinkOccurrenceOnEntryRemovedHandler(service);
+
+        // 1. Paused schedule: future occurrence confirmed before pause -> UndoAsync removes future row, pulls NextDueOn back, and resolves notice
+        var pausedSchedId = await service.CreateAsync(userId, "Internet", 250_000, true, "monthly", today.AddDays(3), null, null);
+        await service.GenerateAsync(userId);
+        var pausedOcc = Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == pausedSchedId);
+        await service.ConfirmInTransactionAsync(userId, pausedOcc.Id, Guid.NewGuid(), true, null);
+        await service.SetStatusAsync(userId, pausedSchedId, "paused");
+        recurringStore.Schedules.Single(x => x.Id == pausedSchedId).NextDueOn = today.AddDays(33);
+
+        await service.UndoAsync(userId, pausedOcc.Id);
+        Assert.DoesNotContain(recurringStore.Occurrences, x => x.Id == pausedOcc.Id);
+        Assert.Equal(today.AddDays(3), recurringStore.Schedules.Single(x => x.Id == pausedSchedId).NextDueOn);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == pausedOcc.Id && x.ConditionActive);
+
+        // Resuming the paused schedule materializes the pulled-back date cleanly
+        await service.SetStatusAsync(userId, pausedSchedId, "active");
+        Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == pausedSchedId && x.DueOn == today.AddDays(3));
+
+        // 2. Deleted schedule: future confirmed occurrence unlinked via LedgerEntryRemovedEvent is removed; due-today occurrence stays preserved without active reminders
+        var deletedSchedId = await service.CreateAsync(userId, "Thuê máy chủ", 400_000, true, "daily", today, null, null, interval: 2);
+        await service.GenerateAsync(userId);
+        var dueTodayOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == deletedSchedId && x.DueOn == today);
+        var futureOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == deletedSchedId && x.DueOn == today.AddDays(2));
+        var dueTxId = Guid.NewGuid();
+        var futureTxId = Guid.NewGuid();
+        await service.ConfirmInTransactionAsync(userId, dueTodayOcc.Id, dueTxId, true, null);
+        await service.ConfirmInTransactionAsync(userId, futureOcc.Id, futureTxId, true, null);
+        await service.SetStatusAsync(userId, deletedSchedId, "deleted");
+
+        await unlinkHandler.HandleAsync(new LedgerEntryRemovedEvent(userId, futureTxId));
+        Assert.DoesNotContain(recurringStore.Occurrences, x => x.Id == futureOcc.Id);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == futureOcc.Id && x.ConditionActive);
+
+        await service.UndoAsync(userId, dueTodayOcc.Id);
+        var retainedDue = Assert.Single(recurringStore.Occurrences, x => x.Id == dueTodayOcc.Id);
+        Assert.Null(retainedDue.TransactionId);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == dueTodayOcc.Id && x.ConditionActive);
+        Assert.DoesNotContain(
+            await recurringStore.ListPendingOccurrencesDueUntilAsync(userId, today.AddDays(7), default),
+            x => x.Id == dueTodayOcc.Id);
+
+        // Generating again for the user emits zero reminders for the deleted schedule's preserved due occurrence
+        await service.GenerateAsync(userId);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == dueTodayOcc.Id && x.ConditionActive);
     }
 
     private sealed class RecordingWorkflowLedgerCommands(

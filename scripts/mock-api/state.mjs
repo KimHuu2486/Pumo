@@ -71,6 +71,26 @@ export function createEmptyUserBucket() {
   };
 }
 
+/** Cancels pending or sending email deliveries matching one notification ID or a set of IDs.
+ * @param user Owner mock state bucket.
+ * @param notificationIds Single notification UUID or Set of notification UUIDs.
+ * @returns Nothing.
+ */
+export function cancelPendingDeliveries(user, notificationIds) {
+  const isSet = notificationIds instanceof Set;
+  for (const delivery of user.emailDeliveries) {
+    const matched = isSet
+      ? notificationIds.has(delivery.notificationId)
+      : delivery.notificationId === notificationIds;
+    if (
+      matched &&
+      (delivery.status === 'pending' || delivery.status === 'sending')
+    ) {
+      delivery.status = 'cancelled';
+    }
+  }
+}
+
 /** Creates and initializes the mock API state container.
  * @param initialScenario Initial scenario name.
  * @param fixedNowIso Optional fixed ISO timestamp for deterministic tests.
@@ -153,15 +173,7 @@ export function createMockStore(
               item.conditionActive
             ) {
               item.conditionActive = false;
-              for (const delivery of user.emailDeliveries) {
-                if (
-                  delivery.notificationId === item.id &&
-                  (delivery.status === 'pending' ||
-                    delivery.status === 'sending')
-                ) {
-                  delivery.status = 'cancelled';
-                }
-              }
+              cancelPendingDeliveries(user, item.id);
             }
           }
         } else if (spec.targetType === 'unclassified') {
@@ -173,15 +185,7 @@ export function createMockStore(
               item.conditionActive
             ) {
               item.conditionActive = false;
-              for (const delivery of user.emailDeliveries) {
-                if (
-                  delivery.notificationId === item.id &&
-                  (delivery.status === 'pending' ||
-                    delivery.status === 'sending')
-                ) {
-                  delivery.status = 'cancelled';
-                }
-              }
+              cancelPendingDeliveries(user, item.id);
             }
           }
         }
@@ -201,14 +205,7 @@ export function createMockStore(
         notice.message = spec.message;
         notice.conditionActive = nextActive;
         if (!nextActive && wasActive) {
-          for (const delivery of user.emailDeliveries) {
-            if (
-              delivery.notificationId === notice.id &&
-              (delivery.status === 'pending' || delivery.status === 'sending')
-            ) {
-              delivery.status = 'cancelled';
-            }
-          }
+          cancelPendingDeliveries(user, notice.id);
         } else if (!wasActive && nextActive) {
           // THUC-BUG-01: Re-arming a resolved notification refreshes createdAt, clears readAt, floats it newest-first, and re-delivers email if enabled.
           notice.createdAt = nowIso;
@@ -288,14 +285,7 @@ export function createMockStore(
           notice.conditionActive
         ) {
           notice.conditionActive = false;
-          for (const delivery of user.emailDeliveries) {
-            if (
-              delivery.notificationId === notice.id &&
-              (delivery.status === 'pending' || delivery.status === 'sending')
-            ) {
-              delivery.status = 'cancelled';
-            }
-          }
+          cancelPendingDeliveries(user, notice.id);
         }
       }
     },
