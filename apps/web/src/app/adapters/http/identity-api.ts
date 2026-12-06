@@ -302,9 +302,10 @@ export async function fetchAvatarBlob(token: string): Promise<Blob | null> {
   return await response.blob();
 }
 
-/** Loads Moderator Portal user directory and lock/unlock history concurrently.
+/** Searches Moderator Portal user accounts by name or email substring.
  * @param token Session token for the authenticated request.
- * @returns Result of the operation.
+ * @param query Search query string.
+ * @returns Matching user accounts.
  */
 export async function searchModerationAccounts(
   token: string,
@@ -318,6 +319,10 @@ export async function searchModerationAccounts(
   return accounts.map(mapApiProfile);
 }
 
+/** Loads Moderator Portal user directory and lock/unlock history concurrently.
+ * @param token Session token for the authenticated request.
+ * @returns Moderator directory accounts and lock/unlock history actions.
+ */
 export async function fetchModerationDirectory(token: string): Promise<{
   accounts: LocalAccount[];
   actions: ModAction[];

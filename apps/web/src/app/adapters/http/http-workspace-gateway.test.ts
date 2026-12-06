@@ -118,10 +118,13 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     },
   );
 
-  it('reports empty Google login 401 without treating it as an expired session', async () => {
+  it('reports empty Google login 401 without treating it as an expired session', /** Verifies Google login 401 maps to invalid credentials rather than expired session. @returns Promise settling after assertions. */ async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(null, { status: 401 })),
+      vi.fn(
+        /** Returns an empty HTTP 401 response. @returns Mocked HTTP 401 response. */ async () =>
+          new Response(null, { status: 401 }),
+      ),
     );
 
     const gateway = createHttpWorkspaceGateway();
@@ -140,10 +143,13 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(outcome.result.error).not.toContain('Phiên đăng nhập');
   });
 
-  it('reports empty login 401 as invalid credentials instead of an expired session', async () => {
+  it('reports empty login 401 as invalid credentials instead of an expired session', /** Verifies password login 401 maps to invalid credentials rather than expired session. @returns Promise settling after assertions. */ async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(null, { status: 401 })),
+      vi.fn(
+        /** Returns an empty HTTP 401 response. @returns Mocked HTTP 401 response. */ async () =>
+          new Response(null, { status: 401 }),
+      ),
     );
 
     const gateway = createHttpWorkspaceGateway();

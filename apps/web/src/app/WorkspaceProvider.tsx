@@ -192,12 +192,25 @@ export function WorkspaceProvider({
   );
 
   const searchModerationAccounts = useCallback(
+    /** Searches Moderator Portal accounts on the server and clears expired sessions on HTTP 401.
+     * @param query Search query string.
+     * @returns Matching user accounts.
+     */
     async (query: string) => {
-      if (!gateway.searchModerationAccounts)
+      if (!gateway.searchModerationAccounts) {
         throw new Error('Tìm kiếm máy chủ chưa được hỗ trợ.');
-      return gateway.searchModerationAccounts(snapshotRef.current.token, query);
+      }
+      const activeToken = snapshotRef.current.token;
+      try {
+        return await gateway.searchModerationAccounts(activeToken, query);
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          await clearSession(activeToken || undefined);
+        }
+        throw failure;
+      }
     },
-    [gateway],
+    [gateway, clearSession],
   );
 
   const refreshAfterWrite = useCallback(

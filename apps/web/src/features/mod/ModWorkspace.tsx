@@ -123,42 +123,54 @@ export function ModWorkspace({
   const searching = remoteSearch && !currentResult;
   const searchError = remoteSearch ? (currentResult?.error ?? '') : '';
 
-  useEffect(() => {
-    if (!searchAccounts || view !== 'users' || !normalizedQuery) {
-      return;
-    }
+  useEffect(
+    /** Debounces server-side moderator account search queries. @returns Cleanup callback cancelling pending timers. */ () => {
+      if (!searchAccounts || view !== 'users' || !normalizedQuery) {
+        return;
+      }
 
-    let cancelled = false;
+      let cancelled = false;
 
-    const timer = setTimeout(() => {
-      void searchAccounts(normalizedQuery)
-        .then((users) => {
-          if (!cancelled) {
-            setSearchResult({
-              query: normalizedQuery,
-              source: data.users,
-              users,
-              error: '',
-            });
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setSearchResult({
-              query: normalizedQuery,
-              source: data.users,
-              users: [],
-              error: 'Không thể tìm kiếm tài khoản. Vui lòng thử lại.',
-            });
-          }
-        });
-    }, 300);
+      const timer = setTimeout(
+        /** Dispatches the debounced server-side account search. @returns No value. */ () => {
+          void searchAccounts(normalizedQuery)
+            .then(
+              /** Stores matching user accounts when the effect is still active. @param users Matching user accounts from server search. @returns No value. */ (
+                users,
+              ) => {
+                if (!cancelled) {
+                  setSearchResult({
+                    query: normalizedQuery,
+                    source: data.users,
+                    users,
+                    error: '',
+                  });
+                }
+              },
+            )
+            .catch(
+              /** Records a fallback search error when server search fails. @returns No value. */ () => {
+                if (!cancelled) {
+                  setSearchResult({
+                    query: normalizedQuery,
+                    source: data.users,
+                    users: [],
+                    error: 'Không thể tìm kiếm tài khoản. Vui lòng thử lại.',
+                  });
+                }
+              },
+            );
+        },
+        300,
+      );
 
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [normalizedQuery, searchAccounts, view, data.users]);
+      return /** Cancels the pending debounce timer on query change or unmount. @returns No value. */ () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    },
+    [normalizedQuery, searchAccounts, view, data.users],
+  );
 
   const localUsers = data.users.filter(
     /** Match user name or address. @param user Safe account metadata. @returns Match flag. */ (

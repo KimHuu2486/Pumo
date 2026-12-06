@@ -75,7 +75,9 @@ test.describe('Wave 1 — API Mode Auth & Dashboard', /** Groups Wave 1 browser 
   });
 });
 
-test('BUG-08: authenticated route guards for User', async ({ page }) => {
+test('BUG-08: authenticated route guards for User', /** Verifies authenticated User sessions redirect away from registration routes to overview. @returns Promise settling after route assertions. */ async ({
+  page,
+}) => {
   await resetMockAndClock(page, 'seeded');
   await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
   await expect(page).toHaveURL(/#\/overview$/);
@@ -84,7 +86,9 @@ test('BUG-08: authenticated route guards for User', async ({ page }) => {
   await expect(page).toHaveURL(/#\/overview$/);
 });
 
-test('BUG-08: authenticated route guards for Mod', async ({ page }) => {
+test('BUG-08: authenticated route guards for Mod', /** Verifies authenticated Moderator sessions redirect away from registration and recovery routes to Mod directory. @returns Promise settling after route assertions. */ async ({
+  page,
+}) => {
   await resetMockAndClock(page, 'seeded');
   await signInViaUi(page, 'mod@example.com', 'PumoMod!2026', 'mod');
   await expect(page).toHaveURL(/#\/mod\/users$/);

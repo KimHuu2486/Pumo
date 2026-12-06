@@ -280,6 +280,10 @@ function findAccountByEmail(store, email) {
   return null;
 }
 
+/** Resets failed login counters and temporary lockout window on an account.
+ * @param account Target account record.
+ * @returns Nothing.
+ */
 function clearLoginFailures(account) {
   account.failedLoginAttempts = 0;
   account.lockoutUntilMs = null;
@@ -305,6 +309,17 @@ function enforceOtpRateLimit(store, email) {
   }
 }
 
+/** Validates and normalizes a 6-digit ASCII OTP code.
+ * @param code Submitted 6-digit OTP code.
+ * @returns Trimmed 6-digit ASCII OTP code.
+ */
+function requireValidOtpCode(code) {
+  if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code.trim())) {
+    throw validationError('code', 'Mã xác thực phải gồm đúng 6 chữ số.');
+  }
+  return code.trim();
+}
+
 /** Finds and validates an active OTP challenge for confirmation.
  * @param store Mock API store.
  * @param email Lowercase email string.
@@ -313,10 +328,7 @@ function enforceOtpRateLimit(store, email) {
  * @returns Validated challenge object.
  */
 function verifyOtpChallenge(store, email, purpose, code) {
-  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
-    throw validationError('code', 'Mã xác thực phải gồm đúng 6 chữ số.');
-  }
-  const normalizedCode = code.trim();
+  const normalizedCode = requireValidOtpCode(code);
   let latest = null;
   for (let i = store.otpChallenges.length - 1; i >= 0; i -= 1) {
     const candidate = store.otpChallenges[i];
@@ -474,12 +486,13 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
+    const code = requireValidOtpCode(body.code);
     const newPassword = requireValidPassword(body.newPassword, 'newPassword');
     const account = findAccountByEmail(store, email);
     if (!account || account.role !== 'User' || account.locked) {
       throw domainError('Mã xác thực không tồn tại hoặc đã hết hạn.');
     }
-    verifyOtpChallenge(store, email, 'reset', body.code);
+    verifyOtpChallenge(store, email, 'reset', code);
     account.password = newPassword;
     clearLoginFailures(account);
     revokeSessions(store, account.id, null);
@@ -780,7 +793,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       }
       accounts.push(toAccountSummary(account));
     }
-    accounts.sort((a, b) => a.email.localeCompare(b.email));
+    accounts.sort(
+      /** Sorts moderator directory accounts alphabetically by email.
+       * @param a First account summary.
+       * @param b Second account summary.
+       * @returns Sort comparator result.
+       */
+      (a, b) => a.email.localeCompare(b.email),
+    );
     sendJson(res, 200, accounts.slice(0, 100));
     return true;
   }
@@ -798,13 +818,19 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     sendJson(
       res,
       200,
-      ordered.slice(0, 100).map((entry) => ({
-        ...entry,
-        modName: store.accounts.get(entry.modId)?.name ?? null,
-        modEmail: store.accounts.get(entry.modId)?.email ?? null,
-        userName: store.accounts.get(entry.userId)?.name ?? null,
-        userEmail: store.accounts.get(entry.userId)?.email ?? null,
-      })),
+      ordered.slice(0, 100).map(
+        /** Enriches a moderation history entry with current actor and target display fields.
+         * @param entry Raw moderation history entry.
+         * @returns Enriched moderation history DTO.
+         */
+        (entry) => ({
+          ...entry,
+          modName: store.accounts.get(entry.modId)?.name ?? null,
+          modEmail: store.accounts.get(entry.modId)?.email ?? null,
+          userName: store.accounts.get(entry.userId)?.name ?? null,
+          userEmail: store.accounts.get(entry.userId)?.email ?? null,
+        }),
+      ),
     );
     return true;
   }
