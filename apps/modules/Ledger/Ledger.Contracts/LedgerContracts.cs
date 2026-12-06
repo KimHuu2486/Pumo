@@ -101,6 +101,8 @@ public interface ILedgerQueryFacade
     Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default);
     Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default);
     Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default);
+    /// <summary>Lists owned goal expense entry identifiers occurring within the supplied UTC interval.</summary>
+    Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct = default);
     Task<IReadOnlyList<WalletSummary>> ListSourceWalletsAsync(Guid userId, CancellationToken ct = default);
     Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default);
     Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(

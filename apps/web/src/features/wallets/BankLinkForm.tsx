@@ -22,6 +22,7 @@ import {
 export type { LinkAccountOption };
 
 /** Renders the link form component supporting multi-user SePay OAuth 2.0 and XePay demo accounts.
+ * @param props Ledger, optional wallet and form callbacks.
  * @returns Rendered interface.
  */
 export function LinkForm({
@@ -30,7 +31,7 @@ export function LinkForm({
   onSave,
   onClose,
 }: WorkflowProps & { wallet?: Wallet }): JSX.Element {
-  const { token } = useWorkspace();
+  const { token, refreshAfterWrite } = useWorkspace();
   const {
     provider,
     sePayStatus,
@@ -48,7 +49,7 @@ export function LinkForm({
     connectSePay,
     disconnectSePay,
     cancelSePayOAuth,
-  } = useSePayOAuth({ token, sources: ledger.sources });
+  } = useSePayOAuth({ token, sources: ledger.sources, refreshAfterWrite });
   const [name, setName] = useState(wallet?.name ?? '');
   const [initialBalance, setInitialBalance] = useState(
     /** Seeds initial balance with the existing manual wallet balance when upgrading a manual source. @returns Initial balance text. */ () =>

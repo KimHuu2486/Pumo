@@ -53,6 +53,7 @@ import type {
 export type { WalletSection };
 
 /** Render the unified Wallets & Transactions workspace over the authoritative ledger.
+ * @param props Ledger, dispatch callbacks and requested route.
  * @returns Rendered interface.
  */
 export function WalletManager({
@@ -109,7 +110,14 @@ export function WalletManager({
   const currentDialog =
     dialog ??
     (requested && dismissed !== routeKey
-      ? { kind: 'transaction' as const, transaction: requested }
+      ? {
+          // R2-WEB-02 (#136): pending deep links open the actionable classification form.
+          kind:
+            section === 'pending' && requested.classification === 'pending'
+              ? ('classify' as const)
+              : ('transaction' as const),
+          transaction: requested,
+        }
       : goalId && dismissed !== routeKey
         ? { kind: 'expense' as const }
         : null);

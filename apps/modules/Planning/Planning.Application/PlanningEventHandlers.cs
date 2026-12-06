@@ -133,7 +133,7 @@ public sealed class FinancialNotificationEventHandler(
             if (goalList.TryGetValue(grant.TargetId, out var goal) && goal.Status == activeGoalCode)
             {
                 var remainingNeed = Int128.Max(0, (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd);
-                var netDeposits = await goals.NetSavingsAfterGrantAsync(period, grant, ct);
+                var netDeposits = await goals.NetSavingsAfterGrantAsync(userId, period, grant, ct);
                 var missing = (Int128)grant.PlannedVnd - grant.GrantedVnd - (Int128)netDeposits;
                 remainingMissing += Int128.Max(0, Int128.Min(missing, remainingNeed));
             }
@@ -247,13 +247,27 @@ public sealed class ReclaimAllocationOnPurposePausedHandler(
             return;
         }
 
-        await planning.ChangeAllocationAsync(
-            budget,
-            Guid.NewGuid(),
-            from: integrationEvent.PurposeId,
-            to: null,
-            amount: remaining,
-            ct);
+        // Funding request IDs distinguish a later pause after reactivation and new allocations.
+        var fundingRequests = (await planning.HistoryAsync(userId, openPeriod.Id, ct))
+            .Where(x => x.PurposeId == integrationEvent.PurposeId && x.AmountVnd > 0)
+            .Select(x => x.RequestId).Order().ToArray();
+        var generation = $"{openPeriod.Id}:{integrationEvent.PurposeId}:{string.Join(',', fundingRequests)}";
+        for (var chunkIndex = 0; remaining > 0; chunkIndex++)
+        {
+            var amount = Math.Min(remaining, InputRules.MaxVnd);
+            var hash = System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes($"pause:{generation}:{chunkIndex}"));
+            await planning.ChangeAllocationAsync(
+                budget,
+                new Guid(hash.AsSpan(0, 16)),
+                from: integrationEvent.PurposeId,
+                to: null,
+                amount,
+                ct);
+            remaining -= amount;
+            if (remaining > 0)
+                budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        }
     }
 }
 

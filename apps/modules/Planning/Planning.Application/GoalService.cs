@@ -10,7 +10,8 @@ namespace Pumo.Planning;
 public sealed class GoalService(
     IPlanningStore store,
     TimeProvider clock,
-    IIntegrationEventPublisher events) : IPlanningCommandFacade
+    IIntegrationEventPublisher events,
+    ILedgerQueryFacade ledgerQueries) : IPlanningCommandFacade
 {
     private static readonly GoalInputValidator CreateGoalValidator = new(create: true);
     private static readonly GoalInputValidator UpdateGoalValidator = new(create: false);
@@ -28,12 +29,15 @@ public sealed class GoalService(
     public Task<long> ReservedAsync(Guid userId, CancellationToken ct = default) =>
         store.SumReservedGoalsAsync(userId, ct);
 
-    /// <summary>Computes net deposits after a period's automatic grant, excluding that grant even when timestamps tie.</summary>
-    internal Task<decimal> NetSavingsAfterGrantAsync(PeriodSummary period, AutomaticGrantSummary grant, CancellationToken ct)
+    /// <summary>Computes net deposits and direct expense top-ups after the automatic grant within the period.</summary>
+    internal async Task<decimal> NetSavingsAfterGrantAsync(Guid userId, PeriodSummary period, AutomaticGrantSummary grant, CancellationToken ct)
     {
         var start = Pumo.Shared.BusinessCalendar.StartOfDayUtc(period.StartOn);
         var end = Pumo.Shared.BusinessCalendar.StartOfDayUtc(period.EndOnExclusive);
-        return store.SumGoalMovementsAsync(grant.TargetId, grant.CreatedAt > start ? grant.CreatedAt : start, end, grant.Id, ct);
+        var from = grant.CreatedAt > start ? grant.CreatedAt : start;
+        var deposits = await store.SumGoalMovementsAsync(grant.TargetId, from, end, grant.Id, ct);
+        var expenseIds = await ledgerQueries.ListGoalExpenseEntryIdsAsync(userId, grant.TargetId, from, end, ct);
+        return deposits + (expenseIds.Count == 0 ? 0 : await store.SumGoalExpenseTopupsAsync(grant.TargetId, expenseIds, ct));
     }
 
     /// <summary>Creates a new savings goal after validating its name, target amount and appearance.</summary>

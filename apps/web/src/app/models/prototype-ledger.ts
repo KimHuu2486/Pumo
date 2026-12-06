@@ -24,6 +24,8 @@ const periodSchema = z.object({
   start: dateSchema,
   end: dateSchema,
   processed: z.boolean(),
+  // R2-WEB-09 (#136): frontend projection metadata, independent of automatic grant execution.
+  persisted: z.boolean().optional(),
   closed: z.boolean().optional(),
 });
 export const ledgerSourceSchema = z.object({

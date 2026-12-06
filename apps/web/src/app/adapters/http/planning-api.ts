@@ -233,14 +233,21 @@ export async function sendPlanningCommand(
         throw new Error('Không tìm thấy kỳ ngân sách.');
       }
       const cycle = state.budgetPlan?.cadence === 'week' ? 'weekly' : 'monthly';
-      const id = active.processed
-        ? active.id
-        : (
-            await api<ApiPeriodDto>(`${PLANNING_BASE}/periods`, token, 'POST', {
-              startOn: active.start,
-              cycle,
-            })
-          ).id;
+      // R2-WEB-09 (#136): a persisted manual period may have no automatic grants.
+      const id =
+        active.persisted === true || active.processed
+          ? active.id
+          : (
+              await api<ApiPeriodDto>(
+                `${PLANNING_BASE}/periods`,
+                token,
+                'POST',
+                {
+                  startOn: active.start,
+                  cycle,
+                },
+              )
+            ).id;
 
       await send(`${PLANNING_BASE}/periods/${id}/allocations`, {
         requestId,

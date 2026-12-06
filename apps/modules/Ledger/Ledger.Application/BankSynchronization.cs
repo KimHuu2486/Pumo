@@ -230,8 +230,8 @@ public sealed class BankSynchronization(
         healCts.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            var newlyHealed = await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
-            if (newlyHealed)
+            await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
+            if (connections.IsConfigured && (await connections.GetStatusAsync(ownerId, xePayEnabled, healCts.Token)).Connected)
             {
                 var userWallets = await wallets.ListWalletsAsync(ownerId, healCts.Token);
                 var gateway = connections.CreateUserGateway(ownerId);

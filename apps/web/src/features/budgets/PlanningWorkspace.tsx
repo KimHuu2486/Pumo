@@ -81,6 +81,7 @@ const MODE_LABELS: Record<Exclude<PlanningMode, null>, string> = {
 };
 
 /** Render the unified Planning workspace across Budgets, Goals and Allocation History.
+ * @param props Ledger, dispatch and initial planning navigation.
  * @returns Rendered interface.
  */
 export function PlanningWorkspace({
@@ -135,7 +136,7 @@ export function PlanningWorkspace({
     ) ?? ledger.period;
   const viewedPeriodStatus = viewedPeriod.closed
     ? { label: 'Kỳ đã đóng', tone: 'phase2-badge--closed' }
-    : viewedPeriod.processed
+    : viewedPeriod.processed === true
       ? { label: 'Đã cấp đầu kỳ', tone: '' }
       : { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' };
   const [purposeId, setPurposeId] = useState(initialPurposeId ?? '');
@@ -266,6 +267,20 @@ export function PlanningWorkspace({
        */
       (left, right) => left.priority - right.priority,
     )) {
+      // R2-WEB-03 (#136): retain existing suspended-purpose rules without adding new ones.
+      if (
+        saved.targetType === 'purpose' &&
+        ledger.purposes.some(
+          /** Identifies a retained suspended purpose. @param purpose Purpose wallet. @returns Whether its saved rule is retained. */
+          (purpose) =>
+            purpose.id === saved.targetId &&
+            !purpose.active &&
+            purpose.status !== 'deleted',
+        )
+      ) {
+        rows.push({ ...saved });
+        continue;
+      }
       for (const target of active) {
         if (
           saved.targetType === target.targetType &&
@@ -324,9 +339,9 @@ export function PlanningWorkspace({
         ledger.budgetPlan &&
         (!apiMode || ledger.budgetPlan.effectiveFrom > ledger.period.end)
           ? ledger.budgetPlan.effectiveFrom
-          : apiMode && !ledger.period.processed
-            ? ledger.demoNow.slice(0, 10)
-            : nextPeriodStart(),
+          : ledger.period.persisted === true || ledger.period.processed
+            ? nextPeriodStart()
+            : ledger.period.start,
       cadence: ledger.budgetPlan?.cadence ?? 'month',
       color:
         goal?.color ??
@@ -390,6 +405,11 @@ export function PlanningWorkspace({
     const field = event.target.name;
     const value = event.target.value;
     const checked = event.target.checked;
+    // R2-WEB-03 (#136): send only finite whole VND in the API input range.
+    const parsed = Number(value);
+    const amount = Number.isFinite(parsed)
+      ? Math.min(1_000_000_000_000_000, Math.max(0, Math.round(parsed)))
+      : 0;
     setPlanItems(
       planItems.map(
         /** Transforms one element for the caller. @param item Current item in the collection. @param position Position used by this operation. @returns Transformed element. */ (
@@ -399,9 +419,7 @@ export function PlanningWorkspace({
           position === index
             ? {
                 ...item,
-                ...(field === 'auto'
-                  ? { auto: checked }
-                  : { amount: value ? Number(value) : 0 }),
+                ...(field === 'auto' ? { auto: checked } : { amount }),
               }
             : item,
       ),
@@ -1658,6 +1676,12 @@ export function PlanningWorkspace({
     row: BudgetPlan['items'][number],
     index: number,
   ): JSX.Element {
+    const suspended =
+      row.targetType === 'purpose' &&
+      ledger.purposes.some(
+        /** Checks whether this rule belongs to a suspended wallet. @param purpose Purpose wallet. @returns Whether suspended. */
+        (purpose) => purpose.id === row.targetId && !purpose.active,
+      );
     let name = row.targetId;
     for (const purpose of ledger.purposes) {
       if (purpose.id === row.targetId) {
@@ -1672,11 +1696,15 @@ export function PlanningWorkspace({
     return (
       <fieldset
         className="phase2-plan-row"
+        disabled={suspended}
         key={`${row.targetType}:${row.targetId}`}
       >
         <legend>
           Ưu tiên {index + 1}: {name}
         </legend>
+        {suspended && (
+          <p className="caption">Đang tạm ngưng – bỏ qua khi cấp tự động</p>
+        )}
         <div className="plan-row-controls">
           <label className="plan-row-amount">
             Số tiền cấp mỗi kỳ
@@ -1686,6 +1714,8 @@ export function PlanningWorkspace({
               data-index={index}
               type="number"
               min="0"
+              max="1000000000000000"
+              step="1"
               value={row.amount}
               onChange={editPlan}
             />

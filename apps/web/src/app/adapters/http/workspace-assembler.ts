@@ -60,7 +60,8 @@ export async function loadAssembledLedger(
   const [
     sources,
     purposes,
-    entries,
+    recentEntries,
+    pendingEntries,
     goals,
     periods,
     periodBundles,
@@ -72,6 +73,7 @@ export async function loadAssembledLedger(
     fetchSourceWallets(token),
     fetchPurposeWallets(token),
     fetchAllLedgerEntries(token),
+    fetchAllLedgerEntries(token, false),
     fetchGoals(token),
     fetchPeriods(token),
     fetchPeriodBundles(token),
@@ -80,6 +82,21 @@ export async function loadAssembledLedger(
     fetchOccurrences(token),
     fetchNotifications(token),
   ]);
+
+  // R2-WEB-02 (#136): union both queries by ID before projecting balances and history.
+  const entries = [
+    ...new Map(
+      [...pendingEntries, ...recentEntries].map(
+        /** Indexes an entry by its stable ID. @param entry API ledger entry. @returns ID and entry pair. */
+        (entry) => [entry.id, entry] as const,
+      ),
+    ).values(),
+  ].sort(
+    /** Orders the merged history newest first. @param a First entry. @param b Second entry. @returns Sort order. */
+    (a, b) =>
+      Date.parse(b.occurredAt) - Date.parse(a.occurredAt) ||
+      b.id.localeCompare(a.id),
+  );
 
   state.transactions = entries.map(
     /** Transforms one element for the caller. @param entry Ledger entry. @param index Zero-based position in the input array. @returns Transformed element. */ (
@@ -274,11 +291,17 @@ export async function loadAssembledLedger(
       period,
     ) => ({
       id: period.id,
+      persisted: true,
       start: period.startOn,
       end: new Date(Date.parse(period.endOnExclusive) - 86400000)
         .toISOString()
         .slice(0, 10),
-      processed: true,
+      // R2-WEB-09 (#136): PeriodSummary has no processing flag; grants prove execution, including zero grants.
+      processed: periodBundles.some(
+        /** Finds evidence of automatic processing for this period. @param bundle Period allocation bundle. @returns Whether automatic grants exist. */
+        (bundle) =>
+          bundle.periodId === period.id && bundle.automaticGrants.length > 0,
+      ),
       closed: period.endOnExclusive <= today,
     }),
   );

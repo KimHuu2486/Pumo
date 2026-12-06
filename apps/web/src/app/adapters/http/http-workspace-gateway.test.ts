@@ -88,6 +88,7 @@ function emptyDashboardResponse(path: string): Response | null {
     '/api/v1/ledger/source-wallets',
     '/api/v1/ledger/purpose-wallets',
     '/api/v1/ledger/transactions?limit=200&offset=0',
+    '/api/v1/ledger/transactions?limit=200&offset=0&isClassified=false',
     '/api/v1/planning/goals',
     '/api/v1/planning/periods',
     '/api/v1/planning/period-bundles',

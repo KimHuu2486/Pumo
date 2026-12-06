@@ -235,6 +235,11 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
         return Task.CompletedTask;
     }
 
+    /// <summary>Sums direct top-ups for the supplied eligible expense identifiers.</summary>
+    public Task<decimal> SumGoalExpenseTopupsAsync(Guid goalId, IReadOnlyList<Guid> transactionIds, CancellationToken ct) =>
+        db.GoalExpenses.Where(x => x.GoalId == goalId && transactionIds.Contains(x.TransactionId))
+            .SumAsync(x => (decimal)x.TopupVnd, ct);
+
     public Task<GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct) =>
         db.GoalExpenses.SingleOrDefaultAsync(x => x.TransactionId == transactionId, ct);
 

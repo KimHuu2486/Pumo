@@ -555,6 +555,8 @@ export async function handleLedgerAndXePayRoutes(
       wallet.balanceConfirmedAt = null;
       wallet.excludeBalanceUntil = null;
       wallet.awaitingReconciliation = false;
+      // R2-MOCK-01 (#136): unlink can restore confirmed funds after reconciliation.
+      evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toWalletSummary(wallet));
       return true;
     }
@@ -678,6 +680,18 @@ export async function handleLedgerAndXePayRoutes(
     const user = store.bucket(auth.userId);
     const rawLimit = url.searchParams.get('limit');
     const rawOffset = url.searchParams.get('offset');
+    // R2-WEB-02 (#136): apply classification before paginating, like the backend.
+    const rawClassified = url.searchParams.get('isClassified');
+    if (
+      rawClassified !== null &&
+      rawClassified !== 'true' &&
+      rawClassified !== 'false'
+    ) {
+      throw new MockHttpError(
+        400,
+        'Tham số isClassified phải là true hoặc false.',
+      );
+    }
     const limit = rawLimit === null ? 50 : Number(rawLimit);
     const offset = rawOffset === null ? 0 : Number(rawOffset);
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
@@ -696,7 +710,10 @@ export async function handleLedgerAndXePayRoutes(
          * @param entry Ledger entry.
          * @returns Whether entry is visible.
          */
-        (entry) => !entry.isDeleted,
+        (entry) =>
+          !entry.isDeleted &&
+          (rawClassified === null ||
+            entry.isClassified === (rawClassified === 'true')),
       )
       .sort(
         /** Sorts entries descending by occurredAt then ID.

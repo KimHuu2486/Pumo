@@ -38,36 +38,7 @@ public sealed class BudgetPlanProcessor(
                 return current;
             }
 
-            var start = plan.EffectiveFrom;
-            var previous = periods.FirstOrDefault(x => x.EndOnExclusive <= today);
-            var cadence = plan.Cadence;
-            var offset = cadence == "week"
-                ? (today.DayNumber - start.DayNumber) / 7
-                : (today.Year - start.Year) * 12 + today.Month - start.Month;
-            if (cadence == "month" && start.AddMonths(offset) > today)
-            {
-                offset--;
-            }
-
-            var periodStart = cadence == "week" ? start.AddDays(offset * 7) : start.AddMonths(offset);
-            if (previous is not null && previous.EndOnExclusive > periodStart)
-            {
-                periodStart = previous.EndOnExclusive;
-            }
-
-            var end = cadence == "week" ? start.AddDays((offset + 1) * 7) : start.AddMonths(offset + 1);
-            var upcomingPlan = await planning.GetPlanAsync(owner, null, token);
-            if (upcomingPlan is not null && today < upcomingPlan.EffectiveFrom && upcomingPlan.EffectiveFrom < end)
-            {
-                end = upcomingPlan.EffectiveFrom;
-            }
-
-            var nextManualPeriod = periods.Where(x => x.StartOn > today).OrderBy(x => x.StartOn).FirstOrDefault();
-            if (nextManualPeriod is not null && nextManualPeriod.StartOn < end)
-            {
-                end = nextManualPeriod.StartOn;
-            }
-
+            var (periodStart, end) = await GetPeriodRangeAsync(owner, plan, periods, token);
             var period = await planning.CreatePeriodAsync(owner, periodStart, end, token);
             var autoRules = plan.Items.Where(x => x.Auto).OrderBy(x => x.Priority).ToArray();
             long missing = 0;
@@ -179,4 +150,41 @@ public sealed class BudgetPlanProcessor(
             events.Publish(new FinancialStateChangedEvent(owner));
             return period;
         }, ct: ct);
+
+    /// <summary>Calculates the automatic range without writing so callers can validate before granting funds.</summary>
+    internal async Task<(DateOnly StartOn, DateOnly EndOnExclusive)> GetPeriodRangeAsync(
+        Guid owner, BudgetPlan plan, IReadOnlyList<PeriodSummary> periods, CancellationToken ct)
+    {
+        var today = Today;
+        var start = plan.EffectiveFrom;
+        var previous = periods.FirstOrDefault(x => x.EndOnExclusive <= today);
+        var cadence = plan.Cadence;
+        var offset = cadence == "week"
+            ? (today.DayNumber - start.DayNumber) / 7
+            : (today.Year - start.Year) * 12 + today.Month - start.Month;
+        if (cadence == "month" && start.AddMonths(offset) > today)
+        {
+            offset--;
+        }
+
+        var periodStart = cadence == "week" ? start.AddDays(offset * 7) : start.AddMonths(offset);
+        if (previous is not null && previous.EndOnExclusive > periodStart)
+        {
+            periodStart = previous.EndOnExclusive;
+        }
+
+        var end = cadence == "week" ? start.AddDays((offset + 1) * 7) : start.AddMonths(offset + 1);
+        var upcomingPlan = await planning.GetPlanAsync(owner, null, ct);
+        if (upcomingPlan is not null && today < upcomingPlan.EffectiveFrom && upcomingPlan.EffectiveFrom < end)
+        {
+            end = upcomingPlan.EffectiveFrom;
+        }
+
+        var nextManualPeriod = periods.Where(x => x.StartOn > today).OrderBy(x => x.StartOn).FirstOrDefault();
+        if (nextManualPeriod is not null && nextManualPeriod.StartOn < end)
+        {
+            end = nextManualPeriod.StartOn;
+        }
+        return (periodStart, end);
+    }
 }

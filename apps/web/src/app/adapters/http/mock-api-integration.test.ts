@@ -22,6 +22,7 @@ import {
 } from './identity-api';
 import {
   createXePayAccount,
+  fetchAllLedgerEntries,
   fetchLedgerReport,
   fetchXePayAccounts,
 } from './ledger-api';
@@ -38,6 +39,10 @@ import {
   queryPumiAssistant,
   recognizePumiTextDraft,
 } from './pumi-api';
+import type {
+  ApiPeriodAllocationsBundleDto,
+  ApiPeriodDto,
+} from './planning-api';
 import {
   createMockApiServer,
   type MockApiServerInstance,
@@ -336,6 +341,272 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(emptyLogin.snapshot.ledger?.goals).toHaveLength(0);
     expect(emptyLogin.snapshot.ledger?.notifications).toHaveLength(0);
   });
+
+  it('preserves allocation shortfalls, caps goal need, stops lower priorities and retains suspended plan rules', /** Verifies R2-MOCK-01 and R2-WEB-03 (#136) over real HTTP with early spending and plan edits. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const headers = {
+      Authorization: `Bearer ${login.snapshot.token}`,
+      'Content-Type': 'application/json',
+    };
+    /** Sends an authenticated API request. @param path API path. @param body Optional JSON body. @param method HTTP method. @param status Expected status. @returns Parsed response. */
+    async function request<T>(
+      path: string,
+      body?: unknown,
+      method = 'POST',
+      status = 200,
+    ): Promise<T> {
+      const response = await fetch(path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      expect(response.status).toBe(status);
+      return response.json() as Promise<T>;
+    }
+    const source = await request<{ id: string }>(
+      '/api/v1/ledger/source-wallets',
+      { name: 'Cash', openingBalanceVnd: 1000 },
+      'POST',
+      201,
+    );
+    const purposes: { id: string }[] = [];
+    for (const name of ['Food', 'Home', 'Travel', 'Unused']) {
+      purposes.push(
+        await request<{ id: string }>(
+          '/api/v1/ledger/purpose-wallets',
+          { name },
+          'POST',
+          201,
+        ),
+      );
+    }
+    const [food, home, travel, unused] = purposes;
+    const goal = await request<{ id: string }>(
+      '/api/v1/planning/goals',
+      { name: 'Small goal', targetVnd: 50 },
+      'POST',
+      201,
+    );
+    await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        sourceId: source.id,
+        purposeId: food!.id,
+        amount: 800,
+        date: '2026-11-23',
+        time: '09:00',
+        note: 'Before opening',
+        operationId: crypto.randomUUID(),
+      },
+      await gateway.load(),
+    );
+    // R2-MOCK-01 (#136): a lower priority also has uncovered spending; exhausted must still grant it zero.
+    await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        sourceId: source.id,
+        purposeId: travel!.id,
+        amount: 30,
+        date: '2026-11-23',
+        time: '09:05',
+        note: 'Lower priority before opening',
+        operationId: crypto.randomUUID(),
+      },
+      await gateway.load(),
+    );
+    const plan = {
+      cadence: 'month',
+      effectiveFrom: '2026-11-01',
+      items: [
+        {
+          targetType: 'purpose',
+          targetId: food!.id,
+          priority: 0,
+          amount: 900,
+          auto: true,
+        },
+        {
+          targetType: 'goal',
+          targetId: goal.id,
+          priority: 1,
+          amount: 500,
+          auto: true,
+        },
+        {
+          targetType: 'purpose',
+          targetId: home!.id,
+          priority: 2,
+          amount: 100,
+          auto: true,
+        },
+        {
+          targetType: 'purpose',
+          targetId: travel!.id,
+          priority: 3,
+          amount: 50,
+          auto: true,
+        },
+      ],
+    };
+    await request('/api/v1/planning/plan', plan, 'PUT');
+    const processed = await request<{ period: ApiPeriodDto }>(
+      '/api/v1/planning/periods/process',
+      {},
+    );
+    expect(processed.period).toMatchObject({
+      startOn: '2026-11-01',
+      endOnExclusive: '2026-12-01',
+    });
+    await request('/api/v1/planning/periods/process', {});
+    const bundles = await request<ApiPeriodAllocationsBundleDto[]>(
+      '/api/v1/planning/period-bundles',
+      undefined,
+      'GET',
+    );
+    expect(
+      bundles[0]?.automaticGrants.map(
+        /** Reads granted amounts in priority order. @param grant Automatic grant. @returns Granted VND. */ (
+          grant,
+        ) => grant.grantedVnd,
+      ),
+    ).toEqual([900, 50, 20, 0]);
+    expect(bundles[0]?.automaticGrants[1]?.plannedVnd).toBe(50);
+    const afterProcess = await gateway.load();
+    expect(
+      afterProcess.ledger?.periods.find(
+        /** Selects the period opened by the mock clock. @param period Budget period. @returns Whether the IDs match. */ (
+          period,
+        ) => period.id === processed.period.id,
+      )?.processed,
+    ).toBe(true);
+    const notices = await request<{ kind: string; conditionActive: boolean }[]>(
+      '/api/v1/notifications?limit=200',
+      undefined,
+      'GET',
+    );
+    expect(notices).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'allocation-shortfall',
+          conditionActive: true,
+        }),
+      ]),
+    );
+    expect(notices).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'funds-shortfall',
+          conditionActive: true,
+        }),
+      ]),
+    );
+
+    await request(
+      `/api/v1/ledger/purpose-wallets/${food!.id}/status`,
+      { isActive: false },
+      'PUT',
+    );
+    const suspendedNotices = await request<
+      { kind: string; targetId: string; conditionActive: boolean }[]
+    >('/api/v1/notifications?limit=200', undefined, 'GET');
+    expect(suspendedNotices).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          targetId: food!.id,
+          conditionActive: true,
+          kind: expect.stringMatching(/^budget-(near|exceeded)$/),
+        }),
+      ]),
+    );
+    await request('/api/v1/planning/plan', plan, 'PUT');
+    const retained = await request<{ plan: typeof plan }>(
+      '/api/v1/planning/plan',
+      undefined,
+      'GET',
+    );
+    expect(retained.plan.items[0]).toEqual(plan.items[0]);
+    await request(
+      `/api/v1/ledger/purpose-wallets/${unused!.id}/status`,
+      { isActive: false },
+      'PUT',
+    );
+    await request(
+      '/api/v1/planning/plan',
+      {
+        ...plan,
+        items: [
+          ...plan.items,
+          {
+            targetType: 'purpose',
+            targetId: unused!.id,
+            priority: 4,
+            amount: 1,
+            auto: true,
+          },
+        ],
+      },
+      'PUT',
+      422,
+    );
+  });
+
+  it.each([
+    ['month', '2026-10-25', '2026-10-25', '2026-11-25'],
+    ['week', '2026-11-12', '2026-11-19', '2026-11-26'],
+    ['month', '2026-08-31', '2026-10-31', '2026-11-30'],
+  ])(
+    'anchors mock %s periods to effectiveFrom %s',
+    /** Verifies R2-WEB-03 (#136) uses the backend anchor rather than calendar boundaries. @param cadence Plan cadence. @param effectiveFrom Plan anchor. @param startOn Expected start. @param endOnExclusive Expected exclusive end. @returns Promise settling after assertions. */ async (
+      cadence,
+      effectiveFrom,
+      startOn,
+      endOnExclusive,
+    ) => {
+      const gateway = createHttpWorkspaceGateway();
+      const login = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'empty@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const headers = {
+        Authorization: `Bearer ${login.snapshot.token}`,
+        'Content-Type': 'application/json',
+      };
+      expect(
+        (
+          await fetch('/api/v1/planning/plan', {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ cadence, effectiveFrom, items: [] }),
+          })
+        ).status,
+      ).toBe(200);
+      const response = await fetch('/api/v1/planning/periods/process', {
+        method: 'POST',
+        headers,
+        body: '{}',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        period: { startOn, endOnExclusive },
+      });
+      // R2-WEB-09 (#136): no grants means the API provides no evidence for the badge.
+      expect((await gateway.load()).ledger?.period.processed).toBe(false);
+    },
+  );
 
   it('completes Identity registration OTP, profile update, password change revocation and Mod lock/unlock with 403 guard', /** Verifies AC-02, AC-08, 401 session revocation and 403 cross-role rejection. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
@@ -749,6 +1020,42 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       ) => tx.externalId === 'evt-valid-001',
     );
     expect(pendingTx?.classification).toBe('pending');
+    // R2-WEB-02 (#136): classification filtering precedes pagination on Mock API.
+    const pendingEntries = await fetchAllLedgerEntries(token, false);
+    expect(pendingEntries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: pendingTx!.id, isClassified: false }),
+      ]),
+    );
+    expect(
+      pendingEntries.every(
+        /** Checks the pending filter. @param entry API entry. @returns Whether unclassified. */ (
+          entry,
+        ) => !entry.isClassified,
+      ),
+    ).toBe(true);
+    const classifiedEntries = await fetchAllLedgerEntries(token, true);
+    expect(
+      classifiedEntries.some(
+        /** Finds the unclassified event. @param entry API entry. @returns Whether IDs match. */ (
+          entry,
+        ) => entry.id === pendingTx!.id,
+      ),
+    ).toBe(false);
+    expect(
+      classifiedEntries.every(
+        /** Checks the classified filter. @param entry API entry. @returns Whether classified. */ (
+          entry,
+        ) => entry.isClassified,
+      ),
+    ).toBe(true);
+    expect(
+      (
+        await fetch('/api/v1/ledger/transactions?isClassified=invalid', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(400);
 
     current = await gateway.dispatchFinance(
       {
