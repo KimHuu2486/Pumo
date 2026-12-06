@@ -219,7 +219,9 @@ public sealed class RecurringAndNotificationsTests
         public override Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
             Task.FromResult(ownedSources?.Contains(walletId) == true);
         public override Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) =>
-            Task.FromResult(entries![entryId]);
+            entries is not null && entries.TryGetValue(entryId, out var found)
+                ? Task.FromResult(found)
+                : throw new LedgerRuleException("Không tìm thấy giao dịch.");
     }
 
     private sealed class InMemoryRecurringStore : IRecurringStore
@@ -856,9 +858,18 @@ public sealed class RecurringAndNotificationsTests
         activePurposes.Remove(pausedPurpose);
         await workflow.UpdateScheduleAsync(
             userId, purposeSchedId, "Ăn sáng cập nhật", 55_000, true, "daily", today, pausedPurpose, null, interval: 1, expectedSourceId: sourceId);
+        // R2-BE-09 (c): UpdateScheduleAsync on an Active schedule immediately regenerates occurrences in [today, today + 7] and publishes notifications
+        Assert.Equal(8, recurringStore.Occurrences.Count(x => x.ScheduleId == purposeSchedId));
+        Assert.Contains(notificationStore.Notifications, x => x.TargetType == "occurrence" && x.ConditionActive);
         await Assert.ThrowsAsync<RecurringRuleException>(() =>
             workflow.UpdateScheduleAsync(
                 userId, purposeSchedId, "Đổi sang ví tạm ngưng khác", 55_000, true, "daily", today, otherPausedPurpose, null));
+
+        // Updating a Paused schedule does NOT materialize future occurrences
+        var pausedSchedId = await workflow.CreateScheduleAsync(userId, "Lịch tạm dừng", 70_000, true, "monthly", today.AddDays(10), null, null);
+        await service.SetStatusAsync(userId, pausedSchedId, "paused");
+        await workflow.UpdateScheduleAsync(userId, pausedSchedId, "Lịch tạm dừng sửa hạn", 75_000, true, "monthly", today.AddDays(2), null, null);
+        Assert.DoesNotContain(recurringStore.Occurrences, x => x.ScheduleId == pausedSchedId);
 
         // THUC-BUG-03: Archiving source clears ExpectedSourceId on overdue pending occurrences too
         var overduePending = new Occurrence
@@ -894,7 +905,7 @@ public sealed class RecurringAndNotificationsTests
         }
 
         var listed = await service.ListAsync(userId);
-        Assert.Equal(201, listed.Count);
+        Assert.Equal(209, listed.Count);
         Assert.Contains(listed, x => x.Id == overduePending.Id);
 
         // THUC-BUG-05: SetStatusAsync("active") immediately materializes occurrences in [today, today + 7] and publishes notifications
@@ -930,8 +941,31 @@ public sealed class RecurringAndNotificationsTests
         Assert.True(entries[syncedTxId].IsClassified);
         Assert.Equal(activePurpose, entries[syncedTxId].PurposeWalletId);
 
+        // R2-BE-09 (b): Retrying ClassifyAndConfirmAsync with identical transactionId + purposeWalletId returns 200 idempotently, while mismatched parameters throw 422
+        var retriedClassify = await workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, syncedTxId, activePurpose);
+        Assert.Equal(syncedTxId, retriedClassify.TransactionId);
         await Assert.ThrowsAsync<RecurringRuleException>(() =>
-            workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, syncedTxId, activePurpose));
+            workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, syncedTxId, pausedPurpose));
+        await Assert.ThrowsAsync<RecurringRuleException>(() =>
+            workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, Guid.NewGuid(), activePurpose));
+
+        // R2-BE-09 (a): ConfirmExistingAsync & ClassifyAndConfirmAsync reject transactions from archived/deleted source wallets while preserving FR-4-04 deferred sync confirmation on active wallets
+        var archivedSourceId = Guid.NewGuid();
+        var archivedClassifiedTxId = Guid.NewGuid();
+        var archivedUnclassifiedTxId = Guid.NewGuid();
+        var deferredActiveTxId = Guid.NewGuid();
+        entries[archivedClassifiedTxId] = new EntrySummary(archivedClassifiedTxId, archivedSourceId, activePurpose, 50_000, true, clock.GetUtcNow(), "Ví lưu trữ", null, true, null, null);
+        entries[archivedUnclassifiedTxId] = new EntrySummary(archivedUnclassifiedTxId, archivedSourceId, null, 50_000, true, clock.GetUtcNow(), "Đồng bộ ví lưu trữ", "evt-arch", false, null, null);
+        entries[deferredActiveTxId] = new EntrySummary(deferredActiveTxId, sourceId, null, 50_000, true, clock.GetUtcNow(), "Phân loại sau", "evt-defer", false, null, null);
+
+        await Assert.ThrowsAsync<RecurringRuleException>(() =>
+            workflow.ConfirmExistingAsync(userId, overduePending.Id, archivedClassifiedTxId, null));
+        await Assert.ThrowsAsync<RecurringRuleException>(() =>
+            workflow.ClassifyAndConfirmAsync(userId, overduePending.Id, archivedUnclassifiedTxId, activePurpose));
+
+        var deferredConfirmed = await workflow.ConfirmExistingAsync(userId, overduePending.Id, deferredActiveTxId, null);
+        Assert.Equal(deferredActiveTxId, deferredConfirmed.TransactionId);
+        Assert.False(entries[deferredActiveTxId].IsClassified);
 
         // Repeat ConfirmExistingAsync on already-confirmed occurrence returns 200 idempotently BEFORE mutating goal/ledger
         var activeGoal2 = Guid.NewGuid();

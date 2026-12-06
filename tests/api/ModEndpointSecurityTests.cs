@@ -58,10 +58,19 @@ public sealed class ModEndpointSecurityTests : LedgerPlanningApiWorkflowTests
             new { email = modEmail, password = Password, moderator = true });
         mod.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
 
+        // Moderator profile update must never appear in user_activities
+        using var modProfile = await mod.PutAsJsonAsync("/api/v1/identity/profile", new { name = "Moderator Updated" });
+        Assert.Equal(HttpStatusCode.OK, modProfile.StatusCode);
+
         var activity = await mod.GetFromJsonAsync<JsonElement>("/api/v1/mod/activity");
         var alerts = await mod.GetFromJsonAsync<JsonElement>("/api/v1/mod/alerts");
         Assert.NotEmpty(activity.EnumerateArray());
         Assert.NotEmpty(alerts.EnumerateArray());
+        Assert.All(activity.EnumerateArray(), row =>
+        {
+            Assert.Equal(userId, row.GetProperty("accountId").GetGuid());
+            Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("ipAddress").GetString()));
+        });
         foreach (var row in activity.EnumerateArray().Concat(alerts.EnumerateArray()))
         {
             foreach (var property in row.EnumerateObject())
@@ -70,6 +79,9 @@ public sealed class ModEndpointSecurityTests : LedgerPlanningApiWorkflowTests
                     f => property.Name.Contains(f, StringComparison.OrdinalIgnoreCase));
             }
         }
+
+        var filtered = await mod.GetFromJsonAsync<JsonElement>($"/api/v1/mod/activity?userId={userId}&eventKind=login-failure");
+        Assert.Equal(5, filtered.GetArrayLength());
 
         var alert = alerts.EnumerateArray().First(a => a.GetProperty("accountId").GetGuid() == userId);
         var path = $"/api/v1/mod/alerts/{alert.GetProperty("id").GetGuid()}/resolution";

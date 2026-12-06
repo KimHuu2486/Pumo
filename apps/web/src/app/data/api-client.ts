@@ -114,7 +114,9 @@ export async function api<T = void>(
       : undefined;
     const fallback =
       response.status === 401
-        ? 'Phiên đăng nhập không hợp lệ.'
+        ? loginEndpoint
+          ? 'Thông tin đăng nhập không hợp lệ hoặc tài khoản không được phép đăng nhập.'
+          : 'Phiên đăng nhập không hợp lệ.'
         : response.status === 403
           ? 'Bạn không có quyền thực hiện thao tác này.'
           : response.status === 501

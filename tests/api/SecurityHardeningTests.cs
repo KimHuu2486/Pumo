@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Hosting;
@@ -66,6 +67,8 @@ public sealed class SecurityHardeningTests
         public List<Otp> Challenges { get; } = [];
         public List<KnownDevice> KnownDevices { get; } = [];
         public List<ModAction> ModActions { get; } = [];
+        public List<UserActivity> UserActivities { get; } = [];
+        public List<ModAlert> ModAlerts { get; } = [];
         public Dictionary<Guid, AccountAvatar> Avatars { get; } = [];
         public int IsSessionActiveCalls { get; private set; }
 
@@ -104,7 +107,29 @@ public sealed class SecurityHardeningTests
         }
 
         public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
-            Task.FromResult(Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed).OrderByDescending(x => x.CreatedAt).FirstOrDefault());
+            Task.FromResult(Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed && !x.DeliveryPending).OrderByDescending(x => x.CreatedAt).FirstOrDefault());
+
+        public Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct)
+        {
+            var current = Challenges.SingleOrDefault(x =>
+                x.Id == challengeId && !x.Consumed && x.DeliveryPending);
+
+            if (current is null)
+                return Task.CompletedTask;
+
+            foreach (var c in Challenges.Where(x =>
+                x.Email == current.Email
+                && x.Purpose == current.Purpose
+                && x.Id != current.Id
+                && !x.Consumed
+                && (!x.DeliveryPending || x.CreatedAt <= current.CreatedAt)))
+            {
+                c.Consume();
+            }
+
+            current.DeliveryPending = false;
+            return Task.CompletedTask;
+        }
 
         public Task AddChallengeAsync(Otp challenge, CancellationToken ct)
         {
@@ -187,24 +212,42 @@ public sealed class SecurityHardeningTests
             return Task.CompletedTask;
         }
 
-        public Task AddUserActivityAsync(UserActivity activity, CancellationToken ct) => Task.CompletedTask;
+        public Task AddUserActivityAsync(UserActivity activity, CancellationToken ct)
+        {
+            UserActivities.Add(activity);
+            return Task.CompletedTask;
+        }
 
         public Task<List<UserActivityEntry>> ListUserActivitiesAsync(Guid? userId, string? eventKind, int limit, CancellationToken ct) =>
-            Task.FromResult(new List<UserActivityEntry>());
+            Task.FromResult(UserActivities
+                .Where(x => (userId == null || x.AccountId == userId) && (eventKind == null || x.Event == eventKind))
+                .OrderByDescending(x => x.OccurredAt)
+                .Take(limit)
+                .Select(x => new UserActivityEntry(x.Id, x.AccountId, x.Event, x.Category, x.OccurredAt, x.DeviceLabel, x.IpAddress))
+                .ToList());
 
         public Task<int> CountUserActivitiesSinceAsync(Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct) =>
-            Task.FromResult(0);
+            Task.FromResult(UserActivities.Count(x => x.AccountId == accountId && x.Event == eventKind && x.OccurredAt >= since));
 
         public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) =>
-            Task.FromResult<ModAlert?>(null);
+            Task.FromResult(ModAlerts.SingleOrDefault(x => x.AccountId == accountId && x.Kind == kind && x.Status == ModAlertCodes.Pending));
 
         public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
-            Task.FromResult<ModAlert?>(null);
+            Task.FromResult(ModAlerts.SingleOrDefault(x => x.Id == id));
 
-        public Task AddAlertAsync(ModAlert alert, CancellationToken ct) => Task.CompletedTask;
+        public Task AddAlertAsync(ModAlert alert, CancellationToken ct)
+        {
+            ModAlerts.Add(alert);
+            return Task.CompletedTask;
+        }
 
         public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) =>
-            Task.FromResult(new List<ModAlertSummary>());
+            Task.FromResult(ModAlerts
+                .Where(x => status == null || x.Status == status)
+                .OrderByDescending(x => x.LastSeenAt)
+                .Take(200)
+                .Select(x => new ModAlertSummary(x.Id, x.AccountId, x.Kind, x.Count, x.FirstSeenAt, x.LastSeenAt, x.Status, x.ResolvedByModId, x.ResolutionReason, x.ResolvedAt))
+                .ToList());
 
         public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
             Task.FromResult(ModActions
@@ -1021,6 +1064,9 @@ public sealed class SecurityHardeningTests
         var history = Assert.Single(await moderation.ModHistoryAsync());
         Assert.True(history.Locked);
         Assert.Equal("Kiểm tra khóa tài khoản", history.Reason);
+        Assert.Equal(mod.Id, history.ModId);
+        Assert.Equal(created.Id, history.UserId);
+
     }
 
     /// <summary>Verifies Production CORS blocks dev localhost ports and spoofed 10.x domain names while allowing configured origins.</summary>
@@ -1134,12 +1180,18 @@ public sealed class SecurityHardeningTests
             Name = "User B",
             PasswordHash = hasher.Hash("PassB!2026")
         };
-        store.Accounts.AddRange([userA, userB]);
+        var mod = Account.CreateModerator(
+            Guid.NewGuid(),
+            "mod-rl@pumo.vn",
+            "Moderator RL",
+            hasher.Hash("ModPass!2026"));
+        store.Accounts.AddRange([userA, userB, mod]);
 
         using var uow = new InMemoryUnitOfWork();
         var sessionService = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
         var sessionA = (await sessionService.LoginAsync("usera-rl@pumo.vn", "PassA!2026", moderator: false))!;
         var sessionB = (await sessionService.LoginAsync("userb-rl@pumo.vn", "PassB!2026", moderator: false))!;
+        var sessionMod = (await sessionService.LoginAsync("mod-rl@pumo.vn", "ModPass!2026", moderator: true))!;
 
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -1156,12 +1208,16 @@ public sealed class SecurityHardeningTests
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
                 services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
                 services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+                services.PostConfigure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
             });
         });
 
         var signingKey = factory.Services.GetRequiredService<SymmetricSecurityKey>();
         var jwtA = SignTestJwt(sessionA, signingKey);
         var jwtB = SignTestJwt(sessionB, signingKey);
+        var jwtMod = SignTestJwt(sessionMod, signingKey);
 
         using var client = factory.CreateClient();
 
@@ -1240,16 +1296,42 @@ public sealed class SecurityHardeningTests
         var sessionChecksBefore429 = store.IsSessionActiveCalls;
         Assert.Equal(7, sessionChecksBefore429);
 
-        // 8th request by userA on any of the 4 protected business groups returns 429 + Retry-After + RFC 7807 ProblemDetails BEFORE session DB check
-        foreach (var blockedPath in new[]
-                 {
-                     "/api/v1/recurring/occurrences",
-                     "/api/v1/notifications",
-                     "/api/v1/ledger/source-wallets",
-                     "/api/v1/planning/goals"
-                 })
+        // 8th+ request by userA on ALL protected "authenticated-api" routes (including R2-BE-10 SePay, Pumi draft management, and Identity session/profile/logout) returns 429 BEFORE session DB check
+        (HttpMethod Method, string Path, object? Body)[] blockedRoutes =
+        [
+            (HttpMethod.Get, "/api/v1/recurring/occurrences", null),
+            (HttpMethod.Get, "/api/v1/notifications", null),
+            (HttpMethod.Get, "/api/v1/ledger/source-wallets", null),
+            (HttpMethod.Get, "/api/v1/planning/goals", null),
+            (HttpMethod.Get, "/api/v1/sepay/status", null),
+            (HttpMethod.Post, "/api/v1/sepay/heal", new { }),
+            (HttpMethod.Post, "/api/v1/sepay/oauth/start", new { redirectUri = "https://pumo.uk/sepay-callback.html" }),
+            (HttpMethod.Post, "/api/v1/sepay/oauth/complete", new { code = "c", state = "s", redirectUri = "https://pumo.uk/sepay-callback.html", codeVerifier = "v" }),
+            (HttpMethod.Delete, "/api/v1/sepay/connection", null),
+            (HttpMethod.Get, "/api/v1/sepay/accounts", null),
+            (HttpMethod.Post, "/api/v1/sepay/links", new { accountId = "acc-1" }),
+            (HttpMethod.Post, $"/api/v1/sepay/links/{Guid.NewGuid()}/sync", null),
+            (HttpMethod.Get, $"/api/v1/pumi/drafts/{Guid.NewGuid()}", null),
+            (HttpMethod.Get, "/api/v1/pumi/usage/today", null),
+            (HttpMethod.Post, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/cancel", null),
+            (HttpMethod.Put, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/confirmation", new
+            {
+                sourceWalletId = Guid.NewGuid(),
+                isExpense = true,
+                amountVnd = 50_000L,
+                occurredAt = clock.GetUtcNow()
+            }),
+            (HttpMethod.Get, "/api/v1/identity/profile", null),
+            (HttpMethod.Put, "/api/v1/identity/profile", new { name = "User A" }),
+            (HttpMethod.Get, "/api/v1/identity/sessions", null),
+            (HttpMethod.Delete, $"/api/v1/identity/sessions/{Guid.NewGuid()}", null),
+            (HttpMethod.Delete, "/api/v1/identity/sessions?keepCurrent=true", null),
+            (HttpMethod.Post, "/api/v1/identity/logout", new { allDevices = false })
+        ];
+
+        foreach (var (method, blockedPath, body) in blockedRoutes)
         {
-            using var blocked = await SendAsAsync(jwtA, HttpMethod.Get, blockedPath);
+            using var blocked = await SendAsAsync(jwtA, method, blockedPath, body);
             Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
             Assert.Equal("60", Assert.Single(blocked.Headers.GetValues("Retry-After")));
             Assert.Contains("application/problem+json", blocked.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
@@ -1260,9 +1342,245 @@ public sealed class SecurityHardeningTests
 
         Assert.Equal(sessionChecksBefore429, store.IsSessionActiveCalls);
 
+        // Specialized policies ("avatar-read", "avatar-write", "auth", "pumi-ai", "sepay-webhook") and anonymous mobile callback are NOT overwritten by userA's exhausted "authenticated-api" bucket
+        using (var avatarRead = await SendAsAsync(jwtA, HttpMethod.Get, "/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, avatarRead.StatusCode);
+        }
+
+        using (var avatarDelete = await SendAsAsync(jwtA, HttpMethod.Delete, "/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, avatarDelete.StatusCode);
+        }
+
+        using (var passwordWrong = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/identity/password", new { currentPassword = "Wrong", newPassword = "NewStrongPassword!2026" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, passwordWrong.StatusCode);
+        }
+
+        using (var pumiAiReceipt = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/pumi/drafts/receipt", new { requestId = Guid.NewGuid(), mimeType = "image/png", image = Array.Empty<byte>() }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, pumiAiReceipt.StatusCode);
+        }
+
+        using (var publicWebhook = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{userA.Id}", new { id = 1 }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, publicWebhook.StatusCode);
+        }
+
+        using (var mobileCallback = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback?code=abc&state=xyz"))
+        {
+            Assert.Equal(HttpStatusCode.OK, mobileCallback.StatusCode);
+        }
+
+        var sessionChecksAfterSpecialized = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksBefore429 + 4, sessionChecksAfterSpecialized);
+
+        // R2-BE-10: Moderator routes (/api/v1/mod/*) also enforce per-sub "authenticated-api" rate limiting
+        for (var i = 0; i < 7; i++)
+        {
+            using var modAllowed = await SendAsAsync(jwtMod, HttpMethod.Get, "/api/v1/mod/history");
+            Assert.Equal(HttpStatusCode.OK, modAllowed.StatusCode);
+        }
+
+        var sessionChecksAfterMod7 = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksAfterSpecialized + 7, sessionChecksAfterMod7);
+
+        foreach (var (modMethod, modPath, modBody) in new (HttpMethod, string, object?)[]
+                 {
+                     (HttpMethod.Get, "/api/v1/mod/accounts", null),
+                     (HttpMethod.Get, "/api/v1/mod/history", null),
+                     (HttpMethod.Get, "/api/v1/mod/activity", null),
+                     (HttpMethod.Get, "/api/v1/mod/alerts", null),
+                     (HttpMethod.Put, $"/api/v1/mod/alerts/{Guid.NewGuid()}/resolution", new { decision = "dismiss", reason = "Kiểm tra rate limit" }),
+                     (HttpMethod.Put, $"/api/v1/mod/accounts/{userB.Id}/lock", new { locked = true, reason = "Kiểm tra rate limit" })
+                 })
+        {
+            using var modBlocked = await SendAsAsync(jwtMod, modMethod, modPath, modBody);
+            Assert.Equal(HttpStatusCode.TooManyRequests, modBlocked.StatusCode);
+        }
+
+        Assert.Equal(sessionChecksAfterMod7, store.IsSessionActiveCalls);
+        Assert.DoesNotContain(store.UserActivities, a => a.AccountId == mod.Id);
+        Assert.DoesNotContain(store.ModAlerts, a => a.AccountId == mod.Id);
+
         // User B behind the exact same NAT IP ("198.51.100.77") has an independent per-sub rate-limit bucket
         using var userBAllowed = await SendAsAsync(jwtB, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, userBAllowed.StatusCode);
-        Assert.Equal(sessionChecksBefore429 + 1, store.IsSessionActiveCalls);
+        Assert.Equal(sessionChecksAfterMod7 + 1, store.IsSessionActiveCalls);
+    }
+
+    private sealed class StubGoogleTokenVerifier(Dictionary<string, GoogleIdentityPayload> tokens) : IGoogleTokenVerifier
+    {
+        public Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default) =>
+            Task.FromResult(tokens.TryGetValue(credential, out var payload) ? payload : null);
+    }
+
+    /// <summary>Verifies Mod actions never pollute user_activities, while password-reset, Google login and IUserActivityRecorder log sanitized User events with non-empty IP fallback.</summary>
+    [Fact]
+    public async Task ActivityLogging_ExcludesModerators_AndRecordsPasswordReset_GoogleLogin_AndBusinessRecorder()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+
+        var user = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "user-act@gmail.com",
+            Name = "User Activity",
+            PasswordHash = hasher.Hash("PassUser!2026")
+        };
+        var lockedGoogleUser = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "locked-act@gmail.com",
+            Name = "Locked User",
+            GoogleSubject = "google-sub-locked",
+            PasswordHash = ""
+        };
+        lockedGoogleUser.SetLock(true);
+        var mod = Account.CreateModerator(
+            Guid.NewGuid(),
+            "mod-act@gmail.com",
+            "Mod Activity",
+            hasher.Hash("PassMod!2026"));
+        store.Accounts.AddRange([user, lockedGoogleUser, mod]);
+
+        using var uow = new InMemoryUnitOfWork();
+        var verifier = new StubGoogleTokenVerifier(new Dictionary<string, GoogleIdentityPayload>
+        {
+            ["cred-user"] = new("google-sub-user", user.Email, user.Name, EmailVerified: true, HostedDomain: null),
+            ["cred-locked"] = new("google-sub-locked", lockedGoogleUser.Email, lockedGoogleUser.Name, EmailVerified: true, HostedDomain: null),
+            ["cred-mod"] = new("google-sub-mod", mod.Email, mod.Name, EmailVerified: true, HostedDomain: null)
+        });
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+            builder.UseSetting("Identity:GoogleClientId", "test-google-client-id");
+            builder.UseSetting("Security:AuthRateLimitPerMinute", "100");
+            builder.UseSetting("Security:AuthenticatedApiRateLimitPerMinute", "100");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+                services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+                services.Replace(ServiceDescriptor.Singleton<IPasswordHasherPort>(hasher));
+                services.Replace(ServiceDescriptor.Singleton<IGoogleTokenVerifier>(verifier));
+                services.Replace(ServiceDescriptor.Singleton<IOtpEmailSender>(new NoOpOtpEmailSender()));
+                services.Replace(ServiceDescriptor.Singleton<INotificationPublisher>(new RecordingNotificationPublisher()));
+                services.PostConfigure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
+            });
+        });
+
+        using var client = factory.CreateClient();
+
+        // 1. Moderator login, profile update, password change, logout and Google sign-in attempt must NEVER write to UserActivities
+        using var modLoginRes = await client.PostAsJsonAsync("/api/v1/identity/login",
+            new { email = mod.Email, password = "PassMod!2026", moderator = true });
+        Assert.Equal(HttpStatusCode.OK, modLoginRes.StatusCode);
+        var modJwt = (await modLoginRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+
+        using (var modProfileReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/identity/profile")
+               {
+                   Content = JsonContent.Create(new { name = "Mod Renamed" })
+               })
+        {
+            modProfileReq.Headers.Authorization = new("Bearer", modJwt);
+            using var modProfileRes = await client.SendAsync(modProfileReq);
+            Assert.Equal(HttpStatusCode.OK, modProfileRes.StatusCode);
+        }
+
+        using (var modPwdReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/identity/password")
+               {
+                   Content = JsonContent.Create(new { currentPassword = "PassMod!2026", newPassword = "PassModNew!2026" })
+               })
+        {
+            modPwdReq.Headers.Authorization = new("Bearer", modJwt);
+            using var modPwdRes = await client.SendAsync(modPwdReq);
+            Assert.Equal(HttpStatusCode.NoContent, modPwdRes.StatusCode);
+        }
+
+        using var modReLoginRes = await client.PostAsJsonAsync("/api/v1/identity/login",
+            new { email = mod.Email, password = "PassModNew!2026", moderator = true });
+        var modJwt2 = (await modReLoginRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+
+        using (var modLogoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/logout")
+               {
+                   Content = JsonContent.Create(new { allDevices = false })
+               })
+        {
+            modLogoutReq.Headers.Authorization = new("Bearer", modJwt2);
+            using var modLogoutRes = await client.SendAsync(modLogoutReq);
+            Assert.Equal(HttpStatusCode.NoContent, modLogoutRes.StatusCode);
+        }
+
+        using (var modGoogleRes = await client.PostAsJsonAsync("/api/v1/identity/google", new { credential = "cred-mod" }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, modGoogleRes.StatusCode);
+        }
+
+        Assert.Empty(store.UserActivities);
+
+        // 2. Google login records login-success for User and login-failure for locked User, with "unknown" IP fallback on TestServer
+        using (var userGoogleRes = await client.PostAsJsonAsync("/api/v1/identity/google", new { credential = "cred-user" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, userGoogleRes.StatusCode);
+        }
+
+        using (var lockedGoogleRes = await client.PostAsJsonAsync("/api/v1/identity/google", new { credential = "cred-locked" }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, lockedGoogleRes.StatusCode);
+        }
+
+        Assert.Contains(store.UserActivities, a =>
+            a.AccountId == user.Id && a.Event == UserActivityEvents.LoginSuccess && !string.IsNullOrWhiteSpace(a.IpAddress));
+        Assert.Contains(store.UserActivities, a =>
+            a.AccountId == lockedGoogleUser.Id && a.Event == UserActivityEvents.LoginFailure && !string.IsNullOrWhiteSpace(a.IpAddress));
+
+        // 3. Password reset confirmation records password-reset event
+        VerificationCode? resetIssued = null;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+            resetIssued = await verification.RequestCodeAsync(user.Email, null, null, true, default);
+        }
+
+        Assert.NotNull(resetIssued);
+        using (var resetConfirmRes = await client.PostAsJsonAsync("/api/v1/identity/password/reset/confirm",
+                   new { email = user.Email, code = resetIssued!.Code, newPassword = "ResetPass!2026" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, resetConfirmRes.StatusCode);
+        }
+
+        Assert.Contains(store.UserActivities, a =>
+            a.AccountId == user.Id && a.Event == UserActivityEvents.PasswordReset && a.Category == "authentication");
+
+        // 4. IUserActivityRecorder is registered in DI, records sanitized business category for User, and ignores Mod
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var recorder = scope.ServiceProvider.GetRequiredService<IUserActivityRecorder>();
+            await recorder.RecordBusinessCategoryAsync(user.Id, "wallet", "Chrome trên Windows", "", default);
+            await recorder.RecordBusinessCategoryAsync(mod.Id, "wallet", "Chrome trên Windows", "10.0.0.5", default);
+        }
+
+        Assert.Contains(store.UserActivities, a =>
+            a.AccountId == user.Id && a.Event == UserActivityEvents.Business && a.Category == "wallet" && a.IpAddress == "unknown");
+        Assert.DoesNotContain(store.UserActivities, a => a.AccountId == mod.Id);
+    }
+
+    private sealed class NoOpOtpEmailSender : IOtpEmailSender
+    {
+        public bool IsConfigured => true;
+        public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

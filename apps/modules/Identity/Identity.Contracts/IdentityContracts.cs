@@ -27,7 +27,16 @@ public sealed record ActiveSessionSummary(
 public sealed record VerificationCode(string Email, string Code);
 
 /// <summary>Immutable audit record of a moderator lock/unlock decision.</summary>
-public sealed record ModerationEntry(Guid ModId, Guid UserId, bool Locked, string Reason, DateTimeOffset CreatedAt);
+public sealed record ModerationEntry(
+    Guid ModId,
+    Guid UserId,
+    bool Locked,
+    string Reason,
+    DateTimeOffset CreatedAt,
+    string? ModName = null,
+    string? ModEmail = null,
+    string? UserName = null,
+    string? UserEmail = null);
 
 /// <summary>Sanitized, financial-data-free user activity log entry exposed to Moderators (FR-1-12 / U109).</summary>
 public sealed record UserActivityEntry(

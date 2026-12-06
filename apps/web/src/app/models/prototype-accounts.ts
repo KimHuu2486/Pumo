@@ -66,10 +66,12 @@ export const accountActivitySchema = z
       'password-reset',
       'profile-update',
       'business',
+      'rate-limited',
     ]),
     category: z.enum([
       'authentication',
       'profile',
+      'security',
       'wallet',
       'transaction',
       'planning',
@@ -88,8 +90,12 @@ export const modActionSchema = z
     id: z.string(),
     actorId: z.string(),
     targetId: z.string(),
+    actorName: z.string().optional(),
+    actorEmail: z.string().optional(),
+    targetName: z.string().optional(),
+    targetEmail: z.string().optional(),
     type: z.enum(['lock', 'unlock', 'dismiss']),
-    reason: z.string().min(1).max(200),
+    reason: z.string().min(1).max(500),
     at: z.string(),
   })
   .strict();

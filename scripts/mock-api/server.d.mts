@@ -14,11 +14,64 @@ export interface MockApiServerInstance {
   baseUrl: string;
   webhookKey: string;
   store: {
+    accounts: Map<
+      string,
+      {
+        id: string;
+        email: string;
+        name: string;
+        password: string;
+        role: 'User' | 'Mod';
+        locked: boolean;
+        googleSubject?: string | null;
+      }
+    >;
     otpChallenges: readonly {
       email: string;
       purpose: 'register' | 'reset';
       code: string;
+      used: boolean;
     }[];
+    modHistory: readonly {
+      modId: string;
+      userId: string;
+      locked: boolean;
+      reason: string;
+      createdAt: string;
+    }[];
+    userActivities: {
+      id: string;
+      accountId: string;
+      event: string;
+      category: string;
+      occurredAt: string;
+      device: string;
+      ipAddress: string;
+    }[];
+    modAlerts: {
+      id: string;
+      accountId: string;
+      kind: string;
+      count: number;
+      firstSeenAt: string;
+      lastSeenAt: string;
+      status: 'pending' | 'locked' | 'dismissed';
+      resolvedByModId: string | null;
+      resolutionReason: string | null;
+      resolvedAt: string | null;
+    }[];
+    googleClientId: string | null;
+    googleTokens: Map<
+      string,
+      {
+        subject: string;
+        email: string;
+        name?: string;
+        emailVerified?: boolean;
+        authoritative?: boolean;
+      }
+    >;
+    nowIso(): string;
   };
   close(): Promise<void>;
 }

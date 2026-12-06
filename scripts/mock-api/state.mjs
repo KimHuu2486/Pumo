@@ -91,6 +91,8 @@ export function createMockStore(
     modHistory: [],
     userActivities: [],
     modAlerts: [],
+    googleClientId: null,
+    googleTokens: new Map(),
     users: new Map(),
     xepayAccounts: new Map(),
     xepayMovements: new Map(),
@@ -354,6 +356,8 @@ export function createMockStore(
       store.modHistory.length = 0;
       store.userActivities.length = 0;
       store.modAlerts.length = 0;
+      store.googleClientId = null;
+      store.googleTokens.clear();
       store.users.clear();
       store.xepayAccounts.clear();
       store.xepayMovements.clear();

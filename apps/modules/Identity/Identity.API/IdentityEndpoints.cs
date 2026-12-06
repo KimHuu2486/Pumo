@@ -250,9 +250,12 @@ public static class IdentityEndpoints
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
-        routes.MapPost("/password/reset/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
-            verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct))
-            .RequireRateLimiting("auth");
+        routes.MapPost("/password/reset/confirm", async (ConfirmOtpRequest request, VerificationService verification, HttpContext context, CancellationToken ct) =>
+        {
+            var summary = await verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct);
+            await ActivityLog.RecordAsync(context, summary.Id, UserActivityEvents.PasswordReset, "authentication");
+            return summary;
+        }).RequireRateLimiting("auth");
 
         routes.MapPost("/login", async (
             LoginAccountRequest request,
@@ -298,26 +301,34 @@ public static class IdentityEndpoints
             var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
             var session = await sessions.LoginGoogleAsync(identity.Subject, identity.Email, identity.Name,
                 authoritative, deviceId, ct, deviceLabel);
+            await ActivityLog.LoginAsync(context, identity.Email, session is not null, deviceLabel);
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
         routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, HttpContext context, CancellationToken ct) =>
         {
+            var userId = RequestOwner.GetId(user);
             var sessionId = RequestOwner.GetSessionId(user);
-            await sessions.RevokeAsync(RequestOwner.GetId(user), request.AllDevices ? null : sessionId, ct);
-            await ActivityLog.RecordAsync(context, RequestOwner.GetId(user), UserActivityEvents.Logout, "authentication");
+            await sessions.RevokeAsync(userId, request.AllDevices ? null : sessionId, ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
+            }
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/sessions", (ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
             sessions.ListActiveAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user), ct))
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapDelete("/sessions/{id:guid}", async (Guid id, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
             var revoked = await sessions.RevokeAsync(RequestOwner.GetId(user), id, ct);
             return revoked > 0 ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapDelete("/sessions", async (bool? keepCurrent, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
@@ -330,18 +341,25 @@ public static class IdentityEndpoints
                 await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
             }
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/profile", (ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
-            accounts.ProfileAsync(RequestOwner.GetId(user), null, ct)).RequireAuthorization();
+            accounts.ProfileAsync(RequestOwner.GetId(user), null, ct))
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/profile", async (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, HttpContext context, CancellationToken ct) =>
         {
             var userId = RequestOwner.GetId(user);
             var profile = await accounts.ProfileAsync(userId, request.Name ?? "", ct);
-            await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            }
             return profile;
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/profile/avatar", async (
             IFormFile file,
@@ -443,8 +461,12 @@ public static class IdentityEndpoints
 
         routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, HttpContext context, CancellationToken ct) =>
         {
-            await accounts.ChangePasswordAsync(RequestOwner.GetId(user), request.CurrentPassword, request.NewPassword, ct);
-            await ActivityLog.RecordAsync(context, RequestOwner.GetId(user), UserActivityEvents.PasswordChange, "authentication");
+            var userId = RequestOwner.GetId(user);
+            await accounts.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.PasswordChange, "authentication");
+            }
             return TypedResults.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("auth");
@@ -454,7 +476,8 @@ public static class IdentityEndpoints
     {
         var routes = app.MapGroup("/api/v1/mod")
             .WithTags("Mod")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.Mod));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.Mod))
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/accounts", (string? query, ModerationService moderation, CancellationToken ct) =>
             moderation.SearchAsync(query, ct));

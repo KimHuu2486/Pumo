@@ -23,7 +23,9 @@ import type {
 } from '../../ports/workspace-gateway';
 import {
   confirmOtpChallenge,
+  fetchModerationActivity,
   fetchModerationDirectory,
+  searchModerationAccounts,
   fetchProfile,
   loginWithEmail,
   loginWithGoogle,
@@ -326,6 +328,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
   return {
     supportsNotificationsPolling: true,
+    searchModerationAccounts,
+    searchModerationActivity: fetchModerationActivity,
 
     /** Handles load for the current view.
      * @returns Result of type `Promise<WorkspaceSnapshot>`.
@@ -726,13 +730,28 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               command.decision,
               command.reason,
             );
-            const refreshed = await hydrateSession(current.token);
-            return {
-              snapshot: refreshed,
-              result: {
-                identities: refreshed.state?.identities ?? currentIdentities,
-              },
-            };
+            try {
+              const refreshed = await hydrateSession(current.token);
+              return {
+                snapshot: refreshed,
+                result: {
+                  identities: refreshed.state?.identities ?? currentIdentities,
+                  message:
+                    command.decision === 'lock'
+                      ? 'Đã khóa tài khoản từ cảnh báo.'
+                      : 'Đã bỏ qua cảnh báo.',
+                },
+              };
+            } catch (failure) {
+              if (failure instanceof ApiError && failure.status === 401) {
+                await clearSessionTokenIfMatches(current.token);
+                throw failure;
+              }
+              throw new PostWriteRefreshError(
+                'Thao tác xử lý cảnh báo đã được máy chủ ghi nhận, nhưng chưa tải lại được danh sách mới. Bấm "Tải lại dữ liệu" để đồng bộ.',
+                failure,
+              );
+            }
           }
         }
       } catch (failure) {
@@ -745,7 +764,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         if (
           failure instanceof ApiError &&
           failure.status === 401 &&
-          command.type !== 'account.login'
+          command.type !== 'account.login' &&
+          command.type !== 'account.google'
         ) {
           const sharedToken = await readSharedSessionToken();
           if (sharedToken && current.token && sharedToken !== current.token) {

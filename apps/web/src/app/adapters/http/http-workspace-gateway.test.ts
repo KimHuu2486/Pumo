@@ -118,6 +118,56 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     },
   );
 
+  it('reports empty Google login 401 without treating it as an expired session', /** Verifies Google login 401 maps to invalid credentials rather than expired session. @returns Promise settling after assertions. */ async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Returns an empty HTTP 401 response. @returns Mocked HTTP 401 response. */ async () =>
+          new Response(null, { status: 401 }),
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const initial = await gateway.load();
+    const outcome = await gateway.dispatchAccount(
+      {
+        type: 'account.google',
+        credential: 'invalid-google-credential',
+        email: USER_ACCOUNT.email,
+        outcome: 'confirm',
+      },
+      initial,
+    );
+
+    expect(outcome.result.error).toContain('Thông tin đăng nhập');
+    expect(outcome.result.error).not.toContain('Phiên đăng nhập');
+  });
+
+  it('reports empty login 401 as invalid credentials instead of an expired session', /** Verifies password login 401 maps to invalid credentials rather than expired session. @returns Promise settling after assertions. */ async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Returns an empty HTTP 401 response. @returns Mocked HTTP 401 response. */ async () =>
+          new Response(null, { status: 401 }),
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const initial = await gateway.load();
+    const outcome = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: USER_ACCOUNT.email,
+        password: 'WrongPassword!2026',
+        portal: 'user',
+      },
+      initial,
+    );
+
+    expect(outcome.result.error).toContain('Thông tin đăng nhập');
+    expect(outcome.result.error).not.toContain('Phiên đăng nhập');
+  });
+
   it('throws PostLoginHydrateError when dashboard GET fails after POST login, and retry load() never re-sends POST login', /** Verifies post-login error separation and token preservation for retry. @returns Promise settling after assertions. */ async () => {
     const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
     let failGoals = true;

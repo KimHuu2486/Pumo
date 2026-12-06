@@ -54,6 +54,7 @@ public interface IIdentityStore
     Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct);
     Task AddChallengeAsync(Otp challenge, CancellationToken ct);
     Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct);
+    Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct);
 
     Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct);
     Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct);
@@ -346,7 +347,10 @@ public sealed class VerificationService(
             }
 
             var purpose = reset ? "reset" : "register";
-            await store.InvalidateActiveChallengesAsync(email, purpose, token);
+            if (deliver is null)
+            {
+                await store.InvalidateActiveChallengesAsync(email, purpose, token);
+            }
             var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
             var challengeId = Guid.NewGuid();
             await store.AddChallengeAsync(new Otp
@@ -358,7 +362,8 @@ public sealed class VerificationService(
                 PendingPasswordHash = reset ? null : hasher.Hash(password!),
                 PendingName = reset ? null : name!.Trim(),
                 CreatedAt = now,
-                ExpiresAt = now.AddMinutes(5)
+                ExpiresAt = now.AddMinutes(5),
+                DeliveryPending = deliver is not null
             }, token);
 
             await store.SaveChangesAsync(token);
@@ -387,6 +392,13 @@ public sealed class VerificationService(
                 }, ct: CancellationToken.None);
                 throw;
             }
+
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+                await store.CompleteChallengeDeliveryAsync(created.Value.ChallengeId, token);
+                await store.SaveChangesAsync(token);
+            }, ct: CancellationToken.None);
         }
 
         return created.Value.Issued;
@@ -401,6 +413,14 @@ public sealed class VerificationService(
         CancellationToken ct = default)
     {
         email = NormalizeEmail(email);
+        code = code?.Trim() ?? string.Empty;
+        if (code.Length != 6 || !code.All(char.IsAsciiDigit))
+        {
+            throw new ValidationException(
+                [new FluentValidation.Results.ValidationFailure(
+                    "Code", "Mã xác thực gồm đúng 6 chữ số.")]);
+        }
+
         if (reset)
         {
             InputRules.Password.ValidateAndThrow(newPassword);
@@ -620,7 +640,6 @@ public sealed class AccountService(
     public async Task ChangePasswordAsync(Guid id, string previous, string replacement, CancellationToken ct = default)
     {
         InputRules.Password.ValidateAndThrow(replacement);
-        InputRules.CurrentPassword.ValidateAndThrow(previous);
 
         var email = await store.FindEmailByIdAsync(id, userRoleOnly: false, ct)
             ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
@@ -631,12 +650,20 @@ public sealed class AccountService(
             var account = await store.FindAccountByIdAsync(id, token)
                 ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
 
+            if (!account.Locked && string.IsNullOrEmpty(account.PasswordHash))
+            {
+                throw new IdentityRuleException(
+                    "Tài khoản chưa có mật khẩu. Vui lòng dùng Quên mật khẩu để tạo mật khẩu lần đầu.");
+            }
+
+            InputRules.CurrentPassword.ValidateAndThrow(previous);
             if (account.Locked || !hasher.Verify(account.PasswordHash, previous))
             {
                 throw new IdentityRuleException("Mật khẩu hiện tại không hợp lệ.");
             }
 
             account.PasswordHash = hasher.Hash(replacement);
+            account.ClearLoginFailures();
             await sessions.RevokeAsync(id, null, token);
             await store.SaveChangesAsync(token);
             await notifications.PublishAsync(new NotificationRequest(
@@ -760,7 +787,7 @@ public sealed class ModerationService(
         return store.ListUserActivitiesAsync(userId, eventKind, Math.Clamp(limit, 1, 200), ct);
     }
 
-    /// <summary>Appends a sanitized authentication, profile or business-category activity record (FR-1-12 / U109).</summary>
+    /// <summary>Appends a sanitized authentication, profile or business-category activity record for a User account (FR-1-12 / U109).</summary>
     public async Task RecordUserActivityAsync(
         Guid userId,
         string eventKind,
@@ -782,7 +809,24 @@ public sealed class ModerationService(
             throw new IdentityRuleException("Nhóm hoạt động không hợp lệ.");
         }
 
-        var ip = ipAddress ?? "";
+        var account = await store.FindAccountByIdAsync(userId, ct);
+        if (account is null || account.Role != AccountRole.User)
+        {
+            return;
+        }
+
+        await AppendVerifiedUserActivityAsync(userId, eventKind, category, deviceLabel, ipAddress, ct);
+    }
+
+    private async Task AppendVerifiedUserActivityAsync(
+        Guid userId,
+        string eventKind,
+        string category,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct)
+    {
+        var ip = string.IsNullOrWhiteSpace(ipAddress) ? "unknown" : ipAddress.Trim();
         await store.AddUserActivityAsync(new UserActivity
         {
             Id = Guid.NewGuid(),
@@ -930,7 +974,7 @@ public sealed class ModerationService(
             return;
         }
 
-        await RecordUserActivityAsync(
+        await AppendVerifiedUserActivityAsync(
             account.Id,
             success ? UserActivityEvents.LoginSuccess : UserActivityEvents.LoginFailure,
             "authentication",
@@ -956,7 +1000,7 @@ public sealed class ModerationService(
             return;
         }
 
-        await RecordUserActivityAsync(
+        await AppendVerifiedUserActivityAsync(
             userId, UserActivityEvents.RateLimited, "security", deviceLabel, ipAddress, ct);
         await RecordSecurityAnomalyAsync(userId, ModAlertCodes.RateLimitExceeded, clock.GetUtcNow(), ct);
     }

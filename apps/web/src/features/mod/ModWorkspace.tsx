@@ -1,5 +1,5 @@
 /** Purpose: Expose only allowlisted moderator directory, activity, alerts and action-history views. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import type {
@@ -15,6 +15,11 @@ import { Modal } from '../../components/Modal';
 import { AccountStatusDialog } from './AccountStatusDialog';
 export interface ModWorkspaceProps {
   data: ModWorkspaceData;
+  searchAccounts?: (query: string) => Promise<ModDirectoryEntry[]>;
+  searchActivity?: (
+    userId?: string,
+    eventKind?: AccountActivity['event'],
+  ) => Promise<AccountActivity[]>;
   dispatch: AccountDispatch;
   view?: 'users' | 'activity' | 'alerts' | 'actions';
 }
@@ -26,10 +31,12 @@ const EVENT_LABELS: Record<AccountActivity['event'], string> = {
   'password-reset': 'Đặt lại mật khẩu',
   'profile-update': 'Cập nhật hồ sơ',
   business: 'Thao tác nghiệp vụ',
+  'rate-limited': 'Vượt giới hạn tần suất API',
 };
 const CATEGORY_LABELS: Record<AccountActivity['category'], string> = {
   authentication: 'Xác thực',
   profile: 'Hồ sơ',
+  security: 'Bảo mật',
   wallet: 'Ví',
   transaction: 'Giao dịch',
   planning: 'Kế hoạch',
@@ -49,9 +56,10 @@ function ActivityList({
   events: AccountActivity[];
   users: ModDirectoryEntry[];
 }): JSX.Element {
-  return events.length ? (
+  const ordered = apiMode ? events : [...events].reverse();
+  return ordered.length ? (
     <div className="phase2-list">
-      {[...events].reverse().map(
+      {ordered.map(
         /** Render one sanitized event. @param event Safe event metadata. @returns Event row. */ (
           event,
         ) => (
@@ -93,6 +101,8 @@ function ActivityList({
 export function ModWorkspace({
   data,
   dispatch,
+  searchAccounts,
+  searchActivity,
   view = 'users',
 }: ModWorkspaceProps): JSX.Element {
   const [query, setQuery] = useState('');
@@ -107,7 +117,88 @@ export function ModWorkspace({
     null,
   );
   const [selectedAction, setSelectedAction] = useState<ModAction | null>(null);
-  const filteredUsers = data.users.filter(
+  const [searchResult, setSearchResult] = useState<{
+    query: string;
+    source: typeof data.users;
+    users: ModDirectoryEntry[];
+    error: string;
+  } | null>(null);
+  const [activityResult, setActivityResult] = useState<{
+    key: string;
+    source: typeof data.activity;
+    events: AccountActivity[];
+    error: string;
+  } | null>(null);
+  const [modalActivityResult, setModalActivityResult] = useState<{
+    userId: string;
+    source: typeof data.activity;
+    events: AccountActivity[];
+    error: string;
+  } | null>(null);
+
+  const normalizedQuery = query.trim();
+  const remoteSearch = Boolean(
+    searchAccounts && view === 'users' && normalizedQuery,
+  );
+  const currentResult =
+    searchResult?.query === normalizedQuery &&
+    searchResult.source === data.users
+      ? searchResult
+      : null;
+
+  const searching = remoteSearch && !currentResult;
+  const searchError = remoteSearch ? (currentResult?.error ?? '') : '';
+
+  useEffect(
+    /** Debounces server-side moderator account search queries. @returns Cleanup callback cancelling pending timers. */ () => {
+      if (!searchAccounts || view !== 'users' || !normalizedQuery) {
+        return;
+      }
+
+      let cancelled = false;
+
+      const timer = setTimeout(
+        /** Dispatches the debounced server-side account search. @returns No value. */ () => {
+          void searchAccounts(normalizedQuery)
+            .then(
+              /** Stores matching user accounts when the effect is still active. @param users Matching user accounts from server search. @returns No value. */ (
+                users,
+              ) => {
+                if (!cancelled) {
+                  setSearchResult({
+                    query: normalizedQuery,
+                    source: data.users,
+                    users,
+                    error: '',
+                  });
+                }
+              },
+            )
+            .catch(
+              /** Records a fallback search error when server search fails. @returns No value. */ () => {
+                if (!cancelled) {
+                  setSearchResult({
+                    query: normalizedQuery,
+                    source: data.users,
+                    users: [],
+                    error: 'Không thể tìm kiếm tài khoản. Vui lòng thử lại.',
+                  });
+                }
+              },
+            );
+        },
+        300,
+      );
+
+      return /** Cancels the pending debounce timer on query change or unmount. @returns No value. */ () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    },
+    [normalizedQuery, searchAccounts, view, data.users],
+  );
+
+  const localUsers = data.users.filter(
     /** Match user name or address. @param user Safe account metadata. @returns Match flag. */ (
       user,
     ) =>
@@ -115,12 +206,144 @@ export function ModWorkspace({
         .toLocaleLowerCase('vi')
         .includes(query.trim().toLocaleLowerCase('vi')),
   );
-  const selectedEvents = data.activity.filter(
+  const filteredUsers = remoteSearch
+    ? (currentResult?.users ?? [])
+    : localUsers;
+
+  const localSelectedEvents = data.activity.filter(
     /** Apply optional user/event filters. @param event Safe event. @returns Keep flag. */ (
       event,
     ) =>
       (!selectedUserId || event.accountId === selectedUserId) &&
       (!eventType || event.event === eventType),
+  );
+  const activityFilterKey = `${selectedUserId}::${eventType}`;
+  const remoteActivityActive = Boolean(
+    searchActivity && view === 'activity' && (selectedUserId || eventType),
+  );
+  const currentActivityResult =
+    activityResult?.key === activityFilterKey &&
+    activityResult.source === data.activity
+      ? activityResult
+      : null;
+  const activityLoading = remoteActivityActive && !currentActivityResult;
+  const activityError = remoteActivityActive
+    ? (currentActivityResult?.error ?? '')
+    : '';
+  const selectedEvents = remoteActivityActive
+    ? (currentActivityResult?.events ?? [])
+    : localSelectedEvents;
+
+  useEffect(
+    /** Queries server-side filtered activity logs when Moderator selects a User or event kind. @returns Cleanup callback cancelling stale responses. */ () => {
+      if (
+        !searchActivity ||
+        view !== 'activity' ||
+        (!selectedUserId && !eventType)
+      ) {
+        return;
+      }
+
+      let cancelled = false;
+      void searchActivity(
+        selectedUserId || undefined,
+        (eventType as AccountActivity['event']) || undefined,
+      )
+        .then(
+          /** Stores server-filtered activity entries when still active. @param events Filtered activity records. @returns No value. */ (
+            events,
+          ) => {
+            if (!cancelled) {
+              setActivityResult({
+                key: activityFilterKey,
+                source: data.activity,
+                events,
+                error: '',
+              });
+            }
+          },
+        )
+        .catch(
+          /** Records a fallback error message when server activity filtering fails. @returns No value. */ () => {
+            if (!cancelled) {
+              setActivityResult({
+                key: activityFilterKey,
+                source: data.activity,
+                events: [],
+                error: 'Không thể tải nhật ký hoạt động. Vui lòng thử lại.',
+              });
+            }
+          },
+        );
+
+      return /** Marks the pending activity query stale on filter change or unmount. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [
+      activityFilterKey,
+      data.activity,
+      eventType,
+      searchActivity,
+      selectedUserId,
+      view,
+    ],
+  );
+
+  const remoteModalActivityActive = Boolean(searchActivity && activityUser);
+  const currentModalActivity =
+    activityUser &&
+    modalActivityResult?.userId === activityUser.id &&
+    modalActivityResult.source === data.activity
+      ? modalActivityResult
+      : null;
+  const modalActivityLoading =
+    remoteModalActivityActive && !currentModalActivity;
+  const modalActivityError = remoteModalActivityActive
+    ? (currentModalActivity?.error ?? '')
+    : '';
+
+  useEffect(
+    /** Queries server-side activity logs for a target User opened in the quick inspection modal. @returns Cleanup callback cancelling stale responses. */ () => {
+      if (!searchActivity || !activityUser) {
+        return;
+      }
+
+      let cancelled = false;
+      const targetUserId = activityUser.id;
+      void searchActivity(targetUserId)
+        .then(
+          /** Stores target User activity entries when the modal remains open. @param events Target User activity records. @returns No value. */ (
+            events,
+          ) => {
+            if (!cancelled) {
+              setModalActivityResult({
+                userId: targetUserId,
+                source: data.activity,
+                events,
+                error: '',
+              });
+            }
+          },
+        )
+        .catch(
+          /** Records a fallback error message when target User activity loading fails. @returns No value. */ () => {
+            if (!cancelled) {
+              setModalActivityResult({
+                userId: targetUserId,
+                source: data.activity,
+                events: [],
+                error: 'Không thể tải nhật ký hoạt động. Vui lòng thử lại.',
+              });
+            }
+          },
+        );
+
+      return /** Marks the pending modal activity query stale when closed or switched. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [activityUser, data.activity, searchActivity],
   );
   const title =
     view === 'users'
@@ -167,13 +390,22 @@ export function ModWorkspace({
                 onChange={
                   /** Search the directory. @param event Input change. @returns No value. */ (
                     event,
-                  ) => setQuery(event.target.value)
+                  ) => {
+                    if (event.target.value.trim() !== normalizedQuery) {
+                      setSearchResult(null);
+                    }
+                    setQuery(event.target.value);
+                  }
                 }
               />
             </Field>
           </div>
           <div className="phase2-list">
-            {filteredUsers.length ? (
+            {searching ? (
+              <p role="status">Đang tìm kiếm tài khoản…</p>
+            ) : searchError ? (
+              <p role="alert">{searchError}</p>
+            ) : filteredUsers.length ? (
               filteredUsers.map(
                 /** Render public user card. @param user Safe account metadata. @returns Account controls. */ (
                   user,
@@ -273,13 +505,19 @@ export function ModWorkspace({
               </select>
             </Field>
           </div>
-          <ActivityList events={selectedEvents} users={data.users} />
+          {activityLoading ? (
+            <p role="status">Đang tải nhật ký hoạt động…</p>
+          ) : activityError ? (
+            <p role="alert">{activityError}</p>
+          ) : (
+            <ActivityList events={selectedEvents} users={data.users} />
+          )}
         </>
       )}
       {view === 'alerts' && (
         <div className="phase2-list">
           {data.alerts.length ? (
-            [...data.alerts].reverse().map(
+            (apiMode ? data.alerts : [...data.alerts].reverse()).map(
               /** Render one alert with safe related activity and two decisions. @param alert Safe alert. @returns Alert controls. */ (
                 alert,
               ) => {
@@ -288,6 +526,12 @@ export function ModWorkspace({
                     item,
                   ) => item.id === alert.accountId,
                 );
+                const targetUser: ModDirectoryEntry = user ?? {
+                  id: alert.accountId,
+                  email: alert.accountId,
+                  name: alert.accountId,
+                  status: alert.status === 'locked' ? 'locked' : 'active',
+                };
                 return (
                   <article className="phase2-card" key={alert.id}>
                     <h2>
@@ -298,6 +542,9 @@ export function ModWorkspace({
                     <p>
                       {user?.name ?? alert.accountId}, {time(alert.at)}
                     </p>
+                    {alert.count !== undefined && (
+                      <p>Số lần ghi nhận: {alert.count}</p>
+                    )}
                     <p>
                       Trạng thái:{' '}
                       {alert.status === 'pending'
@@ -308,25 +555,23 @@ export function ModWorkspace({
                     </p>
                     {alert.reason && <p>Lý do: {alert.reason}</p>}
                     <div className="dialog-actions">
-                      {user && (
-                        <button
-                          className="secondary"
-                          onClick={
-                            /** Inspect related user activity. @returns No value. */ () =>
-                              setActivityUser(user)
-                          }
-                        >
-                          Xem nhật ký liên quan
-                        </button>
-                      )}
-                      {user && alert.status === 'pending' && (
+                      <button
+                        className="secondary"
+                        onClick={
+                          /** Inspect related user activity. @returns No value. */ () =>
+                            setActivityUser(targetUser)
+                        }
+                      >
+                        Xem nhật ký liên quan
+                      </button>
+                      {alert.status === 'pending' && (
                         <>
                           <button
                             className="secondary"
                             onClick={
                               /** Review dismiss decision. @returns No value. */ () =>
                                 setDialog({
-                                  user,
+                                  user: targetUser,
                                   decision: 'dismiss',
                                   alertId: alert.id,
                                 })
@@ -339,7 +584,7 @@ export function ModWorkspace({
                             onClick={
                               /** Review lock decision. @returns No value. */ () =>
                                 setDialog({
-                                  user,
+                                  user: targetUser,
                                   decision: 'lock',
                                   alertId: alert.id,
                                 })
@@ -384,11 +629,14 @@ export function ModWorkspace({
                           : 'Bỏ qua cảnh báo'}
                     </h2>
                     <p>
-                      {data.users.find(
-                        /** Resolve target name. @param user Public user. @returns Match flag. */ (
-                          user,
-                        ) => user.id === action.targetId,
-                      )?.name ?? action.targetId}
+                      {action.targetName ??
+                        data.users.find(
+                          /** Resolve target name. @param user Public user. @returns Match flag. */ (
+                            user,
+                          ) => user.id === action.targetId,
+                        )?.name ??
+                        action.targetEmail ??
+                        action.targetId}
                       , {time(action.at)}
                     </p>
                     <button
@@ -427,14 +675,24 @@ export function ModWorkspace({
               setActivityUser(null)
           }
         >
-          <ActivityList
-            users={data.users}
-            events={data.activity.filter(
-              /** Select target events. @param event Safe event. @returns Match flag. */ (
-                event,
-              ) => event.accountId === activityUser.id,
-            )}
-          />
+          {modalActivityLoading ? (
+            <p role="status">Đang tải nhật ký hoạt động…</p>
+          ) : modalActivityError ? (
+            <p role="alert">{modalActivityError}</p>
+          ) : (
+            <ActivityList
+              users={data.users}
+              events={
+                remoteModalActivityActive
+                  ? (currentModalActivity?.events ?? [])
+                  : data.activity.filter(
+                      /** Select target events. @param event Safe event. @returns Match flag. */ (
+                        event,
+                      ) => event.accountId === activityUser.id,
+                    )
+              }
+            />
+          )}
           <button
             className="secondary"
             onClick={
@@ -464,14 +722,22 @@ export function ModWorkspace({
         >
           <dl>
             <dt>Mod thực hiện</dt>
-            <dd>{selectedAction.actorId}</dd>
+            <dd>
+              {[selectedAction.actorName, selectedAction.actorEmail]
+                .filter(Boolean)
+                .join(' — ') || selectedAction.actorId}
+            </dd>
             <dt>User bị tác động</dt>
             <dd>
-              {data.users.find(
-                /** Resolve action target. @param user Public user. @returns Match flag. */ (
-                  user,
-                ) => user.id === selectedAction.targetId,
-              )?.email ?? selectedAction.targetId}
+              {[selectedAction.targetName, selectedAction.targetEmail]
+                .filter(Boolean)
+                .join(' — ') ||
+                data.users.find(
+                  /** Resolve action target. @param user Public user. @returns Match flag. */ (
+                    user,
+                  ) => user.id === selectedAction.targetId,
+                )?.email ||
+                selectedAction.targetId}
             </dd>
             <dt>Loại thao tác</dt>
             <dd>
