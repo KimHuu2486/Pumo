@@ -37,7 +37,8 @@ public static class SePayEndpoints
 
         var routes = app.MapGroup("/api/v1/sepay")
             .WithTags("SePay")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+            .RequireRateLimiting("authenticated-api");
 
         routes.AddEndpointFilter(async (context, next) =>
         {
@@ -74,11 +75,12 @@ public static class SePayEndpoints
                 xePayEnabled,
                 ct));
 
-        routes.MapPost("/oauth/start", (
+        routes.MapPost("/oauth/start", async (
             ClaimsPrincipal principal,
             StartSePayOAuthRequest request,
             SePayConnectionService connections,
-            TimeProvider clock) =>
+            TimeProvider clock,
+            CancellationToken ct) =>
         {
             if (!connections.IsConfigured)
             {
@@ -90,8 +92,9 @@ public static class SePayEndpoints
             var redirectUri = stateService.ValidateRedirectUri(request.RedirectUri);
             var ownerId = RequestOwner.GetId(principal);
             var state = stateService.BuildState(ownerId, redirectUri, clock.GetUtcNow());
+            var verifier = await connections.RegisterOAuthStateAsync(ownerId, state, ct);
             var authorizeUrl = connections.BuildAuthorizeUrl(redirectUri, state);
-            return TypedResults.Ok(new StartSePayOAuthResponse(authorizeUrl, state));
+            return TypedResults.Ok(new StartSePayOAuthResponse(authorizeUrl, state, verifier));
         });
 
         routes.MapPost("/oauth/complete", async (
@@ -112,6 +115,7 @@ public static class SePayEndpoints
             var redirectUri = stateService.ValidateRedirectUri(request.RedirectUri);
             var ownerId = RequestOwner.GetId(principal);
             stateService.VerifyStateOrThrow(request.State, ownerId, redirectUri, clock.GetUtcNow());
+            await connections.ConsumeOAuthStateAsync(ownerId, request.State, request.CodeVerifier, ct);
 
             var effectiveWebhookBaseUrl = ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment);
             try
@@ -203,16 +207,16 @@ public static class SePayEndpoints
             }
 
             var ownerId = RequestOwner.GetId(principal);
-            await connections.EnsureWebhookRegisteredAsync(
-                ownerId,
-                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment),
-                ct);
             var gateway = connections.CreateUserGateway(ownerId);
             try
             {
+                await connections.EnsureWebhookRegisteredAsync(
+                    ownerId,
+                    ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment),
+                    ct);
                 return TypedResults.Ok(await bank.SynchronizeAsync(ownerId, walletId, Provider, gateway, ct, confirmedBalanceVnd));
             }
-            catch (Exception error) when (error is HttpRequestException ||
+            catch (Exception error) when (error is HttpRequestException or JsonException ||
                                           (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 await bank.NotifySyncFailureAsync(ownerId, walletId, ct);
@@ -277,7 +281,8 @@ public static class SePayEndpoints
                 CancellationToken ct) =>
                 ReceiveWebhookAsync(userId, request, connections, bank, ct))
             .WithTags("SePay")
-            .WithMetadata(new RequestSizeLimitAttribute(32_768));
+            .WithMetadata(new RequestSizeLimitAttribute(32_768))
+            .RequireRateLimiting("sepay-webhook");
     }
 
     private static async Task<IResult> ReceiveWebhookAsync(

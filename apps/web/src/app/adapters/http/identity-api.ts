@@ -117,7 +117,7 @@ export function requestOtpChallenge(
     return api<void>(`${IDENTITY_BASE}/registration/request`, '', 'POST', {
       email,
       password,
-      name: email.split('@')[0]?.slice(0, 80),
+      name: email.split('@')[0]?.slice(0, 100),
     });
   }
   return api<void>(`${IDENTITY_BASE}/password/reset/request`, '', 'POST', {

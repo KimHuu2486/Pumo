@@ -11,6 +11,7 @@ export interface PumiComparisonState {
   scopeLabel?: string;
   comparison: string;
   compareFacts?: ApiPumiCompareDto;
+  executedKey?: string;
   error: string;
   requestId?: string;
 }

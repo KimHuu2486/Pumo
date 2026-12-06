@@ -57,7 +57,7 @@ public sealed class ScaffoldContractTests
 
         await using var app = builder.Build();
         app.UsePumoExceptionHandling();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask, googleClientId: null);
+        app.MapLocalIdentityEndpoints(googleClientId: null);
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -108,6 +108,10 @@ public sealed class ScaffoldContractTests
             image = Convert.ToBase64String(new byte[] { 1, 2, 3, 4 })
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalidImage.StatusCode);
+        Assert.Equal("application/problem+json", invalidImage.Content.Headers.ContentType?.MediaType);
+        using var problemDoc = await invalidImage.Content.ReadFromJsonAsync<JsonDocument>();
+        Assert.Equal("Chọn ảnh PNG hoặc JPEG tối đa 5 MB.", problemDoc!.RootElement.GetProperty("detail").GetString());
+        Assert.Equal(400, problemDoc.RootElement.GetProperty("status").GetInt32());
 
         var validPngHeader = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0 };
         using var missingGemini = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
@@ -244,10 +248,15 @@ public sealed class ScaffoldContractTests
         Assert.Equal(2_010_000, wallet.BalanceVnd);
         Assert.False(wallet.AwaitingReconciliation);
 
-        // Non-authoritative sync snapshot must not overwrite delta balance back to 0, and clears transient reconciliation flags when confirmed
+        // Non-authoritative snapshots preserve the delta balance and require explicit owner confirmation.
         wallet.RequireReconciliation();
         wallet.ReconcileBalance(new LinkedAccount("SEPPNT83528", "OCB · VA", 0, linkedAt.AddMinutes(10), HasAuthoritativeBalance: false));
+        Assert.True(wallet.AwaitingReconciliation);
+        Assert.True(wallet.RequiresManualDeltaConfirmation);
+        Assert.Equal(2_010_000, wallet.BalanceVnd);
+        wallet.ConfirmDeltaBalance(2_010_000, linkedAt.AddMinutes(10));
         Assert.False(wallet.AwaitingReconciliation);
+        Assert.False(wallet.RequiresManualDeltaConfirmation);
         Assert.Equal(2_010_000, wallet.BalanceVnd);
 
         // Outgoing exceeding estimated Delta balance clamps to 0 and keeps AwaitingReconciliation on non-authoritative sync

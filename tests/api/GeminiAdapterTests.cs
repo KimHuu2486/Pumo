@@ -12,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Pumo.BuildingBlocks;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Ledger;
@@ -44,7 +46,10 @@ public sealed class GeminiAdapterTests
             var image = json!.RootElement.GetProperty("contents")[0].GetProperty("parts")[0].GetProperty("inline_data");
             Assert.Equal("image/png", image.GetProperty("mime_type").GetString());
             Assert.Equal("AQI=", image.GetProperty("data").GetString());
-            Assert.True(json.RootElement.GetProperty("generationConfig").TryGetProperty("responseSchema", out _));
+            var generationConfig = json.RootElement.GetProperty("generationConfig");
+            Assert.True(generationConfig.TryGetProperty("responseSchema", out _));
+            Assert.Equal(1024, generationConfig.GetProperty("maxOutputTokens").GetInt32());
+            Assert.Equal(0, generationConfig.GetProperty("temperature").GetInt32());
             const string text = """{"amountVnd":12000,"isExpense":true,"date":"2026-11-22","merchant":"Cafe"}""";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -60,6 +65,45 @@ public sealed class GeminiAdapterTests
         var receipts = scope.ServiceProvider.GetRequiredService<IReceiptRecognizer>();
         var result = await receipts.RecognizeReceiptAsync("image/png", [1, 2], default);
         Assert.Equal(new ReceiptRecognition(12000, true, new DateOnly(2026, 11, 22), "Cafe"), result);
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("circuit")]
+    public async Task GeminiTimeoutOrOpenCircuitMapsToHttpRequestExceptionWithoutConsumingQuota(string faultKind)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddPumiModule("test-key", "test-model");
+        services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(() => new StubGemini((_, _) =>
+            throw (faultKind == "timeout"
+                ? new TimeoutRejectedException("Simulated Polly timeout")
+                : new BrokenCircuitException("Simulated open circuit")))));
+
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var receipts = scope.ServiceProvider.GetRequiredService<IReceiptRecognizer>();
+
+        var directError = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            receipts.RecognizeReceiptAsync("image/png", [137, 80, 78, 71, 13, 10, 26, 10], default));
+        Assert.Contains("tạm thời không sẵn sàng", directError.Message, StringComparison.Ordinal);
+
+        var draftStore = new InMemoryDraftStore();
+        var draftService = new DraftService(draftStore, new LocalHeuristicTextRecognizer(), TimeProvider.System);
+        var workflow = new DraftWorkflow(
+            new RecordingUnitOfWork(),
+            draftService,
+            new MinimalLedgerStub(),
+            new NoopLedgerCommands(),
+            new NoopPlanningCommands(),
+            receipts);
+
+        var userId = Guid.NewGuid();
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            workflow.RecognizeReceiptAsync(userId, Guid.NewGuid(), "image/png", [137, 80, 78, 71, 13, 10, 26, 10], default));
+
+        Assert.Equal(0, await draftService.CountTodayAsync(userId, default));
+        Assert.Empty(draftStore.Interactions);
     }
 
     [Theory]
@@ -98,13 +142,11 @@ public sealed class GeminiAdapterTests
         builder.Services.AddLogging();
         builder.Services.AddSingleton(TimeProvider.System);
         var draftStore = new InMemoryDraftStore();
-        var interactionStore = new InMemoryInteractionStore();
         var uow = new RecordingUnitOfWork();
 
         builder.Services.AddPumiModule("test-key", "gemini-2.5-flash");
         builder.Services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
         builder.Services.Replace(ServiceDescriptor.Singleton<IDraftStore>(draftStore));
-        builder.Services.Replace(ServiceDescriptor.Singleton<IPumiInteractionStore>(interactionStore));
         builder.Services.AddSingleton<ILedgerQueryFacade>(new MinimalLedgerStub());
         builder.Services.AddSingleton<ILedgerCommandFacade>(new NoopLedgerCommands());
         builder.Services.AddSingleton<IPlanningQueryFacade>(new MinimalPlanningStub());
@@ -180,6 +222,83 @@ public sealed class GeminiAdapterTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"candidates":[]}""")]
+    [InlineData("""{"candidates":[{"finishReason":"SAFETY"}]}""")]
+    [InlineData("""{"candidates":[{"content":{"parts":[{"text":"{\"amountVnd\":12000,\"isExp"}]}}]}""")]
+    public async Task GeminiMalformedJsonOrEmptyCandidates_MapsTo502WithoutConsumingQuotaOrPoisoningSameRequestIdRetry(string firstBody)
+    {
+        var callCount = 0;
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton(TimeProvider.System);
+        var draftStore = new InMemoryDraftStore();
+        var uow = new RecordingUnitOfWork();
+
+        builder.Services.AddPumiModule("test-key", "gemini-2.5-flash");
+        builder.Services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IDraftStore>(draftStore));
+        builder.Services.AddSingleton<ILedgerQueryFacade>(new MinimalLedgerStub());
+        builder.Services.AddSingleton<ILedgerCommandFacade>(new NoopLedgerCommands());
+        builder.Services.AddSingleton<IPlanningQueryFacade>(new MinimalPlanningStub());
+        builder.Services.AddSingleton<IPlanningCommandFacade>(new NoopPlanningCommands());
+        builder.Services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => new StubGemini((_, _) =>
+        {
+            callCount++;
+            if (callCount == 1)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(firstBody, Encoding.UTF8, "application/json")
+                });
+            }
+
+            const string validReceiptJson = """{"amountVnd":45000,"isExpense":true,"date":"2026-11-23","merchant":"Cafe"}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = validReceiptJson } } } } } }),
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        })));
+
+        builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapPumiEndpoints();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        var requestId = Guid.NewGuid();
+        var pngBytes = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4 };
+
+        using var firstResp = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
+        {
+            requestId,
+            mimeType = "image/png",
+            image = Convert.ToBase64String(pngBytes)
+        });
+        Assert.Equal(HttpStatusCode.BadGateway, firstResp.StatusCode);
+        Assert.Equal(0, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+        Assert.Empty(draftStore.Interactions);
+
+        using var retryResp = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", new
+        {
+            requestId,
+            mimeType = "image/png",
+            image = Convert.ToBase64String(pngBytes)
+        });
+        Assert.Equal(HttpStatusCode.OK, retryResp.StatusCode);
+        Assert.Equal(1, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+    }
+
     private sealed class RecordingUnitOfWork : IUnitOfWork
     {
         public bool InTransaction { get; private set; }
@@ -198,6 +317,7 @@ public sealed class GeminiAdapterTests
     private sealed class InMemoryDraftStore : IDraftStore
     {
         public List<Draft> Items { get; } = [];
+        public List<PumiInteraction> Interactions { get; } = [];
         public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct) =>
             Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
         public Task<Draft?> FindDraftByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
@@ -205,17 +325,11 @@ public sealed class GeminiAdapterTests
         public Task<int> CountDraftsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
             Task.FromResult(Items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
         public Task AddDraftAsync(Draft draft, CancellationToken ct) { Items.Add(draft); return Task.CompletedTask; }
-        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
-    }
-
-    private sealed class InMemoryInteractionStore : IPumiInteractionStore
-    {
-        public List<PumiInteraction> Items { get; } = [];
-        public Task<PumiInteraction?> FindByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
-            Task.FromResult(Items.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
-        public Task<int> CountOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
-            Task.FromResult(Items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
-        public Task AddAsync(PumiInteraction interaction, CancellationToken ct) { Items.Add(interaction); return Task.CompletedTask; }
+        public Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(Interactions.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+        public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
+            Task.FromResult(Interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct) { Interactions.Add(interaction); return Task.CompletedTask; }
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
@@ -254,6 +368,7 @@ public sealed class GeminiAdapterTests
     {
         public Task<EntrySummary> RecordManualEntryInTransactionAsync(RecordManualEntryCommand command, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<EntrySummary> ClassifyInTransactionAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default, string? note = null) => throw new NotImplementedException();
         public Task AdjustManualGoalExpenseInTransactionAsync(Guid userId, Guid entryId, Guid goalId, long amountVnd, bool remove, CancellationToken ct = default, Guid? sourceWalletId = null, DateTimeOffset? occurredAt = null, string? note = null) => throw new NotImplementedException();
         public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct = default) => Task.CompletedTask;
     }

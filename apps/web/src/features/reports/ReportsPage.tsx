@@ -6,7 +6,7 @@ import {
   LEDGER_RECENT_ENTRIES_CAP,
   fetchLedgerReport,
 } from '../../app/adapters/http/ledger-api';
-import { apiMode } from '../../app/data/api-client';
+import { ApiError, apiMode } from '../../app/data/api-client';
 import { getLatestReportDate } from '../../app/domain/dates';
 import {
   formatDate,
@@ -21,7 +21,10 @@ import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { CashflowChart } from './CashflowChart';
-import { ExpenseBreakdown } from './ExpenseBreakdown';
+import {
+  ExpenseBreakdown,
+  type ExpenseBreakdownSlice,
+} from './ExpenseBreakdown';
 import { ReportComparison } from './ReportComparison';
 import { ReportRangeDialog } from './ReportRangeDialog';
 
@@ -49,6 +52,7 @@ export function ReportsPage({
 }: ReportsProps): JSX.Element {
   const workspace = useContext(WorkspaceContext);
   const token = workspace?.token ?? '';
+  const clearSession = workspace?.clearSession;
   const [rangeOpen, setRangeOpen] = useState(false);
   const [serverGroups, setServerGroups] = useState<
     ApiSpendingGroupDto[] | null
@@ -92,10 +96,15 @@ export function ReportsPage({
           },
         )
         .catch(
-          /** Keeps local fallback totals when the server report request fails.
+          /** Invalidates session on 401 or keeps local fallback totals when the server report request fails.
+           * @param failure Error raised by the report request.
            * @returns No value.
            */
-          () => {
+          (failure: unknown) => {
+            if (failure instanceof ApiError && failure.status === 401) {
+              void clearSession?.(token);
+              return;
+            }
             if (!cancelled) {
               setServerGroups(null);
             }
@@ -105,7 +114,7 @@ export function ReportsPage({
         cancelled = true;
       };
     },
-    [hitEntryCap, token, from, to, state.transactions],
+    [hitEntryCap, token, clearSession, from, to, state.transactions],
   );
 
   const localReport = getReport(state, { from, to });
@@ -186,15 +195,20 @@ export function ReportsPage({
     setRangeOpen(false);
   }
 
-  /** Handles purpose for the current view.
-   * @param purposeId Purpose wallet ID.
+  /** Handles breakdown slice drill-down to the filtered transaction history.
+   * @param slice Selected breakdown slice descriptor.
    * @returns No value.
    */
-  function purpose(purposeId: string): void {
-    navigate(
-      '/wallets/transactions',
-      new URLSearchParams({ from, to, purposeId, type: 'expense' }),
-    );
+  function selectBreakdown(slice: ExpenseBreakdownSlice): void {
+    const params = new URLSearchParams({ from, to, type: 'expense' });
+    if (slice.kind === 'purpose' && slice.id) {
+      params.set('purposeId', slice.id);
+    } else if (slice.kind === 'goal' && slice.id) {
+      params.set('goalId', slice.id);
+    } else if (slice.kind === 'unclassified') {
+      params.set('classification', 'pending');
+    }
+    navigate('/wallets/transactions', params);
   }
 
   /** Build the history link for one transaction type within the selected dates.
@@ -287,11 +301,22 @@ export function ReportsPage({
         </p>
       )}
 
-      {phase2 && <ReportComparison state={state} from={from} to={to} />}
+      {phase2 && (
+        <ReportComparison
+          state={state}
+          from={from}
+          to={to}
+          currentTotals={
+            hitEntryCap && serverGroups
+              ? { income: report.income, expense: report.expense }
+              : undefined
+          }
+        />
+      )}
 
       <div className="report-charts">
         <CashflowChart report={report} variant="range" />
-        <ExpenseBreakdown report={report} onPurpose={purpose} />
+        <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
       </div>
 
       {rangeOpen && (

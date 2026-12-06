@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using FluentValidation;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Npgsql;
 using Pumo.Api.Startup;
 using Pumo.BuildingBlocks.Infrastructure;
@@ -133,15 +132,12 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddRecurringModule();
     builder.Services.AddPlanningModule();
     builder.Services.AddPumiModule(builder.Configuration["Pumi:GeminiKey"], builder.Configuration["Pumi:GeminiModel"]);
-    builder.Services.AddSingleton<BrevoOtpEmailSender>();
+    builder.Services.AddSingleton<IOtpEmailSender, BrevoOtpEmailSender>();
     builder.Services.AddIdentityModule();
 
     if (!string.IsNullOrWhiteSpace(identityKey))
     {
         builder.Services.AddPumoAuthentication(identityKey);
-        builder.Services.PostConfigure<JwtBearerOptions>(
-            JwtBearerDefaults.AuthenticationScheme,
-            options => options.Events = new JwtBearerEvents());
     }
 }
 
@@ -179,11 +175,7 @@ if (hasAuthAndDatabase)
 
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))
 {
-    var otpEmailSender = app.Services.GetRequiredService<BrevoOtpEmailSender>();
-    app.MapLocalIdentityEndpoints(
-        () => otpEmailSender.IsConfigured,
-        otpEmailSender.SendOtpAsync,
-        app.Configuration["Identity:GoogleClientId"]);
+    app.MapLocalIdentityEndpoints(app.Configuration["Identity:GoogleClientId"]);
     app.MapNotificationsEndpoints();
     app.MapLedgerEndpoints();
     app.MapSePayEndpoints(

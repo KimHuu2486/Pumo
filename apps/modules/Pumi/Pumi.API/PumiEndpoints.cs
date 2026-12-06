@@ -18,10 +18,12 @@ public static class PumiEndpoints
             .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
 
         routes.MapGet("/drafts/{id:guid}", (ClaimsPrincipal principal, Guid id, DraftService drafts, CancellationToken ct) =>
-            drafts.ReadAsync(RequestOwner.GetId(principal), id, ct));
+            drafts.ReadAsync(RequestOwner.GetId(principal), id, ct))
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
-            drafts.CountTodayAsync(RequestOwner.GetId(principal), ct));
+            drafts.CountTodayAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
 
         var recognition = routes.MapGroup("")
             .RequireRateLimiting("pumi-ai")
@@ -76,15 +78,31 @@ public static class PumiEndpoints
             DraftWorkflow workflow,
             CancellationToken ct) =>
         {
-            if (request.Image is not { Length: > 0 and <= 5242880 } ||
-                !(request.MimeType switch
-                {
-                    "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
-                    "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
-                    _ => false
-                }))
+            if (request.Image is not { Length: > 0 })
             {
-                return Results.BadRequest(new { detail = "Chọn ảnh PNG hoặc JPEG tối đa 5 MB." });
+                return Results.Problem(
+                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (request.Image.Length > 5_242_880)
+            {
+                return Results.Problem(
+                    detail: "Ảnh hóa đơn vượt quá 5 MB.",
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            var validSignature = request.MimeType switch
+            {
+                "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+                "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
+                _ => false
+            };
+            if (!validSignature)
+            {
+                return Results.Problem(
+                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                    statusCode: StatusCodes.Status400BadRequest);
             }
 
             if (!workflow.CanRecognizeReceipts)
@@ -108,7 +126,7 @@ public static class PumiEndpoints
         {
             await workflow.CancelAsync(RequestOwner.GetId(principal), id, ct);
             return TypedResults.NoContent();
-        });
+        }).RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/drafts/{id:guid}/confirmation", async (
             ClaimsPrincipal principal,
@@ -118,7 +136,8 @@ public static class PumiEndpoints
             CancellationToken ct) =>
             TypedResults.Ok(await workflow.ConfirmAsync(
                 RequestOwner.GetId(principal), id, request.SourceWalletId, request.PurposeWalletId,
-                request.GoalId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)));
+                request.GoalId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)))
+            .RequireRateLimiting("authenticated-api");
     }
 }
 

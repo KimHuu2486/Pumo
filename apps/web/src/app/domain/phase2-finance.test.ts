@@ -56,8 +56,8 @@ describe('phase two finance', /** phase two finance. @returns Callback outcome o
     expect(applyFinance(deleted, command)).toEqual(deleted);
     expect(deleted.manualUsage['2026-11-11']).toBe(1);
   });
-  /** Restore only reserved portions while closed goals stay closed. @returns Nothing. */
-  it('deletes a closed goal expense into unallocated money without reopening', /** deletes a closed goal expense into unallocated money without reopening. @returns Callback outcome or nothing. */ () => {
+  /** BUG-12 (#118): closed goals keep their manual expenses read-only, like the .NET API (U211 4d). @returns Nothing. */
+  it('locks manual goal expenses as read-only once the linked goal is completed or cancelled', /** Verifies closed-goal expenses cannot be edited or deleted and nothing changes. @returns Callback outcome or nothing. */ () => {
     let ledger = createLedger(createDemoFixture());
     const sourceId = ledger.sources[0]!.id;
     const before = getLedgerSourceBalance(ledger, sourceId);
@@ -94,21 +94,26 @@ describe('phase two finance', /** phase two finance. @returns Callback outcome o
     ).toThrow();
     const closedSummary = getLedgerSummary(ledger);
     const closedQuota = structuredClone(ledger.manualUsage);
-    ledger = applyFinance(ledger, {
-      type: 'deleteTransaction',
-      transactionId: ledger.transactions.at(-1)!.id,
-    });
-    expect(getLedgerSummary(ledger).unallocated).toBe(
-      closedSummary.unallocated + 80000,
-    );
-    expect(getLedgerSummary(ledger).reserved).toBe(closedSummary.reserved);
+    const transactionId = ledger.transactions.at(-1)!.id;
+    expect(
+      /** Attempts a note-only edit on a closed-goal expense. @returns Result of the operation. */ () =>
+        applyFinance(ledger, {
+          type: 'updateTransaction',
+          transactionId,
+          note: 'Ghi chú mới',
+        }),
+    ).toThrow();
+    expect(
+      /** Attempts to delete a closed-goal expense. @returns Result of the operation. */ () =>
+        applyFinance(ledger, { type: 'deleteTransaction', transactionId }),
+    ).toThrow();
+    expect(getLedgerSummary(ledger)).toEqual(closedSummary);
     expect(ledger.manualUsage).toEqual(closedQuota);
     expect(ledger.goals[0]).toMatchObject({
       status: 'completed',
-      held: 0,
-      used: 0,
+      used: 80000,
     });
-    expect(getLedgerSourceBalance(ledger, sourceId)).toBe(before);
+    expect(getLedgerSourceBalance(ledger, sourceId)).toBe(before - 80000);
   });
   /** Use imported balances as authority and classify without moving assets. @returns Nothing. */
   it('deduplicates linked batches and pairs internal entries without changing linked balances', /** deduplicates linked batches and pairs internal entries without changing linked balances. @returns Callback outcome or nothing. */ () => {
@@ -466,7 +471,14 @@ describe('finance edge cases', /** finance edge cases. @returns Callback outcome
     ledger = applyFinance(ledger, {
       type: 'restoreWallet',
       walletId: sourceId,
+      name: 'V'.repeat(100),
     });
+    expect(
+      ledger.sources.find(
+        /** Matches the restored wallet. @param source Candidate source. @returns Whether the ID matches. */
+        (source) => source.id === sourceId,
+      )?.name,
+    ).toHaveLength(100);
     expect(getLedgerSummary(ledger).reserved).toBe(reserved);
     expect(ledger.transactions).toHaveLength(24);
   });
@@ -1029,6 +1041,134 @@ it('unlink preserves the confirmed balance, totals and imported rows', /** Verif
   expect(getLedgerSourceBalance(result, wallet.id)).toBe(balance);
   expect(getLedgerSummary(result)).toEqual(getLedgerSummary(state));
   expect(result.transactions).toEqual(state.transactions);
+});
+
+it('allows editing overspent goal appearance when targetVnd is unchanged and aligns 500/100/10^15 limits', /** Verifies BUG-17 / CHG-08 (#118): an unchanged target never blocks appearance edits of an overspent goal. @returns No value. */ () => {
+  let ledger = createLedger(createDemoFixture());
+  ledger = applyFinance(ledger, {
+    type: 'createGoal',
+    id: 'goal-overspent',
+    name: 'Tai nghe',
+    target: 100000,
+  });
+  ledger = applyFinance(ledger, {
+    type: 'recordExpense',
+    sourceId: ledger.sources[0]!.id,
+    goalId: 'goal-overspent',
+    amount: 150000,
+    date: '2026-11-11',
+    note: '',
+  });
+  /**
+   * Finds the overspent goal in a ledger state.
+   * @param state Ledger state to search.
+   * @returns The overspent goal.
+   */
+  function goal(state: typeof ledger) {
+    return state.goals.find(
+      /**
+       * Matches the overspent goal.
+       * @param item Goal to check.
+       * @returns Whether the goal is the overspent one.
+       */
+      (item) => item.id === 'goal-overspent',
+    )!;
+  }
+  expect(goal(ledger).used).toBeGreaterThan(goal(ledger).target);
+
+  const edited = applyFinance(ledger, {
+    type: 'updateGoal',
+    goalId: 'goal-overspent',
+    name: 'Tai nghe mới',
+    target: 100000,
+    color: '#0B57D0',
+  });
+  expect(goal(edited)).toMatchObject({
+    name: 'Tai nghe mới',
+    target: 100000,
+    color: '#0B57D0',
+  });
+  // Lowering the target below what was already used is still rejected.
+  expect(
+    /** Attempts to lower the target below the used amount. @returns Result of the operation. */ () =>
+      applyFinance(ledger, {
+        type: 'updateGoal',
+        goalId: 'goal-overspent',
+        target: 90000,
+      }),
+  ).toThrow();
+});
+
+it('renders confirmedBalanceVnd input and enables SePay unlink while awaitingReconciliation is true', /** Verifies BUG-07 (#118) domain rules behind the SePay reconciliation form and unlink button. @returns No value. */ () => {
+  const linked = applyFinance(createPhase2Ledger(), {
+    type: 'linkSource',
+    id: 'sepay-reconcile',
+    name: 'SePay',
+    linkedAccountId: 'sepay-a',
+    balance: 500000,
+    provider: 'sepay',
+  });
+  const awaiting = structuredClone(linked);
+  const source = awaiting.sources.find(
+    /** Matches the linked SePay wallet. @param item Source wallet. @returns Whether the record matches. */ (
+      item,
+    ) => item.linkedAccountId === 'sepay-a',
+  )!;
+  source.awaitingReconciliation = true;
+
+  const confirmed = applyFinance(awaiting, {
+    type: 'updateSource',
+    sourceId: source.id,
+    confirmedBalanceVnd: 420000,
+  });
+  const after = confirmed.sources.find(
+    /** Matches the reconciled wallet. @param item Source wallet. @returns Whether the record matches. */ (
+      item,
+    ) => item.id === source.id,
+  )!;
+  expect(after.awaitingReconciliation).toBe(false);
+  expect(getLedgerSourceBalance(confirmed, source.id)).toBe(420000);
+
+  // The owner may also unlink while reconciling, carrying the bank balance into the manual wallet.
+  const unlinked = applyFinance(awaiting, {
+    type: 'unlinkSource',
+    walletId: source.id,
+    accountId: 'sepay-a',
+    balance: 410000,
+  });
+  expect(
+    unlinked.sources.find(
+      /** Matches the unlinked wallet. @param item Source wallet. @returns Whether the record matches. */ (
+        item,
+      ) => item.id === source.id,
+    )?.mode,
+  ).toBe('manual');
+  expect(getLedgerSourceBalance(unlinked, source.id)).toBe(410000);
+
+  // Authoritative providers keep the old rule: sync successfully before unlinking.
+  const xepay = structuredClone(awaiting);
+  xepay.sources.find(
+    /** Matches the wallet to switch provider. @param item Source wallet. @returns Whether the record matches. */ (
+      item,
+    ) => item.id === source.id,
+  )!.provider = 'xepay';
+  expect(
+    /** Attempts to unlink an XePay wallet awaiting reconciliation. @returns Result of the operation. */ () =>
+      applyFinance(xepay, {
+        type: 'unlinkSource',
+        walletId: source.id,
+        accountId: 'sepay-a',
+        balance: 410000,
+      }),
+  ).toThrow();
+  expect(
+    /** Attempts to confirm a balance on a non-SePay wallet. @returns Result of the operation. */ () =>
+      applyFinance(xepay, {
+        type: 'updateSource',
+        sourceId: source.id,
+        confirmedBalanceVnd: 1,
+      }),
+  ).toThrow();
 });
 
 it('assigns next unused data palette color when creating purpose or goal without explicit color', /** Verifies default wallet color uses nextPaletteColor instead of legacy #24a57f. @returns Nothing. */ () => {

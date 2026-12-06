@@ -193,7 +193,8 @@ public sealed class Goal
             throw new PlanningRuleException("Số tiền có thể dùng không đủ hoặc số tiền không hợp lệ.");
         }
 
-        if (amountVnd > long.MaxValue - SavedVnd)
+        // The 10^15 ceiling only blocks increases, so legacy over-ceiling savings can still be reduced.
+        if (amountVnd > 0 && (decimal)SavedVnd + amountVnd > 1_000_000_000_000_000L)
         {
             throw new PlanningRuleException("Số tiền còn dành vượt giới hạn.");
         }

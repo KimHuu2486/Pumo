@@ -28,7 +28,7 @@ export interface WorkspaceContextValue {
   migrationRaw: string | null;
   reload: () => Promise<void>;
   refreshAfterWrite: () => Promise<void>;
-  clearSession: () => Promise<void>;
+  clearSession: (rejectedToken?: string) => Promise<void>;
   upgrade: () => Promise<void>;
   dispatchAccount: (command: AccountCommand) => Promise<AccountResult>;
   dispatchFinance: (command: FinanceCommand) => Promise<LedgerState>;

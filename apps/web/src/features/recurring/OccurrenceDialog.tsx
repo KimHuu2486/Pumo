@@ -1,7 +1,10 @@
 /** Purpose: Confirm an occurrence from actual transactions or atomically record a new manual payment. */
 import { useState, type JSX } from 'react';
 import type { LedgerState, Occurrence } from '../../app/models/index';
-import type { RecurringCommand } from '../../app/domain/phase2-recurring';
+import {
+  rankOccurrenceCandidates,
+  type RecurringCommand,
+} from '../../app/domain/phase2-recurring';
 import { Modal } from '../../components/Modal';
 import { apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
@@ -22,33 +25,73 @@ export function OccurrenceDialog({
   dispatch,
   onClose,
 }: Props): JSX.Element {
+  const activeExpensePurposes = ledger.purposes.filter(
+    /** Selects active expense purpose wallets eligible for immediate classification. @param item Purpose wallet. @returns Active expense flag. */ (
+      item,
+    ) => item.active && item.kind === 'expense',
+  );
+  const suggestedPurposeActive =
+    occurrence.targetType === 'purpose' &&
+    Boolean(occurrence.targetId) &&
+    activeExpensePurposes.some(
+      /** Checks whether the suggested purpose wallet is currently active. @param item Purpose wallet. @returns Match flag. */ (
+        item,
+      ) => item.id === occurrence.targetId,
+    );
   const [mode, setMode] = useState<'select' | 'new'>('select');
   const [transactionId, setTransactionId] = useState('');
+  const [classifyChoice, setClassifyChoice] = useState<'later' | 'now'>(
+    !apiMode && suggestedPurposeActive ? 'now' : 'later',
+  );
+  const [classifyPurposeId, setClassifyPurposeId] = useState(
+    suggestedPurposeActive
+      ? occurrence.targetId!
+      : (activeExpensePurposes[0]?.id ?? ''),
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<'skip' | 'unlink' | null>(
     null,
   );
-  /** Execute an occurrence action without clearing a failed draft. @param command Planning command. @returns Completion. */
-  async function run(command: RecurringCommand): Promise<void> {
+  /** Execute an occurrence action without clearing a failed draft. @param command Planning command. @param closeOnSuccess Whether to close the dialog after dispatch succeeds. @returns Completion. */
+  async function run(
+    command: RecurringCommand,
+    closeOnSuccess = true,
+  ): Promise<void> {
     setBusy(true);
     setError('');
     try {
       await dispatch(command);
-      onClose();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Chưa lưu được kỳ');
+      if (closeOnSuccess) {
+        onClose();
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Chưa lưu được kỳ');
     } finally {
       setBusy(false);
     }
   }
+  const requiredGoal =
+    occurrence.targetType === 'goal' && occurrence.targetId
+      ? ledger.goals.find(
+          /** Finds the required goal referenced by this occurrence. @param goal Savings goal. @returns Match flag. */ (
+            goal,
+          ) => goal.id === occurrence.targetId,
+        )
+      : undefined;
+  const requiredGoalActive =
+    occurrence.targetType === 'goal' && requiredGoal?.status === 'active';
+  const requiredGoalClosed =
+    occurrence.targetType === 'goal' &&
+    Boolean(occurrence.targetId) &&
+    !requiredGoalActive;
   const linked = ledger.transactions.find(
     /** Read actual linked payment. @param item Transaction. @returns Match flag. */ (
       item,
     ) => item.id === occurrence.transactionId,
   );
-  const candidates = ledger.transactions.filter(
-    /** List compatible or pending actual rows; amount/date/source may differ. @param tx Transaction. @returns Eligible flag. */ (
+  const eligibleCandidates = ledger.transactions.filter(
+    /** List compatible or pending actual rows; suggested purpose is advisory while required goal is enforced. @param tx Transaction. @returns Eligible flag. */ (
       tx,
     ) =>
       !tx.internal &&
@@ -58,43 +101,90 @@ export function OccurrenceDialog({
           item,
         ) => item.transactionId === tx.id && item.id !== occurrence.id,
       ) &&
-      (apiMode
-        ? occurrence.targetType !== 'goal' ||
-          tx.goalId === occurrence.targetId ||
-          (tx.origin === 'sync' &&
-            tx.classification === 'pending' &&
-            ledger.goals.some(
-              /** Checks whether this entry meets the condition.
-               * @param goal Savings goal.
-               * @returns Whether the entry matches.
-               */
-              (goal) =>
-                goal.id === occurrence.targetId && goal.status === 'active',
-            ))
-        : tx.classification === 'pending' ||
-          (occurrence.targetType === 'goal'
-            ? tx.goalId === occurrence.targetId
-            : occurrence.targetType === 'purpose'
-              ? tx.purposeId === occurrence.targetId
-              : !tx.purposeId && !tx.goalId)),
+      (occurrence.targetType !== 'goal' ||
+        tx.goalId === occurrence.targetId ||
+        (tx.origin === 'sync' &&
+          tx.classification === 'pending' &&
+          requiredGoalActive)),
   );
+  const candidates = rankOccurrenceCandidates(occurrence, eligibleCandidates);
   const selected = candidates.find(
     /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
       item,
     ) => item.id === transactionId,
   );
+  const isPendingSyncNonGoal =
+    occurrence.targetType !== 'goal' &&
+    selected?.origin === 'sync' &&
+    selected.classification === 'pending';
   const assignGoalId =
-    apiMode &&
     selected?.classification === 'pending' &&
-    occurrence.targetType === 'goal'
+    occurrence.targetType === 'goal' &&
+    requiredGoalActive
       ? occurrence.targetId
       : undefined;
+  const canConfirmSelected =
+    Boolean(transactionId) &&
+    !(
+      isPendingSyncNonGoal &&
+      classifyChoice === 'now' &&
+      occurrence.kind === 'expense' &&
+      !classifyPurposeId
+    );
+  /** Dispatches the appropriate confirmation command for the selected candidate transaction. @returns No value. */
+  function confirmSelected(): void {
+    if (!transactionId) return;
+    if (isPendingSyncNonGoal) {
+      if (classifyChoice === 'now') {
+        void run({
+          type: 'classifyAndConfirmOccurrence',
+          occurrenceId: occurrence.id,
+          transactionId,
+          purposeWalletId:
+            occurrence.kind === 'expense' ? classifyPurposeId : null,
+        });
+        return;
+      }
+      void run({
+        type: 'confirmOccurrence',
+        occurrenceId: occurrence.id,
+        transactionId,
+      });
+      return;
+    }
+    void run({
+      type: 'reconcileOccurrence',
+      occurrenceId: occurrence.id,
+      transactionId,
+      assignGoalId,
+    });
+  }
   return (
     <Modal title={occurrence.name} onClose={onClose} wide>
       <p>
         Dự kiến {occurrence.amount.toLocaleString('vi-VN')} ₫, đến hạn{' '}
         {occurrence.dueDate.split('-').reverse().join('/')}
       </p>
+      {occurrence.status === 'pending' && requiredGoalClosed && (
+        <div role="alert" className="warning">
+          <p>Mục tiêu của kỳ này đã đóng.</p>
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy}
+            onClick={
+              /** Drops closed requiredGoalId on this pending occurrence only. @returns No value. */ () => {
+                void run(
+                  { type: 'dropRequiredGoal', occurrenceId: occurrence.id },
+                  false,
+                );
+              }
+            }
+          >
+            Bỏ yêu cầu mục tiêu
+          </button>
+        </div>
+      )}
       {linked && (
         <div className="phase2-card">
           <h3>Giao dịch thực tế</h3>
@@ -172,14 +262,10 @@ export function OccurrenceDialog({
                 )
                   ? occurrence.sourceId
                   : undefined,
-                purposeId:
-                  occurrence.targetType === 'purpose'
-                    ? occurrence.targetId
-                    : undefined,
-                goalId:
-                  occurrence.targetType === 'goal'
-                    ? occurrence.targetId
-                    : undefined,
+                purposeId: suggestedPurposeActive
+                  ? occurrence.targetId
+                  : undefined,
+                goalId: requiredGoalActive ? occurrence.targetId : undefined,
                 date: getScenarioDate(),
                 note: occurrence.name,
               }}
@@ -230,6 +316,69 @@ export function OccurrenceDialog({
                   ),
                 )}
               </select>
+              {isPendingSyncNonGoal && (
+                <fieldset className="phase2-card">
+                  <legend>Phân loại giao dịch đồng bộ</legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name="occurrence-classify-choice"
+                      value="later"
+                      checked={classifyChoice === 'later'}
+                      onChange={
+                        /** Defers transaction classification until later. @returns No value. */ () =>
+                          setClassifyChoice('later')
+                      }
+                    />{' '}
+                    Phân loại sau
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="occurrence-classify-choice"
+                      value="now"
+                      checked={classifyChoice === 'now'}
+                      onChange={
+                        /** Enables immediate atomic classification with confirmation. @returns No value. */ () =>
+                          setClassifyChoice('now')
+                      }
+                    />{' '}
+                    Phân loại ngay
+                  </label>
+                  {classifyChoice === 'now' &&
+                    (occurrence.kind === 'expense' ? (
+                      <div>
+                        <label htmlFor="occurrence-classify-purpose">
+                          Ví mục đích phân loại
+                        </label>
+                        <select
+                          id="occurrence-classify-purpose"
+                          value={classifyPurposeId}
+                          onChange={
+                            /** Updates selected expense purpose wallet for immediate classification. @param event Select change event. @returns No value. */ (
+                              event,
+                            ) => setClassifyPurposeId(event.target.value)
+                          }
+                        >
+                          <option value="">Chọn ví mục đích</option>
+                          {activeExpensePurposes.map(
+                            /** Renders an active expense purpose option. @param purpose Purpose wallet. @returns Option element. */ (
+                              purpose,
+                            ) => (
+                              <option key={purpose.id} value={purpose.id}>
+                                {purpose.name}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </div>
+                    ) : (
+                      <p className="muted">
+                        Giao dịch sẽ được xác nhận là khoản thu.
+                      </p>
+                    ))}
+                </fieldset>
+              )}
               <p>
                 {apiMode
                   ? assignGoalId
@@ -251,17 +400,8 @@ export function OccurrenceDialog({
                 </button>
                 <button
                   className="button-primary"
-                  disabled={busy || !transactionId}
-                  onClick={
-                    /** Classify pending linked row and confirm atomically. @returns No value. */ () => {
-                      void run({
-                        type: 'reconcileOccurrence',
-                        occurrenceId: occurrence.id,
-                        transactionId,
-                        assignGoalId,
-                      });
-                    }
-                  }
+                  disabled={busy || !canConfirmSelected}
+                  onClick={confirmSelected}
                 >
                   Xác nhận giao dịch
                 </button>

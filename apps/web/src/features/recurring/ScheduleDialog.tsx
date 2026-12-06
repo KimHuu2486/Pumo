@@ -1,6 +1,10 @@
 /** Purpose: Edit an expected schedule without recording any payment. */
 import { apiMode, PostWriteRefreshError } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
+import {
+  MAX_API_MONEY_VND,
+  MAX_SANDBOX_MONEY_VND,
+} from '../../app/domain/money';
 import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
@@ -31,7 +35,7 @@ export function ScheduleDialog({
           ) => item.status === 'active',
         )?.id ?? '',
       targetType: apiMode ? 'none' : 'purpose',
-      targetId: '',
+      targetId: apiMode ? undefined : '',
       startDate: getScenarioDate(),
       nextDueDate: getScenarioDate(),
       unit: 'month',
@@ -47,9 +51,12 @@ export function ScheduleDialog({
     setBusy(true);
     setError('');
     try {
+      const targetId = draft.targetId || undefined;
       await onSave({
         ...draft,
         name: draft.name.trim(),
+        targetType: targetId ? draft.targetType : 'none',
+        targetId,
         nextDueDate: draft.startDate,
       });
       onClose();
@@ -63,6 +70,34 @@ export function ScheduleDialog({
       setBusy(false);
     }
   }
+  const activeCompatiblePurposes = ledger.purposes.filter(
+    /** Select compatible active purposes. @param item Purpose. @returns Match flag. */ (
+      item,
+    ) => item.active && item.kind === draft.kind,
+  );
+  const pausedSelectedPurpose =
+    draft.targetType === 'purpose' &&
+    draft.targetId &&
+    !activeCompatiblePurposes.some(
+      /** Checks whether the currently assigned purpose is still active. @param item Purpose. @returns Match flag. */ (
+        item,
+      ) => item.id === draft.targetId,
+    )
+      ? ledger.purposes.find(
+          /** Looks up metadata for the paused or missing purpose wallet. @param item Purpose. @returns Match flag. */ (
+            item,
+          ) => item.id === draft.targetId,
+        )
+      : undefined;
+  const showPausedTargetOption = Boolean(
+    draft.targetType === 'purpose' &&
+    draft.targetId &&
+    !activeCompatiblePurposes.some(
+      /** Checks whether the selected purpose is absent from active options. @param item Purpose. @returns Match flag. */ (
+        item,
+      ) => item.id === draft.targetId,
+    ),
+  );
   return (
     <Modal
       title={schedule ? 'Sửa lịch định kỳ' : 'Tạo lịch định kỳ'}
@@ -73,7 +108,7 @@ export function ScheduleDialog({
           <input
             id="schedule-name"
             required
-            maxLength={80}
+            maxLength={100}
             value={draft.name}
             onChange={
               /** Change name. @param event Input event. @returns No value. */ (
@@ -89,14 +124,17 @@ export function ScheduleDialog({
             onChange={
               /** Change expected type. @param event Input event. @returns No value. */ (
                 event,
-              ) =>
+              ) => {
+                const nextKind = event.target.value as Schedule['kind'];
+                const nextTargetType =
+                  apiMode || nextKind === 'income' ? 'none' : 'purpose';
                 setDraft({
                   ...draft,
-                  kind: event.target.value as Schedule['kind'],
-                  targetType:
-                    event.target.value === 'income' ? 'none' : 'purpose',
-                  targetId: undefined,
-                })
+                  kind: nextKind,
+                  targetType: nextTargetType,
+                  targetId: nextTargetType === 'none' ? undefined : '',
+                });
+              }
             }
           >
             <option value="expense">Chi</option>
@@ -108,7 +146,7 @@ export function ScheduleDialog({
             id="schedule-amount"
             type="number"
             min={1}
-            max={999999999}
+            max={apiMode ? MAX_API_MONEY_VND : MAX_SANDBOX_MONEY_VND}
             required
             value={draft.amount}
             onChange={
@@ -161,7 +199,7 @@ export function ScheduleDialog({
                 setDraft({
                   ...draft,
                   targetType: (type || 'none') as Schedule['targetType'],
-                  targetId: id,
+                  targetId: id || undefined,
                 });
               }
             }
@@ -171,21 +209,20 @@ export function ScheduleDialog({
                 ? 'Không chọn mục đích thu'
                 : 'Chọn mục đích hoặc mục tiêu'}
             </option>
-            {ledger.purposes
-              .filter(
-                /** Select compatible purposes. @param item Purpose. @returns Match flag. */ (
-                  item,
-                ) => item.active && item.kind === draft.kind,
-              )
-              .map(
-                /** Render purpose. @param item Purpose. @returns Option. */ (
-                  item,
-                ) => (
-                  <option key={item.id} value={`purpose:${item.id}`}>
-                    {item.name}
-                  </option>
-                ),
-              )}
+            {showPausedTargetOption && (
+              <option value={`purpose:${draft.targetId}`} disabled>
+                {pausedSelectedPurpose?.name ?? 'Ví mục đích'} (đang tạm ngưng)
+              </option>
+            )}
+            {activeCompatiblePurposes.map(
+              /** Render purpose. @param item Purpose. @returns Option. */ (
+                item,
+              ) => (
+                <option key={item.id} value={`purpose:${item.id}`}>
+                  {item.name}
+                </option>
+              ),
+            )}
             {draft.kind === 'expense' &&
               ledger.goals
                 .filter(

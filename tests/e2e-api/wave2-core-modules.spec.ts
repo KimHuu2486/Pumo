@@ -625,4 +625,108 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     await expect(page).toHaveURL(/#\/login/);
     await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   });
+
+  test('WEB-BUG-05: supports immediate sync classification, clear 404 fallback, and dropping closed required goal on recurring occurrences', /** Verifies API-mode immediate classification, 404 unsupported error message, and closed required-goal drop flow. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'pending-sync');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await page.goto('#/recurring');
+
+    // Create a no-target recurring expense due today
+    await page.getByRole('button', { name: '+ Tạo lịch định kỳ' }).click();
+    await page.getByLabel('Tên lịch').fill('Đi siêu thị định kỳ');
+    await page.getByLabel('Số tiền dự kiến').fill('120000');
+    await page.getByLabel('Ngày đến hạn đầu tiên').fill('2026-11-23');
+    await page.getByRole('button', { name: 'Lưu lịch' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // 1. Intercept classify-and-confirm with 404 (simulating .NET backend before @pnthuc adds route)
+    let simulate404 = true;
+    await page.route(
+      '**/api/v1/recurring/occurrences/*/classify-and-confirm',
+      /** Simulates 404 on first attempt, then lets mock handle the request. @param route Intercepted route. @returns Promise settling after handling. */ async (
+        route,
+      ) => {
+        if (simulate404) {
+          simulate404 = false;
+          await route.fulfill({ status: 404, body: '' });
+          return;
+        }
+        await route.continue();
+      },
+    );
+
+    const marketCard = page
+      .locator('article.phase2-card')
+      .filter({ hasText: 'Đi siêu thị định kỳ' });
+    await marketCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .locator('#occurrence-transaction')
+      .selectOption('20000000-0000-4000-8000-000000000091');
+    await dialog.getByLabel('Phân loại ngay', { exact: true }).check();
+    await dialog
+      .locator('#occurrence-classify-purpose')
+      .selectOption('b1000000-0000-4000-8000-000000000001');
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Máy chủ chưa hỗ trợ thao tác này. Hãy chọn Phân loại sau.',
+    );
+
+    // 2. Retry against live mock -> succeeds atomically
+    await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // 3. Create a goal-linked schedule, close the goal, then drop requiredGoalId on the pending occurrence
+    await page.getByRole('button', { name: '+ Tạo lịch định kỳ' }).click();
+    await page.getByLabel('Tên lịch').fill('Góp quỹ dự phòng');
+    await page.getByLabel('Số tiền dự kiến').fill('100000');
+    await page
+      .getByLabel('Mục đích hoặc mục tiêu')
+      .selectOption('goal:c1000000-0000-4000-8000-000000000001');
+    await page.getByLabel('Ngày đến hạn đầu tiên').fill('2026-11-23');
+    await page.getByRole('button', { name: 'Lưu lịch' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Close the goal via API so the pending occurrence points to a closed required goal
+    const closeStatus = await page.evaluate(
+      /** Closes the seeded savings goal via API. @returns HTTP status code. */ async () => {
+        const res = await fetch(
+          '/api/v1/planning/goals/c1000000-0000-4000-8000-000000000001/close',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${localStorage.getItem('pumo.api.token')}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ completed: false }),
+          },
+        );
+        return res.status;
+      },
+    );
+    expect(closeStatus).toBe(200);
+    await page.reload();
+
+    const goalCard = page
+      .locator('article.phase2-card')
+      .filter({ hasText: 'Góp quỹ dự phòng' });
+    await goalCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
+    const goalDialog = page.getByRole('dialog');
+    await expect(goalDialog.getByRole('alert')).toContainText(
+      'Mục tiêu của kỳ này đã đóng.',
+    );
+    await goalDialog
+      .getByRole('button', { name: 'Bỏ yêu cầu mục tiêu' })
+      .click();
+    await expect(
+      goalDialog.getByText('Mục tiêu của kỳ này đã đóng.'),
+    ).toHaveCount(0);
+    await expect(
+      goalDialog.getByRole('button', { name: 'Bỏ yêu cầu mục tiêu' }),
+    ).toHaveCount(0);
+  });
 });

@@ -278,6 +278,21 @@ function execute(state: LedgerState, command: FinanceCommand): void {
           fail('read-only', 'Ví liên kết chỉ được đổi tên');
         source.sourceType = command.sourceType;
       }
+      if (command.confirmedBalanceVnd !== undefined) {
+        // BUG-07 (#118): only the owner's confirmed balance releases a SePay reconciliation lock.
+        if (source.mode !== 'linked' || source.provider !== 'sepay')
+          fail('validation', 'Chỉ xác nhận số dư cho ví SePay đã liên kết');
+        if (
+          !Number.isSafeInteger(command.confirmedBalanceVnd) ||
+          command.confirmedBalanceVnd < 0 ||
+          command.confirmedBalanceVnd > MAX_SOURCE_BALANCE_VND
+        )
+          fail('validation', 'Số dư xác nhận không hợp lệ');
+        source.linkedBalance = command.confirmedBalanceVnd;
+        source.balanceConfirmedAt = currentBusinessNow(state);
+        source.awaitingReconciliation = false;
+        delete source.excludeBalanceUntil;
+      }
       if (command.active === false) archiveWallet(state, source.id);
       return;
     }
@@ -304,12 +319,18 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       return;
     case 'unlinkSource': {
       const source = findSource(state, command.walletId);
+      // BUG-07 (#118): a SePay wallet awaiting reconciliation may unlink with the owner's bank balance.
+      const sePayReconciling =
+        source.provider === 'sepay' && source.awaitingReconciliation;
       if (
         source.status !== 'active' ||
         source.mode !== 'linked' ||
-        source.awaitingReconciliation ||
+        (source.awaitingReconciliation && !sePayReconciling) ||
         source.linkedAccountId !== command.accountId ||
-        source.linkedBalance !== command.balance
+        (!sePayReconciling && source.linkedBalance !== command.balance) ||
+        !Number.isSafeInteger(command.balance) ||
+        command.balance < 0 ||
+        command.balance > MAX_SOURCE_BALANCE_VND
       )
         fail(
           'conflict',
@@ -377,7 +398,8 @@ function execute(state: LedgerState, command: FinanceCommand): void {
     case 'updateGoal': {
       const goal = activeGoal(state, command.goalId);
       if (command.name !== undefined) goal.name = name(command.name);
-      if (command.target !== undefined) {
+      // BUG-17 / CHG-08 (#118): an unchanged target never blocks editing an overspent goal's appearance.
+      if (command.target !== undefined && command.target !== goal.target) {
         amount(command.target);
         if (command.target < goal.held + goal.used)
           fail(
@@ -537,6 +559,8 @@ function fail(code: FinanceError['code'], message: string): never {
   throw new FinanceError(code, message);
 }
 const MAX_API_AMOUNT_VND = 999_999_999_999;
+/** Per-wallet balance ceiling shared with the .NET API (10^15 VND). */
+const MAX_SOURCE_BALANCE_VND = 1_000_000_000_000_000;
 
 /** Validate an operation amount. @param value Amount. @returns Nothing. */
 function amount(value: number): void {
@@ -897,19 +921,10 @@ function updateTransaction(
       command.transactionType !== tx.type) ||
     (command.goalId !== undefined && command.goalId !== tx.goalId) ||
     (command.purposeId !== undefined && command.purposeId !== tx.purposeId);
+  // BUG-12 (#118): like the .NET API, manual expenses of a closed goal are read-only (FR-2-09, U211 4d).
   const closed = tx.goalId && findGoal(state, tx.goalId).status !== 'active';
-  if (
-    closed &&
-    ((command.amount !== undefined && command.amount !== tx.amount) ||
-      (command.goalId !== undefined && command.goalId !== tx.goalId) ||
-      (command.purposeId !== undefined && command.purposeId !== tx.purposeId) ||
-      (command.transactionType !== undefined &&
-        command.transactionType !== tx.type))
-  )
-    fail(
-      'read-only',
-      'Không đổi số tiền, loại hoặc đích của chi thuộc mục tiêu đã đóng',
-    );
+  if (closed)
+    fail('read-only', 'Khoản chi thuộc mục tiêu đã đóng chỉ được xem');
   const nextOccurredAt =
     command.date !== undefined || command.time !== undefined
       ? transactionTimestamp(
@@ -973,6 +988,8 @@ function transferPair(
 function deleteTransaction(state: LedgerState, id: string): void {
   const tx = findTransaction(state, id);
   editable(state, tx);
+  if (tx.goalId && findGoal(state, tx.goalId).status !== 'active')
+    fail('read-only', 'Khoản chi thuộc mục tiêu đã đóng chỉ được xem');
   const deleting = tx.internal ? transferPair(state, tx) : [tx];
   for (const row of deleting) {
     editable(state, row);
@@ -1302,7 +1319,7 @@ function restoreWallet(state: LedgerState, id: string, name?: string): void {
     const restoredName = (name ?? wallet.name).trim();
     if (
       !restoredName ||
-      restoredName.length > 80 ||
+      restoredName.length > 100 ||
       state.sources.some(
         /** Checks whether this entry meets the condition.
          * @param s Source wallet being considered.

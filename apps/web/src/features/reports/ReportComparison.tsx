@@ -1,6 +1,12 @@
 /** Purpose: Compare two real ledger ranges without changing the approved cumulative chart. */
-import { useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
+import {
+  type ApiSpendingGroupDto,
+  LEDGER_RECENT_ENTRIES_CAP,
+  fetchLedgerReport,
+} from '../../app/adapters/http/ledger-api';
+import { ApiError, apiMode } from '../../app/data/api-client';
 import type { FinancialSnapshot } from '../../app/models/index';
 import {
   getDefaultReportRange,
@@ -10,17 +16,56 @@ import {
 } from '../../app/domain/prototype-selectors';
 import { MIN_REPORT_DATE } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
+import { WorkspaceContext, errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
-/** Compute comparisons only after valid user confirmation. @param props Shared ledger and active range. @returns Comparison form and derived totals. */
+
+export interface ReportTotals {
+  income: number;
+  expense: number;
+}
+
+/** Advances an ISO calendar date (`YYYY-MM-DD`) by one day for exclusive backend report windows.
+ * @param isoDate Inclusive end date (`YYYY-MM-DD`).
+ * @returns Next calendar date (`YYYY-MM-DD`).
+ */
+function nextIsoDate(isoDate: string): string {
+  return new Date(Date.parse(isoDate) + 86400000).toISOString().slice(0, 10);
+}
+
+/** Sums server-aggregated report groups into total income and expense VND values.
+ * @param groups Server report groups returned by `/api/v1/ledger/report`.
+ * @returns Aggregated income and expense totals.
+ */
+function sumServerReportGroups(
+  groups: readonly ApiSpendingGroupDto[],
+): ReportTotals {
+  let income = 0;
+  let expense = 0;
+  for (const group of groups) {
+    if (group.isExpense) {
+      expense += group.totalVnd;
+    } else {
+      income += group.totalVnd;
+    }
+  }
+  return { income, expense };
+}
+
+/** Compute comparisons only after valid user confirmation. @param props Shared ledger, active range and optional pre-fetched server totals. @returns Comparison form and derived totals. */
 export function ReportComparison({
   state,
   from,
   to,
+  currentTotals,
 }: {
   state: FinancialSnapshot;
   from: string;
   to: string;
+  currentTotals?: ReportTotals;
 }): JSX.Element {
+  const workspace = useContext(WorkspaceContext);
+  const token = workspace?.token ?? '';
+  const clearSession = workspace?.clearSession;
   const [draft, setDraft] = useState(
     /** Runs the callback for the current operation. @returns Result of the operation. */ () => ({
       from: state.period.start,
@@ -28,7 +73,85 @@ export function ReportComparison({
     }),
   );
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
+  const [serverComparison, setServerComparison] = useState<{
+    key: string;
+    current?: ReportTotals;
+    previous: ReportTotals;
+  } | null>(null);
+
+  const hitEntryCap =
+    apiMode &&
+    'goals' in state &&
+    state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP;
+  const requestKey = range
+    ? `${attempt}|${from}:${to}|${range.from}:${range.to}`
+    : '';
+  const needsCurrentFetch = !currentTotals;
+
+  useEffect(
+    /** Loads server-aggregated comparison totals when local entries reach the 5,000-entry cap. @returns Cleanup callback cancelling stale responses. */ () => {
+      if (!hitEntryCap || !token || !range) {
+        return;
+      }
+      let cancelled = false;
+      const comparePromise = fetchLedgerReport(
+        token,
+        range.from,
+        nextIsoDate(range.to),
+      );
+      const currentPromise = needsCurrentFetch
+        ? fetchLedgerReport(token, from, nextIsoDate(to))
+        : Promise.resolve(null);
+
+      void Promise.all([comparePromise, currentPromise])
+        .then(
+          /** Stores synchronized server comparison totals when still active. @param responses Tuple of comparison and optional current server groups. @returns No value. */ (
+            responses,
+          ) => {
+            if (cancelled) return;
+            const [compareGroups, currentGroups] = responses;
+            setServerComparison({
+              key: requestKey,
+              previous: sumServerReportGroups(compareGroups),
+              ...(currentGroups
+                ? { current: sumServerReportGroups(currentGroups) }
+                : {}),
+            });
+          },
+        )
+        .catch(
+          /** Clears session on 401 or surfaces server comparison error. @param failure API failure. @returns No value. */ (
+            failure: unknown,
+          ) => {
+            if (failure instanceof ApiError && failure.status === 401) {
+              void clearSession?.(token);
+              return;
+            }
+            if (!cancelled) {
+              setError(errorMessage(failure));
+            }
+          },
+        );
+
+      return /** Marks in-flight server comparison request cancelled. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [
+      hitEntryCap,
+      token,
+      clearSession,
+      from,
+      to,
+      range,
+      requestKey,
+      needsCurrentFetch,
+      state.transactions,
+    ],
+  );
+
   /** Edit one comparison bound. @param event Date input event. @returns Nothing. */
   function change(event: ChangeEvent<HTMLInputElement>): void {
     setDraft({ ...draft, [event.target.name]: event.target.value });
@@ -38,7 +161,13 @@ export function ReportComparison({
     event.preventDefault();
     try {
       validateRange(draft.from, draft.to, getLatestReportDate(state));
-      setRange(draft);
+      setRange({ ...draft });
+      setAttempt(
+        /** Increments submission counter so failed requests can be retried cleanly. @param prev Current attempt count. @returns Next attempt count. */ (
+          prev,
+        ) => prev + 1,
+      );
+      setServerComparison(null);
       setError('');
     } catch (failure) {
       setError(
@@ -51,9 +180,27 @@ export function ReportComparison({
   /** Close comparison without altering the primary report. @returns Nothing. */
   function clear(): void {
     setRange(null);
+    setServerComparison(null);
+    setError('');
   }
-  const current = getReport(state, { from, to });
-  const previous = range ? getReport(state, range) : null;
+  const localCurrent = getReport(state, { from, to });
+  const localPrevious = range ? getReport(state, range) : null;
+  const activeServer =
+    hitEntryCap && serverComparison?.key === requestKey
+      ? serverComparison
+      : null;
+  const waitingForServer = Boolean(
+    range && hitEntryCap && token && !activeServer && !error,
+  );
+  const current: ReportTotals =
+    hitEntryCap && (currentTotals || activeServer?.current)
+      ? (currentTotals ?? activeServer!.current!)
+      : localCurrent;
+  const previous: ReportTotals | null = range
+    ? hitEntryCap && token
+      ? (activeServer?.previous ?? null)
+      : localPrevious
+    : null;
   return (
     <details className="phase2-comparison card phase2-card">
       <summary>So sánh khoảng thời gian</summary>
@@ -92,6 +239,11 @@ export function ReportComparison({
       {error && (
         <p role="alert" className="error-banner">
           {error}
+        </p>
+      )}
+      {waitingForServer && (
+        <p role="status" className="caption">
+          Đang tổng hợp số liệu đối chiếu từ máy chủ…
         </p>
       )}
       {previous && range && (

@@ -36,6 +36,13 @@ export type RecurringCommand = {
       transactionId: string;
       assignGoalId?: string;
     }
+  | {
+      type: 'classifyAndConfirmOccurrence';
+      occurrenceId: string;
+      transactionId: string;
+      purposeWalletId: string | null;
+    }
+  | { type: 'dropRequiredGoal'; occurrenceId: string }
   | { type: 'skipOccurrence' | 'unconfirmOccurrence'; occurrenceId: string }
   | { type: 'markNotificationRead'; notificationId: string }
   | { type: 'markAllNotificationsRead' }
@@ -96,6 +103,40 @@ function occurrenceFor(schedule: Schedule, dueDate: string): Occurrence {
     status: 'pending',
   };
 }
+/** Ranks eligible candidate transactions for an occurrence: suggested purpose first, then expected source, preserving relative order on ties.
+ * @param occurrence Pending occurrence being reconciled.
+ * @param candidates Eligible candidate transactions.
+ * @returns Ranked copy of the candidates array.
+ */
+export function rankOccurrenceCandidates<
+  T extends Pick<LedgerState['transactions'][number], 'purposeId' | 'sourceId'>,
+>(occurrence: Occurrence, candidates: readonly T[]): T[] {
+  const suggestedPurposeId =
+    occurrence.targetType === 'purpose' ? occurrence.targetId : undefined;
+  const expectedSourceId = occurrence.sourceId || undefined;
+
+  /** Computes candidate priority weight from suggested purpose and expected source matches.
+   * @param tx Candidate transaction.
+   * @returns Numeric priority (higher sorts first).
+   */
+  function weight(tx: T): number {
+    let score = 0;
+    if (suggestedPurposeId && tx.purposeId === suggestedPurposeId) {
+      score += 2;
+    }
+    if (expectedSourceId && tx.sourceId === expectedSourceId) {
+      score += 1;
+    }
+    return score;
+  }
+
+  return [...candidates].sort(
+    /** Orders higher-priority candidates first while keeping tie order stable. @param a First candidate. @param b Second candidate. @returns Comparator value. */ (
+      a,
+      b,
+    ) => weight(b) - weight(a),
+  );
+}
 /** Check only the required actual transaction classification. @param occurrence Expected type and target. @param tx Actual transaction. @returns Whether link remains valid. */
 function matches(
   occurrence: Occurrence,
@@ -103,13 +144,12 @@ function matches(
 ): boolean {
   return (
     !tx.internal &&
-    tx.classification !== 'pending' &&
     tx.type === occurrence.kind &&
     (occurrence.targetType === 'goal'
-      ? tx.goalId === occurrence.targetId && !tx.purposeId
-      : occurrence.targetType === 'purpose'
-        ? tx.purposeId === occurrence.targetId && !tx.goalId
-        : !tx.purposeId && !tx.goalId)
+      ? tx.classification !== 'pending' &&
+        tx.goalId === occurrence.targetId &&
+        !tx.purposeId
+      : true)
   );
 }
 /** Clear links made invalid by transaction edit or deletion without altering money. @param ledger Candidate finance state. @returns State with reconciled occurrence links. */
@@ -562,6 +602,105 @@ function executeRecurring(
     ) => item.id === command.occurrenceId,
   );
   if (!occurrence) throw new Error('Kỳ không tồn tại');
+  if (command.type === 'dropRequiredGoal') {
+    if (occurrence.status !== 'pending') {
+      throw new Error('Kỳ đã được xử lý.');
+    }
+    if (occurrence.targetType !== 'goal' || !occurrence.targetId) {
+      throw new Error('Kỳ không có mục tiêu bắt buộc.');
+    }
+    const goal = ledger.goals.find(
+      /** Finds the required goal for this occurrence. @param item Goal record. @returns Match flag. */ (
+        item,
+      ) => item.id === occurrence.targetId,
+    );
+    if (goal && goal.status === 'active') {
+      throw new Error('Mục tiêu của kỳ vẫn đang hoạt động.');
+    }
+    return refreshPlanningNotifications({
+      ...ledger,
+      occurrences: ledger.occurrences.map(
+        /** Clears requiredGoalId on only this occurrence while preserving the parent schedule. @param item Occurrence. @returns Updated occurrence. */ (
+          item,
+        ) =>
+          item.id === occurrence.id
+            ? { ...item, targetType: 'none' as const, targetId: undefined }
+            : item,
+      ),
+    });
+  }
+  if (command.type === 'classifyAndConfirmOccurrence') {
+    if (occurrence.status !== 'pending') {
+      throw new Error('Kỳ đã được xử lý.');
+    }
+    if (occurrence.targetType === 'goal' && occurrence.targetId) {
+      throw new Error('Kỳ có mục tiêu bắt buộc; hãy xác nhận bằng mục tiêu.');
+    }
+    const tx = ledger.transactions.find(
+      /** Finds candidate synced transaction. @param item Transaction. @returns Match flag. */ (
+        item,
+      ) => item.id === command.transactionId,
+    );
+    if (
+      !tx ||
+      tx.origin !== 'sync' ||
+      tx.classification !== 'pending' ||
+      tx.internal ||
+      tx.goalId ||
+      tx.type !== occurrence.kind
+    ) {
+      throw new Error('Giao dịch không phù hợp để phân loại cho kỳ này.');
+    }
+    if (
+      ledger.occurrences.some(
+        /** Checks whether transaction already confirms another occurrence. @param item Occurrence. @returns Conflict flag. */ (
+          item,
+        ) => item.id !== occurrence.id && item.transactionId === tx.id,
+      )
+    ) {
+      throw new Error('Giao dịch này đã được dùng để xác nhận kỳ khác.');
+    }
+    if (occurrence.kind === 'expense') {
+      const targetPurpose = command.purposeWalletId
+        ? ledger.purposes.find(
+            /** Validates active expense purpose wallet. @param item Purpose wallet. @returns Match flag. */ (
+              item,
+            ) =>
+              item.id === command.purposeWalletId &&
+              item.active &&
+              item.kind === 'expense',
+          )
+        : undefined;
+      if (!targetPurpose) {
+        throw new Error('Chọn ví mục đích đang hoạt động.');
+      }
+    } else if (command.purposeWalletId !== null) {
+      throw new Error('Giao dịch không phù hợp để phân loại cho kỳ này.');
+    }
+    return refreshPlanningNotifications({
+      ...ledger,
+      transactions: ledger.transactions.map(
+        /** Classifies the synced transaction atomically. @param item Transaction. @returns Updated transaction. */ (
+          item,
+        ) =>
+          item.id === tx.id
+            ? {
+                ...item,
+                purposeId: command.purposeWalletId ?? '',
+                classification: 'confirmed' as const,
+              }
+            : item,
+      ),
+      occurrences: ledger.occurrences.map(
+        /** Links the occurrence to the classified transaction. @param item Occurrence. @returns Updated occurrence. */ (
+          item,
+        ) =>
+          item.id === occurrence.id
+            ? { ...item, status: 'confirmed' as const, transactionId: tx.id }
+            : item,
+      ),
+    });
+  }
   let candidate = ledger;
   let transactionId: string | undefined;
   if (command.type === 'recordOccurrence') {

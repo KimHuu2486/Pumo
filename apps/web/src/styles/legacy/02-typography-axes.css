@@ -1,0 +1,57 @@
+/* Purpose: Legacy variable-font typography axes matching Figma visual roles. */
+/* Match the Figma variable-font axes without browser optical-size substitution. */
+button,
+input,
+select,
+svg text {
+  font-optical-sizing: inherit;
+}
+.header-controls .unavailable-reason {
+  right: 0;
+  left: auto;
+}
+
+.budget-usage strong {
+  font-weight: 400;
+}
+
+@media (max-width: 767px) {
+  .allocation-preview table {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .allocation-preview thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .allocation-preview tbody,
+  .allocation-preview tr {
+    display: block;
+  }
+  .allocation-preview tr {
+    padding: 12px 0;
+  }
+  .allocation-preview td {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    border: 0;
+  }
+  .allocation-preview td:first-child {
+    display: block;
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+  .allocation-preview td:nth-child(2)::before {
+    content: 'Trước';
+    color: var(--muted);
+  }
+  .allocation-preview td:nth-child(3)::before {
+    content: 'Sau';
+    color: var(--muted);
+  }
+}

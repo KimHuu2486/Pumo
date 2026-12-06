@@ -1,4 +1,4 @@
-/** Purpose: Handle Notifications bounded-context HTTP endpoints and legacy recurring notification compatibility routes. */
+/** Purpose: Handle Notifications bounded-context HTTP endpoints. */
 import { requireAuth } from '../auth.mjs';
 import {
   isUuid,
@@ -101,6 +101,33 @@ export async function handleNotificationRoutes(store, req, res, url) {
       );
     }
     user.notificationPreferences.set(kind, body.emailEnabled);
+    if (!body.emailEnabled) {
+      const targetIds = new Set(
+        user.notifications
+          .filter(
+            /** Finds notifications matching the disabled email preference kind.
+             * @param item Notification record.
+             * @returns Whether notification kind matches.
+             */
+            (item) => item.kind === kind,
+          )
+          .map(
+            /** Extracts notification UUID.
+             * @param item Notification record.
+             * @returns Notification ID.
+             */
+            (item) => item.id,
+          ),
+      );
+      for (const delivery of user.emailDeliveries) {
+        if (
+          targetIds.has(delivery.notificationId) &&
+          (delivery.status === 'pending' || delivery.status === 'sending')
+        ) {
+          delivery.status = 'cancelled';
+        }
+      }
+    }
     sendNoContent(res);
     return true;
   }
@@ -112,58 +139,6 @@ export async function handleNotificationRoutes(store, req, res, url) {
     const auth = requireAuth(store, req);
     const user = store.bucket(auth.userId);
     sendJson(res, 200, user.emailDeliveries.slice(0, 200));
-    return true;
-  }
-
-  // Legacy recurring notification compatibility routes
-  if (method === 'GET' && pathname === '/api/v1/recurring/notifications') {
-    const auth = requireAuth(store, req, 'User');
-    const user = store.bucket(auth.userId);
-    const rows = user.notifications
-      .filter(
-        /** Filters notifications targeting recurring occurrences.
-         * @param item Notification record.
-         * @returns Match flag.
-         */
-        (item) => item.targetType === 'occurrence',
-      )
-      .map(
-        /** Maps notification to LegacyOccurrenceNotice DTO.
-         * @param item Notification record.
-         * @returns Legacy notice DTO.
-         */
-        (item) => ({
-          id: item.id,
-          occurrenceId: item.targetId,
-          kind: item.kind,
-          createdAt: item.createdAt,
-          readAt: item.readAt,
-        }),
-      );
-    sendJson(res, 200, rows);
-    return true;
-  }
-
-  if (method === 'PUT' && pathname === '/api/v1/recurring/notifications/read') {
-    const auth = requireAuth(store, req, 'User');
-    const user = store.bucket(auth.userId);
-    const body = await readJsonBody(req);
-    const targetId = body.notificationId ?? null;
-    if (targetId !== null && !isUuid(targetId)) {
-      throw validationError('notificationId', 'Mã thông báo không hợp lệ.');
-    }
-    const nowIso = store.nowIso();
-    for (const notice of user.notifications) {
-      if (
-        notice.targetType === 'occurrence' &&
-        (targetId === null || notice.id === targetId)
-      ) {
-        if (!notice.readAt) {
-          notice.readAt = nowIso;
-        }
-      }
-    }
-    sendNoContent(res);
     return true;
   }
 

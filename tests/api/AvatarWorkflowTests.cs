@@ -146,7 +146,7 @@ public sealed class AvatarWorkflowTests : PostgresWorkflowTests
         app.UsePumoExceptionHandling();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapLocalIdentityEndpoints(() => false, (_, _, _) => Task.CompletedTask);
+        app.MapLocalIdentityEndpoints();
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -198,6 +198,75 @@ public sealed class AvatarWorkflowTests : PostgresWorkflowTests
         {
             Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
         }
+    }
+
+    /// <summary>Verifies ETag changes when image bytes change within the same timestamp tick and does not return stale 304.</summary>
+    [PostgresFact]
+    public async Task HttpAvatarEtagChangesWhenBytesChangeWithinSameMillisecond()
+    {
+        var user = await CreateUserAsync("avatar-etag-same-ms@example.com");
+        var fixedClock = new FixedTimeProvider(new DateTimeOffset(2026, 11, 23, 10, 0, 0, TimeSpan.Zero));
+        var webp1 = MakeValidWebp(512);
+        var webp2 = MakeValidWebp(512);
+        webp2[^1] = 0x7F;
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<TimeProvider>(fixedClock);
+        builder.Services.AddSingleton(new SymmetricSecurityKey(new byte[32]));
+        builder.Services.AddModulePostgres(testConnection);
+        builder.Services.AddNotificationsModule(new ConfigurationBuilder().Build());
+        builder.Services.AddIdentityModule();
+        builder.Services.AddSingleton(new FixedUserId(user.Id));
+        builder.Services.AddAuthentication("Test")
+            .AddScheme<AuthenticationSchemeOptions, FixedUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+        builder.Services.AddRateLimiter(_ => { });
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapLocalIdentityEndpoints();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+
+        using (var form1 = new MultipartFormDataContent())
+        {
+            var part1 = new ByteArrayContent(webp1);
+            part1.Headers.ContentType = new MediaTypeHeaderValue("image/webp");
+            form1.Add(part1, "file", "a1.webp");
+            using var put1 = await client.PutAsync("/api/v1/identity/profile/avatar", form1);
+            Assert.Equal(HttpStatusCode.OK, put1.StatusCode);
+        }
+
+        string etag1;
+        using (var get1 = await client.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.OK, get1.StatusCode);
+            etag1 = get1.Headers.ETag!.Tag;
+        }
+
+        using (var form2 = new MultipartFormDataContent())
+        {
+            var part2 = new ByteArrayContent(webp2);
+            part2.Headers.ContentType = new MediaTypeHeaderValue("image/webp");
+            form2.Add(part2, "file", "a2.webp");
+            using var put2 = await client.PutAsync("/api/v1/identity/profile/avatar", form2);
+            Assert.Equal(HttpStatusCode.OK, put2.StatusCode);
+        }
+
+        using var req2 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/profile/avatar");
+        req2.Headers.TryAddWithoutValidation("If-None-Match", etag1);
+        using var get2 = await client.SendAsync(req2);
+        Assert.Equal(HttpStatusCode.OK, get2.StatusCode);
+        Assert.NotEqual(etag1, get2.Headers.ETag!.Tag);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset fixedUtc) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => fixedUtc;
     }
 
     private sealed record FixedUserId(Guid Id);

@@ -4,6 +4,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors;
@@ -13,6 +14,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Pumo.Api.Startup;
 using Pumo.BuildingBlocks;
@@ -27,17 +30,16 @@ namespace Pumo.Api.Tests;
 /// <summary>Regression tests for API security hardening controls and Identity use cases.</summary>
 public sealed class SecurityHardeningTests
 {
-    internal static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key)
+    internal static string SignTestJwt(SessionSummary session, SymmetricSecurityKey key) =>
+        IdentityAuthentication.Sign(session, key);
+
+    private static string SignRawJwt(IEnumerable<Claim> claims, SymmetricSecurityKey key, DateTimeOffset expiresAt)
     {
         var token = new JwtSecurityToken(
             "Pumo",
             "Pumo",
-            [
-                new Claim("sub", session.AccountId.ToString()),
-                new Claim("sid", session.Id.ToString()),
-                new Claim("role", session.Role)
-            ],
-            expires: session.ExpiresAt.UtcDateTime,
+            claims,
+            expires: expiresAt.UtcDateTime,
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
         return new JwtSecurityTokenHandler().WriteToken(token);
@@ -48,13 +50,13 @@ public sealed class SecurityHardeningTests
         public int VerifyCalls { get; private set; }
         public string? LastVerifiedHash { get; private set; }
 
-        public string Hash(string scope, string secret) => $"hashed:{scope}:{secret}";
+        public string Hash(string secret) => $"hashed:{secret}";
 
-        public bool Verify(string scope, string hashedSecret, string candidate)
+        public bool Verify(string hashedSecret, string candidate)
         {
             VerifyCalls++;
             LastVerifiedHash = hashedSecret;
-            return hashedSecret == $"hashed:{scope}:{candidate}";
+            return hashedSecret == $"hashed:{candidate}";
         }
     }
 
@@ -161,18 +163,6 @@ public sealed class SecurityHardeningTests
             }
 
             return Task.FromResult(matched.Count);
-        }
-
-        public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct)
-        {
-            var session = Sessions.SingleOrDefault(x => x.AccountId == accountId && x.Id == sessionId);
-            if (session is not null)
-            {
-                session.DeviceLabel = deviceLabel;
-                session.CreatedAt = createdAt;
-            }
-
-            return Task.CompletedTask;
         }
 
         public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct)
@@ -506,7 +496,7 @@ public sealed class SecurityHardeningTests
         Assert.Contains("ConnectionStrings:PumoDirect", ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Verifies DB session checks run after UseRateLimiter so 429 floods never hit PostgreSQL and unauthenticated IP fallbacks remain active.</summary>
+    /// <summary>Verifies DB session checks run after UseRateLimiter, malformed static JWT claims fail at UseAuthentication without DB calls, and revocation returns 401.</summary>
     [Fact]
     public async Task SessionValidationRunsAfterRateLimiterSkippingDatabaseOn429AndEnforcingRevocation()
     {
@@ -518,7 +508,7 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "ratelimit@pumo.vn",
             Name = "Rate Limit User",
-            PasswordHash = hasher.Hash("ratelimit@pumo.vn", "Pass!2026")
+            PasswordHash = hasher.Hash("Pass!2026")
         };
         store.Accounts.Add(user);
 
@@ -535,17 +525,11 @@ public sealed class SecurityHardeningTests
         builder.Services.AddSingleton<IUnitOfWork>(_ => new InMemoryUnitOfWork());
         builder.Services.AddScoped<SessionService>();
         builder.Services.AddPumoAuthentication(new string('s', 32));
-        builder.Services.PostConfigure<JwtBearerOptions>(
-            JwtBearerDefaults.AuthenticationScheme,
-            options => options.Events = new JwtBearerEvents());
+        builder.Services.AddPumoForwardedHeaders(builder.Configuration);
         builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopment: false);
 
         await using var app = builder.Build();
-        app.Use((context, next) =>
-        {
-            context.Connection.RemoteIpAddress = IPAddress.Loopback;
-            return next();
-        });
+        app.UsePumoSecurityHeaders();
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UsePumoSessionValidation();
@@ -564,11 +548,49 @@ public sealed class SecurityHardeningTests
                 .LoginAsync("ratelimit@pumo.vn", "Pass!2026", moderator: false))!;
         }
 
-        var jwt = SignTestJwt(
-            issuedSession,
-            app.Services.GetRequiredService<SymmetricSecurityKey>());
+        var signingKey = app.Services.GetRequiredService<SymmetricSecurityKey>();
+        var jwt = IdentityAuthentication.Sign(issuedSession, signingKey);
 
         using var client = app.GetTestClient();
+
+        // Malformed static claims (non-Guid sub, non-Guid sid, blank role) fail CPU-only OnTokenValidated with 401 and zero DB queries.
+        var malformedTokens = new[]
+        {
+            SignRawJwt([new Claim("sub", "not-a-guid"), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", "User")], signingKey, issuedSession.ExpiresAt),
+            SignRawJwt([new Claim("sub", issuedSession.AccountId.ToString()), new Claim("sid", "not-a-guid"), new Claim("role", "User")], signingKey, issuedSession.ExpiresAt),
+            SignRawJwt([new Claim("sub", issuedSession.AccountId.ToString()), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", " ")], signingKey, issuedSession.ExpiresAt)
+        };
+        foreach (var malformedJwt in malformedTokens)
+        {
+            using var malformedReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/session-check");
+            malformedReq.Headers.Authorization = new("Bearer", malformedJwt);
+            using var malformedResp = await client.SendAsync(malformedReq);
+            Assert.Equal(HttpStatusCode.Unauthorized, malformedResp.StatusCode);
+            Assert.Equal(0, store.IsSessionActiveCalls);
+        }
+
+        // Malformed sub cannot mint fresh per-user rate-limit buckets; it falls back to the caller IP bucket before touching DB.
+        using (var malformedRl1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
+        {
+            malformedRl1.Headers.Authorization = new("Bearer", SignRawJwt(
+                [new Claim("sub", "spoof-bucket-1"), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", "User")],
+                signingKey,
+                issuedSession.ExpiresAt));
+            malformedRl1.Headers.Add("X-Forwarded-For", "198.51.100.88");
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(malformedRl1)).StatusCode);
+            Assert.Equal(0, store.IsSessionActiveCalls);
+        }
+
+        using (var malformedRl2 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
+        {
+            malformedRl2.Headers.Authorization = new("Bearer", SignRawJwt(
+                [new Claim("sub", "spoof-bucket-2"), new Claim("sid", issuedSession.Id.ToString()), new Claim("role", "User")],
+                signingKey,
+                issuedSession.ExpiresAt));
+            malformedRl2.Headers.Add("X-Forwarded-For", "198.51.100.88");
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(malformedRl2)).StatusCode);
+            Assert.Equal(0, store.IsSessionActiveCalls);
+        }
 
         using (var authed1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/pumi/protected"))
         {
@@ -599,10 +621,117 @@ public sealed class SecurityHardeningTests
         Assert.Contains("Bearer", revokedResp.Headers.WwwAuthenticate.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Verifies LoginAsync still executes password hash verification for unknown emails to resist timing enumeration.</summary>
+    /// <summary>Verifies /api/v1/identity routes emit Cache-Control: no-store while GET /profile/avatar keeps private conditional caching.</summary>
+    [Fact]
+    public async Task IdentityEndpointsEmitNoStoreCacheControlWhilePreservingAvatarPrivateConditionalCache()
+    {
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var user = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "cache@pumo.vn",
+            Name = "Cache User",
+            PasswordHash = hasher.Hash("Pass!2026")
+        };
+        store.Accounts.Add(user);
+        store.Avatars[user.Id] = new AccountAvatar
+        {
+            AccountId = user.Id,
+            ContentType = "image/webp",
+            Image = AvatarImageSamples.WebpLossy(64, 64, 256),
+            UpdatedAt = clock.GetUtcNow()
+        };
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<IIdentityStore>(store);
+        builder.Services.AddSingleton<IPasswordHasherPort>(hasher);
+        builder.Services.AddSingleton<INotificationPublisher>(new RecordingNotificationPublisher());
+        builder.Services.AddSingleton<IUnitOfWork>(_ => new InMemoryUnitOfWork());
+        builder.Services.AddSingleton<IOtpEmailSender>(new StubUnconfiguredOtpEmailSender());
+        builder.Services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        builder.Services.AddScoped<SessionService>();
+        builder.Services.AddScoped<VerificationService>();
+        builder.Services.AddScoped<AccountService>();
+        builder.Services.AddPumoAuthentication(new string('c', 32));
+        builder.Services.AddPumoForwardedHeaders(builder.Configuration);
+        builder.Services.AddPumoRateLimiting(builder.Configuration, isDevelopment: false);
+
+        await using var app = builder.Build();
+        app.UsePumoSecurityHeaders();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseRateLimiter();
+        app.UsePumoSessionValidation();
+        app.UseAuthorization();
+        app.MapLocalIdentityEndpoints();
+        await app.StartAsync();
+
+        SessionSummary session;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            session = (await scope.ServiceProvider.GetRequiredService<SessionService>()
+                .LoginAsync("cache@pumo.vn", "Pass!2026", moderator: false))!;
+        }
+
+        var jwt = IdentityAuthentication.Sign(session, app.Services.GetRequiredService<SymmetricSecurityKey>());
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
+
+        using (var profileResp = await client.GetAsync("/api/v1/identity/profile"))
+        {
+            Assert.Equal(HttpStatusCode.OK, profileResp.StatusCode);
+            Assert.True(profileResp.Headers.CacheControl?.NoStore);
+        }
+
+        using (var avatarResp = await client.GetAsync("/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.OK, avatarResp.StatusCode);
+            Assert.NotNull(avatarResp.Headers.ETag);
+            var cc = avatarResp.Headers.CacheControl;
+            Assert.NotNull(cc);
+            Assert.False(cc!.NoStore);
+            Assert.True(cc.Private);
+            Assert.Equal(TimeSpan.Zero, cc.MaxAge);
+            Assert.True(cc.MustRevalidate);
+        }
+    }
+
+    private sealed class StubUnconfiguredOtpEmailSender : IOtpEmailSender
+    {
+        public bool IsConfigured => false;
+
+        public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
+            throw new OtpDeliveryException("OTP email transport is not configured.");
+    }
+
+    /// <summary>Verifies device labels are cut on whole characters and control or lone surrogate characters are removed.</summary>
+    [Fact]
+    public void DeviceLabelNeverSplitsSurrogatePairsOrKeepsControlCharacters()
+    {
+        var result = DeviceLabelRules.Normalize(new string('a', 119) + "📱" + "tail");
+        Assert.Equal(new string('a', 119), result);
+        Assert.Equal("Windows", DeviceLabelRules.Normalize("Win\tdows"));
+        Assert.Equal("Trình duyệt Web", DeviceLabelRules.Normalize("\t\0 "));
+        Assert.Equal("Trình duyệt Web", DeviceLabelRules.Normalize("\uD83D"));
+        Assert.Equal("Chrome", DeviceLabelRules.Normalize("  Chrome  "));
+    }
+
+    /// <summary>Verifies LoginAsync still executes password hash verification for unknown emails and isolates dummy hashes per hasher type.</summary>
     [Fact]
     public async Task LoginAsyncRunsPasswordVerificationEvenWhenAccountDoesNotExist()
     {
+        var pbkdf2Service = new SessionService(
+            new InMemoryUnitOfWork(),
+            new InMemoryIdentityStore(),
+            TimeProvider.System,
+            new RecordingNotificationPublisher(),
+            new Pbkdf2PasswordHasher());
+        Assert.Null(await pbkdf2Service.LoginAsync("missing-pbkdf2@pumo.vn", "WrongPass!123", moderator: false));
+
         var hasher = new SpyPasswordHasher();
         using var uow = new InMemoryUnitOfWork();
         var service = new SessionService(
@@ -615,7 +744,7 @@ public sealed class SecurityHardeningTests
         var session = await service.LoginAsync("missing@pumo.vn", "WrongPass!123", moderator: false);
         Assert.Null(session);
         Assert.Equal(1, hasher.VerifyCalls);
-        Assert.False(string.IsNullOrWhiteSpace(hasher.LastVerifiedHash));
+        Assert.Equal("hashed:Pumo!TimingGuard2026", hasher.LastVerifiedHash);
     }
 
     /// <summary>Verifies 5 consecutive failed logins trigger a 15-minute lockout that clears automatically after expiry.</summary>
@@ -630,7 +759,7 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "user@pumo.vn",
             Name = "User",
-            PasswordHash = hasher.Hash("user@pumo.vn", "CorrectPass!2026")
+            PasswordHash = hasher.Hash("CorrectPass!2026")
         };
         store.Accounts.Add(account);
         using var uow = new InMemoryUnitOfWork();
@@ -641,12 +770,18 @@ public sealed class SecurityHardeningTests
             Assert.Null(await service.LoginAsync("user@pumo.vn", "WrongPass!2026", moderator: false));
         }
 
+        var originalLockoutUntil = account.LockoutUntil;
         Assert.Equal(5, account.FailedLoginAttempts);
         Assert.True(account.IsLockedOutAt(clock.GetUtcNow()));
         await Assert.ThrowsAsync<IdentityRuleException>(() =>
             service.LoginAsync("user@pumo.vn", "CorrectPass!2026", moderator: false));
 
-        clock.Advance(Account.LockoutDuration);
+        // Wrong-password probes during active lockout return null (no 422 existence oracle) and never extend LockoutUntil.
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Null(await service.LoginAsync("user@pumo.vn", "WrongPass!2026", moderator: false));
+        Assert.Equal(originalLockoutUntil, account.LockoutUntil);
+
+        clock.Advance(TimeSpan.FromMinutes(5));
         var session = await service.LoginAsync("user@pumo.vn", "CorrectPass!2026", moderator: false);
         Assert.NotNull(session);
         Assert.Equal(0, account.FailedLoginAttempts);
@@ -665,17 +800,15 @@ public sealed class SecurityHardeningTests
             Id = Guid.NewGuid(),
             Email = "sessions@pumo.vn",
             Name = "Sessions User",
-            PasswordHash = hasher.Hash("sessions@pumo.vn", "CorrectPass!2026")
+            PasswordHash = hasher.Hash("CorrectPass!2026")
         };
         store.Accounts.Add(account);
         using var uow = new InMemoryUnitOfWork();
         var service = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
 
-        var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
-        await service.RecordSessionDeviceAsync(account.Id, first.Id, "Safari trên iPhone");
+        var first = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false, deviceLabel: "Safari trên iPhone"))!;
         clock.Advance(TimeSpan.FromMinutes(1));
-        var second = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false))!;
-        await service.RecordSessionDeviceAsync(account.Id, second.Id, "Brave trên Windows");
+        var second = (await service.LoginAsync("sessions@pumo.vn", "CorrectPass!2026", moderator: false, deviceLabel: "Brave trên Windows"))!;
 
         var active = await service.ListActiveAsync(account.Id, second.Id);
         Assert.Equal(2, active.Count);
@@ -744,16 +877,25 @@ public sealed class SecurityHardeningTests
         var store = new InMemoryIdentityStore();
         using var uow = new InMemoryUnitOfWork();
         var notifications = new RecordingNotificationPublisher();
-        var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Admin", hasher.Hash("mod@pumo.vn", "ModPass!2026"));
+        var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Admin", hasher.Hash("ModPass!2026"));
         var user = new Account
         {
             Id = Guid.NewGuid(),
             Email = "existing@pumo.vn",
             Name = "Existing",
-            PasswordHash = hasher.Hash("existing@pumo.vn", "UserPass!2026")
+            PasswordHash = hasher.Hash("UserPass!2026")
         };
+        var lockedUser = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "locked@pumo.vn",
+            Name = "Locked",
+            PasswordHash = hasher.Hash("LockedPass!2026")
+        };
+        lockedUser.SetLock(true);
         store.Accounts.Add(mod);
         store.Accounts.Add(user);
+        store.Accounts.Add(lockedUser);
 
         var sessions = new SessionService(uow, store, clock, notifications, hasher);
         var verification = new VerificationService(uow, store, clock, notifications, hasher, sessions);
@@ -766,6 +908,10 @@ public sealed class SecurityHardeningTests
         Assert.False(mod.IsLockedOutAt(clock.GetUtcNow()));
         Assert.NotNull(await sessions.LoginAsync("mod@pumo.vn", "ModPass!2026", moderator: true));
 
+        // Public password-reset OTP flow silently ignores Moderator and moderator-locked accounts.
+        Assert.Null(await verification.RequestCodeAsync("mod@pumo.vn", null, null, reset: true));
+        Assert.Null(await verification.RequestCodeAsync("locked@pumo.vn", null, null, reset: true));
+
         // 4th password reset request returns null silently (same as unknown email) instead of throwing 422.
         for (var i = 0; i < 3; i++)
         {
@@ -774,6 +920,13 @@ public sealed class SecurityHardeningTests
 
         Assert.Null(await verification.RequestCodeAsync("existing@pumo.vn", null, null, reset: true));
         Assert.Null(await verification.RequestCodeAsync("unknown@pumo.vn", null, null, reset: true));
+
+        // Confirming a previously issued reset OTP fails if the user account was locked before confirmation.
+        var activeReset = store.Challenges.Where(x => x.Email == "existing@pumo.vn" && !x.Consumed).OrderByDescending(x => x.CreatedAt).First();
+        var rawCode = activeReset.CodeHash.Replace("hashed:", "", StringComparison.Ordinal);
+        user.SetLock(true);
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync("existing@pumo.vn", rawCode, "NewPass!2026", reset: true));
     }
 
     /// <summary>Verifies device hashes are scoped per account and repeat sign-ins on the same device do not trigger spurious new-browser alerts.</summary>
@@ -784,8 +937,8 @@ public sealed class SecurityHardeningTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
         var store = new InMemoryIdentityStore();
         var notifications = new RecordingNotificationPublisher();
-        var userA = new Account { Id = Guid.NewGuid(), Email = "a@pumo.vn", Name = "A", PasswordHash = hasher.Hash("a@pumo.vn", "PassA!2026") };
-        var userB = new Account { Id = Guid.NewGuid(), Email = "b@pumo.vn", Name = "B", PasswordHash = hasher.Hash("b@pumo.vn", "PassB!2026") };
+        var userA = new Account { Id = Guid.NewGuid(), Email = "a@pumo.vn", Name = "A", PasswordHash = hasher.Hash("PassA!2026") };
+        var userB = new Account { Id = Guid.NewGuid(), Email = "b@pumo.vn", Name = "B", PasswordHash = hasher.Hash("PassB!2026") };
         store.Accounts.AddRange([userA, userB]);
 
         using var uow = new InMemoryUnitOfWork();
@@ -940,5 +1093,251 @@ public sealed class SecurityHardeningTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
         var body = await ready.Content.ReadAsStringAsync();
         Assert.Contains("\"status\":\"unhealthy\"", body);
+    }
+
+    /// <summary>Verifies THUC-BUG-08: authenticated business route groups enforce per-sub rate limits and Epic 4 DTOs reject omitted required booleans.</summary>
+    [Fact]
+    public async Task ApiRateLimiterAndEpic4RequestBinding_EnforcePerUserRateLimit_AndRejectMissingRequiredBooleans()
+    {
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var userA = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "usera-rl@pumo.vn",
+            Name = "User A",
+            PasswordHash = hasher.Hash("PassA!2026")
+        };
+        var userB = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "userb-rl@pumo.vn",
+            Name = "User B",
+            PasswordHash = hasher.Hash("PassB!2026")
+        };
+        var mod = Account.CreateModerator(
+            Guid.NewGuid(),
+            "mod-rl@pumo.vn",
+            "Moderator RL",
+            hasher.Hash("ModPass!2026"));
+        store.Accounts.AddRange([userA, userB, mod]);
+
+        using var uow = new InMemoryUnitOfWork();
+        var sessionService = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
+        var sessionA = (await sessionService.LoginAsync("usera-rl@pumo.vn", "PassA!2026", moderator: false))!;
+        var sessionB = (await sessionService.LoginAsync("userb-rl@pumo.vn", "PassB!2026", moderator: false))!;
+        var sessionMod = (await sessionService.LoginAsync("mod-rl@pumo.vn", "ModPass!2026", moderator: true))!;
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+            builder.UseSetting("Security:AuthenticatedApiRateLimitPerMinute", "7");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+                services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+                services.PostConfigure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
+            });
+        });
+
+        var signingKey = factory.Services.GetRequiredService<SymmetricSecurityKey>();
+        var jwtA = SignTestJwt(sessionA, signingKey);
+        var jwtB = SignTestJwt(sessionB, signingKey);
+        var jwtMod = SignTestJwt(sessionMod, signingKey);
+
+        using var client = factory.CreateClient();
+
+        async Task<HttpResponseMessage> SendAsAsync(string jwt, HttpMethod method, string path, object? payload = null)
+        {
+            using var req = new HttpRequestMessage(method, path);
+            req.Headers.Authorization = new("Bearer", jwt);
+            req.Headers.Add("X-Forwarded-For", "198.51.100.77");
+            if (payload is not null)
+            {
+                req.Content = JsonContent.Create(payload);
+            }
+
+            return await client.SendAsync(req);
+        }
+
+        // 1..3: Omitting required booleans on Epic 4 endpoints returns 422 ValidationProblemDetails instead of silently defaulting to false
+        using (var missingEmailEnabled = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/notifications/preferences/due", new { }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingEmailEnabled.StatusCode);
+            var problem = await missingEmailEnabled.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("EmailEnabled", out _));
+        }
+
+        using (var missingScheduleIsExpense = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/recurring/schedules", new
+        {
+            name = "Tiền nhà",
+            expectedAmountVnd = 5_000_000L,
+            frequency = "monthly",
+            firstDueOn = "2026-11-25"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingScheduleIsExpense.StatusCode);
+            var problem = await missingScheduleIsExpense.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("IsExpense", out _));
+        }
+
+        using (var missingRecordIsExpense = await SendAsAsync(
+                   jwtA,
+                   HttpMethod.Post,
+                   $"/api/v1/recurring/occurrences/{Guid.NewGuid()}/record-and-confirm",
+                   new
+                   {
+                       requestId = Guid.NewGuid(),
+                       sourceWalletId = Guid.NewGuid(),
+                       amountVnd = 100_000L,
+                       occurredAt = clock.GetUtcNow()
+                   }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingRecordIsExpense.StatusCode);
+            var problem = await missingRecordIsExpense.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty("IsExpense", out _));
+        }
+
+        // 4..7: Four more requests across Notifications, Recurring, Ledger, and Planning exhaust userA's 7/min per-sub quota
+        using (var r4 = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/notifications/preferences/invalid-kind", new { emailEnabled = true }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r4.StatusCode);
+        }
+
+        using (var r5 = await SendAsAsync(jwtA, HttpMethod.Put, $"/api/v1/recurring/schedules/{Guid.NewGuid()}/status", new { status = "bad" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r5.StatusCode);
+        }
+
+        using (var r6 = await SendAsAsync(jwtA, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01"))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r6.StatusCode);
+        }
+
+        using (var r7 = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/planning/goals", new { name = "", targetVnd = -1L }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, r7.StatusCode);
+        }
+
+        var sessionChecksBefore429 = store.IsSessionActiveCalls;
+        Assert.Equal(7, sessionChecksBefore429);
+
+        // 8th+ request by userA on ALL protected "authenticated-api" routes (including R2-BE-10 SePay, Pumi draft management, and Identity session/profile/logout) returns 429 BEFORE session DB check
+        (HttpMethod Method, string Path, object? Body)[] blockedRoutes =
+        [
+            (HttpMethod.Get, "/api/v1/recurring/occurrences", null),
+            (HttpMethod.Get, "/api/v1/notifications", null),
+            (HttpMethod.Get, "/api/v1/ledger/source-wallets", null),
+            (HttpMethod.Get, "/api/v1/planning/goals", null),
+            (HttpMethod.Get, "/api/v1/sepay/status", null),
+            (HttpMethod.Post, "/api/v1/sepay/heal", new { }),
+            (HttpMethod.Post, "/api/v1/sepay/oauth/start", new { redirectUri = "https://pumo.uk/sepay-callback.html" }),
+            (HttpMethod.Post, "/api/v1/sepay/oauth/complete", new { code = "c", state = "s", redirectUri = "https://pumo.uk/sepay-callback.html", codeVerifier = "v" }),
+            (HttpMethod.Delete, "/api/v1/sepay/connection", null),
+            (HttpMethod.Get, "/api/v1/sepay/accounts", null),
+            (HttpMethod.Post, "/api/v1/sepay/links", new { accountId = "acc-1" }),
+            (HttpMethod.Post, $"/api/v1/sepay/links/{Guid.NewGuid()}/sync", null),
+            (HttpMethod.Get, $"/api/v1/pumi/drafts/{Guid.NewGuid()}", null),
+            (HttpMethod.Get, "/api/v1/pumi/usage/today", null),
+            (HttpMethod.Post, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/cancel", null),
+            (HttpMethod.Put, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/confirmation", new
+            {
+                sourceWalletId = Guid.NewGuid(),
+                isExpense = true,
+                amountVnd = 50_000L,
+                occurredAt = clock.GetUtcNow()
+            }),
+            (HttpMethod.Get, "/api/v1/identity/profile", null),
+            (HttpMethod.Put, "/api/v1/identity/profile", new { name = "User A" }),
+            (HttpMethod.Get, "/api/v1/identity/sessions", null),
+            (HttpMethod.Delete, $"/api/v1/identity/sessions/{Guid.NewGuid()}", null),
+            (HttpMethod.Delete, "/api/v1/identity/sessions?keepCurrent=true", null),
+            (HttpMethod.Post, "/api/v1/identity/logout", new { allDevices = false })
+        ];
+
+        foreach (var (method, blockedPath, body) in blockedRoutes)
+        {
+            using var blocked = await SendAsAsync(jwtA, method, blockedPath, body);
+            Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+            Assert.Equal("60", Assert.Single(blocked.Headers.GetValues("Retry-After")));
+            Assert.Contains("application/problem+json", blocked.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+            var blockedProblem = await blocked.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(429, blockedProblem.GetProperty("status").GetInt32());
+            Assert.Equal("Quá nhiều yêu cầu", blockedProblem.GetProperty("title").GetString());
+        }
+
+        Assert.Equal(sessionChecksBefore429, store.IsSessionActiveCalls);
+
+        // Specialized policies ("avatar-read", "avatar-write", "auth", "pumi-ai", "sepay-webhook") and anonymous mobile callback are NOT overwritten by userA's exhausted "authenticated-api" bucket
+        using (var avatarRead = await SendAsAsync(jwtA, HttpMethod.Get, "/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, avatarRead.StatusCode);
+        }
+
+        using (var avatarDelete = await SendAsAsync(jwtA, HttpMethod.Delete, "/api/v1/identity/profile/avatar"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, avatarDelete.StatusCode);
+        }
+
+        using (var passwordWrong = await SendAsAsync(jwtA, HttpMethod.Put, "/api/v1/identity/password", new { currentPassword = "Wrong", newPassword = "NewStrongPassword!2026" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, passwordWrong.StatusCode);
+        }
+
+        using (var pumiAiReceipt = await SendAsAsync(jwtA, HttpMethod.Post, "/api/v1/pumi/drafts/receipt", new { requestId = Guid.NewGuid(), mimeType = "image/png", image = Array.Empty<byte>() }))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, pumiAiReceipt.StatusCode);
+        }
+
+        using (var publicWebhook = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{userA.Id}", new { id = 1 }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, publicWebhook.StatusCode);
+        }
+
+        using (var mobileCallback = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback?code=abc&state=xyz"))
+        {
+            Assert.Equal(HttpStatusCode.OK, mobileCallback.StatusCode);
+        }
+
+        var sessionChecksAfterSpecialized = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksBefore429 + 4, sessionChecksAfterSpecialized);
+
+        // R2-BE-10: Moderator routes (/api/v1/mod/*) also enforce per-sub "authenticated-api" rate limiting
+        for (var i = 0; i < 7; i++)
+        {
+            using var modAllowed = await SendAsAsync(jwtMod, HttpMethod.Get, "/api/v1/mod/history");
+            Assert.Equal(HttpStatusCode.OK, modAllowed.StatusCode);
+        }
+
+        var sessionChecksAfterMod7 = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksAfterSpecialized + 7, sessionChecksAfterMod7);
+
+        foreach (var (modMethod, modPath, modBody) in new (HttpMethod, string, object?)[]
+                 {
+                     (HttpMethod.Get, "/api/v1/mod/accounts", null),
+                     (HttpMethod.Get, "/api/v1/mod/history", null),
+                     (HttpMethod.Put, $"/api/v1/mod/accounts/{userB.Id}/lock", new { locked = true, reason = "Kiểm tra rate limit" })
+                 })
+        {
+            using var modBlocked = await SendAsAsync(jwtMod, modMethod, modPath, modBody);
+            Assert.Equal(HttpStatusCode.TooManyRequests, modBlocked.StatusCode);
+        }
+
+        Assert.Equal(sessionChecksAfterMod7, store.IsSessionActiveCalls);
+
+        // User B behind the exact same NAT IP ("198.51.100.77") has an independent per-sub rate-limit bucket
+        using var userBAllowed = await SendAsAsync(jwtB, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, userBAllowed.StatusCode);
+        Assert.Equal(sessionChecksAfterMod7 + 1, store.IsSessionActiveCalls);
     }
 }

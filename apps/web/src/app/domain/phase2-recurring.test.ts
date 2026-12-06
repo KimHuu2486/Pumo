@@ -34,6 +34,7 @@ import { createLedger } from '../models/prototype-ledger';
 import { createDemoFixture } from '../data/demo-fixture';
 import {
   applyRecurring,
+  rankOccurrenceCandidates,
   seedPlanning,
   reconcileOccurrenceLinks,
 } from './phase2-recurring';
@@ -217,7 +218,7 @@ describe('notification facts', /** notification facts. @returns Callback outcome
   });
 });
 
-it('requires an uncategorized actual income for a target-none occurrence', /** Reject categorized income and preserve money when linking an uncategorized actual. @returns Nothing. */ () => {
+it('allows target-none and purpose-suggested occurrences to confirm with categorized transactions while preserving money', /** Verifies target-none and suggested-purpose occurrences accept same-kind categorized transactions. @returns Nothing. */ () => {
   let state = seedPlanning(createLedger(createDemoFixture()));
   const occurrence = state.occurrences.find(
     /** Locate the expected income. @param item Occurrence. @returns Match flag. */ (
@@ -238,26 +239,11 @@ it('requires an uncategorized actual income for a target-none occurrence', /** R
     note: '',
   });
   const categorizedId = state.transactions.at(-1)!.id;
-  expect(
-    /** Attempt the incompatible link. @returns No successful result. */ () =>
-      applyRecurring(state, {
-        type: 'confirmOccurrence',
-        occurrenceId: occurrence.id,
-        transactionId: categorizedId,
-      }),
-  ).toThrow();
-  state = applyFinance(state, {
-    type: 'recordIncome',
-    sourceId,
-    amount: 54321,
-    date: '2026-11-11',
-    note: '',
-  });
   const before = structuredClone(state);
   const confirmed = applyRecurring(state, {
     type: 'confirmOccurrence',
     occurrenceId: occurrence.id,
-    transactionId: state.transactions.at(-1)!.id,
+    transactionId: categorizedId,
   });
   expect(confirmed.transactions).toEqual(before.transactions);
   expect(confirmed.manualUsage).toEqual(before.manualUsage);
@@ -269,6 +255,330 @@ it('requires an uncategorized actual income for a target-none occurrence', /** R
     ),
   ).toMatchObject({
     status: 'confirmed',
-    transactionId: state.transactions.at(-1)!.id,
+    transactionId: categorizedId,
+  });
+});
+
+describe('WEB-BUG-05 occurrence reconciliation rules', /** Groups domain tests for target-none confirmation, atomic classify-and-confirm, dropRequiredGoal and candidate ranking. @returns No value. */ () => {
+  it('confirms a target-none expense occurrence using a transaction from another purpose wallet', /** Verifies target-none expense occurrences accept categorized expenses just like API mode. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    const transportPurpose = base.purposes.find(
+      /** Finds transport expense purpose. @param item Purpose. @returns Match flag. */ (
+        item,
+      ) => item.id === 'purpose-transport',
+    )!;
+    const state = {
+      ...base,
+      occurrences: [
+        ...base.occurrences,
+        {
+          id: 'occ-none-expense',
+          scheduleId: 'schedule-none-expense',
+          dueDate: '2026-11-11',
+          name: 'Chi không gắn đích',
+          kind: 'expense' as const,
+          amount: 40_000,
+          sourceId: 'source-cash',
+          targetType: 'none' as const,
+          status: 'pending' as const,
+        },
+      ],
+    };
+    const transportTx = state.transactions.find(
+      /** Finds a confirmed expense in transport purpose. @param tx Transaction. @returns Match flag. */ (
+        tx,
+      ) => tx.type === 'expense' && tx.purposeId === transportPurpose.id,
+    )!;
+
+    const confirmed = applyRecurring(state, {
+      type: 'confirmOccurrence',
+      occurrenceId: 'occ-none-expense',
+      transactionId: transportTx.id,
+    });
+    expect(
+      confirmed.occurrences.find(
+        /** Finds confirmed occurrence. @param item Occurrence. @returns Match flag. */ (
+          item,
+        ) => item.id === 'occ-none-expense',
+      ),
+    ).toMatchObject({ status: 'confirmed', transactionId: transportTx.id });
+  });
+
+  it('atomically classifies and confirms an unclassified synced transaction and rejects paused purpose wallets', /** Verifies classifyAndConfirmOccurrence success and atomic rejection when purpose is inactive. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    const pendingTxId = 'tx-sync-pending-1';
+    const pausedPurposeId = 'purpose-paused';
+    const state = {
+      ...base,
+      purposes: [
+        ...base.purposes,
+        {
+          id: pausedPurposeId,
+          name: 'Đang tạm ngưng',
+          kind: 'expense' as const,
+          active: false,
+          status: 'archived' as const,
+          color: '#666666',
+          icon: 'tag',
+        },
+      ],
+      transactions: [
+        ...base.transactions,
+        {
+          id: pendingTxId,
+          amount: 150_000,
+          type: 'expense' as const,
+          sourceId: 'source-bank',
+          purposeId: '',
+          occurredAt: '2026-11-11T09:00:00+07:00',
+          note: 'Thanh toán Internet đồng bộ',
+          sequence: 999,
+          internal: false,
+          origin: 'sync' as const,
+          classification: 'pending' as const,
+          externalId: 'sepay:999',
+        },
+      ],
+    };
+    const internetOcc = state.occurrences.find(
+      /** Finds Internet occurrence. @param item Occurrence. @returns Match flag. */ (
+        item,
+      ) => item.name === 'Internet',
+    )!;
+
+    expect(
+      /** Rejects paused purpose wallet. @returns Never returns. */ () =>
+        applyRecurring(state, {
+          type: 'classifyAndConfirmOccurrence',
+          occurrenceId: internetOcc.id,
+          transactionId: pendingTxId,
+          purposeWalletId: pausedPurposeId,
+        }),
+    ).toThrow('Chọn ví mục đích đang hoạt động.');
+
+    const confirmed = applyRecurring(state, {
+      type: 'classifyAndConfirmOccurrence',
+      occurrenceId: internetOcc.id,
+      transactionId: pendingTxId,
+      purposeWalletId: 'purpose-food',
+    });
+    expect(
+      confirmed.transactions.find(
+        /** Finds classified transaction. @param tx Transaction. @returns Match flag. */ (
+          tx,
+        ) => tx.id === pendingTxId,
+      ),
+    ).toMatchObject({
+      purposeId: 'purpose-food',
+      classification: 'confirmed',
+    });
+    expect(
+      confirmed.occurrences.find(
+        /** Finds confirmed occurrence. @param item Occurrence. @returns Match flag. */ (
+          item,
+        ) => item.id === internetOcc.id,
+      ),
+    ).toMatchObject({
+      status: 'confirmed',
+      transactionId: pendingTxId,
+    });
+  });
+
+  it('drops a closed required goal on a single pending occurrence without altering the schedule and rejects active goals', /** Verifies dropRequiredGoal rules for active vs closed goals. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    const state = {
+      ...base,
+      goals: [
+        ...base.goals,
+        {
+          id: 'goal-active',
+          name: 'Mục tiêu đang chạy',
+          target: 500_000,
+          held: 100_000,
+          used: 0,
+          status: 'active' as const,
+          auto: false,
+          priority: 1,
+          plannedAmount: 0,
+          color: '#00583B',
+          icon: 'target',
+        },
+        {
+          id: 'goal-closed',
+          name: 'Mục tiêu đã đóng',
+          target: 500_000,
+          held: 0,
+          used: 500_000,
+          status: 'completed' as const,
+          auto: false,
+          priority: 2,
+          plannedAmount: 0,
+          color: '#00583B',
+          icon: 'target',
+        },
+      ],
+      schedules: [
+        ...base.schedules,
+        {
+          id: 'sched-closed-goal',
+          name: 'Góp mục tiêu đã đóng',
+          kind: 'expense' as const,
+          amount: 100_000,
+          sourceId: 'source-cash',
+          targetType: 'goal' as const,
+          targetId: 'goal-closed',
+          startDate: '2026-11-11',
+          nextDueDate: '2026-12-11',
+          unit: 'month' as const,
+          interval: 1,
+          status: 'active' as const,
+        },
+      ],
+      occurrences: [
+        ...base.occurrences,
+        {
+          id: 'occ-active-goal',
+          scheduleId: 'sched-active-goal',
+          dueDate: '2026-11-11',
+          name: 'Kỳ mục tiêu mở',
+          kind: 'expense' as const,
+          amount: 100_000,
+          sourceId: 'source-cash',
+          targetType: 'goal' as const,
+          targetId: 'goal-active',
+          status: 'pending' as const,
+        },
+        {
+          id: 'occ-closed-goal',
+          scheduleId: 'sched-closed-goal',
+          dueDate: '2026-11-11',
+          name: 'Kỳ mục tiêu đóng',
+          kind: 'expense' as const,
+          amount: 100_000,
+          sourceId: 'source-cash',
+          targetType: 'goal' as const,
+          targetId: 'goal-closed',
+          status: 'pending' as const,
+        },
+      ],
+    };
+
+    expect(
+      /** Rejects dropping an active goal. @returns Never returns. */ () =>
+        applyRecurring(state, {
+          type: 'dropRequiredGoal',
+          occurrenceId: 'occ-active-goal',
+        }),
+    ).toThrow('Mục tiêu của kỳ vẫn đang hoạt động.');
+
+    const dropped = applyRecurring(state, {
+      type: 'dropRequiredGoal',
+      occurrenceId: 'occ-closed-goal',
+    });
+    expect(
+      dropped.occurrences.find(
+        /** Finds updated occurrence. @param item Occurrence. @returns Match flag. */ (
+          item,
+        ) => item.id === 'occ-closed-goal',
+      ),
+    ).toMatchObject({
+      targetType: 'none',
+      targetId: undefined,
+    });
+    expect(
+      dropped.schedules.find(
+        /** Verifies parent schedule retains original targetId. @param item Schedule. @returns Match flag. */ (
+          item,
+        ) => item.id === 'sched-closed-goal',
+      ),
+    ).toMatchObject({
+      targetType: 'goal',
+      targetId: 'goal-closed',
+    });
+  });
+
+  it('ranks candidates matching suggestedPurposeId first even when older, then expectedSourceId, then preserves order', /** Verifies rankOccurrenceCandidates ordering priority. @returns No value. */ () => {
+    const occurrence = {
+      id: 'occ-rank',
+      scheduleId: 'sched-rank',
+      dueDate: '2026-11-11',
+      name: 'Internet',
+      kind: 'expense' as const,
+      amount: 150_000,
+      sourceId: 'source-cash',
+      targetType: 'purpose' as const,
+      targetId: 'purpose-home',
+      status: 'pending' as const,
+    };
+    /** Builds a synthetic confirmed expense candidate for ranking tests.
+     * @param id Transaction ID.
+     * @param sourceId Source wallet ID.
+     * @param purposeId Purpose wallet ID.
+     * @param occurredAt ISO timestamp.
+     * @param sequence Monotonic sequence number.
+     * @returns Candidate transaction object.
+     */
+    const mkTx = (
+      id: string,
+      sourceId: string,
+      purposeId: string,
+      occurredAt: string,
+      sequence: number,
+    ) => ({
+      id,
+      amount: 150_000,
+      type: 'expense' as const,
+      sourceId,
+      purposeId,
+      occurredAt,
+      note: id,
+      sequence,
+      internal: false,
+      origin: 'manual' as const,
+      classification: 'confirmed' as const,
+    });
+    const list = [
+      mkTx(
+        'newest-other',
+        'source-bank',
+        'purpose-food',
+        '2026-11-11T10:00:00+07:00',
+        4,
+      ),
+      mkTx(
+        'match-source',
+        'source-cash',
+        'purpose-food',
+        '2026-11-10T10:00:00+07:00',
+        3,
+      ),
+      mkTx(
+        'older-match-purpose',
+        'source-bank',
+        'purpose-home',
+        '2026-11-05T10:00:00+07:00',
+        2,
+      ),
+      mkTx(
+        'oldest-match-both',
+        'source-cash',
+        'purpose-home',
+        '2026-11-01T10:00:00+07:00',
+        1,
+      ),
+    ];
+
+    const ranked = rankOccurrenceCandidates(occurrence, list);
+    expect(
+      ranked.map(
+        /** Reads candidate id. @param tx Transaction. @returns Id. */ (tx) =>
+          tx.id,
+      ),
+    ).toEqual([
+      'oldest-match-both',
+      'older-match-purpose',
+      'match-source',
+      'newest-other',
+    ]);
   });
 });

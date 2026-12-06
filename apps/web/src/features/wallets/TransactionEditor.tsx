@@ -231,7 +231,7 @@ export function TransactionEditor({
         <input
           id="tx-note"
           name="note"
-          maxLength={200}
+          maxLength={apiMode ? 500 : 200}
           value={draft.note}
           onChange={change}
         />

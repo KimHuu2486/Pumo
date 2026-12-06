@@ -16,11 +16,11 @@ public sealed class DomainModelUnitTests
     public void Pbkdf2PasswordHasherVerifiesMatchingSecretAndRejectsTamperedInputs()
     {
         var hasher = new Pbkdf2PasswordHasher();
-        var hash = hasher.Hash("user@example.com", "PumoStrong!2026");
+        var hash = hasher.Hash("PumoStrong!2026");
 
-        Assert.True(hasher.Verify("user@example.com", hash, "PumoStrong!2026"));
-        Assert.False(hasher.Verify("user@example.com", hash, "WrongPassword!2026"));
-        Assert.False(hasher.Verify("user@example.com", "not-base64!", "PumoStrong!2026"));
+        Assert.True(hasher.Verify(hash, "PumoStrong!2026"));
+        Assert.False(hasher.Verify(hash, "WrongPassword!2026"));
+        Assert.False(hasher.Verify("not-base64!", "PumoStrong!2026"));
     }
 
     /// <summary>Verifies manual balance rules and linked balance reconciliation.</summary>
@@ -91,12 +91,12 @@ public sealed class DomainModelUnitTests
     public void AccountCreateModeratorAssignsModeratorRoleAndUnlockedState()
     {
         var hasher = new Pbkdf2PasswordHasher();
-        var hash = hasher.Hash("mod@pumo.vn", "PumoMod!2026");
+        var hash = hasher.Hash("PumoMod!2026");
         var mod = Account.CreateModerator(Guid.NewGuid(), "mod@pumo.vn", "Quản trị viên Pumo", hash);
 
         Assert.Equal(AccountRole.Mod, mod.Role);
         Assert.False(mod.Locked);
-        Assert.True(hasher.Verify("mod@pumo.vn", mod.PasswordHash, "PumoMod!2026"));
+        Assert.True(hasher.Verify(mod.PasswordHash, "PumoMod!2026"));
     }
 
     /// <summary>Verifies goal targets cover accumulated funds and goal appearance updates persist.</summary>
@@ -143,11 +143,14 @@ public sealed class DomainModelUnitTests
             linkedAt.AddMinutes(5), "Out-of-order debit", HasAuthoritativeBalance: false));
         Assert.True(wallet.AwaitingReconciliation);
         Assert.Null(wallet.BalanceConfirmedAt);
-        Assert.Equal(DateTimeOffset.MaxValue, wallet.ExcludeBalanceUntil);
+        Assert.True(wallet.RequiresManualDeltaConfirmation);
+        Assert.Null(wallet.ExcludeBalanceUntil);
 
         // Path 1: Owner re-confirms current SePay balance -> clears reconciliation hold and resumes delta tracking.
         wallet.ConfirmDeltaBalance(850_000, linkedAt.AddMinutes(10));
         Assert.False(wallet.AwaitingReconciliation);
+        Assert.False(wallet.RequiresManualDeltaConfirmation);
+        Assert.Equal(linkedAt.AddMinutes(10), wallet.DeltaBaselineAt);
         Assert.Null(wallet.ExcludeBalanceUntil);
         Assert.Equal(850_000, wallet.BalanceVnd);
 
@@ -165,6 +168,7 @@ public sealed class DomainModelUnitTests
         wallet.Unlink("SEPAY-VA-9", expectedBalance: 300_000, linkedAt.AddMinutes(20));
         Assert.Null(wallet.Provider);
         Assert.False(wallet.AwaitingReconciliation);
+        Assert.False(wallet.RequiresManualDeltaConfirmation);
         Assert.Null(wallet.ExcludeBalanceUntil);
         Assert.Equal(300_000, wallet.BalanceVnd);
     }

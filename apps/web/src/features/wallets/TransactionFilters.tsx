@@ -29,14 +29,33 @@ export function TransactionFilters({
   onClose,
   onApply,
 }: FilterProps): JSX.Element {
+  const validPurposeId =
+    filter.purposeId &&
+    state.purposes.some(
+      /** Checks whether the requested purpose exists in the ledger. @param item Purpose wallet. @returns Match flag. */ (
+        item,
+      ) => item.id === filter.purposeId,
+    )
+      ? filter.purposeId
+      : '';
+  const validGoalId =
+    filter.goalId &&
+    'goals' in state &&
+    state.goals.some(
+      /** Checks whether the requested goal exists in the ledger. @param item Savings goal. @returns Match flag. */ (
+        item,
+      ) => item.id === filter.goalId,
+    )
+      ? filter.goalId
+      : '';
   const [draft, setDraft] = useState({
     from: filter.from,
     to: filter.to,
     sourceId: filter.sourceId ?? '',
-    purposeId: filter.purposeId ?? '',
+    purposeId: validPurposeId,
     type: filter.type ?? '',
     search: filter.search ?? '',
-    goalId: filter.goalId ?? '',
+    goalId: validGoalId,
     classification: filter.classification ?? '',
   });
   const [error, setError] = useState('');

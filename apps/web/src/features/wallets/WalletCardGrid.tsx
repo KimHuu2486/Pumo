@@ -1,0 +1,583 @@
+/** Purpose: Render source, purpose, archived and pending wallet card grids with explicit props and callbacks. */
+import type { CSSProperties, JSX, RefObject } from 'react';
+import { apiMode } from '../../app/data/api-client';
+import { getScenarioDate } from '../../app/domain/dates';
+import { formatMoney } from '../../app/domain/money';
+import { displayColor } from '../../app/domain/palette';
+import type { FinanceCommand } from '../../app/domain/phase2-finance';
+import {
+  getLedgerBudget,
+  getLedgerSourceBalance,
+  getWalletRestoreDaysRemaining,
+} from '../../app/domain/phase2-selectors';
+import type {
+  LedgerPurpose,
+  LedgerSource,
+  LedgerState,
+  LedgerTransaction,
+} from '../../app/models/index';
+import { ActionPopover } from '../../components/ActionPopover';
+import { Icon } from '../../components/Button';
+import { Sparkline } from '../../components/Sparkline';
+import { SePayReconcileForm } from './SePayReconcileForm';
+import { sourceTypeLabel, walletIcon } from './wallet-helpers';
+import { getSourceDailyBalances } from './wallet-series';
+import type { Dialog, Wallet, WalletSection } from './wallet-types';
+
+export interface WalletCardGridProps {
+  section: Exclude<WalletSection, 'transactions'>;
+  ledger: LedgerState;
+  sources: LedgerSource[];
+  purposes: LedgerPurpose[];
+  archived: Wallet[];
+  waiting: LedgerTransaction[];
+  focusedSourceId: string;
+  focusedSourceRef: RefObject<HTMLElement | null>;
+  pending: boolean;
+  onOpenDialog: (
+    kind: Dialog['kind'],
+    wallet?: Wallet,
+    transaction?: LedgerTransaction,
+  ) => void;
+  onTriggerLifecycle: (
+    walletId: string,
+    action: 'archive' | 'pause' | 'resume' | 'restore',
+  ) => void;
+  onSyncSource: (source: LedgerSource) => Promise<void>;
+  onConfirmSePayBalance: (
+    source: LedgerSource,
+    confirmedBalanceVnd: number,
+  ) => Promise<void>;
+  onUnlinkSource: (command: FinanceCommand) => void;
+}
+
+/** Renders the card grid for active sources, purposes, archived wallets or pending synced transactions.
+ * @param props Derived wallet lists, focus ref and parent callbacks.
+ * @returns Card grid section.
+ */
+export function WalletCardGrid({
+  section,
+  ledger,
+  sources,
+  purposes,
+  archived,
+  waiting,
+  focusedSourceId,
+  focusedSourceRef,
+  pending,
+  onOpenDialog,
+  onTriggerLifecycle,
+  onSyncSource,
+  onConfirmSePayBalance,
+  onUnlinkSource,
+}: WalletCardGridProps): JSX.Element {
+  /** Handles source card for the current view.
+   * @param source Source wallet.
+   * @returns Rendered interface.
+   */
+  function sourceCard(source: LedgerSource): JSX.Element {
+    const balance = getLedgerSourceBalance(ledger, source.id);
+    const isFocused = source.id === focusedSourceId;
+    const activeTheme =
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.theme === 'dark'
+        ? 'dark'
+        : 'light';
+    const walletColor = displayColor(source.color, activeTheme);
+    const txCount = ledger.transactions.filter(
+      /** Count transactions belonging to this source wallet. @param tx Transaction row. @returns Match flag. */ (
+        tx,
+      ) => tx.sourceId === source.id,
+    ).length;
+    const sparkValues =
+      txCount > 0
+        ? getSourceDailyBalances(
+            ledger,
+            source.id,
+            ledger.period,
+            getScenarioDate(),
+          )
+        : [];
+    return (
+      <article
+        ref={isFocused ? focusedSourceRef : undefined}
+        className={`card phase2-wallet wallet-card-clean${isFocused ? ' is-focused-target' : ''}`}
+        style={{ '--wallet-color': walletColor } as CSSProperties}
+        key={source.id}
+      >
+        <div className="wallet-card-top">
+          <div className="wallet-card-identity">
+            <span className="wallet-icon-pill">
+              <Icon name={walletIcon(source.icon)} />
+            </span>
+            <div>
+              <h2>{source.name}</h2>
+              <p className="caption">
+                <span className="meta-phrase">
+                  {sourceTypeLabel(source.sourceType)},
+                </span>{' '}
+                <span className="meta-phrase">
+                  {source.mode === 'linked'
+                    ? source.awaitingReconciliation
+                      ? 'Chờ đối soát'
+                      : 'Đã liên kết'
+                    : 'Ghi thủ công'}
+                </span>
+              </p>
+            </div>
+          </div>
+          <ActionPopover label={`Tùy chọn ví ${source.name}`}>
+            {
+              /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
+                closeMenu,
+              ) => (
+                <div className="popover-action-list">
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        onOpenDialog('source', source);
+                      }
+                    }
+                  >
+                    Sửa thông tin ví
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        onOpenDialog('customize', source);
+                      }
+                    }
+                  >
+                    Đổi biểu tượng & màu sắc
+                  </button>
+                  <hr className="popover-divider" />
+                  <button
+                    type="button"
+                    className="popover-action-item popover-action-danger"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        onTriggerLifecycle(source.id, 'archive');
+                      }
+                    }
+                  >
+                    Lưu trữ / Xóa ví
+                  </button>
+                </div>
+              )
+            }
+          </ActionPopover>
+        </div>
+
+        <p className="wallet-card-balance">{formatMoney(balance)}</p>
+
+        {txCount > 0 ? (
+          <Sparkline
+            values={sparkValues}
+            color={walletColor}
+            label={`Biến động số dư ${source.name}`}
+          />
+        ) : (
+          <p className="wallet-empty-note">Chưa có giao dịch</p>
+        )}
+
+        {source.balanceConfirmedAt && (
+          <p className="caption">
+            Xác nhận gần nhất:{' '}
+            {new Date(source.balanceConfirmedAt).toLocaleString('vi-VN', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+            })}
+          </p>
+        )}
+
+        {source.mode === 'linked' &&
+          source.provider === 'sepay' &&
+          source.awaitingReconciliation && (
+            <SePayReconcileForm
+              source={source}
+              pending={pending}
+              onConfirm={
+                /** Confirms the typed bank balance. @param value Confirmed balance in VND. @returns No value. */ (
+                  value,
+                ) => void onConfirmSePayBalance(source, value)
+              }
+            />
+          )}
+
+        <div className="wallet-card-footer">
+          {txCount > 0 && (
+            <span className="wallet-tx-count">{txCount} giao dịch</span>
+          )}
+          <div className="wallet-card-footer-actions">
+            {txCount === 0 && (
+              <button
+                type="button"
+                className="secondary compact-button"
+                onClick={
+                  /** Open transfer dialog to fund an empty wallet. @returns Nothing. */ () =>
+                    onOpenDialog('transfer')
+                }
+              >
+                Chuyển tiền vào
+              </button>
+            )}
+            {source.mode === 'manual' ? (
+              <button
+                type="button"
+                className="secondary compact-button"
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    onOpenDialog('link', source)
+                }
+              >
+                Liên kết tài khoản
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary compact-button"
+                disabled={pending}
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    void onSyncSource(source)
+                }
+              >
+                {apiMode
+                  ? source.provider === 'sepay'
+                    ? 'Đồng bộ SePay'
+                    : 'Đồng bộ XePay'
+                  : 'Đồng bộ mô phỏng'}
+              </button>
+            )}
+            {source.mode === 'linked' && source.linkedAccountId && (
+              <button
+                type="button"
+                className="secondary compact-button"
+                disabled={
+                  pending ||
+                  (source.awaitingReconciliation && source.provider !== 'sepay')
+                }
+                title={
+                  source.awaitingReconciliation && source.provider !== 'sepay'
+                    ? 'Đồng bộ thành công trước khi ngắt liên kết'
+                    : undefined
+                }
+                onClick={
+                  /** Handles activation of this control. @returns No value. */ () =>
+                    onUnlinkSource({
+                      type: 'unlinkSource',
+                      walletId: source.id,
+                      accountId: source.linkedAccountId!,
+                      balance: source.linkedBalance ?? 0,
+                    })
+                }
+              >
+                Ngắt liên kết
+              </button>
+            )}
+            {txCount > 0 && (
+              <a
+                className="subtle-link"
+                href={`#/wallets/transactions?sourceId=${encodeURIComponent(source.id)}`}
+              >
+                Xem giao dịch
+              </a>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  /** Handles purpose card for the current view.
+   * @param purpose Purpose wallet.
+   * @returns Rendered interface.
+   */
+  function purposeCard(purpose: LedgerPurpose): JSX.Element {
+    const budget =
+      purpose.kind === 'expense' ? getLedgerBudget(ledger, purpose.id) : null;
+    return (
+      <article
+        className={`card phase2-wallet wallet-card-clean${purpose.active ? '' : ' phase2-wallet--paused'}`}
+        style={{ '--wallet-color': purpose.color } as CSSProperties}
+        key={purpose.id}
+      >
+        <div className="wallet-card-top">
+          <div className="wallet-card-identity">
+            <span className="wallet-icon-pill" style={{ color: purpose.color }}>
+              <Icon name={walletIcon(purpose.icon)} />
+            </span>
+            <div>
+              <h2>{purpose.name}</h2>
+              <div className="wallet-status">
+                <span className="caption">
+                  {purpose.kind === 'expense' ? 'Mục đích chi' : 'Mục đích thu'}
+                </span>
+                <span
+                  className={`phase2-badge${purpose.active ? '' : ' phase2-badge--closed'}`}
+                >
+                  {purpose.active ? 'Đang dùng' : 'Tạm ngưng'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <ActionPopover label={`Tùy chọn mục đích ${purpose.name}`}>
+            {
+              /** Runs the callback for the current operation. @param closeMenu Callback that closes the active menu. @returns Rendered interface. */ (
+                closeMenu,
+              ) => (
+                <div className="popover-action-list">
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        onOpenDialog('purpose', purpose);
+                      }
+                    }
+                  >
+                    Sửa tên mục đích
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        onOpenDialog('customize', purpose);
+                      }
+                    }
+                  >
+                    Đổi biểu tượng & màu sắc
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action-item"
+                    onClick={
+                      /** Handles activation of this control. @returns No value. */ () => {
+                        closeMenu();
+                        onTriggerLifecycle(
+                          purpose.id,
+                          purpose.active ? 'pause' : 'resume',
+                        );
+                      }
+                    }
+                  >
+                    {purpose.active ? 'Tạm ngưng sử dụng' : 'Kích hoạt lại'}
+                  </button>
+                  {!apiMode && (
+                    <>
+                      <hr className="popover-divider" />
+                      <button
+                        type="button"
+                        className="popover-action-item popover-action-danger"
+                        onClick={
+                          /** Handles activation of this control. @returns No value. */ () => {
+                            closeMenu();
+                            onTriggerLifecycle(purpose.id, 'archive');
+                          }
+                        }
+                      >
+                        Lưu trữ / Xóa ví
+                      </button>
+                    </>
+                  )}
+                </div>
+              )
+            }
+          </ActionPopover>
+        </div>
+
+        {budget && (
+          <div className="purpose-card-budget">
+            <div className="budget-usage">
+              <span className="caption">Còn lại kỳ này</span>
+              <strong>{formatMoney(budget.remaining)}</strong>
+            </div>
+            <div className="progress">
+              <i
+                style={{
+                  width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
+                  background: purpose.color,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="wallet-card-footer">
+          <button
+            type="button"
+            className="secondary compact-button"
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                onOpenDialog('purpose', purpose)
+            }
+          >
+            Chỉnh sửa
+          </button>
+          <a
+            className="subtle-link"
+            href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
+          >
+            Giao dịch
+          </a>
+        </div>
+      </article>
+    );
+  }
+
+  /** Handles archived card for the current view.
+   * @param wallet Wallet being accessed.
+   * @returns Rendered interface.
+   */
+  function archivedCard(wallet: Wallet): JSX.Element {
+    const days = getWalletRestoreDaysRemaining(ledger, wallet);
+    const recoverable = wallet.status === 'archived' && days > 0;
+    return (
+      <article className="card phase2-wallet wallet-card-clean" key={wallet.id}>
+        <h2>
+          {wallet.status === 'deleted' || !recoverable
+            ? 'Ví đã xóa'
+            : wallet.name}
+        </h2>
+        <p className="muted">
+          {recoverable
+            ? `Còn ${days} ngày để khôi phục`
+            : 'Đã hết hạn khôi phục. Lịch sử giao dịch vẫn được giữ.'}
+        </p>
+        {recoverable && (
+          <div className="wallet-card-footer">
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  onTriggerLifecycle(wallet.id, 'restore')
+              }
+            >
+              Khôi phục ví
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  }
+
+  /** Handles pending card for the current view.
+   * @param transaction Ledger transaction.
+   * @returns Rendered interface.
+   */
+  function pendingCard(transaction: LedgerTransaction): JSX.Element {
+    const source = ledger.sources.find(
+      /** Matches the record being looked up.
+       * @param item Current item in the collection.
+       * @returns Whether the record matches.
+       */
+      (item) => item.id === transaction.sourceId,
+    );
+    return (
+      <article
+        className="card phase2-wallet wallet-card-clean"
+        key={transaction.id}
+      >
+        <div className="wallet-card-top">
+          <div>
+            <span className="phase2-badge phase2-badge--today">
+              {transaction.type === 'income'
+                ? 'Khoản thu đồng bộ'
+                : 'Khoản chi đồng bộ'}
+            </span>
+            <h2>{transaction.note || 'Biến động đồng bộ'}</h2>
+          </div>
+          <strong className={`transaction-money ${transaction.type}`}>
+            {transaction.type === 'income' ? '+' : '−'}
+            {formatMoney(transaction.amount)}
+          </strong>
+        </div>
+        <p className="caption">
+          {source?.name ?? 'Ví liên kết'}, {transaction.occurredAt.slice(0, 10)}
+        </p>
+        <div className="wallet-card-footer">
+          <button
+            type="button"
+            className="primary"
+            disabled={source?.status !== 'active'}
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                onOpenDialog('classify', undefined, transaction)
+            }
+          >
+            Phân loại ngay
+          </button>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <div
+      className={`phase2-grid${section === 'pending' ? ' pending-grid' : ''}`}
+    >
+      {section === 'sources' &&
+        (sources.length ? (
+          sources.map(sourceCard)
+        ) : (
+          <div className="phase2-empty">
+            <p>Chưa có ví nguồn nào.</p>
+            <button
+              type="button"
+              className="primary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  onOpenDialog('source')
+              }
+            >
+              + Tạo ví nguồn đầu tiên
+            </button>
+          </div>
+        ))}
+      {section === 'purposes' &&
+        (purposes.length ? (
+          purposes.map(purposeCard)
+        ) : (
+          <div className="phase2-empty">
+            <p>Chưa có ví mục đích nào.</p>
+            <button
+              type="button"
+              className="primary"
+              onClick={
+                /** Handles activation of this control. @returns No value. */ () =>
+                  onOpenDialog('purpose')
+              }
+            >
+              + Tạo ví mục đích
+            </button>
+          </div>
+        ))}
+      {section === 'archived' &&
+        (archived.length ? (
+          archived.map(archivedCard)
+        ) : (
+          <div className="phase2-empty">Không có ví lưu trữ.</div>
+        ))}
+      {section === 'pending' &&
+        (waiting.length ? (
+          waiting.map(pendingCard)
+        ) : (
+          <div className="phase2-empty">
+            Không có giao dịch chờ phân loại. Mọi biến động đồng bộ đã được xử
+            lý!
+          </div>
+        ))}
+    </div>
+  );
+}

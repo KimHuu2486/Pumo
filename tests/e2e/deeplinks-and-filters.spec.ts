@@ -1,6 +1,11 @@
 /** Purpose: Verify deep-links from Overview and Notifications as well as dynamic filter presets. */
 import { test, expect, type Page } from '@playwright/test';
-import { login, pinDemoClock } from './prototype-helpers';
+import {
+  cardByHeading,
+  confirmPreview,
+  login,
+  pinDemoClock,
+} from './prototype-helpers';
 
 /** Verify Overview receipt CTA opens Pumi directly in receipt upload mode. @param context Browser fixture. @returns Verified receipt deep-link. */
 async function receiptDeepLink({ page }: { page: Page }): Promise<void> {
@@ -117,3 +122,79 @@ async function reportIncomeFilterDeepLink({
   await expect(page).toHaveURL(/#\/wallets\/transactions\?.*type=income/);
 }
 test('report totals link to filtered transactions', reportIncomeFilterDeepLink);
+
+/** Verify ExpenseBreakdown drill-down for Goal and Unclassified slices and ensure legacy ?purposeId=pending does not deadlock filters. @param context Browser fixture. @returns Verified drill-down and filter behavior. */
+async function reportBreakdownDrilldownAndLegacyFilter({
+  page,
+}: {
+  page: Page;
+}): Promise<void> {
+  await pinDemoClock(page);
+  await login(page, '/goals');
+
+  // 1. Record a goal-funded expense for Quỹ dự phòng (goal-reserve)
+  await cardByHeading(page, 'Quỹ dự phòng')
+    .getByRole('link', { name: 'Chi từ mục tiêu', exact: true })
+    .click();
+  await page.getByLabel('Số tiền', { exact: true }).fill('25000');
+  await page
+    .getByRole('button', { name: 'Lưu giao dịch', exact: true })
+    .click();
+  await confirmPreview(page);
+
+  // 2. Link bank-a and sync to produce an unclassified (pending) expense
+  await page.goto('./#/wallets/sources');
+  await page
+    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
+    .click();
+  await page
+    .getByLabel('Tài khoản mẫu', { exact: true })
+    .selectOption('bank-a');
+  await page
+    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
+    .click();
+  await confirmPreview(page);
+  await cardByHeading(page, 'Ngân hàng A')
+    .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
+    .click();
+  await confirmPreview(page);
+
+  // 3. Go to Reports and drill down into Goal slice
+  await page.goto('./#/reports');
+  await page
+    .locator('.composition-legend button')
+    .filter({ hasText: 'Quỹ dự phòng' })
+    .click();
+  await expect(page).toHaveURL(/goalId=goal-reserve/);
+  await expect(page).toHaveURL(/type=expense/);
+  expect(page.url()).not.toContain('purposeId=');
+
+  // Open filters -> #filter-goal shows goal-reserve; clear to "Tất cả" -> Apply -> list has > 0 rows
+  await page.getByRole('button', { name: 'Lọc', exact: true }).click();
+  await expect(page.locator('#filter-goal')).toHaveValue('goal-reserve');
+  await page.locator('#filter-goal').selectOption('');
+  await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+  await expect(page.locator('.transaction-row').first()).toBeVisible();
+
+  // 4. Drill down into Unclassified slice -> classification=pending&type=expense, no purposeId=
+  await page.goto('./#/reports');
+  await page
+    .locator('.composition-legend button')
+    .filter({ hasText: 'Chưa phân loại' })
+    .click();
+  await expect(page).toHaveURL(/classification=pending/);
+  await expect(page).toHaveURL(/type=expense/);
+  expect(page.url()).not.toContain('purposeId=');
+
+  // 5. Open legacy bookmarked URL ?purposeId=pending -> #filter-purpose shows "Tất cả mục đích" (empty value) and Apply clears hidden filter
+  await page.goto('./#/wallets/transactions?purposeId=pending');
+  await page.getByRole('button', { name: 'Lọc', exact: true }).click();
+  await expect(page.locator('#filter-purpose')).toHaveValue('');
+  await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+  expect(page.url()).not.toContain('purposeId=pending');
+  await expect(page.locator('.transaction-row').first()).toBeVisible();
+}
+test(
+  'Reports ExpenseBreakdown drill-down on Goal and Unclassified slices maps to goalId/classification query params without filter deadlock',
+  reportBreakdownDrilldownAndLegacyFilter,
+);

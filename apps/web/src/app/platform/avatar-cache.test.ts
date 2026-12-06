@@ -51,4 +51,15 @@ describe('getAvatarUrl', /** Groups avatar cache checks. @returns Nothing. */ ()
     expect(second).not.toBe(first);
     expect(fetchAvatarBlob).toHaveBeenCalledTimes(2);
   });
+
+  test('revokes the cached blob URL when avatarUpdatedAt becomes null or changes', /** Checks AVATAR-BUG-02 blob URL cleanup. @returns Nothing. */ async () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
+    const first = await getAvatarUrl('token-a', 'account-a', STAMP);
+    expect(first).toBeTruthy();
+
+    const cleared = await getAvatarUrl('token-a', 'account-a', '');
+    expect(cleared).toBeNull();
+    expect(revokeSpy).toHaveBeenCalledWith(first);
+    revokeSpy.mockRestore();
+  });
 });

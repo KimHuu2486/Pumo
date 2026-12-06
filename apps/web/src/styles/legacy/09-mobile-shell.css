@@ -1,0 +1,189 @@
+/* Purpose: Legacy mobile Web PWA and native app shell styles. */
+/* Mobile Web PWA & Native App Shell (Bottom Tab Bar + Safe-Area Insets) */
+.app-header {
+  padding-top: max(10px, env(safe-area-inset-top, 0px));
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+  height: auto;
+  min-block-size: var(--header-height);
+}
+
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-header {
+    padding-top: max(10px, env(safe-area-inset-top, 0px));
+    padding-bottom: 10px;
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+    min-block-size: 64px;
+  }
+
+  .header-controls {
+    gap: 8px;
+  }
+
+  .header-controls .header-quick-add {
+    display: none;
+  }
+
+  .header-controls .header-round {
+    display: inline-flex;
+  }
+
+  .app-layout {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pumi-chat {
+    height: calc(
+      var(--pumi-viewport-height, 100dvh) - 148px -
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  .pumi-capture .phase2-actions {
+    flex-wrap: wrap;
+  }
+
+  .login-layout {
+    padding: 16px;
+    border-radius: var(--radius-card);
+    align-items: stretch;
+  }
+
+  .login-form-area,
+  .login-form {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .login-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: end;
+    gap: 4px;
+    background: var(--surface-bottom-nav);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--card-border);
+    box-shadow: var(--shadow-bottom-nav);
+    padding-top: 6px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+  }
+
+  .mobile-bottom-item {
+    min-block-size: 48px;
+    padding: 4px 2px;
+    border-radius: var(--radius-control);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-tab);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    text-align: center;
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+
+  .mobile-bottom-item .icon {
+    width: 20px;
+    height: 20px;
+    opacity: 0.78;
+  }
+
+  .mobile-bottom-item[aria-current='page'],
+  .mobile-bottom-item.is-active {
+    color: var(--green);
+    font-weight: 700;
+    background: var(--mobile-nav-active-bg);
+  }
+
+  .mobile-bottom-item[aria-current='page'] .icon,
+  .mobile-bottom-item.is-active .icon {
+    opacity: 1;
+  }
+
+  .mobile-bottom-icon-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .mobile-bottom-dot {
+    position: absolute;
+    top: -5px;
+    right: -9px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--status-dot-bg);
+    color: var(--on-primary);
+    font-size: 10px;
+    line-height: 16px;
+    font-weight: 700;
+  }
+
+  .mobile-bottom-fab {
+    min-block-size: 48px;
+    padding: 2px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
+    color: var(--green);
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 700;
+  }
+
+  .mobile-bottom-fab-circle {
+    width: 42px;
+    height: 42px;
+    margin-top: -16px;
+    border-radius: var(--radius-pill);
+    background: var(--fab-gradient);
+    color: var(--on-primary);
+    font-size: 24px;
+    line-height: 1;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--shadow-fab);
+    border: 3px solid var(--surface-card);
+    transition: transform 120ms ease-out;
+  }
+}
+
+input[type='color'] {
+  forced-color-adjust: none;
+}
+
+.is-focused-target {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+  background: var(--surface-focus-target);
+}

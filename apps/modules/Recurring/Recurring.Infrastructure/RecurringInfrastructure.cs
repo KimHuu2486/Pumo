@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks;
 using Pumo.BuildingBlocks.Infrastructure;
 using Pumo.Ledger;
+using Pumo.Planning;
 
 namespace Pumo.Recurring;
 
@@ -133,16 +134,32 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
             .Take(500)
             .ToListAsync(ct);
 
-    public Task<List<OccurrenceSummary>> ListOccurrencesAsync(Guid userId, CancellationToken ct) =>
-        db.Occurrences.AsNoTracking()
-            .Where(x => x.UserId == userId)
+    public async Task<List<OccurrenceSummary>> ListOccurrencesAsync(Guid userId, CancellationToken ct)
+    {
+        var pending = await db.Occurrences.AsNoTracking()
+            .Where(x => x.UserId == userId && !x.IsSkipped && x.TransactionId == null)
             .OrderByDescending(x => x.DueOn)
+            .ThenBy(x => x.Id)
+            .Select(x => new OccurrenceSummary(
+                x.Id, x.ScheduleId, x.DueOn, x.IsExpense, x.ExpectedAmountVnd,
+                x.SuggestedPurposeId, x.RequiredGoalId, x.TransactionId, x.IsSkipped,
+                x.ExpectedSourceId, x.Name))
+            .ToListAsync(ct);
+
+        var processed = await db.Occurrences.AsNoTracking()
+            .Where(x => x.UserId == userId && (x.IsSkipped || x.TransactionId != null))
+            .OrderByDescending(x => x.DueOn)
+            .ThenByDescending(x => x.Id)
             .Take(200)
             .Select(x => new OccurrenceSummary(
                 x.Id, x.ScheduleId, x.DueOn, x.IsExpense, x.ExpectedAmountVnd,
                 x.SuggestedPurposeId, x.RequiredGoalId, x.TransactionId, x.IsSkipped,
                 x.ExpectedSourceId, x.Name))
             .ToListAsync(ct);
+
+        pending.AddRange(processed);
+        return pending;
+    }
 
     public Task<Occurrence?> FindOccurrenceAsync(Guid userId, Guid occurrenceId, CancellationToken ct) =>
         db.Occurrences.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == occurrenceId, ct);
@@ -153,10 +170,41 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
     public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
         db.Occurrences.AnyAsync(x => x.UserId == userId && x.TransactionId == transactionId, ct);
 
-    public Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
-        db.Occurrences
+    public async Task<List<Occurrence>> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct)
+    {
+        var linked = await db.Occurrences.AsNoTracking()
+            .Where(x => x.UserId == userId && x.TransactionId == transactionId && !x.IsSkipped)
+            .ToListAsync(ct);
+        if (linked.Count == 0)
+        {
+            return [];
+        }
+
+        await db.Occurrences
             .Where(x => x.UserId == userId && x.TransactionId == transactionId)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.TransactionId, (Guid?)null), ct);
+        return linked;
+    }
+
+    public async Task ClearArchivedSourceAsync(Guid userId, Guid walletId, CancellationToken ct)
+    {
+        await db.Schedules
+            .Where(x => x.UserId == userId && x.ExpectedSourceId == walletId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpectedSourceId, (Guid?)null), ct);
+        await db.Occurrences
+            .Where(x => x.UserId == userId && x.ExpectedSourceId == walletId && !x.IsSkipped && x.TransactionId == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpectedSourceId, (Guid?)null), ct);
+    }
+
+    public async Task ClearClosedGoalAsync(Guid userId, Guid goalId, DateOnly today, CancellationToken ct)
+    {
+        await db.Schedules
+            .Where(x => x.UserId == userId && x.RequiredGoalId == goalId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RequiredGoalId, (Guid?)null), ct);
+        await db.Occurrences
+            .Where(x => x.UserId == userId && x.RequiredGoalId == goalId && x.DueOn > today && !x.IsSkipped && x.TransactionId == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RequiredGoalId, (Guid?)null), ct);
+    }
 
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
@@ -193,20 +241,14 @@ public static class RecurringModule
         services.AddScoped<OccurrenceWorkflow>();
         services.AddScoped<IIntegrationEventHandler<SourceWalletArchivedEvent>, ClearArchivedScheduleSource>();
         services.AddScoped<IIntegrationEventHandler<LedgerEntryRemovedEvent>, UnlinkOccurrenceOnEntryRemovedHandler>();
+        services.AddScoped<IIntegrationEventHandler<GoalClosedEvent>, ClearClosedGoalOnGoalClosedHandler>();
         services.AddHostedService<RecurringWorker>();
         return services;
     }
 }
 
-internal sealed class ClearArchivedScheduleSource(RecurringDbContext db, TimeProvider clock) : IIntegrationEventHandler<SourceWalletArchivedEvent>
+internal sealed class ClearArchivedScheduleSource(IRecurringStore store) : IIntegrationEventHandler<SourceWalletArchivedEvent>
 {
-    public async Task HandleAsync(SourceWalletArchivedEvent change, CancellationToken ct = default)
-    {
-        var today = Pumo.Shared.BusinessCalendar.Today(clock);
-        await db.Schedules.Where(x => x.UserId == change.UserId && x.ExpectedSourceId == change.WalletId)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpectedSourceId, (Guid?)null), ct);
-        await db.Occurrences.Where(x => x.UserId == change.UserId && x.ExpectedSourceId == change.WalletId &&
-            x.DueOn >= today && !x.IsSkipped && x.TransactionId == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpectedSourceId, (Guid?)null), ct);
-    }
+    public Task HandleAsync(SourceWalletArchivedEvent change, CancellationToken ct = default) =>
+        store.ClearArchivedSourceAsync(change.UserId, change.WalletId, ct);
 }
