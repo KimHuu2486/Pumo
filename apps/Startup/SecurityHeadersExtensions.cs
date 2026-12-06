@@ -30,13 +30,20 @@ public static class SecurityHeadersExtensions
                 var path = context.Request.Path;
                 var isAvatarRead = path.StartsWithSegments("/api/v1/identity/profile/avatar") &&
                                    (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method));
-                if (path.StartsWithSegments("/api/v1/identity") && !isAvatarRead)
+                if ((path.StartsWithSegments("/api/v1/identity") && !isAvatarRead) ||
+                    path.StartsWithSegments("/api/v1/mod"))
                 {
                     SetIfAbsent(headers, "Cache-Control", "no-store");
                 }
 
-                if ((path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/v1/sepay/oauth/mobile-callback")) ||
-                    path.StartsWithSegments("/health"))
+                if (path.StartsWithSegments("/api/v1/sepay/oauth/mobile-callback"))
+                {
+                    SetIfAbsent(
+                        headers,
+                        "Content-Security-Policy",
+                        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+                }
+                else if (path.StartsWithSegments("/api") || path.StartsWithSegments("/health"))
                 {
                     SetIfAbsent(headers, "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
                 }

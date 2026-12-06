@@ -223,10 +223,6 @@ public sealed class UnclassifiedDigestProcessor(
     /// <summary>Returns whether the current Vietnam business hour is within the post-09:00 daily digest window.</summary>
     public bool IsDigestWindowOpen => clock.GetUtcNow().ToOffset(BusinessCalendar.Offset).Hour >= 9;
 
-    /// <summary>Returns whether any wallet owner still has an active unclassified digest notification requiring evaluation.</summary>
-    public async Task<bool> HasActiveUnclassifiedNoticesAsync(CancellationToken ct = default) =>
-        notificationStore is not null && (await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct)).Count > 0;
-
     /// <summary>Lists distinct wallet owners eligible for unclassified digest evaluation or stale notice resolution.</summary>
     public async Task<IReadOnlyList<Guid>> ListOwnersAsync(CancellationToken ct = default)
     {

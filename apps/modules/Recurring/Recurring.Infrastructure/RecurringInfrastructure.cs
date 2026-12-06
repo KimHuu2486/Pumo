@@ -30,6 +30,9 @@ public sealed class RecurringDbContext(
         modelBuilder.Entity<Occurrence>().ToTable("occurrences");
         modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.ScheduleId, x.DueOn }).IsUnique();
         modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.UserId, x.DueOn });
+        modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.DueOn, x.ScheduleId, x.UserId })
+            .HasDatabaseName("ix_occurrences_pending_due")
+            .HasFilter("NOT \"IsSkipped\" AND \"TransactionId\" IS NULL");
         modelBuilder.Entity<Occurrence>().HasIndex(x => x.TransactionId).IsUnique();
         modelBuilder.Entity<Occurrence>().HasOne<Schedule>().WithMany().HasForeignKey(x => x.ScheduleId);
     }

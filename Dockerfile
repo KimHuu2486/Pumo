@@ -49,10 +49,12 @@ RUN dotnet publish apps/Pumo.Api.csproj -c Release -o /app/publish --no-restore 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
+ARG BUILD_COMMIT=""
 ENV HOST=0.0.0.0 \
     PORT=8080 \
     ASPNETCORE_ENVIRONMENT=Production \
-    Database__MigrateOnStartup=true
+    Database__MigrateOnStartup=true \
+    PUMO_BUILD_COMMIT=${BUILD_COMMIT}
 
 COPY --from=build /app/publish ./
 

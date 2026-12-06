@@ -3395,5 +3395,62 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
           n.conditionActive,
       ),
     ).toBe(false);
+
+    // Issue #151: record-and-confirm replay re-links occurrence after undo, and assignGoalId works on requiredGoalId=null
+    const schedReplayRes = await (
+      await fetch('/api/v1/recurring/schedules', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Replay & Goal',
+          expectedAmountVnd: 100_000,
+          isExpense: true,
+          frequency: 'monthly',
+          firstDueOn: '2026-11-23',
+        }),
+      })
+    ).json();
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const occReplay = (
+      await (
+        await fetch('/api/v1/recurring/occurrences', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).json()
+    ).find(
+      /** Finds occurrence for replay schedule. @param o Occurrence. @returns Match flag. */ (o: {
+        scheduleId: string;
+      }) => o.scheduleId === schedReplayRes.id,
+    );
+    const replayReqId = crypto.randomUUID();
+    const recordBody = JSON.stringify({
+      requestId: replayReqId,
+      sourceWalletId: SEED_IDS.walletCash,
+      purposeWalletId: SEED_IDS.purposeFood,
+      isExpense: true,
+      amountVnd: 100_000,
+      occurredAt: '2026-11-23T10:00:00+07:00',
+      note: 'Replay record-and-confirm',
+    });
+    const firstRecord = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${occReplay.id}/record-and-confirm`,
+        { method: 'POST', headers, body: recordBody },
+      )
+    ).json();
+    await fetch(`/api/v1/recurring/occurrences/${occReplay.id}/confirmation`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const replayedRecord = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${occReplay.id}/record-and-confirm`,
+        { method: 'POST', headers, body: recordBody },
+      )
+    ).json();
+    expect(replayedRecord.transactionId).toBe(firstRecord.transactionId);
   });
 });

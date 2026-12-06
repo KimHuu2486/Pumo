@@ -533,10 +533,12 @@ public sealed class SecurityHardeningTests
         reqB1.Headers.Add("X-Forwarded-For", "203.0.113.51");
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(reqB1)).StatusCode);
 
-        // Mobile OAuth HTML callback preserves Referrer-Policy: no-referrer and is exempted from default-src 'none'.
+        // Mobile OAuth HTML callback preserves Referrer-Policy: no-referrer and applies tailored inline-script CSP instead of bare default-src 'none'.
         using var callbackResp = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback");
         Assert.Equal("no-referrer", Assert.Single(callbackResp.Headers.GetValues("Referrer-Policy")));
-        Assert.False(callbackResp.Headers.Contains("Content-Security-Policy"));
+        var callbackCsp = Assert.Single(callbackResp.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("script-src 'unsafe-inline'", callbackCsp, StringComparison.Ordinal);
+        Assert.Contains("frame-ancestors 'none'", callbackCsp, StringComparison.Ordinal);
     }
 
     /// <summary>Verifies MigrateOnStartup fails fast when ConnectionStrings:Pumo targets a transaction pooler without ConnectionStrings:PumoDirect.</summary>
@@ -1376,6 +1378,9 @@ public sealed class SecurityHardeningTests
         using (var mobileCallback = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback?code=abc&state=xyz"))
         {
             Assert.Equal(HttpStatusCode.OK, mobileCallback.StatusCode);
+            var csp = Assert.Single(mobileCallback.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("script-src 'unsafe-inline'", csp);
+            Assert.Contains("frame-ancestors 'none'", csp);
         }
 
         var sessionChecksAfterSpecialized = store.IsSessionActiveCalls;
@@ -1386,6 +1391,7 @@ public sealed class SecurityHardeningTests
         {
             using var modAllowed = await SendAsAsync(jwtMod, HttpMethod.Get, "/api/v1/mod/history");
             Assert.Equal(HttpStatusCode.OK, modAllowed.StatusCode);
+            Assert.Contains("no-store", modAllowed.Headers.CacheControl?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
         }
 
         var sessionChecksAfterMod7 = store.IsSessionActiveCalls;
@@ -1581,6 +1587,23 @@ public sealed class SecurityHardeningTests
         Assert.Contains(store.UserActivities, a =>
             a.AccountId == user.Id && a.Event == UserActivityEvents.Business && a.Category == "wallet" && a.IpAddress == "unknown");
         Assert.DoesNotContain(store.UserActivities, a => a.AccountId == mod.Id);
+
+        // Issue #151: protocol errors (400 malformed JSON, 415 unsupported media type, 405 method not allowed) emit RFC 9457 ProblemDetails
+        using (var badJson = await client.PostAsync("/api/v1/identity/login", new StringContent("{", System.Text.Encoding.UTF8, "application/json")))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, badJson.StatusCode);
+            Assert.Contains("application/problem+json", badJson.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+        }
+        using (var badMedia = await client.PostAsync("/api/v1/identity/login", new StringContent("plain", System.Text.Encoding.UTF8, "text/plain")))
+        {
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, badMedia.StatusCode);
+            Assert.Contains("application/problem+json", badMedia.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+        }
+        using (var badMethod = await client.DeleteAsync("/api/v1/identity/login"))
+        {
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, badMethod.StatusCode);
+            Assert.Contains("application/problem+json", badMethod.Content.Headers.ContentType?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private sealed class NoOpOtpEmailSender : IOtpEmailSender

@@ -817,46 +817,47 @@ async function confirmOccurrenceHandler(store, req, res, auth, user, occ) {
     throw domainError('Giao dịch này đã được dùng để xác nhận kỳ khác.');
   }
 
-  if (occ.requiredGoalId) {
-    if (entry.goalId && entry.goalId !== occ.requiredGoalId) {
-      throw domainError('Giao dịch không thuộc mục tiêu bắt buộc của kỳ.');
+  const effectiveGoalId = body.assignGoalId ?? entry.goalId ?? null;
+  if (occ.requiredGoalId && occ.requiredGoalId !== effectiveGoalId) {
+    throw domainError(
+      entry.goalId
+        ? 'Giao dịch không thuộc mục tiêu bắt buộc của kỳ.'
+        : 'Kỳ định kỳ yêu cầu giao dịch thuộc mục tiêu đã chọn.',
+    );
+  }
+  if (body.assignGoalId && entry.goalId !== body.assignGoalId) {
+    if (
+      !entry.providerEventId ||
+      entry.isClassified ||
+      !entry.isExpense ||
+      entry.goalId
+    ) {
+      throw domainError('Giao dịch không thể gán mục tiêu khi đối chiếu.');
     }
-    if (!entry.goalId) {
-      if (
-        body.assignGoalId === occ.requiredGoalId &&
-        entry.providerEventId &&
-        !entry.isClassified
-      ) {
-        const goal = user.goals.find(
-          /** Finds required savings goal.
-           * @param item Goal record.
-           * @returns Match flag.
-           */
-          (item) => item.id === occ.requiredGoalId && item.status === 'active',
-        );
-        if (!goal) {
-          throw domainError('Mục tiêu bắt buộc của kỳ đã đóng.');
-        }
-        const fromSavedVnd = Math.min(goal.savedVnd, entry.amountVnd);
-        const topupVnd = entry.amountVnd - fromSavedVnd;
-        goal.savedVnd -= fromSavedVnd;
-        goal.spentVnd += entry.amountVnd;
-        entry.goalId = goal.id;
-        entry.purposeWalletId = null;
-        entry.isClassified = true;
-        user.goalExpenses.set(entry.id, {
-          transactionId: entry.id,
-          goalId: goal.id,
-          fromSavedVnd,
-          topupVnd,
-        });
-        syncUnclassifiedNotification(store, auth.userId);
-      } else {
-        throw domainError(
-          'Kỳ định kỳ yêu cầu giao dịch thuộc mục tiêu đã chọn.',
-        );
-      }
+    const goal = user.goals.find(
+      /** Finds target savings goal.
+       * @param item Goal record.
+       * @returns Match flag.
+       */
+      (item) => item.id === body.assignGoalId && item.status === 'active',
+    );
+    if (!goal) {
+      throw domainError('Mục tiêu bắt buộc của kỳ đã đóng.');
     }
+    const fromSavedVnd = Math.min(goal.savedVnd, entry.amountVnd);
+    const topupVnd = entry.amountVnd - fromSavedVnd;
+    goal.savedVnd -= fromSavedVnd;
+    goal.spentVnd += entry.amountVnd;
+    entry.goalId = goal.id;
+    entry.purposeWalletId = null;
+    entry.isClassified = true;
+    user.goalExpenses.set(entry.id, {
+      transactionId: entry.id,
+      goalId: goal.id,
+      fromSavedVnd,
+      topupVnd,
+    });
+    syncUnclassifiedNotification(store, auth.userId);
   }
 
   occ.transactionId = entry.id;
@@ -898,7 +899,20 @@ async function recordAndConfirmOccurrenceHandler(store, req, res, auth, occ) {
     fingerprintPayload,
   );
   if (replay) {
-    sendJson(res, 200, replay);
+    if (!occ.isSkipped && !occ.transactionId && replay.transactionId) {
+      const linkedEntry = store.bucket(auth.userId).entries.find(
+        /** Finds replayed entry if still active.
+         * @param item Ledger entry.
+         * @returns Match flag.
+         */
+        (item) => item.id === replay.transactionId && !item.isDeleted,
+      );
+      if (linkedEntry) {
+        occ.transactionId = linkedEntry.id;
+        store.resolveNotifications(auth.userId, 'occurrence', occ.id);
+      }
+    }
+    sendJson(res, 200, occ);
     return;
   }
 

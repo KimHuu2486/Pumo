@@ -184,4 +184,167 @@ describe('OccurrenceDialog', /** Groups component tests verifying active source 
 
     expect(container.textContent).toContain('Ví lưu trữ cũ');
   });
+
+  it('dispatches skip, unconfirm, dropRequiredGoal and classifyAndConfirm actions from OccurrenceDialog', /** Verifies OccurrenceDialog action buttons dispatch expected commands. @returns Promise settling after assertions. */ async () => {
+    const { OccurrenceDialog } = await import('./OccurrenceDialog');
+    const base = createPhase2Ledger();
+    const dispatch = vi.fn(
+      /** Resolves dispatch stub. @returns Resolved promise. */ async () => {},
+    );
+    const onClose = vi.fn();
+
+    const unclassifiedTx: LedgerTransaction = {
+      id: 'tx-unclassified-synced',
+      amount: 150_000,
+      type: 'expense',
+      sourceId: base.sources[0]!.id,
+      purposeId: '',
+      occurredAt: '2026-11-11T09:00:00+07:00',
+      note: 'Chưa phân loại',
+      sequence: 905,
+      internal: false,
+      origin: 'sync',
+      classification: 'pending',
+    };
+    const ledger: LedgerState = {
+      ...base,
+      goals: [
+        ...base.goals,
+        {
+          id: 'goal-closed',
+          name: 'Mục tiêu đã đóng',
+          target: 500_000,
+          held: 0,
+          used: 500_000,
+          status: 'completed',
+          auto: false,
+          priority: 1,
+          plannedAmount: 0,
+          color: '#00583B',
+          icon: 'target',
+        },
+      ],
+      transactions: [...base.transactions, unclassifiedTx],
+    };
+
+    const goalOcc: Occurrence = {
+      id: 'occ-goal-closed',
+      scheduleId: 'sched-goal',
+      name: 'Góp quỹ đóng',
+      kind: 'expense',
+      amount: 150_000,
+      sourceId: base.sources[0]!.id,
+      dueDate: '2026-11-11',
+      targetType: 'goal',
+      targetId: 'goal-closed',
+      status: 'pending',
+    };
+    await act(
+      /** Renders pending goal occurrence. @returns No value. */ async () => {
+        root.render(
+          <OccurrenceDialog
+            ledger={ledger}
+            occurrence={goalOcc}
+            dispatch={dispatch}
+            onClose={onClose}
+          />,
+        );
+      },
+    );
+    const dropBtn = Array.from(container.querySelectorAll('button')).find(
+      /** Finds drop-goal button. @param b Button. @returns Match flag. */ (
+        b,
+      ) => b.textContent?.includes('Bỏ yêu cầu mục tiêu'),
+    );
+    expect(dropBtn).toBeDefined();
+    await act(
+      /** Clicks drop-goal button. @returns Promise. */ async () => {
+        dropBtn!.click();
+      },
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'dropRequiredGoal',
+      occurrenceId: 'occ-goal-closed',
+    });
+
+    const skipBtn = Array.from(container.querySelectorAll('button')).find(
+      /** Finds skip button. @param b Button. @returns Match flag. */ (b) =>
+        b.textContent?.includes('Bỏ qua kỳ này'),
+    );
+    expect(skipBtn).toBeDefined();
+    await act(
+      /** Clicks skip button. @returns Promise. */ async () => {
+        skipBtn!.click();
+      },
+    );
+    const confirmSkipBtn = Array.from(
+      container.querySelectorAll('button'),
+    ).find(
+      /** Finds confirm-skip button. @param b Button. @returns Match flag. */ (
+        b,
+      ) => b.textContent?.includes('Xác nhận bỏ qua'),
+    );
+    expect(confirmSkipBtn).toBeDefined();
+    await act(
+      /** Confirms skip. @returns Promise. */ async () => {
+        confirmSkipBtn!.click();
+      },
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'skipOccurrence',
+      occurrenceId: 'occ-goal-closed',
+    });
+
+    const confirmedOcc: Occurrence = {
+      id: 'occ-confirmed-undo',
+      scheduleId: 'sched-undo',
+      name: 'Đã xác nhận',
+      kind: 'expense',
+      amount: 150_000,
+      sourceId: base.sources[0]!.id,
+      dueDate: '2026-11-11',
+      targetType: 'none',
+      status: 'confirmed',
+      transactionId: 'tx-unclassified-synced',
+    };
+    await act(
+      /** Renders confirmed occurrence. @returns No value. */ async () => {
+        root.render(
+          <OccurrenceDialog
+            ledger={ledger}
+            occurrence={confirmedOcc}
+            dispatch={dispatch}
+            onClose={onClose}
+          />,
+        );
+      },
+    );
+    const undoBtn = Array.from(container.querySelectorAll('button')).find(
+      /** Finds undo button. @param b Button. @returns Match flag. */ (b) =>
+        b.textContent?.includes('Hủy xác nhận'),
+    );
+    expect(undoBtn).toBeDefined();
+    await act(
+      /** Clicks undo button. @returns Promise. */ async () => {
+        undoBtn!.click();
+      },
+    );
+    const confirmUndoBtn = Array.from(
+      container.querySelectorAll('button'),
+    ).find(
+      /** Finds confirm-undo button. @param b Button. @returns Match flag. */ (
+        b,
+      ) => b.textContent?.includes('Xác nhận gỡ liên kết'),
+    );
+    expect(confirmUndoBtn).toBeDefined();
+    await act(
+      /** Confirms undo. @returns Promise. */ async () => {
+        confirmUndoBtn!.click();
+      },
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'unconfirmOccurrence',
+      occurrenceId: 'occ-confirmed-undo',
+    });
+  });
 });
