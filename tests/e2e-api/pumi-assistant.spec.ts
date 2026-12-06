@@ -202,6 +202,7 @@ test('TC-115: a receipt draft cannot be confirmed after its 24-hour lifetime and
     body: JSON.stringify({ now: '2026-11-24T10:01:00+07:00' }),
   });
   expect(response.ok).toBe(true);
+  await page.clock.setFixedTime(new Date('2026-11-24T10:01:00+07:00'));
 
   await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
   await expect(dialog.getByRole('alert')).toContainText('hết hạn');
