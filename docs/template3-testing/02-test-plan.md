@@ -1,10 +1,10 @@
 # Kế hoạch kiểm thử (Test plan)
 
-Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 02/12/2026, gồm ứng dụng web `apps/web`, API ASP.NET Core trên .NET 10 và cơ sở dữ liệu PostgreSQL 18. Mã yêu cầu và Use case lấy theo tài liệu Phân tích yêu cầu (Template 1) của nhóm.
+Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 06/12/2026, gồm ứng dụng web `apps/web`, API ASP.NET Core trên .NET 10 và cơ sở dữ liệu PostgreSQL 18. Mã yêu cầu và Use case lấy theo tài liệu Phân tích yêu cầu (Template 1) của nhóm.
 
 ## Mục tiêu kiểm thử
 
-- Xác minh toàn bộ 45 Use case (`U101`–`U506`) và 46 yêu cầu chức năng (`FR-1-01`–`FR-5-08`) chạy đúng nghiệp vụ cốt lõi: số dư ví thủ công không âm, giao dịch liên module được ghi hoặc hủy cùng nhau, đối soát ví liên kết SePay, hạn mức lượt Pumi và tách biệt dữ liệu nhạy cảm trên Mod Portal.
+- Xác minh toàn bộ 45 Use case (`U101`–`U506`) và 46 yêu cầu chức năng (`FR-1-01`–`FR-5-08`) qua danh mục 128 test case hệ thống (`TC-001`–`TC-128`; trong đó 43 Use case kiểm thử đầy đủ trên API backend `main`, riêng phần API backend của `U109`, `U110` nêu ở mục Ngoài phạm vi và kiểm thử giao diện, luồng Mod `TC-030`–`TC-033` trên Sandbox): số dư ví thủ công không âm, giao dịch liên module được ghi hoặc hủy cùng nhau, đối soát ví liên kết SePay, hạn mức lượt Pumi và tách biệt dữ liệu nhạy cảm trên Mod Portal.
 - Kiểm chứng các yêu cầu phi chức năng NFR-01 đến NFR-07, trọng tâm là bảo mật, thời gian phản hồi (3 giây, 2 giây, 5 giây), số thao tác ghi một khoản chi, toàn vẹn dữ liệu và hạn mức sử dụng.
 - Phát hiện sớm lỗi hồi quy và lệch hợp đồng API bằng các bộ test tự động chạy trên GitHub Actions cho mỗi pull request vào `main`.
 - Ghi nhận kết quả thực tế của các test case đặc tả trên hệ thống chạy thật làm minh chứng cho [mục đặc tả test case](03-test-cases/02-test-case-specifications.md).
@@ -23,13 +23,13 @@ Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 02/12/2026, g�
 
 ### Chức năng trong phạm vi
 
-| Phân hệ               | Use case  | Yêu cầu         | Trọng tâm kiểm thử                                                                                                                                                                                                         |
-| --------------------- | --------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tài khoản và Mod      | U101–U111 | FR-1-01–FR-1-13 | Đăng ký qua OTP, đăng nhập và khóa sau 5 lần sai, khôi phục và đổi mật khẩu, phiên đăng nhập, hồ sơ và ảnh đại diện, khóa và mở khóa User, nhật ký hoạt động User, cảnh báo hành vi bất thường và lịch sử thao tác của Mod |
-| Ví và giao dịch       | U201–U212 | FR-2-01–FR-2-10 | Ví thủ công không âm, ví liên kết không sửa số tiền hay xóa giao dịch đồng bộ, chuyển tiền nội bộ, phân loại giao dịch đồng bộ, lưu trữ 30 ngày và khôi phục ví, tra cứu lịch sử                                           |
-| Ngân sách và mục tiêu | U301–U309 | FR-3-01–FR-3-08 | Lập kế hoạch và phân bổ ngân sách, tiền chưa phân bổ, mục tiêu để dành, chi bằng tiền mục tiêu, tổng quan và báo cáo thu chi                                                                                               |
-| Định kỳ và thông báo  | U401–U407 | FR-4-01–FR-4-07 | Lịch định kỳ, khoản đến hạn và quá hạn, xác nhận, bỏ qua, hủy xác nhận kỳ, đối chiếu với giao dịch đồng bộ, thông báo                                                                                                      |
-| Trợ lý Pumi           | U501–U506 | FR-5-01–FR-5-08 | Tạo nháp từ ảnh hóa đơn và câu tiếng Việt, xác nhận, hủy, hết hạn nháp, hỏi đáp và gợi ý ngân sách, hạn mức 15 lượt mỗi ngày                                                                                               |
+| Phân hệ               | Use case  | Yêu cầu         | Trọng tâm kiểm thử                                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | --------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tài khoản và Mod      | U101–U111 | FR-1-01–FR-1-13 | Đăng ký qua OTP, đăng nhập và khóa sau 5 lần sai, khôi phục và đổi mật khẩu, phiên đăng nhập, hồ sơ và ảnh đại diện, khóa và mở khóa User, lịch sử thao tác của Mod; giao diện và luồng nhật ký hoạt động User (`U109`), cảnh báo hành vi bất thường (`U110`, `TC-030`–`TC-033`) kiểm thử trên Sandbox (phần API backend nêu tại mục Ngoài phạm vi) |
+| Ví và giao dịch       | U201–U212 | FR-2-01–FR-2-10 | Ví thủ công không âm, ví liên kết không sửa số tiền hay xóa giao dịch đồng bộ, chuyển tiền nội bộ, phân loại giao dịch đồng bộ, lưu trữ 30 ngày và khôi phục ví, tra cứu lịch sử                                                                                                                                                                    |
+| Ngân sách và mục tiêu | U301–U309 | FR-3-01–FR-3-08 | Lập kế hoạch và phân bổ ngân sách, tiền chưa phân bổ, mục tiêu để dành, chi bằng tiền mục tiêu, tổng quan và báo cáo thu chi                                                                                                                                                                                                                        |
+| Định kỳ và thông báo  | U401–U407 | FR-4-01–FR-4-07 | Lịch định kỳ, khoản đến hạn và quá hạn, xác nhận, bỏ qua, hủy xác nhận kỳ, đối chiếu với giao dịch đồng bộ, thông báo                                                                                                                                                                                                                               |
+| Trợ lý Pumi           | U501–U506 | FR-5-01–FR-5-08 | Tạo nháp từ ảnh hóa đơn và câu tiếng Việt, xác nhận, hủy, hết hạn nháp, hỏi đáp và gợi ý ngân sách, hạn mức 15 lượt mỗi ngày                                                                                                                                                                                                                        |
 
 ### Phi chức năng trong phạm vi
 
@@ -45,12 +45,13 @@ Kế hoạch áp dụng cho bản Pumo trên nhánh `main` ngày 02/12/2026, g�
 
 ### Ngoài phạm vi
 
-| Hạng mục                                                                                  | Lý do                                                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hệ thống của bên thứ ba: máy chủ SePay, Google OAuth, Gemini API, dịch vụ gửi email Brevo | Chỉ kiểm thử tại ranh giới tích hợp (adapter, webhook có chữ ký, xử lý lỗi và hết thời gian chờ) bằng test double; không kiểm thử tải hay quét bảo mật lên dịch vụ ngoài                                 |
-| Kiểm tra bản ghi DNS MX và danh sách tên miền email tạm thời (dùng một lần) của NFR-01    | Mới mô phỏng ở chế độ Sandbox trên frontend; phía backend `.NET 10` kiểm tra cú pháp email chuẩn RFC, độ dài tối đa 254 ký tự, trùng lặp và xác minh quyền nhận thư trực tiếp qua bước nhập mã OTP Brevo |
-| Kiểm thử chịu tải quy mô lớn                                                              | NFR-02 chỉ yêu cầu thời gian phản hồi ở mức sử dụng thông thường                                                                                                                                         |
-| Ứng dụng Android và iOS đóng gói từ web                                                   | Nhóm chỉ kiểm thử bản web trên trình duyệt máy tính và trình duyệt di động                                                                                                                               |
+| Hạng mục                                                                                                          | Lý do                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hệ thống của bên thứ ba: máy chủ SePay, Google OAuth, Gemini API, dịch vụ gửi email Brevo                         | Chỉ kiểm thử tại ranh giới tích hợp (adapter, webhook có chữ ký, xử lý lỗi và hết thời gian chờ) bằng test double; không kiểm thử tải hay quét bảo mật lên dịch vụ ngoài                                                 |
+| API backend của U109 (FR-1-12) Xem nhật ký hoạt động của User và U110 (FR-1-13) Xử lý cảnh báo hành vi bất thường | Ngoài phạm vi API trên `main` hiện tại (giao diện và luồng Mod `TC-030`–`TC-033` kiểm thử trên Sandbox; API `/api/v1/mod/activity` và `/api/v1/mod/alerts` sẽ cập nhật khi Issue `#115` / PR `#141` hợp nhất vào `main`) |
+| Kiểm tra bản ghi DNS MX và danh sách tên miền email tạm thời (dùng một lần) của NFR-01                            | Mới mô phỏng ở chế độ Sandbox trên frontend; phía backend `.NET 10` kiểm tra cú pháp email chuẩn RFC, độ dài tối đa 254 ký tự, trùng lặp và xác minh quyền nhận thư trực tiếp qua bước nhập mã OTP Brevo                 |
+| Kiểm thử chịu tải quy mô lớn                                                                                      | NFR-02 chỉ yêu cầu thời gian phản hồi ở mức sử dụng thông thường                                                                                                                                                         |
+| Ứng dụng Android và iOS đóng gói từ web                                                                           | Nhóm chỉ kiểm thử bản web trên trình duyệt máy tính và trình duyệt di động                                                                                                                                               |
 
 ## Chiến lược và các cấp độ kiểm thử
 
@@ -65,7 +66,7 @@ Nhóm tổ chức kiểm thử theo tháp bốn cấp. Ba cấp đầu chạy t�
 
 ## Kỹ thuật thiết kế test case
 
-Nhóm ưu tiên thiết kế test case theo chiều sâu trên các chức năng trọng yếu nhằm tìm ra lỗi thực chất thay vì dàn trải cặp thành công / thất bại đơn giản; mỗi đặc tả gắn tiêu đề mô tả rõ hành vi kiểm chứng (`TC-01 — <Tên test case>`) để dễ đối chiếu và điều hướng.
+Nhóm ưu tiên thiết kế test case theo chiều sâu trên các chức năng trọng yếu nhằm tìm ra lỗi thực chất thay vì dàn trải cặp thành công / thất bại đơn giản; mỗi đặc tả gắn tiêu đề mô tả rõ hành vi kiểm chứng (`TC-001 — <Tên test case>`) để dễ đối chiếu và điều hướng.
 
 | Kỹ thuật                       | Áp dụng trong Pumo                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
