@@ -26,6 +26,14 @@ export function getLatestReportDate(state: PrototypeState): string {
 export function formatDate(date: string): string {
   return date.slice(0, 10).split('-').reverse().join('/');
 }
+/** Parse YYYY-MM-DD as UTC midnight milliseconds to avoid local timezone shifts.
+ * @param iso Calendar date YYYY-MM-DD.
+ * @returns Epoch milliseconds.
+ */
+export function parseCalendarDate(iso: string): number {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1);
+}
 /** Shift an ISO calendar date by whole days without local timezone drift. @param date Base date in YYYY-MM-DD format. @param days Number of days to add (positive or negative). @returns Shifted date in YYYY-MM-DD format. */
 export function addCalendarDays(date: string, days: number): string {
   const shifted = new Date(`${date.slice(0, 10)}T00:00:00Z`);

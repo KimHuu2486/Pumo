@@ -1,13 +1,5 @@
 /** Purpose: Calculate budget period pace ratio, thousand-rounded expected spend and prioritized budget status chips. */
-
-/** Parse YYYY-MM-DD as UTC midnight milliseconds to avoid local timezone shifts.
- * @param iso Calendar date YYYY-MM-DD.
- * @returns Epoch milliseconds.
- */
-function parseCalendarDate(iso: string): number {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  return Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1);
-}
+import { parseCalendarDate } from './dates';
 
 /** Compute inclusive elapsed day fraction for today within a budget period, or null if outside.
  * @param period Budget period start and end ISO dates (UTC+7 calendar dates).
