@@ -21,6 +21,7 @@ import { PlanningActionModal } from './PlanningActionModal';
 import { PlanningBudgetsTab } from './PlanningBudgetsTab';
 import { PlanningGoalsTab } from './PlanningGoalsTab';
 import { PlanningHistoryTab } from './PlanningHistoryTab';
+import { useViewedPeriodLedger } from './useViewedPeriodLedger';
 
 interface PlanningProps {
   ledger: LedgerState;
@@ -141,6 +142,11 @@ export function PlanningWorkspace({
     : viewedPeriod.processed === true
       ? { label: 'Đã cấp đầu kỳ', tone: '' }
       : { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' };
+  const viewedLedger = useViewedPeriodLedger(
+    ledger,
+    viewedPeriod,
+    section === 'budgets',
+  );
 
   const summary = getLedgerSummary(ledger);
   const targetLookup = buildTargetLookup(ledger);
@@ -328,7 +334,7 @@ export function PlanningWorkspace({
 
       {section === 'budgets' && (
         <PlanningBudgetsTab
-          ledger={ledger}
+          ledger={viewedLedger}
           summary={summary}
           periodId={periodId}
           viewedPeriod={viewedPeriod}

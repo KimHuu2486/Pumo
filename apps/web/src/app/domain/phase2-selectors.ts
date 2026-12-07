@@ -48,11 +48,13 @@ export function getLedgerBudget(
       (item) => item.periodId === periodId,
     );
     if (bundle) {
-      spent =
-        bundle.lines.find(
-          /** Matches the purpose budget line. @param line Server budget line. @returns Whether it matches. */
-          (line) => line.purposeId === purposeId,
-        )?.spentVnd ?? 0;
+      const line = bundle.lines.find(
+        /** Matches the purpose budget line. @param item Server budget line. @returns Whether it matches. */
+        (item) => item.purposeId === purposeId,
+      );
+      if (line) {
+        spent += line.truncatedSpentVnd;
+      }
     }
   }
   const ratio = limit > 0 ? spent / limit : null;

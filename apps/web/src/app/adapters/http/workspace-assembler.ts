@@ -19,6 +19,7 @@ import {
   fetchGoals,
   fetchPeriodBundles,
   fetchPeriods,
+  toTruncatedPeriodBundle,
   type ApiPeriodDto,
 } from './planning-api';
 import { fetchOccurrences, fetchSchedules } from './recurring-api';
@@ -150,14 +151,17 @@ export async function loadAssembledLedger(
   ]);
 
   state.hitEntryCap = recentEntries.length >= LEDGER_RECENT_ENTRIES_CAP;
-  state.periodBundles = state.hitEntryCap
-    ? await Promise.all(
-        periods.map(
-          /** Loads a required authoritative summary when local history hits the 5,000-entry cap. @param period Persisted period. @returns Complete budget lines. */
-          (period) => fetchBudgetSummary(token, period.id),
-        ),
-      )
-    : [];
+  let oldestLoadedDate: string | undefined;
+  if (state.hitEntryCap) {
+    for (const entry of recentEntries) {
+      const day = formatLocalTime(entry.occurredAt).slice(0, 10);
+      if (!oldestLoadedDate || day < oldestLoadedDate) {
+        oldestLoadedDate = day;
+      }
+    }
+    state.oldestLoadedDate = oldestLoadedDate;
+  }
+  state.periodBundles = [];
 
   // R2-WEB-02 (#136): union both queries by ID before projecting balances and history.
   const entries = [
@@ -415,6 +419,35 @@ export async function loadAssembledLedger(
   )
     ? mappedPeriods
     : [...mappedPeriods, state.period];
+
+  const currentPersistedPeriod = periods.find(
+    /** Finds the persisted open period covering today. @param period Persisted API period. @returns Whether today falls inside the period. */ (
+      period,
+    ) => period.startOn <= today && today < period.endOnExclusive,
+  );
+  if (
+    state.hitEntryCap &&
+    currentPersistedPeriod &&
+    oldestLoadedDate &&
+    currentPersistedPeriod.startOn <= oldestLoadedDate
+  ) {
+    const currentMappedPeriod = mappedPeriods.find(
+      /** Matches the mapped period for the persisted current period. @param period Mapped period. @returns Match flag. */ (
+        period,
+      ) => period.id === currentPersistedPeriod.id,
+    );
+    const summary = await fetchBudgetSummary(token, currentPersistedPeriod.id);
+    state.periodBundles = [
+      toTruncatedPeriodBundle(
+        summary,
+        state.transactions,
+        currentMappedPeriod ?? {
+          start: currentPersistedPeriod.startOn,
+          end: addCalendarDays(currentPersistedPeriod.endOnExclusive, -1),
+        },
+      ),
+    ];
+  }
 
   state.schedules = schedules.map(
     /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (

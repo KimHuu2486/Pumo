@@ -1,10 +1,34 @@
 /** Purpose: Verify pure impact preview calculations for balance, budget, goal diffs and command explanations. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPhase2Ledger } from '../../app/data/phase2-fixture';
 import { applyFinance } from '../../app/domain/phase2-finance';
+import { getLedgerBudget } from '../../app/domain/phase2-selectors';
 import { computeImpactPreview } from './wallet-preview';
 
+const mockApi = vi.hoisted(
+  /** Initializes controllable apiMode flag for ImpactPreview tests. @returns Mutable test config. */ () => ({
+    apiMode: false,
+  }),
+);
+
+vi.mock(
+  '../../app/data/api-client',
+  /** Allows enabling apiMode for capped-ledger ImpactPreview assertions. @returns Mock api-client module. */ async () => ({
+    ...(await vi.importActual<typeof import('../../app/data/api-client')>(
+      '../../app/data/api-client',
+    )),
+    get apiMode(): boolean {
+      return mockApi.apiMode;
+    },
+  }),
+);
+
 describe('computeImpactPreview', /** Groups unit tests for pure ImpactPreview calculations. @returns No value. */ () => {
+  afterEach(
+    /** Resets apiMode to Sandbox default after each test. @returns No value. */ () => {
+      mockApi.apiMode = false;
+    },
+  );
   it('computes source balance, budget remaining and summary deltas for an expense', /** Verifies sourceDiffs, budgetDiffs and summary totals match before/after ledgers. @returns No value. */ () => {
     const before = createPhase2Ledger();
     const command = {
@@ -139,5 +163,104 @@ describe('computeImpactPreview', /** Groups unit tests for pure ImpactPreview ca
       isApiMode: false,
     });
     expect(archive.explanation).toContain('lưu trữ 30 ngày');
+  });
+
+  it('preserves budget ±delta in API mode when hitEntryCap is true via truncatedSpentVnd', /** Verifies ImpactPreview reflects recordExpense (-delta) and deleteTransaction (+delta) on top of truncatedSpentVnd. @returns No value. */ () => {
+    mockApi.apiMode = true;
+    const base = createPhase2Ledger();
+    const initialLoadedSpent = getLedgerBudget(base, 'purpose-food').spent;
+    const truncatedSpentVnd = 500_000;
+    const allocations = [
+      ...base.allocations,
+      {
+        id: 'alloc-extra-food',
+        purposeId: 'purpose-food',
+        amount: 1_000_000,
+        kind: 'supplement' as const,
+        periodId: base.period.id,
+        createdAt: '2026-11-11T08:00:00+07:00',
+      },
+    ];
+    const limit = getLedgerBudget(base, 'purpose-food').limit + 1_000_000;
+    const before = {
+      ...base,
+      allocations,
+      hitEntryCap: true,
+      oldestLoadedDate: '2026-11-10',
+      periodBundles: [
+        {
+          periodId: base.period.id,
+          lines: [
+            {
+              purposeId: 'purpose-food',
+              allocatedVnd: limit,
+              spentVnd: initialLoadedSpent + truncatedSpentVnd,
+              remainingVnd: Math.max(
+                limit - (initialLoadedSpent + truncatedSpentVnd),
+                0,
+              ),
+              truncatedSpentVnd,
+            },
+          ],
+        },
+      ],
+    };
+
+    const beforeBudget = getLedgerBudget(before, 'purpose-food');
+    expect(beforeBudget.spent).toBe(initialLoadedSpent + truncatedSpentVnd);
+
+    const recordCommand = {
+      type: 'recordExpense' as const,
+      operationId: 'preview-capped-exp-1',
+      sourceId: 'source-cash',
+      purposeId: 'purpose-food',
+      amount: 100_000,
+      date: '2026-11-11',
+      note: 'Chi mới khi đã chạm ngưỡng 5.000 giao dịch',
+    };
+    const afterRecord = applyFinance(before, recordCommand);
+    const recordPreview = computeImpactPreview({
+      before,
+      after: afterRecord,
+      command: recordCommand,
+      isApiMode: true,
+    });
+    expect(recordPreview.budgetDiffs).toEqual([
+      {
+        id: 'purpose-food',
+        name: 'Ăn uống',
+        current: beforeBudget.remaining,
+        changed: beforeBudget.remaining - 100_000,
+      },
+    ]);
+
+    const existingFoodTx = before.transactions.find(
+      /** Picks an existing loaded food expense to preview deletion. @param tx Transaction. @returns Match flag. */ (
+        tx,
+      ) =>
+        !tx.internal &&
+        tx.type === 'expense' &&
+        tx.purposeId === 'purpose-food',
+    );
+    expect(existingFoodTx).toBeDefined();
+    const deleteCommand = {
+      type: 'deleteTransaction' as const,
+      transactionId: existingFoodTx!.id,
+    };
+    const afterDelete = applyFinance(before, deleteCommand);
+    const deletePreview = computeImpactPreview({
+      before,
+      after: afterDelete,
+      command: deleteCommand,
+      isApiMode: true,
+    });
+    expect(deletePreview.budgetDiffs).toEqual([
+      {
+        id: 'purpose-food',
+        name: 'Ăn uống',
+        current: beforeBudget.remaining,
+        changed: beforeBudget.remaining + existingFoodTx!.amount,
+      },
+    ]);
   });
 });

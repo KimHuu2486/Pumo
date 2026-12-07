@@ -4412,4 +4412,237 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     // Unused walletA reference sanity check
     expect(walletA.id).toBeTruthy();
   });
+
+  it('ignores future-dated budgetPlan in rebalanceAfterArchive and restores XePay wallets cleanly when account exists', /** Verifies mock rebalanceAfterArchive matches .NET GetPlanAsync(owner, today) and XePay restore matches RestoreAndSyncAsync. @returns Promise settling after assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const keepWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví giữ lại',
+          openingBalanceVnd: 500_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const archiveWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví lưu trữ',
+          openingBalanceVnd: 500_000,
+          sourceType: 'bank',
+        }),
+      })
+    ).json()) as { id: string };
+    const purposeA = (await (
+      await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Mục đích A' }),
+      })
+    ).json()) as { id: string };
+    const purposeB = (await (
+      await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Mục đích B' }),
+      })
+    ).json()) as { id: string };
+
+    // Sort by ID so we can give the lexicographically LARGER ID higher priority in a future plan.
+    const [smallerId, largerId] =
+      purposeA.id.localeCompare(purposeB.id) < 0
+        ? [purposeA.id, purposeB.id]
+        : [purposeB.id, purposeA.id];
+
+    const periodRes = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2026-11-01', cycle: 'monthly' }),
+    });
+    expect(periodRes.status).toBe(201);
+    const period = (await periodRes.json()) as { id: string };
+
+    for (const targetPurposeId of [smallerId, largerId]) {
+      const allocRes = await fetch(
+        `/api/v1/planning/periods/${period.id}/allocations`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            fromPurposeId: null,
+            toPurposeId: targetPurposeId,
+            amountVnd: 500_000,
+          }),
+        },
+      );
+      expect(allocRes.status).toBe(200);
+    }
+
+    // Place a future-dated plan (effective 2026-12-01 > today 2026-11-23) directly on user.budgetPlan (as seedStore does),
+    // preferring largerId over smallerId.
+    const emptyBucket = (
+      server.store as unknown as {
+        bucket: (id: string) => {
+          budgetPlan: {
+            effectiveFrom: string;
+            cadence: string;
+            items: {
+              targetId: string;
+              targetType: string;
+              amount: number;
+              priority: number;
+              auto: boolean;
+            }[];
+          } | null;
+        };
+      }
+    ).bucket(SEED_IDS.emptyUserId);
+    emptyBucket.budgetPlan = {
+      effectiveFrom: '2026-12-01',
+      cadence: 'month',
+      items: [
+        {
+          targetId: largerId,
+          targetType: 'purpose',
+          amount: 500_000,
+          priority: 0,
+          auto: true,
+        },
+        {
+          targetId: smallerId,
+          targetType: 'purpose',
+          amount: 500_000,
+          priority: 1,
+          auto: true,
+        },
+      ],
+    };
+
+    // Archiving archiveWallet (500k) leaves 500k total -> future plan is NOT effective today,
+    // so rebalanceAfterArchive must ignore it and preserve smallerId (ID tie-break), releasing largerId.
+    const archiveRes = await fetch(
+      `/api/v1/ledger/source-wallets/${archiveWallet.id}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archiveRes.status).toBe(200);
+
+    const summary = (await (
+      await fetch(`/api/v1/planning/periods/${period.id}`, { headers })
+    ).json()) as { lines: { purposeId: string; remainingVnd: number }[] };
+    expect(
+      summary.lines.find(
+        /** Finds budget line for smaller ID purpose. @param line Budget line. @returns Match flag. */ (
+          line,
+        ) => line.purposeId === smallerId,
+      )?.remainingVnd,
+    ).toBe(500_000);
+    expect(
+      summary.lines.find(
+        /** Finds budget line for larger ID purpose. @param line Budget line. @returns Match flag. */ (
+          line,
+        ) => line.purposeId === largerId,
+      )?.remainingVnd,
+    ).toBe(0);
+
+    // Restore XePay wallet: when account exists in store.xepayAccounts, updates balance and clears reconciliation immediately.
+    const xeAccount = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'TCB Restore Test',
+      openingBalanceVnd: 1_200_000,
+    });
+    const linkedRes = await fetch('/api/v1/xepay/links', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        accountId: xeAccount.id,
+        name: 'Ví XePay Khôi Phục',
+      }),
+    });
+    expect(linkedRes.status).toBe(200);
+    const linkedWallet = (await linkedRes.json()) as { id: string };
+
+    expect(
+      (
+        await fetch(
+          `/api/v1/ledger/source-wallets/${linkedWallet.id}/archive`,
+          { method: 'POST', headers },
+        )
+      ).status,
+    ).toBe(200);
+
+    // Mutate external XePay balance while archived to confirm restore syncs the latest balance.
+    const storedAccount = (
+      server.store as unknown as {
+        xepayAccounts: Map<string, { balanceVnd: number }>;
+      }
+    ).xepayAccounts.get(xeAccount.id);
+    expect(storedAccount).toBeDefined();
+    storedAccount!.balanceVnd = 1_450_000;
+
+    const restoreXePayRes = await fetch(
+      `/api/v1/ledger/source-wallets/${linkedWallet.id}/restore`,
+      { method: 'POST', headers, body: JSON.stringify({}) },
+    );
+    expect(restoreXePayRes.status).toBe(200);
+    const restoredXePay = (await restoreXePayRes.json()) as {
+      balanceVnd: number;
+      awaitingReconciliation: boolean;
+      excludeBalanceUntil: string | null;
+    };
+    expect(restoredXePay).toMatchObject({
+      balanceVnd: 1_450_000,
+      awaitingReconciliation: false,
+      excludeBalanceUntil: null,
+    });
+
+    // When the XePay account is missing from store.xepayAccounts, restore keeps reconciliation lock & excludeBalanceUntil.
+    expect(
+      (
+        await fetch(
+          `/api/v1/ledger/source-wallets/${linkedWallet.id}/archive`,
+          { method: 'POST', headers },
+        )
+      ).status,
+    ).toBe(200);
+    (
+      server.store as unknown as { xepayAccounts: Map<string, unknown> }
+    ).xepayAccounts.delete(xeAccount.id);
+
+    const restoreMissingXePayRes = await fetch(
+      `/api/v1/ledger/source-wallets/${linkedWallet.id}/restore`,
+      { method: 'POST', headers, body: JSON.stringify({}) },
+    );
+    expect(restoreMissingXePayRes.status).toBe(200);
+    const restoredMissingXePay = (await restoreMissingXePayRes.json()) as {
+      awaitingReconciliation: boolean;
+      excludeBalanceUntil: string | null;
+    };
+    expect(restoredMissingXePay.awaitingReconciliation).toBe(true);
+    expect(restoredMissingXePay.excludeBalanceUntil).toBeTruthy();
+    expect(keepWallet.id).toBeTruthy();
+  });
 });

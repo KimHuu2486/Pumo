@@ -139,6 +139,7 @@ const ledgerShape = z.object({
   period: periodSchema,
   periods: z.array(periodSchema).min(1),
   hitEntryCap: z.boolean().optional(),
+  oldestLoadedDate: dateSchema.optional(),
   periodBundles: z
     .array(
       z.object({
@@ -149,6 +150,7 @@ const ledgerShape = z.object({
             allocatedVnd: signed,
             spentVnd: nonnegative,
             remainingVnd: nonnegative,
+            truncatedSpentVnd: nonnegative,
           }),
         ),
       }),
