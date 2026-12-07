@@ -133,6 +133,12 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
         return (future[0].DueOn, removedIds);
     }
 
+    public Task<List<Guid>> ListPendingOccurrenceIdsAsync(Guid scheduleId, CancellationToken ct) =>
+        db.Occurrences
+            .Where(x => x.ScheduleId == scheduleId && !x.IsSkipped && x.TransactionId == null)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+
     public Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct)
     {
         db.Occurrences.Add(occurrence);

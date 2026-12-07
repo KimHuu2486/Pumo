@@ -294,6 +294,12 @@ public sealed class RecurringAndNotificationsTests
             return Task.FromResult((earliest, removedIds));
         }
 
+        public Task<List<Guid>> ListPendingOccurrenceIdsAsync(Guid scheduleId, CancellationToken ct) =>
+            Task.FromResult(Occurrences
+                .Where(x => x.ScheduleId == scheduleId && !x.IsSkipped && x.TransactionId == null)
+                .Select(x => x.Id)
+                .ToList());
+
         public Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct)
         {
             Occurrences.Add(occurrence);
@@ -1146,6 +1152,38 @@ public sealed class RecurringAndNotificationsTests
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => directLock.TryAcquireAsync("recurring-worker", cancelled.Token));
+    }
+
+    /// <summary>Verifies BUG-NEW-03: deleting a schedule resolves due notifications for retained today/overdue occurrences while pausing keeps them active.</summary>
+    [Fact]
+    public async Task SetStatusAsync_DeletedResolvesRetainedPendingNotifications_PausedKeepsTodayActive()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 3, 0, 0, TimeSpan.Zero));
+        var today = BusinessCalendar.Today(clock);
+        var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+        var recurringStore = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, recurringStore, clock, notifications);
+
+        var pausedScheduleId = await service.CreateAsync(userId, "Tạm dừng", 100_000, true, "daily", today, null, null);
+        var deletedScheduleId = await service.CreateAsync(userId, "Xóa hẳn", 100_000, true, "daily", today, null, null);
+        await service.GenerateAsync(userId);
+
+        var pausedTodayOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == pausedScheduleId && x.DueOn == today);
+        var deletedTodayOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == deletedScheduleId && x.DueOn == today);
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == pausedTodayOcc.Id).ConditionActive);
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == deletedTodayOcc.Id).ConditionActive);
+
+        await service.SetStatusAsync(userId, pausedScheduleId, "paused");
+        await service.SetStatusAsync(userId, deletedScheduleId, "deleted");
+
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == pausedTodayOcc.Id).ConditionActive);
+        Assert.False(notificationStore.Notifications.Single(x => x.TargetId == deletedTodayOcc.Id).ConditionActive);
+        Assert.All(
+            notificationStore.Notifications.Where(x => recurringStore.Occurrences.Where(o => o.ScheduleId == deletedScheduleId).Select(o => o.Id).Contains(x.TargetId ?? Guid.Empty)),
+            n => Assert.False(n.ConditionActive));
     }
 
     private sealed class UnconfiguredEmailSender : IEmailSender

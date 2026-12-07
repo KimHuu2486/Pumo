@@ -130,7 +130,7 @@ Khi Module A **cần dữ liệu ngay lập tức** hoặc **cần thực thi m�
 
   - `IPlanningCommandFacade`: Cho phép ghi nhận khoản chi trích từ mục tiêu tiết kiệm (`ApplyGoalExpenseInTransactionAsync`).
 
-  - `INotificationPublisher` (`NotificationService`): Cung cấp `PublishAsync`, `PublishBatchAsync` (xử lý trọn gói nhiều thông báo của cùng một `userId` trong một lần giữ khóa `AdvisoryLockNamespaces.Notification`) và `ResolveAsync` để tạo mới hoặc đóng thông báo ngay trong transaction hiện tại.
+  - `INotificationPublisher` (`NotificationService`): Cung cấp `PublishAsync`, `PublishBatchAsync` (xử lý trọn gói nhiều thông báo của cùng một `userId` trong một lần giữ khóa `AdvisoryLockNamespaces.Notification`), `ResolveAsync` và `ResolveManyAsync` (đóng hàng loạt thông báo theo danh sách `targetIds` trong một transaction và một lần giữ khóa) để tạo mới hoặc đóng thông báo ngay trong transaction hiện tại.
 
 ### 4.2. Giao tiếp qua Sự kiện trong cùng tiến trình (`InProcessIntegrationEventBus`)
 

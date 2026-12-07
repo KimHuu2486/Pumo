@@ -693,4 +693,77 @@ describe('WEB-BUG-05 occurrence reconciliation rules', /** Groups domain tests f
       )?.nextDueDate,
     ).toBe(futureDate);
   });
+
+  it('resolves due notifications for retained today occurrences when deleted while keeping paused active', /** Verifies BUG-NEW-03 in Sandbox recurring state. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    const today = base.demoNow.slice(0, 10);
+    let state = applyRecurring(base, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-pause-today',
+        name: 'Tạm dừng hôm nay',
+        kind: 'expense',
+        amount: 50_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: today,
+        nextDueDate: today,
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-delete-today',
+        name: 'Xóa hôm nay',
+        kind: 'expense',
+        amount: 50_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: today,
+        nextDueDate: today,
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    const pauseOcc = state.occurrences.find(
+      /** Finds occurrence on paused schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-pause-today',
+    )!;
+    const deleteOcc = state.occurrences.find(
+      /** Finds occurrence on deleted schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-delete-today',
+    )!;
+
+    state = applyRecurring(state, {
+      type: 'pauseSchedule',
+      scheduleId: 'sched-pause-today',
+    });
+    state = applyRecurring(state, {
+      type: 'deleteSchedule',
+      scheduleId: 'sched-delete-today',
+    });
+
+    expect(
+      state.notifications.find(
+        /** Finds notification for paused today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.referenceId === pauseOcc.id,
+      )?.conditionActive,
+    ).toBe(true);
+    expect(
+      state.notifications.find(
+        /** Finds notification for deleted today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.referenceId === deleteOcc.id,
+      )?.conditionActive,
+    ).toBe(false);
+  });
 });

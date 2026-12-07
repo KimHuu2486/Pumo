@@ -129,6 +129,16 @@ public sealed class NotificationService(
             await store.ResolveByTargetAsync(userId, targetType, targetId, token);
         }, ct: ct);
 
+    /// <inheritdoc />
+    public Task ResolveManyAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct = default) =>
+        targetIds.Count == 0
+            ? Task.CompletedTask
+            : unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Notification, token);
+                await store.ResolveByTargetsAsync(userId, targetType, targetIds, token);
+            }, ct: ct);
+
     /// <summary>Returns recent email-delivery statuses owned by the caller.</summary>
     public Task<List<EmailDeliverySummary>> DeliveriesAsync(Guid owner, CancellationToken ct = default) =>
         store.ListDeliveriesAsync(owner, ct);

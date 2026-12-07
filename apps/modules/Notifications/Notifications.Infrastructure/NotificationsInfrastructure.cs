@@ -206,6 +206,17 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
     public Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct) =>
         DeactivateAndCancelAsync(userId, x => x.TargetType == targetType && x.TargetId == targetId, ct);
 
+    public Task ResolveByTargetsAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct)
+    {
+        if (targetIds.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        var nullableIds = targetIds.Select(static id => (Guid?)id).ToArray();
+        return DeactivateAndCancelAsync(userId, x => x.TargetType == targetType && nullableIds.Contains(x.TargetId), ct);
+    }
+
     public Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct) =>
         db.Notifications.AsNoTracking()
             .Where(x => x.TargetType == targetType && x.ConditionActive)
