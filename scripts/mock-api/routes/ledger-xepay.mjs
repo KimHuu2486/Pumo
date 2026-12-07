@@ -57,10 +57,13 @@ function rebalanceAfterArchive(store, userId) {
   const user = store.bucket(userId);
   const period = findCurrentPeriod(store, userId);
   const summary = period ? computeBudgetSummary(store, userId, period) : null;
+  const today = store.todayDate();
   const plan =
-    user.upcomingBudgetPlan?.effectiveFrom <= store.todayDate()
+    user.upcomingBudgetPlan?.effectiveFrom <= today
       ? user.upcomingBudgetPlan
-      : user.budgetPlan;
+      : user.budgetPlan?.effectiveFrom <= today
+        ? user.budgetPlan
+        : null;
   const rules = new Map(
     (plan?.items ?? []).map(
       /** Indexes plan priority and stable position. @param item Plan rule. @param index Array position. @returns Indexed priority. */
@@ -593,25 +596,41 @@ export async function handleLedgerAndXePayRoutes(
       wallet.name = candidateName;
       wallet.archivedAt = null;
       if (wallet.provider) {
-        wallet.awaitingReconciliation = true;
-        if (wallet.provider === 'sepay') {
-          wallet.requiresManualDeltaConfirmation = true;
-          wallet.confirmedBaselineVnd ??= Math.max(0, wallet.balanceVnd);
+        const xePayAccount =
+          wallet.provider === 'xepay' && wallet.providerAccountId
+            ? store.xepayAccounts.get(wallet.providerAccountId)
+            : null;
+        if (xePayAccount) {
+          const movements = store.xepayMovements.get(xePayAccount.id) ?? [];
+          for (const movement of movements) {
+            applyBankMovement(store, auth.userId, wallet, movement);
+          }
+          wallet.balanceVnd = xePayAccount.balanceVnd;
+          wallet.balanceConfirmedAt = store.nowIso();
+          wallet.awaitingReconciliation = false;
+          wallet.excludeBalanceUntil = null;
+          store.resolveNotifications(auth.userId, 'source', wallet.id);
+        } else {
+          wallet.awaitingReconciliation = true;
+          if (wallet.provider === 'sepay') {
+            wallet.requiresManualDeltaConfirmation = true;
+            wallet.confirmedBaselineVnd ??= Math.max(0, wallet.balanceVnd);
+          }
+          const current = findCurrentPeriod(store, auth.userId);
+          const next = [...user.periods]
+            .filter(
+              /** Finds upcoming periods. @param period Budget period. @returns Whether future. */
+              (period) => period.startOn > store.todayDate(),
+            )
+            .sort(
+              /** Orders future periods. @param a First period. @param b Second period. @returns Chronological order. */
+              (a, b) => a.startOn.localeCompare(b.startOn),
+            )[0];
+          const boundary = current?.endOnExclusive ?? next?.startOn;
+          wallet.excludeBalanceUntil = boundary
+            ? `${boundary}T00:00:00+07:00`
+            : '9999-12-31T23:59:59Z';
         }
-        const current = findCurrentPeriod(store, auth.userId);
-        const next = [...user.periods]
-          .filter(
-            /** Finds upcoming periods. @param period Budget period. @returns Whether future. */
-            (period) => period.startOn > store.todayDate(),
-          )
-          .sort(
-            /** Orders future periods. @param a First period. @param b Second period. @returns Chronological order. */
-            (a, b) => a.startOn.localeCompare(b.startOn),
-          )[0];
-        const boundary = current?.endOnExclusive ?? next?.startOn;
-        wallet.excludeBalanceUntil = boundary
-          ? `${boundary}T00:00:00+07:00`
-          : '9999-12-31T23:59:59Z';
       }
       evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toWalletSummary(wallet));

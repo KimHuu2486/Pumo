@@ -390,21 +390,21 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
     });
   });
 
-  it('loads authoritative period BudgetSummary at the 5,000-entry cap for getLedgerBudget in API mode', /** Verifies B2: loadAssembledLedger flags hitEntryCap, loads periodBundles, and getLedgerBudget reads server spentVnd in API mode. @returns Promise settling after assertions. */ async () => {
+  it('loads at most one current-period BudgetSummary at the 5,000-entry cap with truncatedSpentVnd and skips historical periods', /** Verifies B2/Item 3: loadAssembledLedger avoids N+1 historical fetches, computes truncatedSpentVnd, and makes 0 requests when currentPeriod starts after oldestLoadedDate. @returns Promise settling after assertions. */ async () => {
     vi.spyOn(Date, 'now').mockReturnValue(
       Date.parse('2026-11-23T10:00:00+07:00'),
     );
     const recent = Array.from(
       { length: 5000 },
-      /** Generates one recent entry outside purpose spending. @param _unused Unused slot. @param index Entry index. @returns Ledger entry DTO. */ (
+      /** Generates 5,000 recent entries including one 200k food expense on 2026-11-20. @param _unused Unused slot. @param index Entry index. @returns Ledger entry DTO. */ (
         _unused,
         index,
       ): ApiLedgerEntryDto => ({
         id: `cap-tx-${index}`,
         sourceWalletId: 'src-cash',
-        purposeWalletId: null,
-        amountVnd: 1,
-        isExpense: false,
+        purposeWalletId: index === 0 ? 'pur-food' : null,
+        amountVnd: index === 0 ? 200_000 : 1,
+        isExpense: index === 0,
         occurredAt: '2026-11-20T05:00:00Z',
         note: '',
         providerEventId: null,
@@ -413,10 +413,11 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
         goalId: null,
       }),
     );
+    const summaryRequests: string[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(
-        /** Serves 5,000 recent entries and authoritative period budget summaries. @param input Requested URL. @returns JSON response. */ async (
+        /** Serves 5,000 recent entries, 3 periods (2 closed + 1 current) and authoritative current BudgetSummary. @param input Requested URL. @returns JSON response. */ async (
           input: RequestInfo | URL,
         ) => {
           const url = new URL(String(input), 'http://localhost');
@@ -455,6 +456,16 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
           } else if (url.pathname.endsWith('/periods')) {
             body = [
               {
+                id: 'p-closed-1',
+                startOn: '2026-09-01',
+                endOnExclusive: '2026-10-01',
+              },
+              {
+                id: 'p-closed-2',
+                startOn: '2026-10-01',
+                endOnExclusive: '2026-11-01',
+              },
+              {
                 id: 'p-open',
                 startOn: '2026-11-01',
                 endOnExclusive: '2026-12-01',
@@ -475,7 +486,8 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
                 automaticGrants: [],
               },
             ];
-          } else if (url.pathname.endsWith('/periods/p-open')) {
+          } else if (url.pathname.includes('/planning/periods/')) {
+            summaryRequests.push(url.pathname);
             body = {
               periodId: 'p-open',
               lines: [
@@ -497,6 +509,8 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
 
     const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
     expect(ledger.hitEntryCap).toBe(true);
+    expect(ledger.oldestLoadedDate).toBe('2026-11-20');
+    expect(summaryRequests).toEqual(['/api/v1/planning/periods/p-open']);
     expect(ledger.periodBundles).toEqual([
       {
         periodId: 'p-open',
@@ -506,11 +520,60 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
             allocatedVnd: 1_000_000,
             spentVnd: 850_000,
             remainingVnd: 150_000,
+            truncatedSpentVnd: 650_000,
           },
         ],
       },
     ]);
-    // In sandbox mode (apiMode === false in this unit test file), getLedgerBudget keeps local transaction summing (0).
-    expect(getLedgerBudget(ledger, 'pur-food', 'p-open').spent).toBe(0);
+    // In sandbox mode (apiMode === false in this unit test file), getLedgerBudget keeps local transaction summing (200k).
+    expect(getLedgerBudget(ledger, 'pur-food', 'p-open').spent).toBe(200_000);
+
+    // When currentPeriod starts AFTER oldestLoadedDate (e.g. 2026-11-21 > 2026-11-20), 0 BudgetSummary requests are sent.
+    summaryRequests.length = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves 5,000 entries back to 2026-11-20 while current period starts on 2026-11-21. @param input Requested URL. @returns JSON response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const url = new URL(String(input), 'http://localhost');
+          let body: unknown = [];
+          if (url.pathname.endsWith('/transactions')) {
+            const offset = Number(url.searchParams.get('offset'));
+            body =
+              url.searchParams.get('isClassified') === 'false'
+                ? []
+                : recent.slice(offset, offset + 200);
+          } else if (url.pathname.endsWith('/periods')) {
+            body = [
+              {
+                id: 'p-closed-old',
+                startOn: '2026-10-01',
+                endOnExclusive: '2026-11-01',
+              },
+              {
+                id: 'p-week-current',
+                startOn: '2026-11-21',
+                endOnExclusive: '2026-11-28',
+              },
+            ];
+          } else if (url.pathname.includes('/planning/periods/')) {
+            summaryRequests.push(url.pathname);
+          } else if (url.pathname.endsWith('/plan')) {
+            body = { plan: null };
+          }
+          return new Response(JSON.stringify(body), { status: 200 });
+        },
+      ),
+    );
+
+    const noSummaryLedger = await loadAssembledLedger(
+      'jwt-token',
+      TEST_ACCOUNT,
+    );
+    expect(noSummaryLedger.hitEntryCap).toBe(true);
+    expect(noSummaryLedger.oldestLoadedDate).toBe('2026-11-20');
+    expect(summaryRequests).toEqual([]);
+    expect(noSummaryLedger.periodBundles).toEqual([]);
   });
 });

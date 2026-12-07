@@ -258,8 +258,9 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
     expect(container.textContent).not.toContain('9.876.000');
   });
 
-  it('reads spentVnd from server periodBundles in API mode for closed periods and capped ledgers', /** Verifies B2 getLedgerBudget uses periodBundles when apiMode is enabled and period is closed or hitEntryCap is true. @returns No value. */ () => {
+  it('adds truncatedSpentVnd from server periodBundles in API mode for closed periods and capped ledgers', /** Verifies B2/Item 3 getLedgerBudget adds truncatedSpentVnd to loaded spending when apiMode is enabled and period is closed or hitEntryCap is true. @returns No value. */ () => {
     const base = createPhase2Ledger();
+    const baseFoodSpent = getLedgerBudget(base, 'purpose-food').spent;
     const closedState: LedgerState = {
       ...base,
       hitEntryCap: false,
@@ -293,6 +294,7 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
               allocatedVnd: 2_000_000,
               spentVnd: 1_750_000,
               remainingVnd: 250_000,
+              truncatedSpentVnd: 1_750_000,
             },
           ],
         },
@@ -307,6 +309,7 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
     expect(closedBudget.spent).toBe(1_750_000);
     expect(closedBudget.remaining).toBe(250_000);
 
+    const truncatedOpenSpent = 1_900_000 - baseFoodSpent;
     const cappedOpenState: LedgerState = {
       ...base,
       hitEntryCap: true,
@@ -319,6 +322,7 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
               allocatedVnd: 2_000_000,
               spentVnd: 1_900_000,
               remainingVnd: 100_000,
+              truncatedSpentVnd: truncatedOpenSpent,
             },
           ],
         },

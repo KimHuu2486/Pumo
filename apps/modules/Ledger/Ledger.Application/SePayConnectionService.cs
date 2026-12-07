@@ -276,7 +276,7 @@ public sealed class SePayConnectionService(
                 }
                 else
                 {
-                    needsRemoteReassert = current.UpdatedAt != snapshot.UpdatedAt;
+                    needsRemoteReassert = current.UpdatedAt != snapshot.UpdatedAt || current.WebhookSecret != snapshot.WebhookSecret;
                     current.ProtectedAccessToken = protectedAccess;
                     current.ProtectedRefreshToken = protectedRefresh;
 

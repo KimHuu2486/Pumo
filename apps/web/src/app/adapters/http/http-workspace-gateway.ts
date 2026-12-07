@@ -195,12 +195,15 @@ function hasFinancialHeadChanged(
       : dto.archivedAt
         ? 'archived'
         : 'active';
+    const expectedBalance = dto.provider
+      ? (dto.confirmedBalanceVnd ?? dto.balanceVnd)
+      : dto.balanceVnd;
     if (
       existing.status !== expectedStatus ||
       Boolean(existing.awaitingReconciliation) !== dto.awaitingReconciliation ||
       existing.name !== dto.name ||
       (existing.provider ?? null) !== dto.provider ||
-      getLedgerSourceBalance(current, existing.id) !== dto.balanceVnd
+      getLedgerSourceBalance(current, existing.id) !== expectedBalance
     ) {
       return true;
     }

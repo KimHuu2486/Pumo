@@ -1,7 +1,13 @@
 /** Purpose: Unify budget monitoring, allocation operations, savings goals and period plan configuration in one cohesive workspace. */
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FormEvent, JSX } from 'react';
-import { apiMode } from '../../app/data/api-client';
+import { LEDGER_RECENT_ENTRIES_CAP } from '../../app/adapters/http/ledger-api';
+import {
+  fetchBudgetSummary,
+  toTruncatedPeriodBundle,
+} from '../../app/adapters/http/planning-api';
+import { ApiError, apiMode } from '../../app/data/api-client';
+import { WorkspaceContext } from '../../app/workspace-context';
 import { budgetChip, getPaceRatio } from '../../app/domain/budget-pace';
 import {
   addCalendarDays,
@@ -94,6 +100,13 @@ export function PlanningWorkspace({
   initialAmount,
   onQuickAllocate,
 }: PlanningProps): JSX.Element {
+  const workspace = useContext(WorkspaceContext);
+  const token = workspace?.token ?? '';
+  const clearSession = workspace?.clearSession;
+  const [fetchedPeriodBundle, setFetchedPeriodBundle] = useState<{
+    key: string;
+    bundle: NonNullable<LedgerState['periodBundles']>[number] | null;
+  } | null>(null);
   const [mode, setMode] = useState<PlanningMode>(
     initialAction === 'transfer' ? 'transfer' : null,
   );
@@ -139,6 +152,104 @@ export function PlanningWorkspace({
     : viewedPeriod.processed === true
       ? { label: 'Đã cấp đầu kỳ', tone: '' }
       : { label: 'Chờ xử lý đầu kỳ', tone: 'phase2-badge--today' };
+  const hitEntryCap =
+    apiMode &&
+    (ledger.hitEntryCap === true ||
+      ledger.transactions.length >= LEDGER_RECENT_ENTRIES_CAP);
+  const oldestLoadedDate =
+    ledger.oldestLoadedDate ??
+    ledger.transactions.reduce<string | undefined>(
+      /** Finds the earliest loaded transaction date in YYYY-MM-DD. @param oldest Earliest date so far. @param tx Loaded transaction. @returns Updated earliest date. */ (
+        oldest,
+        tx,
+      ) => {
+        const day = tx.occurredAt.slice(0, 10);
+        return !oldest || day < oldest ? day : oldest;
+      },
+      undefined,
+    );
+  const hasAssembledBundle =
+    ledger.periodBundles?.some(
+      /** Checks whether the assembled ledger already holds a summary for the viewed period. @param item Period bundle. @returns Match flag. */ (
+        item,
+      ) => item.periodId === viewedPeriod.id,
+    ) ?? false;
+  const needsPeriodSummary =
+    section === 'budgets' &&
+    hitEntryCap &&
+    !!token &&
+    viewedPeriod.persisted === true &&
+    !hasAssembledBundle &&
+    Boolean(oldestLoadedDate && viewedPeriod.start <= oldestLoadedDate);
+  const periodRequestKey = `${viewedPeriod.id}:${ledger.revision}:${ledger.transactions.length}`;
+
+  useEffect(
+    /** Fetches one authoritative BudgetSummary when viewing a period that reaches or predates the 5,000-entry truncation cutoff.
+     * @returns Cleanup callback cancelling stale responses.
+     */
+    () => {
+      if (!needsPeriodSummary) {
+        return;
+      }
+      let cancelled = false;
+      fetchBudgetSummary(token, viewedPeriod.id)
+        .then(
+          /** Stores the truncated spending overlay for the viewed period when still active.
+           * @param serverSummary Authoritative server budget summary.
+           * @returns No value.
+           */
+          (serverSummary) => {
+            if (!cancelled) {
+              setFetchedPeriodBundle({
+                key: periodRequestKey,
+                bundle: toTruncatedPeriodBundle(
+                  serverSummary,
+                  ledger.transactions,
+                  viewedPeriod,
+                ),
+              });
+            }
+          },
+        )
+        .catch(
+          /** Clears session on 401 or retains local fallback totals when the period summary fails.
+           * @param failure Error raised by the summary request.
+           * @returns No value.
+           */
+          (failure: unknown) => {
+            if (failure instanceof ApiError && failure.status === 401) {
+              void clearSession?.(token);
+              return;
+            }
+            if (!cancelled) {
+              setFetchedPeriodBundle({ key: periodRequestKey, bundle: null });
+            }
+          },
+        );
+      return /** Marks the in-flight period summary request as cancelled. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [
+      needsPeriodSummary,
+      token,
+      clearSession,
+      viewedPeriod,
+      periodRequestKey,
+      ledger.transactions,
+    ],
+  );
+
+  const activeFetchedBundle =
+    fetchedPeriodBundle?.key === periodRequestKey
+      ? fetchedPeriodBundle.bundle
+      : null;
+  const viewedLedger = activeFetchedBundle
+    ? {
+        ...ledger,
+        periodBundles: [...(ledger.periodBundles ?? []), activeFetchedBundle],
+      }
+    : ledger;
   const [purposeId, setPurposeId] = useState(initialPurposeId ?? '');
   const focusedPurposeRef = useRef<HTMLElement | null>(null);
   const [operationId, setOperationId] = useState(
@@ -795,7 +906,7 @@ export function PlanningWorkspace({
             let totalLimit = 0;
             let totalRemaining = 0;
             for (const purpose of activePurposes) {
-              const b = getLedgerBudget(ledger, purpose.id, periodId);
+              const b = getLedgerBudget(viewedLedger, purpose.id, periodId);
               totalLimit += b.limit;
               totalRemaining += b.remaining;
             }
@@ -874,7 +985,7 @@ export function PlanningWorkspace({
                           purpose,
                         ) => {
                           const budget = getLedgerBudget(
-                            ledger,
+                            viewedLedger,
                             purpose.id,
                             periodId,
                           );

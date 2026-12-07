@@ -594,17 +594,13 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
     await page.getByRole('button', { name: 'Xác nhận gỡ liên kết' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // TC-097: Archive expected source wallet (Ngân hàng chính) AND pause suggested purpose wallet (Nhà ở), then reconcile "Tiền mạng Internet" using linked bank movement from Techcumbank Liên kết
+    // TC-097: Pause suggested purpose wallet (Nhà ở) BEFORE archiving expected source wallet (Ngân hàng chính) so unused Home budget is reclaimed before archive rebalance, then reconcile "Tiền mạng Internet" using linked bank movement from Techcumbank Liên kết
     await page.evaluate(
-      /** Archives main bank wallet and pauses Home purpose wallet to verify TC-097. @returns Promise settling after mutations. */ async () => {
+      /** Pauses Home purpose wallet then archives main bank wallet to verify TC-097 without triggering goal reserve reclaim. @returns Promise settling after mutations. */ async () => {
         const headers = {
           Authorization: `Bearer ${localStorage.getItem('pumo.api.token')}`,
           'Content-Type': 'application/json',
         };
-        await fetch(
-          '/api/v1/ledger/source-wallets/a1000000-0000-4000-8000-000000000002/archive',
-          { method: 'POST', headers },
-        );
         await fetch(
           '/api/v1/ledger/purpose-wallets/b1000000-0000-4000-8000-000000000002/status',
           {
@@ -612,6 +608,10 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
             headers,
             body: JSON.stringify({ isActive: false }),
           },
+        );
+        await fetch(
+          '/api/v1/ledger/source-wallets/a1000000-0000-4000-8000-000000000002/archive',
+          { method: 'POST', headers },
         );
       },
     );

@@ -68,6 +68,42 @@ public sealed class SePayOAuthTests
         if (!oauthFirst) Assert.False(await (Task<bool>)first);
     }
 
+    /// <summary>Re-asserts the remote webhook when a concurrent OAuth completion rotates the secret within the same timestamp.</summary>
+    [Fact]
+    public async Task CompleteOAuthAsync_SameUpdatedAtWithDifferentSecret_ReassertsRemoteWebhook()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var protector = new AesGcmTokenProtector("same-ts-race-key");
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var service = new SePayConnectionService(uow, store, clock, protector, oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        oauth.WebhookCalls.Clear();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        oauth.WebhookHook = async (_, _, _, ct) =>
+        {
+            Assert.False(uow.InTransaction);
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.SetResult();
+                await release.Task.WaitAsync(ct);
+            }
+            return "wh-same-ts";
+        };
+        // Keep clock frozen so both overlapping completions observe identical UpdatedAt while WebhookSecret differs.
+        var first = service.CompleteOAuthAsync(owner, "first", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await service.CompleteOAuthAsync(owner, "second", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        release.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(3, oauth.WebhookCalls.Count);
+        Assert.Equal(Assert.Single(store.Connections).WebhookSecret, oauth.WebhookCalls.Last().Secret);
+    }
+
     /// <summary>Rejects OAuth completion after disconnect with HTTP 409 and removes its newly created remote webhook.</summary>
     [Fact]
     public async Task OAuthCompletionAfterDisconnectReturnsConflictAndCleansUpWebhook()
