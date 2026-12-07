@@ -22,6 +22,7 @@ public interface IRecurringStore
 
     Task<(List<DateOnly> RetainedDates, List<Guid> ReplacedIds)> RemoveFuturePendingOccurrencesAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
     Task<(DateOnly? EarliestDue, List<Guid> RemovedIds)> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
+    Task<List<Guid>> ListPendingOccurrenceIdsAsync(Guid scheduleId, CancellationToken ct);
 
     Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct);
     Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct);
@@ -151,10 +152,7 @@ public sealed class RecurringService(
 
         var today = BusinessCalendar.Today(clock);
         var (retainedDates, replacedIds) = await store.RemoveFuturePendingOccurrencesAsync(id, today, ct);
-        foreach (var occurrenceId in replacedIds)
-        {
-            await notifications.ResolveAsync(userId, "occurrence", occurrenceId, ct);
-        }
+        await notifications.ResolveManyAsync(userId, "occurrence", replacedIds, ct);
 
         schedule.Revise(details);
         schedule.AdvanceDueDateToAtLeast(today);
@@ -249,10 +247,10 @@ public sealed class RecurringService(
             }
 
             var (earliestDue, removedIds) = await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token);
-            foreach (var occurrenceId in removedIds)
-            {
-                await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
-            }
+            IReadOnlyCollection<Guid> toResolve = requested == ScheduleStatus.Deleted
+                ? removedIds.Concat(await store.ListPendingOccurrenceIdsAsync(id, token)).Distinct().ToArray()
+                : removedIds;
+            await notifications.ResolveManyAsync(userId, "occurrence", toResolve, token);
 
             if (earliestDue is DateOnly dueOn)
             {

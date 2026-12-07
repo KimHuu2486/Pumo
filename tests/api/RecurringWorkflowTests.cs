@@ -1025,5 +1025,10 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
         await using var checkScope = services.CreateAsyncScope();
         var recurringService = checkScope.ServiceProvider.GetRequiredService<RecurringService>();
         Assert.DoesNotContain(userId, await recurringService.ListOwnersDueAsync());
+
+        await using var migrateHost = CreateApiFactory(b => b.UseSetting("Database:MigrateOnStartup", "true"));
+        using var migrateClient = migrateHost.CreateClient();
+        using var readyResp = await migrateClient.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, readyResp.StatusCode);
     }
 }

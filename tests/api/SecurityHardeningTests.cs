@@ -1209,6 +1209,7 @@ public sealed class SecurityHardeningTests
                 services.RemoveAll<IHostedService>();
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
                 services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<Pumo.Ledger.ILedgerStore>(new SePayOAuthTests.StubLedgerStore()));
                 services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
                 services.PostConfigure<JwtBearerOptions>(
                     JwtBearerDefaults.AuthenticationScheme,
@@ -1342,7 +1343,9 @@ public sealed class SecurityHardeningTests
             Assert.Equal("Quá nhiều yêu cầu", blockedProblem.GetProperty("title").GetString());
         }
 
-        Assert.Equal(sessionChecksBefore429, store.IsSessionActiveCalls);
+        // Only the 5 throttled OnRejected audit candidates verify active session liveness; the other 17 rejections skip DB completely.
+        var sessionChecksAfter429 = store.IsSessionActiveCalls;
+        Assert.Equal(sessionChecksBefore429 + 5, sessionChecksAfter429);
         // Issue #147 (Item 2): OnRejected throttles 429 DB logging per sub at MaxLoggedRejectionsPerMinute (5) while still crossing threshold 3 to create a ModAlert
         Assert.Equal(5, store.UserActivities.Count(a => a.AccountId == userA.Id && a.Event == UserActivityEvents.RateLimited));
         var userARateAlert = Assert.Single(store.ModAlerts, a => a.AccountId == userA.Id && a.Kind == ModAlertCodes.RateLimitExceeded);
@@ -1384,7 +1387,7 @@ public sealed class SecurityHardeningTests
         }
 
         var sessionChecksAfterSpecialized = store.IsSessionActiveCalls;
-        Assert.Equal(sessionChecksBefore429 + 4, sessionChecksAfterSpecialized);
+        Assert.Equal(sessionChecksAfter429 + 4, sessionChecksAfterSpecialized);
 
         // R2-BE-10: Moderator routes (/api/v1/mod/*) also enforce per-sub "authenticated-api" rate limiting
         for (var i = 0; i < 7; i++)
@@ -1419,6 +1422,147 @@ public sealed class SecurityHardeningTests
         using var userBAllowed = await SendAsAsync(jwtB, HttpMethod.Get, "/api/v1/ledger/report?startOn=2026-11-30&endOnExclusive=2026-11-01");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, userBAllowed.StatusCode);
         Assert.Equal(sessionChecksAfterMod7 + 1, store.IsSessionActiveCalls);
+
+        // Revoking sessionB prevents replayed logged-out JWTs from recording rate_limited or poisoning ModAlert
+        await store.RevokeSessionsAsync(userB.Id, sessionB.Id, clock.GetUtcNow(), CancellationToken.None);
+        for (var i = 0; i < 10; i++)
+        {
+            using var revokedHit = await SendAsAsync(jwtB, HttpMethod.Get, "/api/v1/notifications");
+            Assert.True(revokedHit.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests);
+        }
+
+        Assert.DoesNotContain(store.UserActivities, a => a.AccountId == userB.Id && a.Event == UserActivityEvents.RateLimited);
+        Assert.DoesNotContain(store.ModAlerts, a => a.AccountId == userB.Id);
+    }
+
+    /// <summary>Verifies IPv6 /48 grouping, anonymous-vs-sub bucket isolation, per-IP webhook userId cap, and transaction-pooler worker guard.</summary>
+    [Fact]
+    public async Task RateLimiterBucketIsolation_EnforcesIpv6Slash48_AnonIsolation_WebhookPerIpCap_AndPoolerWorkerGuard()
+    {
+        var store = new InMemoryIdentityStore();
+        var hasher = new SpyPasswordHasher();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var user = new Account
+        {
+            Id = Guid.NewGuid(),
+            Email = "iso-user@pumo.vn",
+            Name = "Isolation User",
+            PasswordHash = hasher.Hash("PassIso!2026")
+        };
+        store.Accounts.Add(user);
+
+        using var uow = new InMemoryUnitOfWork();
+        var session = (await new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher)
+            .LoginAsync("iso-user@pumo.vn", "PassIso!2026", moderator: false))!;
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Port=5432;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+            builder.UseSetting("Security:AuthRateLimitPerMinute", "1");
+            builder.UseSetting("Security:PumiRateLimitPerMinute", "1");
+            builder.UseSetting("Security:SePayWebhookRateLimitPerMinute", "1");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+                services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<Pumo.Ledger.ILedgerStore>(new SePayOAuthTests.StubLedgerStore()));
+                services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+                services.PostConfigure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
+            });
+        });
+
+        var jwt = SignTestJwt(session, factory.Services.GetRequiredService<SymmetricSecurityKey>());
+        using var client = factory.CreateClient();
+
+        // 1. IPv6 /48 grouping on "auth" prevents exhausting 10k buckets via /64 rotation inside one /48 block
+        static async Task<HttpResponseMessage> PostGoogleFromIpAsync(HttpClient http, string ip)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/google")
+            {
+                Content = JsonContent.Create(new { credential = "invalid" })
+            };
+            req.Headers.Add("X-Forwarded-For", ip);
+            return await http.SendAsync(req);
+        }
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleFromIpAsync(client, "2001:db8:abcd:0001::1")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostGoogleFromIpAsync(client, "2001:db8:abcd:ffff::99")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostGoogleFromIpAsync(client, "2001:db8:abce:0001::1")).StatusCode);
+
+        // 2. 2,100 anonymous IP floods on "pumi-ai" cannot push an authenticated User JWT into overflow
+        for (var i = 0; i < 2_100; i++)
+        {
+            using var anonReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/pumi/assistant/query")
+            {
+                Content = JsonContent.Create(new { text = "test" })
+            };
+            anonReq.Headers.Add("X-Forwarded-For", $"198.18.{i / 250}.{(i % 250) + 1}");
+            using var anonResp = await client.SendAsync(anonReq);
+            Assert.True(anonResp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests);
+        }
+
+        using (var authedPumi = new HttpRequestMessage(HttpMethod.Post, "/api/v1/pumi/assistant/query")
+        {
+            Content = JsonContent.Create(new { query = "" })
+        })
+        {
+            authedPumi.Headers.Authorization = new("Bearer", jwt);
+            using var authedResp = await client.SendAsync(authedPumi);
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, authedResp.StatusCode);
+        }
+
+        // 3. Single-IP random-userId flood on sepay-webhook hits per-IP userId cap (512) without affecting another SePay IP
+        for (var i = 0; i < 520; i++)
+        {
+            using var hookReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sepay/webhook/{Guid.NewGuid()}")
+            {
+                Content = JsonContent.Create(new { id = i })
+            };
+            hookReq.Headers.Add("X-Forwarded-For", "198.51.100.200");
+            hookReq.Headers.Authorization = new("Apikey", "fake-webhook-key");
+            using var hookResp = await client.SendAsync(hookReq);
+            if (i < 513)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, hookResp.StatusCode);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.TooManyRequests, hookResp.StatusCode);
+            }
+        }
+
+        using (var cleanSePayHook = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sepay/webhook/{Guid.NewGuid()}")
+        {
+            Content = JsonContent.Create(new { id = 999 })
+        })
+        {
+            cleanSePayHook.Headers.Add("X-Forwarded-For", "203.0.113.55");
+            cleanSePayHook.Headers.Authorization = new("Apikey", "fake-webhook-key");
+            using var cleanResp = await client.SendAsync(cleanSePayHook);
+            Assert.Equal(HttpStatusCode.Unauthorized, cleanResp.StatusCode);
+        }
+
+        // 4. Non-Development host with LeaderPeriodicWorker must fail fast on port 6543 without PumoDirect even when MigrateOnStartup=false
+        await using var poolerFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("HOST", "127.0.0.1");
+            builder.UseSetting("PORT", "3001");
+            builder.UseSetting("ConnectionStrings:Pumo", "postgresql://postgres.abcd:secret@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require");
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+        });
+
+        var poolerEx = Assert.Throws<InvalidOperationException>(() => poolerFactory.CreateClient());
+        Assert.Contains("ConnectionStrings:PumoDirect", poolerEx.Message, StringComparison.Ordinal);
     }
 
     private sealed class StubGoogleTokenVerifier(Dictionary<string, GoogleIdentityPayload> tokens) : IGoogleTokenVerifier
@@ -1482,6 +1626,7 @@ public sealed class SecurityHardeningTests
                 services.RemoveAll<IHostedService>();
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
                 services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<Pumo.Ledger.ILedgerStore>(new SePayOAuthTests.StubLedgerStore()));
                 services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
                 services.Replace(ServiceDescriptor.Singleton<IPasswordHasherPort>(hasher));
                 services.Replace(ServiceDescriptor.Singleton<IGoogleTokenVerifier>(verifier));

@@ -325,7 +325,14 @@ export function refreshPlanningNotifications(
                 occurrence,
               ) =>
                 occurrence.id === item.referenceId &&
-                occurrence.status === 'pending',
+                occurrence.status === 'pending' &&
+                !ledger.schedules.some(
+                  /** Check deleted schedule. @param schedule Schedule record. @returns True when parent schedule is deleted. */ (
+                    schedule,
+                  ) =>
+                    schedule.id === occurrence.scheduleId &&
+                    schedule.status === 'deleted',
+                ),
             ),
           }
         : item.type === 'budget'

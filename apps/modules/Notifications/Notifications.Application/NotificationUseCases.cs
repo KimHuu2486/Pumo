@@ -129,6 +129,16 @@ public sealed class NotificationService(
             await store.ResolveByTargetAsync(userId, targetType, targetId, token);
         }, ct: ct);
 
+    /// <inheritdoc />
+    public Task ResolveManyAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct = default) =>
+        targetIds.Count == 0
+            ? Task.CompletedTask
+            : unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Notification, token);
+                await store.ResolveByTargetsAsync(userId, targetType, targetIds, token);
+            }, ct: ct);
+
     /// <summary>Returns recent email-delivery statuses owned by the caller.</summary>
     public Task<List<EmailDeliverySummary>> DeliveriesAsync(Guid owner, CancellationToken ct = default) =>
         store.ListDeliveriesAsync(owner, ct);
@@ -290,24 +300,6 @@ public sealed class UnclassifiedDigestProcessor(
         foreach (var owner in owners)
         {
             await ProcessOwnerAsync(owner, ct);
-        }
-    }
-}
-
-/// <summary>
-/// Coalesced integration event handler resolving active unclassified digest alerts immediately when pending entries drop to zero.
-/// </summary>
-public sealed class UnclassifiedNotificationEventHandler(
-    ILedgerQueryFacade ledgerQueries,
-    INotificationPublisher notifications)
-    : IIntegrationEventHandler<FinancialStateChangedEvent>
-{
-    /// <inheritdoc />
-    public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
-    {
-        if (await ledgerQueries.CountUnclassifiedEntriesAsync(integrationEvent.UserId, ct) <= 0)
-        {
-            await notifications.ResolveAsync(integrationEvent.UserId, "unclassified", integrationEvent.UserId, ct);
         }
     }
 }

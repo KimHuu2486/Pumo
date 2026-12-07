@@ -892,11 +892,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         throw new Error('Vui lòng đăng nhập.');
       }
 
+      const isNotificationReadOnly =
+        command.type === 'markNotificationRead' ||
+        command.type === 'markAllNotificationsRead';
+
       try {
-        if (
-          command.type === 'markNotificationRead' ||
-          command.type === 'markAllNotificationsRead'
-        ) {
+        if (isNotificationReadOnly) {
           await markNotificationsRead(
             current.token,
             command.type === 'markNotificationRead'
@@ -923,10 +924,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       }
 
       try {
-        const nextLedger = await loadAssembledLedger(
-          current.token,
-          current.account,
-        );
+        const nextLedger = isNotificationReadOnly
+          ? {
+              ...current.ledger,
+              notifications: await fetchNotifications(current.token),
+            }
+          : await loadAssembledLedger(current.token, current.account);
         return {
           ...current,
           ledger: nextLedger,
