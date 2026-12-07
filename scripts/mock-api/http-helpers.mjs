@@ -179,7 +179,12 @@ export function validateOptionalSourceType(value) {
  * @returns Validated positive integer amount.
  */
 export function requirePositiveVnd(value, field = 'amountVnd') {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value <= 0 ||
+    value > 1_000_000_000_000_000
+  ) {
     throw validationError(field, 'Số tiền phải là số nguyên dương.');
   }
   return value;

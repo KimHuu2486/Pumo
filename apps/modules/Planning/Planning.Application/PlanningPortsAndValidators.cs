@@ -18,6 +18,8 @@ public interface IPlanningStore
     Task<List<PeriodSummary>> ListOpenPeriodsAsync(Guid userId, DateOnly today, CancellationToken ct);
     Task<PeriodSummary?> FindPeriodAsync(Guid userId, Guid periodId, CancellationToken ct);
 
+    /// <summary>Lists distinct allocated purpose identifiers across the supplied owned periods in one query.</summary>
+    Task<List<(Guid PeriodId, Guid PurposeId)>> ListAllocationPurposeIdsByPeriodsAsync(IReadOnlyCollection<Guid> periodIds, CancellationToken ct);
     Task<List<AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct);
     Task<List<AutomaticGrantSummary>> ListAutomaticGrantsAsync(Guid periodId, CancellationToken ct);
     Task<List<PeriodAllocationsBundle>> ListPeriodBundlesAsync(Guid userId, CancellationToken ct);

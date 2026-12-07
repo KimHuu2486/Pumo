@@ -8,11 +8,7 @@ import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import { useWorkspace } from '../../app/use-workspace';
 import { Field } from '../../components/FormField';
 import { useSePayOAuth } from './hooks/useSePayOAuth';
-import {
-  failureMessage,
-  mapProviderAccount,
-  parseInitialLinkBalance,
-} from './wallet-helpers';
+import { mapProviderAccount, parseInitialLinkBalance } from './wallet-helpers';
 import {
   type LinkAccountOption,
   type Wallet,
@@ -33,6 +29,8 @@ export function LinkForm({
 }: WorkflowProps & { wallet?: Wallet }): JSX.Element {
   const { token, refreshAfterWrite } = useWorkspace();
   const {
+    providerRequestSeqRef,
+    handleFailure,
     provider,
     sePayStatus,
     accounts,
@@ -69,6 +67,7 @@ export function LinkForm({
    */
   async function openAccount(): Promise<void> {
     if (opening) return;
+    const requestSeq = ++providerRequestSeqRef.current;
     setOpening(true);
     setError('');
     try {
@@ -84,6 +83,7 @@ export function LinkForm({
         name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
         openingBalanceVnd: 0,
       });
+      if (requestSeq !== providerRequestSeqRef.current) return;
       setAccounts(
         /** Appends the newly opened XePay account option. @param current Existing options. @returns Updated options. */ (
           current,
@@ -91,7 +91,7 @@ export function LinkForm({
       );
       setAccountId(row.id);
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure, requestSeq);
     } finally {
       setOpening(false);
     }
@@ -147,7 +147,7 @@ export function LinkForm({
         operationId: crypto.randomUUID(),
       });
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure);
     }
   }
 

@@ -24,7 +24,7 @@ export function hasValidManualTarget(isExpense, purposeWalletId, goalId) {
   return !purposeWalletId && !goalId;
 }
 
-/** Validates and normalizes an entry occurrence timestamp without allowing future dates.
+/** Validates transaction time against the .NET lower bound and five-minute clock tolerance.
  * @param store Mock API store.
  * @param rawValue Raw ISO timestamp string.
  * @returns Normalized UTC+7 ISO timestamp string.
@@ -34,14 +34,32 @@ export function normalizeOccurredAt(store, rawValue) {
     throw validationError('occurredAt', 'Thời gian giao dịch không hợp lệ.');
   }
   const parsedMs = Date.parse(rawValue);
-  const occurredDate = toVietnamIso(parsedMs).slice(0, 10);
-  if (occurredDate > store.todayDate()) {
+  if (
+    parsedMs < Date.parse('1900-01-01T00:00:00Z') ||
+    parsedMs > store.nowMs() + 5 * 60000
+  ) {
     throw validationError(
       'occurredAt',
-      'Không thể ghi giao dịch cho ngày trong tương lai.',
+      'Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.',
     );
   }
   return toVietnamIso(parsedMs);
+}
+
+/** Charges successful manual entry creation, including both transfer legs and deleted history.
+ * @param store Mock API clock and state.
+ * @param userId Owner account ID.
+ * @param requested Number of new manual ledger rows.
+ * @returns Nothing; throws before mutation when the daily cap would be exceeded.
+ */
+export function chargeManualQuota(store, userId, requested) {
+  const counts = store.bucket(userId).dailyManualCounts;
+  const today = store.todayDate();
+  const used = counts.get(today) ?? 0;
+  if (used > 200 - requested) {
+    throw domainError('Đã đạt hạn mức 200 giao dịch thủ công mỗi ngày.');
+  }
+  counts.set(today, used + requested);
 }
 
 /** Validates an optional transaction note string.
@@ -107,7 +125,10 @@ export function recordManualOrGoalEntry(store, userId, input) {
   }
 
   const delta = input.isExpense ? -amountVnd : amountVnd;
-  if (wallet.balanceVnd + delta < 0) {
+  if (
+    wallet.balanceVnd + delta < 0 ||
+    wallet.balanceVnd + delta > 1_000_000_000_000_000
+  ) {
     throw domainError('Số dư sau giao dịch không hợp lệ.');
   }
 
@@ -136,6 +157,7 @@ export function recordManualOrGoalEntry(store, userId, input) {
     }
   }
 
+  chargeManualQuota(store, userId, 1);
   wallet.balanceVnd += delta;
   const entry = {
     id: crypto.randomUUID(),

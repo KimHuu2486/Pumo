@@ -8,12 +8,14 @@ import {
 } from '../../models/index';
 import {
   fetchAllLedgerEntries,
+  LEDGER_RECENT_ENTRIES_CAP,
   fetchPurposeWallets,
   fetchSourceWallets,
 } from './ledger-api';
 import { fetchNotifications } from './notifications-api';
 import {
   fetchBudgetPlan,
+  fetchBudgetSummary,
   fetchGoals,
   fetchPeriodBundles,
   fetchPeriods,
@@ -147,6 +149,16 @@ export async function loadAssembledLedger(
     fetchNotifications(token),
   ]);
 
+  state.hitEntryCap = recentEntries.length >= LEDGER_RECENT_ENTRIES_CAP;
+  state.periodBundles = state.hitEntryCap
+    ? await Promise.all(
+        periods.map(
+          /** Loads a required authoritative summary when local history hits the 5,000-entry cap. @param period Persisted period. @returns Complete budget lines. */
+          (period) => fetchBudgetSummary(token, period.id),
+        ),
+      )
+    : [];
+
   // R2-WEB-02 (#136): union both queries by ID before projecting balances and history.
   const entries = [
     ...new Map(
@@ -214,7 +226,9 @@ export async function loadAssembledLedger(
       sourceType: source.sourceType,
       color: source.color,
       icon: source.icon,
-      linkedBalance: source.provider ? source.balanceVnd : undefined,
+      linkedBalance: source.provider
+        ? (source.confirmedBalanceVnd ?? source.balanceVnd)
+        : undefined,
       awaitingReconciliation: source.awaitingReconciliation,
       balanceConfirmedAt: source.balanceConfirmedAt
         ? formatLocalTime(source.balanceConfirmedAt)

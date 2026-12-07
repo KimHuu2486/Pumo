@@ -1,0 +1,331 @@
+/**
+ * Purpose: Verify ReportsPage prevents rendering stale KPI/donut totals across date range switches and getLedgerBudget reads server BudgetSummary in API mode.
+ * @vitest-environment happy-dom
+ */
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiSpendingGroupDto } from '../../app/adapters/http/ledger-api';
+import { createPhase2Ledger } from '../../app/data/phase2-fixture';
+import type { LedgerState, LedgerTransaction } from '../../app/models/index';
+import {
+  WorkspaceContext,
+  type WorkspaceContextValue,
+} from '../../app/workspace-context';
+
+const fetchLedgerReportMock = vi.fn();
+
+vi.mock(
+  '../../app/data/api-client',
+  /** Enables apiMode while preserving ApiError and clock helpers. @returns Mock api-client module. */ async () => {
+    const actual = await vi.importActual<
+      typeof import('../../app/data/api-client')
+    >('../../app/data/api-client');
+    return {
+      ...actual,
+      apiMode: true,
+    };
+  },
+);
+
+vi.mock(
+  '../../app/adapters/http/ledger-api',
+  /** Redirects fetchLedgerReport to a controllable spy. @returns Mock ledger-api module. */ async () => {
+    const actual = await vi.importActual<
+      typeof import('../../app/adapters/http/ledger-api')
+    >('../../app/adapters/http/ledger-api');
+    return {
+      ...actual,
+      fetchLedgerReport:
+        /** Forwards report requests to mock spy. @param args Call arguments. @returns Mock report groups. */ (
+          ...args: unknown[]
+        ) => fetchLedgerReportMock(...args),
+    };
+  },
+);
+
+import { getLedgerBudget } from '../../app/domain/phase2-selectors';
+import { ReportsPage } from './ReportsPage';
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** Builds a ledger snapshot that hits the 5,000-entry pagination cap.
+ * @returns Capped LedgerState fixture.
+ */
+function buildCappedLedger(): LedgerState {
+  const base = createPhase2Ledger();
+  const filler: LedgerTransaction[] = Array.from(
+    { length: 5000 },
+    /** Builds one filler transaction. @param _unused Unused slot. @param idx Entry index. @returns Ledger transaction. */ (
+      _unused,
+      idx,
+    ) => ({
+      id: `cap-${idx}`,
+      amount: 1_000,
+      type: 'expense',
+      sourceId: 'source-cash',
+      purposeId: 'purpose-food',
+      occurredAt: '2026-11-10T09:00:00+07:00',
+      note: '',
+      sequence: idx + 1,
+      origin: 'manual',
+      classification: 'confirmed',
+      internal: false,
+    }),
+  );
+  return {
+    ...base,
+    hitEntryCap: true,
+    transactions: filler,
+  };
+}
+
+/** Creates a minimal WorkspaceContextValue stub for ReportsPage tests.
+ * @param clearSession Spy invoked on 401 session invalidation.
+ * @returns WorkspaceContextValue stub.
+ */
+function buildWorkspaceValue(
+  clearSession: (rejectedToken?: string) => Promise<void>,
+): WorkspaceContextValue {
+  return {
+    state: null,
+    account: null,
+    ledger: null,
+    token: 'jwt-reports-page',
+    loading: false,
+    error: '',
+    errorPhase: '',
+    stale: false,
+    staleMessage: '',
+    pendingRecovery: null,
+    migrationRaw: null,
+    reload: /** No-op reload stub. @returns Resolved promise. */ async () =>
+      undefined,
+    refreshAfterWrite:
+      /** No-op refresh stub. @returns Resolved promise. */ async () =>
+        undefined,
+    clearSession,
+    upgrade: /** No-op upgrade stub. @returns Resolved promise. */ async () =>
+      undefined,
+    dispatchAccount:
+      /** Rejects unexpected account dispatch. @returns Never resolves. */ async () => {
+        throw new Error('Unexpected');
+      },
+    dispatchFinance:
+      /** Rejects unexpected finance dispatch. @returns Never resolves. */ async () => {
+        throw new Error('Unexpected');
+      },
+    dispatchRecurring:
+      /** No-op recurring stub. @returns Resolved promise. */ async () =>
+        undefined,
+    recordQuickExpense:
+      /** Rejects unexpected quick expense. @returns Never resolves. */ async () => {
+        throw new Error('Unexpected');
+      },
+    recordQuickAllocation:
+      /** Rejects unexpected quick allocation. @returns Never resolves. */ async () => {
+        throw new Error('Unexpected');
+      },
+    reset: /** No-op reset stub. @returns Resolved promise. */ async () =>
+      undefined,
+  };
+}
+
+describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 report range race safety and API budget summary selection. @returns No value. */ () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(
+    /** Creates an isolated DOM mount container before each test. @returns No value. */ () => {
+      vi.clearAllMocks();
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+    },
+  );
+
+  afterEach(
+    /** Unmounts React root and cleans up DOM container after each test. @returns No value. */ () => {
+      act(
+        /** Unmounts rendered ReportsPage tree. @returns No value. */ () => {
+          root.unmount();
+        },
+      );
+      container.remove();
+    },
+  );
+
+  it('does not render previous-range KPI or donut totals while a newly selected date range is still loading', /** Verifies B2: switching from/to hides stale serverGroups and ignores late responses from the previous range. @returns Promise settling after assertions. */ async () => {
+    const ledger = buildCappedLedger();
+    const clearSession = vi.fn(
+      /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+        undefined,
+    );
+
+    let resolveRange2!: (groups: ApiSpendingGroupDto[]) => void;
+    fetchLedgerReportMock
+      .mockResolvedValueOnce([
+        {
+          purposeWalletId: null,
+          goalId: null,
+          isExpense: false,
+          totalVnd: 9_876_000,
+        },
+        {
+          purposeWalletId: 'purpose-food',
+          goalId: null,
+          isExpense: true,
+          totalVnd: 4_321_000,
+        },
+      ])
+      .mockImplementationOnce(
+        /** Returns a deferred promise for the second date range. @returns Pending report groups promise. */ () =>
+          new Promise<ApiSpendingGroupDto[]>(
+            /** Captures resolver for the second date range. @param resolve Promise resolver. @returns No value. */ (
+              resolve,
+            ) => {
+              resolveRange2 = resolve;
+            },
+          ),
+      );
+
+    await act(
+      /** Renders initial date range and waits for its server totals to resolve. @returns Promise settling after render. */ async () => {
+        root.render(
+          <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+            <ReportsPage
+              state={ledger}
+              query={new URLSearchParams('from=2026-11-01&to=2026-11-11')}
+              phase2
+            />
+          </WorkspaceContext>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      },
+    );
+
+    expect(container.textContent).toContain('9.876.000');
+    expect(container.textContent).toContain('4.321.000');
+
+    // Switch to a second date range while its server request is still pending.
+    await act(
+      /** Re-renders ReportsPage with a new date range while request 2 is still in flight. @returns Promise settling after render. */ async () => {
+        root.render(
+          <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+            <ReportsPage
+              state={ledger}
+              query={new URLSearchParams('from=2026-11-05&to=2026-11-10')}
+              phase2
+            />
+          </WorkspaceContext>,
+        );
+        await Promise.resolve();
+      },
+    );
+
+    expect(container.textContent).toContain('Đang tải báo cáo');
+    expect(container.textContent).not.toContain('9.876.000');
+    expect(container.textContent).not.toContain('4.321.000');
+    expect(container.querySelector('.report-charts')).toBeNull();
+
+    // Resolve the second range request and confirm new KPI/donut totals render.
+    await act(
+      /** Resolves the pending second-range request and flushes React updates. @returns Promise settling after render. */ async () => {
+        resolveRange2([
+          {
+            purposeWalletId: null,
+            goalId: null,
+            isExpense: false,
+            totalVnd: 1_234_000,
+          },
+          {
+            purposeWalletId: 'purpose-food',
+            goalId: null,
+            isExpense: true,
+            totalVnd: 654_000,
+          },
+        ]);
+        await Promise.resolve();
+        await Promise.resolve();
+      },
+    );
+
+    expect(container.textContent).toContain('1.234.000');
+    expect(container.textContent).toContain('654.000');
+    expect(container.textContent).not.toContain('9.876.000');
+  });
+
+  it('reads spentVnd from server periodBundles in API mode for closed periods and capped ledgers', /** Verifies B2 getLedgerBudget uses periodBundles when apiMode is enabled and period is closed or hitEntryCap is true. @returns No value. */ () => {
+    const base = createPhase2Ledger();
+    const closedState: LedgerState = {
+      ...base,
+      hitEntryCap: false,
+      periods: [
+        ...base.periods,
+        {
+          id: 'period-closed',
+          start: '2026-10-01',
+          end: '2026-10-31',
+          processed: true,
+          closed: true,
+        },
+      ],
+      allocations: [
+        ...base.allocations,
+        {
+          id: 'alloc-closed',
+          purposeId: 'purpose-food',
+          amount: 2_000_000,
+          kind: 'initial',
+          periodId: 'period-closed',
+          createdAt: '2026-10-01T00:00:00+07:00',
+        },
+      ],
+      periodBundles: [
+        {
+          periodId: 'period-closed',
+          lines: [
+            {
+              purposeId: 'purpose-food',
+              allocatedVnd: 2_000_000,
+              spentVnd: 1_750_000,
+              remainingVnd: 250_000,
+            },
+          ],
+        },
+      ],
+    };
+
+    const closedBudget = getLedgerBudget(
+      closedState,
+      'purpose-food',
+      'period-closed',
+    );
+    expect(closedBudget.spent).toBe(1_750_000);
+    expect(closedBudget.remaining).toBe(250_000);
+
+    const cappedOpenState: LedgerState = {
+      ...base,
+      hitEntryCap: true,
+      periodBundles: [
+        {
+          periodId: base.period.id,
+          lines: [
+            {
+              purposeId: 'purpose-food',
+              allocatedVnd: 2_000_000,
+              spentVnd: 1_900_000,
+              remainingVnd: 100_000,
+            },
+          ],
+        },
+      ],
+    };
+    expect(getLedgerBudget(cappedOpenState, 'purpose-food').spent).toBe(
+      1_900_000,
+    );
+  });
+});

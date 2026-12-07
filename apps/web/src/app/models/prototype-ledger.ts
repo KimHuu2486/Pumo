@@ -138,6 +138,22 @@ const ledgerShape = z.object({
   demoNow: timestamp,
   period: periodSchema,
   periods: z.array(periodSchema).min(1),
+  hitEntryCap: z.boolean().optional(),
+  periodBundles: z
+    .array(
+      z.object({
+        periodId: id,
+        lines: z.array(
+          z.object({
+            purposeId: id,
+            allocatedVnd: signed,
+            spentVnd: nonnegative,
+            remainingVnd: nonnegative,
+          }),
+        ),
+      }),
+    )
+    .optional(),
   sources: z.array(ledgerSourceSchema),
   purposes: z.array(ledgerPurposeSchema),
   transactions: z.array(ledgerTransactionSchema),

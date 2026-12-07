@@ -12,6 +12,7 @@ export interface ApiSourceWalletDto {
   id: string;
   name: string;
   balanceVnd: number;
+  confirmedBalanceVnd?: number | null;
   awaitingReconciliation: boolean;
   balanceConfirmedAt: string | null;
   archivedAt?: string | null;

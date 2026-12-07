@@ -112,6 +112,7 @@ function createMemoryStorage(): Storage {
 describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration', /** Groups real-HTTP contract tests against the mock server over localhost TCP. @returns No value. */ () => {
   const nativeFetch = globalThis.fetch.bind(globalThis);
   let server: MockApiServerInstance;
+  let mockNowMs = Date.parse('2026-11-23T10:00:00+07:00');
 
   /** Calls a /__mock/* control endpoint on the running mock server.
    * @param path Control route path.
@@ -124,6 +125,17 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     method = 'POST',
     body?: unknown,
   ): Promise<T> {
+    if (
+      body &&
+      typeof body === 'object' &&
+      'now' in body &&
+      typeof (body as { now?: unknown }).now === 'string'
+    ) {
+      const parsed = Date.parse((body as { now: string }).now);
+      if (Number.isFinite(parsed)) {
+        mockNowMs = parsed;
+      }
+    }
     const response = await nativeFetch(`${server.baseUrl}${path}`, {
       method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
@@ -159,9 +171,14 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
   );
 
   beforeEach(
-    /** Resets mock state, localStorage and sessionStorage before each integration test. @returns Promise settling after reset. */ async () => {
+    /** Resets mock state, localStorage, sessionStorage and synchronized Date.now before each integration test. @returns Promise settling after reset. */ async () => {
       vi.stubGlobal('localStorage', createMemoryStorage());
       vi.stubGlobal('sessionStorage', createMemoryStorage());
+      mockNowMs = Date.parse('2026-11-23T10:00:00+07:00');
+      vi.spyOn(Date, 'now').mockImplementation(
+        /** Returns synchronized mock business timestamp. @returns Current mock epoch ms. */ () =>
+          mockNowMs,
+      );
       await mockControl('/__mock/reset', 'POST', {
         scenario: 'seeded',
         now: '2026-11-23T10:00:00+07:00',
@@ -3452,5 +3469,869 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       )
     ).json();
     expect(replayedRecord.transactionId).toBe(firstRecord.transactionId);
+  });
+
+  it('enforces B1/B4/B7 mock API parity: confirmedBalanceVnd, 10^15 ceilings, 200/day manual quota, wallet quota, SePay restore, transfer pairing and occurredAt bounds', /** Verifies B1 confirmedBalanceVnd, B4 ledger/xepay guards and B7.1-B7.3 mock API parity against .NET. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+    const MAX_VND = 1_000_000_000_000_000;
+
+    // --- B1 + B4: SePay confirmedBalanceVnd projection and SePay restore sets awaitingReconciliation + excludeBalanceUntil ---
+    interface MockTestBucket {
+      sourceWallets: Record<string, unknown>[];
+      dailyManualCounts: Map<string, number>;
+    }
+    const userBucket = (
+      server.store as unknown as { bucket: (id: string) => MockTestBucket }
+    ).bucket(SEED_IDS.userId);
+    const sePayWalletId = crypto.randomUUID();
+    userBucket.sourceWallets.push({
+      id: sePayWalletId,
+      name: 'SePay OCB',
+      balanceVnd: 1_000_000,
+      provider: 'sepay',
+      awaitingReconciliation: true,
+      requiresManualDeltaConfirmation: true,
+      confirmedBaselineVnd: 800_000,
+      unappliedExpenseVnd: 100_000,
+      providerAccountId: 'sepay-ocb-01',
+      sourceType: 'bank',
+      color: '#00583B',
+      icon: 'bank',
+      balanceConfirmedAt: '2026-11-20T10:00:00+07:00',
+      archivedAt: null,
+      deletedAt: null,
+      excludeBalanceUntil: null,
+      linkedAt: '2026-11-20T10:00:00+07:00',
+    });
+    const walletsBefore = (await (
+      await fetch('/api/v1/ledger/source-wallets', { headers })
+    ).json()) as {
+      id: string;
+      balanceVnd: number;
+      confirmedBalanceVnd: number;
+    }[];
+    const sePaySummary = walletsBefore.find(
+      /** Matches seeded SePay wallet. @param item Wallet summary. @returns Match flag. */ (
+        item,
+      ) => item.id === sePayWalletId,
+    )!;
+    expect(sePaySummary.balanceVnd).toBe(1_000_000);
+    // max(0, min(1_000_000, 800_000) - 100_000) = 700_000
+    expect(sePaySummary.confirmedBalanceVnd).toBe(700_000);
+
+    // Confirm balance clears reconciliation; archiving then restoring SePay re-enables awaitingReconciliation + excludeBalanceUntil
+    const confirmRes = await fetch(
+      `/api/v1/ledger/source-wallets/${sePayWalletId}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ confirmedBalanceVnd: 1_000_000 }),
+      },
+    );
+    expect(confirmRes.status).toBe(200);
+    const archiveSePay = await fetch(
+      `/api/v1/ledger/source-wallets/${sePayWalletId}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archiveSePay.status).toBe(200);
+    const restoreSePay = await fetch(
+      `/api/v1/ledger/source-wallets/${sePayWalletId}/restore`,
+      { method: 'POST', headers, body: JSON.stringify({}) },
+    );
+    expect(restoreSePay.status).toBe(200);
+    const restoredSePay = (await restoreSePay.json()) as {
+      awaitingReconciliation: boolean;
+      excludeBalanceUntil: string | null;
+    };
+    expect(restoredSePay.awaitingReconciliation).toBe(true);
+    expect(restoredSePay.excludeBalanceUntil).toBeTruthy();
+
+    // --- B7.3: normalizeOccurredAt bounds (< 1900 and > now + 5m) ---
+    const pre1900Res = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: 10_000,
+        occurredAt: '1899-12-31T23:59:59Z',
+      }),
+    });
+    expect(pre1900Res.status).toBe(422);
+    expect(JSON.stringify(await pre1900Res.json())).toContain(
+      'Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.',
+    );
+
+    const future6mRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: 10_000,
+        occurredAt: '2026-11-23T10:06:00+07:00',
+      }),
+    });
+    expect(future6mRes.status).toBe(422);
+    expect(JSON.stringify(await future6mRes.json())).toContain(
+      'Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.',
+    );
+
+    // Within 5-minute tolerance succeeds
+    const within4mRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: 10_000,
+        occurredAt: '2026-11-23T10:04:00+07:00',
+      }),
+    });
+    expect(within4mRes.status).toBe(200);
+
+    // --- B4: requirePositiveVnd > 10^15, PUT transaction ceiling > 10^15, manual transfer ceiling > 10^15 ---
+    const overMaxTx = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: MAX_VND + 1,
+        occurredAt: '2026-11-23T09:00:00+07:00',
+      }),
+    });
+    expect(overMaxTx.status).toBe(422);
+
+    const ceilingWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví gần trần',
+          openingBalanceVnd: MAX_VND - 1_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const smallIncome = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: ceilingWallet.id,
+          purposeWalletId: null,
+          isExpense: false,
+          amountVnd: 500,
+          occurredAt: '2026-11-23T09:00:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    const putOverCeiling = await fetch(
+      `/api/v1/ledger/transactions/${smallIncome.id}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ amountVnd: 2_000 }),
+      },
+    );
+    expect(putOverCeiling.status).toBe(422);
+
+    const transferOverCeiling = await fetch(
+      '/api/v1/ledger/internal-transfers/manual',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          fromWalletId: SEED_IDS.walletCash,
+          toWalletId: ceilingWallet.id,
+          amountVnd: 2_000,
+          occurredAt: '2026-11-23T09:00:00+07:00',
+        }),
+      },
+    );
+    expect(transferOverCeiling.status).toBe(422);
+
+    // --- B7.1: 0-VND wallet with soft-deleted history is archived (not deleted); funded archive rebalances reservations ---
+    const historyZeroWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví có lịch sử xóa',
+          openingBalanceVnd: 50_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const delTx = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: historyZeroWallet.id,
+          purposeWalletId: SEED_IDS.purposeFood,
+          isExpense: true,
+          amountVnd: 50_000,
+          occurredAt: '2026-11-23T09:05:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    // Spend another 50k after deleting first? No: delete leaves balance 50k, so zero it via delete+re-spend? Even simpler: 0-balance wallet + income + delete leaves balance 0 with soft-deleted entry!
+    await fetch(`/api/v1/ledger/transactions/${delTx.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    const zeroHistoryWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví 0đ từng có giao dịch',
+          openingBalanceVnd: 0,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const zeroIncome = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: zeroHistoryWallet.id,
+          purposeWalletId: null,
+          isExpense: false,
+          amountVnd: 10_000,
+          occurredAt: '2026-11-23T09:06:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    await fetch(`/api/v1/ledger/transactions/${zeroIncome.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    const archivedZero = (await (
+      await fetch(
+        `/api/v1/ledger/source-wallets/${zeroHistoryWallet.id}/archive`,
+        { method: 'POST', headers },
+      )
+    ).json()) as { archivedAt: string | null; deletedAt: string | null };
+    expect(archivedZero.archivedAt).toBeTruthy();
+    expect(archivedZero.deletedAt).toBeNull();
+
+    // --- B4 + B7.2: Pair checks & manual-counterpart ceiling + 200/day manual quota ---
+    const xe1 = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'Pair Bank 1',
+      openingBalanceVnd: 1_000_000,
+    });
+    const xe2 = await createXePayAccount(token, {
+      institution: 'mdbank',
+      name: 'Pair Bank 2',
+      openingBalanceVnd: 1_000_000,
+    });
+    const link1 = (await (
+      await fetch('/api/v1/xepay/links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ accountId: xe1.id, name: 'Link Pair 1' }),
+      })
+    ).json()) as { id: string };
+    const link2 = (await (
+      await fetch('/api/v1/xepay/links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ accountId: xe2.id, name: 'Link Pair 2' }),
+      })
+    ).json()) as { id: string };
+
+    /** Sends a signed XePay webhook event to the mock server.
+     * @param payload Movement object.
+     * @returns Promise settling after HTTP 204.
+     */
+    async function pushMovement(
+      payload: Record<string, unknown>,
+    ): Promise<void> {
+      const raw = JSON.stringify(payload);
+      const sig = await signXePayPayload(server.webhookKey, raw);
+      const res = await nativeFetch(`${server.baseUrl}/api/v1/xepay/webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': sig,
+        },
+        body: raw,
+      });
+      expect(res.status).toBe(204);
+    }
+    await pushMovement({
+      id: 'evt-pair-out-1',
+      accountId: xe1.id,
+      amountVnd: 50_000,
+      isExpense: true,
+      balanceAfterVnd: 950_000,
+      occurredAt: '2026-11-23T10:01:00+07:00',
+      note: 'Ra 1',
+    });
+    await pushMovement({
+      id: 'evt-pair-in-1',
+      accountId: xe2.id,
+      amountVnd: 50_000,
+      isExpense: false,
+      balanceAfterVnd: 1_050_000,
+      occurredAt: '2026-11-23T10:01:05+07:00',
+      note: 'Vào 1',
+    });
+    await pushMovement({
+      id: 'evt-pair-classified-out',
+      accountId: xe1.id,
+      amountVnd: 20_000,
+      isExpense: true,
+      balanceAfterVnd: 930_000,
+      occurredAt: '2026-11-23T10:02:00+07:00',
+      note: 'Đã phân loại',
+    });
+    await pushMovement({
+      id: 'evt-pair-in-2',
+      accountId: xe2.id,
+      amountVnd: 20_000,
+      isExpense: false,
+      balanceAfterVnd: 1_070_000,
+      occurredAt: '2026-11-23T10:02:05+07:00',
+      note: 'Vào 2',
+    });
+
+    const entriesNow = await fetchAllLedgerEntries(token);
+    const outUnclassified = entriesNow.find(
+      /** Matches evt-pair-out-1. @param e Entry. @returns Match flag. */ (e) =>
+        e.providerEventId === 'evt-pair-out-1',
+    )!;
+    const inUnclassified = entriesNow.find(
+      /** Matches evt-pair-in-1. @param e Entry. @returns Match flag. */ (e) =>
+        e.providerEventId === 'evt-pair-in-1',
+    )!;
+    const outClassified = entriesNow.find(
+      /** Matches evt-pair-classified-out. @param e Entry. @returns Match flag. */ (
+        e,
+      ) => e.providerEventId === 'evt-pair-classified-out',
+    )!;
+    const inForClassified = entriesNow.find(
+      /** Matches evt-pair-in-2. @param e Entry. @returns Match flag. */ (e) =>
+        e.providerEventId === 'evt-pair-in-2',
+    )!;
+
+    // Classify outClassified -> pairing classified synced entry must fail (422)
+    await fetch(
+      `/api/v1/ledger/transactions/${outClassified.id}/classification`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ purposeWalletId: SEED_IDS.purposeFood }),
+      },
+    );
+    const pairClassifiedRes = await fetch(
+      '/api/v1/ledger/internal-transfers/pair',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          outgoingId: outClassified.id,
+          incomingId: inForClassified.id,
+        }),
+      },
+    );
+    expect(pairClassifiedRes.status).toBe(422);
+
+    // Pairing two manual transactions must fail (422)
+    const manualOut = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: SEED_IDS.walletCash,
+          purposeWalletId: SEED_IDS.purposeFood,
+          isExpense: true,
+          amountVnd: 15_000,
+          occurredAt: '2026-11-23T09:12:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    const manualIn = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: SEED_IDS.walletBank,
+          purposeWalletId: null,
+          isExpense: false,
+          amountVnd: 15_000,
+          occurredAt: '2026-11-23T09:12:05+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    const pairManualRes = await fetch(
+      '/api/v1/ledger/internal-transfers/pair',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          outgoingId: manualOut.id,
+          incomingId: manualIn.id,
+        }),
+      },
+    );
+    expect(pairManualRes.status).toBe(422);
+
+    // Manual counterpart hitting 10^15 ceiling must fail (422)
+    const counterpartOverCeiling = await fetch(
+      '/api/v1/ledger/internal-transfers/manual-counterpart',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          linkedEntryId: outUnclassified.id,
+          manualWalletId: ceilingWallet.id,
+        }),
+      },
+    );
+    expect(counterpartOverCeiling.status).toBe(422);
+
+    // Pairing 2 unclassified synced entries succeeds and is idempotent on retry
+    const pairOk = await fetch('/api/v1/ledger/internal-transfers/pair', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        outgoingId: outUnclassified.id,
+        incomingId: inUnclassified.id,
+      }),
+    });
+    expect(pairOk.status).toBe(200);
+    const { transferId } = (await pairOk.json()) as { transferId: string };
+    const pairReplay = await fetch('/api/v1/ledger/internal-transfers/pair', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        outgoingId: outUnclassified.id,
+        incomingId: inUnclassified.id,
+      }),
+    });
+    expect(pairReplay.status).toBe(200);
+    expect(
+      ((await pairReplay.json()) as { transferId: string }).transferId,
+    ).toBe(transferId);
+
+    // 200/day manual quota blocks both manual transfers (2 legs) and manual-counterpart (1 leg)
+    userBucket.dailyManualCounts.set('2026-11-23', 199);
+    const transferQuotaFail = await fetch(
+      '/api/v1/ledger/internal-transfers/manual',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          fromWalletId: SEED_IDS.walletBank,
+          toWalletId: SEED_IDS.walletCash,
+          amountVnd: 10_000,
+          occurredAt: '2026-11-23T09:20:00+07:00',
+        }),
+      },
+    );
+    expect(transferQuotaFail.status).toBe(422);
+
+    userBucket.dailyManualCounts.set('2026-11-23', 200);
+    const counterpartQuotaFail = await fetch(
+      '/api/v1/ledger/internal-transfers/manual-counterpart',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          linkedEntryId: inForClassified.id,
+          manualWalletId: SEED_IDS.walletCash,
+        }),
+      },
+    );
+    expect(counterpartQuotaFail.status).toBe(422);
+
+    // Archiving link1 blocks pairing any remaining entry from link1 (422)
+    await fetch(`/api/v1/ledger/source-wallets/${link1.id}/archive`, {
+      method: 'POST',
+      headers,
+    });
+    await pushMovement({
+      id: 'evt-archived-out',
+      accountId: xe2.id,
+      amountVnd: 20_000,
+      isExpense: true,
+      balanceAfterVnd: 1_050_000,
+      occurredAt: '2026-11-23T10:03:00+07:00',
+      note: 'Ra từ link2',
+    });
+    const archivedWalletRes = await fetch(
+      `/api/v1/ledger/source-wallets/${link2.id}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archivedWalletRes.status).toBe(200);
+    const entriesAfterArch = await fetchAllLedgerEntries(token);
+    const archivedOut = entriesAfterArch.find(
+      /** Matches evt-archived-out. @param e Entry. @returns Match flag. */ (
+        e,
+      ) => e.providerEventId === 'evt-archived-out',
+    )!;
+    const pairArchivedRes = await fetch(
+      '/api/v1/ledger/internal-transfers/pair',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          outgoingId: archivedOut.id,
+          incomingId: inForClassified.id,
+        }),
+      },
+    );
+    expect(pairArchivedRes.status).toBe(422);
+
+    // --- B4: POST /xepay/links enforces 20-source-wallet quota ---
+    while (
+      userBucket.sourceWallets.filter(
+        /** Counts non-deleted source wallets. @param w Wallet record. @returns Keep flag. */ (
+          w: Record<string, unknown>,
+        ) => !w.deletedAt,
+      ).length < 20
+    ) {
+      const created = await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: `Quota Wallet ${crypto.randomUUID().slice(0, 6)}`,
+          openingBalanceVnd: 0,
+          sourceType: 'cash',
+        }),
+      });
+      expect(created.status).toBe(201);
+    }
+    const xeOverflow = await createXePayAccount(token, {
+      institution: 'nono',
+      name: 'Overflow XePay',
+      openingBalanceVnd: 100_000,
+    });
+    const linkQuotaRes = await fetch('/api/v1/xepay/links', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        accountId: xeOverflow.id,
+        name: 'Overflow Link',
+      }),
+    });
+    expect(linkQuotaRes.status).toBe(422);
+  });
+
+  it('enforces B4/B7 planning parity: upcoming plan, idempotent/plan-checked periods, future allocation block, goal savings ceiling, archive rebalance and allocation:{periodId} key', /** Verifies B4 planning endpoints and B7.1 rebalance, B7.4 upcoming plan, B7.5 allocation deduplication key. @returns Promise settling after assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+    const MAX_VND = 1_000_000_000_000_000;
+
+    const walletA = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví A',
+          openingBalanceVnd: 600_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const walletB = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví B',
+          openingBalanceVnd: 400_000,
+          sourceType: 'bank',
+        }),
+      })
+    ).json()) as { id: string };
+    const food = (await (
+      await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Ăn uống' }),
+      })
+    ).json()) as { id: string };
+    const goal = (await (
+      await fetch('/api/v1/planning/goals', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Mua xe', targetVnd: 5_000_000 }),
+      })
+    ).json()) as { id: string };
+
+    // B4: Goal savings ceiling (> 10^15 rejected)
+    const overGoalSavings = await fetch(
+      `/api/v1/planning/goals/${goal.id}/savings`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          amountVnd: MAX_VND + 1,
+        }),
+      },
+    );
+    expect(overGoalSavings.status).toBe(422);
+
+    // B7.4: Save active plan (effective today 2026-11-23), then save upcoming plan (effective 2026-12-01) -> active plan is NOT overwritten!
+    const putActive = await fetch('/api/v1/planning/plan', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        effectiveFrom: '2026-11-23',
+        cadence: 'month',
+        items: [
+          {
+            targetId: food.id,
+            targetType: 'purpose',
+            amount: 800_000,
+            priority: 0,
+            auto: true,
+          },
+          {
+            targetId: goal.id,
+            targetType: 'goal',
+            amount: 500_000,
+            priority: 1,
+            auto: true,
+          },
+        ],
+      }),
+    });
+    expect(putActive.status).toBe(200);
+
+    const putUpcoming = await fetch('/api/v1/planning/plan', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        effectiveFrom: '2026-12-01',
+        cadence: 'month',
+        items: [
+          {
+            targetId: food.id,
+            targetType: 'purpose',
+            amount: 100_000,
+            priority: 0,
+            auto: true,
+          },
+        ],
+      }),
+    });
+    expect(putUpcoming.status).toBe(200);
+
+    // B4: POST /periods with mismatched date range during effective plan fails (422)
+    const mismatchedPeriod = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2026-11-01', cycle: 'monthly' }),
+    });
+    expect(mismatchedPeriod.status).toBe(422);
+
+    // Processing today uses the ACTIVE plan (800k food + 500k goal) and trims endOnExclusive at upcoming 2026-12-01!
+    // Total assets = 1,000,000 -> food gets 800,000, goal gets 200,000 (shortfall 300,000 -> B7.5 allocation:{period.id})
+    const processedRes = await fetch('/api/v1/planning/periods/process', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(processedRes.status).toBe(200);
+    const { period: currentPeriod } = (await processedRes.json()) as {
+      period: { id: string; startOn: string; endOnExclusive: string };
+    };
+    expect(currentPeriod.startOn).toBe('2026-11-23');
+    expect(currentPeriod.endOnExclusive).toBe('2026-12-01');
+
+    // B7.5: Allocation shortfall notification uses deduplicationKey `allocation:${period.id}` and kind `allocation-shortfall`
+    const notices = (await (
+      await fetch('/api/v1/notifications?limit=200', { headers })
+    ).json()) as {
+      kind: string;
+      targetId: string | null;
+      conditionActive: boolean;
+    }[];
+    expect(
+      notices.some(
+        /** Checks allocation shortfall HTTP summary. @param n Notification. @returns Match flag. */ (
+          n,
+        ) =>
+          n.kind === 'allocation-shortfall' &&
+          n.targetId === currentPeriod.id &&
+          n.conditionActive,
+      ),
+    ).toBe(true);
+    interface MockNotificationBucket {
+      notifications: {
+        kind: string;
+        deduplicationKey: string;
+        conditionActive: boolean;
+      }[];
+    }
+    const emptyBucket = (
+      server.store as unknown as {
+        bucket: (id: string) => MockNotificationBucket;
+      }
+    ).bucket(SEED_IDS.emptyUserId);
+    expect(
+      emptyBucket.notifications.some(
+        /** Checks allocation shortfall deduplication key in store. @param n Internal notification. @returns Match flag. */ (
+          n,
+        ) =>
+          n.kind === 'allocation-shortfall' &&
+          n.deduplicationKey === `allocation:${currentPeriod.id}` &&
+          n.conditionActive,
+      ),
+    ).toBe(true);
+
+    // B4: POST /periods with exact same future range is idempotent; POST /periods/{id}/allocations rejects future period
+    const futureCreate1 = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2027-01-01', cycle: 'monthly' }),
+    });
+    expect(futureCreate1.status).toBe(201);
+    const futurePeriod1 = (await futureCreate1.json()) as { id: string };
+    const futureCreate2 = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2027-01-01', cycle: 'monthly' }),
+    });
+    expect(futureCreate2.status).toBe(201);
+    expect(((await futureCreate2.json()) as { id: string }).id).toBe(
+      futurePeriod1.id,
+    );
+
+    const allocFuture = await fetch(
+      `/api/v1/planning/periods/${futurePeriod1.id}/allocations`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          fromPurposeId: null,
+          toPurposeId: food.id,
+          amountVnd: 50_000,
+        }),
+      },
+    );
+    expect(allocFuture.status).toBe(422);
+
+    // B7.1: Archiving funded walletB (400k) rebalances reservations (drops 200k from lower-priority goal and 200k from food -> 0 shortfall, no active funds-shortfall notice)
+    const archiveFunded = await fetch(
+      `/api/v1/ledger/source-wallets/${walletB.id}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archiveFunded.status).toBe(200);
+    const summaryAfterRebalance = (await (
+      await fetch(`/api/v1/planning/periods/${currentPeriod.id}`, { headers })
+    ).json()) as {
+      confirmedBalanceVnd: number;
+      shortfallVnd: number;
+      lines: { purposeId: string; remainingVnd: number }[];
+    };
+    expect(summaryAfterRebalance.confirmedBalanceVnd).toBe(600_000);
+    expect(summaryAfterRebalance.shortfallVnd).toBe(0);
+    expect(
+      summaryAfterRebalance.lines.find(
+        /** Matches food budget line. @param l Budget line. @returns Match flag. */ (
+          l,
+        ) => l.purposeId === food.id,
+      )?.remainingVnd,
+    ).toBe(600_000);
+    const goalsAfterRebalance = (await (
+      await fetch('/api/v1/planning/goals', { headers })
+    ).json()) as { id: string; savedVnd: number }[];
+    expect(goalsAfterRebalance[0]?.savedVnd).toBe(0);
+    const noticesAfterRebalance = (await (
+      await fetch('/api/v1/notifications?limit=200', { headers })
+    ).json()) as { kind: string; conditionActive: boolean }[];
+    expect(
+      noticesAfterRebalance.some(
+        /** Checks no active funds-shortfall notice remains after full rebalance. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.kind === 'funds-shortfall' && n.conditionActive,
+      ),
+    ).toBe(false);
+
+    // B7.4 cont.: Advance clock to 2026-12-01 -> upcoming plan activates with 100k food grant!
+    await mockControl('/__mock/clock', 'POST', {
+      now: '2026-12-01T10:00:00+07:00',
+    });
+    const decRes = await fetch('/api/v1/planning/periods/process', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(decRes.status).toBe(200);
+    const { period: decPeriod } = (await decRes.json()) as {
+      period: { id: string; startOn: string };
+    };
+    expect(decPeriod.startOn).toBe('2026-12-01');
+    const decSummary = (await (
+      await fetch(`/api/v1/planning/periods/${decPeriod.id}`, { headers })
+    ).json()) as {
+      lines: { purposeId: string; allocatedVnd: number }[];
+    };
+    expect(
+      decSummary.lines.find(
+        /** Matches food line in December period. @param l Line. @returns Match flag. */ (
+          l,
+        ) => l.purposeId === food.id,
+      )?.allocatedVnd,
+    ).toBe(100_000);
+    // Unused walletA reference sanity check
+    expect(walletA.id).toBeTruthy();
   });
 });

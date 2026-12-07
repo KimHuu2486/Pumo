@@ -45,6 +45,31 @@ export interface ApiPeriodAllocationsBundleDto {
   automaticGrants: ApiAutomaticGrantDto[];
 }
 
+export interface ApiBudgetSummaryDto {
+  periodId: string;
+  lines: {
+    purposeId: string;
+    allocatedVnd: number;
+    spentVnd: number;
+    remainingVnd: number;
+  }[];
+}
+
+/** Loads authoritative period spending, including entries outside recent history.
+ * @param token Active session token.
+ * @param periodId Owned persisted period ID.
+ * @returns Complete server budget summary.
+ */
+export function fetchBudgetSummary(
+  token: string,
+  periodId: string,
+): Promise<ApiBudgetSummaryDto> {
+  return api<ApiBudgetSummaryDto>(
+    `${PLANNING_BASE}/periods/${periodId}`,
+    token,
+  );
+}
+
 /** Fetches owned savings goals.
  * @param token Session token for the authenticated request.
  * @returns Result of type `Promise<ApiGoalDto[]>`.

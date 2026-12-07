@@ -48,6 +48,198 @@ function computeAvailableFunds(store, userId) {
   return Math.max(confirmed - reservedGoals, 0);
 }
 
+/** Reads the currently effective plan and activates a due upcoming version.
+ * @param store Mock clock.
+ * @param user Owner state bucket.
+ * @returns Effective plan or null.
+ */
+function effectivePlan(store, user) {
+  if (user.upcomingBudgetPlan?.effectiveFrom <= store.todayDate()) {
+    user.budgetPlan = user.upcomingBudgetPlan;
+    user.upcomingBudgetPlan = null;
+  }
+  return user.budgetPlan;
+}
+
+/** Computes the anchored planned range without mutating financial state.
+ * @param store Mock clock.
+ * @param user Owner state bucket.
+ * @param plan Effective plan.
+ * @returns Start and exclusive end dates.
+ */
+function plannedPeriodRange(store, user, plan) {
+  const today = store.todayDate();
+  // R2-WEB-03 (#136): anchor periods to effectiveFrom, matching BudgetPlanProcessor.
+  const anchor = plan.effectiveFrom;
+  let offset =
+    plan.cadence === 'week'
+      ? Math.floor((Date.parse(today) - Date.parse(anchor)) / (7 * 86400000))
+      : (Number(today.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+        Number(today.slice(5, 7)) -
+        Number(anchor.slice(5, 7));
+  if (plan.cadence === 'month' && addMonthsDateOnly(anchor, offset) > today)
+    offset--;
+  let startOn =
+    plan.cadence === 'week'
+      ? shiftDateOnly(anchor, offset * 7)
+      : addMonthsDateOnly(anchor, offset);
+  let endOnExclusive =
+    plan.cadence === 'week'
+      ? shiftDateOnly(anchor, (offset + 1) * 7)
+      : addMonthsDateOnly(anchor, offset + 1);
+  for (const previous of user.periods) {
+    if (previous.endOnExclusive <= today && previous.endOnExclusive > startOn)
+      startOn = previous.endOnExclusive;
+    if (previous.startOn > today && previous.startOn < endOnExclusive)
+      endOnExclusive = previous.startOn;
+  }
+
+  if (
+    user.upcomingBudgetPlan &&
+    user.upcomingBudgetPlan.effectiveFrom > today &&
+    user.upcomingBudgetPlan.effectiveFrom < endOnExclusive
+  )
+    endOnExclusive = user.upcomingBudgetPlan.effectiveFrom;
+  return { startOn, endOnExclusive };
+}
+
+/** Opens and funds the current planned period with the same priority rules as .NET.
+ * @param store Mock API store.
+ * @param userId Owner account ID.
+ * @returns Existing or created period, or null without an effective plan.
+ */
+function processPlannedPeriod(store, userId) {
+  const user = store.bucket(userId);
+  const plan = effectivePlan(store, user);
+  if (!plan || plan.effectiveFrom > store.todayDate()) {
+    return null;
+  }
+  const existing = findCurrentPeriod(store, userId);
+  if (existing) {
+    return existing;
+  }
+  const { startOn, endOnExclusive } = plannedPeriodRange(store, user, plan);
+
+  const period = {
+    id: crypto.randomUUID(),
+    startOn,
+    endOnExclusive,
+  };
+  user.periods.push(period);
+
+  const sortedRules = [...plan.items].sort(
+    /** Orders budget plan rules by ascending priority.
+     * @param a First rule.
+     * @param b Second rule.
+     * @returns Comparator value.
+     */
+    (a, b) => a.priority - b.priority,
+  );
+  const nowIso = store.nowIso();
+  let hadShortfall = false;
+  // R2-MOCK-01 (#136): lower priorities receive zero once a higher rule is short.
+  let exhausted = false;
+
+  for (const rule of sortedRules) {
+    if (!rule.auto) {
+      continue;
+    }
+    const summary = computeBudgetSummary(store, userId, period);
+    const line = summary.lines.find(
+      /** Finds spending already incurred before the automatic grant. @param item Budget line. @returns Whether this rule owns the line. */
+      (item) => item.purposeId === rule.targetId,
+    );
+    const uncoveredSpent =
+      rule.targetType === 'purpose' && line
+        ? Math.max(0, line.spentVnd - line.allocatedVnd)
+        : 0;
+    const available = Math.max(
+      0,
+      summary.availableVnd - summary.shortfallVnd + uncoveredSpent,
+    );
+    if (rule.targetType === 'purpose') {
+      const purpose = user.purposeWallets.find(
+        /** Finds active purpose wallet for grant.
+         * @param item Purpose wallet.
+         * @returns Match flag.
+         */
+        (item) => item.id === rule.targetId && item.isActive,
+      );
+      if (!purpose) continue;
+      const grantedVnd = exhausted ? 0 : Math.min(rule.amount, available);
+      if (grantedVnd < rule.amount) {
+        hadShortfall = true;
+        exhausted = true;
+      }
+      const grantId = crypto.randomUUID();
+      user.automaticGrants.push({
+        id: grantId,
+        periodId: period.id,
+        targetId: purpose.id,
+        targetType: 'purpose',
+        plannedVnd: rule.amount,
+        grantedVnd,
+        createdAt: nowIso,
+      });
+      if (grantedVnd > 0) {
+        user.allocations.push({
+          id: crypto.randomUUID(),
+          periodId: period.id,
+          requestId: grantId,
+          purposeId: purpose.id,
+          amountVnd: grantedVnd,
+          createdAt: nowIso,
+        });
+      }
+    } else {
+      const goal = user.goals.find(
+        /** Finds active savings goal for grant.
+         * @param item Goal record.
+         * @returns Match flag.
+         */
+        (item) => item.id === rule.targetId && item.status === 'active',
+      );
+      if (!goal) continue;
+      const plannedVnd = Math.min(
+        rule.amount,
+        Math.max(0, goal.targetVnd - goal.spentVnd - goal.savedVnd),
+      );
+      const grantedVnd = exhausted ? 0 : Math.min(plannedVnd, available);
+      if (grantedVnd < plannedVnd) {
+        hadShortfall = true;
+        exhausted = true;
+      }
+      user.automaticGrants.push({
+        id: crypto.randomUUID(),
+        periodId: period.id,
+        targetId: goal.id,
+        targetType: 'goal',
+        plannedVnd,
+        grantedVnd,
+        createdAt: nowIso,
+      });
+      if (grantedVnd > 0) {
+        goal.savedVnd += grantedVnd;
+      }
+    }
+  }
+
+  if (hadShortfall) {
+    store.publishNotification(userId, {
+      kind: 'allocation-shortfall',
+      deduplicationKey: `allocation:${period.id}`,
+      title: 'Phân bổ đầu kỳ thiếu nguồn',
+      message:
+        'Số tiền chưa phân bổ không đủ để cấp trọn toàn bộ kế hoạch tự động.',
+      targetType: 'budget-period',
+      targetId: period.id,
+      conditionActive: true,
+    });
+  }
+  evaluateFinancialNotifications(store, userId);
+  return period;
+}
+
 /** Routes Planning bounded-context HTTP endpoints.
  * @param store Mock API store.
  * @param req Incoming HTTP request.
@@ -62,7 +254,9 @@ export async function handlePlanningRoutes(store, req, res, url) {
   // --- Budget Plan ---
   if (method === 'GET' && pathname === '/api/v1/planning/plan') {
     const auth = requireAuth(store, req, 'User');
-    sendJson(res, 200, { plan: store.bucket(auth.userId).budgetPlan });
+    const user = store.bucket(auth.userId);
+    effectivePlan(store, user);
+    sendJson(res, 200, { plan: user.upcomingBudgetPlan ?? user.budgetPlan });
     return true;
   }
 
@@ -108,7 +302,9 @@ export async function handlePlanningRoutes(store, req, res, url) {
       }
       seenTargets.add(key);
       // R2-WEB-03 (#136): preserve existing suspended rules, but reject newly added ones.
-      const existingRule = user.budgetPlan?.items.some(
+      const existingRule = (
+        user.upcomingBudgetPlan ?? user.budgetPlan
+      )?.items.some(
         /** Checks whether the plan already owns this rule. @param saved Saved rule. @returns Whether the target matches. */
         (saved) =>
           saved.targetType === item.targetType &&
@@ -163,173 +359,26 @@ export async function handlePlanningRoutes(store, req, res, url) {
     if (hasOverlappingPeriod) {
       throw domainError('Kế hoạch mới có hiệu lực từ kỳ tiếp theo.');
     }
-    user.budgetPlan = {
+    const savedPlan = {
       effectiveFrom: body.effectiveFrom,
       cadence: body.cadence,
       items,
     };
-    sendJson(res, 200, user.budgetPlan);
+    effectivePlan(store, user);
+    if (savedPlan.effectiveFrom > today) user.upcomingBudgetPlan = savedPlan;
+    else {
+      user.budgetPlan = savedPlan;
+      user.upcomingBudgetPlan = null;
+    }
+    sendJson(res, 200, savedPlan);
     return true;
   }
 
   // --- Budget Periods ---
   if (method === 'POST' && pathname === '/api/v1/planning/periods/process') {
     const auth = requireAuth(store, req, 'User');
-    const user = store.bucket(auth.userId);
     await readJsonBody(req, true);
-    const plan = user.budgetPlan;
-    if (!plan || plan.effectiveFrom > store.todayDate()) {
-      sendJson(res, 200, { period: null });
-      return true;
-    }
-    const existing = findCurrentPeriod(store, auth.userId);
-    if (existing) {
-      sendJson(res, 200, { period: existing });
-      return true;
-    }
-    const today = store.todayDate();
-    // R2-WEB-03 (#136): anchor periods to effectiveFrom, matching BudgetPlanProcessor.
-    const anchor = plan.effectiveFrom;
-    let offset =
-      plan.cadence === 'week'
-        ? Math.floor((Date.parse(today) - Date.parse(anchor)) / (7 * 86400000))
-        : (Number(today.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
-          Number(today.slice(5, 7)) -
-          Number(anchor.slice(5, 7));
-    if (plan.cadence === 'month' && addMonthsDateOnly(anchor, offset) > today)
-      offset--;
-    let startOn =
-      plan.cadence === 'week'
-        ? shiftDateOnly(anchor, offset * 7)
-        : addMonthsDateOnly(anchor, offset);
-    let endOnExclusive =
-      plan.cadence === 'week'
-        ? shiftDateOnly(anchor, (offset + 1) * 7)
-        : addMonthsDateOnly(anchor, offset + 1);
-    for (const previous of user.periods) {
-      if (previous.endOnExclusive <= today && previous.endOnExclusive > startOn)
-        startOn = previous.endOnExclusive;
-      if (previous.startOn > today && previous.startOn < endOnExclusive)
-        endOnExclusive = previous.startOn;
-    }
-
-    const period = {
-      id: crypto.randomUUID(),
-      startOn,
-      endOnExclusive,
-    };
-    user.periods.push(period);
-
-    const sortedRules = [...plan.items].sort(
-      /** Orders budget plan rules by ascending priority.
-       * @param a First rule.
-       * @param b Second rule.
-       * @returns Comparator value.
-       */
-      (a, b) => a.priority - b.priority,
-    );
-    const nowIso = store.nowIso();
-    let hadShortfall = false;
-    // R2-MOCK-01 (#136): lower priorities receive zero once a higher rule is short.
-    let exhausted = false;
-
-    for (const rule of sortedRules) {
-      if (!rule.auto) {
-        continue;
-      }
-      const summary = computeBudgetSummary(store, auth.userId, period);
-      const line = summary.lines.find(
-        /** Finds spending already incurred before the automatic grant. @param item Budget line. @returns Whether this rule owns the line. */
-        (item) => item.purposeId === rule.targetId,
-      );
-      const uncoveredSpent =
-        rule.targetType === 'purpose' && line
-          ? Math.max(0, line.spentVnd - line.allocatedVnd)
-          : 0;
-      const available = Math.max(
-        0,
-        summary.availableVnd - summary.shortfallVnd + uncoveredSpent,
-      );
-      if (rule.targetType === 'purpose') {
-        const purpose = user.purposeWallets.find(
-          /** Finds active purpose wallet for grant.
-           * @param item Purpose wallet.
-           * @returns Match flag.
-           */
-          (item) => item.id === rule.targetId && item.isActive,
-        );
-        if (!purpose) continue;
-        const grantedVnd = exhausted ? 0 : Math.min(rule.amount, available);
-        if (grantedVnd < rule.amount) {
-          hadShortfall = true;
-          exhausted = true;
-        }
-        const grantId = crypto.randomUUID();
-        user.automaticGrants.push({
-          id: grantId,
-          periodId: period.id,
-          targetId: purpose.id,
-          targetType: 'purpose',
-          plannedVnd: rule.amount,
-          grantedVnd,
-          createdAt: nowIso,
-        });
-        if (grantedVnd > 0) {
-          user.allocations.push({
-            id: crypto.randomUUID(),
-            periodId: period.id,
-            requestId: grantId,
-            purposeId: purpose.id,
-            amountVnd: grantedVnd,
-            createdAt: nowIso,
-          });
-        }
-      } else {
-        const goal = user.goals.find(
-          /** Finds active savings goal for grant.
-           * @param item Goal record.
-           * @returns Match flag.
-           */
-          (item) => item.id === rule.targetId && item.status === 'active',
-        );
-        if (!goal) continue;
-        const plannedVnd = Math.min(
-          rule.amount,
-          Math.max(0, goal.targetVnd - goal.spentVnd - goal.savedVnd),
-        );
-        const grantedVnd = exhausted ? 0 : Math.min(plannedVnd, available);
-        if (grantedVnd < plannedVnd) {
-          hadShortfall = true;
-          exhausted = true;
-        }
-        user.automaticGrants.push({
-          id: crypto.randomUUID(),
-          periodId: period.id,
-          targetId: goal.id,
-          targetType: 'goal',
-          plannedVnd,
-          grantedVnd,
-          createdAt: nowIso,
-        });
-        if (grantedVnd > 0) {
-          goal.savedVnd += grantedVnd;
-        }
-      }
-    }
-
-    if (hadShortfall) {
-      store.publishNotification(auth.userId, {
-        kind: 'allocation-shortfall',
-        deduplicationKey: `allocation-shortfall:${period.id}`,
-        title: 'Phân bổ đầu kỳ thiếu nguồn',
-        message:
-          'Số tiền chưa phân bổ không đủ để cấp trọn toàn bộ kế hoạch tự động.',
-        targetType: 'budget-period',
-        targetId: period.id,
-        conditionActive: true,
-      });
-    }
-    evaluateFinancialNotifications(store, auth.userId);
+    const period = processPlannedPeriod(store, auth.userId);
     sendJson(res, 200, { period });
     return true;
   }
@@ -421,6 +470,15 @@ export async function handlePlanningRoutes(store, req, res, url) {
         ? shiftDateOnly(body.startOn, 7)
         : addMonthsDateOnly(body.startOn, 1);
 
+    const identical = user.periods.find(
+      /** Recognizes an exact creation retry. @param item Existing period. @returns Whether both boundaries match. */
+      (item) =>
+        item.startOn === body.startOn && item.endOnExclusive === endOnExclusive,
+    );
+    if (identical) {
+      sendJson(res, 201, identical);
+      return true;
+    }
     const overlaps = user.periods.some(
       /** Checks interval overlap with existing periods.
        * @param item Existing period.
@@ -433,6 +491,26 @@ export async function handlePlanningRoutes(store, req, res, url) {
       throw domainError(
         'Kỳ ngân sách bị trùng khoảng thời gian với kỳ hiện có.',
       );
+    }
+    const today = store.todayDate();
+    const plan = effectivePlan(store, user);
+    if (
+      body.startOn <= today &&
+      today < endOnExclusive &&
+      plan &&
+      plan.effectiveFrom <= today
+    ) {
+      const expected = plannedPeriodRange(store, user, plan);
+      if (
+        body.startOn !== expected.startOn ||
+        endOnExclusive !== expected.endOnExclusive
+      ) {
+        throw domainError(
+          'Khoảng ngày yêu cầu không khớp kế hoạch ngân sách đang hiệu lực.',
+        );
+      }
+      sendJson(res, 201, processPlannedPeriod(store, auth.userId));
+      return true;
     }
     const period = {
       id: crypto.randomUUID(),
@@ -561,7 +639,10 @@ export async function handlePlanningRoutes(store, req, res, url) {
         return true;
       }
 
-      if (period.endOnExclusive <= store.todayDate()) {
+      if (
+        period.startOn > store.todayDate() ||
+        period.endOnExclusive <= store.todayDate()
+      ) {
         throw domainError('Kỳ ngân sách đã đóng, không thể phân bổ thêm.');
       }
       const summary = computeBudgetSummary(store, auth.userId, period);
@@ -970,7 +1051,8 @@ export async function handlePlanningRoutes(store, req, res, url) {
       if (
         typeof body.amountVnd !== 'number' ||
         !Number.isSafeInteger(body.amountVnd) ||
-        body.amountVnd === 0
+        body.amountVnd === 0 ||
+        Math.abs(body.amountVnd) > 1_000_000_000_000_000
       ) {
         throw validationError(
           'amountVnd',

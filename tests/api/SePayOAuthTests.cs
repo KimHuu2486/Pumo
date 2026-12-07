@@ -22,6 +22,363 @@ namespace Pumo.Api.Tests;
 /// <summary>Verifies Ledger workflows and connection behavior covered by SePayOAuthTests.</summary>
 public sealed class SePayOAuthTests
 {
+    /// <summary>Repairs remote secrets for both orders of overlapping OAuth completion and forced webhook refresh.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentOAuthAndForcedWebhookRefreshKeepRemoteSecretConsistent(bool oauthFirst)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var protector = new AesGcmTokenProtector("race-key");
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var service = new SePayConnectionService(uow, store, clock, protector, oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        oauth.WebhookCalls.Clear();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        oauth.WebhookHook = async (_, _, _, ct) =>
+        {
+            Assert.False(uow.InTransaction);
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.SetResult();
+                await release.Task.WaitAsync(ct);
+            }
+            return "wh-99";
+        };
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Task first = oauthFirst
+            ? service.CompleteOAuthAsync(owner, "new", "https://app.pumo.vn/callback", "https://api.pumo.vn", false)
+            : service.EnsureWebhookRegisteredAsync(owner, "https://api.pumo.vn", forceRefresh: true);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        if (oauthFirst)
+            await service.EnsureWebhookRegisteredAsync(owner, "https://api.pumo.vn", forceRefresh: true);
+        else
+            await service.CompleteOAuthAsync(owner, "new", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        release.SetResult();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(3, oauth.WebhookCalls.Count);
+        Assert.Equal(Assert.Single(store.Connections).WebhookSecret, oauth.WebhookCalls.Last().Secret);
+        Assert.Equal("access-new", protector.Unprotect(store.Connections[0].ProtectedAccessToken));
+        if (!oauthFirst) Assert.False(await (Task<bool>)first);
+    }
+
+    /// <summary>Rejects OAuth completion after disconnect with HTTP 409 and removes its newly created remote webhook.</summary>
+    [Fact]
+    public async Task OAuthCompletionAfterDisconnectReturnsConflictAndCleansUpWebhook()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var protector = new AesGcmTokenProtector("disconnect-race-key");
+        var oauth = new FakeSePayOAuthClient();
+        await using var app = await CreateSePayTestServerAsync(clock, store, protector, oauth,
+            publicWebhookBaseUrl: "https://api.pumo.vn",
+            allowedRedirectUris: ["https://app.pumo.vn/callback"]);
+        using var scope = app.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<SePayConnectionService>();
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        oauth.WebhookHook = async (_, _, _, ct) =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(ct);
+            return "wh-new";
+        };
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+        const string redirectUri = "https://app.pumo.vn/callback";
+        using var start = await client.PostAsJsonAsync("/api/v1/sepay/oauth/start", new { redirectUri });
+        start.EnsureSuccessStatusCode();
+        var state = await start.Content.ReadFromJsonAsync<JsonElement>();
+        var completing = client.PostAsJsonAsync("/api/v1/sepay/oauth/complete", new
+        {
+            code = "new", redirectUri, state = state.GetProperty("state").GetString(),
+            codeVerifier = state.GetProperty("codeVerifier").GetString()
+        });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        using var disconnected = await client.DeleteAsync("/api/v1/sepay/connection");
+        Assert.Equal(HttpStatusCode.NoContent, disconnected.StatusCode);
+        release.SetResult();
+        using var result = await completing.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+        var problem = await result.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Kết nối SePay vừa bị ngắt, vui lòng liên kết lại.", problem.GetProperty("detail").GetString());
+        Assert.Empty(store.Connections);
+        Assert.Contains(("access-new", "wh-new"), oauth.DeletedWebhooks);
+    }
+
+    /// <summary>Cleans up the current webhook when OAuth replaces it while disconnect deletes its snapshot webhook.</summary>
+    [Fact]
+    public async Task DisconnectAlsoDeletesWebhookReplacedDuringRemoteCleanup()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var protector = new AesGcmTokenProtector("delete-race-key");
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var service = new SePayConnectionService(uow, store, clock, protector, oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        oauth.DeleteWebhookHook = async (_, _, ct) =>
+        {
+            Assert.False(uow.InTransaction);
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.SetResult();
+                await release.Task.WaitAsync(ct);
+            }
+            return true;
+        };
+        var disconnecting = service.DisconnectAsync(owner);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        oauth.WebhookHook = (_, _, _, _) => Task.FromResult<string?>("wh-new");
+        await service.CompleteOAuthAsync(owner, "new", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        release.SetResult();
+        await disconnecting.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Empty(store.Connections);
+        Assert.Contains(("access-new", "wh-new"), oauth.DeletedWebhooks);
+    }
+
+    /// <summary>Verifies POST /sepay/heal timeout past 5 seconds leaves healthy SePay wallets unlocked and silent.</summary>
+    [Fact]
+    public async Task HealSePayConnectionTimeoutDoesNotLockHealthyWallets()
+    {
+        var at = new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero);
+        var clock = new ManualTimerTimeProvider(at.AddMinutes(10));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore { Clock = clock };
+        var protector = new AesGcmTokenProtector("heal-timeout-key");
+        var oauth = new FakeSePayOAuthClient
+        {
+            CustomAccounts =
+            [
+                new LinkedAccount("ACC-W1", "VCB · W1", 0, at, HasAuthoritativeBalance: false),
+                new LinkedAccount("ACC-W2", "TCB · W2", 0, at, HasAuthoritativeBalance: false)
+            ]
+        };
+        var w1 = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = "W1" };
+        w1.Link("sepay", oauth.CustomAccounts[0], "bank", at, 1_000_000);
+        var w2 = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = "W2" };
+        w2.Link("sepay", oauth.CustomAccounts[1], "bank", at, 2_000_000);
+        store.Wallets.AddRange([w1, w2]);
+        store.Connections.Add(new BankConnection
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Provider = SePayConnectionService.Provider,
+            ProtectedAccessToken = protector.Protect("access-heal"),
+            ProtectedRefreshToken = protector.Protect("refresh-heal"),
+            AccessTokenExpiresAt = at.AddHours(2),
+            WebhookSecret = "secret-heal",
+            RemoteWebhookId = "wh-heal",
+            ConnectedAt = at,
+            UpdatedAt = at
+        });
+
+        var enteredFirstWallet = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var movementCalls = 0;
+        oauth.ListMovementsHook = async (_, _, ct) =>
+        {
+            if (Interlocked.Increment(ref movementCalls) == 1)
+            {
+                enteredFirstWallet.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+
+            return [];
+        };
+
+        await using var app = await CreateSePayTestServerAsync(
+            clock, store, protector, oauth, publicWebhookBaseUrl: "https://api.pumo.vn");
+        var notices = (RecordingNotificationPublisher)app.Services.GetRequiredService<INotificationPublisher>();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+
+        var healTask = client.PostAsync("/api/v1/sepay/heal", content: null);
+        await enteredFirstWallet.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Advance(TimeSpan.FromSeconds(5));
+
+        using var response = await healTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(w1.AwaitingReconciliation);
+        Assert.False(w2.AwaitingReconciliation);
+        Assert.Equal(1, movementCalls);
+        Assert.Empty(notices.Published);
+    }
+
+    /// <summary>Verifies an internal cancellation not caused by the 5-second heal budget still flags only the failing wallet.</summary>
+    [Fact]
+    public async Task HealSePayConnectionInternalCancellationMarksOnlyFailingWallet()
+    {
+        var at = new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero);
+        var clock = new ManualTimerTimeProvider(at.AddMinutes(10));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore { Clock = clock };
+        var protector = new AesGcmTokenProtector("heal-internal-cancel-key");
+        var oauth = new FakeSePayOAuthClient
+        {
+            CustomAccounts =
+            [
+                new LinkedAccount("ACC-W1", "VCB · W1", 0, at, HasAuthoritativeBalance: false),
+                new LinkedAccount("ACC-W2", "TCB · W2", 0, at, HasAuthoritativeBalance: false)
+            ]
+        };
+        var w1 = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = "W1" };
+        w1.Link("sepay", oauth.CustomAccounts[0], "bank", at, 1_000_000);
+        var w2 = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = "W2" };
+        w2.Link("sepay", oauth.CustomAccounts[1], "bank", at, 2_000_000);
+        store.Wallets.AddRange([w1, w2]);
+        store.Connections.Add(new BankConnection
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Provider = SePayConnectionService.Provider,
+            ProtectedAccessToken = protector.Protect("access-heal"),
+            ProtectedRefreshToken = protector.Protect("refresh-heal"),
+            AccessTokenExpiresAt = at.AddHours(2),
+            WebhookSecret = "secret-heal",
+            RemoteWebhookId = "wh-heal",
+            ConnectedAt = at,
+            UpdatedAt = at
+        });
+
+        oauth.ListMovementsHook = (_, accountNumber, _) =>
+            string.Equals(accountNumber, "ACC-W1", StringComparison.Ordinal)
+                ? Task.FromException<IReadOnlyList<BankMovement>>(new OperationCanceledException("HttpClient internal timeout"))
+                : Task.FromResult<IReadOnlyList<BankMovement>>([]);
+
+        await using var app = await CreateSePayTestServerAsync(
+            clock, store, protector, oauth, publicWebhookBaseUrl: "https://api.pumo.vn");
+        var notices = (RecordingNotificationPublisher)app.Services.GetRequiredService<INotificationPublisher>();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+
+        using var response = await client.PostAsync("/api/v1/sepay/heal", content: null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(w1.AwaitingReconciliation);
+        Assert.False(w2.AwaitingReconciliation);
+        Assert.Contains(notices.Published, n => n.TargetId == w1.Id && n.Active);
+        Assert.DoesNotContain(notices.Published, n => n.TargetId == w2.Id && n.Active);
+    }
+
+    /// <summary>Verifies per-account PATCH failure deletes the stale webhook before POSTing a replacement, and skips POST if DELETE fails.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SePayOAuthClientPerAccountPatchFailureDeletesBeforePostAndSkipsPostWhenDeleteFails(bool deleteSucceeds)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero));
+        var options = new SePayOAuthOptions("client-123", "secret-456");
+        const string webhookUrl = "https://api.pumo.vn/api/v1/sepay/webhook/user-1";
+        var perAccountSequence = new List<string>();
+        var activeWebhookIds = new List<string> { "77" };
+        var fallbackStarted = false;
+
+        var handler = new StubHttpHandler(async (req, ct) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (req.Method == HttpMethod.Get && path == "/api/v1/webhooks")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        data = new[]
+                        {
+                            new { id = 77, webhook_url = webhookUrl, bank_account_id = 42 }
+                        }
+                    })
+                };
+            }
+
+            if (req.Method == HttpMethod.Post && path == "/api/v1/webhooks")
+            {
+                var body = await req.Content!.ReadAsStringAsync(ct);
+                if (body.Contains("\"bank_mode\":\"all\"", StringComparison.Ordinal))
+                {
+                    fallbackStarted = true;
+                    return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                    {
+                        Content = new StringContent("""{"message":"bank_account_id is required"}""", Encoding.UTF8, "application/json")
+                    };
+                }
+
+                perAccountSequence.Add($"POST {path}");
+                activeWebhookIds.Add("88");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new { data = new { id = 88 } })
+                };
+            }
+
+            if (req.Method == HttpMethod.Get && path == "/api/v1/bank-accounts")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        data = new[]
+                        {
+                            new { id = 42, account_number = "1903888999", active = 1 }
+                        }
+                    })
+                };
+            }
+
+            if (req.Method == HttpMethod.Patch && path == "/api/v1/webhooks/77")
+            {
+                Assert.True(fallbackStarted);
+                perAccountSequence.Add($"PATCH {path}");
+                return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed)
+                {
+                    Content = new StringContent("""{"message":"PATCH not allowed"}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Delete && path == "/api/v1/webhooks/77")
+            {
+                perAccountSequence.Add($"DELETE {path}");
+                if (deleteSucceeds)
+                {
+                    activeWebhookIds.Remove("77");
+                    return new HttpResponseMessage(HttpStatusCode.OK);
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            }
+
+            throw new Xunit.Sdk.XunitException($"Unexpected request {req.Method} {req.RequestUri}");
+        });
+
+        using var http = new HttpClient(handler);
+        var client = new SePayOAuthClient(http, options, clock);
+
+        var webhookId = await client.EnsureWebhookAsync("tok-1", webhookUrl, "new-secret", CancellationToken.None);
+
+        if (deleteSucceeds)
+        {
+            Assert.Equal("88", webhookId);
+            Assert.Equal(["PATCH /api/v1/webhooks/77", "DELETE /api/v1/webhooks/77", "POST /api/v1/webhooks"], perAccountSequence);
+            Assert.Equal(["88"], activeWebhookIds);
+        }
+        else
+        {
+            Assert.Null(webhookId);
+            Assert.Equal(["PATCH /api/v1/webhooks/77", "DELETE /api/v1/webhooks/77"], perAccountSequence);
+            Assert.Equal(["77"], activeWebhookIds);
+        }
+    }
+
     /// <summary>Handles provider amounts beyond Int64 and the movement limit without an internal server error.</summary>
     [Theory]
     [InlineData("\"10000000000000000000\"", false)]
@@ -564,7 +921,20 @@ public sealed class SePayOAuthTests
             return Task.CompletedTask;
         }
 
-        public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
+        /// <summary>Optional clock used by SumConfirmedBalanceAsync to evaluate future balance exclusions.</summary>
+        public TimeProvider? Clock { get; set; }
+
+        public Task<long> SumConfirmedBalanceAsync(Guid userId, CancellationToken ct)
+        {
+            var now = Clock?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+            var sum = Wallets
+                .Where(x => x.UserId == userId &&
+                            x.ArchivedAt == null &&
+                            x.DeletedAt == null &&
+                            (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= now))
+                .Sum(x => (decimal)x.ConfirmedBalanceVnd);
+            return Task.FromResult((long)Math.Clamp(sum, 0, long.MaxValue));
+        }
         public Task<Dictionary<Guid, long>> SumPurposeSpendingAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct) => throw new NotImplementedException();
         public Task<Dictionary<Guid, string>> GetPurposeNamesAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
         public Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct) => throw new NotImplementedException();
@@ -610,7 +980,8 @@ public sealed class SePayOAuthTests
                     w.BalanceConfirmedAt,
                     w.ArchivedAt,
                     w.DeletedAt,
-                    w.ExcludeBalanceUntil))
+                    w.ExcludeBalanceUntil,
+                    w.ConfirmedBalanceVnd))
                 .ToList());
         public Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
         public Task AddSourceWalletAsync(SourceWallet wallet, CancellationToken ct) => throw new NotImplementedException();
@@ -657,6 +1028,102 @@ public sealed class SePayOAuthTests
     {
         public Task<DateTimeOffset?> CurrentPeriodEndAsync(Guid owner, CancellationToken ct) =>
             Task.FromResult<DateTimeOffset?>(null);
+    }
+
+    /// <summary>TimeProvider supporting deterministic timer firing when tests advance virtual time.</summary>
+    private sealed class ManualTimerTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private readonly object _gate = new();
+        private readonly List<ManualTimer> _timers = [];
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            lock (_gate) return _now;
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            List<(TimerCallback Callback, object? State)> due = [];
+            lock (_gate)
+            {
+                _now = _now.Add(delta);
+                foreach (var timer in _timers)
+                {
+                    if (timer.TryTakeDue(_now, out var cb, out var state))
+                    {
+                        due.Add((cb, state));
+                    }
+                }
+            }
+
+            foreach (var (cb, state) in due)
+            {
+                cb(state);
+            }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (_gate)
+            {
+                var timer = new ManualTimer(this, callback, state, dueTime == Timeout.InfiniteTimeSpan ? null : _now.Add(dueTime));
+                _timers.Add(timer);
+                return timer;
+            }
+        }
+
+        private void Remove(ManualTimer timer)
+        {
+            lock (_gate) _timers.Remove(timer);
+        }
+
+        private sealed class ManualTimer(
+            ManualTimerTimeProvider owner,
+            TimerCallback callback,
+            object? state,
+            DateTimeOffset? fireAt) : ITimer
+        {
+            private DateTimeOffset? _fireAt = fireAt;
+            private bool _disposed;
+
+            public bool TryTakeDue(DateTimeOffset now, out TimerCallback cb, out object? st)
+            {
+                if (!_disposed && _fireAt is { } due && due <= now)
+                {
+                    _fireAt = null;
+                    cb = callback;
+                    st = state;
+                    return true;
+                }
+
+                cb = default!;
+                st = null;
+                return false;
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                lock (owner._gate)
+                {
+                    if (_disposed) return false;
+                    _fireAt = dueTime == Timeout.InfiniteTimeSpan ? null : owner._now.Add(dueTime);
+                    return true;
+                }
+            }
+
+            public void Dispose()
+            {
+                _disposed = true;
+                owner.Remove(this);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     internal static async Task<WebApplication> CreateSePayTestServerAsync(
@@ -738,6 +1205,15 @@ public sealed class SePayOAuthTests
         /// <summary>Injects malformed webhook-registration responses.</summary>
         public Exception? WebhookFailure { get; set; }
 
+        /// <summary>Optional async hook invoked during EnsureWebhookAsync for deterministic race interleaving.</summary>
+        public Func<string, string, string, CancellationToken, Task<string?>>? WebhookHook { get; set; }
+
+        /// <summary>Optional async hook invoked during DeleteWebhookAsync for deterministic race interleaving.</summary>
+        public Func<string, string, CancellationToken, Task<bool>>? DeleteWebhookHook { get; set; }
+
+        /// <summary>Optional async hook invoked during ListMovementsAsync for deterministic timeout testing.</summary>
+        public Func<string, string, CancellationToken, Task<IReadOnlyList<BankMovement>>>? ListMovementsHook { get; set; }
+
         public string BuildAuthorizeUrl(string redirectUri, string state) =>
             $"https://my.sepay.vn/oauth/authorize?response_type=code&client_id=cid&redirect_uri={Uri.EscapeDataString(redirectUri)}&state={Uri.EscapeDataString(state)}";
 
@@ -761,19 +1237,25 @@ public sealed class SePayOAuthTests
                 CustomAccounts ?? [new LinkedAccount($"ACC-{accessToken}", $"TCB · {accessToken}", 1_500_000, DateTimeOffset.UtcNow)]);
 
         public Task<IReadOnlyList<BankMovement>> ListMovementsAsync(string accessToken, string accountNumber, CancellationToken ct) =>
-            Task.FromResult(Movements);
+            ListMovementsHook is not null
+                ? ListMovementsHook(accessToken, accountNumber, ct)
+                : Task.FromResult(Movements);
 
         public Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct)
         {
             WebhookCalls.Add((accessToken, webhookUrl, webhookApiKey));
             if (WebhookFailure is { } error)
                 return Task.FromException<string?>(error);
+            if (WebhookHook is not null)
+                return WebhookHook(accessToken, webhookUrl, webhookApiKey, ct);
             return Task.FromResult<string?>("wh-99");
         }
 
         public Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
         {
             DeletedWebhooks.Add((accessToken, webhookId));
+            if (DeleteWebhookHook is not null)
+                return DeleteWebhookHook(accessToken, webhookId, ct);
             return Task.FromResult(true);
         }
     }

@@ -54,6 +54,7 @@ export function createEmptyUserBucket() {
     purposeWallets: [],
     entries: [],
     budgetPlan: null,
+    upcomingBudgetPlan: null,
     periods: [],
     allocations: [],
     automaticGrants: [],
@@ -393,9 +394,26 @@ export function computeConfirmedBalance(store, userId) {
     ) {
       continue;
     }
-    total += wallet.balanceVnd;
+    total += confirmedWalletBalance(wallet);
   }
   return total;
+}
+
+/** Projects confirmed delta funds without counting unconfirmed income or unpaid imported expenses.
+ * @param wallet Source wallet with optional SePay reconciliation baseline.
+ * @returns Confirmed spendable balance in VND.
+ */
+function confirmedWalletBalance(wallet) {
+  return wallet.provider?.toLowerCase() === 'sepay' &&
+    (wallet.requiresManualDeltaConfirmation || wallet.awaitingReconciliation)
+    ? Math.max(
+        0,
+        Math.min(
+          wallet.balanceVnd,
+          wallet.confirmedBaselineVnd ?? wallet.balanceVnd,
+        ) - (wallet.unappliedExpenseVnd ?? 0),
+      )
+    : wallet.balanceVnd;
 }
 
 /** Computes total reserved funds held across active savings goals.
@@ -608,6 +626,7 @@ export function toWalletSummary(wallet) {
     id: wallet.id,
     name: wallet.name,
     balanceVnd: wallet.balanceVnd,
+    confirmedBalanceVnd: confirmedWalletBalance(wallet),
     provider: wallet.provider,
     awaitingReconciliation: wallet.awaitingReconciliation,
     providerAccountId: wallet.providerAccountId,

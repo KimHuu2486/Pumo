@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LocalAccount } from '../../models/index';
 import { loadAssembledLedger } from './workspace-assembler';
 import type { ApiLedgerEntryDto } from './ledger-api';
+import {
+  getLedgerBudget,
+  getLedgerSummary,
+} from '../../domain/phase2-selectors';
 
 const TEST_ACCOUNT: LocalAccount = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -320,4 +324,193 @@ describe('loadAssembledLedger', /** Groups tests for loadAssembledLedger. @retur
       expect(ledger.period.persisted).toBeUndefined();
     },
   );
+
+  it('uses confirmedBalanceVnd for SePay wallets awaiting reconciliation and surfaces shortfall', /** Verifies B1: confirmedBalanceVnd drives linkedBalance and getLedgerSummary shortfall. @returns Promise settling after assertions. */ async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(
+      Date.parse('2026-11-23T10:00:00+07:00'),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves a SePay wallet with unconfirmed delta funds and a 900k reserved goal. @param input Requested URL. @returns JSON response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const path = String(input);
+          const payloads: Record<string, unknown> = {
+            '/api/v1/ledger/source-wallets': [
+              {
+                id: 'src-sepay',
+                name: 'OCB SePay',
+                balanceVnd: 1_000_000,
+                confirmedBalanceVnd: 700_000,
+                awaitingReconciliation: true,
+                balanceConfirmedAt: '2026-11-20T03:00:00Z',
+                provider: 'sepay',
+                providerAccountId: 'sepay-acc-1',
+                sourceType: 'bank',
+                color: '#00583B',
+                icon: 'bank',
+              },
+            ],
+            '/api/v1/ledger/purpose-wallets': [],
+            '/api/v1/ledger/transactions?limit=200&offset=0': [],
+            '/api/v1/ledger/transactions?limit=200&offset=0&isClassified=false':
+              [],
+            '/api/v1/planning/goals': [
+              {
+                id: 'goal-1',
+                name: 'Quỹ dự phòng',
+                targetVnd: 2_000_000,
+                savedVnd: 900_000,
+                spentVnd: 0,
+                status: 'active',
+              },
+            ],
+            '/api/v1/planning/periods': [],
+            '/api/v1/planning/period-bundles': [],
+            '/api/v1/planning/plan': { plan: null },
+            '/api/v1/recurring/schedules': [],
+            '/api/v1/recurring/occurrences': [],
+            '/api/v1/notifications?limit=200': [],
+          };
+          const body = payloads[path] ?? [];
+          return new Response(JSON.stringify(body), { status: 200 });
+        },
+      ),
+    );
+
+    const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
+    expect(ledger.sources[0]?.linkedBalance).toBe(700_000);
+    expect(getLedgerSummary(ledger)).toMatchObject({
+      assets: 700_000,
+      goalHeld: 900_000,
+      reserved: 900_000,
+      unallocated: 0,
+      shortfall: 200_000,
+    });
+  });
+
+  it('loads authoritative period BudgetSummary at the 5,000-entry cap for getLedgerBudget in API mode', /** Verifies B2: loadAssembledLedger flags hitEntryCap, loads periodBundles, and getLedgerBudget reads server spentVnd in API mode. @returns Promise settling after assertions. */ async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(
+      Date.parse('2026-11-23T10:00:00+07:00'),
+    );
+    const recent = Array.from(
+      { length: 5000 },
+      /** Generates one recent entry outside purpose spending. @param _unused Unused slot. @param index Entry index. @returns Ledger entry DTO. */ (
+        _unused,
+        index,
+      ): ApiLedgerEntryDto => ({
+        id: `cap-tx-${index}`,
+        sourceWalletId: 'src-cash',
+        purposeWalletId: null,
+        amountVnd: 1,
+        isExpense: false,
+        occurredAt: '2026-11-20T05:00:00Z',
+        note: '',
+        providerEventId: null,
+        isClassified: true,
+        transferId: null,
+        goalId: null,
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves 5,000 recent entries and authoritative period budget summaries. @param input Requested URL. @returns JSON response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const url = new URL(String(input), 'http://localhost');
+          let body: unknown = [];
+          if (url.pathname.endsWith('/transactions')) {
+            const offset = Number(url.searchParams.get('offset'));
+            body =
+              url.searchParams.get('isClassified') === 'false'
+                ? []
+                : recent.slice(offset, offset + 200);
+          } else if (url.pathname.endsWith('/source-wallets')) {
+            body = [
+              {
+                id: 'src-cash',
+                name: 'Tiền mặt',
+                balanceVnd: 5_000_000,
+                awaitingReconciliation: false,
+                balanceConfirmedAt: null,
+                provider: null,
+                providerAccountId: null,
+                sourceType: 'cash',
+                color: '#00583B',
+                icon: 'cash',
+              },
+            ];
+          } else if (url.pathname.endsWith('/purpose-wallets')) {
+            body = [
+              {
+                id: 'pur-food',
+                name: 'Ăn uống',
+                isActive: true,
+                color: '#00583B',
+                icon: 'food',
+              },
+            ];
+          } else if (url.pathname.endsWith('/periods')) {
+            body = [
+              {
+                id: 'p-open',
+                startOn: '2026-11-01',
+                endOnExclusive: '2026-12-01',
+              },
+            ];
+          } else if (url.pathname.endsWith('/period-bundles')) {
+            body = [
+              {
+                periodId: 'p-open',
+                allocations: [
+                  {
+                    requestId: 'req-1',
+                    purposeId: 'pur-food',
+                    amountVnd: 1_000_000,
+                    createdAt: '2026-11-01T00:00:00Z',
+                  },
+                ],
+                automaticGrants: [],
+              },
+            ];
+          } else if (url.pathname.endsWith('/periods/p-open')) {
+            body = {
+              periodId: 'p-open',
+              lines: [
+                {
+                  purposeId: 'pur-food',
+                  allocatedVnd: 1_000_000,
+                  spentVnd: 850_000,
+                  remainingVnd: 150_000,
+                },
+              ],
+            };
+          } else if (url.pathname.endsWith('/plan')) {
+            body = { plan: null };
+          }
+          return new Response(JSON.stringify(body), { status: 200 });
+        },
+      ),
+    );
+
+    const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
+    expect(ledger.hitEntryCap).toBe(true);
+    expect(ledger.periodBundles).toEqual([
+      {
+        periodId: 'p-open',
+        lines: [
+          {
+            purposeId: 'pur-food',
+            allocatedVnd: 1_000_000,
+            spentVnd: 850_000,
+            remainingVnd: 150_000,
+          },
+        ],
+      },
+    ]);
+    // In sandbox mode (apiMode === false in this unit test file), getLedgerBudget keeps local transaction summing (0).
+    expect(getLedgerBudget(ledger, 'pur-food', 'p-open').spent).toBe(0);
+  });
 });

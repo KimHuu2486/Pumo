@@ -60,7 +60,7 @@ public sealed class PumoExceptionHandler(
             {
                 await Results.Problem(
                     detail: domainError.Message,
-                    statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(httpContext);
+                    statusCode: domainError.StatusCode).ExecuteAsync(httpContext);
                 return true;
             }
             case NotImplementedException todo:

@@ -21,6 +21,7 @@ import {
   validationError,
 } from '../http-helpers.mjs';
 import {
+  chargeManualQuota,
   hasValidManualTarget,
   normalizeNote,
   normalizeOccurredAt,
@@ -30,6 +31,7 @@ import {
 } from '../mutations.mjs';
 import {
   computeBudgetSummary,
+  computeConfirmedBalance,
   evaluateFinancialNotifications,
   findCurrentPeriod,
   toEntrySummary,
@@ -45,6 +47,76 @@ const ALLOWED_INSTITUTIONS = new Set([
   'shopipay',
 ]);
 const EWALLET_INSTITUTIONS = new Set(['nono', 'zolapay', 'shopipay']);
+
+/** Releases reservations no longer backed by active funds, preserving the plan's priority and array order.
+ * @param store Mock state and clock.
+ * @param userId Owner account ID.
+ * @returns Nothing.
+ */
+function rebalanceAfterArchive(store, userId) {
+  const user = store.bucket(userId);
+  const period = findCurrentPeriod(store, userId);
+  const summary = period ? computeBudgetSummary(store, userId, period) : null;
+  const plan =
+    user.upcomingBudgetPlan?.effectiveFrom <= store.todayDate()
+      ? user.upcomingBudgetPlan
+      : user.budgetPlan;
+  const rules = new Map(
+    (plan?.items ?? []).map(
+      /** Indexes plan priority and stable position. @param item Plan rule. @param index Array position. @returns Indexed priority. */
+      (item, index) => [item.targetId, { priority: item.priority, index }],
+    ),
+  );
+  const reservations = [
+    ...user.goals
+      .filter(
+        /** Selects reserved goals. @param goal Goal record. @returns Whether funded. */
+        (goal) => goal.savedVnd > 0,
+      )
+      .map(
+        /** Projects a goal reservation. @param goal Goal record. @returns Reservation. */
+        (goal) => ({ id: goal.id, amount: goal.savedVnd, goal }),
+      ),
+    ...(summary?.lines ?? [])
+      .filter(
+        /** Selects unspent budgets. @param line Budget line. @returns Whether reserved. */
+        (line) => line.remainingVnd > 0,
+      )
+      .map(
+        /** Projects a budget reservation. @param line Budget line. @returns Reservation. */
+        (line) => ({
+          id: line.purposeId,
+          amount: line.remainingVnd,
+          goal: null,
+        }),
+      ),
+  ].sort(
+    /** Preserves higher priorities, plan order and stable IDs. @param a First reservation. @param b Second reservation. @returns Reservation order. */
+    (a, b) =>
+      (rules.get(a.id)?.priority ?? Number.MAX_SAFE_INTEGER) -
+        (rules.get(b.id)?.priority ?? Number.MAX_SAFE_INTEGER) ||
+      (rules.get(a.id)?.index ?? Number.MAX_SAFE_INTEGER) -
+        (rules.get(b.id)?.index ?? Number.MAX_SAFE_INTEGER) ||
+      a.id.localeCompare(b.id),
+  );
+  let balance = computeConfirmedBalance(store, userId);
+  for (const item of reservations) {
+    const keep = Math.min(item.amount, Math.max(0, balance));
+    balance -= keep;
+    const release = item.amount - keep;
+    if (!release) continue;
+    if (item.goal) item.goal.savedVnd -= release;
+    else
+      user.allocations.push({
+        id: crypto.randomUUID(),
+        periodId: period.id,
+        requestId: crypto.randomUUID(),
+        purposeId: item.id,
+        amountVnd: -release,
+        createdAt: store.nowIso(),
+      });
+  }
+}
 
 /** Normalizes a wallet name for case-insensitive uniqueness checks.
  * @param name Raw wallet name.
@@ -435,6 +507,9 @@ export async function handleLedgerAndXePayRoutes(
         wallet.balanceVnd = confirmed;
         wallet.balanceConfirmedAt = store.nowIso();
         wallet.awaitingReconciliation = false;
+        wallet.requiresManualDeltaConfirmation = false;
+        wallet.confirmedBaselineVnd = null;
+        wallet.unappliedExpenseVnd = 0;
         wallet.excludeBalanceUntil = null;
         evaluateFinancialNotifications(store, auth.userId);
       }
@@ -447,13 +522,17 @@ export async function handleLedgerAndXePayRoutes(
         throw domainError('Ví nguồn đã lưu trữ hoặc đã xóa.');
       }
       const hasHistory = user.entries.some(
-        /** Checks whether the wallet has any non-deleted entries.
+        /** Checks all wallet history, including soft-deleted entries.
          * @param entry Ledger entry.
          * @returns Whether history exists.
          */
-        (entry) => entry.sourceWalletId === wallet.id && !entry.isDeleted,
+        (entry) => entry.sourceWalletId === wallet.id,
       );
       const nowIso = store.nowIso();
+      const removedBalance =
+        wallet.balanceVnd !== 0 &&
+        (!wallet.excludeBalanceUntil ||
+          Date.parse(wallet.excludeBalanceUntil) <= store.nowMs());
       if (wallet.balanceVnd === 0 && !hasHistory) {
         wallet.deletedAt = nowIso;
         wallet.name = 'Ví đã xóa';
@@ -462,6 +541,9 @@ export async function handleLedgerAndXePayRoutes(
       } else {
         wallet.archivedAt = nowIso;
       }
+      wallet.awaitingReconciliation = false;
+      store.resolveNotifications(auth.userId, 'source', wallet.id);
+      if (removedBalance) rebalanceAfterArchive(store, auth.userId);
       for (const schedule of user.schedules) {
         if (schedule.expectedSourceId === wallet.id) {
           schedule.expectedSourceId = null;
@@ -510,15 +592,26 @@ export async function handleLedgerAndXePayRoutes(
       }
       wallet.name = candidateName;
       wallet.archivedAt = null;
-      if (wallet.provider === 'xepay' && wallet.providerAccountId) {
-        const ext = store.xepayAccounts.get(wallet.providerAccountId);
-        if (ext) {
-          wallet.balanceVnd = ext.balanceVnd;
-          wallet.balanceConfirmedAt = ext.asOf;
-          wallet.awaitingReconciliation = false;
-        } else {
-          wallet.awaitingReconciliation = true;
+      if (wallet.provider) {
+        wallet.awaitingReconciliation = true;
+        if (wallet.provider === 'sepay') {
+          wallet.requiresManualDeltaConfirmation = true;
+          wallet.confirmedBaselineVnd ??= Math.max(0, wallet.balanceVnd);
         }
+        const current = findCurrentPeriod(store, auth.userId);
+        const next = [...user.periods]
+          .filter(
+            /** Finds upcoming periods. @param period Budget period. @returns Whether future. */
+            (period) => period.startOn > store.todayDate(),
+          )
+          .sort(
+            /** Orders future periods. @param a First period. @param b Second period. @returns Chronological order. */
+            (a, b) => a.startOn.localeCompare(b.startOn),
+          )[0];
+        const boundary = current?.endOnExclusive ?? next?.startOn;
+        wallet.excludeBalanceUntil = boundary
+          ? `${boundary}T00:00:00+07:00`
+          : '9999-12-31T23:59:59Z';
       }
       evaluateFinancialNotifications(store, auth.userId);
       sendJson(res, 200, toWalletSummary(wallet));
@@ -555,6 +648,9 @@ export async function handleLedgerAndXePayRoutes(
       wallet.balanceConfirmedAt = null;
       wallet.excludeBalanceUntil = null;
       wallet.awaitingReconciliation = false;
+      wallet.requiresManualDeltaConfirmation = false;
+      wallet.confirmedBaselineVnd = null;
+      wallet.unappliedExpenseVnd = 0;
       store.resolveNotifications(auth.userId, 'source', wallet.id);
       // R2-MOCK-01 (#136): unlink can restore confirmed funds after reconciliation.
       evaluateFinancialNotifications(store, auth.userId);
@@ -988,14 +1084,19 @@ export async function handleLedgerAndXePayRoutes(
     const oldDelta = entry.isExpense ? -entry.amountVnd : entry.amountVnd;
     const newDelta = entry.isExpense ? -amountVnd : amountVnd;
     if (oldWallet.id === nextWallet.id) {
-      if (oldWallet.balanceVnd - oldDelta + newDelta < 0) {
+      if (
+        oldWallet.balanceVnd - oldDelta + newDelta < 0 ||
+        oldWallet.balanceVnd - oldDelta + newDelta > 1_000_000_000_000_000
+      ) {
         throw domainError('Số dư sau giao dịch không hợp lệ.');
       }
       oldWallet.balanceVnd = oldWallet.balanceVnd - oldDelta + newDelta;
     } else {
       if (
         oldWallet.balanceVnd - oldDelta < 0 ||
-        nextWallet.balanceVnd + newDelta < 0
+        oldWallet.balanceVnd - oldDelta > 1_000_000_000_000_000 ||
+        nextWallet.balanceVnd + newDelta < 0 ||
+        nextWallet.balanceVnd + newDelta > 1_000_000_000_000_000
       ) {
         throw domainError('Số dư sau giao dịch không hợp lệ.');
       }
@@ -1081,6 +1182,10 @@ export async function handleLedgerAndXePayRoutes(
     if (fromWallet.balanceVnd < amountVnd) {
       throw domainError('Số dư ví chuyển không đủ.');
     }
+    if (toWallet.balanceVnd + amountVnd > 1_000_000_000_000_000) {
+      throw domainError('Số dư sau giao dịch không hợp lệ.');
+    }
+    chargeManualQuota(store, auth.userId, 2);
 
     fromWallet.balanceVnd -= amountVnd;
     toWallet.balanceVnd += amountVnd;
@@ -1159,14 +1264,25 @@ export async function handleLedgerAndXePayRoutes(
       outgoing.sourceWalletId === incoming.sourceWalletId ||
       !outgoing.isExpense ||
       incoming.isExpense ||
-      outgoing.amountVnd !== incoming.amountVnd ||
+      outgoing.amountVnd !== incoming.amountVnd
+    ) {
+      throw domainError(
+        'Chọn hai giao dịch ngược chiều, cùng số tiền và khác ví nguồn.',
+      );
+    }
+    if (outgoing.transferId && incoming.transferId === outgoing.transferId) {
+      sendJson(res, 200, { transferId: outgoing.transferId });
+      return true;
+    }
+    if (
       outgoing.transferId ||
       incoming.transferId ||
       outgoing.goalId ||
-      incoming.goalId
+      incoming.goalId ||
+      (!outgoing.providerEventId && !incoming.providerEventId)
     ) {
       throw domainError(
-        'Hai giao dịch không đủ điều kiện ghép cặp chuyển nội bộ.',
+        'Cặp phải có ít nhất một giao dịch đồng bộ và chưa thuộc cặp khác.',
       );
     }
     if (
@@ -1174,6 +1290,25 @@ export async function handleLedgerAndXePayRoutes(
       hasLinkedOccurrence(user, incoming.id)
     ) {
       throw domainError('Hủy xác nhận kỳ trước khi ghép giao dịch nội bộ.');
+    }
+    for (const entry of [outgoing, incoming]) {
+      if (entry.providerEventId && entry.isClassified) {
+        throw domainError(
+          'Giao dịch đồng bộ đã phân loại không thể ghép thành chuyển nội bộ.',
+        );
+      }
+      const wallet = user.sourceWallets.find(
+        /** Finds the entry's active source. @param item Source wallet. @returns Whether it owns the entry. */
+        (item) => item.id === entry.sourceWalletId,
+      );
+      if (!wallet || wallet.archivedAt || wallet.deletedAt) {
+        throw domainError('Giao dịch thuộc ví đã lưu trữ.');
+      }
+      if (!entry.providerEventId && wallet.provider !== null) {
+        throw domainError(
+          'Giao dịch thủ công của ví đã liên kết ngân hàng chỉ được xem.',
+        );
+      }
     }
     const transferId = crypto.randomUUID();
     outgoing.transferId = transferId;
@@ -1239,9 +1374,13 @@ export async function handleLedgerAndXePayRoutes(
     }
     const counterpartIsExpense = !linked.isExpense;
     const delta = counterpartIsExpense ? -linked.amountVnd : linked.amountVnd;
-    if (manualWallet.balanceVnd + delta < 0) {
+    if (
+      manualWallet.balanceVnd + delta < 0 ||
+      manualWallet.balanceVnd + delta > 1_000_000_000_000_000
+    ) {
       throw domainError('Số dư ví thủ công đối ứng không đủ.');
     }
+    chargeManualQuota(store, auth.userId, 1);
 
     manualWallet.balanceVnd += delta;
     const transferId = crypto.randomUUID();
@@ -1451,6 +1590,7 @@ export async function handleLedgerAndXePayRoutes(
       throw domainError('Tên ví nguồn đã tồn tại.');
     }
 
+    assertWalletQuota(user, true);
     const wallet = {
       id: crypto.randomUUID(),
       name,
