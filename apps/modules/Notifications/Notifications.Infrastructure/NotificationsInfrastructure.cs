@@ -467,7 +467,6 @@ public static class NotificationsModule
         services.AddSingleton<IEmailSender, BrevoEmailSender>();
         services.AddHostedService<EmailDeliveryWorker>();
         services.AddScoped<UnclassifiedDigestProcessor>();
-        services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, UnclassifiedNotificationEventHandler>();
         services.AddHostedService<UnclassifiedDigestWorker>();
         return services;
     }

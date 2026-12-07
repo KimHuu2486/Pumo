@@ -293,21 +293,3 @@ public sealed class UnclassifiedDigestProcessor(
         }
     }
 }
-
-/// <summary>
-/// Coalesced integration event handler resolving active unclassified digest alerts immediately when pending entries drop to zero.
-/// </summary>
-public sealed class UnclassifiedNotificationEventHandler(
-    ILedgerQueryFacade ledgerQueries,
-    INotificationPublisher notifications)
-    : IIntegrationEventHandler<FinancialStateChangedEvent>
-{
-    /// <inheritdoc />
-    public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
-    {
-        if (await ledgerQueries.CountUnclassifiedEntriesAsync(integrationEvent.UserId, ct) <= 0)
-        {
-            await notifications.ResolveAsync(integrationEvent.UserId, "unclassified", integrationEvent.UserId, ct);
-        }
-    }
-}

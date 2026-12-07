@@ -22,18 +22,41 @@ public static class DatabaseStartupExtensions
     private static readonly TimeSpan BootstrapSeedTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Verifies that hosts running startup migrations or non-Development periodic leader-locked workers do not route
+    /// PostgreSQL session advisory locks through a transaction-mode pooler without <c>ConnectionStrings:PumoDirect</c>.
+    /// </summary>
+    public static void EnsurePumoAdvisoryLockSafety(this WebApplication app, bool migrateOnStartup)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var lockConnections = app.Services.GetRequiredService<PostgresAdvisoryLockConnectionFactory>();
+        if (!lockConnections.IsTransactionPooler)
+        {
+            return;
+        }
+
+        if (migrateOnStartup)
+        {
+            throw new InvalidOperationException(
+                "Database:MigrateOnStartup requires ConnectionStrings:PumoDirect when ConnectionStrings:Pumo targets a transaction-mode pooler (port 6543 / pgbouncer=true).");
+        }
+
+        if (!app.Environment.IsDevelopment() &&
+            app.Services.GetServices<IHostedService>().Any(service => service is LeaderPeriodicWorker))
+        {
+            throw new InvalidOperationException(
+                "Background LeaderPeriodicWorker sweeps require ConnectionStrings:PumoDirect outside Development when ConnectionStrings:Pumo targets a transaction-mode pooler (port 6543 / pgbouncer=true).");
+        }
+    }
+
+    /// <summary>
     /// Applies pending EF Core migrations across all six module DbContexts over dedicated non-pooled direct PostgreSQL
     /// connections under a bounded session advisory lock so rolling deploys never race on DDL or route migrations through PgBouncer/Supavisor transaction poolers.
     /// </summary>
     public static async Task ApplyPumoMigrationsAsync(this WebApplication app, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(app);
+        app.EnsurePumoAdvisoryLockSafety(migrateOnStartup: true);
         var lockConnections = app.Services.GetRequiredService<PostgresAdvisoryLockConnectionFactory>();
-        if (lockConnections.IsTransactionPooler)
-        {
-            throw new InvalidOperationException(
-                "Database:MigrateOnStartup requires ConnectionStrings:PumoDirect when ConnectionStrings:Pumo targets a transaction-mode pooler (port 6543 / pgbouncer=true).");
-        }
 
         using var migrationTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         migrationTimeout.CancelAfter(MigrationExecutionTimeout);

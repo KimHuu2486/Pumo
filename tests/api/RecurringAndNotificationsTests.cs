@@ -817,12 +817,16 @@ public sealed class RecurringAndNotificationsTests
         await day1Processor.ProcessAsync();
         Assert.True(Assert.Single(store.Notifications).ConditionActive);
 
-        // 07:30 VN Day 2 (< 09:00 VN): user classifies all entries -> FinancialStateChangedEvent handler resolves immediately
+        // 07:30 VN Day 2 (< 09:00 VN): user classifies all entries -> early sweep resolves immediately without registering a duplicate FinancialStateChangedEvent handler
         clock.Current = new DateTimeOffset(2026, 11, 24, 0, 30, 0, TimeSpan.Zero); // 07:30 VN Day 2
         var zeroLedger = new StubLedgerQueryFacade(userId, unclassifiedCount: 0, includeOwnerInWalletList: false);
-        var eventHandler = new UnclassifiedNotificationEventHandler(zeroLedger, notifications);
-        await eventHandler.HandleAsync(new FinancialStateChangedEvent(userId));
+        var day2EarlyProcessor = new UnclassifiedDigestProcessor(uow, zeroLedger, notifications, clock, store);
+        await day2EarlyProcessor.ProcessOwnerAsync(userId);
         Assert.False(Assert.Single(store.Notifications).ConditionActive);
+
+        var notifDescriptors = new ServiceCollection()
+            .AddNotificationsModule(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        Assert.DoesNotContain(notifDescriptors, d => d.ServiceType == typeof(IIntegrationEventHandler<FinancialStateChangedEvent>));
 
         // Re-arm at 10:00 VN Day 2, then verify ProcessOwnerAsync and ProcessAsync also resolve at 07:30 VN Day 3
         clock.Current = new DateTimeOffset(2026, 11, 24, 3, 0, 0, TimeSpan.Zero); // 10:00 VN Day 2
