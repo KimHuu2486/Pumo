@@ -9,11 +9,16 @@ import {
   applyFinance,
   type FinanceCommand,
 } from '../../app/domain/phase2-finance';
+import {
+  WorkspaceContext,
+  type WorkspaceContextValue,
+} from '../../app/workspace-context';
 import { PlanningWorkspace } from './PlanningWorkspace';
 
 const mockApi = vi.hoisted(
-  /** Initializes mutable apiMode flag for API vs Sandbox plan form tests. @returns Mutable test config. */ () => ({
+  /** Initializes mutable apiMode flag and fetchBudgetSummary spy for PlanningWorkspace tests. @returns Mutable test config. */ () => ({
     apiMode: true,
+    fetchBudgetSummary: vi.fn(),
   }),
 );
 
@@ -29,6 +34,19 @@ vi.mock(
   }),
 );
 
+vi.mock(
+  '../../app/adapters/http/planning-api',
+  /** Redirects fetchBudgetSummary to a controllable spy while keeping pure helpers real. @returns Planning API module with spied fetchBudgetSummary. */ async () => ({
+    ...(await vi.importActual<
+      typeof import('../../app/adapters/http/planning-api')
+    >('../../app/adapters/http/planning-api')),
+    fetchBudgetSummary:
+      /** Forwards period summary requests to test spy. @param args Call arguments. @returns Mock summary promise. */ (
+        ...args: unknown[]
+      ) => mockApi.fetchBudgetSummary(...args),
+  }),
+);
+
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +57,7 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
   beforeEach(
     /** Creates a fresh React host. @returns No value. */ () => {
       mockApi.apiMode = true;
+      mockApi.fetchBudgetSummary.mockReset();
       host = document.createElement('div');
       document.body.append(host);
       root = createRoot(host);
@@ -295,5 +314,147 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     );
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain('Đã cập nhật kế hoạch tài chính.');
+  });
+
+  it('fetches only the viewed historical period BudgetSummary when hitEntryCap is true and viewedPeriod.start <= oldestLoadedDate', /** Verifies on-demand single-period BudgetSummary fetch in PlanningWorkspace when switching to an older period under hitEntryCap. @returns Promise settling after assertions. */ async () => {
+    const base = createPhase2Ledger();
+    const currentPeriod = {
+      id: 'p-current',
+      start: '2026-11-21',
+      end: '2026-11-30',
+      processed: true,
+      persisted: true,
+      closed: false,
+    };
+    const historicalPeriod = {
+      id: 'p-oct',
+      start: '2026-10-01',
+      end: '2026-10-31',
+      processed: true,
+      persisted: true,
+      closed: true,
+    };
+    const ledger = {
+      ...base,
+      hitEntryCap: true,
+      oldestLoadedDate: '2026-11-20',
+      period: currentPeriod,
+      periods: [historicalPeriod, currentPeriod],
+      allocations: [
+        {
+          id: 'alloc-oct-food',
+          purposeId: 'purpose-food',
+          amount: 2_000_000,
+          kind: 'initial' as const,
+          periodId: 'p-oct',
+          createdAt: '2026-10-01T00:00:00+07:00',
+        },
+        {
+          id: 'alloc-cur-food',
+          purposeId: 'purpose-food',
+          amount: 1_000_000,
+          kind: 'initial' as const,
+          periodId: 'p-current',
+          createdAt: '2026-11-21T00:00:00+07:00',
+        },
+      ],
+      periodBundles: [],
+    };
+    mockApi.fetchBudgetSummary.mockResolvedValueOnce({
+      periodId: 'p-oct',
+      lines: [
+        {
+          purposeId: 'purpose-food',
+          allocatedVnd: 2_000_000,
+          spentVnd: 1_650_000,
+          remainingVnd: 350_000,
+        },
+      ],
+    });
+    const workspaceValue: WorkspaceContextValue = {
+      state: null,
+      account: null,
+      ledger,
+      token: 'jwt-planning-test',
+      loading: false,
+      error: '',
+      errorPhase: '',
+      stale: false,
+      staleMessage: '',
+      pendingRecovery: null,
+      migrationRaw: null,
+      reload: /** No-op reload stub. @returns Resolved promise. */ async () =>
+        undefined,
+      refreshAfterWrite:
+        /** No-op refresh stub. @returns Resolved promise. */ async () =>
+          undefined,
+      clearSession:
+        /** No-op clearSession stub. @returns Resolved promise. */ async () =>
+          undefined,
+      upgrade: /** No-op upgrade stub. @returns Resolved promise. */ async () =>
+        undefined,
+      dispatchAccount:
+        /** Unused account dispatch stub. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      dispatchFinance:
+        /** Unused finance dispatch stub. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      dispatchRecurring:
+        /** No-op recurring stub. @returns Resolved promise. */ async () =>
+          undefined,
+      recordQuickExpense:
+        /** Unused expense stub. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      recordQuickAllocation:
+        /** Unused allocation stub. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      reset: /** No-op reset stub. @returns Resolved promise. */ async () =>
+        undefined,
+    };
+
+    await act(
+      /** Renders PlanningWorkspace on current period (starts after oldestLoadedDate). @returns Promise settling after render. */ async () => {
+        root.render(
+          <WorkspaceContext value={workspaceValue}>
+            <PlanningWorkspace
+              ledger={ledger}
+              dispatch={vi.fn().mockResolvedValue(undefined)}
+            />
+          </WorkspaceContext>,
+        );
+        await Promise.resolve();
+      },
+    );
+
+    // Current period starts 2026-11-21 > oldestLoadedDate 2026-11-20 -> 0 fetches!
+    expect(mockApi.fetchBudgetSummary).not.toHaveBeenCalled();
+
+    // Switch dropdown to historical period (2026-10-01 <= 2026-11-20) -> 1 fetch!
+    const select = host.querySelector<HTMLSelectElement>(
+      '#budget-period-choice',
+    )!;
+    await act(
+      /** Switches selected period to historical October period and flushes summary fetch. @returns Promise settling after fetch. */ async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype,
+          'value',
+        )!.set!.call(select, 'p-oct');
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+        await Promise.resolve();
+      },
+    );
+
+    expect(mockApi.fetchBudgetSummary).toHaveBeenCalledTimes(1);
+    expect(mockApi.fetchBudgetSummary).toHaveBeenCalledWith(
+      'jwt-planning-test',
+      'p-oct',
+    );
+    expect(host.textContent).toContain('1.650.000');
+    expect(host.textContent).toContain('350.000');
   });
 });

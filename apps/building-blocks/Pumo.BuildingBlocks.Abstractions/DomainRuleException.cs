@@ -2,6 +2,10 @@
 namespace Pumo.BuildingBlocks;
 
 /// <summary>
-/// Represents a deterministic business or domain invariant violation that maps to HTTP 422 Unprocessable Entity.
+/// Represents a deterministic business or domain invariant violation, defaulting to HTTP 422.
 /// </summary>
-public abstract class DomainRuleException(string message) : Exception(message);
+public abstract class DomainRuleException(string message) : Exception(message)
+{
+    /// <summary>Gets the response status for the rejected operation.</summary>
+    public int StatusCode { get; init; } = 422;
+}

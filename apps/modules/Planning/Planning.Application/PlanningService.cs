@@ -114,6 +114,11 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
         await store.FindPeriodAsync(userId, id, ct)
         ?? throw new PlanningRuleException("Không tìm thấy kỳ ngân sách.");
 
+    /// <summary>Lists allocated purposes for periods already selected from the owner's period list.</summary>
+    internal Task<List<(Guid PeriodId, Guid PurposeId)>> ListAllocationPurposeIdsByPeriodsAsync(
+        IReadOnlyCollection<Guid> periodIds, CancellationToken ct) =>
+        store.ListAllocationPurposeIdsByPeriodsAsync(periodIds, ct);
+
     /// <summary>Returns allocation history entries for a budget period.</summary>
     public async Task<List<AllocationSummary>> HistoryAsync(Guid userId, Guid id, CancellationToken ct = default)
     {

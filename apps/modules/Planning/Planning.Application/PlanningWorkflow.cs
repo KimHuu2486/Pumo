@@ -222,9 +222,6 @@ public sealed class PlanningWorkflow(
     private async Task<BudgetSummary> SummarizePeriodAsync(Guid userId, Guid periodId, CancellationToken ct)
     {
         var period = await planning.ReadPeriodAsync(userId, periodId, ct);
-        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
-        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, period.StartOn, period.EndOnExclusive, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
-        return await planning.SummarizeAsync(period, balance, reserved, spending, ct);
+        return (await PlanningSnapshot.SummarizePeriodAsync(planning, goals, ledgerQueries, userId, period, ct)).Budget;
     }
 }

@@ -74,6 +74,11 @@ public sealed class SourceWallet
         UnappliedExpenseVnd = (long)Math.Min((decimal)UnappliedExpenseVnd + movement.AmountVnd, MaxBalanceVnd);
     }
 
+    /// <summary>Gets confirmed funds, excluding quarantined delta income and unapplied expenses.</summary>
+    public long ConfirmedBalanceVnd => RequiresManualDeltaConfirmation
+        ? Math.Max(0, Math.Min(BalanceVnd, ConfirmedBaselineVnd ?? BalanceVnd) - UnappliedExpenseVnd)
+        : BalanceVnd;
+
     private void ClearReconciliationHold()
     {
         RequiresManualDeltaConfirmation = false;

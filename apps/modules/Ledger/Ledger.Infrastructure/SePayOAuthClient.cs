@@ -362,6 +362,13 @@ public sealed class SePayOAuthClient(
                     registeredIds.Add(existingForAccount.Id);
                     continue;
                 }
+
+                logger?.LogWarning(
+                    "SePay PATCH /webhooks/{WebhookId} returned HTTP {StatusCode}{Excerpt}",
+                    existingForAccount.Id,
+                    (int)patchResp.StatusCode,
+                    await HttpResponseErrorReader.ReadExcerptAsync(patchResp, ct));
+                if (!await DeleteWebhookAsync(accessToken, existingForAccount.Id, ct)) continue;
             }
 
             using var postResp = await SendAuthorizedAsync(HttpMethod.Post, $"{ApiRoot}/webhooks", accessToken, ct, accountPayload);

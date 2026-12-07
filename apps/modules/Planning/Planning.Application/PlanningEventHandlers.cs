@@ -159,12 +159,15 @@ public sealed class FinancialNotificationEventHandler(
     {
         // Only recently closed periods can still hold active notices; older ones were resolved by earlier events.
         var closed = (await planning.ListPeriodsAsync(userId, ct))
-            .Where(p => p.EndOnExclusive <= today && p.EndOnExclusive > today.AddDays(-62));
+            .Where(p => p.EndOnExclusive <= today && p.EndOnExclusive > today.AddDays(-62)).ToArray();
+        if (closed.Length == 0) return;
+        var purposes = (await planning.ListAllocationPurposeIdsByPeriodsAsync(closed.Select(p => p.Id).ToArray(), ct))
+            .ToLookup(x => x.PeriodId, x => x.PurposeId);
         foreach (var period in closed)
         {
             requests.Add(Resolved(userId, NotificationKinds.FundsShortfall, $"funds:{period.Id}", "budget-period", period.Id));
             requests.Add(Resolved(userId, NotificationKinds.AllocationShortfall, $"allocation:{period.Id}", "budget-period", period.Id));
-            var purposeIds = (await planning.HistoryAsync(userId, period.Id, ct)).Select(a => a.PurposeId).Distinct();
+            var purposeIds = purposes[period.Id];
             foreach (var purposeId in purposeIds)
             {
                 requests.Add(Resolved(userId, NotificationKinds.BudgetNear, $"budget:{period.Id}:{purposeId}:near", "purpose", purposeId));
@@ -205,10 +208,8 @@ public sealed class ReclaimPausedPurposeRemainderHandler(
             return;
         }
 
-        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
-        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
-        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        var (balance, spending, reserved, budget) = await PlanningSnapshot.SummarizePeriodAsync(
+            planning, goals, ledgerQueries, userId, openPeriod, ct);
         var targets = budget.Lines
             .Where(l => paused.Contains(l.PurposeId) && l.RemainingVnd > 0)
             .Select(l => (l.PurposeId, l.RemainingVnd))
@@ -242,10 +243,8 @@ public sealed class ReclaimAllocationOnPurposePausedHandler(
             return;
         }
 
-        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
-        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
-        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        var (balance, spending, reserved, budget) = await PlanningSnapshot.SummarizePeriodAsync(
+            planning, goals, ledgerQueries, userId, openPeriod, ct);
         var remaining = budget.Lines.SingleOrDefault(x => x.PurposeId == integrationEvent.PurposeId)?.RemainingVnd ?? 0;
         if (remaining <= 0)
         {

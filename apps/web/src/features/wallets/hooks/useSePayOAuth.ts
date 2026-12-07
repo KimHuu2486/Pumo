@@ -1,5 +1,5 @@
 /** Purpose: Encapsulate SePay OAuth 2.0 popup/redirect authorization, StrictMode deduplication and provider account loading. */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   completeSePayOAuth,
   disconnectSePayConnection,
@@ -8,7 +8,8 @@ import {
   startSePayOAuth,
   type ApiSePayStatusDto,
 } from '../../../app/adapters/http/ledger-api';
-import { apiMode } from '../../../app/data/api-client';
+import { ApiError, apiMode } from '../../../app/data/api-client';
+import { WorkspaceContext } from '../../../app/workspace-context';
 import type { LedgerSource } from '../../../app/models/index';
 import { isNativeMobile } from '../../../app/platform/runtime';
 import {
@@ -49,18 +50,20 @@ export function completeSePayOAuthOnce(
   const request = completeSePayOAuth(token, { code, state, redirectUri });
   const slot = { key, promise: request };
   inFlightSePayComplete = slot;
-  void request.finally(
-    /** Schedules cleanup of the deduplication slot after settlement. @returns No value. */ () => {
-      window.setTimeout(
-        /** Clears the completed OAuth promise reference. @returns No value. */ () => {
-          if (inFlightSePayComplete === slot) {
-            inFlightSePayComplete = null;
-          }
-        },
-        3000,
-      );
-    },
-  );
+  /** Schedules cleanup of the deduplication slot after settlement.
+   * @returns No value.
+   */
+  function cleanup(): void {
+    window.setTimeout(
+      /** Clears the completed OAuth promise reference. @returns No value. */ () => {
+        if (inFlightSePayComplete === slot) {
+          inFlightSePayComplete = null;
+        }
+      },
+      3000,
+    );
+  }
+  void request.then(cleanup, cleanup);
   return request;
 }
 
@@ -79,6 +82,8 @@ export function useSePayOAuth({
   sources,
   refreshAfterWrite,
 }: UseSePayOAuthParams) {
+  const clearSession = useContext(WorkspaceContext)?.clearSession;
+  const providerRequestSeqRef = useRef(0);
   const [provider, setProvider] = useState<'sepay' | 'xepay'>(
     apiMode ? 'sepay' : 'xepay',
   );
@@ -95,6 +100,27 @@ export function useSePayOAuth({
   const [disconnecting, setDisconnecting] = useState(false);
   const oauthCleanupRef = useRef<(() => void) | null>(null);
   const sourcesRef = useRef(sources);
+  const handleFailure = useCallback(
+    /** Invalidates unauthorized sessions and displays non-stale provider errors.
+     * @param failure Rejected provider request.
+     * @param requestSeq Optional sequence number to ignore stale non-401 errors.
+     * @returns Whether the failure invalidated the session.
+     */
+    (failure: unknown, requestSeq?: number): boolean => {
+      if (failure instanceof ApiError && failure.status === 401) {
+        void clearSession?.(token);
+        return true;
+      }
+      if (
+        requestSeq === undefined ||
+        requestSeq === providerRequestSeqRef.current
+      ) {
+        setError(failureMessage(failure));
+      }
+      return false;
+    },
+    [clearSession, token],
+  );
 
   useEffect(
     /** Keeps the latest source wallet list accessible inside async OAuth callbacks. @returns No value. */ () => {
@@ -152,6 +178,7 @@ export function useSePayOAuth({
     /** Synchronizes SePay status, completes any pending redirect OAuth callback and loads initial provider accounts. @returns Cleanup callback when needed. */ () => {
       if (!apiMode) return;
       let cancelled = false;
+      const requestSeq = ++providerRequestSeqRef.current;
 
       /** Loads SePay status, consumes pending OAuth callbacks and fetches provider accounts.
        * @returns Promise settling once initial loading finishes.
@@ -180,7 +207,8 @@ export function useSePayOAuth({
                 // R2-WEB-01 (#136): refresh wallet reconciliation flags after OAuth.
                 await refreshAfterWrite();
               } finally {
-                if (!cancelled) setAuthorizing(false);
+                if (!cancelled && requestSeq === providerRequestSeqRef.current)
+                  setAuthorizing(false);
               }
             } else {
               setError('Không nhận được mã xác thực OAuth từ SePay.');
@@ -193,13 +221,14 @@ export function useSePayOAuth({
               status = await inFlightSePayComplete.promise;
               await refreshAfterWrite();
             } finally {
-              if (!cancelled) setAuthorizing(false);
+              if (!cancelled && requestSeq === providerRequestSeqRef.current)
+                setAuthorizing(false);
             }
           } else {
             status = await fetchSePayStatus(token);
           }
 
-          if (cancelled) return;
+          if (cancelled || requestSeq !== providerRequestSeqRef.current) return;
           setSePayStatus(status);
           const initialProvider: 'sepay' | 'xepay' =
             status.oAuthEnabled || !status.xePayEnabled ? 'sepay' : 'xepay';
@@ -209,7 +238,8 @@ export function useSePayOAuth({
               token,
               initialProvider,
             );
-            if (cancelled) return;
+            if (cancelled || requestSeq !== providerRequestSeqRef.current)
+              return;
             const options = rows.map(
               /** Maps one provider row. @param row Raw account row. @returns Normalized option. */ (
                 row,
@@ -233,16 +263,19 @@ export function useSePayOAuth({
           }
         } catch (failure: unknown) {
           if (!cancelled) {
-            setError(failureMessage(failure));
+            if (handleFailure(failure, requestSeq)) return;
+            if (requestSeq !== providerRequestSeqRef.current) return;
             try {
               const fallbackStatus = await fetchSePayStatus(token);
-              if (!cancelled) setSePayStatus(fallbackStatus);
-            } catch {
-              // ignore secondary status fetch error
+              if (!cancelled && requestSeq === providerRequestSeqRef.current)
+                setSePayStatus(fallbackStatus);
+            } catch (secondaryFailure) {
+              handleFailure(secondaryFailure, requestSeq);
             }
           }
         } finally {
-          if (!cancelled) setLoading(false);
+          if (!cancelled && requestSeq === providerRequestSeqRef.current)
+            setLoading(false);
         }
       }
 
@@ -251,7 +284,7 @@ export function useSePayOAuth({
         cancelled = true;
       };
     },
-    [token, refreshAfterWrite],
+    [token, refreshAfterWrite, handleFailure],
   );
 
   /** Switches between SePay and XePay providers and loads accounts if ready.
@@ -260,6 +293,7 @@ export function useSePayOAuth({
    */
   async function switchProvider(next: 'sepay' | 'xepay'): Promise<void> {
     if (next === provider || authorizing || disconnecting) return;
+    const requestSeq = ++providerRequestSeqRef.current;
     setProvider(next);
     setError('');
     setAccounts([]);
@@ -272,12 +306,13 @@ export function useSePayOAuth({
     setLoading(true);
     try {
       const options = await fetchProviderAccounts(next);
+      if (requestSeq !== providerRequestSeqRef.current) return;
       setAccounts(options);
       setAccountId(pickFirstUnlinked(options));
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure, requestSeq);
     } finally {
-      setLoading(false);
+      if (requestSeq === providerRequestSeqRef.current) setLoading(false);
     }
   }
 
@@ -286,16 +321,18 @@ export function useSePayOAuth({
    */
   async function refreshSePayAccounts(): Promise<void> {
     if (loading || authorizing) return;
+    const requestSeq = ++providerRequestSeqRef.current;
     setLoading(true);
     setError('');
     try {
       const options = await fetchProviderAccounts('sepay');
+      if (requestSeq !== providerRequestSeqRef.current) return;
       setAccounts(options);
       setAccountId(pickFirstUnlinked(options));
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure, requestSeq);
     } finally {
-      setLoading(false);
+      if (requestSeq === providerRequestSeqRef.current) setLoading(false);
     }
   }
 
@@ -304,6 +341,7 @@ export function useSePayOAuth({
    */
   async function connectSePay(): Promise<void> {
     if (authorizing) return;
+    const requestSeq = ++providerRequestSeqRef.current;
     setError('');
     clearPendingSePayOAuthResult();
 
@@ -429,8 +467,16 @@ export function useSePayOAuth({
                 ) => {
                   // R2-WEB-01 (#136)
                   await refreshAfterWrite();
+                  if (requestSeq !== providerRequestSeqRef.current) {
+                    finish();
+                    return;
+                  }
                   setSePayStatus(status);
                   const options = await fetchProviderAccounts('sepay');
+                  if (requestSeq !== providerRequestSeqRef.current) {
+                    finish();
+                    return;
+                  }
                   setAccounts(options);
                   setAccountId(pickFirstUnlinked(options));
                   finish();
@@ -500,7 +546,7 @@ export function useSePayOAuth({
       } catch {
         // ignore
       }
-      setError(failureMessage(failure));
+      handleFailure(failure);
     } finally {
       setAuthorizing(false);
     }
@@ -511,6 +557,7 @@ export function useSePayOAuth({
    */
   async function disconnectSePay(): Promise<void> {
     if (disconnecting || authorizing) return;
+    ++providerRequestSeqRef.current;
     setDisconnecting(true);
     setError('');
     try {
@@ -533,7 +580,7 @@ export function useSePayOAuth({
       setAccounts([]);
       setAccountId('');
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure);
     } finally {
       setDisconnecting(false);
     }
@@ -547,6 +594,8 @@ export function useSePayOAuth({
   }
 
   return {
+    providerRequestSeqRef,
+    handleFailure,
     provider,
     sePayStatus,
     accounts,

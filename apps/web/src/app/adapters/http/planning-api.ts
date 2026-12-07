@@ -45,6 +45,74 @@ export interface ApiPeriodAllocationsBundleDto {
   automaticGrants: ApiAutomaticGrantDto[];
 }
 
+export interface ApiBudgetSummaryDto {
+  periodId: string;
+  lines: {
+    purposeId: string;
+    allocatedVnd: number;
+    spentVnd: number;
+    remainingVnd: number;
+  }[];
+}
+
+/** Loads authoritative period spending, including entries outside recent history.
+ * @param token Active session token.
+ * @param periodId Owned persisted period ID.
+ * @returns Complete server budget summary.
+ */
+export function fetchBudgetSummary(
+  token: string,
+  periodId: string,
+): Promise<ApiBudgetSummaryDto> {
+  return api<ApiBudgetSummaryDto>(
+    `${PLANNING_BASE}/periods/${periodId}`,
+    token,
+  );
+}
+
+/** Computes per-purpose truncated spending beyond loaded transactions for one server BudgetSummary.
+ * @param summary Authoritative server budget summary for one period.
+ * @param transactions Loaded in-memory ledger transactions.
+ * @param period Inclusive period start and end dates (`YYYY-MM-DD`).
+ * @returns Period bundle annotated with truncatedSpentVnd per budget line.
+ */
+export function toTruncatedPeriodBundle(
+  summary: ApiBudgetSummaryDto,
+  transactions: LedgerState['transactions'],
+  period: Pick<LedgerState['period'], 'start' | 'end'>,
+): NonNullable<LedgerState['periodBundles']>[number] {
+  const loadedSpentByPurpose = new Map<string, number>();
+  for (const tx of transactions) {
+    const day = tx.occurredAt.slice(0, 10);
+    if (
+      !tx.internal &&
+      tx.type === 'expense' &&
+      tx.purposeId &&
+      day >= period.start &&
+      day <= period.end
+    ) {
+      loadedSpentByPurpose.set(
+        tx.purposeId,
+        (loadedSpentByPurpose.get(tx.purposeId) ?? 0) + tx.amount,
+      );
+    }
+  }
+  return {
+    periodId: summary.periodId,
+    lines: summary.lines.map(
+      /** Attaches truncatedSpentVnd beyond loaded transactions. @param line Server budget line. @returns Annotated line. */ (
+        line,
+      ) => ({
+        ...line,
+        truncatedSpentVnd: Math.max(
+          0,
+          line.spentVnd - (loadedSpentByPurpose.get(line.purposeId) ?? 0),
+        ),
+      }),
+    ),
+  };
+}
+
 /** Fetches owned savings goals.
  * @param token Session token for the authenticated request.
  * @returns Result of type `Promise<ApiGoalDto[]>`.

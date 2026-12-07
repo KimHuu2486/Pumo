@@ -128,6 +128,20 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Select(x => new PeriodSummary(x.Id, x.StartOn, x.EndOnExclusive))
             .SingleOrDefaultAsync(ct);
 
+    /// <summary>Loads distinct period-purpose pairs in one database query.</summary>
+    public async Task<List<(Guid PeriodId, Guid PurposeId)>> ListAllocationPurposeIdsByPeriodsAsync(
+        IReadOnlyCollection<Guid> periodIds, CancellationToken ct)
+    {
+        if (periodIds.Count == 0)
+        {
+            return [];
+        }
+
+        var pairs = await db.Entries.AsNoTracking().Where(x => periodIds.Contains(x.PeriodId))
+            .Select(x => new { x.PeriodId, x.PurposeId }).Distinct().ToListAsync(ct);
+        return pairs.Select(x => (x.PeriodId, x.PurposeId)).ToList();
+    }
+
     public Task<List<AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct) =>
         db.Entries.AsNoTracking()
             .Where(x => x.PeriodId == periodId)

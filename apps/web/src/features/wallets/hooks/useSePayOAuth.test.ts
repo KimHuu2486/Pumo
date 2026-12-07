@@ -51,6 +51,11 @@ vi.mock(
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+import { ApiError } from '../../../app/data/api-client';
+import {
+  WorkspaceContext,
+  type WorkspaceContextValue,
+} from '../../../app/workspace-context';
 import { SEPAY_OAUTH_STORAGE_KEY } from '../../../app/platform/sepay-oauth';
 import { completeSePayOAuthOnce, useSePayOAuth } from './useSePayOAuth';
 
@@ -346,5 +351,207 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
 
     expect(apiMocks.completeSePayOAuth).toHaveBeenCalledTimes(1);
     expect(apiMocks.refreshAfterWrite).toHaveBeenCalled();
+  });
+
+  it('ignores stale XePay account responses when switching XePay to SePay (B6.1)', /** Verifies providerRequestSeqRef drops late XePay responses after switching to SePay. @returns Promise settling after assertions. */ async () => {
+    apiMocks.fetchSePayStatus.mockResolvedValue({
+      oAuthEnabled: true,
+      xePayEnabled: true,
+      connected: true,
+      connectedAt: '2026-11-23T10:00:00+07:00',
+      webhookRegistered: true,
+    });
+
+    let resolveXePay!: (
+      rows: {
+        id: string;
+        name: string;
+        balanceVnd: number;
+        hasAuthoritativeBalance: boolean;
+      }[],
+    ) => void;
+    apiMocks.fetchProviderBankAccounts
+      // Initial load on SePay
+      .mockResolvedValueOnce([
+        {
+          id: 'sepay-init',
+          name: 'SePay Ban Đầu',
+          balanceVnd: 0,
+          hasAuthoritativeBalance: false,
+        },
+      ])
+      // Slow XePay switch response
+      .mockImplementationOnce(
+        /** Returns a slow deferred XePay response. @returns Deferred account list promise. */ () =>
+          new Promise(
+            /** Captures resolver for slow XePay response. @param resolve Promise resolver. @returns No value. */ (
+              resolve,
+            ) => {
+              resolveXePay = resolve;
+            },
+          ),
+      )
+      // Fast SePay switch-back response
+      .mockResolvedValueOnce([
+        {
+          id: 'sepay-fresh',
+          name: 'SePay Mới Nhất',
+          balanceVnd: 0,
+          hasAuthoritativeBalance: false,
+        },
+      ]);
+
+    let latest!: ReturnType<typeof useSePayOAuth>;
+    /** Renders useSePayOAuth harness for race test. @returns Placeholder element. */
+    function RaceHarness() {
+      latest = useSePayOAuth({
+        token: 'jwt-race',
+        sources: [],
+        refreshAfterWrite: apiMocks.refreshAfterWrite,
+      });
+      return createElement('div', null, latest.provider);
+    }
+
+    await act(
+      /** Mounts harness and waits for initial SePay accounts. @returns Promise settling after mount. */ async () => {
+        root.render(createElement(RaceHarness));
+        await Promise.resolve();
+        await Promise.resolve();
+      },
+    );
+    expect(latest.accounts[0]?.id).toBe('sepay-init');
+
+    // Start switching to XePay (slow), flush render so provider === 'xepay', then switch back to SePay (fast).
+    let xePaySwitch!: Promise<void>;
+    await act(
+      /** Starts slow XePay provider switch and flushes state update. @returns Promise settling after render. */ async () => {
+        xePaySwitch = latest.switchProvider('xepay');
+        await Promise.resolve();
+      },
+    );
+    expect(latest.provider).toBe('xepay');
+    await act(
+      /** Switches back to SePay while XePay request is still pending. @returns Promise settling after SePay resolves. */ async () => {
+        await latest.switchProvider('sepay');
+      },
+    );
+    expect(latest.provider).toBe('sepay');
+    expect(
+      latest.accounts.map(
+        /** Reads option ID. @param item Account option. @returns Account ID. */ (
+          item,
+        ) => item.id,
+      ),
+    ).toEqual(['sepay-fresh']);
+
+    // Late XePay response settles after SePay -> must NOT overwrite SePay accounts.
+    await act(
+      /** Resolves stale XePay promise and verifies state stays on SePay. @returns Promise settling after stale promise. */ async () => {
+        resolveXePay([
+          {
+            id: 'xepay-stale',
+            name: 'XePay Cũ',
+            balanceVnd: 500_000,
+            hasAuthoritativeBalance: true,
+          },
+        ]);
+        await xePaySwitch;
+      },
+    );
+    expect(latest.provider).toBe('sepay');
+    expect(
+      latest.accounts.map(
+        /** Reads option ID. @param item Account option. @returns Account ID. */ (
+          item,
+        ) => item.id,
+      ),
+    ).toEqual(['sepay-fresh']);
+  });
+
+  it('calls WorkspaceContext clearSession(token) when a provider API call returns 401 (B6.2)', /** Verifies 401 responses invoke clearSession with the active token. @returns Promise settling after assertions. */ async () => {
+    const clearSession = vi.fn(
+      /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+        undefined,
+    );
+    const workspaceValue: WorkspaceContextValue = {
+      state: null,
+      account: null,
+      ledger: null,
+      token: 'jwt-401-sepay',
+      loading: false,
+      error: '',
+      errorPhase: '',
+      stale: false,
+      staleMessage: '',
+      pendingRecovery: null,
+      migrationRaw: null,
+      reload: /** No-op reload stub. @returns Resolved promise. */ async () =>
+        undefined,
+      refreshAfterWrite: apiMocks.refreshAfterWrite,
+      clearSession,
+      upgrade: /** No-op upgrade stub. @returns Resolved promise. */ async () =>
+        undefined,
+      dispatchAccount:
+        /** Rejects unexpected account dispatch. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      dispatchFinance:
+        /** Rejects unexpected finance dispatch. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      dispatchRecurring:
+        /** No-op recurring stub. @returns Resolved promise. */ async () =>
+          undefined,
+      recordQuickExpense:
+        /** Rejects unexpected quick expense. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      recordQuickAllocation:
+        /** Rejects unexpected quick allocation. @returns Never resolves. */ async () => {
+          throw new Error('Unexpected');
+        },
+      reset: /** No-op reset stub. @returns Resolved promise. */ async () =>
+        undefined,
+    };
+
+    apiMocks.fetchSePayStatus.mockResolvedValue({
+      oAuthEnabled: true,
+      xePayEnabled: true,
+      connected: true,
+      connectedAt: '2026-11-23T10:00:00+07:00',
+      webhookRegistered: true,
+    });
+    apiMocks.fetchProviderBankAccounts.mockRejectedValueOnce(
+      new ApiError(401, 'Phiên đăng nhập hết hạn.'),
+    );
+
+    /** Mounts useSePayOAuth inside WorkspaceContext to observe 401 session clearing. @returns Placeholder element. */
+    function UnauthorizedHarness() {
+      const state = useSePayOAuth({
+        token: 'jwt-401-sepay',
+        sources: [],
+        refreshAfterWrite: apiMocks.refreshAfterWrite,
+      });
+      return createElement('div', null, state.error || 'ok');
+    }
+
+    await act(
+      /** Mounts harness and waits for initial 401 rejection handling. @returns Promise settling after rejection. */ async () => {
+        root.render(
+          createElement(
+            WorkspaceContext,
+            { value: workspaceValue },
+            createElement(UnauthorizedHarness),
+          ),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      },
+    );
+
+    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(clearSession).toHaveBeenCalledWith('jwt-401-sepay');
   });
 });

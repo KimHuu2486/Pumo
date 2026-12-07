@@ -644,6 +644,93 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(updated?.transactions[0]?.amount).toBe(10_000);
   });
 
+  it('pollLiveLedger compares confirmedBalanceVnd for reconciling SePay wallets and reloads only when confirmedBalanceVnd changes', /** Verifies pollLiveLedger avoids reload loops when confirmedBalanceVnd differs from balanceVnd and detects confirmedBalanceVnd drops. @returns Promise settling after assertions. */ async () => {
+    const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    let confirmedBalanceVnd = 700_000;
+    const requestedPaths: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves a reconciling SePay wallet whose confirmedBalanceVnd differs from raw balanceVnd. @param input URL. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const url = String(input);
+          requestedPaths.push(url);
+          if (url === '/api/v1/ledger/source-wallets') {
+            return new Response(
+              JSON.stringify([
+                {
+                  id: 'src-sepay',
+                  name: 'OCB SePay',
+                  balanceVnd: 1_000_000,
+                  confirmedBalanceVnd,
+                  awaitingReconciliation: true,
+                  balanceConfirmedAt: '2026-11-25T12:00:00Z',
+                  provider: 'sepay',
+                  providerAccountId: 'SEPPNT83528',
+                  sourceType: 'bank',
+                  color: '#00583b',
+                  icon: 'bank',
+                },
+              ]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (url === '/api/v1/ledger/transactions?limit=10&offset=0') {
+            return new Response('[]', {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return (
+            emptyDashboardResponse(url) ??
+            new Response('Not Found', { status: 404 })
+          );
+        },
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const ledger = createEmptyLedger(USER_ACCOUNT, '2026-11-25T19:40:00+07:00');
+    ledger.sources = [
+      {
+        id: 'src-sepay',
+        name: 'OCB SePay',
+        kind: 'manual',
+        mode: 'linked',
+        openingBalance: 1_000_000,
+        active: true,
+        status: 'active',
+        sourceType: 'bank',
+        color: '#00583b',
+        icon: 'bank',
+        linkedBalance: 700_000,
+        awaitingReconciliation: true,
+        provider: 'sepay',
+        linkedAccountId: 'SEPPNT83528',
+        syncBatchIds: [],
+      },
+    ];
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: USER_ACCOUNT,
+      ledger,
+      token,
+      migrationRaw: null,
+    };
+
+    const unchanged = await gateway.pollLiveLedger?.(token, snapshot);
+    expect(unchanged).toBeNull();
+    expect(requestedPaths).not.toContain('/api/v1/planning/goals');
+
+    confirmedBalanceVnd = 500_000;
+    const updated = await gateway.pollLiveLedger?.(token, snapshot);
+    expect(updated).not.toBeNull();
+    expect(updated?.sources[0]?.linkedBalance).toBe(500_000);
+    expect(requestedPaths).toContain('/api/v1/planning/goals');
+  });
+
   it('calls POST /api/v1/sepay/heal from ensureBankWebhookHealth on session startup', /** Verifies BUG-08 (#118): webhook health uses the healing endpoint instead of the read-only status. @returns Promise settling after assertions. */ async () => {
     const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
     const calls: string[] = [];
