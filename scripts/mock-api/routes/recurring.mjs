@@ -598,6 +598,17 @@ async function updateScheduleStatusHandler(store, req, res, schedule, userId) {
       schedule.id,
       today,
     );
+    if (body.status === 'deleted') {
+      for (const occ of store.bucket(userId).occurrences) {
+        if (
+          occ.scheduleId === schedule.id &&
+          !occ.transactionId &&
+          !occ.isSkipped
+        ) {
+          store.resolveNotifications(userId, 'occurrence', occ.id);
+        }
+      }
+    }
     if (earliestRemovedDueOn !== null) {
       schedule.nextDueOn = earliestRemovedDueOn;
     }

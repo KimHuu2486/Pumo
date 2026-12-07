@@ -77,4 +77,13 @@ public interface INotificationPublisher
 
     /// <summary>Marks notifications targeting a specific domain entity as resolved and cancels pending emails.</summary>
     Task ResolveAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct = default);
+
+    /// <summary>Marks notifications targeting multiple domain entities of the same type as resolved and cancels pending emails.</summary>
+    async Task ResolveManyAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct = default)
+    {
+        foreach (var targetId in targetIds)
+        {
+            await ResolveAsync(userId, targetType, targetId, ct);
+        }
+    }
 }

@@ -7,6 +7,7 @@ import {
   PostWriteRefreshError,
 } from '../../data/api-client';
 import { createEmptyLedger, type LocalAccount } from '../../models/index';
+import { createHttpWorkspaceGateway } from './http-workspace-gateway';
 import {
   confirmOtpChallenge,
   mapApiProfile,
@@ -852,5 +853,76 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
         confirmedBalanceVnd: 1_500_000,
       },
     });
+  });
+
+  it('refreshes only notifications after markNotificationRead and markAllNotificationsRead', /** Verifies markNotificationRead and markAllNotificationsRead refresh only notifications. @returns Promise settling after assertions. */ async () => {
+    const calls = mockFetch(
+      /** Routes notification read and list endpoints while failing if full-ledger endpoints are requested. @param url Target request URL. @returns Mock HTTP response. */ (
+        url,
+      ) => {
+        if (url === '/api/v1/notifications/read') {
+          return new Response(null, { status: 204 });
+        }
+        if (
+          url === '/api/v1/notifications' ||
+          url.startsWith('/api/v1/notifications?')
+        ) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 'n-1',
+                kind: 'due',
+                title: 'Đến hạn',
+                message: 'Kỳ hôm nay',
+                targetType: 'occurrence',
+                targetId: null,
+                conditionActive: true,
+                createdAt: '2026-11-24T03:00:00Z',
+                readAt: '2026-11-24T04:00:00Z',
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('Unexpected endpoint', { status: 500 });
+      },
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const initialSnapshot = {
+      status: 'ready' as const,
+      mode: 'api' as const,
+      token: 'jwt',
+      account: TEST_ACCOUNT,
+      ledger: createEmptyLedger(TEST_ACCOUNT),
+      state: null,
+      migrationRaw: null,
+    };
+
+    const afterSingle = await gateway.dispatchRecurring(
+      { type: 'markNotificationRead', notificationId: 'n-1' },
+      initialSnapshot,
+    );
+    const afterAll = await gateway.dispatchRecurring(
+      { type: 'markAllNotificationsRead' },
+      afterSingle,
+    );
+
+    expect(
+      calls.map(
+        /** Formats recorded method and pathname pairs. @param c Recorded request. @returns Method and path string. */ (
+          c,
+        ) => `${c.method} ${c.url.split('?')[0]}`,
+      ),
+    ).toEqual([
+      'PUT /api/v1/notifications/read',
+      'GET /api/v1/notifications',
+      'PUT /api/v1/notifications/read',
+      'GET /api/v1/notifications',
+    ]);
+    expect(afterAll.ledger?.notifications[0]?.read).toBe(true);
+    expect(
+      afterAll.state?.ledgers[TEST_ACCOUNT.id]?.notifications[0]?.read,
+    ).toBe(true);
   });
 });

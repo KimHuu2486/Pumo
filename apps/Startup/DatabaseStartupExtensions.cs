@@ -22,18 +22,41 @@ public static class DatabaseStartupExtensions
     private static readonly TimeSpan BootstrapSeedTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Applies pending EF Core migrations across all six module DbContexts over dedicated non-pooled direct PostgreSQL
-    /// connections under a bounded session advisory lock so rolling deploys never race on DDL or route migrations through PgBouncer/Supavisor transaction poolers.
+    /// Verifies that hosts running startup migrations or non-Development periodic leader-locked workers do not route
+    /// PostgreSQL session advisory locks through a transaction-mode pooler without <c>ConnectionStrings:PumoDirect</c>.
     /// </summary>
-    public static async Task ApplyPumoMigrationsAsync(this WebApplication app, CancellationToken ct = default)
+    public static void EnsurePumoAdvisoryLockSafety(this WebApplication app, bool migrateOnStartup)
     {
         ArgumentNullException.ThrowIfNull(app);
         var lockConnections = app.Services.GetRequiredService<PostgresAdvisoryLockConnectionFactory>();
-        if (lockConnections.IsTransactionPooler)
+        if (!lockConnections.IsTransactionPooler)
+        {
+            return;
+        }
+
+        if (migrateOnStartup)
         {
             throw new InvalidOperationException(
                 "Database:MigrateOnStartup requires ConnectionStrings:PumoDirect when ConnectionStrings:Pumo targets a transaction-mode pooler (port 6543 / pgbouncer=true).");
         }
+
+        if (!app.Environment.IsDevelopment() &&
+            app.Services.GetServices<IHostedService>().Any(service => service is LeaderPeriodicWorker))
+        {
+            throw new InvalidOperationException(
+                "Background LeaderPeriodicWorker sweeps require ConnectionStrings:PumoDirect outside Development when ConnectionStrings:Pumo targets a transaction-mode pooler (port 6543 / pgbouncer=true).");
+        }
+    }
+
+    /// <summary>
+    /// Applies pending EF Core migrations across all six module DbContexts over a dedicated non-pooled direct PostgreSQL
+    /// connection under a bounded session advisory lock so rolling deploys never race on DDL or route migrations through PgBouncer/Supavisor transaction poolers.
+    /// </summary>
+    public static async Task ApplyPumoMigrationsAsync(this WebApplication app, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        app.EnsurePumoAdvisoryLockSafety(migrateOnStartup: true);
+        var lockConnections = app.Services.GetRequiredService<PostgresAdvisoryLockConnectionFactory>();
 
         using var migrationTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         migrationTimeout.CancelAfter(MigrationExecutionTimeout);
@@ -47,12 +70,13 @@ public static class DatabaseStartupExtensions
             MigrationLockPollInterval,
             migrationToken);
 
-        await MigrateModuleAsync<IdentityDbContext>(lockConnections, "identity", static options => new IdentityDbContext(options), migrationToken);
-        await MigrateModuleAsync<LedgerDbContext>(lockConnections, "ledger", static options => new LedgerDbContext(options), migrationToken);
-        await MigrateModuleAsync<PlanningDbContext>(lockConnections, "planning", static options => new PlanningDbContext(options), migrationToken);
-        await MigrateModuleAsync<NotificationsDbContext>(lockConnections, "notifications", static options => new NotificationsDbContext(options), migrationToken);
-        await MigrateModuleAsync<RecurringDbContext>(lockConnections, "recurring", static options => new RecurringDbContext(options), migrationToken);
-        await MigrateModuleAsync<PumiDbContext>(lockConnections, "pumi", static options => new PumiDbContext(options), migrationToken);
+        await using var directConnection = await lockConnections.OpenAsync(migrationToken);
+        await MigrateModuleAsync<IdentityDbContext>(directConnection, "identity", static options => new IdentityDbContext(options), migrationToken);
+        await MigrateModuleAsync<LedgerDbContext>(directConnection, "ledger", static options => new LedgerDbContext(options), migrationToken);
+        await MigrateModuleAsync<PlanningDbContext>(directConnection, "planning", static options => new PlanningDbContext(options), migrationToken);
+        await MigrateModuleAsync<NotificationsDbContext>(directConnection, "notifications", static options => new NotificationsDbContext(options), migrationToken);
+        await MigrateModuleAsync<RecurringDbContext>(directConnection, "recurring", static options => new RecurringDbContext(options), migrationToken);
+        await MigrateModuleAsync<PumiDbContext>(directConnection, "pumi", static options => new PumiDbContext(options), migrationToken);
     }
 
     /// <summary>Idempotently creates the configured bootstrap moderator account when credentials are provided.</summary>
@@ -76,13 +100,12 @@ public static class DatabaseStartupExtensions
     }
 
     private static async Task MigrateModuleAsync<TContext>(
-        PostgresAdvisoryLockConnectionFactory lockConnections,
+        NpgsqlConnection directConnection,
         string schema,
         Func<DbContextOptions<TContext>, TContext> contextFactory,
         CancellationToken ct)
         where TContext : DbContext
     {
-        await using var directConnection = lockConnections.CreateConnection();
         var options = new DbContextOptionsBuilder<TContext>()
             .UseNpgsql(directConnection, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", schema))
             .Options;

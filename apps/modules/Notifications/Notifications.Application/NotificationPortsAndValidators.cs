@@ -42,6 +42,15 @@ public interface INotificationStore
         Task.FromResult<Dictionary<string, string>?>(null);
     Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct);
     Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct);
+
+    async Task ResolveByTargetsAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct)
+    {
+        foreach (var targetId in targetIds)
+        {
+            await ResolveByTargetAsync(userId, targetType, targetId, ct);
+        }
+    }
+
     Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct);
     Task<List<EmailDeliverySummary>> ListDeliveriesAsync(Guid ownerId, CancellationToken ct);
     Task<Guid?> ClaimNextDueDeliveryAsync(Guid leaseToken, DateTimeOffset now, DateTimeOffset leaseUntil, CancellationToken ct);

@@ -3469,6 +3469,84 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       )
     ).json();
     expect(replayedRecord.transactionId).toBe(firstRecord.transactionId);
+
+    // BUG-NEW-03: deleting a schedule resolves retained today due notifications while pausing keeps them active
+    const pauseSched = await (
+      await fetch('/api/v1/recurring/schedules', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Pause Today Notice',
+          expectedAmountVnd: 60_000,
+          isExpense: true,
+          frequency: 'monthly',
+          firstDueOn: '2026-11-23',
+        }),
+      })
+    ).json();
+    const deleteSched = await (
+      await fetch('/api/v1/recurring/schedules', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Delete Today Notice',
+          expectedAmountVnd: 60_000,
+          isExpense: true,
+          frequency: 'monthly',
+          firstDueOn: '2026-11-23',
+        }),
+      })
+    ).json();
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const allOccs = (await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ id: string; scheduleId: string }>;
+    const pauseTodayOcc = allOccs.find(
+      /** Finds occurrence for paused schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === pauseSched.id,
+    )!;
+    const deleteTodayOcc = allOccs.find(
+      /** Finds occurrence for deleted schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === deleteSched.id,
+    )!;
+
+    await fetch(`/api/v1/recurring/schedules/${pauseSched.id}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    await fetch(`/api/v1/recurring/schedules/${deleteSched.id}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'deleted' }),
+    });
+
+    const latestNotices = (await (
+      await fetch('/api/v1/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ targetId: string | null; conditionActive: boolean }>;
+    expect(
+      latestNotices.find(
+        /** Finds notification for paused today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.targetId === pauseTodayOcc.id,
+      )?.conditionActive,
+    ).toBe(true);
+    expect(
+      latestNotices.find(
+        /** Finds notification for deleted today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.targetId === deleteTodayOcc.id,
+      )?.conditionActive,
+    ).toBe(false);
   });
 
   it('enforces B1/B4/B7 mock API parity: confirmedBalanceVnd, 10^15 ceilings, 200/day manual quota, wallet quota, SePay restore, transfer pairing and occurredAt bounds', /** Verifies B1 confirmedBalanceVnd, B4 ledger/xepay guards and B7.1-B7.3 mock API parity against .NET. @returns Promise settling after assertions. */ async () => {

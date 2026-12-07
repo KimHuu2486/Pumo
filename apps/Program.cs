@@ -145,7 +145,9 @@ var app = builder.Build();
 
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
-    if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+    var migrateOnStartup = app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
+    app.EnsurePumoAdvisoryLockSafety(migrateOnStartup);
+    if (migrateOnStartup)
     {
         await app.ApplyPumoMigrationsAsync();
     }
