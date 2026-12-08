@@ -303,6 +303,11 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         db.ModAlerts.SingleOrDefaultAsync(
             x => x.AccountId == accountId && x.Kind == kind && x.Status == ModAlertCodes.Pending, ct);
 
+    public Task<DateTimeOffset?> FindLastAlertResolvedAtAsync(Guid accountId, string kind, CancellationToken ct) =>
+        db.ModAlerts
+            .Where(x => x.AccountId == accountId && x.Kind == kind && x.ResolvedAt != null)
+            .MaxAsync(x => x.ResolvedAt, ct);
+
     public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
         db.ModAlerts.SingleOrDefaultAsync(x => x.Id == id, ct);
 

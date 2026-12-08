@@ -74,6 +74,7 @@ public interface IIdentityStore
     Task<List<UserActivityEntry>> ListUserActivitiesAsync(Guid? userId, string? eventKind, int limit, CancellationToken ct);
     Task<int> CountUserActivitiesSinceAsync(Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct);
     Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct);
+    Task<DateTimeOffset?> FindLastAlertResolvedAtAsync(Guid accountId, string kind, CancellationToken ct);
     Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct);
     Task AddAlertAsync(ModAlert alert, CancellationToken ct);
     Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct);
@@ -873,8 +874,11 @@ public sealed class ModerationService(
             await unitOfWork.AcquireKeyLockAsync(
                 $"{userId}:{alertKind}", AdvisoryLockNamespaces.ModAlert, token);
 
-            var count = await store.CountUserActivitiesSinceAsync(
-                userId, sourceEvent, occurredAt - AnomalyWindow, token);
+            // Count restarts after the latest resolved alert so a dismissed alert is not revived by one new event.
+            var windowStart = occurredAt - AnomalyWindow;
+            var lastResolvedAt = await store.FindLastAlertResolvedAtAsync(userId, alertKind, token);
+            var since = lastResolvedAt is { } resolved && resolved > windowStart ? resolved : windowStart;
+            var count = await store.CountUserActivitiesSinceAsync(userId, sourceEvent, since, token);
             if (count < threshold)
             {
                 return null;
@@ -896,7 +900,7 @@ public sealed class ModerationService(
             }
             else
             {
-                alert.Count++;
+                alert.Count = count;
                 alert.LastSeenAt = occurredAt;
             }
 
@@ -926,7 +930,10 @@ public sealed class ModerationService(
 
         return await unitOfWork.ExecuteInTransactionAsync<ModAlertSummary>(async token =>
         {
+            // Fixed lock order: Email first, then ModAlert (RecordSecurityAnomalyAsync only takes ModAlert).
             await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
+            await unitOfWork.AcquireKeyLockAsync(
+                $"{preview.AccountId}:{preview.Kind}", AdvisoryLockNamespaces.ModAlert, token);
             var alert = await store.FindAlertByIdAsync(alertId, token)
                 ?? throw new IdentityRuleException("Không tìm thấy cảnh báo.");
             if (alert.Status != ModAlertCodes.Pending)
