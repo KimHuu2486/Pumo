@@ -1,39 +1,11 @@
 /** Purpose: Render the 6-slot accessible data palette swatch picker alongside a free color input. */
-import { useSyncExternalStore } from 'react';
 import type { JSX } from 'react';
 import { DATA_PALETTE, displayColor } from '../app/domain/palette';
+import { useActiveTheme } from '../hooks/useActiveTheme';
 
 interface ColorSwatchRowProps {
   value: string;
   onSelect: (hex: string) => void;
-}
-
-/** Subscribe to document root theme changes so swatches preview dark-mode palette colors.
- * @param onChange Store notification callback.
- * @returns Observer cleanup function.
- */
-function subscribeTheme(onChange: () => void): () => void {
-  if (
-    typeof document === 'undefined' ||
-    typeof MutationObserver === 'undefined'
-  ) {
-    return /** No-op cleanup in SSR. @returns Nothing. */ () => {};
-  }
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-theme'],
-  });
-  return /** Disconnect mutation observer. @returns Nothing. */ () =>
-    observer.disconnect();
-}
-
-/** Read current resolved theme from the document element.
- * @returns Active theme name.
- */
-function readTheme(): 'light' | 'dark' {
-  if (typeof document === 'undefined') return 'light';
-  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
 /** Render six 28px quick-pick swatch buttons from DATA_PALETTE with aria-pressed state.
@@ -44,7 +16,7 @@ export function ColorSwatchRow({
   value,
   onSelect,
 }: ColorSwatchRowProps): JSX.Element {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  const theme = useActiveTheme();
   const normalized = value.trim().toLowerCase();
 
   return (

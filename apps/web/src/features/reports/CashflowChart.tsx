@@ -1,7 +1,8 @@
 /** Purpose: Draw two-mode (period and date-range) cumulative cashflow charts with direct labels, interactive crosshair and accessible data table. */
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, JSX, KeyboardEvent, PointerEvent } from 'react';
-import { formatMoney } from '../../app/domain/money';
+import { addCalendarDays } from '../../app/domain/dates';
+import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { getReport } from '../../app/domain/prototype-selectors';
 import { niceMoneyTicks } from './chart-scale';
 import { createMonotonePath } from './monotone-path';
@@ -24,10 +25,6 @@ export interface TrendProps {
 
 const millionFormatter = new Intl.NumberFormat('vi-VN', {
   maximumFractionDigits: 2,
-});
-
-const numberFormatter = new Intl.NumberFormat('vi-VN', {
-  maximumFractionDigits: 0,
 });
 
 /** Format a YYYY-MM-DD date as DD/MM or DD/MM/YYYY without timezone drift.
@@ -55,17 +52,6 @@ function formatMillions(value: number): string {
  */
 function diffDays(start: string, end: string): number {
   return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
-}
-
-/** Add whole calendar days to a YYYY-MM-DD date string.
- * @param iso Base ISO date.
- * @param days Days to add.
- * @returns Resulting YYYY-MM-DD date string.
- */
-function addDays(iso: string, days: number): string {
-  return new Date(Date.parse(iso) + days * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
 }
 
 /** Render cumulative income and expense series in period or custom date-range mode.
@@ -236,7 +222,7 @@ export function CashflowChart({
   if (isPeriod && period) {
     for (let t = 0; t < xTickCount; t += 1) {
       const dayOffset = Math.round((t / (xTickCount - 1)) * periodTotalDays);
-      const iso = addDays(period.start, dayOffset);
+      const iso = addCalendarDays(period.start, dayOffset);
       xTicks.push({
         key: iso,
         x: xForPeriodDate(iso),
@@ -633,7 +619,7 @@ export function CashflowChart({
                 />
                 Thu ngày
               </span>
-              <span>{numberFormatter.format(activeInterval.income)}</span>
+              <span>{formatAmountNumber(activeInterval.income)}</span>
             </div>
             <div className="cashflow-tip-row">
               <span>
@@ -645,13 +631,13 @@ export function CashflowChart({
                 />
                 Chi ngày
               </span>
-              <span>{numberFormatter.format(activeInterval.expense)}</span>
+              <span>{formatAmountNumber(activeInterval.expense)}</span>
             </div>
             <div className="cashflow-tip-row cashflow-tip-row--cum">
               <span>Cộng dồn</span>
               <span>
-                {numberFormatter.format(activeInterval.cumulativeIncome)} /{' '}
-                {numberFormatter.format(activeInterval.cumulativeExpense)}
+                {formatAmountNumber(activeInterval.cumulativeIncome)} /{' '}
+                {formatAmountNumber(activeInterval.cumulativeExpense)}
               </span>
             </div>
           </div>

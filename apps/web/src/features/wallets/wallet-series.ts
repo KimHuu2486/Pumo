@@ -1,14 +1,6 @@
 /** Purpose: Derive per-source daily balance sparkline series and day-grouped transaction summaries. */
+import { parseCalendarDate } from '../../app/domain/dates';
 import type { LedgerState, LedgerTransaction } from '../../app/models/index';
-
-/** Parse YYYY-MM-DD as UTC midnight milliseconds for timezone-safe day iteration.
- * @param iso Calendar date string YYYY-MM-DD.
- * @returns Epoch milliseconds.
- */
-function parseIsoDay(iso: string): number {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  return Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1);
-}
 
 /** Format UTC midnight epoch milliseconds back to YYYY-MM-DD.
  * @param ms Epoch milliseconds.
@@ -57,8 +49,8 @@ export function getSourceDailyBalances(
     }
   }
 
-  const startMs = parseIsoDay(startDay);
-  const endMs = parseIsoDay(clampedEnd);
+  const startMs = parseCalendarDate(startDay);
+  const endMs = parseCalendarDate(clampedEnd);
   const result: number[] = [];
   let running = source.openingBalance + beforeStartDelta;
   for (let ms = startMs; ms <= endMs; ms += 86_400_000) {

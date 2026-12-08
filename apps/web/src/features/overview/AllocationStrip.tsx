@@ -1,6 +1,7 @@
 /** Purpose: Render the Overview allocation strip with proportional brackets, flowed labels, hover focus dimming, limit mode and per-account configurator. */
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
+import { formatAmountNumber } from '../../app/domain/money';
 import { displayColor, textureFlags } from '../../app/domain/palette';
 import type { getAllocationSegments } from '../../app/domain/phase2-selectors';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../../app/platform/allocation-preferences';
 import { Icon } from '../../components/Button';
 import { usePageChrome } from '../../components/page-chrome-context';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
 import { useCountUp } from '../../hooks/useCountUp';
 import { AllocationConfigurator } from './AllocationConfigurator';
 import { useStripLabelPositions } from './useStripLabelPositions';
@@ -23,10 +25,6 @@ interface AllocationStripProps {
   intro: boolean;
 }
 
-const numberFormatter = new Intl.NumberFormat('vi-VN', {
-  maximumFractionDigits: 0,
-});
-
 /** Return browser localStorage safely or null in restricted environments.
  * @returns Storage reference or null.
  */
@@ -36,41 +34,6 @@ function safeLocalStorage(): Storage | null {
   } catch {
     return null;
   }
-}
-
-/** Format a whole VND integer with Vietnamese grouping separators and no currency symbol.
- * @param value Whole VND amount.
- * @returns Formatted numeric string.
- */
-function formatAmountNumber(value: number): string {
-  return numberFormatter.format(Math.round(value));
-}
-
-/** Subscribe to document root theme attribute changes for dark-mode palette mapping.
- * @param onChange Store notification callback.
- * @returns Cleanup disconnect function.
- */
-function subscribeTheme(onChange: () => void): () => void {
-  if (
-    typeof document === 'undefined' ||
-    typeof MutationObserver === 'undefined'
-  )
-    return /** No-op cleanup for SSR. @returns Nothing. */ () => {};
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-theme'],
-  });
-  return /** Disconnect the theme mutation observer. @returns Nothing. */ () =>
-    observer.disconnect();
-}
-
-/** Read the currently active theme from the document root.
- * @returns Active theme key.
- */
-function readTheme(): 'light' | 'dark' {
-  if (typeof document === 'undefined') return 'light';
-  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
 /** Format one animated segment amount label without breaking React hook order.
@@ -116,7 +79,7 @@ export function AllocationStrip({
   onAllocate,
   intro,
 }: AllocationStripProps): JSX.Element {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  const theme = useActiveTheme();
   const isMobile = usePageChrome()?.isMobile ?? false;
   const [hotId, setHotId] = useState<string | null>(null);
   const [configOpen, setConfigOpen] = useState(false);

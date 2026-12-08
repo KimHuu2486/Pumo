@@ -7,7 +7,7 @@ import {
   fetchLedgerReport,
 } from '../../app/adapters/http/ledger-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
-import { getLatestReportDate } from '../../app/domain/dates';
+import { addCalendarDays, getLatestReportDate } from '../../app/domain/dates';
 import {
   formatDate,
   getDefaultReportRange,
@@ -32,14 +32,6 @@ interface ReportsProps {
   phase2?: boolean;
   state: PrototypeState;
   query: URLSearchParams;
-}
-
-/** Advances an ISO calendar date (`YYYY-MM-DD`) by one day for exclusive backend report windows.
- * @param isoDate Inclusive end date (`YYYY-MM-DD`).
- * @returns Next calendar date (`YYYY-MM-DD`).
- */
-function nextIsoDate(isoDate: string): string {
-  return new Date(Date.parse(isoDate) + 86400000).toISOString().slice(0, 10);
 }
 
 /** Render a report from inclusive selected dates with clickable drill-down KPIs.
@@ -90,7 +82,7 @@ export function ReportsPage({
         return;
       }
       let cancelled = false;
-      fetchLedgerReport(token, from, nextIsoDate(to))
+      fetchLedgerReport(token, from, addCalendarDays(to, 1))
         .then(
           /** Applies server-aggregated groups when the effect is still active.
            * @param groups Server report groups.

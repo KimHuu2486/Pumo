@@ -14,7 +14,7 @@ import {
   validateRange,
   getLatestReportDate,
 } from '../../app/domain/prototype-selectors';
-import { MIN_REPORT_DATE } from '../../app/domain/dates';
+import { addCalendarDays, MIN_REPORT_DATE } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { WorkspaceContext, errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
@@ -22,14 +22,6 @@ import { Field } from '../../components/FormField';
 export interface ReportTotals {
   income: number;
   expense: number;
-}
-
-/** Advances an ISO calendar date (`YYYY-MM-DD`) by one day for exclusive backend report windows.
- * @param isoDate Inclusive end date (`YYYY-MM-DD`).
- * @returns Next calendar date (`YYYY-MM-DD`).
- */
-function nextIsoDate(isoDate: string): string {
-  return new Date(Date.parse(isoDate) + 86400000).toISOString().slice(0, 10);
 }
 
 /** Sums server-aggregated report groups into total income and expense VND values.
@@ -99,10 +91,10 @@ export function ReportComparison({
       const comparePromise = fetchLedgerReport(
         token,
         range.from,
-        nextIsoDate(range.to),
+        addCalendarDays(range.to, 1),
       );
       const currentPromise = needsCurrentFetch
-        ? fetchLedgerReport(token, from, nextIsoDate(to))
+        ? fetchLedgerReport(token, from, addCalendarDays(to, 1))
         : Promise.resolve(null);
 
       void Promise.all([comparePromise, currentPromise])

@@ -1,6 +1,7 @@
 /** Purpose: Apply named finance operations atomically to an owner ledger without storage or UI dependencies. */
 import { dateSchema, moneySchema } from '../models/index';
 import { apiMode, businessNow } from '../data/api-client';
+import { addCalendarDays } from './dates';
 import { MAX_API_MONEY_VND } from './money';
 import { reconcileOccurrenceLinks } from './phase2-recurring';
 import { INCOME_PURPOSE_COLOR, nextPaletteColor } from './palette';
@@ -1380,16 +1381,12 @@ function saveBudgetPlan(state: LedgerState, plan: BudgetPlan): void {
   }
   state.budgetPlan = structuredClone(plan);
 }
-/** Advance a calendar date by one day. @param date Date. @returns Following date. */
-function nextDay(date: string): string {
-  return new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10);
-}
 /** Build the next monthly or weekly budget period. @param state Ledger. @returns Next period. */
 function followingPeriod(state: LedgerState): LedgerState['period'] {
-  const start = nextDay(state.period.end);
+  const start = addCalendarDays(state.period.end, 1);
   const end =
     state.budgetPlan?.cadence === 'week'
-      ? new Date(Date.parse(start) + 6 * 86400000).toISOString().slice(0, 10)
+      ? addCalendarDays(start, 6)
       : new Date(
           Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 0),
         )

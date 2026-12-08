@@ -63,6 +63,9 @@ public sealed class LedgerDbContext(
         entry.HasIndex(x => new { x.UserId, x.ProviderEventId });
         entry.HasIndex(x => new { x.UserId, x.CreatedAt });
         entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id });
+        entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id }, "ix_transactions_unclassified_active")
+            .HasDatabaseName("ix_transactions_unclassified_active")
+            .HasFilter(""" NOT "IsDeleted" AND NOT "IsClassified" """);
         entry.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         entry.HasIndex(x => new { x.TransferId, x.IsExpense }).IsUnique();
         entry.HasOne<SourceWallet>().WithMany().HasForeignKey(x => new { x.UserId, x.SourceWalletId })

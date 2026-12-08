@@ -3,28 +3,19 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode, businessTime } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
-import { formatMoney, parseMoney } from '../../app/domain/money';
-import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
-import type { LedgerSource } from '../../app/models/index';
+import { parseMoney } from '../../app/domain/money';
 import { Field } from '../../components/FormField';
-import { failureMessage } from './wallet-helpers';
+import { SourceOptions, TransactionFormFooter } from './TransactionFormCore';
+import { failureMessage, getAvailableManualSources } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 
-/** Renders the transfer form component.
- * @returns Rendered interface.
- */
+/** Renders the transfer form component. @param props Ledger state and form persistence callbacks. @returns Rendered interface. */
 export function TransferForm({
   ledger,
   onSave,
   onClose,
 }: WorkflowProps): JSX.Element {
-  const eligible = ledger.sources.filter(
-    /** Filters entries for this view.
-     * @param source Source wallet.
-     * @returns Whether to keep the entry.
-     */
-    (source) => source.status === 'active' && source.mode === 'manual',
-  );
+  const eligible = getAvailableManualSources(ledger);
   const [draft, setDraft] = useState({
     from: eligible[0]?.id ?? '',
     to: eligible[1]?.id ?? '',
@@ -36,10 +27,7 @@ export function TransferForm({
   const [error, setError] = useState('');
   const operationIdRef = useRef<string>(crypto.randomUUID());
 
-  /** Handles change for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns No value.
-   */
+  /** Update a transfer draft field and rotate operation identity. @param event Change event. @returns No value. */
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
@@ -48,10 +36,7 @@ export function TransferForm({
     setError('');
   }
 
-  /** Handles submit for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns Promise that settles when the operation finishes.
-   */
+  /** Validate and preview the transfer command. @param event Form submit event. @returns Promise settling on completion. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     try {
@@ -70,17 +55,9 @@ export function TransferForm({
     }
   }
 
-  /** Handles option for the current view.
-   * @param source Source wallet.
-   * @returns Rendered interface.
-   */
-  function option(source: LedgerSource): JSX.Element {
-    return (
-      <option key={source.id} value={source.id}>
-        {source.name} ({formatMoney(getLedgerSourceBalance(ledger, source.id))})
-      </option>
-    );
-  }
+  const sourceOptions = (
+    <SourceOptions state={ledger} sources={eligible} showBalance />
+  );
 
   return (
     <form className="phase2-form" onSubmit={submit} noValidate>
@@ -97,12 +74,12 @@ export function TransferForm({
             value={draft.from}
             onChange={change}
           >
-            {eligible.map(option)}
+            {sourceOptions}
           </select>
         </Field>
         <Field label="Ví nhận" id="transfer-to">
           <select id="transfer-to" name="to" value={draft.to} onChange={change}>
-            {eligible.map(option)}
+            {sourceOptions}
           </select>
         </Field>
         <Field label="Số tiền chuyển" id="transfer-amount">
@@ -151,23 +128,12 @@ export function TransferForm({
         Hai phía ghi nhận cùng số tiền; tổng tài sản được bảo toàn và không tính
         vào thu chi.
       </p>
-      {error && (
-        <p role="alert" className="error-banner">
-          {error}
-        </p>
-      )}
-      <div className="dialog-actions">
-        <button type="button" className="secondary" onClick={onClose}>
-          Hủy
-        </button>
-        <button
-          className="primary"
-          type="submit"
-          disabled={eligible.length < 2}
-        >
-          Xem trước chuyển tiền
-        </button>
-      </div>
+      <TransactionFormFooter
+        error={error}
+        submitDisabled={eligible.length < 2}
+        submitLabel="Xem trước chuyển tiền"
+        onCancel={onClose}
+      />
     </form>
   );
 }
