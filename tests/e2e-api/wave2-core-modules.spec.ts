@@ -237,12 +237,13 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       await modPage.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
       await signInViaUi(modPage, 'mod@example.com', 'PumoMod!2026', 'mod');
       await expect(modPage).toHaveURL(/#\/mod\/users/);
-      await modPage.getByRole('link', { name: 'Nhật ký' }).click();
+      await modPage.getByRole('link', { name: 'Nhật ký' }).first().click();
       await expect(modPage).toHaveURL(/#\/mod\/activity/);
-      await modPage.getByRole('link', { name: 'Cảnh báo' }).click();
+      await modPage.getByRole('link', { name: 'Cảnh báo' }).first().click();
       await expect(modPage).toHaveURL(/#\/mod\/alerts/);
       await modPage
         .getByRole('link', { name: 'Tài khoản', exact: true })
+        .first()
         .click();
       await expect(modPage).toHaveURL(/#\/mod\/users/);
 
