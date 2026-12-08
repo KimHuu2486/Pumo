@@ -93,4 +93,32 @@ public sealed class ModEndpointSecurityTests : LedgerPlanningApiWorkflowTests
         var resolved = await ok.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("dismissed", resolved.GetProperty("status").GetString());
     }
+
+    /// <summary>Verifies a lock request without the locked field is rejected and never unlocks the account.</summary>
+    [PostgresFact]
+    public async Task LockRequestWithoutLockedFieldIsRejectedAndKeepsAccountLocked()
+    {
+        const string modEmail = "mod-lock-field@pumo.vn";
+        const string userEmail = "lock-field@example.com";
+        var userId = await RegisterVerifiedUserAsync(userEmail, "Lock Field", Password);
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var moderation = scope.ServiceProvider.GetRequiredService<ModerationService>();
+            var seeded = await moderation.EnsureBootstrapModeratorAsync(modEmail, Password, "Moderator", default);
+            await moderation.SetLockAsync(seeded!.Id, userId, true, "Khóa kiểm thử", default);
+        }
+
+        await using var factory = CreateApiFactory();
+        using var mod = factory.CreateClient();
+        var login = await SendJsonAsync(mod, HttpMethod.Post, "/api/v1/identity/login",
+            new { email = modEmail, password = Password, moderator = true });
+        mod.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+
+        using var response = await mod.PutAsJsonAsync($"/api/v1/mod/accounts/{userId}/lock", new { reason = "Khóa vì spam" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+
+        await using var check = services.CreateAsyncScope();
+        Assert.Null(await check.ServiceProvider.GetRequiredService<SessionService>()
+            .LoginAsync(userEmail, Password, false, default));
+    }
 }
