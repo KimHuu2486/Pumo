@@ -57,6 +57,11 @@ public static class ActivityLog
                 return;
             }
 
+            if (!context.User.IsInRole(AccountRoleNames.User))
+            {
+                return;
+            }
+
             var moderation = context.RequestServices.GetService<ModerationService>();
             if (moderation is null)
             {

@@ -1002,7 +1002,7 @@ public sealed class ModerationService(
         CancellationToken ct = default)
     {
         var account = await store.FindAccountByIdAsync(userId, ct);
-        if (account is null || account.Role != AccountRole.User)
+        if (account is null || account.Role != AccountRole.User || account.Locked)
         {
             return;
         }

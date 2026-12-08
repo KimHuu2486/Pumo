@@ -156,4 +156,25 @@ public sealed class ModActivityAlertsTests : PostgresWorkflowTests
         await FailLoginAsync(email, 1);
         Assert.DoesNotContain(await AlertsOfAsync(userId), x => x.Status == ModAlertCodes.Pending);
     }
+
+    /// <summary>Verifies rate-limit rejections of a locked User leave no activity and no alert.</summary>
+    [PostgresFact]
+    public async Task LockedUserRateLimitRejectionsLeaveNoActivityOrAlert()
+    {
+        const string email = "alert-user-f@example.com";
+        var userId = await CreateUserAsync(email);
+
+        await using var work = services.CreateAsyncScope();
+        var moderation = work.ServiceProvider.GetRequiredService<ModerationService>();
+        var mod = await moderation.EnsureBootstrapModeratorAsync("alert-mod@pumo.vn", "PumoMod!2026", "Alert Mod", default);
+        await moderation.SetLockAsync(mod!.Id, userId, true, "Khóa kiểm thử", default);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await moderation.RecordRateLimitRejectionAsync(userId, "Chrome trên macOS", "10.0.0.1", default);
+        }
+
+        Assert.Empty(await AlertsOfAsync(userId));
+        Assert.Empty(await moderation.ListUserActivityAsync(userId, null, 100, default));
+    }
 }
