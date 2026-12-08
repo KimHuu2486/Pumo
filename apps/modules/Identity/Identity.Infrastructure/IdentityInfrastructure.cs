@@ -285,13 +285,16 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
 
     public Task<List<UserActivityEntry>> ListUserActivitiesAsync(
         Guid? userId, string? eventKind, int limit, CancellationToken ct) =>
-        db.UserActivities.AsNoTracking()
-            .Where(x => (userId == null || x.AccountId == userId)
-                     && (eventKind == null || x.Event == eventKind))
-            .OrderByDescending(x => x.OccurredAt)
+        (from x in db.UserActivities.AsNoTracking()
+         join a in db.Accounts.AsNoTracking() on x.AccountId equals a.Id into accounts
+         from a in accounts.DefaultIfEmpty()
+         where (userId == null || x.AccountId == userId)
+            && (eventKind == null || x.Event == eventKind)
+         orderby x.OccurredAt descending
+         select new UserActivityEntry(
+             x.Id, x.AccountId, x.Event, x.Category, x.OccurredAt, x.DeviceLabel, x.IpAddress,
+             a == null ? null : a.Name, a == null ? null : a.Email))
             .Take(limit)
-            .Select(x => new UserActivityEntry(
-                x.Id, x.AccountId, x.Event, x.Category, x.OccurredAt, x.DeviceLabel, x.IpAddress))
             .ToListAsync(ct);
 
     public Task<int> CountUserActivitiesSinceAsync(
@@ -313,29 +316,30 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     }
 
     public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) =>
-        db.ModAlerts.AsNoTracking()
-            .Where(x => status == null || x.Status == status)
-            .OrderByDescending(x => x.LastSeenAt)
+        (from x in db.ModAlerts.AsNoTracking()
+         join a in db.Accounts.AsNoTracking() on x.AccountId equals a.Id into accounts
+         from a in accounts.DefaultIfEmpty()
+         where status == null || x.Status == status
+         orderby x.LastSeenAt descending
+         select new ModAlertSummary(
+             x.Id, x.AccountId, x.Kind, x.Count, x.FirstSeenAt, x.LastSeenAt,
+             x.Status, x.ResolvedByModId, x.ResolutionReason, x.ResolvedAt,
+             a == null ? null : a.Name, a == null ? null : a.Email, a == null ? null : a.Locked))
             .Take(200)
-            .Select(x => new ModAlertSummary(
-                x.Id, x.AccountId, x.Kind, x.Count, x.FirstSeenAt, x.LastSeenAt,
-                x.Status, x.ResolvedByModId, x.ResolutionReason, x.ResolvedAt))
             .ToListAsync(ct);
 
     public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
-        db.ModActions.AsNoTracking()
-            .OrderByDescending(x => x.CreatedAt)
+        (from x in db.ModActions.AsNoTracking()
+         join m in db.Accounts.AsNoTracking() on x.ModId equals m.Id into mods
+         from m in mods.DefaultIfEmpty()
+         join u in db.Accounts.AsNoTracking() on x.UserId equals u.Id into users
+         from u in users.DefaultIfEmpty()
+         orderby x.CreatedAt descending
+         select new ModerationEntry(
+             x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt,
+             m == null ? null : m.Name, m == null ? null : m.Email,
+             u == null ? null : u.Name, u == null ? null : u.Email))
             .Take(100)
-            .Select(x => new ModerationEntry(
-                x.ModId,
-                x.UserId,
-                x.Locked,
-                x.Reason,
-                x.CreatedAt,
-                db.Accounts.Where(a => a.Id == x.ModId).Select(a => a.Name).FirstOrDefault(),
-                db.Accounts.Where(a => a.Id == x.ModId).Select(a => a.Email).FirstOrDefault(),
-                db.Accounts.Where(a => a.Id == x.UserId).Select(a => a.Name).FirstOrDefault(),
-                db.Accounts.Where(a => a.Id == x.UserId).Select(a => a.Email).FirstOrDefault()))
             .ToListAsync(ct);
 
     public Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct) =>
