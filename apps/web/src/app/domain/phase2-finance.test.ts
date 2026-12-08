@@ -1043,6 +1043,7 @@ it('unlink preserves the confirmed balance, totals and imported rows', /** Verif
   expect(result.transactions).toEqual(state.transactions);
 });
 
+// BUG-17 (#118), TC-079: existing CHG-08 appearance regression coverage.
 it('allows editing overspent goal appearance when targetVnd is unchanged and aligns 500/100/10^15 limits', /** Verifies BUG-17 / CHG-08 (#118): an unchanged target never blocks appearance edits of an overspent goal. @returns No value. */ () => {
   let ledger = createLedger(createDemoFixture());
   ledger = applyFinance(ledger, {
@@ -1663,4 +1664,78 @@ describe('issue #146 B3 and B5 sandbox finance rules', /** Groups unit tests for
     expect(wallet.awaitingReconciliation).toBe(true);
     expect(wallet.excludeBalanceUntil).toBeTruthy();
   });
+});
+
+it('accepts API note 500, name 100 and initial linked balance 10^15 but rejects each next value', /** Protects BUG-17 API-mode boundaries without changing sandbox limits. @returns Completion of boundary assertions. */ async () => {
+  vi.resetModules();
+  vi.doMock(
+    '../data/api-client',
+    /** Enables the API validation contract. @returns API client exports with API mode enabled. */ async () => {
+      const actual =
+        await vi.importActual<typeof import('../data/api-client')>(
+          '../data/api-client',
+        );
+      return { ...actual, apiMode: true };
+    },
+  );
+  try {
+    const { applyFinance: apiFinance } = await import('./phase2-finance');
+    const { parseInitialLinkBalance } =
+      await import('../../features/wallets/wallet-helpers');
+    const base = createPhase2Ledger();
+    const named = apiFinance(base, {
+      type: 'createSource',
+      id: 'boundary-wallet',
+      name: 'N'.repeat(100),
+      openingBalance: 0,
+      sourceType: 'cash',
+    });
+    expect(named.sources.at(-1)?.name).toHaveLength(100);
+    expect(
+      /** Rejects an overlong name. @returns Candidate ledger. */ () =>
+        apiFinance(base, {
+          type: 'createSource',
+          id: 'too-long',
+          name: 'N'.repeat(101),
+          openingBalance: 0,
+          sourceType: 'cash',
+        }),
+    ).toThrow();
+    const noted = apiFinance(base, {
+      type: 'recordIncome',
+      sourceId: base.sources[0]!.id,
+      amount: 1,
+      date: '2026-11-11',
+      note: 'N'.repeat(500),
+    });
+    expect(noted.transactions.at(-1)?.note).toHaveLength(500);
+    expect(
+      /** Rejects an overlong note. @returns Candidate ledger. */ () =>
+        apiFinance(base, {
+          type: 'recordIncome',
+          sourceId: base.sources[0]!.id,
+          amount: 1,
+          date: '2026-11-11',
+          note: 'N'.repeat(501),
+        }),
+    ).toThrow();
+    expect(parseInitialLinkBalance('1.000.000.000.000.000')).toBe(10 ** 15);
+    expect(parseInitialLinkBalance('1000000000000001')).toBeNull();
+    expect(parseInitialLinkBalance('0')).toBe(0);
+    expect(parseInitialLinkBalance('-1')).toBeNull();
+    expect(parseInitialLinkBalance('1.5')).toBeNull();
+    const linked = apiFinance(base, {
+      type: 'linkSource',
+      id: 'boundary-bank',
+      name: 'Bank',
+      linkedAccountId: 'boundary-account',
+      balance: 10 ** 15,
+      provider: 'sepay',
+    });
+    expect(getLedgerSourceBalance(linked, 'boundary-bank')).toBe(10 ** 15);
+    // Initial link balance ceiling is enforced by parseInitialLinkBalance at the form boundary.
+  } finally {
+    vi.doUnmock('../data/api-client');
+    vi.resetModules();
+  }
 });

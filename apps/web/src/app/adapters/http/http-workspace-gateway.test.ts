@@ -731,6 +731,7 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(requestedPaths).toContain('/api/v1/planning/goals');
   });
 
+  // BUG-08 (#118), TC-051: existing startup webhook-healing regression coverage.
   it('calls POST /api/v1/sepay/heal from ensureBankWebhookHealth on session startup', /** Verifies BUG-08 (#118): webhook health uses the healing endpoint instead of the read-only status. @returns Promise settling after assertions. */ async () => {
     const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
     const calls: string[] = [];
