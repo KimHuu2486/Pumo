@@ -67,26 +67,24 @@ export function ModShell({
           <Icon name="wallet" />
           <span>Tài khoản</span>
         </a>
-        <>
-          <a
-            href="#/mod/activity"
-            onClick={close}
-            className={path === '/mod/activity' ? 'active' : ''}
-            aria-current={path === '/mod/activity' ? 'page' : undefined}
-          >
-            <Icon name="calendar" />
-            <span>Nhật ký</span>
-          </a>
-          <a
-            href="#/mod/alerts"
-            onClick={close}
-            className={path === '/mod/alerts' ? 'active' : ''}
-            aria-current={path === '/mod/alerts' ? 'page' : undefined}
-          >
-            <Icon name="bell" />
-            <span>Cảnh báo</span>
-          </a>
-        </>
+        <a
+          href="#/mod/activity"
+          onClick={close}
+          className={path === '/mod/activity' ? 'active' : ''}
+          aria-current={path === '/mod/activity' ? 'page' : undefined}
+        >
+          <Icon name="calendar" />
+          <span>Nhật ký</span>
+        </a>
+        <a
+          href="#/mod/alerts"
+          onClick={close}
+          className={path === '/mod/alerts' ? 'active' : ''}
+          aria-current={path === '/mod/alerts' ? 'page' : undefined}
+        >
+          <Icon name="bell" />
+          <span>Cảnh báo</span>
+        </a>
         <a
           href="#/mod/actions"
           onClick={close}

@@ -237,12 +237,14 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       await modPage.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
       await signInViaUi(modPage, 'mod@example.com', 'PumoMod!2026', 'mod');
       await expect(modPage).toHaveURL(/#\/mod\/users/);
-      await expect(modPage.getByRole('link', { name: 'Nhật ký' })).toHaveCount(
-        0,
-      );
-      await expect(modPage.getByRole('link', { name: 'Cảnh báo' })).toHaveCount(
-        0,
-      );
+      await modPage.getByRole('link', { name: 'Nhật ký' }).click();
+      await expect(modPage).toHaveURL(/#\/mod\/activity/);
+      await modPage.getByRole('link', { name: 'Cảnh báo' }).click();
+      await expect(modPage).toHaveURL(/#\/mod\/alerts/);
+      await modPage
+        .getByRole('link', { name: 'Tài khoản', exact: true })
+        .click();
+      await expect(modPage).toHaveURL(/#\/mod\/users/);
 
       // Lock Trần Kim Hữu with explicit reason
       const userCard = modPage
