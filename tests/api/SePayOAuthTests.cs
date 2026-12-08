@@ -738,6 +738,7 @@ public sealed class SePayOAuthTests
             transferAmount = 500_000, transferType = "in", transactionDate = "2026-12-03 08:00:00"
         });
         Assert.True(await bank.ApplySePayWebhookAsync(owner, payload));
+        // BUG-04 (#117) — Issue #119
         Assert.Equal(100, store.Wallets[0].BalanceVnd);
         Assert.Equal(500_100, store.Wallets[1].BalanceVnd);
         Assert.Single(store.Entries);
@@ -756,6 +757,7 @@ public sealed class SePayOAuthTests
     [Fact]
     public async Task SePayParserAndSyncBoundaries_HandleSameSecondLink_Microseconds_Exact500Page_CaseInsensitiveVa_AndIncomeNote()
     {
+        // BUG-18 (#117) — Issue #119
         Assert.True(SePayJsonParsing.TryParseVietnamTimestamp("2026-12-03 08:00:00.123456", out var micro));
         Assert.Equal(TimeSpan.FromHours(7), micro.Offset);
         Assert.Equal(1_234_560, micro.Ticks % TimeSpan.TicksPerSecond);
@@ -800,6 +802,16 @@ public sealed class SePayOAuthTests
         apiClient.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
         using var synced = await apiClient.PostAsync($"/api/v1/sepay/links/{wallet.Id}/sync", null);
         Assert.Equal(HttpStatusCode.OK, synced.StatusCode);
+        // BUG-18 (#117) - Issue #119: a movement in the linking second is imported and credited exactly once.
+        using (var scope = app.Services.CreateScope())
+        {
+            var bank = scope.ServiceProvider.GetRequiredService<BankSynchronization>();
+            var sameSecond = new BankMovement("same-second", "VA", 1, false, 0, at.AddMilliseconds(123.456), null, false);
+            await bank.ApplyMovementAsync("sepay", sameSecond);
+            await bank.ApplyMovementAsync("sepay", sameSecond);
+            Assert.Equal(101, wallet.BalanceVnd);
+            Assert.Single(store.Entries, e => e.ProviderEventId == "same-second");
+        }
         foreach (var note in new[] { "  Khoản thu hợp lệ  ", "bad\0note", "   " })
         {
             var entry = new LedgerEntry(1, at, "provider note")
@@ -2542,6 +2554,7 @@ public sealed class SePayOAuthTests
                 await bank.ApplyMovementAsync("sepay", new BankMovement("overdraft", snapshot.Id, 200_000, true, 0, linkedAt.AddMinutes(1), null, false));
             }
 
+            // BUG-01 (#117) — Issue #119
             Assert.True(wallet.AwaitingReconciliation);
             var resolutions = notices.Resolved.Count;
             for (var retry = 0; retry < 2; retry++)
@@ -2613,6 +2626,7 @@ public sealed class SePayOAuthTests
                 await bank.SynchronizeAsync(owner, wallet.Id, "sepay", gateway, default);
             }
 
+            // BUG-02 (#117) — Issue #119
             Assert.Equal(375_000, wallet.BalanceVnd);
             Assert.Equal(4, store.Entries.Count);
             Assert.Equal(linkedAt.AddHours(1), wallet.DeltaBaselineAt);

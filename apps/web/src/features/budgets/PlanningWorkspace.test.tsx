@@ -457,4 +457,126 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     expect(host.textContent).toContain('1.650.000');
     expect(host.textContent).toContain('350.000');
   });
+
+  it('saves a plan containing zero and one-billion VND amounts', /** Protects BUG-11 / TC-066 form boundaries in the split PlanningActionModal. @returns Promise settling after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    const dispatch = vi
+      .fn<(command: FinanceCommand) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    /** Updates a controlled input inside the active modal. @param selector CSS selector for the target input. @param value Raw string value to set. @returns Promise settling after React updates. */
+    async function fill(selector: string, value: string): Promise<void> {
+      const input = host.querySelector<HTMLInputElement>(selector)!;
+      expect(input, selector).toBeTruthy();
+      await act(
+        /** Updates the controlled input value. @returns No value. */ async () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+          )!.set!.call(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+      );
+    }
+    act(
+      /** Renders PlanningWorkspace on the budgets section. @returns No value. */ () =>
+        root.render(<PlanningWorkspace ledger={ledger} dispatch={dispatch} />),
+    );
+    openPlan();
+    await fill('#plan-date', '2026-12-01');
+    await fill('[aria-label="Số tiền cấp Ăn uống"]', '0');
+    await fill(
+      `[aria-label="Số tiền cấp ${ledger.purposes[1]!.name}"]`,
+      '1000000000',
+    );
+    await act(
+      /** Submits the budget plan form. @returns Promise settling after dispatch. */ async () => {
+        host
+          .querySelector('#plan-date')!
+          .closest('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      },
+    );
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'saveBudgetPlan',
+        plan: expect.objectContaining({
+          effectiveFrom: '2026-12-01',
+          items: expect.arrayContaining([
+            expect.objectContaining({ targetId: 'purpose-food', amount: 0 }),
+            expect.objectContaining({
+              targetId: 'purpose-home',
+              amount: 1_000_000_000,
+            }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('edits overspent goal appearance without changing its target', /** Protects CHG-08 / BUG-17 / TC-079 in the split PlanningGoalsTab and PlanningActionModal. @returns Promise settling after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    ledger.goals = [
+      {
+        ...ledger.goals[0]!,
+        name: 'Tai nghe',
+        target: 100_000,
+        held: 0,
+        used: 150_000,
+      },
+    ];
+    const dispatch = vi
+      .fn<(command: FinanceCommand) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    act(
+      /** Mounts the goals section with an overspent goal. @returns No value. */ () =>
+        root.render(
+          <PlanningWorkspace
+            ledger={ledger}
+            dispatch={dispatch}
+            section="goals"
+          />,
+        ),
+    );
+    const edit = [...host.querySelectorAll('button')].find(
+      /** Finds the appearance editing action inside the goal popover. @param button Rendered button. @returns Match flag. */ (
+        button,
+      ) => button.textContent?.trim() === 'Sửa tên / mốc mục tiêu',
+    )!;
+    expect(edit).toBeTruthy();
+    await act(
+      /** Opens goal appearance editing modal. @returns No value. */ async () => {
+        edit.click();
+      },
+    );
+    const input = host.querySelector<HTMLInputElement>('#goal-name')!;
+    expect(input).toBeTruthy();
+    await act(
+      /** Changes the goal name while preserving its target. @returns No value. */ async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, 'Tai nghe mới');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+    );
+    await act(
+      /** Submits unchanged target and updated name. @returns Promise settling after dispatch. */ async () => {
+        input
+          .closest('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      },
+    );
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'updateGoal',
+        goalId: ledger.goals[0]!.id,
+        name: 'Tai nghe mới',
+        target: 100_000,
+      }),
+    );
+  });
 });

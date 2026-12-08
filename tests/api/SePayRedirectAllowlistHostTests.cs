@@ -25,6 +25,7 @@ public sealed class SePayRedirectAllowlistHostTests
     public async Task SePayOAuthAndWebhook_EnforceOneTimePkceState_RotateSecretOnReconnect_RateLimitWebhook_AndRejectUserInfoUri()
     {
         var state = new Pumo.Ledger.SePayOAuthStateService("key", null, isDevelopment: true);
+        // BUG-15 (#117) — Issue #119
         Assert.Throws<Pumo.Ledger.LedgerRuleException>(() => state.ValidateRedirectUri("http://evil@localhost:5173/sepay-callback.html"));
         Assert.Throws<Pumo.Ledger.LedgerRuleException>(() => state.ValidateRedirectUri("http://localhost:5173/evil/sepay-callback.html"));
         var owner = Guid.NewGuid();

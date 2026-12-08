@@ -752,6 +752,7 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
     expect(capturedHeaders[2]?.['X-Pumo-Device']).toBeUndefined();
   });
 
+  // BUG-07 (#118), TC-053: preserve the owner-confirmed balance across both HTTP contracts.
   it('sends confirmedBalanceVnd via query string for SePay sync and body for updateSource only when provided', /** Verifies SePay sync query contract and updateSource confirmedBalanceVnd payload alignment with .NET 10. @returns Promise settling after contract assertions pass. */ async () => {
     const state = createEmptyLedger(TEST_ACCOUNT);
     state.sources.push(

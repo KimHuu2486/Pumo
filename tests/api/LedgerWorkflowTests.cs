@@ -29,6 +29,7 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
                 new LinkedAccount($"invalid-{invalid}", "Invalid", 0, at, false), initialBalanceVnd: invalid));
         var wallet = await bank.LinkAsync(owner, "sepay", new LinkedAccount("valid", "Valid", 0, at, false),
             initialBalanceVnd: SourceWallet.MaxBalanceVnd);
+        // BUG-05 (#117) — Issue #119
         Assert.Equal(SourceWallet.MaxBalanceVnd, wallet.BalanceVnd);
         foreach (var snapshotBalance in new[] { -1L, SourceWallet.MaxBalanceVnd + 1, long.MaxValue, SourceWallet.MaxBalanceVnd })
         {

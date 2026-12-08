@@ -249,6 +249,7 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
     expect(container.textContent).toContain('Ví lưu trữ cũ');
     expect(container.textContent).not.toContain('Ví đã xóa');
 
+    // BUG-12 (#118), TC-062/TC-082: closed-goal expenses remain read-only.
     // Closed-goal expense in API mode -> hides "Sửa hoặc xóa"
     act(
       /** Renders closed-goal expense in API mode. @returns No value. */ () => {

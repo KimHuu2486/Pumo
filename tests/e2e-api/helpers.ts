@@ -1,5 +1,5 @@
 /** Purpose: Provide shared reset, fault-injection, clock-sync and authentication helpers for API-mode Playwright browser specs. */
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export const MOCK_API_BASE =
   process.env.PUMO_API_TARGET ?? 'http://127.0.0.1:3101';
@@ -92,4 +92,239 @@ export async function signInViaUi(
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mật khẩu').fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
+}
+
+/** Sends an authenticated request through the same Vite proxy as the UI.
+ * @param page Signed-in browser page.
+ * @param path API route, including query parameters.
+ * @param method HTTP verb.
+ * @param data Optional JSON body.
+ * @param status Expected HTTP status; unexpected errors include the response body.
+ * @returns Parsed response DTO.
+ */
+export async function ledgerApi<T>(
+  page: Page,
+  path: string,
+  method = 'GET',
+  data?: unknown,
+  status = 200,
+): Promise<T> {
+  const token = await page.evaluate(
+    /** Reads the current authenticated token. @returns Session token. */ () =>
+      sessionStorage.getItem('pumo.api.token') ??
+      localStorage.getItem('pumo.api.token'),
+  );
+  const response = await page.request.fetch(`/api/v1/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` },
+    data,
+  });
+  const raw = await response.text();
+  expect(response.status(), `${method} ${path}: ${raw}`).toBe(status);
+  return (raw ? JSON.parse(raw) : null) as T;
+}
+
+/** Starts an isolated ledger scenario with no pre-existing financial records.
+ * @param page Browser page.
+ * @returns Completion of reset and UI login.
+ */
+export async function startEmptyLedger(page: Page): Promise<void> {
+  await resetMockAndClock(page, 'empty');
+  await signInViaUi(page, 'empty@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+}
+
+export interface LedgerTestWallet {
+  id: string;
+  name: string;
+  balanceVnd: number;
+  provider: string | null;
+  awaitingReconciliation: boolean;
+  archivedAt: string | null;
+}
+
+export interface LedgerTestGoal {
+  id: string;
+  name: string;
+  targetVnd: number;
+  savedVnd: number;
+  spentVnd: number;
+  status: string;
+}
+
+export interface LedgerTestEntry {
+  id: string;
+  sourceWalletId: string;
+  purposeWalletId: string | null;
+  amountVnd: number;
+  isExpense: boolean;
+  isClassified: boolean;
+  transferId: string | null;
+  note: string | null;
+}
+
+export interface LedgerTestBudget {
+  confirmedBalanceVnd: number;
+  availableVnd: number;
+  shortfallVnd: number;
+  lines: {
+    purposeId: string;
+    allocatedVnd: number;
+    spentVnd: number;
+    remainingVnd: number;
+  }[];
+}
+
+/** Creates a manual source through the real HTTP contract.
+ * @param page Signed-in page.
+ * @param name Unique source name.
+ * @param balance Opening balance in VND.
+ * @returns Persisted source DTO.
+ */
+export async function createLedgerWallet(
+  page: Page,
+  name: string,
+  balance: number,
+): Promise<LedgerTestWallet> {
+  return ledgerApi<LedgerTestWallet>(
+    page,
+    'ledger/source-wallets',
+    'POST',
+    { name, openingBalanceVnd: balance, sourceType: 'cash' },
+    201,
+  );
+}
+
+/** Creates an expense purpose through HTTP.
+ * @param page Signed-in page.
+ * @param name Unique purpose name.
+ * @returns Persisted purpose identifier.
+ */
+export async function createLedgerPurpose(
+  page: Page,
+  name: string,
+): Promise<{ id: string }> {
+  return ledgerApi(page, 'ledger/purpose-wallets', 'POST', { name }, 201);
+}
+
+/** Creates the weekly budget period containing the fixed test date.
+ * @param page Signed-in page.
+ * @returns Persisted period identifier.
+ */
+export async function createLedgerPeriod(page: Page): Promise<{ id: string }> {
+  return ledgerApi(
+    page,
+    'planning/periods',
+    'POST',
+    { startOn: '2026-11-23', cycle: 'weekly' },
+    201,
+  );
+}
+
+/** Creates a provider account and links it to a new source wallet.
+ * @param page Signed-in page.
+ * @param name Unique account and source name.
+ * @param balance Provider opening balance.
+ * @returns Linked source and provider account identifiers.
+ */
+export async function createXePayWallet(
+  page: Page,
+  name: string,
+  balance: number,
+): Promise<{ wallet: LedgerTestWallet; accountId: string }> {
+  const account = await ledgerApi<{ id: string }>(
+    page,
+    'xepay/accounts',
+    'POST',
+    { institution: 'techcumbank', name, openingBalanceVnd: balance },
+  );
+  const wallet = await ledgerApi<LedgerTestWallet>(
+    page,
+    'xepay/links',
+    'POST',
+    { accountId: account.id, name, expectedProviderBalanceVnd: balance },
+  );
+  return { wallet, accountId: account.id };
+}
+
+/** Delivers one deterministic provider movement via the existing mock webhook hook.
+ * @param page Signed-in page.
+ * @param accountId XePay account identifier.
+ * @param amountVnd Movement amount.
+ * @param isExpense Direction flag.
+ * @param note Unique movement description.
+ * @returns Completion of webhook delivery.
+ */
+export async function pushLedgerMovement(
+  page: Page,
+  accountId: string,
+  amountVnd: number,
+  isExpense: boolean,
+  note: string,
+): Promise<void> {
+  const response = await page.request.post(
+    `${MOCK_API_BASE}/__mock/xepay/movement`,
+    {
+      data: {
+        accountId,
+        amountVnd,
+        isExpense,
+        note,
+        occurredAt: new Date(
+          Date.parse(DEFAULT_FIXED_NOW) + 1000,
+        ).toISOString(),
+      },
+    },
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+/** Creates a due occurrence for transaction reconciliation boundary tests.
+ * @param page Signed-in page.
+ * @param name Unique schedule name.
+ * @param isExpense Expected transaction direction.
+ * @param amount Expected amount in VND.
+ * @returns Generated occurrence identifier.
+ */
+export async function createLedgerOccurrence(
+  page: Page,
+  name: string,
+  isExpense: boolean,
+  amount: number,
+): Promise<{ id: string }> {
+  const schedule = await ledgerApi<{ id: string }>(
+    page,
+    'recurring/schedules',
+    'POST',
+    {
+      name,
+      expectedAmountVnd: amount,
+      isExpense,
+      frequency: 'monthly',
+      interval: 1,
+      firstDueOn: '2026-11-23',
+      expectedSourceId: null,
+      suggestedPurposeId: null,
+      requiredGoalId: null,
+    },
+    201,
+  );
+  await ledgerApi(
+    page,
+    'recurring/occurrences/generate',
+    'POST',
+    undefined,
+    204,
+  );
+  const occurrences = await ledgerApi<{ id: string; scheduleId: string }[]>(
+    page,
+    'recurring/occurrences',
+  );
+  const occurrence = occurrences.find(
+    /** Finds the generated occurrence. @param row Occurrence DTO. @returns Match flag. */ (
+      row,
+    ) => row.scheduleId === schedule.id,
+  );
+  expect(occurrence).toBeTruthy();
+  return occurrence!;
 }
