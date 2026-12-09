@@ -1031,4 +1031,69 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
         using var readyResp = await migrateClient.GetAsync("/health/ready");
         Assert.Equal(HttpStatusCode.OK, readyResp.StatusCode);
     }
+
+    /// <summary>Verifies Issue #161 over HTTP on PostgreSQL: editing a schedule's first due date never re-creates a pending period for a cycle that is already processed or still pending today.</summary>
+    [PostgresFact]
+    public async Task EditingScheduleFirstDueOn_NeverDuplicatesProcessedOrPendingCycle()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("recurring-issue161@example.com", "Recurring 161");
+        await using var _ = factory;
+        using var http = client;
+        var today = BusinessCalendar.Today(clock);
+        string Iso(DateOnly date) => date.ToString("yyyy-MM-dd");
+
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví 161", openingBalanceVnd = 1_000_000L });
+        var purpose = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Mục đích 161" });
+
+        // Daily every 7 days keeps the cycle width independent of the calendar month the test runs in.
+        async Task<Guid> CreateScheduleAsync(string name) =>
+            (await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
+            {
+                name, expectedAmountVnd = 100_000L, isExpense = true, frequency = "daily", interval = 7, firstDueOn = Iso(today)
+            })).GetProperty("id").GetGuid();
+        async Task EditAsync(Guid id, DateOnly firstDueOn)
+        {
+            using var response = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{id}", new
+            {
+                name = "Lịch 161", expectedAmountVnd = 100_000L, isExpense = true, frequency = "daily", interval = 7, firstDueOn = Iso(firstDueOn)
+            });
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+        async Task<JsonElement[]> PendingAsync(Guid id) =>
+            (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/occurrences"))!
+                .Where(o => o.GetProperty("scheduleId").GetGuid() == id && o.GetProperty("transactionId").ValueKind == JsonValueKind.Null)
+                .ToArray();
+        async Task<string?> NextDueAsync(Guid id) =>
+            (await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/schedules"))!
+                .Single(s => s.GetProperty("id").GetGuid() == id).GetProperty("nextDueOn").GetString();
+
+        var confirmedId = await CreateScheduleAsync("Đã xác nhận");
+        using (var generate = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+            Assert.Equal(HttpStatusCode.NoContent, generate.StatusCode);
+        var todayOccurrence = (await PendingAsync(confirmedId)).Single(o => o.GetProperty("dueOn").GetString() == Iso(today));
+        var tx = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = wallet.GetProperty("id").GetGuid(), purposeWalletId = purpose.GetProperty("id").GetGuid(),
+            isExpense = true, amountVnd = 100_000L, occurredAt = clock.GetUtcNow().AddMinutes(-2), note = "Đã trả kỳ hôm nay"
+        });
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/recurring/occurrences/{todayOccurrence.GetProperty("id").GetGuid()}/confirmation",
+            new { transactionId = tx.GetProperty("id").GetGuid() });
+
+        await EditAsync(confirmedId, today.AddDays(1));
+        Assert.Empty(await PendingAsync(confirmedId));
+        Assert.Equal(Iso(today.AddDays(8)), await NextDueAsync(confirmedId));
+
+        await EditAsync(confirmedId, today.AddDays(-1));
+        Assert.Empty(await PendingAsync(confirmedId));
+        Assert.Equal(Iso(today.AddDays(6)), await NextDueAsync(confirmedId));
+
+        // Still pending today: consecutive edits leave exactly the one pending period of the cycle.
+        var pendingId = await CreateScheduleAsync("Đang chờ");
+        using (var generate = await http.PostAsync("/api/v1/recurring/occurrences/generate", null))
+            Assert.Equal(HttpStatusCode.NoContent, generate.StatusCode);
+        await EditAsync(pendingId, today.AddDays(1));
+        await EditAsync(pendingId, today.AddDays(2));
+        Assert.Equal(Iso(today), Assert.Single(await PendingAsync(pendingId)).GetProperty("dueOn").GetString());
+        Assert.Equal(Iso(today.AddDays(9)), await NextDueAsync(pendingId));
+    }
 }

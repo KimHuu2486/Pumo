@@ -4645,4 +4645,207 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(restoredMissingXePay.excludeBalanceUntil).toBeTruthy();
     expect(keepWallet.id).toBeTruthy();
   });
+
+  it('Issue #161: editing recurring schedule firstDueOn never duplicates a confirmed or pending occurrence in the same cycle', /** Verifies Issue #161 against the Mock API over HTTP. @returns Promise resolved after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    let snap = login.snapshot;
+    const token = snap.token;
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createSource',
+        id: crypto.randomUUID(),
+        name: 'Tiền mặt 161',
+        openingBalance: 1_000_000,
+        sourceType: 'cash',
+      },
+      snap,
+    );
+    const cashSource = snap.ledger!.sources[0]!;
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createPurpose',
+        id: crypto.randomUUID(),
+        name: 'Chi tiêu 161',
+        kind: 'expense',
+        color: '#d9691f',
+      },
+      snap,
+    );
+    const purpose = snap.ledger!.purposes[0]!;
+
+    const confirmedScheduleId = crypto.randomUUID();
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: confirmedScheduleId,
+          name: 'Lịch đã xác nhận',
+          kind: 'expense',
+          amount: 100_000,
+          sourceId: cashSource.id,
+          targetType: 'purpose',
+          targetId: purpose.id,
+          startDate: '2026-11-23',
+          nextDueDate: '2026-11-23',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    const confirmedOcc = snap.ledger!.occurrences.find(
+      /** Finds today occurrence for confirmed schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.name === 'Lịch đã xác nhận' && o.dueDate === '2026-11-23',
+    )!;
+    const resolvedConfirmedScheduleId = confirmedOcc.scheduleId;
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'recordOccurrence',
+        occurrenceId: confirmedOcc.id,
+        transaction: {
+          type: 'recordExpense',
+          operationId: crypto.randomUUID(),
+          sourceId: cashSource.id,
+          purposeId: purpose.id,
+          amount: 100_000,
+          date: '2026-11-23',
+          note: 'Đã trả kỳ hiện tại',
+        },
+      },
+      snap,
+    );
+
+    /** Updates schedule firstDueOn via PUT and returns pending occurrences + nextDueOn.
+     * @param id Schedule ID.
+     * @param name Schedule name.
+     * @param firstDueOn New firstDueOn ISO date.
+     * @returns Pending occurrences and updated nextDueOn.
+     */
+    async function editFirstDueOn(
+      id: string,
+      name: string,
+      firstDueOn: string,
+    ) {
+      const putRes = await fetch(`/api/v1/recurring/schedules/${id}`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name,
+          expectedAmountVnd: 100_000,
+          isExpense: true,
+          sourceWalletId: cashSource.id,
+          purposeWalletId: purpose.id,
+          frequency: 'monthly',
+          interval: 1,
+          firstDueOn,
+        }),
+      });
+      expect(putRes.status).toBe(204);
+      const occsRes = await fetch('/api/v1/recurring/occurrences', {
+        headers: authHeaders,
+      });
+      const occs = (await occsRes.json()) as Array<{
+        scheduleId: string;
+        dueOn: string;
+        transactionId: string | null;
+        isSkipped: boolean;
+      }>;
+      const schedsRes = await fetch('/api/v1/recurring/schedules', {
+        headers: authHeaders,
+      });
+      const scheds = (await schedsRes.json()) as Array<{
+        id: string;
+        nextDueOn: string;
+      }>;
+      return {
+        pending: occs.filter(
+          /** Filters pending occurrences for target schedule. @param o Occurrence. @returns Match flag. */ (
+            o,
+          ) =>
+            o.scheduleId === id &&
+            o.transactionId === null &&
+            o.isSkipped === false,
+        ),
+        nextDueOn: scheds.find(
+          /** Finds target schedule. @param s Schedule. @returns Match flag. */ (
+            s,
+          ) => s.id === id,
+        )!.nextDueOn,
+      };
+    }
+
+    const afterForward = await editFirstDueOn(
+      resolvedConfirmedScheduleId,
+      'Lịch đã xác nhận',
+      '2026-11-24',
+    );
+    expect(afterForward.pending).toHaveLength(0);
+    expect(afterForward.nextDueOn).toBe('2026-12-24');
+
+    const afterBackward = await editFirstDueOn(
+      resolvedConfirmedScheduleId,
+      'Lịch đã xác nhận',
+      '2026-11-22',
+    );
+    expect(afterBackward.pending).toHaveLength(0);
+    expect(afterBackward.nextDueOn).toBe('2026-12-22');
+
+    const pendingScheduleId = crypto.randomUUID();
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: pendingScheduleId,
+          name: 'Lịch đang chờ',
+          kind: 'expense',
+          amount: 100_000,
+          sourceId: cashSource.id,
+          targetType: 'purpose',
+          targetId: purpose.id,
+          startDate: '2026-11-23',
+          nextDueDate: '2026-11-23',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    const resolvedPendingScheduleId = snap.ledger!.occurrences.find(
+      /** Finds today occurrence for pending schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.name === 'Lịch đang chờ' && o.dueDate === '2026-11-23',
+    )!.scheduleId;
+
+    await editFirstDueOn(
+      resolvedPendingScheduleId,
+      'Lịch đang chờ',
+      '2026-11-24',
+    );
+    const afterConsecutive = await editFirstDueOn(
+      resolvedPendingScheduleId,
+      'Lịch đang chờ',
+      '2026-11-25',
+    );
+    expect(afterConsecutive.pending).toHaveLength(1);
+    expect(afterConsecutive.pending[0]!.dueOn).toBe('2026-11-23');
+    expect(afterConsecutive.nextDueOn).toBe('2026-12-25');
+  });
 });

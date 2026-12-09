@@ -88,6 +88,33 @@ export function nextDueDate(
   }
   return date.toISOString().slice(0, 10);
 }
+/** Check whether a candidate due date shares a recurrence cycle with a retained occurrence date. @param existingDate Retained occurrence date. @param candidateDate Candidate next due date. @param unit Calendar unit. @param interval Positive step. @returns Whether both dates belong to the same cycle. */
+function isInSameCycle(
+  existingDate: string,
+  candidateDate: string,
+  unit: Schedule['unit'],
+  interval: number,
+): boolean {
+  const dayDiff = Math.abs(
+    Math.round(
+      (Date.parse(`${candidateDate}T00:00:00Z`) -
+        Date.parse(`${existingDate}T00:00:00Z`)) /
+        86_400_000,
+    ),
+  );
+  if (unit === 'day') return dayDiff * 2 < interval;
+  if (unit === 'week') return dayDiff * 2 < 7 * interval;
+  const candidateYear = Number(candidateDate.slice(0, 4));
+  const existingYear = Number(existingDate.slice(0, 4));
+  if (unit === 'month') {
+    const months =
+      candidateYear * 12 +
+      Number(candidateDate.slice(5, 7)) -
+      (existingYear * 12 + Number(existingDate.slice(5, 7)));
+    return Math.abs(months) * 2 < interval;
+  }
+  return Math.abs(candidateYear - existingYear) * 2 < interval;
+}
 /** Construct an immutable expected occurrence. @param schedule Plan snapshot. @param dueDate Due date. @returns Pending occurrence. */
 function occurrenceFor(schedule: Schedule, dueDate: string): Occurrence {
   return {
@@ -532,6 +559,43 @@ function executeRecurring(
         item.status !== 'pending' ||
         item.dueDate <= today,
     );
+    let nextDue = schedule.nextDueDate;
+    if (exists) {
+      const retainedDates = occurrences
+        .filter(
+          /** Select occurrences of the edited schedule. @param item Occurrence. @returns Match flag. */ (
+            item,
+          ) => item.scheduleId === schedule.id,
+        )
+        .map(
+          /** Read retained due date. @param item Occurrence. @returns Due date. */ (
+            item,
+          ) => item.dueDate,
+        );
+      nextDue = schedule.startDate;
+      let iterations = 0;
+      while (
+        nextDue < today ||
+        retainedDates.some(
+          /** Detect a retained occurrence in the candidate cycle. @param existing Retained due date. @returns Overlap flag. */ (
+            existing,
+          ) =>
+            isInSameCycle(existing, nextDue, schedule.unit, schedule.interval),
+        )
+      ) {
+        if (++iterations > 10000)
+          throw new Error('Lịch quá xa, hãy chọn lại ngày bắt đầu');
+        nextDue = nextDueDate(
+          nextDue,
+          schedule.unit,
+          schedule.interval,
+          schedule.startDate,
+        );
+      }
+    }
+    const savedSchedule = exists
+      ? { ...schedule, nextDueDate: nextDue }
+      : schedule;
     return applyRecurring(
       {
         ...ledger,
@@ -540,7 +604,7 @@ function executeRecurring(
           ? ledger.schedules.map(
               /** Replace plan. @param item Schedule. @returns New or preserved plan. */ (
                 item,
-              ) => (item.id === schedule.id ? schedule : item),
+              ) => (item.id === schedule.id ? savedSchedule : item),
             )
           : [...ledger.schedules, schedule],
       },
