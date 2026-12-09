@@ -1045,17 +1045,17 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
         var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví 161", openingBalanceVnd = 1_000_000L });
         var purpose = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Mục đích 161" });
 
-        // Daily every 7 days keeps the cycle width independent of the calendar month the test runs in.
+        // Daily every 14 days keeps the cycle width independent of the calendar month and outside the 7-day lookahead window.
         async Task<Guid> CreateScheduleAsync(string name) =>
             (await SendJsonAsync(http, HttpMethod.Post, "/api/v1/recurring/schedules", new
             {
-                name, expectedAmountVnd = 100_000L, isExpense = true, frequency = "daily", interval = 7, firstDueOn = Iso(today)
+                name, expectedAmountVnd = 100_000L, isExpense = true, frequency = "daily", interval = 14, firstDueOn = Iso(today)
             })).GetProperty("id").GetGuid();
         async Task EditAsync(Guid id, DateOnly firstDueOn)
         {
             using var response = await http.PutAsJsonAsync($"/api/v1/recurring/schedules/{id}", new
             {
-                name = "Lịch 161", expectedAmountVnd = 100_000L, isExpense = true, frequency = "daily", interval = 7, firstDueOn = Iso(firstDueOn)
+                name = "Lịch 161", expectedAmountVnd = 100_000L, isExpense = true, frequency = "daily", interval = 14, firstDueOn = Iso(firstDueOn)
             });
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
@@ -1081,11 +1081,11 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
 
         await EditAsync(confirmedId, today.AddDays(1));
         Assert.Empty(await PendingAsync(confirmedId));
-        Assert.Equal(Iso(today.AddDays(8)), await NextDueAsync(confirmedId));
+        Assert.Equal(Iso(today.AddDays(15)), await NextDueAsync(confirmedId));
 
         await EditAsync(confirmedId, today.AddDays(-1));
         Assert.Empty(await PendingAsync(confirmedId));
-        Assert.Equal(Iso(today.AddDays(6)), await NextDueAsync(confirmedId));
+        Assert.Equal(Iso(today.AddDays(13)), await NextDueAsync(confirmedId));
 
         // Still pending today: consecutive edits leave exactly the one pending period of the cycle.
         var pendingId = await CreateScheduleAsync("Đang chờ");
@@ -1094,6 +1094,6 @@ public sealed class RecurringWorkflowTests : LedgerPlanningApiWorkflowTests
         await EditAsync(pendingId, today.AddDays(1));
         await EditAsync(pendingId, today.AddDays(2));
         Assert.Equal(Iso(today), Assert.Single(await PendingAsync(pendingId)).GetProperty("dueOn").GetString());
-        Assert.Equal(Iso(today.AddDays(9)), await NextDueAsync(pendingId));
+        Assert.Equal(Iso(today.AddDays(16)), await NextDueAsync(pendingId));
     }
 }
