@@ -134,7 +134,48 @@ public sealed class ModActivityAlertsTests : PostgresWorkflowTests
 
         var alert = Assert.Single(await AlertsOfAsync(userId));
         Assert.Equal(ModAlertCodes.Pending, alert.Status);
-        Assert.True(alert.Count >= 5);
+        Assert.Equal(10, alert.Count);
+    }
+
+    /// <summary>Verifies a dismissed alert is not recreated by one new failure after the resolution.</summary>
+    [PostgresFact]
+    public async Task DismissedAlertIsNotRecreatedBySingleNewFailure()
+    {
+        const string email = "alert-user-e@example.com";
+        var userId = await CreateUserAsync(email);
+        await FailLoginAsync(email, 5);
+        var alert = Assert.Single(await AlertsOfAsync(userId));
+
+        await using (var work = services.CreateAsyncScope())
+        {
+            var moderation = work.ServiceProvider.GetRequiredService<ModerationService>();
+            var mod = await moderation.EnsureBootstrapModeratorAsync("alert-mod@pumo.vn", "PumoMod!2026", "Alert Mod", default);
+            await moderation.ResolveAlertAsync(mod!.Id, alert.Id, "dismiss", "Người dùng quên mật khẩu", default);
+        }
+
+        await FailLoginAsync(email, 1);
+        Assert.DoesNotContain(await AlertsOfAsync(userId), x => x.Status == ModAlertCodes.Pending);
+    }
+
+    /// <summary>Verifies rate-limit rejections of a locked User leave no activity and no alert.</summary>
+    [PostgresFact]
+    public async Task LockedUserRateLimitRejectionsLeaveNoActivityOrAlert()
+    {
+        const string email = "alert-user-f@example.com";
+        var userId = await CreateUserAsync(email);
+
+        await using var work = services.CreateAsyncScope();
+        var moderation = work.ServiceProvider.GetRequiredService<ModerationService>();
+        var mod = await moderation.EnsureBootstrapModeratorAsync("alert-mod@pumo.vn", "PumoMod!2026", "Alert Mod", default);
+        await moderation.SetLockAsync(mod!.Id, userId, true, "Khóa kiểm thử", default);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await moderation.RecordRateLimitRejectionAsync(userId, "Chrome trên macOS", "10.0.0.1", default);
+        }
+
+        Assert.Empty(await AlertsOfAsync(userId));
+        Assert.Empty(await moderation.ListUserActivityAsync(userId, null, 100, default));
     }
 
     /// <summary>Verifies alerts and activity entries carry account name, email and lock state without a second lookup.</summary>
