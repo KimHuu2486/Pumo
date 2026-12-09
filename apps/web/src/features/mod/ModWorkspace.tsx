@@ -116,6 +116,7 @@ export function ModWorkspace({
   const [activityUser, setActivityUser] = useState<ModDirectoryEntry | null>(
     null,
   );
+  const [activityAlertId, setActivityAlertId] = useState<string | undefined>();
   const [selectedAction, setSelectedAction] = useState<ModAction | null>(null);
   const [searchResult, setSearchResult] = useState<{
     query: string;
@@ -425,8 +426,10 @@ export function ModWorkspace({
                       <button
                         className="secondary"
                         onClick={
-                          /** Open related activity. @returns No value. */ () =>
-                            setActivityUser(user)
+                          /** Open related activity. @returns No value. */ () => {
+                            setActivityUser(user);
+                            setActivityAlertId(undefined);
+                          }
                         }
                       >
                         Xem nhật ký
@@ -528,9 +531,12 @@ export function ModWorkspace({
                 );
                 const targetUser: ModDirectoryEntry = user ?? {
                   id: alert.accountId,
-                  email: alert.accountId,
-                  name: alert.accountId,
-                  status: alert.status === 'locked' ? 'locked' : 'active',
+                  email: alert.accountEmail ?? alert.accountId,
+                  name: alert.accountName ?? alert.accountId,
+                  status:
+                    (alert.accountLocked ?? alert.status === 'locked')
+                      ? 'locked'
+                      : 'active',
                 };
                 return (
                   <article className="phase2-card" key={alert.id}>
@@ -540,7 +546,7 @@ export function ModWorkspace({
                         : 'Nhiều lần đăng nhập thất bại'}
                     </h2>
                     <p>
-                      {user?.name ?? alert.accountId}, {time(alert.at)}
+                      {targetUser.name}, {time(alert.at)}
                     </p>
                     {alert.count !== undefined && (
                       <p>Số lần ghi nhận: {alert.count}</p>
@@ -558,8 +564,12 @@ export function ModWorkspace({
                       <button
                         className="secondary"
                         onClick={
-                          /** Inspect related user activity. @returns No value. */ () =>
-                            setActivityUser(targetUser)
+                          /** Inspect related user activity. @returns No value. */ () => {
+                            setActivityUser(targetUser);
+                            setActivityAlertId(
+                              alert.status === 'pending' ? alert.id : undefined,
+                            );
+                          }
                         }
                       >
                         Xem nhật ký liên quan
@@ -701,8 +711,12 @@ export function ModWorkspace({
                   user: activityUser,
                   decision:
                     activityUser.status === 'active' ? 'lock' : 'unlock',
+                  ...(activityAlertId && activityUser.status === 'active'
+                    ? { alertId: activityAlertId }
+                    : {}),
                 });
                 setActivityUser(null);
+                setActivityAlertId(undefined);
               }
             }
           >
