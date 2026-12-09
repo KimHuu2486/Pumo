@@ -301,7 +301,15 @@ public static class IdentityEndpoints
             var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
             var session = await sessions.LoginGoogleAsync(identity.Subject, identity.Email, identity.Name,
                 authoritative, deviceId, ct, deviceLabel);
-            await ActivityLog.LoginAsync(context, identity.Email, session is not null, deviceLabel);
+            if (session is not null)
+            {
+                await ActivityLog.RecordAsync(context, session.AccountId, UserActivityEvents.LoginSuccess, "authentication");
+            }
+            else
+            {
+                await ActivityLog.LoginAsync(context, identity.Email, false, deviceLabel);
+            }
+
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
