@@ -665,7 +665,11 @@ export async function applyAccount(
         /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]*={0,2})$/.exec(
           command.avatar,
         );
-      if (!image || (image[2]!.length * 3) / 4 > 131072)
+      if (
+        !image ||
+        (image[2]!.length * 3) / 4 - (image[2]!.match(/=/g)?.length ?? 0) >
+          131072
+      )
         return fail('Ảnh phải là JPG, PNG hoặc WebP, tối đa 128 KiB.');
     }
     actor.name = name;

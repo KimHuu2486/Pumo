@@ -46,7 +46,9 @@ public sealed record UserActivityEntry(
     string Category,
     DateTimeOffset OccurredAt,
     string Device,
-    string IpAddress);
+    string IpAddress,
+    string? AccountName = null,
+    string? AccountEmail = null);
 
 /// <summary>Security anomaly alert aggregated for Moderator triage without financial payloads (FR-1-13 / U110).</summary>
 public sealed record ModAlertSummary(
@@ -59,7 +61,10 @@ public sealed record ModAlertSummary(
     string Status,
     Guid? ResolvedByModId = null,
     string? ResolutionReason = null,
-    DateTimeOffset? ResolvedAt = null);
+    DateTimeOffset? ResolvedAt = null,
+    string? AccountName = null,
+    string? AccountEmail = null,
+    bool? AccountLocked = null);
 
 /// <summary>Cross-module port allowing business modules to record sanitized category-only activity events (FR-1-12).</summary>
 public interface IUserActivityRecorder

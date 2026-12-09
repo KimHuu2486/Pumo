@@ -392,6 +392,8 @@ export interface ApiUserActivityDto {
   occurredAt: string;
   device: string;
   ipAddress: string;
+  accountName?: string | null;
+  accountEmail?: string | null;
 }
 
 export interface ApiModAlertDto {
@@ -405,6 +407,9 @@ export interface ApiModAlertDto {
   resolvedByModId?: string | null;
   resolutionReason?: string | null;
   resolvedAt?: string | null;
+  accountName?: string | null;
+  accountEmail?: string | null;
+  accountLocked?: boolean | null;
 }
 
 /** Fetches sanitized user activity logs for the Moderator Portal (FR-1-12 / U109).
@@ -439,6 +444,8 @@ export async function fetchModerationActivity(
       at: row.occurredAt,
       device: row.device,
       address: row.ipAddress,
+      ...(row.accountName ? { accountName: row.accountName } : {}),
+      ...(row.accountEmail ? { accountEmail: row.accountEmail } : {}),
     }),
   );
 }
@@ -469,6 +476,11 @@ export async function fetchModerationAlerts(
       ...(row.resolutionReason ? { reason: row.resolutionReason } : {}),
       ...(row.resolvedByModId ? { resolvedBy: row.resolvedByModId } : {}),
       ...(row.resolvedAt ? { resolvedAt: row.resolvedAt } : {}),
+      ...(row.accountName ? { accountName: row.accountName } : {}),
+      ...(row.accountEmail ? { accountEmail: row.accountEmail } : {}),
+      ...(typeof row.accountLocked === 'boolean'
+        ? { accountLocked: row.accountLocked }
+        : {}),
     }),
   );
 }

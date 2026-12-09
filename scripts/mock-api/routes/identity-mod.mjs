@@ -87,6 +87,16 @@ function recordLoginActivity(store, account, success, req, deviceLabel) {
   if (success || !nowIso) {
     return;
   }
+  const resolvedMs = store.modAlerts.reduce(
+    /** Finds the latest resolution time for this User and alert kind. @param latest Latest time so far. @param a Candidate alert. @returns Latest time in milliseconds. */
+    (latest, a) =>
+      a.accountId === account.id &&
+      a.kind === 'repeated-login-failure' &&
+      a.resolvedAt
+        ? Math.max(latest, Date.parse(a.resolvedAt))
+        : latest,
+    0,
+  );
   const recent = store.userActivities.filter(
     /** Selects recent login-failure events for the target User within the 10-minute rolling window.
      * @param row Activity log row.
@@ -95,7 +105,8 @@ function recordLoginActivity(store, account, success, req, deviceLabel) {
     (row) =>
       row.accountId === account.id &&
       row.event === 'login-failure' &&
-      nowMs - Date.parse(row.occurredAt) <= ANOMALY_WINDOW_MS,
+      nowMs - Date.parse(row.occurredAt) <= ANOMALY_WINDOW_MS &&
+      Date.parse(row.occurredAt) > resolvedMs,
   ).length;
   if (recent < LOGIN_FAILURE_THRESHOLD) {
     return;
@@ -111,7 +122,7 @@ function recordLoginActivity(store, account, success, req, deviceLabel) {
       a.status === 'pending',
   );
   if (open) {
-    open.count += 1;
+    open.count = recent;
     open.lastSeenAt = nowIso;
     return;
   }
@@ -570,12 +581,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
     const password = requireValidPassword(body.password, 'password');
-    const name = requireTrimmedText(
-      body.name ?? email.split('@')[0],
-      'name',
-      100,
-      'Họ tên',
-    );
+    const name = requireTrimmedText(body.name ?? '', 'name', 100, 'Họ tên');
     if (findAccountByEmail(store, email)) {
       throw domainError('Email này đã được đăng ký.');
     }
@@ -712,7 +718,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const password = typeof body.password === 'string' ? body.password : '';
     const moderator = Boolean(body.moderator);
     if (!password) {
-      throw validationError('password', 'Vui lòng nhập mật khẩu.');
+      throw new MockHttpError(401, '');
     }
     const account = findAccountByEmail(store, email);
     const expectedRole = moderator ? 'Mod' : 'User';
@@ -976,9 +982,6 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       throw domainError('Mật khẩu hiện tại không đúng.');
     }
     const newPassword = requireValidPassword(body.newPassword, 'newPassword');
-    if (newPassword === currentPassword) {
-      throw domainError('Mật khẩu mới phải khác mật khẩu hiện tại.');
-    }
     auth.account.password = newPassword;
     clearLoginFailures(auth.account);
     revokeSessions(store, auth.userId, null);
@@ -1068,10 +1071,10 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     requireAuth(store, req, 'Mod');
     const userId = url.searchParams.get('userId');
     const eventKind = url.searchParams.get('eventKind');
-    const limit = Math.min(
-      200,
-      Math.max(1, Number(url.searchParams.get('limit')) || 100),
-    );
+    const rawLimit = Number(url.searchParams.get('limit') ?? 100);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(200, Math.max(1, Math.trunc(rawLimit)))
+      : 100;
     const rows = store.userActivities
       .filter(
         /** Filters user activity records by optional target userId and eventKind.
@@ -1082,7 +1085,16 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
           (!userId || row.accountId === userId) &&
           (!eventKind || row.event === eventKind),
       )
-      .slice(0, limit);
+      .slice(0, limit)
+      .map(
+        /** Adds account identity to a Mod list row. @param row Stored record. @returns Row with account fields. */ (
+          row,
+        ) => ({
+          ...row,
+          accountName: store.accounts.get(row.accountId)?.name ?? null,
+          accountEmail: store.accounts.get(row.accountId)?.email ?? null,
+        }),
+      );
     sendJson(res, 200, rows);
     return true;
   }
@@ -1098,7 +1110,21 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
          */
         (a) => !status || a.status === status,
       )
-      .slice(0, 200);
+      .sort(
+        /** Orders alerts newest first. @param a First alert. @param b Second alert. @returns Sort order. */
+        (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
+      )
+      .slice(0, 200)
+      .map(
+        /** Adds account identity to a Mod list row. @param row Stored record. @returns Row with account fields. */ (
+          row,
+        ) => ({
+          ...row,
+          accountName: store.accounts.get(row.accountId)?.name ?? null,
+          accountEmail: store.accounts.get(row.accountId)?.email ?? null,
+          accountLocked: Boolean(store.accounts.get(row.accountId)?.locked),
+        }),
+      );
     sendJson(res, 200, rows);
     return true;
   }
@@ -1135,15 +1161,17 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       if (!target || target.role !== 'User') {
         throw domainError('Không tìm thấy tài khoản người dùng.');
       }
-      target.locked = true;
-      revokeSessions(store, target.id, null);
-      store.modHistory.unshift({
-        modId: auth.userId,
-        userId: target.id,
-        locked: true,
-        reason,
-        createdAt: store.nowIso(),
-      });
+      if (!target.locked) {
+        target.locked = true;
+        revokeSessions(store, target.id, null);
+        store.modHistory.unshift({
+          modId: auth.userId,
+          userId: target.id,
+          locked: true,
+          reason,
+          createdAt: store.nowIso(),
+        });
+      }
     }
     alert.status = body.decision === 'lock' ? 'locked' : 'dismissed';
     alert.resolvedByModId = auth.userId;
@@ -1177,6 +1205,8 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     target.locked = body.locked;
     if (body.locked) {
       revokeSessions(store, target.id, null);
+    } else {
+      clearLoginFailures(target);
     }
     store.modHistory.unshift({
       modId: auth.userId,

@@ -17,6 +17,8 @@ import { createHttpWorkspaceGateway } from './http-workspace-gateway';
 import {
   deleteAvatar,
   fetchAvatarBlob,
+  fetchModerationActivity,
+  fetchModerationAlerts,
   fetchProfile,
   uploadAvatar,
 } from './identity-api';
@@ -972,6 +974,76 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect((await login('PumoDemo!2026')).status).toBe(422);
   });
 
+  it('matches .NET for empty password, missing name, limit=0, dismissed alerts and unlock', /** Verifies mock parity over HTTP. @returns Promise settling after assertions. */ async () => {
+    /** Sends one JSON request. @param path API path. @param method HTTP verb. @param body Payload. @param token Optional bearer token. @returns HTTP response. */
+    const send = (
+      path: string,
+      method: string,
+      body?: unknown,
+      token?: string,
+    ) =>
+      nativeFetch(`${server.baseUrl}/api/v1/${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    /** Signs in the seeded User. @param password Candidate password. @returns HTTP response. */
+    const login = (password: string) =>
+      send('identity/login', 'POST', { email: 'kimhuu@example.com', password });
+
+    expect((await login('')).status).toBe(401);
+    const register = await send('identity/registration/request', 'POST', {
+      email: 'noname@example.com',
+      password: 'PumoDemo!2026',
+    });
+    expect(register.status).toBe(422);
+
+    for (let i = 0; i < 5; i++) await login('WrongPassword!2026');
+    const gateway = createHttpWorkspaceGateway();
+    const mod = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      await gateway.load(),
+    );
+    const token = mod.snapshot.token;
+    const [alert] = await fetchModerationAlerts(token, 'pending');
+    await send(
+      `mod/alerts/${alert!.id}/resolution`,
+      'PUT',
+      { decision: 'dismiss', reason: 'ok' },
+      token,
+    );
+    for (const locked of [true, false]) {
+      await send(
+        `mod/accounts/${alert!.accountId}/lock`,
+        'PUT',
+        { locked, reason: 'ok' },
+        token,
+      );
+    }
+
+    await login('WrongPassword!2026');
+    expect(await fetchModerationAlerts(token, 'pending')).toEqual([]);
+    expect((await login('PumoDemo!2026')).status).toBe(200);
+
+    const limited = await send('mod/activity?limit=0', 'GET', undefined, token);
+    expect(await limited.json()).toHaveLength(1);
+    const invalidLimit = await send(
+      'mod/activity?limit=abc',
+      'GET',
+      undefined,
+      token,
+    );
+    expect((await invalidLimit.json()).length).toBeGreaterThan(0);
+  });
+
   it('does not issue password reset OTPs for unknown, moderator or locked accounts and validates OTP format before account lookup', /** Verifies anti-enumeration behavior on password reset request and confirm endpoints. @returns Promise settling after assertions. */ async () => {
     const account = [...server.store.accounts.values()].find(
       /** Matches the seeded user account by email. @param item Mock account record. @returns True when email matches. */ (
@@ -1101,6 +1173,77 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         email: 'aaa-104@example.com',
       }),
     ]);
+  });
+
+  it('returns account identity and lock state on Mod activity and alerts for users beyond the first 100', /** Verifies activity and alert rows carry name, email and lock state so no raw GUID is shown for the 105th user. @returns Promise settling after assertions. */ async () => {
+    for (let i = 0; i < 105; i++) {
+      const id = `ident-${i}`;
+      server.store.accounts.set(id, {
+        id,
+        email: `ident-${i}@example.com`,
+        name: `Ident User ${i}`,
+        password: 'PumoDemo!2026',
+        role: 'User',
+        locked: i === 104,
+      });
+    }
+    const subject = 'ident-104';
+    const now = new Date().toISOString();
+    server.store.userActivities.unshift({
+      id: crypto.randomUUID(),
+      accountId: subject,
+      event: 'login-failure',
+      category: 'authentication',
+      occurredAt: now,
+      device: 'Chrome',
+      ipAddress: '10.0.0.1',
+    });
+    server.store.modAlerts.unshift({
+      id: crypto.randomUUID(),
+      accountId: subject,
+      kind: 'repeated-login-failure',
+      count: 5,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      status: 'pending',
+      resolvedByModId: null,
+      resolutionReason: null,
+      resolvedAt: null,
+    });
+
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+
+    const activity = await fetchModerationActivity(token, subject);
+    expect(activity).toEqual([
+      expect.objectContaining({
+        accountId: subject,
+        accountName: 'Ident User 104',
+        accountEmail: 'ident-104@example.com',
+      }),
+    ]);
+
+    const alerts = await fetchModerationAlerts(token);
+    expect(
+      alerts.find(
+        /** Finds the seeded alert. @param alert Mapped alert. @returns Match flag. */ (
+          alert,
+        ) => alert.accountId === subject,
+      ),
+    ).toMatchObject({
+      accountName: 'Ident User 104',
+      accountEmail: 'ident-104@example.com',
+      accountLocked: true,
+    });
   });
 
   it('completes Ledger, Planning, Recurring, Notifications, XePay, Pumi and Partial-Success flows with reload persistence', /** Verifies AC-03 through AC-07, HMAC webhook, idempotency and write-200 + read-500 recovery. @returns Promise settling after assertions. */ async () => {
