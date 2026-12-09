@@ -1083,11 +1083,15 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
           (!eventKind || row.event === eventKind),
       )
       .slice(0, limit)
-      .map((row) => ({
-        ...row,
-        accountName: store.accounts.get(row.accountId)?.name ?? null,
-        accountEmail: store.accounts.get(row.accountId)?.email ?? null,
-      }));
+      .map(
+        /** Adds account identity to a Mod list row. @param row Stored record. @returns Row with account fields. */ (
+          row,
+        ) => ({
+          ...row,
+          accountName: store.accounts.get(row.accountId)?.name ?? null,
+          accountEmail: store.accounts.get(row.accountId)?.email ?? null,
+        }),
+      );
     sendJson(res, 200, rows);
     return true;
   }
@@ -1104,12 +1108,16 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
         (a) => !status || a.status === status,
       )
       .slice(0, 200)
-      .map((row) => ({
-        ...row,
-        accountName: store.accounts.get(row.accountId)?.name ?? null,
-        accountEmail: store.accounts.get(row.accountId)?.email ?? null,
-        accountLocked: Boolean(store.accounts.get(row.accountId)?.locked),
-      }));
+      .map(
+        /** Adds account identity to a Mod list row. @param row Stored record. @returns Row with account fields. */ (
+          row,
+        ) => ({
+          ...row,
+          accountName: store.accounts.get(row.accountId)?.name ?? null,
+          accountEmail: store.accounts.get(row.accountId)?.email ?? null,
+          accountLocked: Boolean(store.accounts.get(row.accountId)?.locked),
+        }),
+      );
     sendJson(res, 200, rows);
     return true;
   }

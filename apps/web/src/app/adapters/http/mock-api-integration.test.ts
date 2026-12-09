@@ -1163,7 +1163,13 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     ]);
 
     const alerts = await fetchModerationAlerts(token);
-    expect(alerts.find((alert) => alert.accountId === subject)).toMatchObject({
+    expect(
+      alerts.find(
+        /** Finds the seeded alert. @param alert Mapped alert. @returns Match flag. */ (
+          alert,
+        ) => alert.accountId === subject,
+      ),
+    ).toMatchObject({
       accountName: 'Ident User 104',
       accountEmail: 'ident-104@example.com',
       accountLocked: true,
