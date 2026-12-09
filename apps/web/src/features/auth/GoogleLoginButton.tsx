@@ -122,11 +122,12 @@ export function GoogleLoginButton({
               initializedIdentity = identity;
               initializedClientId = clientId;
             }
+            const buttonWidth = Math.min(400, container.current.clientWidth);
             identity.renderButton(container.current, {
               theme: 'outline',
               size: 'large',
               text: 'continue_with',
-              width: Math.min(400, container.current.clientWidth),
+              ...(buttonWidth > 0 ? { width: buttonWidth } : {}),
             });
           },
         )

@@ -1071,10 +1071,10 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     requireAuth(store, req, 'Mod');
     const userId = url.searchParams.get('userId');
     const eventKind = url.searchParams.get('eventKind');
-    const limit = Math.min(
-      200,
-      Math.max(1, Number(url.searchParams.get('limit') ?? 100)),
-    );
+    const rawLimit = Number(url.searchParams.get('limit') ?? 100);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(200, Math.max(1, Math.trunc(rawLimit)))
+      : 100;
     const rows = store.userActivities
       .filter(
         /** Filters user activity records by optional target userId and eventKind.

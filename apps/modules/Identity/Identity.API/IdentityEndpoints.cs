@@ -303,6 +303,7 @@ public static class IdentityEndpoints
                 authoritative, deviceId, ct, deviceLabel);
             if (session is not null)
             {
+                // Log by account id: the Google email may differ from the stored one after an email change.
                 await ActivityLog.RecordAsync(context, session.AccountId, UserActivityEvents.LoginSuccess, "authentication");
             }
             else
@@ -501,7 +502,12 @@ public static class IdentityEndpoints
             CancellationToken ct) =>
         {
             var moderatorId = RequestOwner.GetId(principal);
-            return Results.Ok(await moderation.SetLockAsync(moderatorId, id, request.Locked, request.Reason, ct));
+            if (request.Locked is not { } locked)
+            {
+                throw new IdentityRuleException("Thiếu trường locked.");
+            }
+
+            return Results.Ok(await moderation.SetLockAsync(moderatorId, id, locked, request.Reason, ct));
         })
         .Produces<AccountSummary>()
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -550,5 +556,5 @@ internal sealed record TokenResponse(string AccessToken, DateTimeOffset ExpiresA
 internal sealed record LogoutRequest(bool AllDevices = false);
 internal sealed record UpdateProfileRequest(string? Name);
 internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-internal sealed record LockAccountRequest(bool Locked, string Reason);
+internal sealed record LockAccountRequest(bool? Locked, string Reason);
 internal sealed record ResolveModAlertRequest(string Decision, string Reason);

@@ -232,6 +232,11 @@ public sealed class SecurityHardeningTests
         public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) =>
             Task.FromResult(ModAlerts.SingleOrDefault(x => x.AccountId == accountId && x.Kind == kind && x.Status == ModAlertCodes.Pending));
 
+        public Task<DateTimeOffset?> FindLastAlertResolvedAtAsync(Guid accountId, string kind, CancellationToken ct) =>
+            Task.FromResult(ModAlerts
+                .Where(x => x.AccountId == accountId && x.Kind == kind && x.ResolvedAt != null)
+                .Max(x => x.ResolvedAt));
+
         public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(ModAlerts.SingleOrDefault(x => x.Id == id));
 

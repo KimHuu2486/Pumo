@@ -1035,6 +1035,13 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
 
     const limited = await send('mod/activity?limit=0', 'GET', undefined, token);
     expect(await limited.json()).toHaveLength(1);
+    const invalidLimit = await send(
+      'mod/activity?limit=abc',
+      'GET',
+      undefined,
+      token,
+    );
+    expect((await invalidLimit.json()).length).toBeGreaterThan(0);
   });
 
   it('does not issue password reset OTPs for unknown, moderator or locked accounts and validates OTP format before account lookup', /** Verifies anti-enumeration behavior on password reset request and confirm endpoints. @returns Promise settling after assertions. */ async () => {
