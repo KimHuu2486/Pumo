@@ -10,7 +10,7 @@ interface GoogleIdentity {
   }): void;
   renderButton(
     container: HTMLElement,
-    options: { theme: string; size: string; text: string },
+    options: { theme: string; size: string; text: string; width?: number },
   ): void;
 }
 
@@ -56,6 +56,10 @@ function loadIdentity(): Promise<GoogleIdentity> {
   return loading;
 }
 
+let initializedIdentity: unknown;
+let initializedClientId = '';
+let deliverCredential: ((credential: string) => void) | undefined;
+
 /** Renders the Google Sign-In button when `Identity:GoogleClientId` is configured on the API.
  * @param props Component props containing the credential callback.
  * @param props.onCredential Callback invoked with the Google ID token credential.
@@ -95,20 +99,34 @@ export function GoogleLoginButton({
             }
             const identity = await loadIdentity();
             if (!active || !container.current) return;
-            identity.initialize({
-              client_id: clientId,
-              callback:
-                /** Forwards the verified Google credential to the parent handler. @param response Google credential callback payload. @returns No value. */ (
-                  response,
-                ) => {
-                  if (active && response.credential)
-                    callback.current(response.credential);
-                },
-            });
+            deliverCredential =
+              /** Forwards the credential while mounted. @param credential Google ID token. @returns No value. */ (
+                credential,
+              ) => {
+                if (active) callback.current(credential);
+              };
+            if (
+              initializedIdentity !== identity ||
+              initializedClientId !== clientId
+            ) {
+              identity.initialize({
+                client_id: clientId,
+                callback:
+                  /** Passes the GIS response to the mounted button. @param response Google credential payload. @returns No value. */ (
+                    response,
+                  ) => {
+                    if (response.credential)
+                      deliverCredential?.(response.credential);
+                  },
+              });
+              initializedIdentity = identity;
+              initializedClientId = clientId;
+            }
             identity.renderButton(container.current, {
               theme: 'outline',
               size: 'large',
               text: 'continue_with',
+              width: Math.min(400, container.current.clientWidth),
             });
           },
         )
@@ -126,7 +144,7 @@ export function GoogleLoginButton({
     [],
   );
   return (
-    <div>
+    <div className="google-login">
       <div ref={container} />
       {unavailable && (
         <p role="status">Quản trị viên chưa bật đăng nhập bằng Google.</p>
