@@ -123,6 +123,38 @@ function advanceDueDateToAtLeast(schedule, targetDate) {
   schedule.nextDueOn = candidate;
 }
 
+/** Checks whether a candidate due date falls in the same recurrence cycle as an already retained occurrence date.
+ * @param existingDate Retained occurrence YYYY-MM-DD date.
+ * @param candidateDate Candidate next due YYYY-MM-DD date.
+ * @param frequency Schedule frequency (daily, weekly, monthly or yearly).
+ * @param interval Schedule repeat interval.
+ * @returns Whether both dates belong to the same cycle.
+ */
+function isInSameCycle(existingDate, candidateDate, frequency, interval) {
+  if (frequency === 'daily') {
+    return (
+      Math.abs(toDayNumber(candidateDate) - toDayNumber(existingDate)) * 2 <
+      interval
+    );
+  }
+  if (frequency === 'weekly') {
+    return (
+      Math.abs(toDayNumber(candidateDate) - toDayNumber(existingDate)) * 2 <
+      7 * interval
+    );
+  }
+  const candidateYear = Number(candidateDate.slice(0, 4));
+  const existingYear = Number(existingDate.slice(0, 4));
+  if (frequency === 'monthly') {
+    const months =
+      candidateYear * 12 +
+      Number(candidateDate.slice(5, 7)) -
+      (existingYear * 12 + Number(existingDate.slice(5, 7)));
+    return Math.abs(months) * 2 < interval;
+  }
+  return Math.abs(candidateYear - existingYear) * 2 < interval;
+}
+
 /** Validates a recurring schedule create/update request body.
  * @param body Raw JSON request body.
  * @param minimumFirstDueOn Earliest allowed firstDueOn YYYY-MM-DD date.
@@ -277,12 +309,7 @@ function removeFuturePendingOccurrences(store, userId, scheduleId, today) {
       store.resolveNotifications(userId, 'occurrence', occ.id);
       continue;
     }
-    if (
-      occ.dueOn === today ||
-      (occ.dueOn > today && (Boolean(occ.transactionId) || occ.isSkipped))
-    ) {
-      retainedDates.add(occ.dueOn);
-    }
+    retainedDates.add(occ.dueOn);
     kept.push(occ);
   }
 
@@ -650,7 +677,20 @@ async function updateScheduleHandler(store, req, res, schedule, user, userId) {
   schedule.suggestedPurposeId = input.suggestedPurposeId;
   schedule.requiredGoalId = input.requiredGoalId;
   advanceDueDateToAtLeast(schedule, today);
-  while (retainedDates.has(schedule.nextDueOn)) {
+  while (
+    [...retainedDates].some(
+      /** Checks whether the candidate overlaps a retained cycle.
+       * @param existing Retained YYYY-MM-DD date.
+       * @returns Overlap flag.
+       */ (existing) =>
+        isInSameCycle(
+          existing,
+          schedule.nextDueOn,
+          schedule.frequency,
+          schedule.interval,
+        ),
+    )
+  ) {
     schedule.nextDueOn = advanceDueDate(
       schedule.firstDueOn,
       schedule.nextDueOn,

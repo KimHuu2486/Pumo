@@ -105,7 +105,7 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
     {
         var retainedDates = await db.Occurrences
             .Where(x => x.ScheduleId == scheduleId &&
-                        (x.DueOn == today || (x.DueOn > today && (x.TransactionId != null || x.IsSkipped))))
+                        (x.DueOn <= today || x.TransactionId != null || x.IsSkipped))
             .Select(x => x.DueOn)
             .ToListAsync(ct);
         var replaceable = QueryFuturePending(scheduleId, today);

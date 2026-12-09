@@ -277,7 +277,7 @@ public sealed class RecurringAndNotificationsTests
                 Occurrences.Remove(item);
             }
 
-            var retained = Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn >= today).Select(x => x.DueOn).ToList();
+            var retained = Occurrences.Where(x => x.ScheduleId == scheduleId).Select(x => x.DueOn).ToList();
             return Task.FromResult((retained, futurePending.Select(x => x.Id).ToList()));
         }
 
@@ -551,6 +551,70 @@ public sealed class RecurringAndNotificationsTests
 
         await service.SetStatusAsync(userId, futureScheduleId, "paused");
         Assert.False(notificationStore.Notifications.Single(x => x.TargetId == futureOcc.Id).ConditionActive);
+    }
+
+    /// <summary>Verifies Issue #161: editing a schedule's first due date never duplicates a retained occurrence's recurrence cycle.</summary>
+    [Fact]
+    public async Task UpdatingScheduleFirstDueOn_SkipsRetainedCycleWithoutDuplicates()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero)); // 2026-12-09 VN
+        var uow = new InMemoryUnitOfWork();
+        var notifications = new NotificationService(uow, new InMemoryNotificationStore(), clock);
+        var store = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, store, clock, notifications);
+        var workflow = new OccurrenceWorkflow(
+            uow, store, service,
+            new StubLedgerQueryFacade(userId, 0, [], [], new()),
+            new RecordingWorkflowLedgerCommands(new(), []),
+            new StubWorkflowPlanningFacade([]),
+            new StubWorkflowPlanningFacade([]));
+        var today = new DateOnly(2026, 12, 9);
+        int Pending(Guid id) => store.Occurrences.Count(x => x.ScheduleId == id && x.TransactionId == null && !x.IsSkipped);
+        Task Edit(Guid id, string frequency, DateOnly firstDueOn) =>
+            workflow.UpdateScheduleAsync(userId, id, "Lịch #161", 100_000, true, frequency, firstDueOn, null, null);
+        DateOnly Next(Guid id) => store.Schedules.Single(x => x.Id == id).NextDueOn;
+
+        // Confirmed today: moving the first due date inside, before or later in the same month must not add a pending period.
+        var confirmedId = await service.CreateAsync(userId, "Đã trả", 100_000, true, "monthly", today, null, null);
+        await service.GenerateAsync(userId);
+        var confirmed = store.Occurrences.Single(x => x.ScheduleId == confirmedId);
+        await service.ConfirmInTransactionAsync(userId, confirmed.Id, Guid.NewGuid(), true, null);
+        foreach (var (first, expectedNext) in new[]
+        {
+            (today.AddDays(1), new DateOnly(2027, 1, 10)),
+            (today.AddDays(-1), new DateOnly(2027, 1, 8)),
+            (new DateOnly(2026, 12, 25), new DateOnly(2027, 1, 25))
+        })
+        {
+            await Edit(confirmedId, "monthly", first);
+            Assert.Equal(0, Pending(confirmedId));
+            Assert.Equal(expectedNext, Next(confirmedId));
+        }
+
+        // Confirmed in the past (not today): the same-month edit still skips to next month.
+        var pastId = await service.CreateAsync(userId, "Đã trả quá khứ", 100_000, true, "monthly", new DateOnly(2026, 12, 20), null, null);
+        var past = new Occurrence { Id = Guid.NewGuid(), UserId = userId, ScheduleId = pastId, DueOn = new DateOnly(2026, 12, 5), IsExpense = true, ExpectedAmountVnd = 100_000, Name = "Quá khứ" };
+        past.Confirm(Guid.NewGuid(), true, null);
+        store.Occurrences.Add(past);
+        await Edit(pastId, "monthly", new DateOnly(2026, 12, 12));
+        Assert.Equal(0, Pending(pastId));
+        Assert.Equal(new DateOnly(2027, 1, 12), Next(pastId));
+
+        // Pending today: consecutive edits keep exactly the one pending period of the cycle.
+        var pendingId = await service.CreateAsync(userId, "Đang chờ", 100_000, true, "monthly", today, null, null);
+        await service.GenerateAsync(userId);
+        await Edit(pendingId, "monthly", today.AddDays(1));
+        await Edit(pendingId, "monthly", today.AddDays(2));
+        Assert.Equal(today, Assert.Single(store.Occurrences, x => x.ScheduleId == pendingId).DueOn);
+        Assert.Equal(new DateOnly(2027, 1, 11), Next(pendingId));
+
+        // Daily cycles are one day wide: a confirmed today does not block tomorrow.
+        var dailyId = await service.CreateAsync(userId, "Hằng ngày", 100_000, true, "daily", today, null, null);
+        await service.GenerateAsync(userId);
+        await service.ConfirmInTransactionAsync(userId, store.Occurrences.Single(x => x.ScheduleId == dailyId && x.DueOn == today).Id, Guid.NewGuid(), true, null);
+        await Edit(dailyId, "daily", today.AddDays(1));
+        Assert.Contains(store.Occurrences, x => x.ScheduleId == dailyId && x.DueOn == today.AddDays(1));
     }
 
     /// <summary>Verifies O(1) historical date jump from 1900-01-01 matches iterative AdvanceDueDate across all frequencies and enforces MaxVnd cap.</summary>

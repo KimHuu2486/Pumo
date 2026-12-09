@@ -157,8 +157,7 @@ public sealed class RecurringService(
         schedule.Revise(details);
         schedule.AdvanceDueDateToAtLeast(today);
 
-        var retained = retainedDates.ToHashSet();
-        while (retained.Contains(schedule.NextDueOn))
+        while (retainedDates.Any(existing => schedule.IsInSameCycle(existing, schedule.NextDueOn)))
         {
             schedule.AdvanceDueDate();
         }
