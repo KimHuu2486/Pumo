@@ -136,9 +136,10 @@ public static class ActivityLog
 
         if (path.StartsWith("/api/v1/ledger/source-wallets", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/api/v1/ledger/purpose-wallets", StringComparison.OrdinalIgnoreCase) ||
-            (path.StartsWith("/api/v1/sepay/oauth/", StringComparison.OrdinalIgnoreCase) &&
-             !path.EndsWith("/webhook-health", StringComparison.OrdinalIgnoreCase)) ||
-            path.StartsWith("/api/v1/xepay/links", StringComparison.OrdinalIgnoreCase))
+            (path.StartsWith("/api/v1/sepay/", StringComparison.OrdinalIgnoreCase) &&
+             !path.Contains("/webhook", StringComparison.OrdinalIgnoreCase)) ||
+            (path.StartsWith("/api/v1/xepay/", StringComparison.OrdinalIgnoreCase) &&
+             !path.Contains("/webhook", StringComparison.OrdinalIgnoreCase)))
         {
             return "wallet";
         }

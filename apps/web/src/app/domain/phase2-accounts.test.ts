@@ -555,3 +555,28 @@ it('reuses matching Google accounts and supports recovery for Google-only Users'
     resolveAccountSession(reset.identities, google.session!.token, NOW),
   ).toBeNull();
 });
+it('accepts a 131072-byte avatar and rejects one byte more', /** Verify base64 padding is not counted. @returns Completion. */ async () => {
+  const login = await applyAccount(
+    await createIdentitySeed(NOW),
+    {
+      type: 'account.login',
+      email: 'kimhuu@example.com',
+      password: 'PumoDemo!2026',
+      portal: 'user',
+    },
+    { now: NOW },
+  );
+  /** Update the avatar with a raw base64 body. @param body Base64 text. @returns Command result. */
+  const upload = (body: string) =>
+    applyAccount(
+      login.identities,
+      {
+        type: 'account.updateProfile',
+        name: 'Hữu',
+        avatar: `data:image/png;base64,${body}`,
+      },
+      { now: NOW, sessionToken: login.session!.token },
+    );
+  expect((await upload(`${'A'.repeat(174763)}=`)).error).toBeUndefined();
+  expect((await upload('A'.repeat(174764))).error).toBeDefined();
+});

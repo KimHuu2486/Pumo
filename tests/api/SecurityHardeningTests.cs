@@ -1605,11 +1605,14 @@ public sealed class SecurityHardeningTests
             "mod-act@gmail.com",
             "Mod Activity",
             hasher.Hash("PassMod!2026"));
-        store.Accounts.AddRange([user, lockedGoogleUser, mod]);
+        var renamed = new Account { Id = Guid.NewGuid(), Email = "a-old@gmail.com", Name = "A", GoogleSubject = "sub-a", PasswordHash = "" };
+        var emailHolder = new Account { Id = Guid.NewGuid(), Email = "a-new@gmail.com", Name = "B", PasswordHash = hasher.Hash("PassB!2026") };
+        store.Accounts.AddRange([user, lockedGoogleUser, mod, renamed, emailHolder]);
 
         using var uow = new InMemoryUnitOfWork();
         var verifier = new StubGoogleTokenVerifier(new Dictionary<string, GoogleIdentityPayload>
         {
+            ["cred-renamed"] = new("sub-a", "a-new@gmail.com", "A", EmailVerified: true, HostedDomain: null),
             ["cred-user"] = new("google-sub-user", user.Email, user.Name, EmailVerified: true, HostedDomain: null),
             ["cred-locked"] = new("google-sub-locked", lockedGoogleUser.Email, lockedGoogleUser.Name, EmailVerified: true, HostedDomain: null),
             ["cred-mod"] = new("google-sub-mod", mod.Email, mod.Name, EmailVerified: true, HostedDomain: null)
@@ -1691,6 +1694,16 @@ public sealed class SecurityHardeningTests
         }
 
         Assert.Empty(store.UserActivities);
+
+        // Google login is logged against the matched account, not the (changed) email
+        using (var renamedRes = await client.PostAsJsonAsync("/api/v1/identity/google", new { credential = "cred-renamed" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, renamedRes.StatusCode);
+        }
+
+        Assert.Contains(store.UserActivities, a => a.AccountId == renamed.Id && a.Event == UserActivityEvents.LoginSuccess);
+        Assert.DoesNotContain(store.UserActivities, a => a.AccountId == emailHolder.Id);
+        store.UserActivities.Clear();
 
         // 2. Google login records login-success for User and login-failure for locked User, with "unknown" IP fallback on TestServer
         using (var userGoogleRes = await client.PostAsJsonAsync("/api/v1/identity/google", new { credential = "cred-user" }))
