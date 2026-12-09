@@ -43,6 +43,8 @@ public sealed class IdentityDbContext(
         model.Entity<AccountAvatar>().HasOne<Account>().WithOne().HasForeignKey<AccountAvatar>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<UserActivity>().ToTable("user_activities");
         model.Entity<UserActivity>().HasIndex(x => new { x.AccountId, x.OccurredAt }).IsDescending(false, true);
+        // Serves the default Mod activity list (no user filter): ORDER BY OccurredAt DESC LIMIT n.
+        model.Entity<UserActivity>().HasIndex(x => x.OccurredAt).IsDescending();
         model.Entity<UserActivity>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<UserActivity>().Property(x => x.Event).HasMaxLength(32);
         model.Entity<UserActivity>().Property(x => x.Category).HasMaxLength(32);

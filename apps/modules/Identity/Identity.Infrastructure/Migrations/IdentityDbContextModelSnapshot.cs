@@ -306,6 +306,9 @@ namespace Pumo.Identity.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OccurredAt")
+                        .IsDescending();
+
                     b.HasIndex("AccountId", "OccurredAt")
                         .IsDescending(false, true);
 
