@@ -177,4 +177,28 @@ public sealed class ModActivityAlertsTests : PostgresWorkflowTests
         Assert.Empty(await AlertsOfAsync(userId));
         Assert.Empty(await moderation.ListUserActivityAsync(userId, null, 100, default));
     }
+
+    /// <summary>Verifies alerts and activity entries carry account name, email and lock state without a second lookup.</summary>
+    [PostgresFact]
+    public async Task AlertAndActivityCarryAccountIdentity()
+    {
+        const string email = "alert-user-g@example.com";
+        var userId = await CreateUserAsync(email);
+        await FailLoginAsync(email, 5);
+
+        var alert = Assert.Single(await AlertsOfAsync(userId));
+        Assert.Equal("Alert User", alert.AccountName);
+        Assert.Equal(email, alert.AccountEmail);
+        Assert.False(alert.AccountLocked);
+
+        await using var scope = services.CreateAsyncScope();
+        var moderation = scope.ServiceProvider.GetRequiredService<ModerationService>();
+        var activity = await moderation.ListUserActivityAsync(userId, null, 100, default);
+        Assert.NotEmpty(activity);
+        Assert.All(activity, x =>
+        {
+            Assert.Equal("Alert User", x.AccountName);
+            Assert.Equal(email, x.AccountEmail);
+        });
+    }
 }

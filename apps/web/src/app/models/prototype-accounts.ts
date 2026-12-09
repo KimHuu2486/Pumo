@@ -82,6 +82,8 @@ export const accountActivitySchema = z
     at: z.string(),
     device: z.string().min(1).max(160),
     address: z.string().min(1).max(64),
+    accountName: z.string().optional(),
+    accountEmail: z.string().optional(),
   })
   .strict();
 export type AccountActivity = z.infer<typeof accountActivitySchema>;
@@ -111,6 +113,9 @@ export const accountAlertSchema = z
     reason: z.string().optional(),
     resolvedBy: z.string().optional(),
     resolvedAt: z.string().optional(),
+    accountName: z.string().optional(),
+    accountEmail: z.string().optional(),
+    accountLocked: z.boolean().optional(),
   })
   .strict();
 export type AccountAlert = z.infer<typeof accountAlertSchema>;
