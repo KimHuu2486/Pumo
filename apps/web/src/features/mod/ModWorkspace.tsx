@@ -70,7 +70,10 @@ function ActivityList({
                 /** Resolve display name. @param user Public user. @returns Match flag. */ (
                   user,
                 ) => user.id === event.accountId,
-              )?.name ?? event.accountId}
+              )?.name ??
+                event.accountName ??
+                event.accountEmail ??
+                event.accountId}
               , {time(event.at)}
             </p>
             <InfoRows
