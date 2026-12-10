@@ -33,7 +33,7 @@ import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
 import { ReceiptInput } from './ReceiptInput';
 import { CapturePreview } from './CapturePreview';
-import { PumiTurnCard } from './PumiTurnCard';
+import { PumiTurnCard, type PumiDraftTarget } from './PumiTurnCard';
 import {
   PUMI_DAILY_LIMIT,
   apiSuggestions,
@@ -529,77 +529,27 @@ export function PumiConversation({
     }
   }
 
-  /** Selects a candidate source wallet on an ambiguous draft turn before confirmation.
-   * @param turn Draft turn to update.
-   * @param sourceId Selected source wallet ID.
-   * @returns No value.
-   */
-  function pickDraftSource(turn: PumiTurn, sourceId: string): void {
+  /** Selects a draft target and clears fields that the choice resolves. @param turn Draft turn. @param field Selected field. @param targetId Selected option ID. @returns No value. */
+  function patchDraftTarget(
+    turn: PumiTurn,
+    field: PumiDraftTarget,
+    targetId: string,
+  ): void {
     if (turn.result?.kind !== 'draft') return;
+    const source = field === 'sourceId';
+    const resolvedFields = source
+      ? ['ví nguồn']
+      : ['ví mục đích', 'mục đích', 'mục tiêu'];
     update(turn.id, {
       result: {
         ...turn.result,
         draft: {
           ...turn.result.draft,
-          sourceId,
+          ...(source ? {} : { purposeId: undefined, goalId: undefined }),
+          [field]: targetId,
           missingFields: (turn.result.draft.missingFields ?? []).filter(
-            /** Removes the resolved wallet field from missing list. @param field Missing field label. @returns Keep flag. */ (
-              field,
-            ) => field !== 'ví nguồn',
-          ),
-        },
-      },
-    });
-  }
-
-  /** Selects a candidate purpose wallet on an ambiguous draft turn and clears goalId.
-   * @param turn Draft turn to update.
-   * @param purposeId Selected purpose wallet ID.
-   * @returns No value.
-   */
-  function pickDraftPurpose(turn: PumiTurn, purposeId: string): void {
-    if (turn.result?.kind !== 'draft') return;
-    update(turn.id, {
-      result: {
-        ...turn.result,
-        draft: {
-          ...turn.result.draft,
-          purposeId,
-          goalId: undefined,
-          missingFields: (turn.result.draft.missingFields ?? []).filter(
-            /** Removes resolved purpose/goal fields from missing list. @param field Missing field label. @returns Keep flag. */ (
-              field,
-            ) =>
-              field !== 'ví mục đích' &&
-              field !== 'mục đích' &&
-              field !== 'mục tiêu',
-          ),
-        },
-      },
-    });
-  }
-
-  /** Selects a candidate savings goal on an ambiguous draft turn and clears purposeId.
-   * @param turn Draft turn to update.
-   * @param goalId Selected goal ID.
-   * @returns No value.
-   */
-  function pickDraftGoal(turn: PumiTurn, goalId: string): void {
-    if (turn.result?.kind !== 'draft') return;
-    update(turn.id, {
-      result: {
-        ...turn.result,
-        draft: {
-          ...turn.result.draft,
-          goalId,
-          purposeId: undefined,
-          missingFields: (turn.result.draft.missingFields ?? []).filter(
-            /** Removes resolved purpose/goal fields from missing list. @param field Missing field label. @returns Keep flag. */ (
-              field,
-            ) =>
-              field !== 'ví mục đích' &&
-              field !== 'mục đích' &&
-              field !== 'mục tiêu',
+            /** Keeps only unresolved fields. @param label Missing field label. @returns Keep flag. */
+            (label) => !resolvedFields.includes(label),
           ),
         },
       },
@@ -704,9 +654,7 @@ export function PumiConversation({
                     void cancel(item);
                   }
                 }
-                onPickDraftSource={pickDraftSource}
-                onPickDraftPurpose={pickDraftPurpose}
-                onPickDraftGoal={pickDraftGoal}
+                onPickDraftTarget={patchDraftTarget}
                 onPickClarifyCandidate={pickClarifyCandidate}
                 onComparisonChange={
                   /** Retains comparison edits with the conversation across route changes. @param item Comparison turn. @param patch Updated controls or result. @returns Nothing. */ (
