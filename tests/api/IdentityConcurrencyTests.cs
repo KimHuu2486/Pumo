@@ -1,0 +1,71 @@
+// Purpose: Verify Identity OTP flows stay consistent under concurrent requests on real PostgreSQL.
+using Microsoft.Extensions.DependencyInjection;
+using Pumo.Identity;
+using Xunit;
+
+namespace Pumo.Api.Tests;
+
+/// <summary>Concurrency tests for OTP request and confirmation (advisory lock per email).</summary>
+public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
+{
+    private const int Parallel = 10;
+    private const string Password = "PumoTest!2026";
+
+    /// <summary>Runs one operation per task, each in its own scope, and collects results or exceptions.</summary>
+    private async Task<List<(T? Result, Exception? Error)>> RunConcurrentlyAsync<T>(Func<VerificationService, Task<T>> work)
+    {
+        var tasks = Enumerable.Range(0, Parallel).Select(_ => Task.Run(async () =>
+        {
+            await using var scope = services.CreateAsyncScope();
+            var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+            try { return ((T?)await work(verification), (Exception?)null); }
+            catch (Exception ex) { return (default(T), ex); }
+        }));
+        return [.. await Task.WhenAll(tasks)];
+    }
+
+    /// <summary>Verifies 10 concurrent code requests for one email yield exactly 3 challenges and no unexpected errors.</summary>
+    [PostgresFact]
+    public async Task ConcurrentOtpRequests_AllowExactlyThreePerWindow()
+    {
+        var outcomes = await RunConcurrentlyAsync(v =>
+            v.RequestCodeAsync("race-otp@example.com", "Race", Password, false, default));
+
+        Assert.Empty(outcomes.Where(o => o.Error is not null and not IdentityRuleException));
+        Assert.Equal(3, outcomes.Count(o => o.Result is not null));
+        Assert.Equal(Parallel - 3, outcomes.Count(o => o.Result is null));
+    }
+
+    /// <summary>Verifies 10 concurrent confirmations with the same valid code create exactly one account.</summary>
+    [PostgresFact]
+    public async Task ConcurrentConfirmWithSameCode_CreatesSingleAccount()
+    {
+        const string email = "race-confirm@example.com";
+        await using var setup = services.CreateAsyncScope();
+        var challenge = await setup.ServiceProvider.GetRequiredService<VerificationService>()
+            .RequestCodeAsync(email, "Race", Password, false, default);
+
+        var outcomes = await RunConcurrentlyAsync(v => v.ConfirmCodeAsync(email, challenge!.Code, null, false, default));
+
+        Assert.Empty(outcomes.Where(o => o.Error is not null and not IdentityRuleException));
+        Assert.Equal(1, outcomes.Count(o => o.Error is null));
+        Assert.Equal(Parallel - 1, outcomes.Count(o => o.Error is IdentityRuleException));
+    }
+
+    /// <summary>Verifies concurrent wrong codes exhaust the challenge so the right code no longer works.</summary>
+    [PostgresFact]
+    public async Task ConcurrentWrongCodes_ConsumeChallenge()
+    {
+        const string email = "race-wrong@example.com";
+        await using var setup = services.CreateAsyncScope();
+        var verification = setup.ServiceProvider.GetRequiredService<VerificationService>();
+        var challenge = await verification.RequestCodeAsync(email, "Race", Password, false, default);
+        var wrong = challenge!.Code == "000000" ? "111111" : "000000";
+
+        var outcomes = await RunConcurrentlyAsync(v => v.ConfirmCodeAsync(email, wrong, null, false, default));
+
+        Assert.Empty(outcomes.Where(o => o.Error is not IdentityRuleException));
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync(email, challenge.Code, null, false, default));
+    }
+}
