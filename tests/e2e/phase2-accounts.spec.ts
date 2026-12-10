@@ -71,6 +71,17 @@ test(
   registerRecover,
 );
 
+test('unknown signed-out hashes show the not-found page', /** Covers mistyped recovery and arbitrary client routes. @param fixtures Playwright page fixture. @returns Completion after assertions. */ async ({
+  page,
+}) => {
+  for (const hash of ['nonexistent', 'recovery']) {
+    await page.goto(`./#/${hash}`);
+    await expect(
+      page.getByRole('heading', { name: 'Không tìm thấy trang' }),
+    ).toBeVisible();
+  }
+});
+
 /** Lock and unlock a User through the Mod reason/preview flow and inspect safe audit metadata. @param context Isolated page. @returns Persistent administrative actions without finance fields. */
 async function moderation({ page }: { page: Page }): Promise<void> {
   await page.goto('./#/mod/login');

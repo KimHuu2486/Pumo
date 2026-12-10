@@ -766,10 +766,6 @@ function GuardedRouteView({
     );
   }
 
-  if (!account) {
-    return <main className="status-page">Đang mở trang…</main>;
-  }
-
   if (!isRoute(path)) {
     return (
       <main className="status-page">
@@ -779,6 +775,10 @@ function GuardedRouteView({
         </a>
       </main>
     );
+  }
+
+  if (!account) {
+    return <main className="status-page">Đang mở trang…</main>;
   }
 
   if (path.startsWith('/mod/')) {

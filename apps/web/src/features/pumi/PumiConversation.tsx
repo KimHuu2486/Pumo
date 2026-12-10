@@ -335,6 +335,7 @@ export function PumiConversation({
       if (pending.current) return;
       pending.current = true;
       setBusy(true);
+      let refreshUsage = false;
       try {
         const digest = await crypto.subtle.digest(
           'SHA-256',
@@ -365,7 +366,9 @@ export function PumiConversation({
             ? `Chưa đọc được ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi ghi sổ.`
             : 'Kiểm tra số tiền, ngày, loại giao dịch và nơi bán trước khi ghi sổ.',
         );
-        result.draft.missingFields = missing;
+        result.draft.missingFields = [
+          ...new Set([...(result.draft.missingFields ?? []), ...missing]),
+        ];
         setTurns(
           /** Appends the recognized receipt turn to the conversation. @param current Retained messages. @returns Updated messages. */ (
             current,
@@ -385,29 +388,33 @@ export function PumiConversation({
         );
         receiptRequest.current = null;
         setMode('text');
-        void fetchPumiDailyUsage(token)
-          .then(
-            /** Sync latest usage count after OCR. @param count Usage count. @returns Nothing. */ (
-              count,
-            ) => setRemoteUsage({ used: count, limit: PUMI_DAILY_LIMIT }),
-          )
-          .catch(
-            /** Handles a rejected asynchronous operation. @param caught Error. @returns Recovery result, if any. */ (
-              caught,
-            ) => {
-              if (caught instanceof ApiError && caught.status === 401) {
-                void clearSession();
-              }
-              return undefined;
-            },
-          );
+        refreshUsage = true;
       } catch (caught) {
         if (caught instanceof ApiError && caught.status === 401) {
-          await clearSession();
+          await clearSession(token);
           return;
         }
+        refreshUsage = caught instanceof ApiError && caught.status === 422;
         throw caught;
       } finally {
+        if (refreshUsage) {
+          void fetchPumiDailyUsage(token)
+            .then(
+              /** Sync latest usage count after OCR. @param count Usage count. @returns Nothing. */ (
+                count,
+              ) => setRemoteUsage({ used: count, limit: PUMI_DAILY_LIMIT }),
+            )
+            .catch(
+              /** Handles a rejected asynchronous operation. @param caught Error. @returns Recovery result, if any. */ (
+                caught,
+              ) => {
+                if (caught instanceof ApiError && caught.status === 401) {
+                  void clearSession(token);
+                }
+                return undefined;
+              },
+            );
+        }
         pending.current = false;
         setBusy(false);
       }
