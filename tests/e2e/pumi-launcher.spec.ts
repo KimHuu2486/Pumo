@@ -60,6 +60,18 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     expect(box.y + box.height).toBeLessThanOrEqual(600);
   });
 
+  test('launcher opens for a synthetic zero-detail click', /** Exercises screen-reader activation without a pointer sequence. @param fixtures Playwright page fixture. @returns Completion after the panel opens. */ async ({
+    page,
+  }) => {
+    await login(page, '/overview');
+    await page
+      .getByRole('button', { name: 'Mở chat với Pumi', exact: true })
+      .dispatchEvent('click', { detail: 0 });
+    await expect(
+      page.getByRole('dialog', { name: 'Pumi', exact: true }),
+    ).toBeVisible();
+  });
+
   test('launcher absent on /pumi and /login', /** Verifies floating launcher is suppressed on /pumi and public auth routes. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {

@@ -31,6 +31,7 @@ interface PlanningProps {
   initialAction?: 'transfer';
   initialFromPurposeId?: string;
   initialAmount?: string;
+  onTransferHandoffClose?: () => void;
   onQuickAllocate?: (purposeId?: string) => void;
 }
 
@@ -54,6 +55,7 @@ export function PlanningWorkspace({
   initialFromPurposeId,
   initialAmount,
   onQuickAllocate,
+  onTransferHandoffClose,
 }: PlanningProps): JSX.Element {
   const activeTheme = useActiveTheme();
   const [modal, setModal] = useState<ActiveModal | null>(
@@ -168,12 +170,16 @@ export function PlanningWorkspace({
 
   /** Close the open modal unless a save request is currently pending. @returns No value. */
   function closeModal(): void {
-    if (!modalPending) setModal(null);
+    if (!modalPending) {
+      setModal(null);
+      if (modal?.transferPrefill) onTransferHandoffClose?.();
+    }
   }
 
   /** Close the modal and announce the completed planning action. @param message Success notice text. @returns No value. */
   function handleModalSuccess(message: string): void {
     setModal(null);
+    if (modal?.transferPrefill) onTransferHandoffClose?.();
     setNotice(message);
   }
 

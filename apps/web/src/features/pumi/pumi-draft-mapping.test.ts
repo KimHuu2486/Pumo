@@ -97,6 +97,37 @@ describe('mapServerDraftToResult purpose resolution', /** Groups purpose resolut
     expect(result.draft.purposeId).toBe(FOOD_ID);
   });
 
+  it('requires a manual source for OCR when more than one manual source is available', /** Covers the linked lastSourceId and receipt-expiry regressions. @returns No value. */ () => {
+    const ledger = makeLedger();
+    ledger.sources.push(
+      {
+        ...ledger.sources[0]!,
+        id: 'manual-bank',
+        sourceType: 'bank',
+        name: 'ACB',
+      },
+      {
+        ...ledger.sources[0]!,
+        id: 'sepay',
+        sourceType: 'bank',
+        name: 'SePay',
+        mode: 'linked',
+      },
+    );
+    ledger.lastSourceId = 'sepay';
+    const result = mapServerDraftToResult(
+      ledger,
+      makeDraft({
+        sourceWalletId: null,
+        note: null,
+        expiresAt: '2026-12-05T00:00:00Z',
+      }),
+      'Ảnh hóa đơn',
+    );
+    expect(result.draft.sourceId).toBe('');
+    expect(result.draft.missingFields).toContain('ví nguồn');
+  });
+
   it('still infers the purpose for a receipt draft without server candidates', /** OCR drafts have expiresAt and no backend target resolution. @returns No value. */ () => {
     const result = mapServerDraftToResult(
       makeLedger(),

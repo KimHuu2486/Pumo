@@ -143,6 +143,7 @@ internal sealed class PumiQueryHandlers(
             }
         }
 
+        var hasPurposeFacts = facts.Any(fact => fact.WalletKind == "purpose");
         var payload = new PumiAnswerPayload(
             facts.Count == 1
                 ? facts[0].Name
@@ -150,8 +151,8 @@ internal sealed class PumiQueryHandlers(
                     ? "Tất cả ví mục đích"
                     : "Tất cả ví đang hoạt động",
             now,
-            overview.OpenPeriod?.StartOn,
-            overview.OpenPeriod?.EndOnExclusive.AddDays(-1),
+            hasPurposeFacts ? overview.OpenPeriod?.StartOn : null,
+            hasPurposeFacts ? overview.OpenPeriod?.EndOnExclusive.AddDays(-1) : null,
             null,
             null,
             0,
@@ -186,8 +187,8 @@ internal sealed class PumiQueryHandlers(
                     [], [], []));
         }
 
-        var from = intent.FirstFrom ?? (dateScope.From ?? new DateOnly(today.Year, today.Month, 1));
-        var to = intent.FirstTo ?? (dateScope.To ?? today);
+        var from = dateScope.From ?? intent.FirstFrom ?? new DateOnly(today.Year, today.Month, 1);
+        var to = dateScope.To ?? intent.FirstTo ?? today;
 
         if (from > to || to > today || from < MinSupportedDate)
         {

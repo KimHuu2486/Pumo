@@ -174,7 +174,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     const saved = state.users[SEEDED_USER_ID]?.entries.find(
       /** Finds the confirmed 55k entry. @param entry Ledger entry. @returns Match flag. */ (
         entry,
-      ) => entry.note === '55k tiền mặt',
+      ) => entry.note === 'tiền mặt',
     );
     expect(saved).toMatchObject({ amountVnd: 55_000, isExpense: false });
   });
@@ -201,6 +201,9 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       'Vui lòng chọn loại giao dịch Thu hoặc Chi',
     );
     await dialog.getByLabel('Loại giao dịch').selectOption('income');
+    await dialog
+      .getByLabel('Ví nguồn', { exact: true })
+      .selectOption({ index: 1 });
     await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();

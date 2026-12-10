@@ -756,7 +756,14 @@ export function WalletManager({
           onTriggerLifecycle={triggerLifecycle}
           onSyncSource={syncSource}
           onConfirmSePayBalance={confirmSePayBalance}
-          onUnlinkSource={setReview}
+          onUnlinkSource={
+            /** Opens a fresh, idempotent unlink review. @param command Requested unlink. @returns No value. */
+            (command) => {
+              setError('');
+              setNotice('');
+              setReview({ ...command, operationId: crypto.randomUUID() });
+            }
+          }
         />
       )}
 

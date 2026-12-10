@@ -148,13 +148,6 @@
   border-color: var(--border-control);
 }
 
-.goal-mini-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-
 .panel-empty {
   padding: 20px 0;
   text-align: center;

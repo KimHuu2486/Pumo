@@ -296,7 +296,76 @@ public sealed class GeminiAdapterTests
             image = Convert.ToBase64String(pngBytes)
         });
         Assert.Equal(HttpStatusCode.OK, retryResp.StatusCode);
+        var draft = (await retryResp.Content.ReadFromJsonAsync<DraftSummary>())!;
+        var loaded = (await client.GetFromJsonAsync<DraftSummary>($"/api/v1/pumi/drafts/{draft.Id}"))!;
+        Assert.Contains("ví nguồn", loaded.MissingFields ?? []);
         Assert.Equal(1, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+    }
+
+    [Theory]
+    [InlineData(0, 240, null)]
+    [InlineData(1_000_000_000_000_001, 0, null)]
+    [InlineData(45_000, 240, 45_000L)]
+    public async Task R2_BE_05_InvalidReceiptFieldsProduceReplayableDraft(long amount, int merchantLength, long? expectedAmount)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton(TimeProvider.System);
+        var draftStore = new InMemoryDraftStore();
+
+        builder.Services.AddPumiModule("test-key", "gemini-2.5-flash");
+        builder.Services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(new RecordingUnitOfWork()));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IDraftStore>(draftStore));
+        builder.Services.AddSingleton<ILedgerQueryFacade>(new MinimalLedgerStub());
+        builder.Services.AddSingleton<ILedgerCommandFacade>(new NoopLedgerCommands());
+        builder.Services.AddSingleton<IPlanningQueryFacade>(new MinimalPlanningStub());
+        builder.Services.AddSingleton<IPlanningCommandFacade>(new NoopPlanningCommands());
+        var merchant = new string('A', merchantLength);
+        var responseJson = JsonSerializer.Serialize(new
+        {
+            candidates = new[] { new { content = new { parts = new[]
+            {
+                new { text = JsonSerializer.Serialize(new { amountVnd = amount, isExpense = true, merchant, unreadable = false }) }
+            } } } }
+        });
+        var geminiCalls = 0;
+        builder.Services.ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => new StubGemini((_, _) =>
+        {
+            geminiCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
+            });
+        })));
+
+        builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestUserAuthHandler>("Test", null);
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UsePumoExceptionHandling();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapPumiEndpoints();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        var body = new
+        {
+            requestId = Guid.NewGuid(),
+            mimeType = "image/png",
+            image = Convert.ToBase64String(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1 })
+        };
+        using var first = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", body);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var draft = (await first.Content.ReadFromJsonAsync<DraftSummary>())!;
+        Assert.Equal(expectedAmount, draft.AmountVnd);
+        Assert.Equal(merchantLength == 0 ? null : merchant[..200], draft.Merchant);
+
+        using var replay = await client.PostAsJsonAsync("/api/v1/pumi/drafts/receipt", body);
+        Assert.Equal(draft.Id, (await replay.Content.ReadFromJsonAsync<DraftSummary>())!.Id);
+        Assert.Equal(1, geminiCalls);
+        Assert.Equal(1, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
+        Assert.Empty(draftStore.Interactions);
     }
 
     private sealed class RecordingUnitOfWork : IUnitOfWork

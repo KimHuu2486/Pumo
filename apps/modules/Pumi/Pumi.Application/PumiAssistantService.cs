@@ -23,8 +23,15 @@ public sealed class PumiAssistantService(
     private readonly PumiQueryHandlers _queryHandlers = new(ledgerQueries, planningQueries, clock);
     private readonly PumiBudgetSuggestionHandler _budgetHandler = new(ledgerQueries, planningQueries);
 
+    /// <summary>Reads a draft with its current eligible wallets and goals.</summary>
+    public async Task<DraftSummary> ReadDraftAsync(Guid userId, Guid id, CancellationToken ct = default)
+    {
+        var draft = await drafts.FindAsync(userId, id, ct);
+        return (await _draftHandler.HydrateExistingDraftAsync(userId, draft, ct)).Draft!;
+    }
+
     /// <summary>Processes a natural-language Pumi request for U502, U503, U504 or U505 with shared quota and idempotency.</summary>
-    public Task<PumiAssistantResponse> QueryAsync(
+    public async Task<PumiAssistantResponse> QueryAsync(
         Guid userId,
         Guid requestId,
         string input,
@@ -35,7 +42,12 @@ public sealed class PumiAssistantService(
         var fingerprint = PumiEntityResolver.ComputeFingerprint($"query:{normalized}");
         var rejectedFingerprint = PumiEntityResolver.ComputeFingerprint($"rejected:query:{normalized}");
 
-        return PumiQuotaGate.RunSerializedAsync(userId, async gateCt =>
+        if (await FindExistingAsync(userId, requestId, fingerprint, text, ct, rejectedFingerprint) is { } replay)
+        {
+            return replay;
+        }
+
+        return await PumiQuotaGate.RunSerializedAsync(userId, async gateCt =>
         {
             if (await FindExistingAsync(userId, requestId, fingerprint, text, gateCt, rejectedFingerprint) is { } existing)
             {
@@ -52,7 +64,8 @@ public sealed class PumiAssistantService(
             var purposes = await ledgerQueries.ListPurposeWalletsAsync(userId, gateCt);
             var goals = await planningQueries.ListGoalsAsync(userId, gateCt);
 
-            var activeSources = sources.Where(w => w.ArchivedAt is null && w.DeletedAt is null).ToArray();
+            var historicalSources = sources.Where(w => w.DeletedAt is null).ToArray();
+            var activeSources = historicalSources.Where(w => w.ArchivedAt is null).ToArray();
             var activePurposes = purposes.Where(p => p.IsActive).ToArray();
             var activeGoals = goals.Where(g => string.Equals(g.Status, "active", StringComparison.OrdinalIgnoreCase)).ToArray();
 
@@ -99,9 +112,9 @@ public sealed class PumiAssistantService(
                 "balance" => await _queryHandlers.HandleBalanceAsync(
                     userId, text, intent, activeSources, activePurposes, activeGoals, gateCt),
                 "cashflow" => await _queryHandlers.HandleCashflowAsync(
-                    userId, text, today, intent, activeSources, activePurposes, gateCt),
+                    userId, text, today, intent, historicalSources, purposes.ToArray(), gateCt),
                 "compare" => await _queryHandlers.HandleCompareAsync(
-                    userId, text, today, intent, activeSources, activePurposes, gateCt),
+                    userId, text, today, intent, historicalSources, purposes.ToArray(), gateCt),
                 "budget" => await _budgetHandler.HandleAsync(
                     userId, text, today, intent, activeSources, activePurposes, gateCt),
                 _ => (
@@ -120,7 +133,7 @@ public sealed class PumiAssistantService(
     }
 
     /// <summary>Executes an authoritative two-period spending comparison on the same scope for U504.</summary>
-    public Task<PumiAssistantResponse> CompareAsync(
+    public async Task<PumiAssistantResponse> CompareAsync(
         Guid userId,
         Guid requestId,
         DateOnly firstFrom,
@@ -144,7 +157,12 @@ public sealed class PumiAssistantService(
             $"compare:{firstFrom:yyyy-MM-dd}:{firstTo:yyyy-MM-dd}:{secondFrom:yyyy-MM-dd}:{secondTo:yyyy-MM-dd}:{sourceWalletId}:{purposeWalletId}");
         var prompt = $"So sánh chi {firstFrom:dd/MM/yyyy}–{firstTo:dd/MM/yyyy} và {secondFrom:dd/MM/yyyy}–{secondTo:dd/MM/yyyy}";
 
-        return PumiQuotaGate.RunSerializedAsync(userId, async gateCt =>
+        if (await FindExistingAsync(userId, requestId, fingerprint, prompt, ct) is { } replay)
+        {
+            return replay;
+        }
+
+        return await PumiQuotaGate.RunSerializedAsync(userId, async gateCt =>
         {
             if (await FindExistingAsync(userId, requestId, fingerprint, prompt, gateCt) is { } existing)
             {

@@ -26,6 +26,26 @@ TEMPLATE2_TABLE_WIDTHS = {
     ("Vai trò", "Từ 768 px", "Dưới 768 px", "Độ đậm"): (40, 22, 22, 16),
 }
 
+TEMPLATE3_TABLE_WIDTHS = {
+    ("Đối tượng", "Cách kiểm tra", "Công cụ"): (22, 56, 22),
+    ("Phân hệ", "Use case", "Yêu cầu", "Trọng tâm kiểm thử"): (14, 11, 18, 57),
+    ("Yêu cầu", "Nội dung kiểm thử", "Cách kiểm thử"): (14, 46, 40),
+    ("Hạng mục", "Lý do"): (33, 67),
+    ("Cấp", "Đối tượng", "Công cụ", "Thời điểm chạy"): (13, 42, 17, 28),
+    ("Kỹ thuật", "Áp dụng trong Pumo"): (20, 80),
+    ("Điều kiện và kết quả", "Luật 1", "Luật 2", "Luật 3", "Luật 4", "Luật 5"): (30, 14, 14, 14, 14, 14),
+    ("Đối tượng", "Chuyển đổi hợp lệ", "Chuyển đổi phải bị từ chối"): (14, 58, 28),
+    ("Thành phần", "CI trên GitHub Actions", "Kiểm thử hệ thống"): (16, 30, 54),
+    ("Công cụ", "Mục đích"): (32, 68),
+    ("Tiêu chí", "Nội dung"): (18, 82),
+    ("Thành viên", "MSSV", "Trách nhiệm kiểm thử", "Phạm vi phụ trách", "Thực thi chéo test case của"): (18, 12, 26, 26, 18),
+    ("Mức độ", "Định nghĩa", "Hướng xử lý"): (14, 52, 34),
+    ("Hạng mục đo (NFR-02)", "Ngưỡng yêu cầu", "Browser P50", "Browser P95", "Browser Max",
+     "OTel Server P50", "OTel Server P95", "OTel Server Max", "Kết luận"): (20, 10, 10, 10, 10, 10, 10, 10, 10),
+    ("Cấp", "Bộ test", "Số test", "Kết quả"): (20, 32, 10, 38),
+    ("TC ID", "Requirement ID", "Tên test case", "Đối tượng test", "Ý nghĩa"): (12, 12, 25, 23, 28),
+}
+
 TEMPLATE2_TABLE_CAPTIONS = {
     ("Tầng", "Trách nhiệm"): "Các tầng bên trong mỗi module nghiệp vụ",
     ("Module", "Epic", "Trách nhiệm"): "Trách nhiệm các module nghiệp vụ theo Epic",
@@ -261,6 +281,7 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
     figure_number = 0
     section = "Bảng dữ liệu"
     template2_report = template_key == "template2" and stem == "report"
+    template3_report = template_key == "template3" and stem == "report"
     if headings and template2_report:
         group_template2_screenshots(document["blocks"])
     if headings and stem == 'report':
@@ -379,8 +400,8 @@ def decorate_document(document: dict, stem: str, *, headings: bool = True, templ
                               for width in (0.07, 0.52, 0.16, 0.25)]
                 colspec[0][0] = {"t": "AlignCenter"}
                 colspec[2][0] = {"t": "AlignCenter"}
-            if template2_report:
-                widths = TEMPLATE2_TABLE_WIDTHS.get(header_cells)
+            if template2_report or template3_report:
+                widths = (TEMPLATE2_TABLE_WIDTHS if template2_report else TEMPLATE3_TABLE_WIDTHS).get(header_cells)
                 if widths and len(widths) == len(colspec):
                     colspec[:] = [[alignment, {"t": "ColWidth", "c": nextafter(width / 100, inf)}]
                                   for (alignment, _), width in zip(colspec, widths)]

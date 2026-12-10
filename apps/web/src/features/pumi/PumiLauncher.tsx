@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type JSX,
+  type MouseEvent,
   type PointerEvent,
   type RefObject,
 } from 'react';
@@ -233,12 +234,14 @@ export function PumiLauncher({
     setPumiLauncher(snapped);
   }
 
-  /** Support keyboard activation via Enter/Space without pointer events.
-   * @returns Nothing.
-   */
-  function handleClick(): void {
-    // Pointer interactions handle tap via pointerup; keyboard clicks have detail === 0.
-    // Guard against double-firing after pointerup by checking dragStartRef.
+  /** Activates the launcher for clicks from assistive technology or the DOM API. @param event Click event. @returns No value. */
+  function handleClick(event: MouseEvent<HTMLButtonElement>): void {
+    if (event.detail === 0) {
+      onOpen({
+        x: docked.x + LAUNCHER_SIZE / 2,
+        y: docked.y + LAUNCHER_SIZE / 2,
+      });
+    }
   }
 
   return (

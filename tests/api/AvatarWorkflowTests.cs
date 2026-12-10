@@ -182,6 +182,13 @@ public sealed class AvatarWorkflowTests : PostgresWorkflowTests
             Assert.True(cacheControl.MustRevalidate);
         }
 
+        using (var headRequest = new HttpRequestMessage(HttpMethod.Head, "/api/v1/identity/profile/avatar"))
+        using (var headResponse = await client.SendAsync(headRequest))
+        {
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, headResponse.StatusCode);
+            Assert.Null(headResponse.Headers.ETag);
+        }
+
         using (var conditionalRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/profile/avatar"))
         {
             conditionalRequest.Headers.TryAddWithoutValidation("If-None-Match", etag);

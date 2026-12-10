@@ -5,7 +5,7 @@ import {
   type ApiActiveSessionDto,
   fetchActiveSessions,
 } from '../../app/adapters/http/identity-api';
-import { apiMode } from '../../app/data/api-client';
+import { ApiError, apiMode } from '../../app/data/api-client';
 import type { LocalAccount } from '../../app/models/index';
 import type {
   AccountCommand,
@@ -68,7 +68,7 @@ export function AccountPage({
   onLogout,
   onRecover,
 }: AccountPageProps): JSX.Element {
-  const { token, state } = useWorkspace();
+  const { token, state, clearSession } = useWorkspace();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({
     name: account.name,
@@ -101,6 +101,10 @@ export function AccountPage({
         const list = await fetchActiveSessions(token);
         setApiSessions(list);
       } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 401) {
+          await clearSession(token);
+          return;
+        }
         setError(
           cause instanceof Error && cause.message
             ? cause.message
@@ -110,7 +114,7 @@ export function AccountPage({
         setSessionsLoading(false);
       }
     },
-    [token],
+    [token, clearSession],
   );
 
   useEffect(
@@ -134,7 +138,9 @@ export function AccountPage({
             /** Surfaces session fetch error when still mounted. @param cause Error thrown by API. @returns No value. */ (
               cause: unknown,
             ) => {
-              if (!cancelled) {
+              if (cause instanceof ApiError && cause.status === 401) {
+                void clearSession(token);
+              } else if (!cancelled) {
                 setError(
                   cause instanceof Error && cause.message
                     ? cause.message
@@ -159,7 +165,7 @@ export function AccountPage({
         window.removeEventListener('focus', syncFromServer);
       };
     },
-    [token],
+    [token, clearSession],
   );
 
   const activeSessions = useMemo<ApiActiveSessionDto[]>(
@@ -227,6 +233,10 @@ export function AccountPage({
       else setMessage(result.message ?? '');
       return result;
     } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        await clearSession(token);
+        return null;
+      }
       setError(
         cause instanceof Error
           ? cause.message

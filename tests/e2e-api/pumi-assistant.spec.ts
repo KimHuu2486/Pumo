@@ -195,6 +195,9 @@ test('TC-115: a receipt draft cannot be confirmed after its 24-hour lifetime and
   await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Loại giao dịch').selectOption('income');
+  await dialog
+    .getByLabel('Ví nguồn', { exact: true })
+    .selectOption({ index: 1 });
 
   // One day and one minute later the 24-hour draft lifetime is over on the server
   const response = await fetch(`${MOCK_API_BASE}/__mock/clock`, {
@@ -348,5 +351,42 @@ test('TC-108, TC-112: switching a text draft to a savings goal before confirming
       ) => goal.id === goalId,
     )?.spentVnd,
   ).toBe(spentBefore + 60000);
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+});
+
+test('Pumi updates daily usage after a rejected receipt', /** Verifies a rejected OCR request can still spend one daily turn. @param fixtures Playwright page fixture. @returns Completion after quota refresh. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  let used = 0;
+  await page.route(
+    '**/api/v1/pumi/usage/today',
+    /** Returns the currently recorded usage. @param route Playwright network route. @returns Fulfillment promise. */ (
+      route,
+    ) => route.fulfill({ json: used }),
+  );
+  await page.route(
+    '**/api/v1/pumi/drafts/receipt',
+    /** Records OCR quota before returning a domain error. @param route Playwright network route. @returns Fulfillment promise. */ (
+      route,
+    ) => {
+      used += 1;
+      return route.fulfill({
+        status: 422,
+        json: { detail: 'Không đọc được một hóa đơn rõ ràng.' },
+      });
+    },
+  );
+  await page.goto('#/pumi');
+  await expect(page.getByText('0/15 lượt hôm nay')).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Tải ảnh hóa đơn', exact: true })
+    .click();
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles('apps/web/src/assets/receipts/meal-sample.png');
+  await page.getByRole('button', { name: /nhận diện/i }).click();
+  await expect(page.getByRole('alert')).toContainText('Không đọc được');
   await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
 });

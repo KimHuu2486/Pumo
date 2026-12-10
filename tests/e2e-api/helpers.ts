@@ -9,17 +9,19 @@ export const DEFAULT_FIXED_NOW = '2026-11-23T10:00:00+07:00';
  * @param page Active Playwright page.
  * @param scenario Named mock scenario ('seeded', 'empty', 'shortfall', 'pending-sync', 'pumi-limit').
  * @param now Optional fixed ISO-8601 timestamp with +07:00 offset.
+ * @param extraUsers Optional count of bulk User accounts seeded ahead alphabetically for >100 directory tests.
  * @returns Promise settling when reset and clock sync finish.
  */
 export async function resetMockAndClock(
   page: Page,
   scenario = 'seeded',
   now: string | null = DEFAULT_FIXED_NOW,
+  extraUsers = 0,
 ): Promise<void> {
   const response = await fetch(`${MOCK_API_BASE}/__mock/reset`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scenario, now }),
+    body: JSON.stringify({ scenario, now, extraUsers }),
   });
   if (!response.ok) {
     throw new Error(`Failed to reset mock API (${response.status})`);

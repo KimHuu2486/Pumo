@@ -55,4 +55,10 @@ test('captured image is reviewable full screen', /** Captures one fake-camera fr
   const reviewImage = overlay.locator('img');
   await expect(reviewImage).toBeVisible();
   await expect(reviewImage).toHaveCSS('object-fit', 'contain');
+  const imageUrl = await reviewImage.getAttribute('src');
+  await page.clock.fastForward(31_000);
+  await expect(reviewImage).toHaveAttribute('src', imageUrl!);
+  await expect(
+    overlay.getByRole('button', { name: 'Dùng ảnh', exact: true }),
+  ).toBeVisible();
 });

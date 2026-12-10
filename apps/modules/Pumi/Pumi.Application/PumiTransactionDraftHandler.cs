@@ -238,33 +238,35 @@ internal sealed class PumiTransactionDraftHandler(
         PumiNamedOption[]? candidateSources = null;
         if (!effectiveSourceId.HasValue)
         {
-            candidateSources = HydrateCandidates(
-                savedCandidates is not null,
-                savedCandidates?.SourceWalletIds,
-                manualSources,
-                w => w.Id,
-                PumiMessageFormatter.ToManualSourceOption,
-                () =>
-                {
-                    if (savedSourceUnavailable)
+            candidateSources = savedSourceUnavailable && savedCandidates?.SourceWalletIds is null
+                ? manualSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray()
+                : HydrateCandidates(
+                    savedCandidates is not null,
+                    savedCandidates?.SourceWalletIds,
+                    manualSources,
+                    w => w.Id,
+                    PumiMessageFormatter.ToManualSourceOption,
+                    () =>
                     {
-                        return [];
-                    }
-
-                    var matched = PumiEntityResolver.MatchSources(manualSources, existingDraft.Text);
-                    return matched.Count > 1 ? matched : manualSources;
-                },
-                out var savedSourcesGone);
-            if (savedSourcesGone)
+                        var matched = PumiEntityResolver.MatchSources(manualSources, existingDraft.Text);
+                        return matched.Count > 1 ? matched : manualSources;
+                    },
+                    out _);
+            savedSourceUnavailable |= candidateSources is null && savedCandidates?.SourceWalletIds is { Count: > 0 };
+            if (savedSourceUnavailable && candidateSources is null)
             {
                 candidateSources = [];
-                savedSourceUnavailable = true;
             }
         }
 
+        var effectivePurposeId = activePurposes.Any(p => p.Id == existingDraft.PurposeWalletId)
+            ? existingDraft.PurposeWalletId : null;
+        var effectiveGoalId = activeGoals.Any(g => g.Id == existingDraft.GoalId)
+            ? existingDraft.GoalId : null;
+
         PumiNamedOption[]? candidatePurposes = null;
         PumiNamedOption[]? candidateGoals = null;
-        if (existingDraft.IsExpense != false && !existingDraft.PurposeWalletId.HasValue && !existingDraft.GoalId.HasValue)
+        if (existingDraft.IsExpense != false && !effectivePurposeId.HasValue && !effectiveGoalId.HasValue)
         {
             candidatePurposes = HydrateCandidates(
                 savedCandidates is not null,
@@ -296,7 +298,9 @@ internal sealed class PumiTransactionDraftHandler(
             candidatePurposes,
             candidateGoals) with
         {
-            SourceWalletId = effectiveSourceId
+            SourceWalletId = effectiveSourceId,
+            PurposeWalletId = effectivePurposeId,
+            GoalId = effectiveGoalId
         };
         return new PumiAssistantResponse("draft", PumiMessageFormatter.BuildDraftMessage(summary, candidateSources, savedSourceUnavailable), usage, Draft: summary);
     }

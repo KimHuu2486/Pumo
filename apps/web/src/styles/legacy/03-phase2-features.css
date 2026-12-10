@@ -6,10 +6,6 @@
   gap: 20px;
   min-width: 0;
 }
-.phase2-workspace--tools {
-  margin-top: 20px;
-}
-.phase2-heading,
 .phase2-actions,
 .phase2-toolbar,
 .phase2-tabs,
@@ -18,13 +14,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-}
-.phase2-heading {
-  justify-content: space-between;
-}
-.phase2-heading p {
-  margin-top: 8px;
-  color: var(--muted);
 }
 .phase2-tabs {
   padding: 0 12px;
@@ -227,22 +216,11 @@
   align-items: flex-start;
   gap: 12px;
 }
-.goal-actions {
-  display: grid;
-  gap: 12px;
-}
-.goal-actions .phase2-actions {
-  margin-top: 0;
-}
-.goal-actions-secondary {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
 .goal-card .info-rows {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 24px;
 }
-.goal-actions > .goal-actions-primary {
+.goal-actions-primary {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
@@ -388,11 +366,6 @@
   padding: 0 8px;
   color: var(--green);
 }
-.phase2-profile {
-  display: grid;
-  gap: 16px;
-  max-width: 680px;
-}
 .phase2-auth {
   width: min(100% - 32px, 480px);
   margin: 48px auto;
@@ -454,14 +427,6 @@
   padding: 28px;
   display: grid;
   gap: 16px;
-}
-.phase2-upgrade-reminder {
-  padding: 12px 20px;
-  background: var(--surface-tint);
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  flex-wrap: wrap;
 }
 .button-primary,
 .button-secondary,
@@ -853,17 +818,4 @@ dialog.camera-overlay::backdrop {
   .phase2-wallet {
     padding: 16px;
   }
-}
-.phase2-overview-totals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
-}
-.phase2-overview-totals > span {
-  display: grid;
-  gap: 4px;
-}
-.phase2-overview-totals > p {
-  flex-basis: 100%;
 }

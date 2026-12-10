@@ -45,6 +45,7 @@ vi.mock(
 );
 
 import { getLedgerBudget } from '../../app/domain/phase2-selectors';
+import { OverviewPage } from '../overview/OverviewPage';
 import { ReportsPage } from './ReportsPage';
 
 (
@@ -140,6 +141,7 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
   beforeEach(
     /** Creates an isolated DOM mount container before each test. @returns No value. */ () => {
       vi.clearAllMocks();
+      document.documentElement.dataset.reducedMotion = 'true';
       container = document.createElement('div');
       document.body.appendChild(container);
       root = createRoot(container);
@@ -154,8 +156,67 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
         },
       );
       container.remove();
+      delete document.documentElement.dataset.reducedMotion;
     },
   );
+
+  it('R2-WEB-04 bounds chart rows across a century-long report', /** Verifies a wide chart does not mount thousands of hidden rows. @returns No value. */ () => {
+    const ledger = createPhase2Ledger();
+    act(
+      /** Renders a report with a wide date range. @returns No value. */ () => {
+        root.render(
+          <ReportsPage
+            state={ledger}
+            query={new URLSearchParams('from=1900-01-01&to=2026-11-23')}
+            phase2
+          />,
+        );
+      },
+    );
+    const details =
+      container.querySelector<HTMLDetailsElement>('.cashflow-data')!;
+    expect(details.querySelectorAll('tbody tr')).toHaveLength(0);
+    act(
+      /** Expands the numerical chart data. @returns No value. */ () => {
+        details.open = true;
+        details.dispatchEvent(new Event('toggle'));
+      },
+    );
+    expect(details.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+    expect(details.querySelectorAll('tbody tr').length).toBeLessThan(370);
+  });
+
+  it('R2-WEB-04 requests full Overview totals for a capped snapshot', /** Verifies Overview uses Ledger report totals for its selected range. @returns Promise settling after assertions. */ async () => {
+    fetchLedgerReportMock.mockResolvedValue([
+      {
+        isExpense: false,
+        totalVnd: 12_345_000,
+        purposeWalletId: null,
+        goalId: null,
+      },
+    ]);
+    const workspace = buildWorkspaceValue(vi.fn());
+    await act(
+      /** Renders Overview with an API session and a truncated ledger. @returns Promise settling after render. */ async () => {
+        root.render(
+          <WorkspaceContext.Provider value={workspace}>
+            <OverviewPage
+              state={buildCappedLedger()}
+              query={new URLSearchParams('from=2026-11-01&to=2026-11-23')}
+              onAllocate={vi.fn()}
+              onExpense={vi.fn()}
+            />
+          </WorkspaceContext.Provider>,
+        );
+      },
+    );
+    expect(fetchLedgerReportMock).toHaveBeenCalledWith(
+      'jwt-reports-page',
+      '2026-11-01',
+      '2026-11-24',
+    );
+    expect(container.textContent).toContain('12.345.000');
+  });
 
   it('does not render previous-range KPI or donut totals while a newly selected date range is still loading', /** Verifies B2: switching from/to hides stale serverGroups and ignores late responses from the previous range. @returns Promise settling after assertions. */ async () => {
     const ledger = buildCappedLedger();

@@ -62,9 +62,12 @@ export function inferDraftTargets(ledger: LedgerState, rawText: string) {
   const sourceId =
     matchedSources.length === 1
       ? matchedSources[0]!.id
-      : matchedSources.length > 1
-        ? ''
-        : ledger.lastSourceId;
+      : matchedSources.length === 0
+        ? (manualSources.find(
+            /** Finds an eligible previous source. @param source Manual wallet. @returns Match flag. */
+            (source) => source.id === ledger.lastSourceId,
+          )?.id ?? '')
+        : '';
 
   const activePurposes = ledger.purposes.filter(
     /** Filters entries for this view.
@@ -130,17 +133,17 @@ export function mapServerDraftToResult(
     ? draft.sourceWalletId
     : explicitMissingSource ||
         (candidateSources && candidateSources.length > 0) ||
-        (!draft.expiresAt && !draft.transactionId && activeManualCount > 1)
+        (!draft.transactionId && activeManualCount > 1)
       ? ''
       : inferred.sourceId;
-  const missing =
-    draft.missingFields && draft.missingFields.length > 0
-      ? draft.missingFields
-      : ([
-          !draft.amountVnd && 'số tiền',
-          draftType === undefined && 'loại thu/chi',
-          !resolvedSourceId && 'ví nguồn',
-        ].filter(Boolean) as string[]);
+  const missing = draft.missingFields?.length
+    ? [...draft.missingFields]
+    : ([
+        !draft.amountVnd && 'số tiền',
+        draftType === undefined && 'loại thu/chi',
+      ].filter(Boolean) as string[]);
+  if (!resolvedSourceId && !missing.includes('ví nguồn'))
+    missing.push('ví nguồn');
 
   const message =
     customMessage ??
