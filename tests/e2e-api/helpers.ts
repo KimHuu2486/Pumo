@@ -9,17 +9,19 @@ export const DEFAULT_FIXED_NOW = '2026-11-23T10:00:00+07:00';
  * @param page Active Playwright page.
  * @param scenario Named mock scenario ('seeded', 'empty', 'shortfall', 'pending-sync', 'pumi-limit').
  * @param now Optional fixed ISO-8601 timestamp with +07:00 offset.
+ * @param extraUsers Optional count of bulk User accounts seeded ahead alphabetically for >100 directory tests.
  * @returns Promise settling when reset and clock sync finish.
  */
 export async function resetMockAndClock(
   page: Page,
   scenario = 'seeded',
   now: string | null = DEFAULT_FIXED_NOW,
+  extraUsers = 0,
 ): Promise<void> {
   const response = await fetch(`${MOCK_API_BASE}/__mock/reset`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scenario, now }),
+    body: JSON.stringify({ scenario, now, extraUsers }),
   });
   if (!response.ok) {
     throw new Error(`Failed to reset mock API (${response.status})`);
@@ -327,4 +329,38 @@ export async function createLedgerOccurrence(
   );
   expect(occurrence).toBeTruthy();
   return occurrence!;
+}
+
+/** Reads the newest unused OTP code the mock server issued for an email and purpose.
+ * @param email Account email address (lowercase).
+ * @param purpose Challenge purpose ('register' or 'reset').
+ * @returns Six-digit code.
+ */
+export async function readLatestOtp(
+  email: string,
+  purpose: 'register' | 'reset' = 'register',
+): Promise<string> {
+  const response = await fetch(`${MOCK_API_BASE}/__mock/state`);
+  if (!response.ok) {
+    throw new Error(`Failed to read mock state (${response.status})`);
+  }
+  const state = (await response.json()) as {
+    otpChallenges?: {
+      email: string;
+      purpose: string;
+      code: string;
+      used: boolean;
+    }[];
+  };
+  const match = [...(state.otpChallenges ?? [])]
+    .reverse()
+    .find(
+      /** Matches the newest unused challenge. @param c OTP challenge record. @returns Match flag. */ (
+        c,
+      ) => c.email === email && c.purpose === purpose && !c.used,
+    );
+  if (!match) {
+    throw new Error(`No active ${purpose} OTP for ${email}`);
+  }
+  return match.code;
 }
