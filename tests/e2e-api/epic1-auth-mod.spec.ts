@@ -172,3 +172,106 @@ test.describe('Epic 1 — Account page sessions and password', /** Groups accoun
     await expect(page).toHaveURL(/#\/overview/);
   });
 });
+
+test.describe('Epic 1 — Profile', /** Groups profile specs. @returns No value. */ () => {
+  test('TC-018: editing the display name saves it and keeps it after reload', /** Verifies profile name update. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    const newName = 'Hữu Kiểm Thử';
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+
+    await page.goto('#/account');
+    await page.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }).click();
+    await page.getByLabel('Tên hiển thị').fill(newName);
+    await page.getByRole('button', { name: 'Lưu hồ sơ' }).click();
+    await expect(page.getByRole('heading', { name: newName })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: newName })).toBeVisible();
+  });
+});
+
+test.describe('Epic 1 — Mod Portal', /** Groups Mod Portal specs. @returns No value. */ () => {
+  test('TC-023..TC-033: four Mod tabs show identity, never GUIDs or financial data', /** Verifies Mod Portal tabs and privacy. @param fixtures Playwright fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+    browser,
+  }) => {
+    const guid =
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    const money = /\d[\d.,]*\s?(₫|đ\b|VND)/;
+    await resetMockAndClock(page, 'seeded');
+
+    // ALERT: wrong passwords to raise a failed-login alert, then a real sign-in for activity.
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await signInViaUi(page, 'kimhuu@example.com', 'WrongPassword!1');
+      await expect(page.getByRole('alert')).toBeVisible();
+    }
+    await signInViaUi(page, 'kimhuu-user2@example.com', 'x');
+
+    const modContext = await browser.newContext();
+    try {
+      const mod = await modContext.newPage();
+      await mod.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
+      await signInViaUi(mod, 'mod@example.com', 'PumoMod!2026', 'mod');
+      await expect(mod).toHaveURL(/#\/mod\/users/);
+
+      // Tab 1 — Tài khoản: server-side search.
+      await mod.getByLabel('Tìm theo tên hoặc email').fill('kimhuu');
+      const userCard = mod
+        .locator('article.phase2-card')
+        .filter({ hasText: 'kimhuu@example.com' });
+      await expect(userCard).toBeVisible();
+      await expect(userCard).toContainText('Đang hoạt động');
+
+      // Tab 2 — Nhật ký.
+      await mod.getByRole('link', { name: 'Nhật ký' }).first().click();
+      await expect(mod).toHaveURL(/#\/mod\/activity/);
+      await expect(mod.getByRole('status')).toHaveCount(0);
+      const activityText = await mod.locator('main').innerText();
+      expect(activityText).not.toMatch(money);
+
+      // Tab 3 — Cảnh báo (ALERT).
+      await mod.getByRole('link', { name: 'Cảnh báo' }).first().click();
+      await expect(mod).toHaveURL(/#\/mod\/alerts/);
+      await expect(
+        mod
+          .getByRole('heading', { name: 'Nhiều lần đăng nhập thất bại' })
+          .first(),
+      ).toBeVisible();
+      expect(await mod.locator('main').innerText()).not.toMatch(money);
+
+      // Lock from the Accounts tab to create a Mod history row.
+      await mod
+        .getByRole('link', { name: 'Tài khoản', exact: true })
+        .first()
+        .click();
+      await mod.getByLabel('Tìm theo tên hoặc email').fill('kimhuu');
+      await userCard.getByRole('button', { name: 'Khóa tài khoản' }).click();
+      await mod.getByLabel('Lý do').fill('Khóa kiểm thử E2E Epic 1');
+      await mod.getByRole('button', { name: 'Xem lại' }).click();
+      await mod
+        .getByRole('button', { name: 'Xác nhận khóa tài khoản' })
+        .click();
+      await expect(userCard).toContainText('Đã khóa');
+
+      // Tab 4 — Lịch sử thao tác: names, not raw GUIDs.
+      await mod.getByRole('link', { name: 'Lịch sử thao tác' }).first().click();
+      await expect(mod).toHaveURL(/#\/mod\/actions/);
+      const lockRow = mod
+        .locator('article.phase2-card')
+        .filter({ hasText: 'Khóa tài khoản' })
+        .first();
+      await expect(lockRow).toBeVisible();
+      expect(await lockRow.innerText()).not.toMatch(guid);
+      expect(await mod.locator('main').innerText()).not.toMatch(money);
+
+      // The locked User can no longer sign in.
+      await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+      await expect(page).toHaveURL(/#\/login/);
+    } finally {
+      await modContext.close();
+    }
+  });
+});
