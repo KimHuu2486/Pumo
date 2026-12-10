@@ -569,9 +569,6 @@ img {
 .pumi-card > .unavailable span:not(.unavailable-reason) {
   font-size: 28px;
 }
-.expense-dot {
-  background: var(--chart-expense);
-}
 @media (min-width: 768px) and (max-width: 1279px) {
   .pumi-card {
     grid-column: 1 / -1;
@@ -1458,7 +1455,6 @@ tbody tr {
 .transaction-money.income {
   color: var(--money-positive);
 }
-.expense-arrow,
 .transaction-money.expense {
   color: var(--money-negative);
 }

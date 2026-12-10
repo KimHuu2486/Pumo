@@ -41,13 +41,6 @@
     padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
 
-  .pumi-chat {
-    height: calc(
-      var(--pumi-viewport-height, 100dvh) - 148px -
-        env(safe-area-inset-bottom, 0px)
-    );
-  }
-
   .pumi-capture .phase2-actions {
     flex-wrap: wrap;
   }
