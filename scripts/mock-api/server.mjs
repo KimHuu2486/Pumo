@@ -292,6 +292,7 @@ async function handleMockControlRoutes(store, req, res, url, webhookKey) {
       users,
       xepayAccounts: [...store.xepayAccounts.values()],
       modHistory: store.modHistory,
+      otpChallenges: store.otpChallenges,
       faults: store.faults,
       requestLog: store.requestLog,
     });

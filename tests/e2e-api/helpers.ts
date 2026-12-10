@@ -328,3 +328,37 @@ export async function createLedgerOccurrence(
   expect(occurrence).toBeTruthy();
   return occurrence!;
 }
+
+/** Reads the newest unused OTP code the mock server issued for an email and purpose.
+ * @param email Account email address (lowercase).
+ * @param purpose Challenge purpose ('register' or 'reset').
+ * @returns Six-digit code.
+ */
+export async function readLatestOtp(
+  email: string,
+  purpose: 'register' | 'reset' = 'register',
+): Promise<string> {
+  const response = await fetch(`${MOCK_API_BASE}/__mock/state`);
+  if (!response.ok) {
+    throw new Error(`Failed to read mock state (${response.status})`);
+  }
+  const state = (await response.json()) as {
+    otpChallenges?: {
+      email: string;
+      purpose: string;
+      code: string;
+      used: boolean;
+    }[];
+  };
+  const match = [...(state.otpChallenges ?? [])]
+    .reverse()
+    .find(
+      /** Matches the newest unused challenge. @param c OTP challenge record. @returns Match flag. */ (
+        c,
+      ) => c.email === email && c.purpose === purpose && !c.used,
+    );
+  if (!match) {
+    throw new Error(`No active ${purpose} OTP for ${email}`);
+  }
+  return match.code;
+}
