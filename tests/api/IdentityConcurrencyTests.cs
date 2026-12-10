@@ -68,4 +68,31 @@ public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
         await Assert.ThrowsAsync<IdentityRuleException>(() =>
             verification.ConfirmCodeAsync(email, challenge.Code, null, false, default));
     }
+
+    /// <summary>Verifies 10 concurrent wrong passwords serialize cleanly and trigger the temporary lockout.</summary>
+    [PostgresFact]
+    public async Task ConcurrentFailedLogins_SerializeAndTriggerTemporaryLockout()
+    {
+        const string email = "race-login@example.com";
+        await using var setup = services.CreateAsyncScope();
+        await setup.ServiceProvider.GetRequiredService<VerificationService>().RequestCodeAsync(email, "Race", Password, false, default)
+            .ContinueWith(async t => await setup.ServiceProvider.GetRequiredService<VerificationService>()
+                .ConfirmCodeAsync(email, (await t)!.Code, null, false, default)).Unwrap();
+
+        var tasks = Enumerable.Range(0, Parallel).Select(_ => Task.Run(async () =>
+        {
+            await using var scope = services.CreateAsyncScope();
+            var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+            try { return (await sessions.LoginAsync(email, "Sai-mat-khau!2026", false, default), (Exception?)null); }
+            catch (Exception ex) { return (null, ex); }
+        }));
+        var outcomes = await Task.WhenAll(tasks);
+
+        Assert.DoesNotContain(outcomes, o => o.Item2 is not null and not IdentityRuleException);
+        Assert.DoesNotContain(outcomes, o => o.Item1 is not null);
+
+        await using var check = services.CreateAsyncScope();
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            check.ServiceProvider.GetRequiredService<SessionService>().LoginAsync(email, Password, false, default));
+    }
 }
