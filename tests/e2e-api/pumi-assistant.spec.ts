@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import {
   MOCK_API_BASE,
+  ledgerApi,
   readMockState,
   resetMockAndClock,
   signInViaUi,
@@ -254,4 +255,98 @@ test('NFR-07: at 15/15 Pumi turns the app still records a manual expense', /** V
 
   await page.goto('#/wallets/transactions');
   await expect(page.getByText('Chi tay khi hết lượt Pumi')).toHaveCount(1);
+});
+
+/** Opens a text draft for a 60k cash lunch and its confirmation dialog.
+ * @param page Playwright page signed in on the seeded account.
+ * @returns The confirmation dialog.
+ */
+async function openLunchDraftDialog(
+  page: import('@playwright/test').Page,
+): Promise<import('@playwright/test').Locator> {
+  await page.goto('#/pumi');
+  await page
+    .getByLabel('Yêu cầu của bạn')
+    .fill('Chi ăn trưa phở bò 60k tiền mặt');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page.locator('.pumi-draft')).toContainText('60.000 ₫');
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+  await page.getByRole('button', { name: 'Kiểm tra và xác nhận' }).click();
+  return page.getByRole('dialog');
+}
+
+test('TC-108, TC-112: editing the amount of a text draft before confirming records one entry with the edited amount and uses no further Pumi turn', /** Verifies the draft changes nothing until confirmed and that confirming an edited draft costs no extra AI turn. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+  const entriesBefore = await countMockEntries();
+
+  const dialog = await openLunchDraftDialog(page);
+  expect(await countMockEntries()).toBe(entriesBefore);
+
+  await dialog.getByLabel('Số tiền', { exact: true }).fill('45000');
+  await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+  await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+
+  expect(await countMockEntries()).toBe(entriesBefore + 1);
+  const state = await readMockState();
+  const amounts = Object.values(state.users)
+    .flatMap(
+      /** Lists the ledger entries of one user bucket. @param user User bucket. @returns Entries of that user. */ (
+        user,
+      ) => user.entries,
+    )
+    .map(
+      /** Reads an entry amount. @param entry Ledger entry. @returns Amount in VND. */ (
+        entry,
+      ) => entry.amountVnd,
+    );
+  expect(amounts).toContain(45000);
+  expect(amounts).not.toContain(60000);
+
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+});
+
+test('TC-108, TC-112: switching a text draft to a savings goal before confirming spends from the goal and uses no further Pumi turn', /** Verifies a draft redirected to a savings goal is recorded against the goal at the edited target. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+  const goalId = 'c1000000-0000-4000-8000-000000000001';
+  const goalsBefore = await ledgerApi<{ id: string; spentVnd: number }[]>(
+    page,
+    'planning/goals',
+  );
+  const spentBefore =
+    goalsBefore.find(
+      /** Finds the reserve goal. @param goal Goal row. @returns Match flag. */ (
+        goal,
+      ) => goal.id === goalId,
+    )?.spentVnd ?? -1;
+  expect(spentBefore).toBeGreaterThanOrEqual(0);
+
+  const dialog = await openLunchDraftDialog(page);
+  await dialog
+    .getByLabel('Mục đích hoặc mục tiêu')
+    .selectOption(`goal:${goalId}`);
+  await dialog.getByRole('button', { name: 'Xác nhận giao dịch' }).click();
+  await expect(page.getByText('Đã ghi giao dịch')).toBeVisible();
+
+  const goalsAfter = await ledgerApi<{ id: string; spentVnd: number }[]>(
+    page,
+    'planning/goals',
+  );
+  expect(
+    goalsAfter.find(
+      /** Finds the reserve goal. @param goal Goal row. @returns Match flag. */ (
+        goal,
+      ) => goal.id === goalId,
+    )?.spentVnd,
+  ).toBe(spentBefore + 60000);
+  await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
 });

@@ -1,6 +1,12 @@
 /** Purpose: Verify in API mode that sessions stay consistent across browser tabs: sign-out and account switches propagate through localStorage without losing the newer token (WEB-BUG-01). */
 import { expect, test } from '@playwright/test';
-import { DEFAULT_FIXED_NOW, resetMockAndClock, signInViaUi } from './helpers';
+import {
+  DEFAULT_FIXED_NOW,
+  readMockState,
+  resetMockAndClock,
+  setMockFaults,
+  signInViaUi,
+} from './helpers';
 
 test.describe('multi-tab session sync', /** Groups two-tab session tests that share one browser context. @returns No value. */ () => {
   test('TC-011: signing out in one tab sends the other tab of the same browser back to login', /** Verifies sign-out propagation. @param fixtures Playwright page and context. @returns Promise settling after assertions. */ async ({
@@ -64,4 +70,48 @@ test.describe('multi-tab session sync', /** Groups two-tab session tests that sh
       ),
     ).toBe(newestToken);
   });
+});
+
+test('PostWriteRefreshError: a saved expense whose refresh fails shows the reload banner, and reloading does not send the write again', /** Verifies the partial-success banner after a write and that reloading re-reads data without resending the mutation. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+
+  // The expense is saved, then the follow-up read of the wallets fails once
+  await setMockFaults({
+    method: 'GET',
+    path: '/api/v1/ledger/source-wallets',
+    status: 500,
+    remaining: 1,
+  });
+  await page.getByRole('button', { name: 'Ghi giao dịch' }).click();
+  await page.getByLabel('Số tiền').fill('38000');
+  await page
+    .getByLabel('Mục đích chi')
+    .selectOption('purpose:b1000000-0000-4000-8000-000000000001');
+  await page.getByRole('button', { name: 'Lưu khoản chi' }).click();
+
+  const banner = page
+    .locator('.stale-banner')
+    .filter({ hasText: 'chưa tải lại được dữ liệu mới' });
+  await expect(banner).toBeVisible();
+
+  // The dialog stays open with the same message and covers the banner until it is closed
+  const dialog = page.getByRole('dialog', { name: 'Ghi giao dịch' });
+  await expect(dialog).toContainText('chưa tải lại được dữ liệu mới');
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await banner.getByRole('button', { name: 'Tải lại dữ liệu' }).click();
+  await expect(banner).toHaveCount(0);
+
+  const state = await readMockState();
+  const expensePosts = state.requestLog.filter(
+    /** Matches expense creation requests. @param row Log record. @returns Match flag. */ (
+      row,
+    ) => row.method === 'POST' && row.path === '/api/v1/ledger/transactions',
+  );
+  expect(expensePosts).toHaveLength(1);
 });
