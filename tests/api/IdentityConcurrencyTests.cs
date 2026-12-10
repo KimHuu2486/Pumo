@@ -31,7 +31,7 @@ public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
         var outcomes = await RunConcurrentlyAsync(v =>
             v.RequestCodeAsync("race-otp@example.com", "Race", Password, false, default));
 
-        Assert.Empty(outcomes.Where(o => o.Error is not null and not IdentityRuleException));
+        Assert.DoesNotContain(outcomes, o => o.Error is not null and not IdentityRuleException);
         Assert.Equal(3, outcomes.Count(o => o.Result is not null));
         Assert.Equal(Parallel - 3, outcomes.Count(o => o.Result is null));
     }
@@ -47,7 +47,7 @@ public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
 
         var outcomes = await RunConcurrentlyAsync(v => v.ConfirmCodeAsync(email, challenge!.Code, null, false, default));
 
-        Assert.Empty(outcomes.Where(o => o.Error is not null and not IdentityRuleException));
+        Assert.DoesNotContain(outcomes, o => o.Error is not null and not IdentityRuleException);
         Assert.Equal(1, outcomes.Count(o => o.Error is null));
         Assert.Equal(Parallel - 1, outcomes.Count(o => o.Error is IdentityRuleException));
     }
@@ -64,7 +64,7 @@ public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
 
         var outcomes = await RunConcurrentlyAsync(v => v.ConfirmCodeAsync(email, wrong, null, false, default));
 
-        Assert.Empty(outcomes.Where(o => o.Error is not IdentityRuleException));
+        Assert.DoesNotContain(outcomes, o => o.Error is not IdentityRuleException);
         await Assert.ThrowsAsync<IdentityRuleException>(() =>
             verification.ConfirmCodeAsync(email, challenge.Code, null, false, default));
     }
