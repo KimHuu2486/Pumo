@@ -8,6 +8,7 @@ import {
   readJsonBody,
   sendJson,
   sendNoContent,
+  toVietnamIso,
   validationError,
 } from '../http-helpers.mjs';
 import { recordManualOrGoalEntry } from '../mutations.mjs';
@@ -1081,6 +1082,8 @@ export async function handlePumiRoutes(store, req, res, url) {
     }
     const today = store.todayDate();
     if (
+      body.firstFrom < '1900-01-01' ||
+      body.secondFrom < '1900-01-01' ||
       body.firstFrom > body.firstTo ||
       body.secondFrom > body.secondTo ||
       body.firstTo > today ||
@@ -1096,6 +1099,15 @@ export async function handlePumiRoutes(store, req, res, url) {
         `compare:${body.firstFrom}:${body.firstTo}:${body.secondFrom}:${body.secondTo}:${body.sourceWalletId ?? ''}:${body.purposeWalletId ?? ''}`,
       )
       .digest('hex');
+
+    if (
+      user.pumiDrafts.some(
+        /** Checks whether another route has already used the request ID. @param draft Stored draft. @returns Match flag. */
+        (draft) => draft.requestId === body.requestId,
+      )
+    ) {
+      throw domainError('Mã yêu cầu đã được sử dụng với nội dung khác.');
+    }
 
     const replay = user.pumiInteractions.find(
       /** Finds cached interaction by requestId. @param item Interaction. @returns Match flag. */ (
@@ -1115,6 +1127,18 @@ export async function handlePumiRoutes(store, req, res, url) {
 
     if (countUsageToday(user, today) >= DAILY_QUOTA) {
       throw domainError('Bạn đã dùng hết 15 lượt trợ lý Pumi hôm nay.');
+    }
+
+    if (body.sourceWalletId) {
+      const source = findById(user.sourceWallets, body.sourceWalletId);
+      if (!source || source.deletedAt)
+        throw domainError('Không tìm thấy ví nguồn được chọn.');
+    }
+    if (
+      body.purposeWalletId &&
+      !findById(user.purposeWallets, body.purposeWalletId)
+    ) {
+      throw domainError('Không tìm thấy ví mục đích được chọn.');
     }
 
     const { compare, message } = buildComparison(
@@ -2027,6 +2051,15 @@ export async function handlePumiRoutes(store, req, res, url) {
       return true;
     }
 
+    if (
+      user.pumiInteractions?.some(
+        /** Checks the shared Pumi request ID history. @param interaction Stored interaction. @returns Match flag. */
+        (interaction) => interaction.requestId === body.requestId,
+      )
+    ) {
+      throw domainError('Mã yêu cầu đã được sử dụng với nội dung khác.');
+    }
+
     const hasManualSource = user.sourceWallets.some(
       /** Checks whether the user has at least one active manual source wallet.
        * @param wallet Source wallet.
@@ -2124,10 +2157,14 @@ export async function handlePumiRoutes(store, req, res, url) {
       }
       const body = await readJsonBody(req);
       if (draft.transactionId) {
-        const recorded = findById(user.entries, draft.transactionId);
-        if (!recorded || recorded.isDeleted) {
-          throw domainError('Giao dịch gắn với bản nháp không còn tồn tại.');
-        }
+        const entry = findById(user.entries, draft.transactionId);
+        const recorded = entry && !entry.isDeleted ? entry : draft;
+        const occurredMs = Date.parse(body.occurredAt);
+        const matchesDate =
+          Number.isFinite(occurredMs) &&
+          (recorded === draft
+            ? toVietnamIso(occurredMs).slice(0, 10) === draft.occurredDate
+            : Date.parse(entry.occurredAt) === occurredMs);
         const incomingNote =
           typeof body.note === 'string' && body.note.trim()
             ? body.note.trim()
@@ -2144,13 +2181,13 @@ export async function handlePumiRoutes(store, req, res, url) {
           recorded.isExpense === Boolean(body.isExpense) &&
           recorded.amountVnd === Number(body.amountVnd) &&
           incomingNote === recordedNote &&
-          Date.parse(recorded.occurredAt) === Date.parse(body.occurredAt);
+          matchesDate;
         if (!matches) {
           throw domainError(
             'Bản nháp đã được xác nhận với giao dịch khác; không thể ghi đè số liệu đã lưu.',
           );
         }
-        sendJson(res, 200, toDraftSummary(draft));
+        sendJson(res, 200, hydrateDraft(user, draft));
         return true;
       }
       if (draft.expiresAt && Date.parse(draft.expiresAt) <= store.nowMs()) {

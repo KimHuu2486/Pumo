@@ -201,16 +201,6 @@ internal static partial class PumiEntityResolver
         return null;
     }
 
-    internal static string? MatchTargetHintToken(string lower, PurposeSummary[] purposes, GoalSummary[] goals)
-    {
-        var purpose = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal));
-        if (purpose is not null) return purpose.Name;
-        var goal = goals.FirstOrDefault(g => lower.Contains(Normalize(g.Name), StringComparison.Ordinal));
-        if (goal is not null) return goal.Name;
-        if (MealAliasPattern().IsMatch(lower)) return "ăn uống";
-        return null;
-    }
-
     internal static List<WalletSummary> MatchSources(IReadOnlyList<WalletSummary> wallets, string? hint)
     {
         if (string.IsNullOrWhiteSpace(hint)) return [];

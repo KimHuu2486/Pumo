@@ -346,6 +346,119 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     }
   });
 
+  it('rejects draft request IDs already used by an interaction without spending quota twice', /** Verifies cross-endpoint idempotency for OCR and NLP. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const requestId = crypto.randomUUID();
+    await queryPumiAssistant(token, requestId, 'Ví Tiền mặt còn bao nhiêu?');
+    await expect(
+      recognizePumiTextDraft(token, requestId, 'Chi 50k mua vé'),
+    ).rejects.toMatchObject({ status: 422 });
+    const receipt = await fetch('/api/v1/pumi/drafts/receipt', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        requestId,
+        mimeType: 'image/png',
+        image: 'iVBORw0KGgoB',
+      }),
+    });
+    expect(receipt.status).toBe(422);
+    expect(await fetchPumiDailyUsage(token)).toBe(1);
+  });
+
+  it('validates comparison scopes before spending quota in the mock', /** Exercises the date floor and unavailable source and purpose filters. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const range = {
+      firstFrom: '2026-11-01',
+      firstTo: '2026-11-10',
+      secondFrom: '2026-11-11',
+      secondTo: '2026-11-20',
+    };
+    for (const invalid of [
+      { firstFrom: '1899-12-31' },
+      { sourceWalletId: crypto.randomUUID() },
+      { purposeWalletId: crypto.randomUUID() },
+    ]) {
+      await expect(
+        comparePumiAssistant(token, crypto.randomUUID(), {
+          ...range,
+          ...invalid,
+        }),
+      ).rejects.toMatchObject({ status: 422 });
+    }
+    expect(await fetchPumiDailyUsage(token)).toBe(0);
+  });
+
+  it('replays the confirmation snapshot after the linked entry is soft-deleted in the mock', /** Checks safe replay across Vietnamese business-date conversion. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const draft = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Thu 50k',
+    );
+    const body = {
+      sourceWalletId: SEED_IDS.walletCash,
+      purposeWalletId: null,
+      goalId: null,
+      isExpense: false,
+      amountVnd: 50_000,
+      occurredAt: '2026-11-22T19:00:00Z',
+      note: 'Thưởng',
+    };
+    const confirmed = await confirmPumiDraft(token, draft.id, body);
+    const deleted = await fetch(
+      `/api/v1/ledger/transactions/${confirmed.transactionId}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(deleted.status).toBe(204);
+    expect(await confirmPumiDraft(token, draft.id, body)).toMatchObject({
+      transactionId: confirmed.transactionId,
+      occurredDate: '2026-11-23',
+    });
+    await expect(
+      confirmPumiDraft(token, draft.id, { ...body, amountVnd: 51_000 }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
   it('completes Wave 1: login, profile, 10 dashboard GETs, reload persistence, empty scenario and post-login retry isolation', /** Verifies AC-01, empty state, and post-login retry without duplicate POST /login. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();

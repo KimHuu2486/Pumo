@@ -57,6 +57,19 @@ public sealed class DraftWorkflowTests
             Task.FromResult(new ReceiptRecognition(65_000, true, new DateOnly(2026, 11, 23), "WinMart"));
     }
 
+    private sealed class BlockingReceiptRecognizer : IReceiptRecognizer
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<ReceiptRecognition> RecognizeReceiptAsync(string mime, byte[] bytes, CancellationToken ct)
+        {
+            Entered.TrySetResult();
+            await Resume.Task.WaitAsync(ct);
+            return new ReceiptRecognition(65_000, true, new DateOnly(2026, 11, 23), "WinMart");
+        }
+    }
+
     private static ServiceProvider BuildProvider(string connectionString, TimeProvider clock)
     {
         var services = new ServiceCollection();
@@ -175,9 +188,10 @@ public sealed class DraftWorkflowTests
 
     private static async Task<(Guid UserId, WalletSummary Wallet, PurposeSummary Purpose)> SeedUserWithWalletAsync(
         ServiceProvider provider,
-        long openingBalanceVnd)
+        long openingBalanceVnd,
+        Guid? owner = null)
     {
-        var userId = Guid.NewGuid();
+        var userId = owner ?? Guid.NewGuid();
         using var scope = provider.CreateScope();
         var wallets = scope.ServiceProvider.GetRequiredService<WalletService>();
         var wallet = await wallets.CreateWalletAsync(userId, $"Ví {Guid.NewGuid():N}"[..18], openingBalanceVnd);
@@ -326,6 +340,106 @@ public sealed class DraftWorkflowTests
             .Single(w => w.Id == wallet.Id).BalanceVnd;
         Assert.Equal(1, entries);
         Assert.Equal(435_000, balance);
+    }
+
+    [PostgresFact]
+    public async Task Issue148_Postgres_UsersOnSameOldStripeAndAnExistingReplayDoNotWaitForOcr()
+    {
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, TimeProvider.System);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+        var users = Enumerable.Range(0, 257)
+            .Select(_ => Guid.NewGuid())
+            .GroupBy(owner => owner.GetHashCode() & 255)
+            .First(group => group.Count() > 1).Take(2).ToArray();
+        await SeedUserWithWalletAsync(provider, 1_000_000, users[0]);
+        await SeedUserWithWalletAsync(provider, 1_000_000, users[1]);
+        var requestId = Guid.NewGuid();
+        const string text = "Chi 50k mua vé";
+
+        using var initialScope = provider.CreateScope();
+        var initial = await initialScope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+            .RecognizeAsync(users[0], requestId, text);
+
+        using var stalledScope = provider.CreateScope();
+        var stalledWorkflow = stalledScope.ServiceProvider.GetRequiredService<DraftWorkflow>();
+        var ocr = new BlockingReceiptRecognizer();
+        var stalled = stalledWorkflow.RecognizeReceiptAsync(
+            users[0], Guid.NewGuid(), "image/png", SampleReceiptPng, ocr, default);
+        using var otherScope = provider.CreateScope();
+        using var replayScope = provider.CreateScope();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            await ocr.Entered.Task.WaitAsync(timeout.Token);
+            var parallel = otherScope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+                .RecognizeAsync(users[1], Guid.NewGuid(), text, timeout.Token);
+            var replay = replayScope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+                .RecognizeAsync(users[0], requestId, text, timeout.Token);
+            await Task.WhenAll(parallel, replay);
+            Assert.Equal(initial.Id, (await replay).Id);
+            Assert.NotEqual(initial.Id, (await parallel).Id);
+            Assert.False(stalled.IsCompleted);
+        }
+        finally
+        {
+            ocr.Resume.TrySetResult();
+            await stalled;
+        }
+    }
+
+    [PostgresFact]
+    public async Task Issue148_Postgres_ReplaysRecognitionAfterLastManualWalletIsArchived()
+    {
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, TimeProvider.System);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+
+        var (userId, wallet, _) = await SeedUserWithWalletAsync(provider, 1_000_000);
+        const string text = "Chi 50k mua vé";
+        var requestId = Guid.NewGuid();
+        using var scope = provider.CreateScope();
+        var workflow = scope.ServiceProvider.GetRequiredService<DraftWorkflow>();
+        var saved = await workflow.RecognizeAsync(userId, requestId, text);
+        await scope.ServiceProvider.GetRequiredService<WalletService>().ArchiveAsync(userId, wallet.Id, default);
+
+        using var retryScope = provider.CreateScope();
+        var retryWorkflow = retryScope.ServiceProvider.GetRequiredService<DraftWorkflow>();
+        Assert.Equal(saved.Id, (await retryWorkflow.RecognizeAsync(userId, requestId, text)).Id);
+        await Assert.ThrowsAsync<DraftRuleException>(() => retryWorkflow.RecognizeAsync(userId, Guid.NewGuid(), text));
+        Assert.Equal(1, await retryScope.ServiceProvider.GetRequiredService<DraftService>().CountTodayAsync(userId));
+    }
+
+    [PostgresFact]
+    public async Task Issue148_Postgres_RejectsConfirmingIncomeWithAGoalOrExpenseWithAClosedGoal()
+    {
+        await using var provider = BuildProvider(Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!, TimeProvider.System);
+        using (var migrateScope = provider.CreateScope())
+        {
+            await EnsureMigratedAsync(migrateScope.ServiceProvider);
+        }
+        var (userId, wallet, _) = await SeedUserWithWalletAsync(provider, 1_000_000);
+        var draftId = await RecognizeFixedReceiptAsync(provider, userId);
+        using var scope = provider.CreateScope();
+        var services = scope.ServiceProvider;
+        var goals = services.GetRequiredService<GoalService>();
+        var goal = await goals.CreateAsync(userId, "Mục tiêu kiểm thử", 1_000_000);
+        var workflow = services.GetRequiredService<DraftWorkflow>();
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            workflow.ConfirmAsync(userId, draftId, wallet.Id, null, goal.Id, false, 50_000, DateTimeOffset.UtcNow, null));
+
+        await goals.CloseAsync(userId, goal.Id, completed: false);
+        using var retryScope = provider.CreateScope();
+        var retry = retryScope.ServiceProvider;
+        await Assert.ThrowsAnyAsync<DomainRuleException>(() =>
+            retry.GetRequiredService<DraftWorkflow>().ConfirmAsync(userId, draftId, wallet.Id, null, goal.Id, true, 50_000, DateTimeOffset.UtcNow, null));
+
+        Assert.Null((await retry.GetRequiredService<DraftService>().ReadAsync(userId, draftId)).TransactionId);
+        Assert.Equal(1_000_000, (await retry.GetRequiredService<ILedgerQueryFacade>().ListSourceWalletsAsync(userId)).Single().BalanceVnd);
     }
 
     [PostgresFact]
