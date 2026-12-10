@@ -1,6 +1,11 @@
 /** Purpose: Verify Epic 1 API-mode registration, recovery, account and Mod Portal flows via Vite proxy to the mock server. */
 import { expect, test } from '@playwright/test';
-import { readLatestOtp, resetMockAndClock, signInViaUi } from './helpers';
+import {
+  DEFAULT_FIXED_NOW,
+  readLatestOtp,
+  resetMockAndClock,
+  signInViaUi,
+} from './helpers';
 
 test.describe('Epic 1 — Registration via OTP', /** Groups registration specs. @returns No value. */ () => {
   test('TC-001..TC-003: wrong OTP is rejected, resend issues a new code, correct code registers and allows sign-in', /** Verifies the registration OTP journey. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
@@ -83,6 +88,86 @@ test.describe('Epic 1 — Lockout and password recovery', /** Groups lockout spe
 
     // The lock is lifted at once and the new password works.
     await page.getByRole('button', { name: 'Về đăng nhập' }).click();
+    await signInViaUi(page, email, newPassword);
+    await expect(page).toHaveURL(/#\/overview/);
+  });
+});
+
+test.describe('Epic 1 — Account page sessions and password', /** Groups account page specs. @returns No value. */ () => {
+  test('TC-011: revoking one other device signs that device out and keeps this one', /** Verifies single device revocation. @param fixtures Playwright fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+    browser,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+
+    const otherContext = await browser.newContext();
+    try {
+      const otherPage = await otherContext.newPage();
+      await otherPage.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
+      await signInViaUi(otherPage, 'kimhuu@example.com', 'PumoDemo!2026');
+      await expect(otherPage).toHaveURL(/#\/overview/);
+
+      await page.goto('#/account');
+      await expect(page.getByText('2 thiết bị')).toBeVisible();
+      await page.getByRole('button', { name: 'Đăng xuất thiết bị' }).click();
+      await expect(page.getByText('1 thiết bị')).toBeVisible();
+
+      await otherPage.reload();
+      await expect(otherPage).toHaveURL(/#\/login/);
+      await page.reload();
+      await expect(page).toHaveURL(/#\/account/);
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  test('TC-012: signing out all other devices keeps only the current session', /** Verifies bulk revocation. @param fixtures Playwright fixtures. @returns Promise settling after assertions. */ async ({
+    page,
+    browser,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+
+    const otherContext = await browser.newContext();
+    try {
+      const otherPage = await otherContext.newPage();
+      await otherPage.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
+      await signInViaUi(otherPage, 'kimhuu@example.com', 'PumoDemo!2026');
+      await expect(otherPage).toHaveURL(/#\/overview/);
+
+      await page.goto('#/account');
+      await page
+        .getByRole('button', { name: 'Đăng xuất các thiết bị khác (1)' })
+        .click();
+      await expect(page.getByText('1 thiết bị')).toBeVisible();
+
+      await otherPage.reload();
+      await expect(otherPage).toHaveURL(/#\/login/);
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  test('TC-016: changing the password signs out every session and the new password works at once', /** Verifies password change flow. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    const email = 'kimhuu@example.com';
+    const newPassword = 'PumoChanged!2026';
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, email, 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+
+    await page.goto('#/account');
+    await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
+    await page.getByLabel('Mật khẩu hiện tại').fill('PumoDemo!2026');
+    await page.getByLabel('Mật khẩu mới', { exact: true }).fill(newPassword);
+    await page.getByLabel('Nhập lại mật khẩu mới').fill(newPassword);
+    await page.getByRole('button', { name: 'Xác nhận đổi mật khẩu' }).click();
+    await expect(page).toHaveURL(/#\/login/);
+
     await signInViaUi(page, email, newPassword);
     await expect(page).toHaveURL(/#\/overview/);
   });
