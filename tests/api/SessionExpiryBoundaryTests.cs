@@ -101,4 +101,41 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
             Assert.Equal(expected, response.StatusCode);
         }
     }
+
+    /// <summary>Verifies the 15-minute sliding window allows 3 OTP requests, blocks the 4th, and frees a slot when the oldest leaves the window.</summary>
+    [PostgresFact]
+    public async Task OtpRequests_SlidingFifteenMinuteWindow_AllowsThreeThenFreesSlot()
+    {
+        const string email = "otp-window@example.com";
+        var clock = new FakeTimeProvider(Start);
+        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
+            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock))));
+
+        /// Requests one code in a fresh scope; a blocked request returns null or throws IdentityRuleException.
+        async Task<bool> RequestAsync()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            try
+            {
+                var challenge = await scope.ServiceProvider.GetRequiredService<VerificationService>()
+                    .RequestCodeAsync(email, "Window", Password, false, default);
+                return challenge is not null;
+            }
+            catch (IdentityRuleException) { return false; }
+        }
+
+        Assert.True(await RequestAsync());
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(await RequestAsync());
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(await RequestAsync());
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.False(await RequestAsync());
+
+        // Oldest challenge was created at T+0; at T+14m59s it is still inside the window, at T+15m01s it has left.
+        clock.Advance(TimeSpan.FromMinutes(11) + TimeSpan.FromSeconds(59));
+        Assert.False(await RequestAsync());
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.True(await RequestAsync());
+    }
 }
