@@ -229,41 +229,13 @@ public static partial class TransactionTextParser
         var compactMatch = CompactSameMonthRangePattern().Match(text);
         if (compactMatch.Success)
         {
-            if (int.TryParse(compactMatch.Groups["d1"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var d1) &&
-                int.TryParse(compactMatch.Groups["d2"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var d2) &&
-                int.TryParse(compactMatch.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var m))
-            {
-                var year = compactMatch.Groups["y"].Success &&
-                           int.TryParse(compactMatch.Groups["y"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var y)
-                    ? y
-                    : today.Year;
-                if (TryMakeDate(year, m, d1, out var from) &&
-                    TryMakeDate(year, m, d2, out var to) &&
-                    from <= to &&
-                    to <= today &&
-                    from >= MinSupportedDate)
-                {
-                    return new DateScope(DateScopeKind.Valid, from, to);
-                }
-            }
-
-            return new DateScope(DateScopeKind.Invalid, null, null);
+            return ValidateDateScope(ParseCompactRange(compactMatch, today.Year), today);
         }
 
         var pairMatch = ExplicitPairRangePattern().Match(text);
         if (pairMatch.Success)
         {
-            var from = ParseDateToken(pairMatch.Groups["from"].Value, today.Year);
-            var to = ParseDateToken(pairMatch.Groups["to"].Value, today.Year);
-            if (from.HasValue && to.HasValue &&
-                from.Value <= to.Value &&
-                to.Value <= today &&
-                from.Value >= MinSupportedDate)
-            {
-                return new DateScope(DateScopeKind.Valid, from.Value, to.Value);
-            }
-
-            return new DateScope(DateScopeKind.Invalid, null, null);
+            return ValidateDateScope(ParsePairRange(pairMatch, today.Year), today);
         }
 
         var fullMatch = FullDatePattern().Match(text);
@@ -281,18 +253,10 @@ public static partial class TransactionTextParser
         var monthMatch = ExplicitMonthPattern().Match(text);
         if (monthMatch.Success)
         {
-            if (int.TryParse(monthMatch.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var month) &&
-                month is >= 1 and <= 12)
+            if (ParseMonthRange(monthMatch, today.Year) is { } month &&
+                month.From >= MinSupportedDate && month.From <= today)
             {
-                var year = monthMatch.Groups["y"].Success &&
-                           int.TryParse(monthMatch.Groups["y"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var y)
-                    ? y
-                    : today.Year;
-                if (TryMakeDate(year, month, 1, out var start) && start >= MinSupportedDate && start <= today)
-                {
-                    var monthEnd = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
-                    return new DateScope(DateScopeKind.Valid, start, monthEnd > today ? today : monthEnd);
-                }
+                return new DateScope(DateScopeKind.Valid, month.From, month.To > today ? today : month.To);
             }
 
             return new DateScope(DateScopeKind.Invalid, null, null);
@@ -344,39 +308,17 @@ public static partial class TransactionTextParser
 
         foreach (Match match in CompactSameMonthRangePattern().Matches(text))
         {
-            if (int.TryParse(match.Groups["d1"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var d1) &&
-                int.TryParse(match.Groups["d2"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var d2) &&
-                int.TryParse(match.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var m))
-            {
-                var year = match.Groups["y"].Success && int.TryParse(match.Groups["y"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var y)
-                    ? y
-                    : today.Year;
-                if (TryMakeDate(year, m, d1, out var from) && TryMakeDate(year, m, d2, out var to) && from <= to)
-                {
-                    ranges.Add((from, to));
-                }
-            }
+            if (ParseCompactRange(match, today.Year) is { } compact) ranges.Add(compact);
         }
 
-        if (ranges.Count > 0)
-        {
-            return ranges;
-        }
+        if (ranges.Count > 0) return ranges;
 
         foreach (Match match in ExplicitPairRangePattern().Matches(text))
         {
-            var from = ParseDateToken(match.Groups["from"].Value, today.Year);
-            var to = ParseDateToken(match.Groups["to"].Value, today.Year);
-            if (from.HasValue && to.HasValue && from.Value <= to.Value)
-            {
-                ranges.Add((from.Value, to.Value));
-            }
+            if (ParsePairRange(match, today.Year) is { } pair) ranges.Add(pair);
         }
 
-        if (ranges.Count > 0)
-        {
-            return ranges;
-        }
+        if (ranges.Count > 0) return ranges;
 
         var lower = text.Trim().ToLowerInvariant();
         var thisMonthStart = new DateOnly(today.Year, today.Month, 1);
@@ -416,6 +358,60 @@ public static partial class TransactionTextParser
 
         return ranges;
     }
+
+    /// <summary>Returns an explicit budget month and its final day, including the Vietnamese "năm" year separator.</summary>
+    public static (DateOnly From, DateOnly To)? ParseExplicitBudgetMonth(string text, DateOnly today) =>
+        ParseMonthRange(BudgetMonthPattern().Match(text), today.Year, MinSupportedDate.Year);
+
+    /// <summary>Removes an explicit month phrase when extracting the subject of a budget question.</summary>
+    public static string StripExplicitBudgetMonth(string text) => BudgetMonthPattern().Replace(text, " ");
+
+    private static DateScope ValidateDateScope((DateOnly From, DateOnly To)? range, DateOnly today) =>
+        range is { } dates && dates.From >= MinSupportedDate && dates.To <= today
+            ? new DateScope(DateScopeKind.Valid, dates.From, dates.To)
+            : new DateScope(DateScopeKind.Invalid, null, null);
+
+    private static (DateOnly From, DateOnly To)? ParseCompactRange(Match match, int defaultYear)
+    {
+        if (!int.TryParse(match.Groups["d1"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var firstDay) ||
+            !int.TryParse(match.Groups["d2"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var lastDay) ||
+            !int.TryParse(match.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var month))
+        {
+            return null;
+        }
+
+        var year = MatchedYear(match, defaultYear);
+        return TryMakeDate(year, month, firstDay, out var from) &&
+               TryMakeDate(year, month, lastDay, out var to) && from <= to
+            ? (from, to)
+            : null;
+    }
+
+    private static (DateOnly From, DateOnly To)? ParsePairRange(Match match, int defaultYear)
+    {
+        var from = ParseDateToken(match.Groups["from"].Value, defaultYear);
+        var to = ParseDateToken(match.Groups["to"].Value, defaultYear);
+        return from.HasValue && to.HasValue && from.Value <= to.Value ? (from.Value, to.Value) : null;
+    }
+
+    private static (DateOnly From, DateOnly To)? ParseMonthRange(Match match, int defaultYear, int? fallbackBelowYear = null)
+    {
+        if (!int.TryParse(match.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var month))
+        {
+            return null;
+        }
+
+        var year = MatchedYear(match, defaultYear);
+        if (year < fallbackBelowYear) year = defaultYear;
+        return TryMakeDate(year, month, 1, out var start)
+            ? (start, new DateOnly(year, month, DateTime.DaysInMonth(year, month)))
+            : null;
+    }
+
+    private static int MatchedYear(Match match, int defaultYear) =>
+        int.TryParse(match.Groups["y"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+            ? year
+            : defaultYear;
 
     private static DateOnly? ParseRelativeOrExplicitDate(string text, DateOnly today)
     {
@@ -591,6 +587,9 @@ public static partial class TransactionTextParser
 
     [GeneratedRegex(@"(?<!\p{L})tháng\s+(?<m>\d{1,2})(?:\s*[/\-]\s*(?<y>\d{4}))?(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExplicitMonthPattern();
+
+    [GeneratedRegex(@"tháng\s+(?<m>\d{1,2})(?:\s*(?:/|-|năm\s*)\s*(?<y>\d{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex BudgetMonthPattern();
 
     [GeneratedRegex(@"(?<!\d)(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CompactSameMonthRangePattern();

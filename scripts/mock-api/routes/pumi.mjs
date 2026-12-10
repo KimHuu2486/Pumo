@@ -29,6 +29,11 @@ const EXPENSE_KEYWORDS =
   /(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán|chuyển(?:\s+khoản)?)(?!\p{L})/iu;
 const INCOME_KEYWORDS =
   /(?<!\p{L})(?:thu|nhận|lương|thưởng|hoàn\s+tiền)(?!\p{L})/iu;
+const SOURCE_TYPE_ALIASES = new Map([
+  ['cash', ['tiền mặt', 'ví tiền mặt']],
+  ['bank', ['ngân hàng', 'ví ngân hàng', 'thẻ ngân hàng']],
+  ['ewallet', ['ví điện tử', 'tiền điện tử']],
+]);
 const INTERNAL_TRANSFER_PHRASE =
   /(?<!\p{L})chuyển(?:\s+(?:khoản|trả))?(?!\p{L}).*(?<!\p{L})từ\s+\S.+?\s+(?:sang|qua|vào)\s+\S/iu;
 const INTERNAL_TRANSFER_CLARIFY_MSG =
@@ -363,6 +368,44 @@ function parseDateTokenMock(token, defaultYear) {
   return makeIsoDate(year, month, day);
 }
 
+const COMPACT_DATE_RANGE =
+  /(?<!\d)(\d{1,2})\s*[–-]\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/;
+const PAIRED_DATE_RANGE =
+  /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/iu;
+
+/** Checks a historical date range, inclusive and bounded by the current business day.
+ * @param from Parsed start date or null.
+ * @param to Parsed end date or null.
+ * @param today Current business date.
+ * @returns Valid date range or null.
+ */
+function historicalDateRange(from, to, today) {
+  return from && to && from <= to && to <= today && from >= '1900-01-01'
+    ? { from, to }
+    : null;
+}
+
+/** Parses two days in the same explicit month. @param match Compact range regex match. @param today Current business date. @returns Valid date range or null. */
+function readCompactDateRange(match, today) {
+  const year = Number(match[4] ?? today.slice(0, 4));
+  const month = Number(match[3]);
+  return historicalDateRange(
+    makeIsoDate(year, month, Number(match[1])),
+    makeIsoDate(year, month, Number(match[2])),
+    today,
+  );
+}
+
+/** Parses two date tokens at the ends of one range. @param match Pair range regex match. @param today Current business date. @returns Valid date range or null. */
+function readPairedDateRange(match, today) {
+  const year = Number(today.slice(0, 4));
+  return historicalDateRange(
+    parseDateTokenMock(match[1], year),
+    parseDateTokenMock(match[2], year),
+    today,
+  );
+}
+
 /** Classifies explicit or relative date scope in a Vietnamese query.
  * @param text User query text.
  * @param today Current business date YYYY-MM-DD.
@@ -370,32 +413,16 @@ function parseDateTokenMock(token, defaultYear) {
  */
 function parseDateScopeMock(text, today) {
   const todayYear = Number(today.slice(0, 4));
-  const compactMatch =
-    /(?<!\d)(\d{1,2})\s*[–-]\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/.exec(
-      text,
-    );
+  const compactMatch = COMPACT_DATE_RANGE.exec(text);
   if (compactMatch) {
-    const year = compactMatch[4] ? Number(compactMatch[4]) : todayYear;
-    const month = Number(compactMatch[3]);
-    const from = makeIsoDate(year, month, Number(compactMatch[1]));
-    const to = makeIsoDate(year, month, Number(compactMatch[2]));
-    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
-      return { kind: 'valid', from, to };
-    }
-    return { kind: 'invalid' };
+    const range = readCompactDateRange(compactMatch, today);
+    return range ? { kind: 'valid', ...range } : { kind: 'invalid' };
   }
 
-  const pairMatch =
-    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/iu.exec(
-      text,
-    );
+  const pairMatch = PAIRED_DATE_RANGE.exec(text);
   if (pairMatch) {
-    const from = parseDateTokenMock(pairMatch[1], todayYear);
-    const to = parseDateTokenMock(pairMatch[2], todayYear);
-    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
-      return { kind: 'valid', from, to };
-    }
-    return { kind: 'invalid' };
+    const range = readPairedDateRange(pairMatch, today);
+    return range ? { kind: 'valid', ...range } : { kind: 'invalid' };
   }
 
   const fullMatch = /\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b/.exec(text);
@@ -469,28 +496,15 @@ function parseDateScopeMock(text, today) {
  */
 function extractDateRanges(text, today) {
   const ranges = [];
-  const todayYear = Number(today.slice(0, 4));
-  const compact =
-    /(?<!\d)(\d{1,2})\s*[–-]\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?!\d)/g;
-  for (const match of text.matchAll(compact)) {
-    const year = match[4] ? Number(match[4]) : todayYear;
-    const month = Number(match[3]);
-    const from = makeIsoDate(year, month, Number(match[1]));
-    const to = makeIsoDate(year, month, Number(match[2]));
-    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
-      ranges.push({ from, to });
-    }
+  for (const match of text.matchAll(new RegExp(COMPACT_DATE_RANGE, 'g'))) {
+    const range = readCompactDateRange(match, today);
+    if (range) ranges.push(range);
   }
   if (ranges.length > 0) return ranges;
 
-  const explicit =
-    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/giu;
-  for (const match of text.matchAll(explicit)) {
-    const from = parseDateTokenMock(match[1], todayYear);
-    const to = parseDateTokenMock(match[2], todayYear);
-    if (from && to && from <= to && to <= today && from >= '1900-01-01') {
-      ranges.push({ from, to });
-    }
+  for (const match of text.matchAll(new RegExp(PAIRED_DATE_RANGE, 'giu'))) {
+    const range = readPairedDateRange(match, today);
+    if (range) ranges.push(range);
   }
   if (ranges.length > 0) return ranges;
 
@@ -1778,34 +1792,16 @@ export async function handlePumiRoutes(store, req, res, url) {
           );
           if (exact.length > 0) {
             matchedSources = exact;
-          } else if (
-            explicitSourceHint === 'tiền mặt' ||
-            explicitSourceHint === 'ví tiền mặt'
-          ) {
-            matchedSources = manualSources.filter(
-              /** Cash wallet filter. @param w Wallet. @returns Match flag. */ (
-                w,
-              ) => w.sourceType === 'cash',
-            );
-          } else if (
-            explicitSourceHint === 'ngân hàng' ||
-            explicitSourceHint === 'ví ngân hàng' ||
-            explicitSourceHint === 'thẻ ngân hàng'
-          ) {
-            matchedSources = manualSources.filter(
-              /** Bank wallet filter. @param w Wallet. @returns Match flag. */ (
-                w,
-              ) => w.sourceType === 'bank',
-            );
-          } else if (
-            explicitSourceHint === 'ví điện tử' ||
-            explicitSourceHint === 'tiền điện tử'
-          ) {
-            matchedSources = manualSources.filter(
-              /** E-wallet filter. @param w Wallet. @returns Match flag. */ (
-                w,
-              ) => w.sourceType === 'ewallet',
-            );
+          } else {
+            for (const [type, names] of SOURCE_TYPE_ALIASES) {
+              if (names.includes(explicitSourceHint)) {
+                matchedSources = manualSources.filter(
+                  /** Keeps wallets of the matched type. @param wallet Source wallet. @returns Match flag. */
+                  (wallet) => wallet.sourceType === type,
+                );
+                break;
+              }
+            }
           }
         } else {
           for (const w of manualSources) {
