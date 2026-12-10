@@ -1,4 +1,5 @@
 // Purpose: Verify Identity OTP flows stay consistent under concurrent requests on real PostgreSQL.
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.Identity;
 using Xunit;
@@ -94,5 +95,29 @@ public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
         await using var check = services.CreateAsyncScope();
         await Assert.ThrowsAsync<IdentityRuleException>(() =>
             check.ServiceProvider.GetRequiredService<SessionService>().LoginAsync(email, Password, false, default));
+    }
+
+    /// <summary>Verifies 10 concurrent first Google sign-ins create one account and one known device without key conflicts.</summary>
+    [PostgresFact]
+    public async Task ConcurrentFirstGoogleSignIn_CreatesSingleAccountAndDevice()
+    {
+        const string email = "race-google@gmail.com";
+        var tasks = Enumerable.Range(0, Parallel).Select(_ => Task.Run(async () =>
+        {
+            await using var scope = services.CreateAsyncScope();
+            var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+            try { return (await sessions.LoginGoogleAsync("race-sub", email, "Race", true, "device-1", default), (Exception?)null); }
+            catch (Exception ex) { return (null, ex); }
+        }));
+        var outcomes = await Task.WhenAll(tasks);
+
+        Assert.DoesNotContain(outcomes, o => o.Item2 is not null);
+        Assert.Equal(Parallel, outcomes.Count(o => o.Item1 is not null));
+        Assert.Single(outcomes.Select(o => o.Item1!.AccountId).Distinct());
+
+        await using var check = services.CreateAsyncScope();
+        var db = check.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(1, await db.Accounts.CountAsync(a => a.Email == email));
+        Assert.Equal(1, await db.KnownDevices.CountAsync());
     }
 }
