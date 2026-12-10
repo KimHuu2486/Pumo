@@ -4,7 +4,7 @@ import {
   fetchNotificationPreferences,
   updateNotificationPreference,
 } from '../../app/adapters/http/notifications-api';
-import { apiMode } from '../../app/data/api-client';
+import { ApiError, apiMode } from '../../app/data/api-client';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState } from '../../app/models/index';
 import { WorkspaceContext } from '../../app/workspace-context';
@@ -25,7 +25,9 @@ export function NotificationsPage({
   onNavigate,
 }: Props): JSX.Element {
   const [error, setError] = useState('');
-  const token = useContext(WorkspaceContext)?.token ?? '';
+  const workspace = useContext(WorkspaceContext);
+  const token = workspace?.token ?? '';
+  const clearSession = workspace?.clearSession;
   const [preferences, setPreferences] = useState<
     { kind: string; emailEnabled: boolean }[]
   >([]);
@@ -47,19 +49,22 @@ export function NotificationsPage({
           /** Handles a rejected asynchronous operation. @param failure Error raised by the operation. @returns Recovery result, if any. */ (
             failure: unknown,
           ) => {
-            if (active)
+            if (failure instanceof ApiError && failure.status === 401) {
+              void clearSession?.(token);
+            } else if (active) {
               setError(
                 failure instanceof Error
                   ? failure.message
                   : 'Chưa tải được cài đặt email.',
               );
+            }
           },
         );
       return /** Runs the callback for the current operation. @returns No value. */ () => {
         active = false;
       };
     },
-    [token],
+    [token, clearSession],
   );
 
   /** Sets email.
@@ -84,6 +89,10 @@ export function NotificationsPage({
           ),
       );
     } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        await clearSession?.(token);
+        return;
+      }
       setError(
         failure instanceof Error
           ? failure.message
@@ -103,6 +112,10 @@ export function NotificationsPage({
     try {
       await dispatch(command);
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        await clearSession?.(token);
+        return;
+      }
       setError(
         caught instanceof Error
           ? caught.message

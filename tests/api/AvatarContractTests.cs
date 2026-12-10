@@ -94,6 +94,20 @@ public sealed class AvatarContractTests
             Assert.Equal(HttpStatusCode.UnsupportedMediaType, invalidResponse.StatusCode);
         }
 
+        using (var missingFile = new MultipartFormDataContent())
+        {
+            missingFile.Add(new StringContent("not a file"), "description");
+            using var response = await client.PutAsync("/api/v1/identity/profile/avatar", missingFile);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        using (var invalidBoundary = new StringContent("not multipart"))
+        {
+            invalidBoundary.Headers.ContentType = new MediaTypeHeaderValue("multipart/form-data");
+            using var response = await client.PutAsync("/api/v1/identity/profile/avatar", invalidBoundary);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
         var oversized = new byte[200 * 1024];
         oversized[0] = 0x89;
         oversized[1] = 0x50;

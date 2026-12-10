@@ -250,6 +250,7 @@ export function WorkspaceProvider({
     async (): Promise<void> => {
       const activeToken = snapshotRef.current.token;
       try {
+        mutationEpochRef.current += 1;
         const loaded = await gateway.load();
         publish(loaded);
         setStale(false);

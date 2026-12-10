@@ -21,7 +21,10 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
         string? Date,
         string? Merchant,
         bool? MultipleReceipts = null,
-        bool? Unreadable = null);
+        bool? Unreadable = null)
+    {
+        public bool HadInvalidAmount { get; init; }
+    }
 
     private sealed record RawAssistantIntent(
         string? Intent,
@@ -52,7 +55,7 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
         }
 
         var parsedDate = ParseReceiptDate(raw.Date);
-        if (raw.Unreadable == true || (raw.AmountVnd is null && parsedDate is null && raw.Merchant is null))
+        if (raw.Unreadable == true || (raw.AmountVnd is null && !raw.HadInvalidAmount && parsedDate is null && raw.Merchant is null))
         {
             throw new DraftRuleException("Không đọc được một hóa đơn rõ ràng. Vui lòng chọn ảnh rõ hơn hoặc nhập thủ công.");
         }
@@ -229,18 +232,13 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
             throw new HttpRequestException("Dịch vụ nhận diện Gemini trả kết quả không hợp lệ. Vui lòng thử lại.");
         }
 
-        if (raw.AmountVnd is <= 0 or > InputRules.MaxVnd)
+        var invalidAmount = raw.AmountVnd is <= 0 or > InputRules.MaxVnd;
+        return raw with
         {
-            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-        }
-
-        var merchant = string.IsNullOrWhiteSpace(raw.Merchant) ? null : raw.Merchant.Trim();
-        if (merchant?.Length > 200)
-        {
-            throw new DraftRuleException("Không đọc được kết quả nhận diện. Vui lòng thử lại.");
-        }
-
-        return raw with { Merchant = merchant };
+            AmountVnd = invalidAmount ? null : raw.AmountVnd,
+            Merchant = CapText(raw.Merchant, 200),
+            HadInvalidAmount = invalidAmount
+        };
     }
 
     private async Task<string> SendGeminiAsync(object request, CancellationToken ct)

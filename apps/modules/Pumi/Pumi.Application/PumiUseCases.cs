@@ -10,35 +10,53 @@ namespace Pumo.Pumi;
 
 internal static class PumiQuotaGate
 {
-    private const int StripeCount = 256;
-    private static readonly SemaphoreSlim[] Stripes = Enumerable.Range(0, StripeCount)
-        .Select(_ => new SemaphoreSlim(1, 1))
-        .ToArray();
-    private static readonly AsyncLocal<int?> HeldStripe = new();
+    private sealed class UserGate
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int References { get; set; }
+    }
+
+    private static readonly Lock RegistryLock = new();
+    private static readonly Dictionary<Guid, UserGate> Gates = [];
 
     public static async Task<T> RunSerializedAsync<T>(
         Guid userId,
         Func<CancellationToken, Task<T>> operation,
         CancellationToken ct)
     {
-        var stripeIndex = userId.GetHashCode() & (StripeCount - 1);
-        if (HeldStripe.Value == stripeIndex)
+        UserGate gate;
+        lock (RegistryLock)
         {
-            return await operation(ct);
+            if (!Gates.TryGetValue(userId, out gate!))
+            {
+                gate = new UserGate();
+                Gates.Add(userId, gate);
+            }
+            gate.References++;
         }
 
-        var gate = Stripes[stripeIndex];
-        await gate.WaitAsync(ct);
-        var previous = HeldStripe.Value;
-        HeldStripe.Value = stripeIndex;
         try
         {
-            return await operation(ct);
+            await gate.Semaphore.WaitAsync(ct);
+            try
+            {
+                return await operation(ct);
+            }
+            finally
+            {
+                gate.Semaphore.Release();
+            }
         }
         finally
         {
-            HeldStripe.Value = previous;
-            gate.Release();
+            lock (RegistryLock)
+            {
+                if (--gate.References == 0)
+                {
+                    Gates.Remove(userId);
+                    gate.Semaphore.Dispose();
+                }
+            }
         }
     }
 }
@@ -110,7 +128,7 @@ public sealed class DraftService(
         return input.Trim();
     }
 
-    internal async Task<DraftSummary?> CheckBeforeRecognizeAsync(
+    internal async Task<DraftSummary?> FindExistingRecognitionAsync(
         Guid userId,
         Guid requestId,
         string text,
@@ -142,6 +160,23 @@ public sealed class DraftService(
             }
 
             throw new DraftRuleException("Mã yêu cầu đã được dùng với nội dung khác.");
+        }
+
+        return null;
+    }
+
+    internal async Task<DraftSummary?> CheckBeforeRecognizeAsync(
+        Guid userId,
+        Guid requestId,
+        string text,
+        bool isReceipt,
+        CancellationToken ct,
+        string? rejectedFingerprint = null)
+    {
+        var existing = await FindExistingRecognitionAsync(userId, requestId, text, isReceipt, ct, rejectedFingerprint);
+        if (existing is not null)
+        {
+            return existing;
         }
 
         if (await CountTodayAsync(userId, ct) >= DailyQuota)
@@ -294,7 +329,7 @@ public sealed class DraftService(
         await store.SaveChangesAsync(ct);
     }
 
-    private async Task<Draft> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
+    internal async Task<Draft> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
         await store.FindDraftAsync(userId, id, ct)
         ?? throw new DraftRuleException("Không tìm thấy bản nháp.");
 
@@ -358,23 +393,28 @@ public sealed class DraftWorkflow(
         return RecognizeAsync(userId, requestId, fingerprint, ct, receipts, mime, bytes);
     }
 
-    public Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string text, CancellationToken ct = default,
+    public async Task<DraftSummary> RecognizeAsync(Guid userId, Guid requestId, string text, CancellationToken ct = default,
         IReceiptRecognizer? receipts = null, string? mime = null, byte[]? bytes = null)
     {
         var trimmed = DraftService.ValidateInput(requestId, text);
         var isReceipt = receipts is not null;
         var rejectedFingerprint = PumiEntityResolver.ComputeFingerprint($"rejected:{(isReceipt ? "receipt" : "text")}:{trimmed}");
 
-        return PumiQuotaGate.RunSerializedAsync(userId, async gateCt =>
+        if (await drafts.FindExistingRecognitionAsync(userId, requestId, trimmed, isReceipt, ct, rejectedFingerprint) is { } replay)
         {
-            if (!await ledgerQueries.HasManualWalletAsync(userId, gateCt))
-            {
-                throw new DraftRuleException("Cần tạo ví nguồn thủ công trước khi nhận diện giao dịch.");
-            }
+            return replay;
+        }
 
+        return await PumiQuotaGate.RunSerializedAsync(userId, async gateCt =>
+        {
             if (await drafts.CheckBeforeRecognizeAsync(userId, requestId, trimmed, isReceipt, gateCt, rejectedFingerprint) is { } existing)
             {
                 return existing;
+            }
+
+            if (!await ledgerQueries.HasManualWalletAsync(userId, gateCt))
+            {
+                throw new DraftRuleException("Cần tạo ví nguồn thủ công trước khi nhận diện giao dịch.");
             }
 
             // Execute external AI/NLP recognition outside PostgreSQL transactions and advisory locks.
@@ -420,6 +460,11 @@ public sealed class DraftWorkflow(
             return await unitOfWork.ExecuteInTransactionAsync(async token =>
             {
                 await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+                if (await drafts.FindExistingRecognitionAsync(userId, requestId, trimmed, isReceipt, token, rejectedFingerprint) is { } concurrentReplay)
+                {
+                    return concurrentReplay;
+                }
+
                 if (!await ledgerQueries.HasManualWalletAsync(userId, token))
                 {
                     throw new DraftRuleException("Cần tạo ví nguồn thủ công trước khi nhận diện giao dịch.");

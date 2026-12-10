@@ -1,5 +1,5 @@
 /** Purpose: Draw two-mode (period and date-range) cumulative cashflow charts with direct labels, interactive crosshair and accessible data table. */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, JSX, KeyboardEvent, PointerEvent } from 'react';
 import { addCalendarDays } from '../../app/domain/dates';
 import { formatAmountNumber, formatMoney } from '../../app/domain/money';
@@ -54,6 +54,30 @@ function diffDays(start: string, end: string): number {
   return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
 }
 
+/** Groups wide date ranges while preserving totals and the cumulative value at each bucket end.
+ * @param days Daily report intervals.
+ * @returns Daily, monthly or yearly chart intervals.
+ */
+function groupChartIntervals(days: Report['intervals']): Report['intervals'] {
+  if (days.length <= 366) return days;
+  const yearly = days.length > 366 * 15;
+  const groups: Report['intervals'] = [];
+  for (const day of days) {
+    const label = yearly ? day.from.slice(0, 4) : day.from.slice(0, 7);
+    const last = groups.at(-1);
+    if (last?.label === label) {
+      last.to = day.to;
+      last.income += day.income;
+      last.expense += day.expense;
+      last.cumulativeIncome = day.cumulativeIncome;
+      last.cumulativeExpense = day.cumulativeExpense;
+    } else {
+      groups.push({ ...day, label });
+    }
+  }
+  return groups;
+}
+
 /** Render cumulative income and expense series in period or custom date-range mode.
  * @param props Derived report, chart variant, optional period metadata and intro animation flag.
  * @returns Accessible SVG chart, floating tooltip and collapsible data table.
@@ -92,15 +116,27 @@ export function CashflowChart({
   );
 
   const isPeriod = variant === 'period' && Boolean(period);
-  const plotted =
-    isPeriod && period
-      ? report.intervals.filter(
-          /** Keep intervals up through today in period mode. @param item Daily report interval. @returns True when on or before today. */ (
-            item,
-          ) => item.from <= period.today,
-        )
-      : report.intervals;
-  const intervals = plotted.length > 0 ? plotted : report.intervals;
+  const [tableOpen, setTableOpen] = useState(false);
+  const today = isPeriod ? period?.today : undefined;
+  const intervals = useMemo(
+    /** Prepares a bounded series for drawing and inspection. @returns Chart intervals. */
+    () => {
+      const plotted = today
+        ? report.intervals.filter(
+            /** Clips the active period to today. @param item Daily data. @returns Whether the day is visible. */
+            (item) => item.from <= today,
+          )
+        : report.intervals;
+      return groupChartIntervals(
+        plotted.length > 0 ? plotted : report.intervals,
+      );
+    },
+    [report.intervals, today],
+  );
+  const grouped = intervals.some(
+    /** Detects multi-day intervals. @param item Chart data. @returns Whether a day has been grouped. */
+    (item) => item.from !== item.to,
+  );
   const lastIndex = intervals.length - 1;
   const activeIndex = Math.max(
     0,
@@ -241,7 +277,7 @@ export function CashflowChart({
         xTicks.push({
           key: `${item.from}-${idx}`,
           x: xAt(idx),
-          label: chartDate(item.from),
+          label: grouped ? item.label : chartDate(item.from),
         });
       }
     }
@@ -254,10 +290,12 @@ export function CashflowChart({
   const limitY = showLimit && period ? yAt(period.limitTotal) : null;
 
   const selectedDate = activeInterval
-    ? `Ngày ${chartDate(activeInterval.from, true)}`
+    ? grouped
+      ? activeInterval.label
+      : `Ngày ${chartDate(activeInterval.from, true)}`
     : '';
   const selectedSummary = activeInterval
-    ? `${selectedDate}; Thu ngày ${formatMoney(activeInterval.income)}; Chi ngày ${formatMoney(activeInterval.expense)}; Cộng dồn Thu ${formatMoney(activeInterval.cumulativeIncome)}; Chi ${formatMoney(activeInterval.cumulativeExpense)}`
+    ? `${selectedDate}; ${grouped ? 'Thu trong kỳ' : 'Thu ngày'} ${formatMoney(activeInterval.income)}; ${grouped ? 'Chi trong kỳ' : 'Chi ngày'} ${formatMoney(activeInterval.expense)}; Cộng dồn Thu ${formatMoney(activeInterval.cumulativeIncome)}; Chi ${formatMoney(activeInterval.cumulativeExpense)}`
     : 'Chưa có số liệu';
 
   /** Select the nearest plotted interval to the pointer horizontal position.
@@ -617,7 +655,7 @@ export function CashflowChart({
                     { '--c': 'var(--chart-series-income)' } as CSSProperties
                   }
                 />
-                Thu ngày
+                {grouped ? 'Thu trong kỳ' : 'Thu ngày'}
               </span>
               <span>{formatAmountNumber(activeInterval.income)}</span>
             </div>
@@ -629,7 +667,7 @@ export function CashflowChart({
                     { '--c': 'var(--chart-series-expense)' } as CSSProperties
                   }
                 />
-                Chi ngày
+                {grouped ? 'Chi trong kỳ' : 'Chi ngày'}
               </span>
               <span>{formatAmountNumber(activeInterval.expense)}</span>
             </div>
@@ -648,34 +686,42 @@ export function CashflowChart({
         {isInspecting ? selectedSummary : ''}
       </span>
 
-      <details className="cashflow-data">
+      <details
+        className="cashflow-data"
+        onToggle={
+          /** Tracks when chart rows should be mounted. @param event Details toggle. @returns No value. */
+          (event) => setTableOpen(event.currentTarget.open)
+        }
+      >
         <summary>Xem bảng số liệu</summary>
         <div className="cashflow-table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Ngày</th>
-                <th>Thu trong ngày</th>
-                <th>Chi trong ngày</th>
+                <th>{grouped ? 'Khoảng thời gian' : 'Ngày'}</th>
+                <th>{grouped ? 'Thu trong kỳ' : 'Thu trong ngày'}</th>
+                <th>{grouped ? 'Chi trong kỳ' : 'Chi trong ngày'}</th>
                 <th>Thu cộng dồn</th>
                 <th>Chi cộng dồn</th>
               </tr>
             </thead>
-            <tbody>
-              {intervals.map(
-                /** Render exact daily and cumulative figures for accessible inspection. @param interval Daily totals. @returns Table row. */ (
-                  interval,
-                ) => (
-                  <tr key={interval.from}>
-                    <td>{interval.label}</td>
-                    <td>{formatMoney(interval.income)}</td>
-                    <td>{formatMoney(interval.expense)}</td>
-                    <td>{formatMoney(interval.cumulativeIncome)}</td>
-                    <td>{formatMoney(interval.cumulativeExpense)}</td>
-                  </tr>
-                ),
-              )}
-            </tbody>
+            {tableOpen && (
+              <tbody>
+                {intervals.map(
+                  /** Render exact daily and cumulative figures for accessible inspection. @param interval Daily totals. @returns Table row. */ (
+                    interval,
+                  ) => (
+                    <tr key={interval.from}>
+                      <td>{interval.label}</td>
+                      <td>{formatMoney(interval.income)}</td>
+                      <td>{formatMoney(interval.expense)}</td>
+                      <td>{formatMoney(interval.cumulativeIncome)}</td>
+                      <td>{formatMoney(interval.cumulativeExpense)}</td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            )}
           </table>
         </div>
       </details>

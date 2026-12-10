@@ -314,7 +314,16 @@ export function TransactionHistory({
                             : purpose?.name ||
                               (transaction.classification === 'pending'
                                 ? 'Chờ phân loại'
-                                : 'Chưa phân loại');
+                                : transaction.type === 'income'
+                                  ? 'Khoản thu'
+                                  : 'Chưa phân loại');
+                        const transactionLabel =
+                          transaction.note ||
+                          (transaction.internal
+                            ? 'Chuyển tiền nội bộ'
+                            : transaction.type === 'income'
+                              ? 'Khoản thu'
+                              : 'Khoản chi');
                         const subText = [categoryLabel, sourceLabel]
                           .filter(Boolean)
                           .join(', ');
@@ -339,7 +348,7 @@ export function TransactionHistory({
                             key={transaction.id}
                             data-id={transaction.id}
                             onClick={openDetail}
-                            aria-label={`Chi tiết ${transaction.note || purpose?.name}, ${formatMoney(transaction.amount)}`}
+                            aria-label={`Chi tiết ${transaction.note || purpose?.name || transactionLabel}, ${formatMoney(transaction.amount)}`}
                           >
                             <span
                               className="history-row-icon"
@@ -348,14 +357,7 @@ export function TransactionHistory({
                               <Icon name={iconName} />
                             </span>
                             <span className="history-row-main">
-                              <strong>
-                                {transaction.note ||
-                                  (transaction.internal
-                                    ? 'Chuyển tiền nội bộ'
-                                    : transaction.type === 'income'
-                                      ? 'Khoản thu'
-                                      : 'Khoản chi')}
-                              </strong>
+                              <strong>{transactionLabel}</strong>
                               <small>{subText}</small>
                             </span>
                             <strong

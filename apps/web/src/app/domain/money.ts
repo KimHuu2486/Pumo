@@ -24,13 +24,15 @@ const wholeVndFormatter = new Intl.NumberFormat('vi-VN', {
   maximumFractionDigits: 0,
 });
 
+const currencyVndFormatter = new Intl.NumberFormat('vi-VN', {
+  style: 'currency',
+  currency: 'VND',
+  maximumFractionDigits: 0,
+});
+
 /** Format VND. @param value Integer amount. @returns Localized currency. */
 export function formatMoney(value: number): string {
-  return new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-    maximumFractionDigits: 0,
-  }).format(value);
+  return currencyVndFormatter.format(value);
 }
 
 /** Format a whole VND integer with Vietnamese grouping separators and no currency symbol.

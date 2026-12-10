@@ -209,6 +209,16 @@ internal sealed class PumiBudgetSuggestionHandler(
         IReadOnlyList<PeriodSummary> allPeriods,
         PeriodSummary? openPeriod)
     {
+        if (TransactionTextParser.ParseDateScope(text, today).Kind == DateScopeKind.Invalid)
+        {
+            return new BudgetPeriodResolution(
+                BudgetPeriodQueryStatus.NonOpenRange,
+                null,
+                null,
+                null,
+                "Khoảng ngày hoặc tháng yêu cầu không hợp lệ. Vui lòng chọn lại kỳ ngân sách.");
+        }
+
         if (lower.Contains("kỳ trước", StringComparison.Ordinal) ||
             lower.Contains("kì trước", StringComparison.Ordinal) ||
             lower.Contains("tháng trước", StringComparison.Ordinal))
@@ -243,24 +253,14 @@ internal sealed class PumiBudgetSuggestionHandler(
             reqFrom = ranges[0].From;
             reqTo = ranges[0].To;
         }
+        else if (TransactionTextParser.ParseExplicitBudgetMonth(lower, today) is { } month)
+        {
+            (reqFrom, reqTo) = month;
+        }
         else
         {
-            var monthMatch = PumiEntityResolver.MatchExplicitMonth(lower);
-            if (monthMatch.Success && int.TryParse(monthMatch.Groups[1].Value, out var month) && month is >= 1 and <= 12)
-            {
-                var year = monthMatch.Groups[2].Success &&
-                           int.TryParse(monthMatch.Groups[2].Value, out var explicitYear) &&
-                           explicitYear is >= 1900 and <= 9999
-                    ? explicitYear
-                    : today.Year;
-                reqFrom = new DateOnly(year, month, 1);
-                reqTo = reqFrom.Value.AddMonths(1).AddDays(-1);
-            }
-            else
-            {
-                reqFrom = intent.FirstFrom;
-                reqTo = intent.FirstTo;
-            }
+            reqFrom = intent.FirstFrom;
+            reqTo = intent.FirstTo;
         }
 
         if (!reqFrom.HasValue || !reqTo.HasValue)

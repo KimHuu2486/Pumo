@@ -36,10 +36,16 @@ async function queries({ page }: { page: Page }): Promise<void> {
     '200000',
   );
   expect((await readOwnerLedger(page)).allocations).toEqual(before.allocations);
+  const allocationHash = new URL(page.url()).hash;
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Hủy', exact: true })
     .click();
+  await expect(page).not.toHaveURL(/action=allocate/);
+  await page.goto(allocationHash);
+  await expect(page.getByLabel('Số tiền bổ sung', { exact: true })).toHaveValue(
+    '200000',
+  );
 }
 test(
   'U503 U504 U505 query, compare and suggest from the live ledger without automatic money writes',

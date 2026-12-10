@@ -6,6 +6,58 @@ import { PumiComparison } from './PumiComparison';
 import { PumiFactsCard } from './PumiFactsCard';
 import type { PumiComparisonState, PumiTurn } from './pumi-chat-context';
 
+export type PumiDraftTarget = 'sourceId' | 'purposeId' | 'goalId';
+
+interface CandidateOption {
+  id: string;
+  name: string;
+}
+
+interface PumiCandidateChipsProps {
+  options?: readonly CandidateOption[];
+  label: string;
+  selectedId?: string;
+  disabled: boolean;
+  onPick: (
+    option: CandidateOption,
+    options: readonly CandidateOption[],
+  ) => void;
+}
+
+/** Renders the available choices for one draft or clarification field. @param props Choice list and selection handler. @returns Choice buttons, or null for an empty list. */
+function PumiCandidateChips({
+  options,
+  label,
+  selectedId,
+  disabled,
+  onPick,
+}: PumiCandidateChipsProps): JSX.Element | null {
+  if (!options?.length) return null;
+  return (
+    <div className="phase2-actions">
+      {options.map(
+        /** Renders a Pumi candidate. @param option Available option. @returns Candidate button. */
+        (option) => (
+          <button
+            key={option.id}
+            type="button"
+            className={
+              selectedId === option.id ? 'button-primary' : 'button-secondary'
+            }
+            disabled={disabled}
+            onClick={
+              /** Chooses this option. @returns No value. */
+              () => onPick(option, options)
+            }
+          >
+            {label}: {option.name}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
 export interface PumiTurnCardProps {
   turn: PumiTurn;
   isExpired: boolean;
@@ -15,9 +67,11 @@ export interface PumiTurnCardProps {
   onRetry: (turn: PumiTurn) => void;
   onEditDraft: (turnId: string) => void;
   onCancelDraft: (turn: PumiTurn) => void;
-  onPickDraftSource: (turn: PumiTurn, sourceId: string) => void;
-  onPickDraftPurpose: (turn: PumiTurn, purposeId: string) => void;
-  onPickDraftGoal: (turn: PumiTurn, goalId: string) => void;
+  onPickDraftTarget: (
+    turn: PumiTurn,
+    field: PumiDraftTarget,
+    targetId: string,
+  ) => void;
   onPickClarifyCandidate: (
     prompt: string,
     candidates: string[],
@@ -51,9 +105,7 @@ export function PumiTurnCard({
   onRetry,
   onEditDraft,
   onCancelDraft,
-  onPickDraftSource,
-  onPickDraftPurpose,
-  onPickDraftGoal,
+  onPickDraftTarget,
   onPickClarifyCandidate,
   onComparisonChange,
   onUsageUpdate,
@@ -118,99 +170,49 @@ export function PumiTurnCard({
                       , {turn.result.draft.note}, {turn.result.draft.date}
                     </p>
                     {turn.status !== 'cancelled' &&
-                      turn.result.draft.candidateSources &&
-                      (turn.result.draft.candidateSources.length > 1 ||
-                        (!turn.result.draft.sourceId &&
-                          turn.result.draft.candidateSources.length > 0)) && (
-                        <div className="phase2-actions">
-                          {turn.result.draft.candidateSources.map(
-                            /** Renders one selectable wallet option for an ambiguous draft. @param option Wallet option. @returns Selection button. */ (
-                              option,
-                            ) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                className={
-                                  turn.result?.kind === 'draft' &&
-                                  turn.result.draft.sourceId === option.id
-                                    ? 'button-primary'
-                                    : 'button-secondary'
-                                }
-                                disabled={
-                                  turn.status !== 'ready' || busy || isExpired
-                                }
-                                onClick={
-                                  /** Picks the selected source wallet for this draft. @returns No value. */ () =>
-                                    onPickDraftSource(turn, option.id)
-                                }
-                              >
-                                Chọn ví: {option.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
-                    {turn.status !== 'cancelled' &&
-                      turn.result.draft.candidatePurposes &&
-                      turn.result.draft.candidatePurposes.length > 0 && (
-                        <div className="phase2-actions">
-                          {turn.result.draft.candidatePurposes.map(
-                            /** Renders one selectable purpose option for an ambiguous draft. @param option Purpose option. @returns Selection button. */ (
-                              option,
-                            ) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                className={
-                                  turn.result?.kind === 'draft' &&
-                                  turn.result.draft.purposeId === option.id
-                                    ? 'button-primary'
-                                    : 'button-secondary'
-                                }
-                                disabled={
-                                  turn.status !== 'ready' || busy || isExpired
-                                }
-                                onClick={
-                                  /** Picks the selected purpose wallet for this draft. @returns No value. */ () =>
-                                    onPickDraftPurpose(turn, option.id)
-                                }
-                              >
-                                Chọn mục đích: {option.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
-                    {turn.status !== 'cancelled' &&
-                      turn.result.draft.candidateGoals &&
-                      turn.result.draft.candidateGoals.length > 0 && (
-                        <div className="phase2-actions">
-                          {turn.result.draft.candidateGoals.map(
-                            /** Renders one selectable goal option for an ambiguous draft. @param option Goal option. @returns Selection button. */ (
-                              option,
-                            ) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                className={
-                                  turn.result?.kind === 'draft' &&
-                                  turn.result.draft.goalId === option.id
-                                    ? 'button-primary'
-                                    : 'button-secondary'
-                                }
-                                disabled={
-                                  turn.status !== 'ready' || busy || isExpired
-                                }
-                                onClick={
-                                  /** Picks the selected savings goal for this draft. @returns No value. */ () =>
-                                    onPickDraftGoal(turn, option.id)
-                                }
-                              >
-                                Chọn mục tiêu: {option.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
+                      (
+                        [
+                          [
+                            'Chọn ví',
+                            'sourceId',
+                            !turn.result.draft.sourceId ||
+                            (turn.result.draft.candidateSources?.length ?? 0) >
+                              1
+                              ? turn.result.draft.candidateSources
+                              : undefined,
+                            turn.result.draft.sourceId,
+                          ],
+                          [
+                            'Chọn mục đích',
+                            'purposeId',
+                            turn.result.draft.candidatePurposes,
+                            turn.result.draft.purposeId,
+                          ],
+                          [
+                            'Chọn mục tiêu',
+                            'goalId',
+                            turn.result.draft.candidateGoals,
+                            turn.result.draft.goalId,
+                          ],
+                        ] as const
+                      ).map(
+                        /** Renders the choice group for one draft field. @param group Candidate group details. @returns Field choices. */
+                        ([label, field, options, selectedId]) => (
+                          <PumiCandidateChips
+                            key={field}
+                            label={label}
+                            options={options}
+                            selectedId={selectedId}
+                            disabled={
+                              turn.status !== 'ready' || busy || isExpired
+                            }
+                            onPick={
+                              /** Updates the draft selection. @param option Selected candidate. @returns No value. */
+                              (option) =>
+                                onPickDraftTarget(turn, field, option.id)
+                            }
+                          />
+                        ),
                       )}
                     {turn.error && <p role="alert">{turn.error}</p>}
                     {turn.status === 'cancelled' ? (
@@ -312,108 +314,35 @@ export function PumiTurnCard({
                   )}
                 {turn.result.kind === 'clarify' && (
                   <>
-                    {turn.result.candidateWallets &&
-                      turn.result.candidateWallets.length > 0 && (
-                        <div className="phase2-actions">
-                          {turn.result.candidateWallets.map(
-                            /** Renders one wallet candidate chip for clarify turns. @param option Wallet option. @returns Candidate button. */ (
-                              option,
-                            ) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                className="button-secondary"
-                                disabled={busy}
-                                onClick={
-                                  /** Rewrites composer with chosen wallet name without sending. @returns Nothing. */ () =>
-                                    onPickClarifyCandidate(
-                                      turn.text,
-                                      (turn.result?.kind === 'clarify'
-                                        ? (turn.result.candidateWallets ?? [])
-                                        : []
-                                      ).map(
-                                        /** Extracts option name. @param item Option. @returns Name. */ (
-                                          item,
-                                        ) => item.name,
-                                      ),
-                                      option.name,
-                                    )
-                                }
-                              >
-                                Chọn ví: {option.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
-                    {turn.result.candidatePurposes &&
-                      turn.result.candidatePurposes.length > 0 && (
-                        <div className="phase2-actions">
-                          {turn.result.candidatePurposes.map(
-                            /** Renders one purpose candidate chip for clarify turns. @param option Purpose option. @returns Candidate button. */ (
-                              option,
-                            ) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                className="button-secondary"
-                                disabled={busy}
-                                onClick={
-                                  /** Rewrites composer with chosen purpose name without sending. @returns Nothing. */ () =>
-                                    onPickClarifyCandidate(
-                                      turn.text,
-                                      (turn.result?.kind === 'clarify'
-                                        ? (turn.result.candidatePurposes ?? [])
-                                        : []
-                                      ).map(
-                                        /** Extracts option name. @param item Option. @returns Name. */ (
-                                          item,
-                                        ) => item.name,
-                                      ),
-                                      option.name,
-                                    )
-                                }
-                              >
-                                Chọn mục đích: {option.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
-                    {turn.result.candidateGoals &&
-                      turn.result.candidateGoals.length > 0 && (
-                        <div className="phase2-actions">
-                          {turn.result.candidateGoals.map(
-                            /** Renders one goal candidate chip for clarify turns. @param option Goal option. @returns Candidate button. */ (
-                              option,
-                            ) => (
-                              <button
-                                key={option.id}
-                                type="button"
-                                className="button-secondary"
-                                disabled={busy}
-                                onClick={
-                                  /** Rewrites composer with chosen goal name without sending. @returns Nothing. */ () =>
-                                    onPickClarifyCandidate(
-                                      turn.text,
-                                      (turn.result?.kind === 'clarify'
-                                        ? (turn.result.candidateGoals ?? [])
-                                        : []
-                                      ).map(
-                                        /** Extracts option name. @param item Option. @returns Name. */ (
-                                          item,
-                                        ) => item.name,
-                                      ),
-                                      option.name,
-                                    )
-                                }
-                              >
-                                Chọn mục tiêu: {option.name}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      )}
+                    {(
+                      [
+                        ['Chọn ví', turn.result.candidateWallets],
+                        ['Chọn mục đích', turn.result.candidatePurposes],
+                        ['Chọn mục tiêu', turn.result.candidateGoals],
+                      ] as const
+                    ).map(
+                      /** Renders choices that can clarify the prompt. @param group Label and available choices. @returns Clarification choices. */
+                      ([label, options]) => (
+                        <PumiCandidateChips
+                          key={label}
+                          label={label}
+                          options={options}
+                          disabled={busy}
+                          onPick={
+                            /** Rewrites the prompt with the chosen candidate name. @param option Selected candidate. @param candidates Available candidates. @returns No value. */
+                            (option, candidates) =>
+                              onPickClarifyCandidate(
+                                turn.text,
+                                candidates.map(
+                                  /** Reads one candidate's display name. @param candidate Available candidate. @returns Display name. */
+                                  (candidate) => candidate.name,
+                                ),
+                                option.name,
+                              )
+                          }
+                        />
+                      ),
+                    )}
                     {onOpenManual && (
                       <button
                         className="button-secondary"

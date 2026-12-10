@@ -230,6 +230,235 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     },
   );
 
+  it.each([
+    ['50,000đ', 50_000],
+    ['1,250,000 vnd', 1_250_000],
+    ['1.500k', 1_500_000],
+  ] as const)(
+    'matches .NET transaction parsing for %s in the mock',
+    /** Verifies localized money, meal alias and natural date extraction. @param text Amount token. @param amountVnd Expected VND. @returns Promise settling after assertions. */ async (
+      text,
+      amountVnd,
+    ) => {
+      const gateway = createHttpWorkspaceGateway();
+      const {
+        snapshot: { token },
+      } = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const result = await queryPumiAssistant(
+        token,
+        crypto.randomUUID(),
+        `Chi ${text} cho ăn trưa hôm qua`,
+      );
+      expect(result.draft).toMatchObject({
+        amountVnd,
+        occurredDate: '2026-11-22',
+        purposeWalletId: SEED_IDS.purposeFood,
+      });
+      expect(result.draft?.note).not.toContain('hôm qua');
+    },
+  );
+
+  it.each([
+    ['Tổng thu chi ví Tiền mặt ngày 10/11/2026', 'Tiền mặt', '2026-11-10'],
+    [
+      'Tổng thu chi mục đích Ăn uống từ ngày 01/11 đến 10/11',
+      'Ăn uống',
+      '2026-11-01',
+    ],
+    ['Tổng thu chi từ 01/11 đến ngày 10/11', 'Tất cả ví', '2026-11-01'],
+  ])(
+    'matches .NET wallet and date scope for %s in the mock',
+    /** Checks historical query DTO scope and inclusive dates. @param text Natural language query. @param label Expected scope. @param from Start date. @returns Promise settling after assertions. */ async (
+      text,
+      label,
+      from,
+    ) => {
+      const gateway = createHttpWorkspaceGateway();
+      const {
+        snapshot: { token },
+      } = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const result = await queryPumiAssistant(token, crypto.randomUUID(), text);
+      expect(result.answer).toMatchObject({
+        scopeLabel: expect.stringContaining(label),
+        startOn: from,
+        endOnInclusive: '2026-11-10',
+      });
+    },
+  );
+
+  it('matches .NET with invalid budget dates and a single purpose balance in the mock', /** Checks date rejection, budget lines and purpose balance. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const balance = await queryPumiAssistant(
+      token,
+      crypto.randomUUID(),
+      'Ví mục đích Ăn uống còn bao nhiêu?',
+    );
+    expect(balance.answer?.wallets).toEqual([
+      expect.objectContaining({ walletKind: 'purpose', name: 'Ăn uống' }),
+    ]);
+    const source = await queryPumiAssistant(
+      token,
+      crypto.randomUUID(),
+      'Ví Tiền mặt còn bao nhiêu?',
+    );
+    expect(source.answer).toMatchObject({
+      startOn: null,
+      endOnInclusive: null,
+    });
+    for (const range of ['tháng 13', 'từ 20/11 đến 05/11']) {
+      const suggestion = await queryPumiAssistant(
+        token,
+        crypto.randomUUID(),
+        `Gợi ý ngân sách ${range} cho Ăn uống`,
+      );
+      expect(suggestion.message).toMatch(/không hợp lệ/);
+      expect(suggestion.suggestion).toMatchObject({
+        canApply: false,
+        lines: [],
+      });
+    }
+  });
+
+  it('rejects draft request IDs already used by an interaction without spending quota twice', /** Verifies cross-endpoint idempotency for OCR and NLP. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const requestId = crypto.randomUUID();
+    await queryPumiAssistant(token, requestId, 'Ví Tiền mặt còn bao nhiêu?');
+    await expect(
+      recognizePumiTextDraft(token, requestId, 'Chi 50k mua vé'),
+    ).rejects.toMatchObject({ status: 422 });
+    const receipt = await fetch('/api/v1/pumi/drafts/receipt', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        requestId,
+        mimeType: 'image/png',
+        image: 'iVBORw0KGgoB',
+      }),
+    });
+    expect(receipt.status).toBe(422);
+    expect(await fetchPumiDailyUsage(token)).toBe(1);
+  });
+
+  it('validates comparison scopes before spending quota in the mock', /** Exercises the date floor and unavailable source and purpose filters. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const range = {
+      firstFrom: '2026-11-01',
+      firstTo: '2026-11-10',
+      secondFrom: '2026-11-11',
+      secondTo: '2026-11-20',
+    };
+    for (const invalid of [
+      { firstFrom: '1899-12-31' },
+      { sourceWalletId: crypto.randomUUID() },
+      { purposeWalletId: crypto.randomUUID() },
+    ]) {
+      await expect(
+        comparePumiAssistant(token, crypto.randomUUID(), {
+          ...range,
+          ...invalid,
+        }),
+      ).rejects.toMatchObject({ status: 422 });
+    }
+    expect(await fetchPumiDailyUsage(token)).toBe(0);
+  });
+
+  it('replays the confirmation snapshot after the linked entry is soft-deleted in the mock', /** Checks safe replay across Vietnamese business-date conversion. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const draft = await recognizePumiTextDraft(
+      token,
+      crypto.randomUUID(),
+      'Thu 50k',
+    );
+    const body = {
+      sourceWalletId: SEED_IDS.walletCash,
+      purposeWalletId: null,
+      goalId: null,
+      isExpense: false,
+      amountVnd: 50_000,
+      occurredAt: '2026-11-22T19:00:00Z',
+      note: 'Thưởng',
+    };
+    const confirmed = await confirmPumiDraft(token, draft.id, body);
+    const deleted = await fetch(
+      `/api/v1/ledger/transactions/${confirmed.transactionId}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    expect(deleted.status).toBe(204);
+    expect(await confirmPumiDraft(token, draft.id, body)).toMatchObject({
+      transactionId: confirmed.transactionId,
+      occurredDate: '2026-11-23',
+    });
+    await expect(
+      confirmPumiDraft(token, draft.id, { ...body, amountVnd: 51_000 }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
   it('completes Wave 1: login, profile, 10 dashboard GETs, reload persistence, empty scenario and post-login retry isolation', /** Verifies AC-01, empty state, and post-login retry without duplicate POST /login. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();
@@ -1695,7 +1924,9 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     );
     expect(draft1.amountVnd).toBe(45_000);
     expect(draft1.isExpense).toBe(true);
-    expect((await fetchPumiDraft(token, draft1.id)).id).toBe(draft1.id);
+    const loadedDraft = await fetchPumiDraft(token, draft1.id);
+    expect(loadedDraft.id).toBe(draft1.id);
+    expect(loadedDraft.missingFields).toContain('ví nguồn');
 
     const confirmedDraft = await confirmPumiDraft(token, draft1.id, {
       sourceWalletId: SEED_IDS.walletCash,

@@ -119,7 +119,10 @@ export function CameraCapture({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const initialPromiseConsumedRef = useRef(false);
+  const claimedInitialPromise = useRef<Promise<MediaStream> | undefined>(
+    undefined,
+  );
+  const callbacks = useRef({ onClose, onError });
   const mountedRef = useRef(true);
   const reqIdRef = useRef(0);
   const captureSeqRef = useRef(0);
@@ -227,6 +230,14 @@ export function CameraCapture({
     [],
   );
 
+  useEffect(
+    /** Tracks the latest camera callbacks without restarting the stream. @returns No value. */
+    () => {
+      callbacks.current = { onClose, onError };
+    },
+    [onClose, onError],
+  );
+
   const startCamera = useCallback(
     /** Opens a rear-facing camera stream, optionally targeting a specific deviceId, and prefers the primary main lens. @param preferredDeviceId Optional exact videoinput deviceId. @param autoPickMain Whether to enumerate devices and switch to the primary back camera on initial open. @returns Promise settling when the camera is ready or fails cleanly. */ async (
       preferredDeviceId?: string,
@@ -238,8 +249,11 @@ export function CameraCapture({
       setStage('loading');
 
       if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-        onError?.('unavailable', 'Camera không khả dụng. Chuyển sang tải ảnh.');
-        onClose();
+        callbacks.current.onError?.(
+          'unavailable',
+          'Camera không khả dụng. Chuyển sang tải ảnh.',
+        );
+        callbacks.current.onClose();
         return;
       }
 
@@ -256,30 +270,23 @@ export function CameraCapture({
           };
 
       try {
-        const useInitial =
+        const pendingInitialStream =
           !preferredDeviceId &&
           autoPickMain &&
-          Boolean(initialStreamPromise) &&
-          !initialPromiseConsumedRef.current;
-        let stream =
-          useInitial && initialStreamPromise
-            ? await initialStreamPromise
-            : await navigator.mediaDevices.getUserMedia({
-                video: videoConstraint,
-                audio: false,
-              });
-        if (!mountedRef.current) {
+          initialStreamPromise !== claimedInitialPromise.current
+            ? initialStreamPromise
+            : undefined;
+        if (pendingInitialStream)
+          claimedInitialPromise.current = pendingInitialStream;
+        let stream = pendingInitialStream
+          ? await pendingInitialStream
+          : await navigator.mediaDevices.getUserMedia({
+              video: videoConstraint,
+              audio: false,
+            });
+        if (!mountedRef.current || reqId !== reqIdRef.current) {
           stopMediaStreamOnce(stream);
           return;
-        }
-        if (reqId !== reqIdRef.current) {
-          if (!useInitial) {
-            stopMediaStreamOnce(stream);
-          }
-          return;
-        }
-        if (useInitial) {
-          initialPromiseConsumedRef.current = true;
         }
 
         if (
@@ -290,9 +297,7 @@ export function CameraCapture({
           try {
             const rawDevices = await navigator.mediaDevices.enumerateDevices();
             if (!mountedRef.current || reqId !== reqIdRef.current) {
-              for (const track of stream.getTracks()) {
-                track.stop();
-              }
+              stopMediaStreamOnce(stream);
               return;
             }
             const candidates: CameraDeviceCandidate[] = rawDevices
@@ -332,9 +337,7 @@ export function CameraCapture({
               ? readTrackSettings(currentTrack).deviceId
               : undefined;
             if (mainId && mainId !== currentId) {
-              for (const track of stream.getTracks()) {
-                track.stop();
-              }
+              stopMediaStreamOnce(stream);
               stream = await navigator.mediaDevices.getUserMedia({
                 video: {
                   deviceId: { exact: mainId },
@@ -344,9 +347,7 @@ export function CameraCapture({
                 audio: false,
               });
               if (!mountedRef.current || reqId !== reqIdRef.current) {
-                for (const track of stream.getTracks()) {
-                  track.stop();
-                }
+                stopMediaStreamOnce(stream);
                 return;
               }
             }
@@ -373,18 +374,14 @@ export function CameraCapture({
         const message = isDenied
           ? 'Chưa được cấp quyền camera. Thử lại hoặc tải ảnh.'
           : 'Camera không khả dụng. Chuyển sang tải ảnh.';
-        onError?.(isDenied ? 'denied' : 'unavailable', message);
-        onClose();
+        callbacks.current.onError?.(
+          isDenied ? 'denied' : 'unavailable',
+          message,
+        );
+        callbacks.current.onClose();
       }
     },
-    [
-      applyTrackDefaults,
-      attachStream,
-      initialStreamPromise,
-      onClose,
-      onError,
-      stopStream,
-    ],
+    [applyTrackDefaults, attachStream, initialStreamPromise, stopStream],
   );
 
   useEffect(
@@ -402,11 +399,17 @@ export function CameraCapture({
         }
       }
 
-      if (!streamRef.current) {
-        void startCamera(undefined, true);
-      }
+      let disposed = false;
+      queueMicrotask(
+        /** Starts only the final mounted effect when React probes cleanup in StrictMode. @returns No value. */
+        () => {
+          if (!disposed && !streamRef.current)
+            void startCamera(undefined, true);
+        },
+      );
 
       return /** Releases scroll lock, camera streams and preview object URLs on unmount. @returns Nothing. */ () => {
+        disposed = true;
         mountedRef.current = false;
         reqIdRef.current += 1;
         captureSeqRef.current += 1;

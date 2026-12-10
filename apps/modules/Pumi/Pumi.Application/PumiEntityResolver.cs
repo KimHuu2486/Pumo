@@ -46,22 +46,27 @@ internal static partial class PumiEntityResolver
             : candidate;
     }
 
-    internal static List<WalletSummary> MatchSourcesExactOrType(IReadOnlyList<WalletSummary> wallets, string? explicitHint)
-    {
-        if (string.IsNullOrWhiteSpace(explicitHint)) return [];
-        var lower = Normalize(explicitHint);
-        var exact = wallets.Where(w => Normalize(w.Name) == lower).ToList();
-        if (exact.Count > 0) return exact;
+    private enum SourceAliasMatch { Exact, WholePhrase, Substring }
 
-        if (lower is "tiền mặt" or "ví tiền mặt")
-            return wallets.Where(w => w.SourceType == "cash").ToList();
-        if (lower is "ngân hàng" or "ví ngân hàng" or "thẻ ngân hàng")
-            return wallets.Where(w => w.SourceType == "bank").ToList();
-        if (lower is "ví điện tử" or "tiền điện tử")
-            return wallets.Where(w => w.SourceType == "ewallet").ToList();
+    private sealed record SourceAlias(string SourceType, string[] Names);
 
-        return [];
-    }
+    private static readonly SourceAlias[] SourceAliases =
+    [
+        new("cash", ["tiền mặt", "ví tiền mặt"]),
+        new("bank", ["ngân hàng", "ví ngân hàng", "thẻ ngân hàng"]),
+        new("ewallet", ["ví điện tử", "tiền điện tử"])
+    ];
+
+    private static SourceAlias? MatchSourceAlias(string text, SourceAliasMatch mode) =>
+        SourceAliases.FirstOrDefault(alias => mode switch
+        {
+            SourceAliasMatch.Exact => alias.Names.Contains(text, StringComparer.Ordinal),
+            SourceAliasMatch.WholePhrase => ContainsWholePhrase(text, alias.Names[0]),
+            _ => text.Contains(alias.Names[0], StringComparison.Ordinal)
+        });
+
+    internal static List<WalletSummary> MatchSourcesExactOrType(IReadOnlyList<WalletSummary> wallets, string? explicitHint) =>
+        MatchSourcesByHint(wallets, explicitHint, allowNameFragment: false);
 
     internal static List<WalletSummary> MatchSourcesWholePhraseInText(IReadOnlyList<WalletSummary> wallets, string lowerText)
     {
@@ -74,14 +79,9 @@ internal static partial class PumiEntityResolver
             return byName.Where(w => Normalize(w.Name).Length == maxLen).ToList();
         }
 
-        if (ContainsWholePhrase(lowerText, "tiền mặt"))
-            return wallets.Where(w => w.SourceType == "cash").ToList();
-        if (ContainsWholePhrase(lowerText, "ngân hàng"))
-            return wallets.Where(w => w.SourceType == "bank").ToList();
-        if (ContainsWholePhrase(lowerText, "ví điện tử"))
-            return wallets.Where(w => w.SourceType == "ewallet").ToList();
-
-        return [];
+        return MatchSourceAlias(lowerText, SourceAliasMatch.WholePhrase) is { } alias
+            ? wallets.Where(w => w.SourceType == alias.SourceType).ToList()
+            : [];
     }
 
     internal static (PurposeSummary? Purpose, GoalSummary? Goal, bool AmbiguousOrUnmatched) ResolveTransactionTarget(
@@ -97,6 +97,12 @@ internal static partial class PumiEntityResolver
             var hint = Normalize(explicitTargetHint);
             var exactGoals = activeGoals.Where(g => Normalize(g.Name) == hint).ToList();
             var exactPurposes = activePurposes.Where(p => Normalize(p.Name) == hint).ToList();
+
+            if (exactGoals.Count == 0 && exactPurposes.Count == 0 && !prefersGoal &&
+                !ContainsWholePhrase(hint, "ăn uống") && MealAliasPattern().IsMatch(hint))
+            {
+                exactPurposes = activePurposes.Where(p => Normalize(p.Name) == "ăn uống").ToList();
+            }
 
             if (prefersGoal && exactGoals.Count > 0)
             {
@@ -189,20 +195,7 @@ internal static partial class PumiEntityResolver
             return exact.Length == 1 ? exact[0].Name : lower;
         }
 
-        if (lower.Contains("tiền mặt", StringComparison.Ordinal)) return "tiền mặt";
-        if (lower.Contains("ngân hàng", StringComparison.Ordinal)) return "ngân hàng";
-        if (lower.Contains("ví điện tử", StringComparison.Ordinal)) return "ví điện tử";
-        return null;
-    }
-
-    internal static string? MatchTargetHintToken(string lower, PurposeSummary[] purposes, GoalSummary[] goals)
-    {
-        var purpose = purposes.FirstOrDefault(p => lower.Contains(Normalize(p.Name), StringComparison.Ordinal));
-        if (purpose is not null) return purpose.Name;
-        var goal = goals.FirstOrDefault(g => lower.Contains(Normalize(g.Name), StringComparison.Ordinal));
-        if (goal is not null) return goal.Name;
-        if (MealAliasPattern().IsMatch(lower)) return "ăn uống";
-        return null;
+        return MatchSourceAlias(lower, SourceAliasMatch.Substring)?.Names[0];
     }
 
     internal static List<WalletSummary> MatchSources(IReadOnlyList<WalletSummary> wallets, string? hint)
@@ -214,31 +207,29 @@ internal static partial class PumiEntityResolver
             Normalize(w.Name).Contains(lower, StringComparison.Ordinal)).ToList();
         if (byName.Count > 0) return byName;
 
-        if (lower.Contains("tiền mặt", StringComparison.Ordinal))
-            return wallets.Where(w => w.SourceType == "cash").ToList();
-        if (lower.Contains("ngân hàng", StringComparison.Ordinal))
-            return wallets.Where(w => w.SourceType == "bank").ToList();
-        if (lower.Contains("ví điện tử", StringComparison.Ordinal))
-            return wallets.Where(w => w.SourceType == "ewallet").ToList();
-
-        return [];
+        return MatchSourceAlias(lower, SourceAliasMatch.Substring) is { } alias
+            ? wallets.Where(w => w.SourceType == alias.SourceType).ToList()
+            : [];
     }
 
-    internal static List<WalletSummary> MatchSourcesByHint(IReadOnlyList<WalletSummary> wallets, string? explicitHint)
+    internal static List<WalletSummary> MatchSourcesByHint(
+        IReadOnlyList<WalletSummary> wallets,
+        string? explicitHint,
+        bool allowNameFragment = true)
     {
         if (string.IsNullOrWhiteSpace(explicitHint)) return [];
         var lower = Normalize(explicitHint);
         var exact = wallets.Where(w => Normalize(w.Name) == lower).ToList();
         if (exact.Count > 0) return exact;
 
-        if (lower is "tiền mặt" or "ví tiền mặt")
-            return wallets.Where(w => w.SourceType == "cash").ToList();
-        if (lower is "ngân hàng" or "ví ngân hàng" or "thẻ ngân hàng")
-            return wallets.Where(w => w.SourceType == "bank").ToList();
-        if (lower is "ví điện tử" or "tiền điện tử")
-            return wallets.Where(w => w.SourceType == "ewallet").ToList();
+        if (MatchSourceAlias(lower, SourceAliasMatch.Exact) is { } alias)
+        {
+            return wallets.Where(w => w.SourceType == alias.SourceType).ToList();
+        }
 
-        return wallets.Where(w => ContainsWholePhrase(Normalize(w.Name), lower)).ToList();
+        return allowNameFragment
+            ? wallets.Where(w => ContainsWholePhrase(Normalize(w.Name), lower)).ToList()
+            : [];
     }
 
     internal static List<PurposeSummary> MatchPurposes(IReadOnlyList<PurposeSummary> purposes, string? hint)
@@ -390,7 +381,7 @@ internal static partial class PumiEntityResolver
     internal static string? ExtractRequestedBudgetTarget(string lower)
     {
         var cleaned = BudgetPrefixStripPattern().Replace(lower, " ");
-        cleaned = ExplicitMonthPattern().Replace(cleaned, " ");
+        cleaned = TransactionTextParser.StripExplicitBudgetMonth(cleaned);
         cleaned = BudgetPeriodWordsStripPattern().Replace(cleaned, " ");
         cleaned = WhitespaceRegex().Replace(cleaned, " ").Trim(' ', ',', '.', '?', ':');
         if (string.IsNullOrWhiteSpace(cleaned) || GenericBudgetTargetPattern().IsMatch(cleaned))
@@ -404,8 +395,6 @@ internal static partial class PumiEntityResolver
     internal static bool IsAllWalletsPhrase(string lower) => AllWalletsPhrasePattern().IsMatch(lower);
     internal static bool IsAllPurposesPhrase(string lower) => AllPurposesPhrasePattern().IsMatch(lower);
     internal static bool HasExplicitSourceKeyword(string lower) => ExplicitSourceKeywordPattern().IsMatch(lower);
-    internal static Match MatchExplicitMonth(string lower) => ExplicitMonthPattern().Match(lower);
-
     private const int RegexTimeoutMs = 250;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(RegexTimeoutMs);
 
@@ -443,17 +432,14 @@ internal static partial class PumiEntityResolver
     [GeneratedRegex(@"(?:tất\s*cả|các|toàn\s*bộ|mọi|từng)\s+ví|ví\s+nào|toàn\s+bộ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex AllWalletsPhrasePattern();
 
-    [GeneratedRegex(@"(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(?!còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(?!mục\s+đích|mục\s+tiêu|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|ngày\s|từ\s+ngày|vào\s+ngày|trong\s+ngày|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex SpecificWalletQueryPattern();
 
-    [GeneratedRegex(@"(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(?!còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=từ\s+ví|ví\s+nguồn|theo\s+ví|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(?!còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=từ\s+ví|ví\s+nguồn|theo\s+ví|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|ngày\s|từ\s+ngày|vào\s+ngày|trong\s+ngày|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex SpecificPurposeQueryPattern();
 
     [GeneratedRegex(@"^(?:nào|của\s*(?:tôi|mình|em)|hiện\s*tại|nguồn|mục\s*đích|này|đó)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex GenericWalletNounPattern();
-
-    [GeneratedRegex(@"tháng\s+(\d{1,2})(?:\s*(?:/|-|năm\s*)\s*(\d{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
-    private static partial Regex ExplicitMonthPattern();
 
     [GeneratedRegex(@"(?:gợi\s*ý|đề\s*xuất|điều\s*chỉnh|cân\s*đối|ngân\s*sách|phân\s*bổ|cho|vào|ví\s+mục\s+đích|mục\s+đích)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex BudgetPrefixStripPattern();

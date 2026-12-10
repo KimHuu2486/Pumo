@@ -1,13 +1,7 @@
 /** Purpose: Render date-scoped financial reports, interactive summary KPIs and history drill-down. */
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  type ApiSpendingGroupDto,
-  LEDGER_RECENT_ENTRIES_CAP,
-  fetchLedgerReport,
-} from '../../app/adapters/http/ledger-api';
-import { ApiError, apiMode } from '../../app/data/api-client';
-import { addCalendarDays, getLatestReportDate } from '../../app/domain/dates';
+import { getLatestReportDate } from '../../app/domain/dates';
 import {
   formatDate,
   getDefaultReportRange,
@@ -16,7 +10,6 @@ import {
 } from '../../app/domain/prototype-selectors';
 import { navigate } from '../../app/hash-router';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
-import { WorkspaceContext } from '../../app/workspace-context';
 import { Icon } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
@@ -27,6 +20,7 @@ import {
 } from './ExpenseBreakdown';
 import { ReportComparison } from './ReportComparison';
 import { ReportRangeDialog } from './ReportRangeDialog';
+import { useServerReport } from './use-server-report';
 
 interface ReportsProps {
   phase2?: boolean;
@@ -43,14 +37,7 @@ export function ReportsPage({
   query,
   phase2 = false,
 }: ReportsProps): JSX.Element {
-  const workspace = useContext(WorkspaceContext);
-  const token = workspace?.token ?? '';
-  const clearSession = workspace?.clearSession;
   const [rangeOpen, setRangeOpen] = useState(false);
-  const [serverGroups, setServerGroups] = useState<{
-    key: string;
-    groups: ApiSpendingGroupDto[] | null;
-  } | null>(null);
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
   let to = query.get('to') ?? defaults.to;
@@ -63,68 +50,16 @@ export function ReportsPage({
     from = defaults.from;
     to = defaults.to;
   }
-  const hitEntryCap =
-    apiMode &&
-    'goals' in state &&
-    (state.hitEntryCap === true ||
-      state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP);
-  const requestKey = `${from}:${to}`;
-  const matchedServer = serverGroups?.key === requestKey ? serverGroups : null;
-  const activeGroups = matchedServer?.groups ?? null;
-  const loadingServer = hitEntryCap && !!token && !matchedServer;
-
-  useEffect(
-    /** Fetches exact server-side totals whenever local transactions hit the 5,000-entry pagination cap.
-     * @returns Cleanup callback cancelling stale responses.
-     */
-    () => {
-      if (!hitEntryCap || !token) {
-        return;
-      }
-      let cancelled = false;
-      fetchLedgerReport(token, from, addCalendarDays(to, 1))
-        .then(
-          /** Applies server-aggregated groups when the effect is still active.
-           * @param groups Server report groups.
-           * @returns No value.
-           */
-          (groups) => {
-            if (!cancelled) {
-              setServerGroups({ key: requestKey, groups });
-            }
-          },
-        )
-        .catch(
-          /** Invalidates session on 401 or keeps local fallback totals when the server report request fails.
-           * @param failure Error raised by the report request.
-           * @returns No value.
-           */
-          (failure: unknown) => {
-            if (failure instanceof ApiError && failure.status === 401) {
-              void clearSession?.(token);
-              return;
-            }
-            if (!cancelled) {
-              setServerGroups({ key: requestKey, groups: null });
-            }
-          },
-        );
-      return /** Marks the in-flight server report request as cancelled. @returns No value. */ () => {
-        cancelled = true;
-      };
-    },
-    [
-      hitEntryCap,
-      token,
-      clearSession,
-      from,
-      to,
-      requestKey,
-      state.transactions,
-    ],
+  const { hitEntryCap, activeGroups, loadingServer } = useServerReport(
+    state,
+    from,
+    to,
   );
-
-  const localReport = getReport(state, { from, to });
+  const localReport = useMemo(
+    /** Calculates daily chart data for the selected range. @returns Report snapshot. */
+    () => getReport(state, { from, to }),
+    [state, from, to],
+  );
   const report = useMemo(
     /** Overlays exact server-aggregated totals and breakdown when local transactions reach the 5,000-entry cap.
      * @returns Derived report view model.

@@ -72,6 +72,27 @@ test.describe('multi-tab session sync', /** Groups two-tab session tests that sh
   });
 });
 
+for (const [route, endpoint] of [
+  ['account', '/api/v1/identity/sessions'],
+  ['notifications', '/api/v1/notifications/preferences'],
+]) {
+  test(`R2-WEB-08: a 401 in ${route} invalidates the active session`, /** Verifies page-specific 401 handling. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+    await expect(page).toHaveURL(/#\/overview/);
+    await setMockFaults({
+      method: 'GET',
+      path: endpoint!,
+      status: 401,
+      remaining: 1,
+    });
+    await page.goto(`#/${route}`);
+    await expect(page).toHaveURL(/#\/login/);
+  });
+}
+
 test('PostWriteRefreshError: a saved expense whose refresh fails shows the reload banner, and reloading does not send the write again', /** Verifies the partial-success banner after a write and that reloading re-reads data without resending the mutation. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
   page,
 }) => {

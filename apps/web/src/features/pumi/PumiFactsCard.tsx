@@ -24,14 +24,20 @@ export function PumiFactsCard({
         <dl className="pumi-facts" aria-label="Dữ kiện tài chính">
           <dt>Phạm vi</dt>
           <dd>{answerFacts.scopeLabel}</dd>
-          {answerFacts.startOn && answerFacts.endOnInclusive && (
-            <>
-              <dt>Kỳ thống kê</dt>
-              <dd>
-                {answerFacts.startOn} → {answerFacts.endOnInclusive}
-              </dd>
-            </>
-          )}
+          {answerFacts.startOn &&
+            answerFacts.endOnInclusive &&
+            (answerFacts.wallets.length === 0 ||
+              answerFacts.wallets.some(
+                /** Keeps period labels for scoped purpose balances. @param wallet Wallet result. @returns Whether it is a purpose. */
+                (wallet) => wallet.walletKind === 'purpose',
+              )) && (
+              <>
+                <dt>Kỳ thống kê</dt>
+                <dd>
+                  {answerFacts.startOn} → {answerFacts.endOnInclusive}
+                </dd>
+              </>
+            )}
           {answerFacts.totalIncomeVnd !== null &&
             answerFacts.totalIncomeVnd !== undefined && (
               <>

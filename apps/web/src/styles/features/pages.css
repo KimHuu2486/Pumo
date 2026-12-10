@@ -148,3 +148,16 @@ div.empty-notice p {
   gap: 8px;
   padding-inline: 4px;
 }
+
+@media (max-width: 767px) {
+  .account-profile-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.phase2-email-preference {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.5rem;
+}

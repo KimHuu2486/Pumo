@@ -4,7 +4,31 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0;
+  height: calc(
+    var(--pumi-viewport-height, 100dvh) - var(--header-height) - 38px
+  );
   min-height: calc(var(--pumi-viewport-height, 100dvh) - 112px);
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .pumi-page.pumi-chat {
+    height: calc(
+      var(--pumi-viewport-height, 100dvh) - var(--header-height) - 40px
+    );
+  }
+}
+
+@media (max-width: 767px) {
+  .pumi-page.pumi-chat {
+    height: calc(
+      var(--pumi-viewport-height, 100dvh) - 148px -
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+
+.pumi-chat > .feature-page-header {
+  flex-shrink: 0;
 }
 
 .pumi-column {
@@ -30,6 +54,12 @@
 }
 
 .pumi-thread {
+  position: relative;
+  width: min(100%, 880px);
+  margin-inline: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  scroll-padding-bottom: 16px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -121,6 +151,7 @@
 }
 
 .pumi-message {
+  overflow-wrap: anywhere;
   max-width: 84%;
   animation: pumi-msg-in 260ms var(--ease-out) both;
 }
@@ -144,6 +175,7 @@
 }
 
 .pumi-message--assistant {
+  border-bottom-left-radius: var(--radius-chip);
   align-self: flex-start;
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr);
@@ -219,6 +251,7 @@
 }
 
 .pumi-draft {
+  margin-top: 12px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--paper);
@@ -267,6 +300,9 @@
 
 /* ---------- Sticky bottom composer ---------- */
 .pumi-composer {
+  flex-shrink: 0;
+  width: min(100%, 880px);
+  margin-inline: auto;
   position: sticky;
   bottom: 16px;
   /* Tall attachments scroll inside; the empty composer must never be cut by the old percentage cap. */
@@ -289,6 +325,12 @@
   width: auto;
 }
 
+.pumi-composer > .phase2-card {
+  max-height: 32dvh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+
 .pumi-composer:focus-within {
   border-color: var(--ring);
 }
@@ -299,6 +341,7 @@
 }
 
 .pumi-composer textarea {
+  border-radius: 0;
   width: 100%;
   min-height: 44px;
   max-height: 140px;
@@ -318,12 +361,15 @@
 }
 
 .pumi-composer-actions {
+  margin-top: 8px;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
 .pumi-attachment-button {
+  flex: 0 0 44px;
+  justify-content: center;
   display: inline-grid;
   place-items: center;
   width: 36px;
