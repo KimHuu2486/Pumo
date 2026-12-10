@@ -42,6 +42,21 @@ export function getLedgerBudget(
       tx.occurredAt.slice(0, 10) <= period.end
     )
       spent += tx.amount;
+  if (apiMode && (period.closed || state.hitEntryCap)) {
+    const bundle = state.periodBundles?.find(
+      /** Matches the server summary to this period. @param item Complete period summary. @returns Whether it matches. */
+      (item) => item.periodId === periodId,
+    );
+    if (bundle) {
+      const line = bundle.lines.find(
+        /** Matches the purpose budget line. @param item Server budget line. @returns Whether it matches. */
+        (item) => item.purposeId === purposeId,
+      );
+      if (line) {
+        spent += line.truncatedSpentVnd;
+      }
+    }
+  }
   const ratio = limit > 0 ? spent / limit : null;
   const status =
     ratio === null

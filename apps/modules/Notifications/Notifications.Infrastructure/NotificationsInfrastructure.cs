@@ -1,4 +1,5 @@
 // Purpose: Implement EF Core persistence, Brevo HTTPS email adapter, background workers and DI wiring for Notifications.
+using System.Linq.Expressions;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mail;
@@ -33,6 +34,9 @@ public sealed class NotificationsDbContext(
         var notification = modelBuilder.Entity<Notification>().ToTable("notifications");
         notification.HasIndex(x => new { x.UserId, x.DeduplicationKey }).IsUnique();
         notification.HasIndex(x => new { x.UserId, x.CreatedAt });
+        notification.HasIndex(x => new { x.TargetType, x.UserId })
+            .HasDatabaseName("ix_notifications_active_target_owners")
+            .HasFilter("\"ConditionActive\"");
         notification.Property(x => x.Kind).HasMaxLength(50);
         notification.Property(x => x.DeduplicationKey).HasMaxLength(240);
         notification.Property(x => x.Title).HasMaxLength(200);
@@ -88,11 +92,7 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
 
         if (!enabled)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE notifications.email_deliveries d SET "Status" = 'cancelled'
-                FROM notifications.notifications n WHERE d."NotificationId" = n."Id"
-                AND n."UserId" = {ownerId} AND n."Kind" = {kind} AND d."Status" IN ('pending', 'failed')
-                """, ct);
+            await CancelDeliveriesAsync(ownerId, x => x.Kind == kind, ct);
         }
     }
 
@@ -116,41 +116,23 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
     {
         if (!request.Active)
         {
-            var deactivated = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE notifications.notifications SET "ConditionActive" = false
-                WHERE "UserId" = {request.UserId} AND "DeduplicationKey" = {request.DeduplicationKey} AND "ConditionActive"
-                """, ct);
-            if (deactivated > 0)
-            {
-                await CancelResolvedAsync(request.UserId, ct);
-            }
-
+            await DeactivateAndCancelAsync(request.UserId, x => x.DeduplicationKey == request.DeduplicationKey, ct);
             return;
         }
 
         if (request.TargetType == "occurrence")
         {
-            var superseded = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE notifications.notifications SET "ConditionActive" = false
-                WHERE "UserId" = {request.UserId} AND "TargetType" = 'occurrence' AND "TargetId" = {request.TargetId}
-                AND "Kind" <> {request.Kind} AND "ConditionActive"
-                """, ct);
-            if (superseded > 0)
-            {
-                await CancelResolvedAsync(request.UserId, ct);
-            }
+            await DeactivateAndCancelAsync(
+                request.UserId,
+                x => x.TargetType == "occurrence" && x.TargetId == request.TargetId && x.Kind != request.Kind,
+                ct);
         }
         else if (request.TargetType == "unclassified")
         {
-            var superseded = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE notifications.notifications SET "ConditionActive" = false
-                WHERE "UserId" = {request.UserId} AND "TargetType" = 'unclassified' AND "TargetId" = {request.TargetId}
-                AND "DeduplicationKey" <> {request.DeduplicationKey} AND "ConditionActive"
-                """, ct);
-            if (superseded > 0)
-            {
-                await CancelResolvedAsync(request.UserId, ct);
-            }
+            await DeactivateAndCancelAsync(
+                request.UserId,
+                x => x.TargetType == "unclassified" && x.TargetId == request.TargetId && x.DeduplicationKey != request.DeduplicationKey,
+                ct);
         }
 
         var id = Guid.NewGuid();
@@ -221,16 +203,18 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
         }
     }
 
-    public async Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct)
+    public Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct) =>
+        DeactivateAndCancelAsync(userId, x => x.TargetType == targetType && x.TargetId == targetId, ct);
+
+    public Task ResolveByTargetsAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct)
     {
-        var resolved = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE notifications.notifications SET "ConditionActive" = false
-            WHERE "UserId" = {userId} AND "TargetType" = {targetType} AND "TargetId" = {targetId} AND "ConditionActive"
-            """, ct);
-        if (resolved > 0)
+        if (targetIds.Count == 0)
         {
-            await CancelResolvedAsync(userId, ct);
+            return Task.CompletedTask;
         }
+
+        var nullableIds = targetIds.Select(static id => (Guid?)id).ToArray();
+        return DeactivateAndCancelAsync(userId, x => x.TargetType == targetType && nullableIds.Contains(x.TargetId), ct);
     }
 
     public Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct) =>
@@ -314,12 +298,32 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
                 .SetProperty(x => x.NextAttemptAt, nextAttemptAt)
                 .SetProperty(x => x.LastError, lastError), ct);
 
-    private Task<int> CancelResolvedAsync(Guid userId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE notifications.email_deliveries d SET "Status" = 'cancelled'
-            FROM notifications.notifications n WHERE n."Id" = d."NotificationId" AND n."UserId" = {userId} AND NOT n."ConditionActive"
-            AND d."Status" IN ('pending', 'failed')
-            """, ct);
+    private async Task DeactivateAndCancelAsync(
+        Guid userId,
+        Expression<Func<Notification, bool>> predicate,
+        CancellationToken ct)
+    {
+        var deactivated = await db.Notifications
+            .Where(x => x.UserId == userId && x.ConditionActive)
+            .Where(predicate)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.ConditionActive, false), ct);
+        if (deactivated > 0)
+        {
+            await CancelDeliveriesAsync(userId, x => !x.ConditionActive, ct);
+        }
+    }
+
+    private Task<int> CancelDeliveriesAsync(
+        Guid userId,
+        Expression<Func<Notification, bool>> notificationFilter,
+        CancellationToken ct)
+    {
+        var matching = db.Notifications.Where(n => n.UserId == userId).Where(notificationFilter);
+        return db.Deliveries
+            .Where(d => (d.Status == EmailDeliveryStatus.Pending || d.Status == EmailDeliveryStatus.Failed) &&
+                        matching.Any(n => n.Id == d.NotificationId))
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, EmailDeliveryStatus.Cancelled), ct);
+    }
 }
 
 /// <summary>Brevo HTTPS transactional email adapter (port 443, compatible with cloud hosts that block outbound SMTP).</summary>
@@ -437,21 +441,10 @@ public sealed class UnclassifiedDigestWorker(
     : LeaderPeriodicWorker(scopes, leaderLock, clock, logger, "worker:unclassified-digest", TimeSpan.FromMinutes(15))
 {
     /// <inheritdoc />
-    protected override async ValueTask<bool> ShouldRunSweepAsync(CancellationToken stoppingToken)
-    {
-        await using var scope = Scopes.CreateAsyncScope();
-        var processor = scope.ServiceProvider.GetRequiredService<UnclassifiedDigestProcessor>();
-        return processor.IsDigestWindowOpen || await processor.HasActiveUnclassifiedNoticesAsync(stoppingToken);
-    }
-
-    /// <inheritdoc />
     protected override async Task ExecuteSweepAsync(IServiceProvider services, CancellationToken stoppingToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var processor = services.GetRequiredService<UnclassifiedDigestProcessor>();
-        var owners = processor.IsDigestWindowOpen
-            ? await processor.ListOwnersAsync(stoppingToken)
-            : await services.GetRequiredService<INotificationStore>().ListActiveTargetOwnersAsync("unclassified", stoppingToken);
+        var owners = await services.GetRequiredService<UnclassifiedDigestProcessor>().ResolveSweepOwnersAsync(stoppingToken);
         await ExecutePerOwnerAsync(
             owners,
             (sp, owner, ct) => sp.GetRequiredService<UnclassifiedDigestProcessor>().ProcessOwnerAsync(owner, ct),
@@ -485,7 +478,6 @@ public static class NotificationsModule
         services.AddSingleton<IEmailSender, BrevoEmailSender>();
         services.AddHostedService<EmailDeliveryWorker>();
         services.AddScoped<UnclassifiedDigestProcessor>();
-        services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, UnclassifiedNotificationEventHandler>();
         services.AddHostedService<UnclassifiedDigestWorker>();
         return services;
     }

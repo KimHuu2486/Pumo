@@ -94,6 +94,7 @@ public sealed class SePayConnectionService(
             return false;
         }
 
+        var snapshot = (existing.UpdatedAt, existing.WebhookSecret);
         var wasMissing = string.IsNullOrWhiteSpace(existing.RemoteWebhookId);
         if (!wasMissing && !forceRefresh)
         {
@@ -120,7 +121,7 @@ public sealed class SePayConnectionService(
         {
             remoteWebhookId = await oauthClient!.EnsureWebhookAsync(accessToken, webhookUrl, webhookSecret, ct);
         }
-        catch (Exception error) when (error is HttpRequestException ||
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
                                       (error is OperationCanceledException && !ct.IsCancellationRequested))
         {
             return false;
@@ -131,20 +132,48 @@ public sealed class SePayConnectionService(
             return false;
         }
 
+        var saved = false;
+        string? reassertSecret = null;
+        string? reassertProtectedToken = null;
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
-            if (current is not null)
+            if (current is null) return;
+            if (current.UpdatedAt != snapshot.UpdatedAt || current.WebhookSecret != snapshot.WebhookSecret)
             {
-                current.WebhookSecret = webhookSecret;
-                current.RemoteWebhookId = remoteWebhookId;
-                current.UpdatedAt = clock.GetUtcNow();
-                await store.SaveChangesAsync(token);
+                if (!string.IsNullOrWhiteSpace(current.WebhookSecret) && current.WebhookSecret != webhookSecret)
+                {
+                    reassertSecret = current.WebhookSecret;
+                    reassertProtectedToken = current.ProtectedAccessToken;
+                }
+                return;
             }
+            current.WebhookSecret = webhookSecret;
+            current.RemoteWebhookId = remoteWebhookId;
+            current.UpdatedAt = clock.GetUtcNow();
+            await store.SaveChangesAsync(token);
+            saved = true;
         }, ct: ct);
 
-        return wasMissing;
+        if (reassertSecret is not null)
+        {
+            var reassertToken = accessToken;
+            if (!string.IsNullOrWhiteSpace(reassertProtectedToken))
+            {
+                try
+                {
+                    reassertToken = UnprotectToken(reassertProtectedToken);
+                }
+                catch (LedgerRuleException)
+                {
+                    // Fall back to the token already validated before the lock.
+                }
+            }
+
+            await TryReassertWebhookAsync(reassertToken, webhookUrl, reassertSecret, ct);
+        }
+        return saved && wasMissing;
     }
 
     /// <summary>Builds the SePay OAuth 2.0 authorization URL for the popup flow.</summary>
@@ -169,14 +198,14 @@ public sealed class SePayConnectionService(
             throw new LedgerRuleException("Thiếu mã xác thực OAuth từ SePay.");
         }
 
+        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
+        var snapshot = (existing?.UpdatedAt, existing?.WebhookSecret);
         // Perform external OAuth code exchange outside DB transactions/locks.
         var tokens = await oauthClient!.ExchangeCodeAsync(code.Trim(), redirectUri, ct);
-
-        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
         var webhookSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
         // SePay's documented client flow here has no PKCE parameters. Pumo verifies S256 before this exchange.
-        var accounts = existing is null ? null : await oauthClient.ListAccountsAsync(tokens.AccessToken, ct);
+        var accounts = await oauthClient.ListAccountsAsync(tokens.AccessToken, ct);
         if (!string.IsNullOrWhiteSpace(existing?.RemoteWebhookId))
         {
             try
@@ -191,16 +220,18 @@ public sealed class SePayConnectionService(
         }
 
         string? remoteWebhookId = null;
+        string? webhookUrl = null;
         if (!string.IsNullOrWhiteSpace(publicWebhookBaseUrl) &&
             Uri.TryCreate(publicWebhookBaseUrl.Trim(), UriKind.Absolute, out var baseUri) &&
             string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
         {
-            var webhookUrl = $"{baseUri.AbsoluteUri.TrimEnd('/')}/api/v1/sepay/webhook/{userId}";
+            webhookUrl = $"{baseUri.AbsoluteUri.TrimEnd('/')}/api/v1/sepay/webhook/{userId}";
             try
             {
                 remoteWebhookId = await oauthClient.EnsureWebhookAsync(tokens.AccessToken, webhookUrl, webhookSecret, ct);
             }
-            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+            catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
+                                          (error is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 // Best-effort webhook auto-setup; clear stale remote ID if webhook registration failed.
                 remoteWebhookId = null;
@@ -213,44 +244,52 @@ public sealed class SePayConnectionService(
             ? null
             : protector.Protect(tokens.RefreshToken);
 
-        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        var needsRemoteReassert = false;
+        var connectionDisconnected = false;
+        try
         {
-            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
-            var current = await store.FindBankConnectionAsync(userId, Provider, token);
-            if (current is null)
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
             {
-                await store.AddBankConnectionAsync(new BankConnection
+                await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+                await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
+                var current = await store.FindBankConnectionAsync(userId, Provider, token);
+                if (existing is not null && current is null)
                 {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    Provider = Provider,
-                    ProtectedAccessToken = protectedAccess,
-                    ProtectedRefreshToken = protectedRefresh,
-                    AccessTokenExpiresAt = tokens.ExpiresAt,
-                    WebhookSecret = webhookSecret,
-                    RemoteWebhookId = remoteWebhookId,
-                    ConnectedAt = now,
-                    UpdatedAt = now
-                }, token);
-            }
-            else
-            {
-                current.ProtectedAccessToken = protectedAccess;
-                current.ProtectedRefreshToken = protectedRefresh;
+                    connectionDisconnected = true;
+                    throw new LedgerRuleException("Kết nối SePay vừa bị ngắt, vui lòng liên kết lại.") { StatusCode = 409 };
+                }
+                if (current is null)
+                {
+                    await store.AddBankConnectionAsync(new BankConnection
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        Provider = Provider,
+                        ProtectedAccessToken = protectedAccess,
+                        ProtectedRefreshToken = protectedRefresh,
+                        AccessTokenExpiresAt = tokens.ExpiresAt,
+                        WebhookSecret = webhookSecret,
+                        RemoteWebhookId = remoteWebhookId,
+                        ConnectedAt = now,
+                        UpdatedAt = now
+                    }, token);
+                }
+                else
+                {
+                    needsRemoteReassert = current.UpdatedAt != snapshot.UpdatedAt || current.WebhookSecret != snapshot.WebhookSecret;
+                    current.ProtectedAccessToken = protectedAccess;
+                    current.ProtectedRefreshToken = protectedRefresh;
 
-                current.AccessTokenExpiresAt = tokens.ExpiresAt;
-                current.WebhookSecret = webhookSecret;
-                current.RemoteWebhookId = remoteWebhookId;
-                current.UpdatedAt = now;
-            }
+                    current.AccessTokenExpiresAt = tokens.ExpiresAt;
+                    current.WebhookSecret = webhookSecret;
+                    current.RemoteWebhookId = remoteWebhookId;
+                    current.UpdatedAt = now;
+                }
 
-            if (existing is not null && accounts is not null)
-            {
                 var accountIds = accounts.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var wallet in await store.ListActiveLinkedWalletsAsync(userId, Provider, token))
                 {
-                    if (wallet.ProviderAccountId is not null && !accountIds.Contains(wallet.ProviderAccountId))
+                    if (wallet.ProviderAccountId is null || !accountIds.Contains(wallet.ProviderAccountId))
                     {
                         wallet.RequireReconciliation();
                         if (notices is not null)
@@ -258,10 +297,19 @@ public sealed class SePayConnectionService(
                         events?.Publish(new FinancialStateChangedEvent(userId));
                     }
                 }
-            }
 
-            await store.SaveChangesAsync(token);
-        }, ct: ct);
+                await store.SaveChangesAsync(token);
+            }, ct: ct);
+        }
+        catch (LedgerRuleException) when (connectionDisconnected)
+        {
+            if (!string.IsNullOrWhiteSpace(remoteWebhookId))
+                await TryDeleteWebhookAsync(tokens.AccessToken, remoteWebhookId, ct);
+            throw;
+        }
+
+        if (needsRemoteReassert && webhookUrl is not null)
+            await TryReassertWebhookAsync(tokens.AccessToken, webhookUrl, webhookSecret, ct);
 
         return new SePayConnectionStatus(
             OAuthEnabled: true,
@@ -274,9 +322,11 @@ public sealed class SePayConnectionService(
     /// <summary>Removes the user's SePay connection and attempts to delete its remote webhook.</summary>
     public async Task DisconnectAsync(Guid userId, CancellationToken ct = default)
     {
+        var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
+        var snapshot = (existing?.UpdatedAt, existing?.WebhookSecret, existing?.RemoteWebhookId);
+        BankConnection? additionalCleanup = null;
         if (IsConfigured)
         {
-            var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
             if (existing is not null && !string.IsNullOrWhiteSpace(existing.RemoteWebhookId))
             {
                 try
@@ -314,6 +364,7 @@ public sealed class SePayConnectionService(
             var walletsMarked = false;
             if (current is not null)
             {
+                if (current.RemoteWebhookId != snapshot.RemoteWebhookId) additionalCleanup = current;
                 await store.RemoveBankConnectionAsync(current, token);
                 changed = true;
             }
@@ -343,6 +394,46 @@ public sealed class SePayConnectionService(
                 events?.Publish(new FinancialStateChangedEvent(userId));
             }
         }, ct: ct);
+
+        if (IsConfigured && additionalCleanup is not null && !string.IsNullOrWhiteSpace(additionalCleanup.RemoteWebhookId))
+        {
+            try
+            {
+                await TryDeleteWebhookAsync(UnprotectToken(additionalCleanup.ProtectedAccessToken), additionalCleanup.RemoteWebhookId, ct);
+            }
+            catch (LedgerRuleException)
+            {
+                // The local disconnect succeeds even if the saved token can no longer be decrypted.
+            }
+        }
+    }
+
+    /// <summary>Best-effort remote secret repair after committing a concurrent local update.</summary>
+    private async Task TryReassertWebhookAsync(string accessToken, string url, string secret, CancellationToken ct)
+    {
+        try
+        {
+            await oauthClient!.EnsureWebhookAsync(accessToken, url, secret, ct);
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
+                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            // A remote failure must not undo the committed connection state.
+        }
+    }
+
+    /// <summary>Best-effort cleanup after rollback or after removing a concurrently replaced connection.</summary>
+    private async Task TryDeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct)
+    {
+        try
+        {
+            await oauthClient!.DeleteWebhookAsync(accessToken, webhookId, ct);
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or LedgerRuleException ||
+                                      (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            // Remote cleanup must not change the local transaction outcome.
+        }
     }
 
     /// <summary>Returns a decrypted access token, refreshing expiring tokens when possible.</summary>

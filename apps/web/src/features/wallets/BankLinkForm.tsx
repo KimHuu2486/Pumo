@@ -8,11 +8,7 @@ import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import { useWorkspace } from '../../app/use-workspace';
 import { Field } from '../../components/FormField';
 import { useSePayOAuth } from './hooks/useSePayOAuth';
-import {
-  failureMessage,
-  mapProviderAccount,
-  parseInitialLinkBalance,
-} from './wallet-helpers';
+import { mapProviderAccount, parseInitialLinkBalance } from './wallet-helpers';
 import {
   type LinkAccountOption,
   type Wallet,
@@ -22,6 +18,7 @@ import {
 export type { LinkAccountOption };
 
 /** Renders the link form component supporting multi-user SePay OAuth 2.0 and XePay demo accounts.
+ * @param props Ledger, optional wallet and form callbacks.
  * @returns Rendered interface.
  */
 export function LinkForm({
@@ -30,8 +27,10 @@ export function LinkForm({
   onSave,
   onClose,
 }: WorkflowProps & { wallet?: Wallet }): JSX.Element {
-  const { token } = useWorkspace();
+  const { token, refreshAfterWrite } = useWorkspace();
   const {
+    providerRequestSeqRef,
+    handleFailure,
     provider,
     sePayStatus,
     accounts,
@@ -48,7 +47,7 @@ export function LinkForm({
     connectSePay,
     disconnectSePay,
     cancelSePayOAuth,
-  } = useSePayOAuth({ token, sources: ledger.sources });
+  } = useSePayOAuth({ token, sources: ledger.sources, refreshAfterWrite });
   const [name, setName] = useState(wallet?.name ?? '');
   const [initialBalance, setInitialBalance] = useState(
     /** Seeds initial balance with the existing manual wallet balance when upgrading a manual source. @returns Initial balance text. */ () =>
@@ -68,6 +67,7 @@ export function LinkForm({
    */
   async function openAccount(): Promise<void> {
     if (opening) return;
+    const requestSeq = ++providerRequestSeqRef.current;
     setOpening(true);
     setError('');
     try {
@@ -83,6 +83,7 @@ export function LinkForm({
         name: `${label} ${crypto.randomUUID().slice(0, 6)}`,
         openingBalanceVnd: 0,
       });
+      if (requestSeq !== providerRequestSeqRef.current) return;
       setAccounts(
         /** Appends the newly opened XePay account option. @param current Existing options. @returns Updated options. */ (
           current,
@@ -90,7 +91,7 @@ export function LinkForm({
       );
       setAccountId(row.id);
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure, requestSeq);
     } finally {
       setOpening(false);
     }
@@ -146,7 +147,7 @@ export function LinkForm({
         operationId: crypto.randomUUID(),
       });
     } catch (failure) {
-      setError(failureMessage(failure));
+      handleFailure(failure);
     }
   }
 

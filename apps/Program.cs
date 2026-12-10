@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using FluentValidation;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Npgsql;
 using Pumo.Api.Startup;
 using Pumo.BuildingBlocks.Infrastructure;
@@ -133,15 +132,12 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddRecurringModule();
     builder.Services.AddPlanningModule();
     builder.Services.AddPumiModule(builder.Configuration["Pumi:GeminiKey"], builder.Configuration["Pumi:GeminiModel"]);
-    builder.Services.AddSingleton<BrevoOtpEmailSender>();
+    builder.Services.AddSingleton<IOtpEmailSender, BrevoOtpEmailSender>();
     builder.Services.AddIdentityModule();
 
     if (!string.IsNullOrWhiteSpace(identityKey))
     {
         builder.Services.AddPumoAuthentication(identityKey);
-        builder.Services.PostConfigure<JwtBearerOptions>(
-            JwtBearerDefaults.AuthenticationScheme,
-            options => options.Events = new JwtBearerEvents());
     }
 }
 
@@ -149,7 +145,9 @@ var app = builder.Build();
 
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
-    if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+    var migrateOnStartup = app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
+    app.EnsurePumoAdvisoryLockSafety(migrateOnStartup);
+    if (migrateOnStartup)
     {
         await app.ApplyPumoMigrationsAsync();
     }
@@ -175,15 +173,16 @@ if (hasAuthAndDatabase)
 {
     app.UsePumoSessionValidation();
     app.UseAuthorization();
+    app.Use(async (context, next) =>
+    {
+        await next();
+        await ActivityLog.TryRecordBusinessMutationAsync(context);
+    });
 }
 
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))
 {
-    var otpEmailSender = app.Services.GetRequiredService<BrevoOtpEmailSender>();
-    app.MapLocalIdentityEndpoints(
-        () => otpEmailSender.IsConfigured,
-        otpEmailSender.SendOtpAsync,
-        app.Configuration["Identity:GoogleClientId"]);
+    app.MapLocalIdentityEndpoints(app.Configuration["Identity:GoogleClientId"]);
     app.MapNotificationsEndpoints();
     app.MapLedgerEndpoints();
     app.MapSePayEndpoints(
@@ -230,6 +229,7 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
     }
 }
 
+var buildCommit = app.Configuration["PUMO_BUILD_COMMIT"]?.Trim();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/health/ready", async (CancellationToken ct) =>
@@ -241,11 +241,16 @@ app.MapGet("/health/ready", async (CancellationToken ct) =>
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    return await readinessProbe.CheckAsync(ct)
-        ? Results.Ok(new { status = "ok", database = "ok" })
-        : Results.Json(
+    if (!await readinessProbe.CheckAsync(ct))
+    {
+        return Results.Json(
             new { status = "unhealthy", database = "unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    return string.IsNullOrEmpty(buildCommit)
+        ? Results.Ok(new { status = "ok", database = "ok" })
+        : Results.Ok(new { status = "ok", database = "ok", commit = buildCommit });
 });
 app.Run();
 

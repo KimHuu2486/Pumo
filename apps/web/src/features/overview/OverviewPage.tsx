@@ -11,7 +11,7 @@ import {
   getLatestReportDate,
   getScenarioDate,
 } from '../../app/domain/dates';
-import { formatMoney } from '../../app/domain/money';
+import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import {
   getAllocationSegments,
@@ -45,9 +45,6 @@ import { usePumiPanel } from '../pumi/pumi-panel-context';
 import { AllocationStrip } from './AllocationStrip';
 
 const OVERVIEW_INTRO_KEY = 'pumo.overview.intro';
-const numberFormatter = new Intl.NumberFormat('vi-VN', {
-  maximumFractionDigits: 0,
-});
 
 interface OverviewProps {
   accountId?: string;
@@ -56,14 +53,6 @@ interface OverviewProps {
   state: PrototypeState;
   onExpense: () => void;
   onAllocate: () => void;
-}
-
-/** Format an integer VND amount with grouping separators and no currency symbol.
- * @param value Whole VND amount.
- * @returns Formatted numeric string.
- */
-function formatAmountNumber(value: number): string {
-  return numberFormatter.format(Math.round(value));
 }
 
 /** Check whether the overview intro key has not yet been recorded in sessionStorage.

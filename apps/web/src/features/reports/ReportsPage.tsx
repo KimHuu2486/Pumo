@@ -7,7 +7,7 @@ import {
   fetchLedgerReport,
 } from '../../app/adapters/http/ledger-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
-import { getLatestReportDate } from '../../app/domain/dates';
+import { addCalendarDays, getLatestReportDate } from '../../app/domain/dates';
 import {
   formatDate,
   getDefaultReportRange,
@@ -34,15 +34,8 @@ interface ReportsProps {
   query: URLSearchParams;
 }
 
-/** Advances an ISO calendar date (`YYYY-MM-DD`) by one day for exclusive backend report windows.
- * @param isoDate Inclusive end date (`YYYY-MM-DD`).
- * @returns Next calendar date (`YYYY-MM-DD`).
- */
-function nextIsoDate(isoDate: string): string {
-  return new Date(Date.parse(isoDate) + 86400000).toISOString().slice(0, 10);
-}
-
 /** Render a report from inclusive selected dates with clickable drill-down KPIs.
+ * @param props Report state, selected dates and feature mode.
  * @returns Rendered interface.
  */
 export function ReportsPage({
@@ -54,9 +47,10 @@ export function ReportsPage({
   const token = workspace?.token ?? '';
   const clearSession = workspace?.clearSession;
   const [rangeOpen, setRangeOpen] = useState(false);
-  const [serverGroups, setServerGroups] = useState<
-    ApiSpendingGroupDto[] | null
-  >(null);
+  const [serverGroups, setServerGroups] = useState<{
+    key: string;
+    groups: ApiSpendingGroupDto[] | null;
+  } | null>(null);
   const defaults = getDefaultReportRange(state);
   let from = query.get('from') ?? defaults.from;
   let to = query.get('to') ?? defaults.to;
@@ -72,7 +66,12 @@ export function ReportsPage({
   const hitEntryCap =
     apiMode &&
     'goals' in state &&
-    state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP;
+    (state.hitEntryCap === true ||
+      state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP);
+  const requestKey = `${from}:${to}`;
+  const matchedServer = serverGroups?.key === requestKey ? serverGroups : null;
+  const activeGroups = matchedServer?.groups ?? null;
+  const loadingServer = hitEntryCap && !!token && !matchedServer;
 
   useEffect(
     /** Fetches exact server-side totals whenever local transactions hit the 5,000-entry pagination cap.
@@ -83,7 +82,7 @@ export function ReportsPage({
         return;
       }
       let cancelled = false;
-      fetchLedgerReport(token, from, nextIsoDate(to))
+      fetchLedgerReport(token, from, addCalendarDays(to, 1))
         .then(
           /** Applies server-aggregated groups when the effect is still active.
            * @param groups Server report groups.
@@ -91,7 +90,7 @@ export function ReportsPage({
            */
           (groups) => {
             if (!cancelled) {
-              setServerGroups(groups);
+              setServerGroups({ key: requestKey, groups });
             }
           },
         )
@@ -106,7 +105,7 @@ export function ReportsPage({
               return;
             }
             if (!cancelled) {
-              setServerGroups(null);
+              setServerGroups({ key: requestKey, groups: null });
             }
           },
         );
@@ -114,7 +113,15 @@ export function ReportsPage({
         cancelled = true;
       };
     },
-    [hitEntryCap, token, clearSession, from, to, state.transactions],
+    [
+      hitEntryCap,
+      token,
+      clearSession,
+      from,
+      to,
+      requestKey,
+      state.transactions,
+    ],
   );
 
   const localReport = getReport(state, { from, to });
@@ -123,7 +130,7 @@ export function ReportsPage({
      * @returns Derived report view model.
      */
     () => {
-      if (!hitEntryCap || !serverGroups || !('goals' in state)) {
+      if (!hitEntryCap || !activeGroups || !('goals' in state)) {
         return localReport;
       }
       let income = 0;
@@ -138,7 +145,7 @@ export function ReportsPage({
           color: string;
         }
       >();
-      for (const group of serverGroups) {
+      for (const group of activeGroups) {
         if (!group.isExpense) {
           income += group.totalVnd;
           continue;
@@ -177,7 +184,7 @@ export function ReportsPage({
         breakdown: [...merged.values()],
       };
     },
-    [hitEntryCap, serverGroups, state, localReport],
+    [hitEntryCap, activeGroups, state, localReport],
   );
   const close = useCallback(
     /** Runs the callback for the current operation. @returns No value. */ () =>
@@ -248,34 +255,39 @@ export function ReportsPage({
         </p>
       )}
 
-      <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
-        <FigureRow
-          hero={
-            <MoneyHero
-              label="Chênh lệch Thu − Chi"
-              amount={report.net}
-              sign="auto"
+      {loadingServer ? (
+        <p role="status">Đang tải báo cáo…</p>
+      ) : (
+        <section className="report-summary" aria-label="Tổng thu chi trong kỳ">
+          <FigureRow
+            hero={
+              <MoneyHero
+                label="Chênh lệch Thu − Chi"
+                amount={report.net}
+                sign="auto"
+              />
+            }
+          >
+            <KpiFigure
+              label="Tổng thu"
+              amount={report.income}
+              tone="pos"
+              href={drillHref('income')}
+              linkLabel="Xem giao dịch thu"
             />
-          }
-        >
-          <KpiFigure
-            label="Tổng thu"
-            amount={report.income}
-            tone="pos"
-            href={drillHref('income')}
-            linkLabel="Xem giao dịch thu"
-          />
-          <KpiFigure
-            label="Tổng chi"
-            amount={report.expense}
-            tone="neg"
-            href={drillHref('expense')}
-            linkLabel="Xem giao dịch chi"
-          />
-        </FigureRow>
-      </section>
+            <KpiFigure
+              label="Tổng chi"
+              amount={report.expense}
+              tone="neg"
+              href={drillHref('expense')}
+              linkLabel="Xem giao dịch chi"
+            />
+          </FigureRow>
+        </section>
+      )}
 
-      {report.transactions.length === 0 &&
+      {!loadingServer &&
+        report.transactions.length === 0 &&
         report.income === 0 &&
         report.expense === 0 && (
           <div className="empty-notice" role="status">
@@ -307,17 +319,19 @@ export function ReportsPage({
           from={from}
           to={to}
           currentTotals={
-            hitEntryCap && serverGroups
+            hitEntryCap && activeGroups
               ? { income: report.income, expense: report.expense }
               : undefined
           }
         />
       )}
 
-      <div className="report-charts">
-        <CashflowChart report={report} variant="range" />
-        <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
-      </div>
+      {!loadingServer && (
+        <div className="report-charts">
+          <CashflowChart report={report} variant="range" />
+          <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
+        </div>
+      )}
 
       {rangeOpen && (
         <ReportRangeDialog

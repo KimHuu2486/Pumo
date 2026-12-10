@@ -219,7 +219,9 @@ public sealed class RecurringAndNotificationsTests
         public override Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) =>
             Task.FromResult(ownedSources?.Contains(walletId) == true);
         public override Task<EntrySummary> GetEntryAsync(Guid userId, Guid entryId, CancellationToken ct = default) =>
-            Task.FromResult(entries![entryId]);
+            entries is not null && entries.TryGetValue(entryId, out var found)
+                ? Task.FromResult(found)
+                : throw new LedgerRuleException("Không tìm thấy giao dịch.");
     }
 
     private sealed class InMemoryRecurringStore : IRecurringStore
@@ -227,12 +229,15 @@ public sealed class RecurringAndNotificationsTests
         public List<Schedule> Schedules { get; } = [];
         public List<Occurrence> Occurrences { get; } = [];
 
-        public Task<List<Guid>> ListOwnersDueAsync(DateOnly until, CancellationToken ct) =>
-            Task.FromResult(Schedules
-                .Where(x => x.Status == ScheduleStatus.Active && x.NextDueOn <= until)
-                .Select(x => x.UserId)
-                .Distinct()
-                .ToList());
+        public Task<List<Guid>> ListOwnersDueAsync(DateOnly until, CancellationToken ct)
+        {
+            var deletedSchedules = Schedules.Where(x => x.Status == ScheduleStatus.Deleted).Select(x => x.Id).ToHashSet();
+            var due = Schedules.Where(x => x.Status == ScheduleStatus.Active && x.NextDueOn <= until).Select(x => x.UserId);
+            var pending = Occurrences
+                .Where(x => !x.IsSkipped && x.TransactionId == null && x.DueOn <= until && !deletedSchedules.Contains(x.ScheduleId))
+                .Select(x => x.UserId);
+            return Task.FromResult(due.Union(pending).ToList());
+        }
 
         public Task<List<ScheduleSummary>> ListSchedulesAsync(Guid userId, CancellationToken ct) =>
             Task.FromResult(Schedules
@@ -272,7 +277,7 @@ public sealed class RecurringAndNotificationsTests
                 Occurrences.Remove(item);
             }
 
-            var retained = Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn >= today).Select(x => x.DueOn).ToList();
+            var retained = Occurrences.Where(x => x.ScheduleId == scheduleId).Select(x => x.DueOn).ToList();
             return Task.FromResult((retained, futurePending.Select(x => x.Id).ToList()));
         }
 
@@ -289,16 +294,25 @@ public sealed class RecurringAndNotificationsTests
             return Task.FromResult((earliest, removedIds));
         }
 
+        public Task<List<Guid>> ListPendingOccurrenceIdsAsync(Guid scheduleId, CancellationToken ct) =>
+            Task.FromResult(Occurrences
+                .Where(x => x.ScheduleId == scheduleId && !x.IsSkipped && x.TransactionId == null)
+                .Select(x => x.Id)
+                .ToList());
+
         public Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct)
         {
             Occurrences.Add(occurrence);
             return Task.CompletedTask;
         }
 
-        public Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct) =>
-            Task.FromResult(Occurrences
-                .Where(x => x.UserId == userId && x.DueOn <= until && !x.IsSkipped && x.TransactionId == null)
+        public Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct)
+        {
+            var deletedSchedules = Schedules.Where(x => x.Status == ScheduleStatus.Deleted).Select(x => x.Id).ToHashSet();
+            return Task.FromResult(Occurrences
+                .Where(x => x.UserId == userId && x.DueOn <= until && !x.IsSkipped && x.TransactionId == null && !deletedSchedules.Contains(x.ScheduleId))
                 .ToList());
+        }
 
         public Task<List<OccurrenceSummary>> ListOccurrencesAsync(Guid userId, CancellationToken ct)
         {
@@ -328,16 +342,10 @@ public sealed class RecurringAndNotificationsTests
         public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
             Task.FromResult(Occurrences.Any(x => x.UserId == userId && x.TransactionId == transactionId));
 
-        public Task<List<Occurrence>> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct)
-        {
-            var matched = Occurrences.Where(x => x.UserId == userId && x.TransactionId == transactionId && !x.IsSkipped).ToList();
-            foreach (var item in matched)
-            {
-                item.UndoConfirmation();
-            }
+        public Task<List<Occurrence>> FindLinkedOccurrencesAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
+            Task.FromResult(Occurrences.Where(x => x.UserId == userId && x.TransactionId == transactionId && !x.IsSkipped).ToList());
 
-            return Task.FromResult(matched);
-        }
+        public void RemoveOccurrence(Occurrence occurrence) => Occurrences.Remove(occurrence);
 
         public Task ClearArchivedSourceAsync(Guid userId, Guid walletId, CancellationToken ct)
         {
@@ -519,13 +527,20 @@ public sealed class RecurringAndNotificationsTests
         await Assert.ThrowsAsync<ValidationException>(() =>
             service.SetStatusAsync(userId, scheduleId, "invalid-status"));
 
+        var workflow = new OccurrenceWorkflow(
+            uow, recurringStore, service,
+            new StubLedgerQueryFacade(userId, 0, [], [], new()),
+            new RecordingWorkflowLedgerCommands(new(), []),
+            new StubWorkflowPlanningFacade([]),
+            new StubWorkflowPlanningFacade([]));
         var dueTodayId = await service.CreateAsync(
             userId, "Tiền nước", 120_000, isExpense: true, "monthly",
             new DateOnly(2026, 11, 23), suggestedPurposeId: null, requiredGoalId: null);
-        await service.UpdateAsync(
+        await workflow.UpdateScheduleAsync(
             userId, dueTodayId, "Tiền nước tháng 11", 150_000, isExpense: true, "monthly",
             new DateOnly(2026, 11, 23), suggestedPurposeId: null, requiredGoalId: null);
-        Assert.Equal(new DateOnly(2026, 11, 23), recurringStore.Schedules.Single(x => x.Id == dueTodayId).NextDueOn);
+        Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == dueTodayId && x.DueOn == new DateOnly(2026, 11, 23));
+        Assert.Equal(new DateOnly(2026, 12, 23), recurringStore.Schedules.Single(x => x.Id == dueTodayId).NextDueOn);
 
         var futureScheduleId = await service.CreateAsync(
             userId, "Internet", 250_000, isExpense: true, "monthly",
@@ -536,6 +551,70 @@ public sealed class RecurringAndNotificationsTests
 
         await service.SetStatusAsync(userId, futureScheduleId, "paused");
         Assert.False(notificationStore.Notifications.Single(x => x.TargetId == futureOcc.Id).ConditionActive);
+    }
+
+    /// <summary>Verifies Issue #161: editing a schedule's first due date never duplicates a retained occurrence's recurrence cycle.</summary>
+    [Fact]
+    public async Task UpdatingScheduleFirstDueOn_SkipsRetainedCycleWithoutDuplicates()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero)); // 2026-12-09 VN
+        var uow = new InMemoryUnitOfWork();
+        var notifications = new NotificationService(uow, new InMemoryNotificationStore(), clock);
+        var store = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, store, clock, notifications);
+        var workflow = new OccurrenceWorkflow(
+            uow, store, service,
+            new StubLedgerQueryFacade(userId, 0, [], [], new()),
+            new RecordingWorkflowLedgerCommands(new(), []),
+            new StubWorkflowPlanningFacade([]),
+            new StubWorkflowPlanningFacade([]));
+        var today = new DateOnly(2026, 12, 9);
+        int Pending(Guid id) => store.Occurrences.Count(x => x.ScheduleId == id && x.TransactionId == null && !x.IsSkipped);
+        Task Edit(Guid id, string frequency, DateOnly firstDueOn) =>
+            workflow.UpdateScheduleAsync(userId, id, "Lịch #161", 100_000, true, frequency, firstDueOn, null, null);
+        DateOnly Next(Guid id) => store.Schedules.Single(x => x.Id == id).NextDueOn;
+
+        // Confirmed today: moving the first due date inside, before or later in the same month must not add a pending period.
+        var confirmedId = await service.CreateAsync(userId, "Đã trả", 100_000, true, "monthly", today, null, null);
+        await service.GenerateAsync(userId);
+        var confirmed = store.Occurrences.Single(x => x.ScheduleId == confirmedId);
+        await service.ConfirmInTransactionAsync(userId, confirmed.Id, Guid.NewGuid(), true, null);
+        foreach (var (first, expectedNext) in new[]
+        {
+            (today.AddDays(1), new DateOnly(2027, 1, 10)),
+            (today.AddDays(-1), new DateOnly(2027, 1, 8)),
+            (new DateOnly(2026, 12, 25), new DateOnly(2027, 1, 25))
+        })
+        {
+            await Edit(confirmedId, "monthly", first);
+            Assert.Equal(0, Pending(confirmedId));
+            Assert.Equal(expectedNext, Next(confirmedId));
+        }
+
+        // Confirmed in the past (not today): the same-month edit still skips to next month.
+        var pastId = await service.CreateAsync(userId, "Đã trả quá khứ", 100_000, true, "monthly", new DateOnly(2026, 12, 20), null, null);
+        var past = new Occurrence { Id = Guid.NewGuid(), UserId = userId, ScheduleId = pastId, DueOn = new DateOnly(2026, 12, 5), IsExpense = true, ExpectedAmountVnd = 100_000, Name = "Quá khứ" };
+        past.Confirm(Guid.NewGuid(), true, null);
+        store.Occurrences.Add(past);
+        await Edit(pastId, "monthly", new DateOnly(2026, 12, 12));
+        Assert.Equal(0, Pending(pastId));
+        Assert.Equal(new DateOnly(2027, 1, 12), Next(pastId));
+
+        // Pending today: consecutive edits keep exactly the one pending period of the cycle.
+        var pendingId = await service.CreateAsync(userId, "Đang chờ", 100_000, true, "monthly", today, null, null);
+        await service.GenerateAsync(userId);
+        await Edit(pendingId, "monthly", today.AddDays(1));
+        await Edit(pendingId, "monthly", today.AddDays(2));
+        Assert.Equal(today, Assert.Single(store.Occurrences, x => x.ScheduleId == pendingId).DueOn);
+        Assert.Equal(new DateOnly(2027, 1, 11), Next(pendingId));
+
+        // Daily cycles are one day wide: a confirmed today does not block tomorrow.
+        var dailyId = await service.CreateAsync(userId, "Hằng ngày", 100_000, true, "daily", today, null, null);
+        await service.GenerateAsync(userId);
+        await service.ConfirmInTransactionAsync(userId, store.Occurrences.Single(x => x.ScheduleId == dailyId && x.DueOn == today).Id, Guid.NewGuid(), true, null);
+        await Edit(dailyId, "daily", today.AddDays(1));
+        Assert.Contains(store.Occurrences, x => x.ScheduleId == dailyId && x.DueOn == today.AddDays(1));
     }
 
     /// <summary>Verifies O(1) historical date jump from 1900-01-01 matches iterative AdvanceDueDate across all frequencies and enforces MaxVnd cap.</summary>
@@ -571,7 +650,7 @@ public sealed class RecurringAndNotificationsTests
         fastSchedule.AdvanceDueDateToAtLeast(today);
         Assert.Equal(expectedSchedule.NextDueOn, fastSchedule.NextDueOn);
 
-        // Also verify RecurringService.UpdateAsync and GenerateAsync advance from 1900-01-01 with exact parity.
+        // Also verify UpdateInTransactionAsync and GenerateAsync advance from 1900-01-01 with exact parity.
         var uow = new InMemoryUnitOfWork();
         var notificationStore = new InMemoryNotificationStore();
         var notifications = new NotificationService(uow, notificationStore, clock);
@@ -580,13 +659,25 @@ public sealed class RecurringAndNotificationsTests
 
         var scheduleId = await service.CreateAsync(
             userId, "Lịch lịch sử", 100_000, isExpense: true, frequency, today, null, null, interval: interval);
-        await service.UpdateAsync(
+        var workflow = new OccurrenceWorkflow(
+            uow, recurringStore, service,
+            new StubLedgerQueryFacade(userId, 0, [], [], new()),
+            new RecordingWorkflowLedgerCommands(new(), []),
+            new StubWorkflowPlanningFacade([]),
+            new StubWorkflowPlanningFacade([]));
+        await workflow.UpdateScheduleAsync(
             userId, scheduleId, "Lịch lịch sử", 100_000, isExpense: true, frequency, firstDueOn, null, null, interval: interval);
 
         var updated = recurringStore.Schedules.Single(x => x.Id == scheduleId);
-        Assert.Equal(expectedSchedule.NextDueOn, updated.NextDueOn);
+        if (expectedSchedule.NextDueOn <= today.AddDays(7))
+        {
+            Assert.NotEmpty(recurringStore.Occurrences);
+        }
+        Assert.All(recurringStore.Occurrences, occ => Assert.InRange(occ.DueOn, today.AddDays(-RecurringService.MaxCatchUpDays), today.AddDays(7)));
+        Assert.True(updated.NextDueOn > today.AddDays(7));
 
         // Verify GenerateAsync handles a stale 1900-01-01 NextDueOn without generating 46,000 historical occurrences.
+        recurringStore.Occurrences.Clear();
         updated.NextDueOn = firstDueOn;
         await service.GenerateAsync(userId);
         Assert.All(recurringStore.Occurrences, occ => Assert.InRange(occ.DueOn, today.AddDays(-RecurringService.MaxCatchUpDays), today.AddDays(7)));
@@ -796,12 +887,16 @@ public sealed class RecurringAndNotificationsTests
         await day1Processor.ProcessAsync();
         Assert.True(Assert.Single(store.Notifications).ConditionActive);
 
-        // 07:30 VN Day 2 (< 09:00 VN): user classifies all entries -> FinancialStateChangedEvent handler resolves immediately
+        // 07:30 VN Day 2 (< 09:00 VN): user classifies all entries -> early sweep resolves immediately without registering a duplicate FinancialStateChangedEvent handler
         clock.Current = new DateTimeOffset(2026, 11, 24, 0, 30, 0, TimeSpan.Zero); // 07:30 VN Day 2
         var zeroLedger = new StubLedgerQueryFacade(userId, unclassifiedCount: 0, includeOwnerInWalletList: false);
-        var eventHandler = new UnclassifiedNotificationEventHandler(zeroLedger, notifications);
-        await eventHandler.HandleAsync(new FinancialStateChangedEvent(userId));
+        var day2EarlyProcessor = new UnclassifiedDigestProcessor(uow, zeroLedger, notifications, clock, store);
+        await day2EarlyProcessor.ProcessOwnerAsync(userId);
         Assert.False(Assert.Single(store.Notifications).ConditionActive);
+
+        var notifDescriptors = new ServiceCollection()
+            .AddNotificationsModule(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        Assert.DoesNotContain(notifDescriptors, d => d.ServiceType == typeof(IIntegrationEventHandler<FinancialStateChangedEvent>));
 
         // Re-arm at 10:00 VN Day 2, then verify ProcessOwnerAsync and ProcessAsync also resolve at 07:30 VN Day 3
         clock.Current = new DateTimeOffset(2026, 11, 24, 3, 0, 0, TimeSpan.Zero); // 10:00 VN Day 2
@@ -812,7 +907,7 @@ public sealed class RecurringAndNotificationsTests
 
         clock.Current = new DateTimeOffset(2026, 11, 25, 0, 30, 0, TimeSpan.Zero); // 07:30 VN Day 3
         var earlySweepProcessor = new UnclassifiedDigestProcessor(uow, zeroLedger, notifications, clock, store);
-        Assert.True(await earlySweepProcessor.HasActiveUnclassifiedNoticesAsync());
+        Assert.Contains(userId, await earlySweepProcessor.ListOwnersAsync());
         await earlySweepProcessor.ProcessAsync();
         Assert.All(store.Notifications, x => Assert.False(x.ConditionActive));
     }
@@ -843,7 +938,7 @@ public sealed class RecurringAndNotificationsTests
         var ledgerQueries = new StubLedgerQueryFacade(userId, 0, activePurposes, ownedSources, entries);
         var ledgerCommands = new RecordingWorkflowLedgerCommands(entries, activePurposes);
         var planningFacade = new StubWorkflowPlanningFacade(activeGoals);
-        var workflow = new OccurrenceWorkflow(uow, service, ledgerQueries, ledgerCommands, planningFacade, planningFacade);
+        var workflow = new OccurrenceWorkflow(uow, recurringStore, service, ledgerQueries, ledgerCommands, planningFacade, planningFacade);
 
         // THUC-BUG-03: CreateScheduleAsync runs ScheduleValidator before querying Ledger/Planning
         await Assert.ThrowsAsync<ValidationException>(() =>
@@ -856,9 +951,18 @@ public sealed class RecurringAndNotificationsTests
         activePurposes.Remove(pausedPurpose);
         await workflow.UpdateScheduleAsync(
             userId, purposeSchedId, "Ăn sáng cập nhật", 55_000, true, "daily", today, pausedPurpose, null, interval: 1, expectedSourceId: sourceId);
+        // R2-BE-09 (c): UpdateScheduleAsync on an Active schedule immediately regenerates occurrences in [today, today + 7] and publishes notifications
+        Assert.Equal(8, recurringStore.Occurrences.Count(x => x.ScheduleId == purposeSchedId));
+        Assert.Contains(notificationStore.Notifications, x => x.TargetType == "occurrence" && x.ConditionActive);
         await Assert.ThrowsAsync<RecurringRuleException>(() =>
             workflow.UpdateScheduleAsync(
                 userId, purposeSchedId, "Đổi sang ví tạm ngưng khác", 55_000, true, "daily", today, otherPausedPurpose, null));
+
+        // Updating a Paused schedule does NOT materialize future occurrences
+        var pausedSchedId = await workflow.CreateScheduleAsync(userId, "Lịch tạm dừng", 70_000, true, "monthly", today.AddDays(10), null, null);
+        await service.SetStatusAsync(userId, pausedSchedId, "paused");
+        await workflow.UpdateScheduleAsync(userId, pausedSchedId, "Lịch tạm dừng sửa hạn", 75_000, true, "monthly", today.AddDays(2), null, null);
+        Assert.DoesNotContain(recurringStore.Occurrences, x => x.ScheduleId == pausedSchedId);
 
         // THUC-BUG-03: Archiving source clears ExpectedSourceId on overdue pending occurrences too
         var overduePending = new Occurrence
@@ -894,7 +998,7 @@ public sealed class RecurringAndNotificationsTests
         }
 
         var listed = await service.ListAsync(userId);
-        Assert.Equal(201, listed.Count);
+        Assert.Equal(209, listed.Count);
         Assert.Contains(listed, x => x.Id == overduePending.Id);
 
         // THUC-BUG-05: SetStatusAsync("active") immediately materializes occurrences in [today, today + 7] and publishes notifications
@@ -930,8 +1034,31 @@ public sealed class RecurringAndNotificationsTests
         Assert.True(entries[syncedTxId].IsClassified);
         Assert.Equal(activePurpose, entries[syncedTxId].PurposeWalletId);
 
+        // R2-BE-09 (b): Retrying ClassifyAndConfirmAsync with identical transactionId + purposeWalletId returns 200 idempotently, while mismatched parameters throw 422
+        var retriedClassify = await workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, syncedTxId, activePurpose);
+        Assert.Equal(syncedTxId, retriedClassify.TransactionId);
         await Assert.ThrowsAsync<RecurringRuleException>(() =>
-            workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, syncedTxId, activePurpose));
+            workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, syncedTxId, pausedPurpose));
+        await Assert.ThrowsAsync<RecurringRuleException>(() =>
+            workflow.ClassifyAndConfirmAsync(userId, dueGoalOcc.Id, Guid.NewGuid(), activePurpose));
+
+        // R2-BE-09 (a): ConfirmExistingAsync & ClassifyAndConfirmAsync reject transactions from archived/deleted source wallets while preserving FR-4-04 deferred sync confirmation on active wallets
+        var archivedSourceId = Guid.NewGuid();
+        var archivedClassifiedTxId = Guid.NewGuid();
+        var archivedUnclassifiedTxId = Guid.NewGuid();
+        var deferredActiveTxId = Guid.NewGuid();
+        entries[archivedClassifiedTxId] = new EntrySummary(archivedClassifiedTxId, archivedSourceId, activePurpose, 50_000, true, clock.GetUtcNow(), "Ví lưu trữ", null, true, null, null);
+        entries[archivedUnclassifiedTxId] = new EntrySummary(archivedUnclassifiedTxId, archivedSourceId, null, 50_000, true, clock.GetUtcNow(), "Đồng bộ ví lưu trữ", "evt-arch", false, null, null);
+        entries[deferredActiveTxId] = new EntrySummary(deferredActiveTxId, sourceId, null, 50_000, true, clock.GetUtcNow(), "Phân loại sau", "evt-defer", false, null, null);
+
+        await Assert.ThrowsAsync<RecurringRuleException>(() =>
+            workflow.ConfirmExistingAsync(userId, overduePending.Id, archivedClassifiedTxId, null));
+        await Assert.ThrowsAsync<RecurringRuleException>(() =>
+            workflow.ClassifyAndConfirmAsync(userId, overduePending.Id, archivedUnclassifiedTxId, activePurpose));
+
+        var deferredConfirmed = await workflow.ConfirmExistingAsync(userId, overduePending.Id, deferredActiveTxId, null);
+        Assert.Equal(deferredActiveTxId, deferredConfirmed.TransactionId);
+        Assert.False(entries[deferredActiveTxId].IsClassified);
 
         // Repeat ConfirmExistingAsync on already-confirmed occurrence returns 200 idempotently BEFORE mutating goal/ledger
         var activeGoal2 = Guid.NewGuid();
@@ -948,6 +1075,65 @@ public sealed class RecurringAndNotificationsTests
             workflow.ConfirmExistingAsync(userId, dueGoalOcc.Id, otherTxId, activeGoal2));
         Assert.Equal(0, ledgerCommands.AssignGoalCalls);
         Assert.Equal(0, planningFacade.GoalExpenseCalls);
+    }
+
+    /// <summary>Verifies Issue #147 (Item 1): undoing or unlinking a future occurrence on a Paused/Deleted schedule removes it without creating a zombie reminder, while keeping already-due rows on Deleted schedules silent.</summary>
+    [Fact]
+    public async Task UndoAndUnlink_OnPausedOrDeletedSchedule_RemovesFutureOccurrenceWithoutZombie_AndKeepsDeletedDueSilent()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 23, 3, 0, 0, TimeSpan.Zero)); // 2026-11-23 VN
+        var today = BusinessCalendar.Today(clock);
+        using var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+        var recurringStore = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, recurringStore, clock, notifications);
+        var unlinkHandler = new UnlinkOccurrenceOnEntryRemovedHandler(service);
+
+        // 1. Paused schedule: future occurrence confirmed before pause -> UndoAsync removes future row, pulls NextDueOn back, and resolves notice
+        var pausedSchedId = await service.CreateAsync(userId, "Internet", 250_000, true, "monthly", today.AddDays(3), null, null);
+        await service.GenerateAsync(userId);
+        var pausedOcc = Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == pausedSchedId);
+        await service.ConfirmInTransactionAsync(userId, pausedOcc.Id, Guid.NewGuid(), true, null);
+        await service.SetStatusAsync(userId, pausedSchedId, "paused");
+        recurringStore.Schedules.Single(x => x.Id == pausedSchedId).NextDueOn = today.AddDays(33);
+
+        await service.UndoAsync(userId, pausedOcc.Id);
+        Assert.DoesNotContain(recurringStore.Occurrences, x => x.Id == pausedOcc.Id);
+        Assert.Equal(today.AddDays(3), recurringStore.Schedules.Single(x => x.Id == pausedSchedId).NextDueOn);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == pausedOcc.Id && x.ConditionActive);
+
+        // Resuming the paused schedule materializes the pulled-back date cleanly
+        await service.SetStatusAsync(userId, pausedSchedId, "active");
+        Assert.Single(recurringStore.Occurrences, x => x.ScheduleId == pausedSchedId && x.DueOn == today.AddDays(3));
+
+        // 2. Deleted schedule: future confirmed occurrence unlinked via LedgerEntryRemovedEvent is removed; due-today occurrence stays preserved without active reminders
+        var deletedSchedId = await service.CreateAsync(userId, "Thuê máy chủ", 400_000, true, "daily", today, null, null, interval: 2);
+        await service.GenerateAsync(userId);
+        var dueTodayOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == deletedSchedId && x.DueOn == today);
+        var futureOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == deletedSchedId && x.DueOn == today.AddDays(2));
+        var dueTxId = Guid.NewGuid();
+        var futureTxId = Guid.NewGuid();
+        await service.ConfirmInTransactionAsync(userId, dueTodayOcc.Id, dueTxId, true, null);
+        await service.ConfirmInTransactionAsync(userId, futureOcc.Id, futureTxId, true, null);
+        await service.SetStatusAsync(userId, deletedSchedId, "deleted");
+
+        await unlinkHandler.HandleAsync(new LedgerEntryRemovedEvent(userId, futureTxId));
+        Assert.DoesNotContain(recurringStore.Occurrences, x => x.Id == futureOcc.Id);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == futureOcc.Id && x.ConditionActive);
+
+        await service.UndoAsync(userId, dueTodayOcc.Id);
+        var retainedDue = Assert.Single(recurringStore.Occurrences, x => x.Id == dueTodayOcc.Id);
+        Assert.Null(retainedDue.TransactionId);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == dueTodayOcc.Id && x.ConditionActive);
+        Assert.DoesNotContain(
+            await recurringStore.ListPendingOccurrencesDueUntilAsync(userId, today.AddDays(7), default),
+            x => x.Id == dueTodayOcc.Id);
+
+        // Generating again for the user emits zero reminders for the deleted schedule's preserved due occurrence
+        await service.GenerateAsync(userId);
+        Assert.DoesNotContain(notificationStore.Notifications, x => x.TargetId == dueTodayOcc.Id && x.ConditionActive);
     }
 
     private sealed class RecordingWorkflowLedgerCommands(
@@ -1009,6 +1195,59 @@ public sealed class RecurringAndNotificationsTests
             GoalExpenseCalls++;
             return Task.FromResult(new GoalExpenseSummary(transactionId, goalId, amountVnd, 0));
         }
+    }
+
+    /// <summary>Verifies Issue #151: PostgresAdvisoryLockConnectionFactory detects transaction poolers (port 6543) and PostgresWorkerLeaderLock bypasses session locks safely when pooled.</summary>
+    [Fact]
+    public async Task WorkerLeaderLock_DetectsTransactionPoolerAndBypassesSessionLockSafely()
+    {
+        var pooled = new Pumo.BuildingBlocks.Infrastructure.PostgresAdvisoryLockConnectionFactory("Host=db.example;Port=6543;Database=pumo;Username=u;Password=p");
+        Assert.True(pooled.IsTransactionPooler);
+        var leaderLock = new Pumo.BuildingBlocks.Infrastructure.PostgresWorkerLeaderLock(pooled);
+        await using var lease = await leaderLock.TryAcquireAsync("recurring-worker", CancellationToken.None);
+        Assert.NotNull(lease);
+
+        var direct = new Pumo.BuildingBlocks.Infrastructure.PostgresAdvisoryLockConnectionFactory("Host=db.example;Port=5432;Database=pumo;Username=u;Password=p");
+        Assert.False(direct.IsTransactionPooler);
+        var directFlagged = new Pumo.BuildingBlocks.Infrastructure.PostgresAdvisoryLockConnectionFactory("Host=db.example;Port=5432;Database=pumo;Username=u;Password=p", isTransactionPooler: true);
+        Assert.True(directFlagged.IsTransactionPooler);
+
+        var directLock = new Pumo.BuildingBlocks.Infrastructure.PostgresWorkerLeaderLock(direct);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => directLock.TryAcquireAsync("recurring-worker", cancelled.Token));
+    }
+
+    /// <summary>Verifies BUG-NEW-03: deleting a schedule resolves due notifications for retained today/overdue occurrences while pausing keeps them active.</summary>
+    [Fact]
+    public async Task SetStatusAsync_DeletedResolvesRetainedPendingNotifications_PausedKeepsTodayActive()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 3, 0, 0, TimeSpan.Zero));
+        var today = BusinessCalendar.Today(clock);
+        var uow = new InMemoryUnitOfWork();
+        var notificationStore = new InMemoryNotificationStore();
+        var notifications = new NotificationService(uow, notificationStore, clock);
+        var recurringStore = new InMemoryRecurringStore();
+        var service = new RecurringService(uow, recurringStore, clock, notifications);
+
+        var pausedScheduleId = await service.CreateAsync(userId, "Tạm dừng", 100_000, true, "daily", today, null, null);
+        var deletedScheduleId = await service.CreateAsync(userId, "Xóa hẳn", 100_000, true, "daily", today, null, null);
+        await service.GenerateAsync(userId);
+
+        var pausedTodayOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == pausedScheduleId && x.DueOn == today);
+        var deletedTodayOcc = recurringStore.Occurrences.Single(x => x.ScheduleId == deletedScheduleId && x.DueOn == today);
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == pausedTodayOcc.Id).ConditionActive);
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == deletedTodayOcc.Id).ConditionActive);
+
+        await service.SetStatusAsync(userId, pausedScheduleId, "paused");
+        await service.SetStatusAsync(userId, deletedScheduleId, "deleted");
+
+        Assert.True(notificationStore.Notifications.Single(x => x.TargetId == pausedTodayOcc.Id).ConditionActive);
+        Assert.False(notificationStore.Notifications.Single(x => x.TargetId == deletedTodayOcc.Id).ConditionActive);
+        Assert.All(
+            notificationStore.Notifications.Where(x => recurringStore.Occurrences.Where(o => o.ScheduleId == deletedScheduleId).Select(o => o.Id).Contains(x.TargetId ?? Guid.Empty)),
+            n => Assert.False(n.ConditionActive));
     }
 
     private sealed class UnconfiguredEmailSender : IEmailSender

@@ -15,7 +15,6 @@ import type { RecurringCommand } from '../../domain/phase2-recurring';
 import type {
   LedgerState,
   LocalAccount,
-  ModAction,
   Phase2State,
 } from '../../models/index';
 import type {
@@ -24,12 +23,15 @@ import type {
 } from '../../ports/workspace-gateway';
 import {
   confirmOtpChallenge,
+  fetchModerationActivity,
   fetchModerationDirectory,
+  searchModerationAccounts,
   fetchProfile,
   loginWithEmail,
   loginWithGoogle,
   logoutSession,
   requestOtpChallenge,
+  resolveModerationAlert,
   revokeActiveSession,
   revokeOtherActiveSessions,
   setModerationAccountLock,
@@ -103,7 +105,7 @@ function readJwtExpiresAt(token: string): string | undefined {
 function buildPhase2Envelope(
   account: LocalAccount | null,
   ledger: LedgerState | null,
-  directory: { accounts: LocalAccount[]; actions: ModAction[] },
+  directory: Awaited<ReturnType<typeof fetchModerationDirectory>>,
   token = '',
   expiresAt?: string,
 ): Phase2State {
@@ -132,9 +134,9 @@ function buildPhase2Envelope(
           : [],
     sessions,
     challenges: [],
-    activity: [],
+    activity: directory.activity,
     modActions: directory.actions,
-    alerts: [],
+    alerts: directory.alerts,
   };
 
   return {
@@ -150,7 +152,12 @@ function buildPhase2Envelope(
  */
 function emptySignedOutSnapshot(): WorkspaceSnapshot {
   return {
-    state: buildPhase2Envelope(null, null, { accounts: [], actions: [] }),
+    state: buildPhase2Envelope(null, null, {
+      accounts: [],
+      actions: [],
+      activity: [],
+      alerts: [],
+    }),
     account: null,
     ledger: null,
     token: '',
@@ -188,12 +195,15 @@ function hasFinancialHeadChanged(
       : dto.archivedAt
         ? 'archived'
         : 'active';
+    const expectedBalance = dto.provider
+      ? (dto.confirmedBalanceVnd ?? dto.balanceVnd)
+      : dto.balanceVnd;
     if (
       existing.status !== expectedStatus ||
       Boolean(existing.awaitingReconciliation) !== dto.awaitingReconciliation ||
       existing.name !== dto.name ||
       (existing.provider ?? null) !== dto.provider ||
-      getLedgerSourceBalance(current, existing.id) !== dto.balanceVnd
+      getLedgerSourceBalance(current, existing.id) !== expectedBalance
     ) {
       return true;
     }
@@ -291,7 +301,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       const directory =
         account.role === 'mod'
           ? await fetchModerationDirectory(token)
-          : { accounts: [], actions: [] };
+          : { accounts: [], actions: [], activity: [], alerts: [] };
 
       currentToken = token;
       return {
@@ -321,6 +331,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
 
   return {
     supportsNotificationsPolling: true,
+    searchModerationAccounts,
+    searchModerationActivity: fetchModerationActivity,
 
     /** Handles load for the current view.
      * @returns Result of type `Promise<WorkspaceSnapshot>`.
@@ -459,8 +471,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
     ): Promise<{ result: AccountResult; snapshot: WorkspaceSnapshot }> {
       const currentIdentities =
         current.state?.identities ??
-        buildPhase2Envelope(null, null, { accounts: [], actions: [] })
-          .identities;
+        buildPhase2Envelope(null, null, {
+          accounts: [],
+          actions: [],
+          activity: [],
+          alerts: [],
+        }).identities;
 
       try {
         switch (command.type) {
@@ -667,6 +683,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               {
                 accounts: [],
                 actions: [],
+                activity: [],
+                alerts: [],
               },
               current.token,
             );
@@ -708,14 +726,36 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
               );
             }
           }
-          case 'account.resolveAlert':
-            return {
-              snapshot: current,
-              result: {
-                identities: currentIdentities,
-                error: 'Xử lý cảnh báo chưa có trên máy chủ.',
-              },
-            };
+          case 'account.resolveAlert': {
+            await resolveModerationAlert(
+              current.token,
+              command.alertId,
+              command.decision,
+              command.reason,
+            );
+            try {
+              const refreshed = await hydrateSession(current.token);
+              return {
+                snapshot: refreshed,
+                result: {
+                  identities: refreshed.state?.identities ?? currentIdentities,
+                  message:
+                    command.decision === 'lock'
+                      ? 'Đã khóa tài khoản từ cảnh báo.'
+                      : 'Đã bỏ qua cảnh báo.',
+                },
+              };
+            } catch (failure) {
+              if (failure instanceof ApiError && failure.status === 401) {
+                await clearSessionTokenIfMatches(current.token);
+                throw failure;
+              }
+              throw new PostWriteRefreshError(
+                'Thao tác xử lý cảnh báo đã được máy chủ ghi nhận, nhưng chưa tải lại được danh sách mới. Bấm "Tải lại dữ liệu" để đồng bộ.',
+                failure,
+              );
+            }
+          }
         }
       } catch (failure) {
         if (
@@ -727,7 +767,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         if (
           failure instanceof ApiError &&
           failure.status === 401 &&
-          command.type !== 'account.login'
+          command.type !== 'account.login' &&
+          command.type !== 'account.google'
         ) {
           const sharedToken = await readSharedSessionToken();
           if (sharedToken && current.token && sharedToken !== current.token) {
@@ -826,6 +867,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
             {
               accounts: [],
               actions: [],
+              activity: [],
+              alerts: [],
             },
             current.token,
           ),
@@ -852,11 +895,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         throw new Error('Vui lòng đăng nhập.');
       }
 
+      const isNotificationReadOnly =
+        command.type === 'markNotificationRead' ||
+        command.type === 'markAllNotificationsRead';
+
       try {
-        if (
-          command.type === 'markNotificationRead' ||
-          command.type === 'markAllNotificationsRead'
-        ) {
+        if (isNotificationReadOnly) {
           await markNotificationsRead(
             current.token,
             command.type === 'markNotificationRead'
@@ -883,10 +927,12 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       }
 
       try {
-        const nextLedger = await loadAssembledLedger(
-          current.token,
-          current.account,
-        );
+        const nextLedger = isNotificationReadOnly
+          ? {
+              ...current.ledger,
+              notifications: await fetchNotifications(current.token),
+            }
+          : await loadAssembledLedger(current.token, current.account);
         return {
           ...current,
           ledger: nextLedger,
@@ -896,6 +942,8 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
             {
               accounts: [],
               actions: [],
+              activity: [],
+              alerts: [],
             },
             current.token,
           ),

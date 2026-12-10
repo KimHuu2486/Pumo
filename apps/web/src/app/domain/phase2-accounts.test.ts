@@ -373,6 +373,27 @@ it('preserves the source and denies missing reasons, wrong portals and expired M
       )
     ).error,
   ).toBeDefined();
+  for (const length of [500, 501]) {
+    const result = await applyAccount(
+      mod.identities,
+      {
+        type: 'account.setStatus',
+        targetId: 'user-review',
+        status: 'locked',
+        reason: 'a'.repeat(length),
+      },
+      { now: NOW, sessionToken: mod.session!.token },
+    );
+
+    if (length === 500) {
+      expect(result.error).toBeUndefined();
+      expect(result.identities.modActions.at(-1)?.reason).toHaveLength(500);
+    } else {
+      expect(result.error).toBeDefined();
+      expect(result.identities.modActions).toHaveLength(0);
+    }
+  }
+
   expect(JSON.stringify(seed)).toBe(original);
 });
 it('atomically handles both alert decisions and preserves profile/password on rejection', /** Verify moderator choices and sensitive profile validation. @returns Completion. */ async () => {
@@ -533,4 +554,29 @@ it('reuses matching Google accounts and supports recovery for Google-only Users'
   expect(
     resolveAccountSession(reset.identities, google.session!.token, NOW),
   ).toBeNull();
+});
+it('accepts a 131072-byte avatar and rejects one byte more', /** Verify base64 padding is not counted. @returns Completion. */ async () => {
+  const login = await applyAccount(
+    await createIdentitySeed(NOW),
+    {
+      type: 'account.login',
+      email: 'kimhuu@example.com',
+      password: 'PumoDemo!2026',
+      portal: 'user',
+    },
+    { now: NOW },
+  );
+  /** Update the avatar with a raw base64 body. @param body Base64 text. @returns Command result. */
+  const upload = (body: string) =>
+    applyAccount(
+      login.identities,
+      {
+        type: 'account.updateProfile',
+        name: 'Hữu',
+        avatar: `data:image/png;base64,${body}`,
+      },
+      { now: NOW, sessionToken: login.session!.token },
+    );
+  expect((await upload(`${'A'.repeat(174763)}=`)).error).toBeUndefined();
+  expect((await upload('A'.repeat(174764))).error).toBeDefined();
 });

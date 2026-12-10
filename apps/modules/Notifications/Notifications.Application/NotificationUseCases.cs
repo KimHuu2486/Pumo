@@ -129,6 +129,16 @@ public sealed class NotificationService(
             await store.ResolveByTargetAsync(userId, targetType, targetId, token);
         }, ct: ct);
 
+    /// <inheritdoc />
+    public Task ResolveManyAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct = default) =>
+        targetIds.Count == 0
+            ? Task.CompletedTask
+            : unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Notification, token);
+                await store.ResolveByTargetsAsync(userId, targetType, targetIds, token);
+            }, ct: ct);
+
     /// <summary>Returns recent email-delivery statuses owned by the caller.</summary>
     public Task<List<EmailDeliverySummary>> DeliveriesAsync(Guid owner, CancellationToken ct = default) =>
         store.ListDeliveriesAsync(owner, ct);
@@ -223,10 +233,6 @@ public sealed class UnclassifiedDigestProcessor(
     /// <summary>Returns whether the current Vietnam business hour is within the post-09:00 daily digest window.</summary>
     public bool IsDigestWindowOpen => clock.GetUtcNow().ToOffset(BusinessCalendar.Offset).Hour >= 9;
 
-    /// <summary>Returns whether any wallet owner still has an active unclassified digest notification requiring evaluation.</summary>
-    public async Task<bool> HasActiveUnclassifiedNoticesAsync(CancellationToken ct = default) =>
-        notificationStore is not null && (await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct)).Count > 0;
-
     /// <summary>Lists distinct wallet owners eligible for unclassified digest evaluation or stale notice resolution.</summary>
     public async Task<IReadOnlyList<Guid>> ListOwnersAsync(CancellationToken ct = default)
     {
@@ -271,44 +277,29 @@ public sealed class UnclassifiedDigestProcessor(
             }
         }, ct: ct);
 
+    /// <summary>Resolves the distinct wallet owners requiring evaluation during an unclassified-digest sweep.</summary>
+    public async Task<IReadOnlyList<Guid>> ResolveSweepOwnersAsync(CancellationToken ct = default)
+    {
+        if (IsDigestWindowOpen)
+        {
+            return await ListOwnersAsync(ct);
+        }
+
+        if (notificationStore is not null)
+        {
+            return await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct);
+        }
+
+        return [];
+    }
+
     /// <summary>Evaluates unclassified bank movements across eligible wallet owners.</summary>
     public async Task ProcessAsync(CancellationToken ct = default)
     {
-        IReadOnlyList<Guid> owners;
-        if (IsDigestWindowOpen)
-        {
-            owners = await ListOwnersAsync(ct);
-        }
-        else if (notificationStore is not null)
-        {
-            owners = await notificationStore.ListActiveTargetOwnersAsync("unclassified", ct);
-        }
-        else
-        {
-            return;
-        }
-
+        var owners = await ResolveSweepOwnersAsync(ct);
         foreach (var owner in owners)
         {
             await ProcessOwnerAsync(owner, ct);
-        }
-    }
-}
-
-/// <summary>
-/// Coalesced integration event handler resolving active unclassified digest alerts immediately when pending entries drop to zero.
-/// </summary>
-public sealed class UnclassifiedNotificationEventHandler(
-    ILedgerQueryFacade ledgerQueries,
-    INotificationPublisher notifications)
-    : IIntegrationEventHandler<FinancialStateChangedEvent>
-{
-    /// <inheritdoc />
-    public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
-    {
-        if (await ledgerQueries.CountUnclassifiedEntriesAsync(integrationEvent.UserId, ct) <= 0)
-        {
-            await notifications.ResolveAsync(integrationEvent.UserId, "unclassified", integrationEvent.UserId, ct);
         }
     }
 }

@@ -133,7 +133,7 @@ public sealed class FinancialNotificationEventHandler(
             if (goalList.TryGetValue(grant.TargetId, out var goal) && goal.Status == activeGoalCode)
             {
                 var remainingNeed = Int128.Max(0, (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd);
-                var netDeposits = await goals.NetSavingsAfterGrantAsync(period, grant, ct);
+                var netDeposits = await goals.NetSavingsAfterGrantAsync(userId, period, grant, ct);
                 var missing = (Int128)grant.PlannedVnd - grant.GrantedVnd - (Int128)netDeposits;
                 remainingMissing += Int128.Max(0, Int128.Min(missing, remainingNeed));
             }
@@ -159,12 +159,15 @@ public sealed class FinancialNotificationEventHandler(
     {
         // Only recently closed periods can still hold active notices; older ones were resolved by earlier events.
         var closed = (await planning.ListPeriodsAsync(userId, ct))
-            .Where(p => p.EndOnExclusive <= today && p.EndOnExclusive > today.AddDays(-62));
+            .Where(p => p.EndOnExclusive <= today && p.EndOnExclusive > today.AddDays(-62)).ToArray();
+        if (closed.Length == 0) return;
+        var purposes = (await planning.ListAllocationPurposeIdsByPeriodsAsync(closed.Select(p => p.Id).ToArray(), ct))
+            .ToLookup(x => x.PeriodId, x => x.PurposeId);
         foreach (var period in closed)
         {
             requests.Add(Resolved(userId, NotificationKinds.FundsShortfall, $"funds:{period.Id}", "budget-period", period.Id));
             requests.Add(Resolved(userId, NotificationKinds.AllocationShortfall, $"allocation:{period.Id}", "budget-period", period.Id));
-            var purposeIds = (await planning.HistoryAsync(userId, period.Id, ct)).Select(a => a.PurposeId).Distinct();
+            var purposeIds = purposes[period.Id];
             foreach (var purposeId in purposeIds)
             {
                 requests.Add(Resolved(userId, NotificationKinds.BudgetNear, $"budget:{period.Id}:{purposeId}:near", "purpose", purposeId));
@@ -205,13 +208,16 @@ public sealed class ReclaimPausedPurposeRemainderHandler(
             return;
         }
 
-        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
-        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
-        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
-        foreach (var line in budget.Lines.Where(l => paused.Contains(l.PurposeId) && l.RemainingVnd > 0))
+        var (balance, spending, reserved, budget) = await PlanningSnapshot.SummarizePeriodAsync(
+            planning, goals, ledgerQueries, userId, openPeriod, ct);
+        var targets = budget.Lines
+            .Where(l => paused.Contains(l.PurposeId) && l.RemainingVnd > 0)
+            .Select(l => (l.PurposeId, l.RemainingVnd))
+            .ToArray();
+        foreach (var (purposeId, remaining) in targets)
         {
-            await planning.ChangeAllocationAsync(budget, Guid.NewGuid(), line.PurposeId, null, line.RemainingVnd, ct);
+            budget = await PausedPurposeReclaimer.ReclaimAsync(
+                planning, openPeriod, balance, reserved, spending, budget, purposeId, remaining, ct);
         }
     }
 }
@@ -237,23 +243,44 @@ public sealed class ReclaimAllocationOnPurposePausedHandler(
             return;
         }
 
-        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
-        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, openPeriod.StartOn, openPeriod.EndOnExclusive, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
-        var budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+        var (balance, spending, reserved, budget) = await PlanningSnapshot.SummarizePeriodAsync(
+            planning, goals, ledgerQueries, userId, openPeriod, ct);
         var remaining = budget.Lines.SingleOrDefault(x => x.PurposeId == integrationEvent.PurposeId)?.RemainingVnd ?? 0;
         if (remaining <= 0)
         {
             return;
         }
 
-        await planning.ChangeAllocationAsync(
-            budget,
-            Guid.NewGuid(),
-            from: integrationEvent.PurposeId,
-            to: null,
-            amount: remaining,
-            ct);
+        await PausedPurposeReclaimer.ReclaimAsync(
+            planning, openPeriod, balance, reserved, spending, budget, integrationEvent.PurposeId, remaining, ct);
+    }
+}
+
+file static class PausedPurposeReclaimer
+{
+    internal static async Task<BudgetSummary> ReclaimAsync(
+        PlanningService planning,
+        PeriodSummary openPeriod,
+        long balance,
+        long reserved,
+        IReadOnlyDictionary<Guid, long> spending,
+        BudgetSummary budget,
+        Guid purposeId,
+        long remaining,
+        CancellationToken ct)
+    {
+        while (remaining > 0)
+        {
+            var amount = Math.Min(remaining, InputRules.MaxVnd);
+            await planning.ChangeAllocationAsync(budget, Guid.NewGuid(), from: purposeId, to: null, amount, ct);
+            remaining -= amount;
+            if (remaining > 0)
+            {
+                budget = await planning.SummarizeAsync(openPeriod, balance, reserved, spending, ct);
+            }
+        }
+
+        return budget;
     }
 }
 

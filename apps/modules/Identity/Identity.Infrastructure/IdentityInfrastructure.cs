@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Identity;
@@ -19,6 +20,8 @@ public sealed class IdentityDbContext(
     public DbSet<KnownDevice> KnownDevices => Set<KnownDevice>();
     public DbSet<ModAction> ModActions => Set<ModAction>();
     public DbSet<AccountAvatar> AccountAvatars => Set<AccountAvatar>();
+    public DbSet<UserActivity> UserActivities => Set<UserActivity>();
+    public DbSet<ModAlert> ModAlerts => Set<ModAlert>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -38,6 +41,22 @@ public sealed class IdentityDbContext(
         model.Entity<AccountAvatar>().ToTable("account_avatars").HasKey(x => x.AccountId);
         model.Entity<AccountAvatar>().Property(x => x.ContentType).HasMaxLength(32);
         model.Entity<AccountAvatar>().HasOne<Account>().WithOne().HasForeignKey<AccountAvatar>(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<UserActivity>().ToTable("user_activities");
+        model.Entity<UserActivity>().HasIndex(x => new { x.AccountId, x.OccurredAt }).IsDescending(false, true);
+        // Serves the default Mod activity list (no user filter): ORDER BY OccurredAt DESC LIMIT n.
+        model.Entity<UserActivity>().HasIndex(x => x.OccurredAt).IsDescending();
+        model.Entity<UserActivity>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<UserActivity>().Property(x => x.Event).HasMaxLength(32);
+        model.Entity<UserActivity>().Property(x => x.Category).HasMaxLength(32);
+        model.Entity<UserActivity>().Property(x => x.DeviceLabel).HasMaxLength(120);
+        model.Entity<UserActivity>().Property(x => x.IpAddress).HasMaxLength(45);
+        model.Entity<ModAlert>().ToTable("mod_alerts");
+        model.Entity<ModAlert>().HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<ModAlert>().Property(x => x.Kind).HasMaxLength(40);
+        model.Entity<ModAlert>().Property(x => x.Status).HasMaxLength(16);
+        model.Entity<ModAlert>().Property(x => x.ResolutionReason).HasMaxLength(1000);
+        model.Entity<ModAlert>().HasIndex(x => new { x.AccountId, x.Kind }).IsUnique().HasFilter("\"Status\" = 'pending'");
+        model.Entity<ModAlert>().HasIndex(x => x.LastSeenAt);
     }
 }
 
@@ -50,7 +69,7 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
     private const int SaltSize = 16;
     private const int SubkeySize = 32;
 
-    public string Hash(string scope, string secret)
+    public string Hash(string secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
         Span<byte> salt = stackalloc byte[SaltSize];
@@ -68,7 +87,7 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasherPort
         return Convert.ToBase64String(output);
     }
 
-    public bool Verify(string scope, string hashedSecret, string candidate)
+    public bool Verify(string hashedSecret, string candidate)
     {
         if (string.IsNullOrEmpty(hashedSecret) || candidate is null)
         {
@@ -150,13 +169,40 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
             .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Consumed, true), ct);
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Consumed, true)
+                .SetProperty(x => x.PendingPasswordHash, (string?)null)
+                .SetProperty(x => x.PendingName, (string?)null), ct);
 
     public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
         db.Challenges
             .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
+            .Where(x => !x.DeliveryPending)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefaultAsync(ct);
+
+    public async Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct)
+    {
+        var current = await db.Challenges.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == challengeId && !x.Consumed && x.DeliveryPending, ct);
+
+        if (current is null)
+            return;
+
+        await db.Challenges
+            .Where(x => x.Email == current.Email
+                && x.Purpose == current.Purpose
+                && x.Id != current.Id
+                && !x.Consumed
+                && (!x.DeliveryPending || x.CreatedAt <= current.CreatedAt))
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Consumed, true)
+                .SetProperty(x => x.PendingPasswordHash, (string?)null)
+                .SetProperty(x => x.PendingName, (string?)null), ct);
+
+        var tracked = await db.Challenges.SingleAsync(x => x.Id == challengeId, ct);
+        tracked.DeliveryPending = false;
+    }
 
     public Task AddChallengeAsync(Otp challenge, CancellationToken ct)
     {
@@ -191,13 +237,6 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .OrderByDescending(x => x.CreatedAt)
             .ThenByDescending(x => x.ExpiresAt)
             .ToListAsync(ct);
-
-    public Task UpdateSessionMetadataAsync(Guid accountId, Guid sessionId, string deviceLabel, DateTimeOffset createdAt, CancellationToken ct) =>
-        db.Sessions
-            .Where(x => x.AccountId == accountId && x.Id == sessionId)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.DeviceLabel, deviceLabel)
-                .SetProperty(x => x.CreatedAt, createdAt), ct);
 
     public Task<int> RevokeOtherSessionsAsync(Guid accountId, Guid keepSessionId, DateTimeOffset revokedAt, CancellationToken ct) =>
         db.Sessions
@@ -240,11 +279,74 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
+    public Task AddUserActivityAsync(UserActivity activity, CancellationToken ct)
+    {
+        db.UserActivities.Add(activity);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<UserActivityEntry>> ListUserActivitiesAsync(
+        Guid? userId, string? eventKind, int limit, CancellationToken ct) =>
+        (from x in db.UserActivities.AsNoTracking()
+         join a in db.Accounts.AsNoTracking() on x.AccountId equals a.Id into accounts
+         from a in accounts.DefaultIfEmpty()
+         where (userId == null || x.AccountId == userId)
+            && (eventKind == null || x.Event == eventKind)
+         orderby x.OccurredAt descending
+         select new UserActivityEntry(
+             x.Id, x.AccountId, x.Event, x.Category, x.OccurredAt, x.DeviceLabel, x.IpAddress,
+             a == null ? null : a.Name, a == null ? null : a.Email))
+            .Take(limit)
+            .ToListAsync(ct);
+
+    public Task<int> CountUserActivitiesSinceAsync(
+        Guid accountId, string eventKind, DateTimeOffset since, CancellationToken ct) =>
+        db.UserActivities.CountAsync(
+            x => x.AccountId == accountId && x.Event == eventKind && x.OccurredAt >= since, ct);
+
+    public Task<ModAlert?> FindPendingAlertAsync(Guid accountId, string kind, CancellationToken ct) =>
+        db.ModAlerts.SingleOrDefaultAsync(
+            x => x.AccountId == accountId && x.Kind == kind && x.Status == ModAlertCodes.Pending, ct);
+
+    public Task<DateTimeOffset?> FindLastAlertResolvedAtAsync(Guid accountId, string kind, CancellationToken ct) =>
+        db.ModAlerts
+            .Where(x => x.AccountId == accountId && x.Kind == kind && x.ResolvedAt != null)
+            .MaxAsync(x => x.ResolvedAt, ct);
+
+    public Task<ModAlert?> FindAlertByIdAsync(Guid id, CancellationToken ct) =>
+        db.ModAlerts.SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task AddAlertAsync(ModAlert alert, CancellationToken ct)
+    {
+        db.ModAlerts.Add(alert);
+        return Task.CompletedTask;
+    }
+
+    public Task<List<ModAlertSummary>> ListAlertsAsync(string? status, CancellationToken ct) =>
+        (from x in db.ModAlerts.AsNoTracking()
+         join a in db.Accounts.AsNoTracking() on x.AccountId equals a.Id into accounts
+         from a in accounts.DefaultIfEmpty()
+         where status == null || x.Status == status
+         orderby x.LastSeenAt descending
+         select new ModAlertSummary(
+             x.Id, x.AccountId, x.Kind, x.Count, x.FirstSeenAt, x.LastSeenAt,
+             x.Status, x.ResolvedByModId, x.ResolutionReason, x.ResolvedAt,
+             a == null ? null : a.Name, a == null ? null : a.Email, a == null ? null : a.Locked))
+            .Take(200)
+            .ToListAsync(ct);
+
     public Task<List<ModerationEntry>> ListModHistoryAsync(CancellationToken ct) =>
-        db.ModActions.AsNoTracking()
-            .OrderByDescending(x => x.CreatedAt)
+        (from x in db.ModActions.AsNoTracking()
+         join m in db.Accounts.AsNoTracking() on x.ModId equals m.Id into mods
+         from m in mods.DefaultIfEmpty()
+         join u in db.Accounts.AsNoTracking() on x.UserId equals u.Id into users
+         from u in users.DefaultIfEmpty()
+         orderby x.CreatedAt descending
+         select new ModerationEntry(
+             x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt,
+             m == null ? null : m.Name, m == null ? null : m.Email,
+             u == null ? null : u.Name, u == null ? null : u.Email))
             .Take(100)
-            .Select(x => new ModerationEntry(x.ModId, x.UserId, x.Locked, x.Reason, x.CreatedAt))
             .ToListAsync(ct);
 
     public Task<AccountAvatar?> FindAvatarAsync(Guid accountId, CancellationToken ct) =>
@@ -315,6 +417,24 @@ public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDi
             .SingleOrDefaultAsync(ct);
 }
 
+/// <summary>Cross-module adapter delegating sanitized category-only business activity logs to <see cref="ModerationService"/>.</summary>
+public sealed class UserActivityRecorderAdapter(ModerationService moderation) : IUserActivityRecorder
+{
+    public Task RecordBusinessCategoryAsync(
+        Guid userId,
+        string category,
+        string deviceLabel,
+        string ipAddress,
+        CancellationToken ct = default) =>
+        moderation.RecordUserActivityAsync(
+            userId,
+            UserActivityEvents.Business,
+            category,
+            deviceLabel,
+            ipAddress,
+            ct);
+}
+
 /// <summary>DI registration entry point for the Identity bounded context.</summary>
 public static class IdentityModule
 {
@@ -324,11 +444,21 @@ public static class IdentityModule
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
         services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        services.TryAddSingleton<IOtpEmailSender, UnconfiguredOtpEmailSender>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
         services.AddScoped<AccountService>();
         services.AddScoped<ModerationService>();
         services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
+        services.AddScoped<IUserActivityRecorder, UserActivityRecorderAdapter>();
         return services;
     }
+}
+
+internal sealed class UnconfiguredOtpEmailSender : IOtpEmailSender
+{
+    public bool IsConfigured => false;
+
+    public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
+        throw new OtpDeliveryException("OTP email transport is not configured.");
 }

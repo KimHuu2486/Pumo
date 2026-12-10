@@ -20,6 +20,10 @@ export function parseMoney(raw: string, allowApiRange = apiMode): number {
     );
   return value;
 }
+const wholeVndFormatter = new Intl.NumberFormat('vi-VN', {
+  maximumFractionDigits: 0,
+});
+
 /** Format VND. @param value Integer amount. @returns Localized currency. */
 export function formatMoney(value: number): string {
   return new Intl.NumberFormat('vi-VN', {
@@ -27,4 +31,12 @@ export function formatMoney(value: number): string {
     currency: 'VND',
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+/** Format a whole VND integer with Vietnamese grouping separators and no currency symbol.
+ * @param value Whole VND amount.
+ * @returns Formatted numeric string.
+ */
+export function formatAmountNumber(value: number): string {
+  return wholeVndFormatter.format(Math.round(value));
 }

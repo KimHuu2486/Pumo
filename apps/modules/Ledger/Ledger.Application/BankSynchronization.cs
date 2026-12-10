@@ -226,12 +226,12 @@ public sealed class BankSynchronization(
         bool xePayEnabled,
         CancellationToken ct = default)
     {
-        using var healCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        healCts.CancelAfter(TimeSpan.FromSeconds(5));
+        using var budgetCts = new CancellationTokenSource(TimeSpan.FromSeconds(5), clock);
+        using var healCts = CancellationTokenSource.CreateLinkedTokenSource(ct, budgetCts.Token);
         try
         {
-            var newlyHealed = await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
-            if (newlyHealed)
+            await connections.EnsureWebhookRegisteredAsync(ownerId, effectiveWebhookBaseUrl, healCts.Token);
+            if (connections.IsConfigured && (await connections.GetStatusAsync(ownerId, xePayEnabled, healCts.Token)).Connected)
             {
                 var userWallets = await wallets.ListWalletsAsync(ownerId, healCts.Token);
                 var gateway = connections.CreateUserGateway(ownerId);
@@ -245,7 +245,7 @@ public sealed class BankSynchronization(
                         await SynchronizeAsync(ownerId, wallet.Id, SePayConnectionService.Provider, gateway, healCts.Token);
                     }
                     catch (Exception error) when (error is HttpRequestException or LedgerRuleException or JsonException or ValidationException ||
-                                                  (error is OperationCanceledException && !ct.IsCancellationRequested))
+                                                  (error is OperationCanceledException && !ct.IsCancellationRequested && !healCts.IsCancellationRequested))
                     {
                         await NotifySyncFailureAsync(ownerId, wallet.Id, ct);
                     }

@@ -88,6 +88,33 @@ export function nextDueDate(
   }
   return date.toISOString().slice(0, 10);
 }
+/** Check whether a candidate due date shares a recurrence cycle with a retained occurrence date. @param existingDate Retained occurrence date. @param candidateDate Candidate next due date. @param unit Calendar unit. @param interval Positive step. @returns Whether both dates belong to the same cycle. */
+function isInSameCycle(
+  existingDate: string,
+  candidateDate: string,
+  unit: Schedule['unit'],
+  interval: number,
+): boolean {
+  const dayDiff = Math.abs(
+    Math.round(
+      (Date.parse(`${candidateDate}T00:00:00Z`) -
+        Date.parse(`${existingDate}T00:00:00Z`)) /
+        86_400_000,
+    ),
+  );
+  if (unit === 'day') return dayDiff * 2 < interval;
+  if (unit === 'week') return dayDiff * 2 < 7 * interval;
+  const candidateYear = Number(candidateDate.slice(0, 4));
+  const existingYear = Number(existingDate.slice(0, 4));
+  if (unit === 'month') {
+    const months =
+      candidateYear * 12 +
+      Number(candidateDate.slice(5, 7)) -
+      (existingYear * 12 + Number(existingDate.slice(5, 7)));
+    return Math.abs(months) * 2 < interval;
+  }
+  return Math.abs(candidateYear - existingYear) * 2 < interval;
+}
 /** Construct an immutable expected occurrence. @param schedule Plan snapshot. @param dueDate Due date. @returns Pending occurrence. */
 function occurrenceFor(schedule: Schedule, dueDate: string): Occurrence {
   return {
@@ -155,22 +182,58 @@ function matches(
 /** Clear links made invalid by transaction edit or deletion without altering money. @param ledger Candidate finance state. @returns State with reconciled occurrence links. */
 export function reconcileOccurrenceLinks(ledger: LedgerState): LedgerState {
   let changed = false;
-  const occurrences = ledger.occurrences.map(
-    /** Check actual row still exists and matches. @param item Existing occurrence. @returns Corrected occurrence. */ (
-      item,
-    ) => {
-      if (item.status !== 'confirmed') return item;
-      const tx = ledger.transactions.find(
-        /** Match actual row. @param row Transaction. @returns Match flag. */ (
-          row,
-        ) => row.id === item.transactionId,
-      );
-      if (tx && matches(item, tx)) return item;
-      changed = true;
-      return { ...item, status: 'pending' as const, transactionId: undefined };
-    },
-  );
-  return changed ? { ...ledger, occurrences } : ledger;
+  const today = getScenarioDate();
+  const pulledSchedules = new Map<string, string>();
+  const occurrences: Occurrence[] = [];
+  for (const item of ledger.occurrences) {
+    if (item.status !== 'confirmed') {
+      occurrences.push(item);
+      continue;
+    }
+    const tx = ledger.transactions.find(
+      /** Match actual row. @param row Transaction. @returns Match flag. */ (
+        row,
+      ) => row.id === item.transactionId,
+    );
+    if (tx && matches(item, tx)) {
+      occurrences.push(item);
+      continue;
+    }
+    changed = true;
+    const schedule = ledger.schedules.find(
+      /** Match parent schedule. @param row Schedule. @returns Match flag. */ (
+        row,
+      ) => row.id === item.scheduleId,
+    );
+    if (schedule && schedule.status !== 'active' && item.dueDate > today) {
+      if (
+        schedule.status === 'paused' &&
+        item.dueDate <
+          (pulledSchedules.get(schedule.id) ?? schedule.nextDueDate)
+      ) {
+        pulledSchedules.set(schedule.id, item.dueDate);
+      }
+      continue;
+    }
+    occurrences.push({
+      ...item,
+      status: 'pending' as const,
+      transactionId: undefined,
+    });
+  }
+  if (!changed) return ledger;
+  const schedules =
+    pulledSchedules.size > 0
+      ? ledger.schedules.map(
+          /** Pull paused nextDueDate back to earliest removed future due date. @param row Schedule. @returns Updated schedule. */ (
+            row,
+          ) => {
+            const pulled = pulledSchedules.get(row.id);
+            return pulled ? { ...row, nextDueDate: pulled } : row;
+          },
+        )
+      : ledger.schedules;
+  return { ...ledger, schedules, occurrences };
 }
 /** Add deduplicated due and budget notifications from current state. @param ledger Current ledger. @param asOf Financial date. @returns Ledger with unique notification facts. */
 export function refreshPlanningNotifications(
@@ -197,8 +260,14 @@ export function refreshPlanningNotifications(
         conditionActive: true,
       });
   }
-  for (const occurrence of ledger.occurrences)
-    if (occurrence.status === 'pending' && occurrence.dueDate <= asOf)
+  for (const occurrence of ledger.occurrences) {
+    if (occurrence.status === 'pending' && occurrence.dueDate <= asOf) {
+      const parentSchedule = ledger.schedules.find(
+        /** Match parent schedule. @param row Schedule. @returns Match flag. */ (
+          row,
+        ) => row.id === occurrence.scheduleId,
+      );
+      if (parentSchedule?.status === 'deleted') continue;
       add({
         key: `due:${occurrence.id}`,
         type: 'due',
@@ -206,6 +275,8 @@ export function refreshPlanningNotifications(
         message: `${occurrence.name}, đến hạn ${occurrence.dueDate.split('-').reverse().join('/')}, ${occurrence.amount.toLocaleString('vi-VN')} ₫`,
         referenceId: occurrence.id,
       });
+    }
+  }
   for (const purpose of ledger.purposes) {
     if (purpose.kind !== 'expense') continue;
     const budget = getLedgerBudget(ledger, purpose.id);
@@ -281,7 +352,14 @@ export function refreshPlanningNotifications(
                 occurrence,
               ) =>
                 occurrence.id === item.referenceId &&
-                occurrence.status === 'pending',
+                occurrence.status === 'pending' &&
+                !ledger.schedules.some(
+                  /** Check deleted schedule. @param schedule Schedule record. @returns True when parent schedule is deleted. */ (
+                    schedule,
+                  ) =>
+                    schedule.id === occurrence.scheduleId &&
+                    schedule.status === 'deleted',
+                ),
             ),
           }
         : item.type === 'budget'
@@ -481,6 +559,43 @@ function executeRecurring(
         item.status !== 'pending' ||
         item.dueDate <= today,
     );
+    let nextDue = schedule.nextDueDate;
+    if (exists) {
+      const retainedDates = occurrences
+        .filter(
+          /** Select occurrences of the edited schedule. @param item Occurrence. @returns Match flag. */ (
+            item,
+          ) => item.scheduleId === schedule.id,
+        )
+        .map(
+          /** Read retained due date. @param item Occurrence. @returns Due date. */ (
+            item,
+          ) => item.dueDate,
+        );
+      nextDue = schedule.startDate;
+      let iterations = 0;
+      while (
+        nextDue < today ||
+        retainedDates.some(
+          /** Detect a retained occurrence in the candidate cycle. @param existing Retained due date. @returns Overlap flag. */ (
+            existing,
+          ) =>
+            isInSameCycle(existing, nextDue, schedule.unit, schedule.interval),
+        )
+      ) {
+        if (++iterations > 10000)
+          throw new Error('Lịch quá xa, hãy chọn lại ngày bắt đầu');
+        nextDue = nextDueDate(
+          nextDue,
+          schedule.unit,
+          schedule.interval,
+          schedule.startDate,
+        );
+      }
+    }
+    const savedSchedule = exists
+      ? { ...schedule, nextDueDate: nextDue }
+      : schedule;
     return applyRecurring(
       {
         ...ledger,
@@ -489,7 +604,7 @@ function executeRecurring(
           ? ledger.schedules.map(
               /** Replace plan. @param item Schedule. @returns New or preserved plan. */ (
                 item,
-              ) => (item.id === schedule.id ? schedule : item),
+              ) => (item.id === schedule.id ? savedSchedule : item),
             )
           : [...ledger.schedules, schedule],
       },
@@ -560,7 +675,7 @@ function executeRecurring(
     const today = getScenarioDate();
     let next = selected.startDate;
     if (status === 'active')
-      while (next <= today)
+      while (next < today)
         next = nextDueDate(
           next,
           selected.unit,
@@ -768,6 +883,40 @@ function executeRecurring(
     occurrence.status !== 'confirmed'
   )
     throw new Error('Kỳ chưa được xác nhận');
+  if (command.type === 'unconfirmOccurrence') {
+    const today = getScenarioDate();
+    const schedule = candidate.schedules.find(
+      /** Match parent schedule. @param item Schedule. @returns Match flag. */ (
+        item,
+      ) => item.id === occurrence.scheduleId,
+    );
+    if (
+      schedule &&
+      schedule.status !== 'active' &&
+      occurrence.dueDate > today
+    ) {
+      return refreshPlanningNotifications({
+        ...candidate,
+        schedules:
+          schedule.status === 'paused' &&
+          occurrence.dueDate < schedule.nextDueDate
+            ? candidate.schedules.map(
+                /** Pull paused nextDueDate back to removed future occurrence. @param item Schedule. @returns Updated schedule. */ (
+                  item,
+                ) =>
+                  item.id === schedule.id
+                    ? { ...item, nextDueDate: occurrence.dueDate }
+                    : item,
+              )
+            : candidate.schedules,
+        occurrences: candidate.occurrences.filter(
+          /** Drop future pending occurrence on paused/deleted schedule. @param item Occurrence. @returns Retain flag. */ (
+            item,
+          ) => item.id !== occurrence.id,
+        ),
+      });
+    }
+  }
   const status =
     command.type === 'skipOccurrence'
       ? 'skipped'

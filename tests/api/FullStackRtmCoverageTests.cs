@@ -2,8 +2,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pumo.Identity;
 using Pumo.Ledger;
 using Pumo.Planning;
@@ -15,6 +18,80 @@ namespace Pumo.Api.Tests;
 /// <summary>Full-stack HTTP and PostgreSQL 18 integration tests closing RTM boundary, quota, report, reconciliation and AI grounding gaps.</summary>
 public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 {
+    /// <summary>Resets the manual quota at Vietnamese midnight and partitions report rows by the same UTC+7 boundary.</summary>
+    [PostgresFact]
+    public async Task VietnameseMidnight_ResetsDailyManualQuota_AndSeparatesHttpReportDays()
+    {
+        const string email = "midnight-ledger@example.com";
+        const string password = "PumoTest!2026";
+        var owner = await RegisterVerifiedUserAsync(email, "Midnight", password);
+        var fakeClock = new FakeTimeProvider(DateTimeOffset.Parse("2027-01-04T16:59:59Z"));
+        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
+        {
+            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(fakeClock));
+            s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
+                o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > fakeClock.GetUtcNow().UtcDateTime);
+        }));
+        using var http = factory.CreateClient();
+        await LoginApiClientAsync(http, email, password);
+        var history = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets",
+            new { name = "Quota history", openingBalanceVnd = 199 });
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets",
+            new { name = "Report cash", openingBalanceVnd = 0 });
+        var walletId = wallet.GetProperty("id").GetGuid();
+        var beforeMidnight = fakeClock.GetUtcNow();
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            await db.Entries.AddRangeAsync(Enumerable.Range(1, 199).Select(i =>
+            {
+                var entry = new LedgerEntry(1, beforeMidnight.AddHours(-1), $"Quota {i}")
+                {
+                    Id = Guid.NewGuid(), UserId = owner, SourceWalletId = history.GetProperty("id").GetGuid(),
+                    RequestId = Guid.NewGuid(), CreatedAt = beforeMidnight.AddHours(-1)
+                };
+                entry.RecordManualClassification(null, null);
+                return entry;
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        // Issue #119 - TC-043, TC-085: 16:59:59Z still belongs to January 4 in Vietnam, at 199/200.
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = walletId, isExpense = false,
+            amountVnd = 100, occurredAt = beforeMidnight
+        });
+        using var blocked = await http.PostAsJsonAsync("/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = walletId, isExpense = false,
+            amountVnd = 999, occurredAt = beforeMidnight
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
+        fakeClock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(DateTimeOffset.Parse("2027-01-04T17:00:00Z"), fakeClock.GetUtcNow());
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = walletId, isExpense = false,
+            amountVnd = 200, occurredAt = fakeClock.GetUtcNow()
+        });
+
+        // Issue #119 - TC-085: adjacent half-open report ranges neither drop nor double-count the midnight row.
+        var reportPath = $"/api/v1/ledger/report?sourceWalletId={walletId}";
+        var day1 = (await http.GetFromJsonAsync<SpendingGroup[]>(reportPath + "&startOn=2027-01-04&endOnExclusive=2027-01-05"))!;
+        var day2 = (await http.GetFromJsonAsync<SpendingGroup[]>(reportPath + "&startOn=2027-01-05&endOnExclusive=2027-01-06"))!;
+        var both = (await http.GetFromJsonAsync<SpendingGroup[]>(reportPath + "&startOn=2027-01-04&endOnExclusive=2027-01-06"))!;
+        Assert.Equal(100, Assert.Single(day1).TotalVnd);
+        Assert.Equal(200, Assert.Single(day2).TotalVnd);
+        Assert.All(both, row => Assert.False(row.IsExpense));
+        Assert.Equal(300, both.Sum(row => row.TotalVnd));
+        Assert.Equal(300, (await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets"))!.Single(w => w.Id == walletId).BalanceVnd);
+        await using var check = services.CreateAsyncScope();
+        var ledger = check.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        Assert.Equal(200, await ledger.Entries.CountAsync(e => e.UserId == owner && e.CreatedAt < fakeClock.GetUtcNow()));
+        Assert.Equal(1, await ledger.Entries.CountAsync(e => e.UserId == owner && e.CreatedAt == fakeClock.GetUtcNow()));
+    }
+
     /// <summary>Verifies NFR-07 20-source and 100-combined wallet limits over HTTP, including 30-day archived source wallets.</summary>
     /// <returns>A task that completes after verifying wallet quota boundaries.</returns>
     [PostgresFact]
@@ -305,6 +382,27 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         var purposeFilteredGroups = await http.GetFromJsonAsync<SpendingGroup[]>(
             $"/api/v1/ledger/report?startOn={startOn}&endOnExclusive={endOn}&purposeWalletId={foodId}");
         Assert.Equal(200_000L, Assert.Single(purposeFilteredGroups!).TotalVnd);
+
+        // Issue #119 - TC-057, TC-080: U307 rule 3 (linked X <= R) consumes saved funds without debiting the bank twice.
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/savings",
+            new { requestId = Guid.NewGuid(), amountVnd = 200_000 });
+        Guid savedExpenseId;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<BankSynchronization>().ApplyMovementAsync("xepay",
+                new BankMovement("evt-within-saved", "acc-rpt", 100_000, true, 1_930_000, clock.GetUtcNow(), "Within savings"));
+            savedExpenseId = (await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Entries
+                .SingleAsync(e => e.UserId == userId && e.ProviderEventId == "evt-within-saved")).Id;
+        }
+        var withinSaved = await SendJsonAsync(http, HttpMethod.Put,
+            $"/api/v1/planning/goals/{goalId}/linked-expenses/{savedExpenseId}", new { });
+        Assert.Equal(100_000, withinSaved.GetProperty("fromSavedVnd").GetInt64());
+        Assert.Equal(0, withinSaved.GetProperty("topupVnd").GetInt64());
+        var afterAssignment = (await http.GetFromJsonAsync<GoalSummary[]>("/api/v1/planning/goals"))!.Single(g => g.Id == goalId);
+        Assert.Equal(100_000, afterAssignment.SavedVnd);
+        Assert.Equal(450_000, afterAssignment.SpentVnd);
+        Assert.Equal(1_930_000, (await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets"))!
+            .Single(w => w.Id == linkedId).BalanceVnd);
     }
 
     /// <summary>Verifies FR-4-04 &amp; FR-4-06 recurring occurrence confirmation with synced entries, goal assignment and transfer-pairing lock.</summary>
@@ -526,6 +624,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         // Closing goal publishes GoalClosedEvent -> clears Schedule.RequiredGoalId and future pending occurrence RequiredGoalId, keeping due occurrence until overridden
         await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/planning/goals/{goalId}/close", new { completed = false });
 
+        // BUG-09 (#118) — Issue #119
         var schedulesAfterClose = await http.GetFromJsonAsync<JsonElement[]>("/api/v1/recurring/schedules");
         Assert.Equal(
             JsonValueKind.Null,
@@ -641,11 +740,23 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 
         await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", planPayload);
 
-        // Pausing the purpose after saving the plan: saving a new plan targeting it is rejected (422), and start-of-period processor skips it!
+        // R2-BE-08 (#136): retain the saved paused rule while the start-of-period processor skips it.
         await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{pausedId}/status", new { isActive = false });
         using (var saveInactiveTarget = await http.PutAsJsonAsync("/api/v1/planning/plan", planPayload))
         {
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, saveInactiveTarget.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, saveInactiveTarget.StatusCode);
+        }
+        var newPaused = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "New paused" });
+        var newPausedId = newPaused.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{newPausedId}/status", new { isActive = false });
+        using (var addInactiveTarget = await http.PutAsJsonAsync("/api/v1/planning/plan", new
+        {
+            planPayload.cadence,
+            planPayload.effectiveFrom,
+            items = planPayload.items.Append(new { targetType = "purpose", targetId = newPausedId, amount = 1L, auto = true, priority = 5 })
+        }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, addInactiveTarget.StatusCode);
         }
 
         var processed = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods/process", new { });
@@ -769,7 +880,9 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         }
 
         var history = await modClient.GetFromJsonAsync<JsonElement[]>("/api/v1/mod/history");
-        Assert.Contains(history!, h => h.GetProperty("reason").GetString() == "Kiểm tra thu hồi phiên tức thì khi khóa tài khoản");
+        var entry = Assert.Single(history!, h => h.GetProperty("reason").GetString() == "Kiểm tra thu hồi phiên tức thì khi khóa tài khoản");
+        foreach (var field in new[] { "modName", "modEmail", "userName", "userEmail" })
+            Assert.False(string.IsNullOrWhiteSpace(entry.GetProperty(field).GetString()));
     }
 
     /// <summary>Verifies Pumi AI user-intent safety over HTTP: clarifies ambiguous wallets instead of guessing, guards draft confirm/cancel idempotency and grounds comparisons on real PostgreSQL totals.</summary>
@@ -995,6 +1108,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
             incomingId = cashIncome.GetProperty("id").GetGuid()
         }))
         {
+            // BUG-06 (#117) — Issue #119
             Assert.Equal(HttpStatusCode.UnprocessableEntity, pairClassified.StatusCode);
         }
 
@@ -1053,7 +1167,8 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
             amountVnd = 10_000L, occurredAt, note = "Chi"
         };
 
-        foreach (var invalid in new[] { now.AddDays(1), new DateTimeOffset(2099, 12, 31, 23, 59, 59, TimeSpan.FromHours(7)), new DateTimeOffset(1899, 12, 31, 0, 0, 0, TimeSpan.Zero) })
+        // BUG-16 (#117) - Issue #119: include the default timestamp on ordinary manual creation too.
+        foreach (var invalid in new[] { default(DateTimeOffset), now.AddDays(1), new DateTimeOffset(2099, 12, 31, 23, 59, 59, TimeSpan.FromHours(7)), new DateTimeOffset(1899, 12, 31, 0, 0, 0, TimeSpan.Zero) })
         {
             using var rejected = await http.PostAsJsonAsync("/api/v1/ledger/transactions", Expense(invalid));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
@@ -1092,6 +1207,12 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 
         foreach (var invalid in new[] { now.AddDays(1), default(DateTimeOffset) })
         {
+            // BUG-16 (#117) - Issue #119: goal creation rejects the same timestamps before writing either module.
+            using var rejectedGoalCreate = await http.PostAsJsonAsync($"/api/v1/planning/goals/{goalId}/expenses", new
+            {
+                requestId = Guid.NewGuid(), sourceWalletId = cashId, amountVnd = 30_000L, occurredAt = invalid
+            });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedGoalCreate.StatusCode);
             using var rejectedGoalEdit = await http.PutAsJsonAsync($"/api/v1/planning/goals/{goalId}/expenses/{goalExpense.Id}", new
             {
                 amountVnd = 30_000L, sourceWalletId = cashId, occurredAt = invalid, note = "Ghi chú cũ"
@@ -1148,6 +1269,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
 
         // With limit=2 the two pending movements must still be returned first-hand by the server filter.
         var pending = await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions?isClassified=false&limit=2");
+        // BUG-19 (#117) — Issue #119
         Assert.Equal(2, pending!.Length);
         Assert.All(pending, x => Assert.False(x.IsClassified));
         Assert.Equal(["evt-pending-1", "evt-pending-2"], pending.Select(x => x.ProviderEventId!).Order().ToArray());

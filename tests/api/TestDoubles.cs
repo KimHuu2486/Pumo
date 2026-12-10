@@ -259,6 +259,9 @@ internal abstract class StubLedgerQueryFacadeBase : ILedgerQueryFacade
     public virtual Task<IReadOnlyList<Guid>> ListWalletOwnersAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);
     public virtual Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(0);
+    /// <summary>Provides owned goal expense identifiers for Planning notification evaluation.</summary>
+    public virtual Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
     public virtual Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) => Task.FromResult(false);
     public virtual Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(true);
     public virtual Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct = default) => Task.FromResult(true);

@@ -113,7 +113,8 @@ public static class SePayJsonParsing
                 return true;
             }
 
-            if (prop.TryGetDecimal(out var dec))
+            if (prop.TryGetDecimal(out var dec) &&
+                decimal.Round(dec, 0, MidpointRounding.AwayFromZero) is >= long.MinValue and <= long.MaxValue)
             {
                 value = (long)decimal.Round(dec, 0, MidpointRounding.AwayFromZero);
                 return true;
@@ -123,7 +124,8 @@ public static class SePayJsonParsing
         {
             var text = prop.GetString()?.Trim();
             if (!string.IsNullOrEmpty(text) &&
-                decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+                decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) &&
+                decimal.Round(parsed, 0, MidpointRounding.AwayFromZero) is >= long.MinValue and <= long.MaxValue)
             {
                 value = (long)decimal.Round(parsed, 0, MidpointRounding.AwayFromZero);
                 return true;

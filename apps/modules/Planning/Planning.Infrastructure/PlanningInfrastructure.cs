@@ -128,6 +128,20 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Select(x => new PeriodSummary(x.Id, x.StartOn, x.EndOnExclusive))
             .SingleOrDefaultAsync(ct);
 
+    /// <summary>Loads distinct period-purpose pairs in one database query.</summary>
+    public async Task<List<(Guid PeriodId, Guid PurposeId)>> ListAllocationPurposeIdsByPeriodsAsync(
+        IReadOnlyCollection<Guid> periodIds, CancellationToken ct)
+    {
+        if (periodIds.Count == 0)
+        {
+            return [];
+        }
+
+        var pairs = await db.Entries.AsNoTracking().Where(x => periodIds.Contains(x.PeriodId))
+            .Select(x => new { x.PeriodId, x.PurposeId }).Distinct().ToListAsync(ct);
+        return pairs.Select(x => (x.PeriodId, x.PurposeId)).ToList();
+    }
+
     public Task<List<AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct) =>
         db.Entries.AsNoTracking()
             .Where(x => x.PeriodId == periodId)
@@ -234,6 +248,11 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
         db.GoalMovements.Add(movement);
         return Task.CompletedTask;
     }
+
+    /// <summary>Sums direct top-ups for the supplied eligible expense identifiers.</summary>
+    public Task<decimal> SumGoalExpenseTopupsAsync(Guid goalId, IReadOnlyList<Guid> transactionIds, CancellationToken ct) =>
+        db.GoalExpenses.Where(x => x.GoalId == goalId && transactionIds.Contains(x.TransactionId))
+            .SumAsync(x => (decimal)x.TopupVnd, ct);
 
     public Task<GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct) =>
         db.GoalExpenses.SingleOrDefaultAsync(x => x.TransactionId == transactionId, ct);

@@ -7,25 +7,21 @@ import { parseMoney } from '../../app/domain/money';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerTransaction } from '../../app/models/index';
 import { Field } from '../../components/FormField';
-import { failureMessage } from './wallet-helpers';
+import {
+  PurposeOptions,
+  SourceOptions,
+  TransactionFormFooter,
+} from './TransactionFormCore';
+import { failureMessage, getAvailableManualSources } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 
-/** Renders the edit transaction form component.
- * @returns Rendered interface.
- */
+/** Renders the edit transaction form component for mutable manual transactions. @param props Ledger state, target transaction and persistence callbacks. @returns Rendered interface. */
 export function EditTransactionForm({
   ledger,
   transaction,
   onSave,
   onClose,
 }: WorkflowProps & { transaction: LedgerTransaction }): JSX.Element {
-  const closed = ledger.goals.some(
-    /** Checks whether this entry meets the condition.
-     * @param goal Savings goal.
-     * @returns Whether the entry matches.
-     */
-    (goal) => goal.id === transaction.goalId && goal.status !== 'active',
-  );
   const [draft, setDraft] = useState({
     kind: transaction.type,
     sourceId: transaction.sourceId,
@@ -41,10 +37,7 @@ export function EditTransactionForm({
   });
   const [error, setError] = useState('');
 
-  /** Handles change for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns No value.
-   */
+  /** Update an edited field and reset target when kind changes. @param event Change event. @returns No value. */
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
@@ -56,30 +49,25 @@ export function EditTransactionForm({
     setError('');
   }
 
-  /** Handles submit for the current view.
-   * @param event Event dispatched by the current control.
-   * @returns Promise that settles when the operation finishes.
-   */
+  /** Validate and preview the updateTransaction command. @param event Form submit event. @returns Promise settling on completion. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     try {
       const command: Extract<FinanceCommand, { type: 'updateTransaction' }> = {
         type: 'updateTransaction',
         transactionId: transaction.id,
+        amount: parseMoney(draft.amount),
         date: draft.date,
         time: draft.time,
         note: draft.note,
         operationId: crypto.randomUUID(),
       };
-      if (!closed) command.amount = parseMoney(draft.amount);
       if (!transaction.internal) {
         command.sourceId = draft.sourceId;
-        if (!closed) {
-          command.transactionType = draft.kind;
-          const [kind, id] = draft.target.split(':');
-          command.purposeId = kind === 'purpose' ? id : '';
-          command.goalId = kind === 'goal' ? id : '';
-        }
+        command.transactionType = draft.kind;
+        const [kind, id] = draft.target.split(':');
+        command.purposeId = kind === 'purpose' ? id : '';
+        command.goalId = kind === 'goal' ? id : '';
       }
       await onSave(command);
     } catch (failure) {
@@ -87,18 +75,22 @@ export function EditTransactionForm({
     }
   }
 
+  const manualSources = getAvailableManualSources(ledger);
+  const matchingPurposes = ledger.purposes.filter(
+    /** Keep active or currently assigned purposes of the chosen kind. @param purpose Purpose wallet. @returns Eligibility flag. */ (
+      purpose,
+    ) =>
+      purpose.kind === draft.kind &&
+      ((purpose.active && purpose.status === 'active') ||
+        purpose.id === transaction.purposeId),
+  );
+
   return (
     <form className="phase2-form" onSubmit={submit} noValidate>
       {transaction.internal && (
         <p className="caption">
           Khoản chuyển nội bộ: số tiền, ngày giờ và ghi chú được cập nhật đồng
           thời cho cả hai phía.
-        </p>
-      )}
-      {closed && (
-        <p className="caption">
-          Mục tiêu đã đóng: giữ nguyên số tiền, loại và đích. Bạn vẫn có thể sửa
-          ví nguồn, ngày giờ hoặc ghi chú.
         </p>
       )}
       <div className="phase2-fields">
@@ -109,7 +101,7 @@ export function EditTransactionForm({
                 id="edit-kind"
                 name="kind"
                 value={draft.kind}
-                disabled={closed || apiMode}
+                disabled={apiMode}
                 onChange={change}
               >
                 <option value="expense">Chi tiêu</option>
@@ -123,24 +115,11 @@ export function EditTransactionForm({
                 value={draft.sourceId}
                 onChange={change}
               >
-                {ledger.sources
-                  .filter(
-                    /** Filters entries for this view.
-                     * @param source Source wallet.
-                     * @returns Whether to keep the entry.
-                     */
-                    (source) =>
-                      source.status === 'active' && source.mode === 'manual',
-                  )
-                  .map(
-                    /** Transforms one element for the caller. @param source Source wallet. @returns Transformed element. */ (
-                      source,
-                    ) => (
-                      <option key={source.id} value={source.id}>
-                        {source.name}
-                      </option>
-                    ),
-                  )}
+                <SourceOptions
+                  state={ledger}
+                  sources={manualSources}
+                  showBalance={false}
+                />
               </select>
             </Field>
           </>
@@ -152,7 +131,6 @@ export function EditTransactionForm({
               name="amount"
               inputMode="numeric"
               value={draft.amount}
-              disabled={closed}
               onChange={change}
             />
             <span>₫</span>
@@ -164,45 +142,25 @@ export function EditTransactionForm({
               id="edit-target"
               name="target"
               value={draft.target}
-              disabled={closed || (apiMode && Boolean(transaction.goalId))}
+              disabled={apiMode && Boolean(transaction.goalId)}
               onChange={change}
             >
               <option value="">Không chọn</option>
-              {(!apiMode || !transaction.goalId) &&
-                ledger.purposes
-                  .filter(
-                    /** Filters entries for this view.
-                     * @param purpose Purpose wallet.
-                     * @returns Whether to keep the entry.
-                     */
-                    (purpose) =>
-                      purpose.kind === draft.kind &&
-                      ((purpose.active && purpose.status === 'active') ||
-                        purpose.id === transaction.purposeId),
-                  )
-                  .map(
-                    /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (
-                      purpose,
-                    ) => (
-                      <option key={purpose.id} value={`purpose:${purpose.id}`}>
-                        {purpose.name}
-                      </option>
-                    ),
-                  )}
+              {(!apiMode || !transaction.goalId) && (
+                <PurposeOptions purposes={matchingPurposes} />
+              )}
               {draft.kind === 'expense' &&
                 (!apiMode || Boolean(transaction.goalId)) &&
                 ledger.goals
                   .filter(
-                    /** Filters entries for this view.
-                     * @param goal Savings goal.
-                     * @returns Whether to keep the entry.
-                     */
-                    (goal) =>
+                    /** Keep active or currently assigned goals. @param goal Savings goal. @returns Eligibility flag. */ (
+                      goal,
+                    ) =>
                       goal.status === 'active' ||
                       goal.id === transaction.goalId,
                   )
                   .map(
-                    /** Transforms one element for the caller. @param goal Savings goal. @returns Transformed element. */ (
+                    /** Render one goal option. @param goal Savings goal. @returns Option element. */ (
                       goal,
                     ) => (
                       <option key={goal.id} value={`goal:${goal.id}`}>
@@ -242,19 +200,11 @@ export function EditTransactionForm({
           onChange={change}
         />
       </Field>
-      {error && (
-        <p role="alert" className="error-banner">
-          {error}
-        </p>
-      )}
-      <div className="dialog-actions">
-        <button className="secondary" type="button" onClick={onClose}>
-          Hủy
-        </button>
-        <button className="primary" type="submit">
-          Xem trước sửa giao dịch
-        </button>
-      </div>
+      <TransactionFormFooter
+        error={error}
+        submitLabel="Xem trước sửa giao dịch"
+        onCancel={onClose}
+      />
     </form>
   );
 }

@@ -1,6 +1,9 @@
 /** Purpose: Apply named finance operations atomically to an owner ledger without storage or UI dependencies. */
 import { dateSchema, moneySchema } from '../models/index';
 import { apiMode, businessNow } from '../data/api-client';
+import { addCalendarDays } from './dates';
+import { MAX_API_MONEY_VND } from './money';
+import { reconcileOccurrenceLinks } from './phase2-recurring';
 import { INCOME_PURPOSE_COLOR, nextPaletteColor } from './palette';
 import {
   apiLedgerStateSchema,
@@ -235,13 +238,17 @@ export function applyFinance(
   const before = JSON.stringify(state);
   execute(state, command);
   synchronizeGoalTotal(state);
-  if (JSON.stringify(state) === before) return ledger;
+  const reconciled = reconcileOccurrenceLinks(state);
+  if (JSON.stringify(reconciled) === before) return ledger;
   if (command.operationId)
-    state.receipts.push({ operationId: command.operationId, fingerprint });
-  state.revision += 1;
+    reconciled.receipts.push({
+      operationId: command.operationId,
+      fingerprint,
+    });
+  reconciled.revision += 1;
   const checked = (
     apiMode ? apiLedgerStateSchema : ledgerStateSchema
-  ).safeParse(state);
+  ).safeParse(reconciled);
   if (!checked.success)
     throw new FinanceError('invalid-state', 'Dữ liệu tài chính không hợp lệ');
   return checked.data;
@@ -429,8 +436,6 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       const goal = activeGoal(state, command.goalId);
       amount(command.amount);
       requireAvailable(state, command.amount);
-      if (command.amount > Math.max(goal.target - goal.used - goal.held, 0))
-        fail('validation', 'Số tiền vượt phần mục tiêu còn thiếu');
       goal.held += command.amount;
       goalAllocation(
         state,
@@ -471,6 +476,24 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       goal.auto = false;
       goal.status = command.type === 'completeGoal' ? 'completed' : 'cancelled';
       disablePlanTarget(state, goal.id);
+      const today = currentBusinessNow(state).slice(0, 10);
+      for (const schedule of state.schedules) {
+        if (schedule.targetType === 'goal' && schedule.targetId === goal.id) {
+          schedule.targetType = 'none';
+          delete schedule.targetId;
+        }
+      }
+      for (const occurrence of state.occurrences) {
+        if (
+          occurrence.targetType === 'goal' &&
+          occurrence.targetId === goal.id &&
+          occurrence.status === 'pending' &&
+          occurrence.dueDate > today
+        ) {
+          occurrence.targetType = 'none';
+          delete occurrence.targetId;
+        }
+      }
       return;
     }
     case 'allocateBudget': {
@@ -558,15 +581,17 @@ function execute(state: LedgerState, command: FinanceCommand): void {
 function fail(code: FinanceError['code'], message: string): never {
   throw new FinanceError(code, message);
 }
-const MAX_API_AMOUNT_VND = 999_999_999_999;
 /** Per-wallet balance ceiling shared with the .NET API (10^15 VND). */
 const MAX_SOURCE_BALANCE_VND = 1_000_000_000_000_000;
 
 /** Validate an operation amount. @param value Amount. @returns Nothing. */
 function amount(value: number): void {
   if (apiMode) {
-    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_API_AMOUNT_VND)
-      fail('validation', 'Số tiền phải là số nguyên từ 1 đến 999.999.999.999');
+    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_API_MONEY_VND)
+      fail(
+        'validation',
+        'Số tiền phải là số nguyên từ 1 đến 1.000.000.000.000.000',
+      );
     return;
   }
   if (!moneySchema.safeParse(value).success)
@@ -910,7 +935,6 @@ function updateTransaction(
       tx.sourceId = command.sourceId;
     }
     validateBalances(state);
-    reconcileOccurrenceLinks(state);
     return;
   }
   const oldPurposeId = tx.purposeId;
@@ -970,7 +994,6 @@ function updateTransaction(
     applyGoalSpend(state, tx);
   }
   validateBalances(state);
-  reconcileOccurrenceLinks(state);
 }
 /** Find both legs of an internal transfer. @param state Ledger. @param tx One leg. @returns Entire pair. */
 function transferPair(
@@ -1004,33 +1027,6 @@ function deleteTransaction(state: LedgerState, id: string): void {
     return !ids.has(row.id);
   }
   validateBalances(state);
-  reconcileOccurrenceLinks(state);
-}
-/** Return occurrence links to pending when rows no longer match snapshots. @param state Candidate. @returns Nothing. */
-function reconcileOccurrenceLinks(state: LedgerState): void {
-  for (const occurrence of state.occurrences)
-    if (occurrence.transactionId) {
-      let matching: LedgerTransaction | undefined;
-      for (const tx of state.transactions)
-        if (tx.id === occurrence.transactionId) matching = tx;
-      const targetMatches =
-        matching &&
-        (occurrence.targetType === 'none'
-          ? !matching.purposeId && !matching.goalId
-          : occurrence.targetType === 'goal'
-            ? matching.goalId === occurrence.targetId
-            : matching.purposeId === occurrence.targetId);
-      if (
-        !matching ||
-        matching.internal ||
-        matching.type !== occurrence.kind ||
-        !targetMatches
-      ) {
-        if (matching) delete matching.occurrenceId;
-        delete occurrence.transactionId;
-        occurrence.status = 'pending';
-      }
-    }
 }
 /** Collect hex colors currently assigned to active purpose wallets and active goals. @param state Ledger candidate. @returns Active palette color list. */
 function activePaletteColors(state: LedgerState): string[] {
@@ -1056,7 +1052,7 @@ function createSource(
   if (
     !Number.isInteger(command.openingBalance) ||
     command.openingBalance < 0 ||
-    command.openingBalance > (apiMode ? MAX_API_AMOUNT_VND : 999999999)
+    command.openingBalance > (apiMode ? MAX_API_MONEY_VND : 999999999)
   )
     fail('validation', 'Số dư ban đầu không hợp lệ');
   state.sources.push({
@@ -1285,13 +1281,8 @@ function archiveWallet(state: LedgerState, id: string): void {
   if (isSource) {
     if (!immediate && getLedgerSourceBalance(state, id) !== 0)
       rebalance(state, true);
-    const today = currentBusinessNow(state).slice(0, 10);
     for (const occurrence of state.occurrences) {
-      if (
-        occurrence.sourceId === id &&
-        occurrence.status === 'pending' &&
-        occurrence.dueDate >= today
-      )
+      if (occurrence.sourceId === id && occurrence.status === 'pending')
         occurrence.sourceId = '';
     }
     if (state.lastSourceId === id) {
@@ -1334,10 +1325,12 @@ function restoreWallet(state: LedgerState, id: string, name?: string): void {
     )
       fail('conflict', 'Hãy chọn tên ví hợp lệ và chưa được sử dụng.');
     wallet.name = restoredName;
-    if (wallet.mode === 'linked' && wallet.awaitingReconciliation)
+    if (wallet.mode === 'linked') {
+      wallet.awaitingReconciliation = true;
       wallet.excludeBalanceUntil = new Date(
         Date.parse(state.period.end + 'T00:00:00+07:00') + 86400000,
       ).toISOString();
+    }
   }
   wallet.status = 'active';
   wallet.active = true;
@@ -1360,27 +1353,40 @@ function saveBudgetPlan(state: LedgerState, plan: BudgetPlan): void {
     if (
       !Number.isInteger(item.amount) ||
       item.amount < 0 ||
-      item.amount > (apiMode ? MAX_API_AMOUNT_VND : 999999999) ||
+      item.amount > (apiMode ? MAX_API_MONEY_VND : 999999999) ||
       !Number.isInteger(item.priority) ||
       item.priority < 0
     )
       fail('validation', 'Dự kiến hoặc ưu tiên không hợp lệ');
-    if (item.targetType === 'purpose')
-      activePurpose(state, item.targetId, 'expense');
-    else activeGoal(state, item.targetId);
+    if (item.targetType === 'purpose') {
+      const purpose = findPurpose(state, item.targetId);
+      const retained = Boolean(
+        state.budgetPlan?.items.some(
+          /** Checks whether the current plan already includes this purpose rule.
+           * @param saved Previously saved plan rule.
+           * @returns Whether the target matches.
+           */
+          (saved) =>
+            saved.targetType === item.targetType &&
+            saved.targetId === item.targetId,
+        ),
+      );
+      if (
+        purpose.kind !== 'expense' ||
+        purpose.status === 'deleted' ||
+        (!purpose.active && !retained)
+      )
+        fail('validation', 'Mục đích không phù hợp');
+    } else activeGoal(state, item.targetId);
   }
   state.budgetPlan = structuredClone(plan);
 }
-/** Advance a calendar date by one day. @param date Date. @returns Following date. */
-function nextDay(date: string): string {
-  return new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10);
-}
 /** Build the next monthly or weekly budget period. @param state Ledger. @returns Next period. */
 function followingPeriod(state: LedgerState): LedgerState['period'] {
-  const start = nextDay(state.period.end);
+  const start = addCalendarDays(state.period.end, 1);
   const end =
     state.budgetPlan?.cadence === 'week'
-      ? new Date(Date.parse(start) + 6 * 86400000).toISOString().slice(0, 10)
+      ? addCalendarDays(start, 6)
       : new Date(
           Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 0),
         )
@@ -1433,6 +1439,7 @@ function allocatePeriod(state: LedgerState): void {
   ): number {
     return a.priority - b.priority || a.targetId.localeCompare(b.targetId);
   }
+  let exhausted = false;
   for (const item of entries) {
     if (!item.auto) continue;
     let cap = item.amount;
@@ -1444,8 +1451,20 @@ function allocatePeriod(state: LedgerState): void {
       if (goal.status !== 'active') continue;
       cap = Math.min(cap, Math.max(goal.target - goal.used - goal.held, 0));
     }
-    const available = getLedgerSummary(state).unallocated;
-    const value = Math.min(cap, available);
+    const summary = getLedgerSummary(state);
+    const budget =
+      item.targetType === 'purpose'
+        ? getLedgerBudget(state, item.targetId)
+        : undefined;
+    const uncoveredSpent = budget
+      ? Math.max(0, budget.spent - budget.limit)
+      : 0;
+    const available = Math.max(
+      0,
+      summary.assets - summary.reserved + uncoveredSpent,
+    );
+    const value = exhausted ? 0 : Math.min(cap, available);
+    if (value < cap) exhausted = true;
     const beforeCount = state.allocations.length;
     if (item.targetType === 'purpose') {
       allocation(state, item.targetId, value, 'auto');

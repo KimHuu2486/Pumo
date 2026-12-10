@@ -324,3 +324,30 @@ for (const method of ['password', 'linked', 'google'] as const) {
     );
   });
 }
+
+test('closing the password modal clears its validation error from the account page', /** Verify a mismatch error does not outlive the dismissed modal. @param context Browser fixture. @returns Completion. */ async ({
+  page,
+}) => {
+  await login(page, '/account');
+  await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByLabel('Mật khẩu hiện tại', { exact: true })
+    .fill('PumoDemo!2026');
+  await dialog.getByLabel('Mật khẩu mới', { exact: true }).fill('Changed!2026');
+  await dialog
+    .getByLabel('Nhập lại mật khẩu mới', { exact: true })
+    .fill('Different!2026');
+  await dialog
+    .getByRole('button', { name: /Lưu|Xác nhận|Đổi mật khẩu/ })
+    .click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Mật khẩu xác nhận không khớp.',
+  );
+  await dialog
+    .getByRole('button', { name: 'Đóng', exact: true })
+    .first()
+    .click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

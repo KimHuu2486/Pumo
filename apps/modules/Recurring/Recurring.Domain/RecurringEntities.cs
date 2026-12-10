@@ -188,6 +188,15 @@ public sealed class Schedule
         }
     }
 
+    /// <summary>Checks whether a candidate due date falls in the same recurrence cycle as an already retained occurrence date.</summary>
+    public bool IsInSameCycle(DateOnly existingDate, DateOnly candidateDate) => Frequency switch
+    {
+        "daily" => Math.Abs((long)candidateDate.DayNumber - existingDate.DayNumber) * 2L < Interval,
+        "weekly" => Math.Abs((long)candidateDate.DayNumber - existingDate.DayNumber) * 2L < 7L * Interval,
+        "monthly" => Math.Abs((candidateDate.Year - existingDate.Year) * 12L + (candidateDate.Month - existingDate.Month)) * 2L < Interval,
+        _ => Math.Abs((long)candidateDate.Year - existingDate.Year) * 2L < Interval
+    };
+
     public bool ChangeStatus(ScheduleStatus status)
     {
         if (Status == status)

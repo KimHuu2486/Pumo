@@ -1,4 +1,5 @@
 // Purpose: Implement EF Core persistence, background occurrence worker and DI registration for Recurring.
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -29,6 +30,9 @@ public sealed class RecurringDbContext(
         modelBuilder.Entity<Occurrence>().ToTable("occurrences");
         modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.ScheduleId, x.DueOn }).IsUnique();
         modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.UserId, x.DueOn });
+        modelBuilder.Entity<Occurrence>().HasIndex(x => new { x.DueOn, x.ScheduleId, x.UserId })
+            .HasDatabaseName("ix_occurrences_pending_due")
+            .HasFilter("NOT \"IsSkipped\" AND \"TransactionId\" IS NULL");
         modelBuilder.Entity<Occurrence>().HasIndex(x => x.TransactionId).IsUnique();
         modelBuilder.Entity<Occurrence>().HasOne<Schedule>().WithMany().HasForeignKey(x => x.ScheduleId);
     }
@@ -37,14 +41,21 @@ public sealed class RecurringDbContext(
 /// <summary>EF Core implementation of IRecurringStore.</summary>
 internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
 {
+    private static readonly Expression<Func<Occurrence, OccurrenceSummary>> ToOccurrenceSummary = x =>
+        new OccurrenceSummary(
+            x.Id, x.ScheduleId, x.DueOn, x.IsExpense, x.ExpectedAmountVnd,
+            x.SuggestedPurposeId, x.RequiredGoalId, x.TransactionId, x.IsSkipped,
+            x.ExpectedSourceId, x.Name);
+
     public Task<List<Guid>> ListOwnersDueAsync(DateOnly until, CancellationToken ct)
     {
         var due = db.Schedules
             .Where(x => x.Status == ScheduleStatus.Active && x.NextDueOn <= until)
             .Select(x => x.UserId);
-        var pending = db.Occurrences
-            .Where(x => !x.IsSkipped && x.TransactionId == null && x.DueOn <= until)
-            .Select(x => x.UserId);
+        var pending = from o in db.Occurrences
+                      join s in db.Schedules on o.ScheduleId equals s.Id
+                      where !o.IsSkipped && o.TransactionId == null && o.DueOn <= until && s.Status != ScheduleStatus.Deleted
+                      select o.UserId;
         return due.Union(pending).ToListAsync(ct);
     }
 
@@ -84,6 +95,9 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
         return scheduledDates.Select(x => (x.ScheduleId, x.DueOn)).ToHashSet();
     }
 
+    private IQueryable<Occurrence> QueryFuturePending(Guid scheduleId, DateOnly today) =>
+        db.Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn > today && x.TransactionId == null && !x.IsSkipped);
+
     public async Task<(List<DateOnly> RetainedDates, List<Guid> ReplacedIds)> RemoveFuturePendingOccurrencesAsync(
         Guid scheduleId,
         DateOnly today,
@@ -91,10 +105,10 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
     {
         var retainedDates = await db.Occurrences
             .Where(x => x.ScheduleId == scheduleId &&
-                        (x.DueOn == today || (x.DueOn > today && (x.TransactionId != null || x.IsSkipped))))
+                        (x.DueOn <= today || x.TransactionId != null || x.IsSkipped))
             .Select(x => x.DueOn)
             .ToListAsync(ct);
-        var replaceable = db.Occurrences.Where(x => x.ScheduleId == scheduleId && x.DueOn > today && x.TransactionId == null && !x.IsSkipped);
+        var replaceable = QueryFuturePending(scheduleId, today);
         var replacedIds = await replaceable.Select(x => x.Id).ToListAsync(ct);
         await replaceable.ExecuteDeleteAsync(ct);
         return (retainedDates, replacedIds);
@@ -105,8 +119,7 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
         DateOnly today,
         CancellationToken ct)
     {
-        var future = await db.Occurrences
-            .Where(x => x.ScheduleId == scheduleId && x.DueOn > today && x.TransactionId == null && !x.IsSkipped)
+        var future = await QueryFuturePending(scheduleId, today)
             .OrderBy(x => x.DueOn)
             .ToListAsync(ct);
 
@@ -115,11 +128,16 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
             return (null, []);
         }
 
-        var earliest = future[0].DueOn;
         var removedIds = future.Select(x => x.Id).ToList();
         db.Occurrences.RemoveRange(future);
-        return (earliest, removedIds);
+        return (future[0].DueOn, removedIds);
     }
+
+    public Task<List<Guid>> ListPendingOccurrenceIdsAsync(Guid scheduleId, CancellationToken ct) =>
+        db.Occurrences
+            .Where(x => x.ScheduleId == scheduleId && !x.IsSkipped && x.TransactionId == null)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
 
     public Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct)
     {
@@ -128,11 +146,13 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
     }
 
     public Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct) =>
-        db.Occurrences.AsNoTracking()
-            .Where(x => x.UserId == userId && !x.IsSkipped && x.TransactionId == null && x.DueOn <= until)
-            .OrderBy(x => x.DueOn)
-            .Take(500)
-            .ToListAsync(ct);
+        (from o in db.Occurrences.AsNoTracking()
+         join s in db.Schedules.AsNoTracking() on o.ScheduleId equals s.Id
+         where o.UserId == userId && !o.IsSkipped && o.TransactionId == null && o.DueOn <= until && s.Status != ScheduleStatus.Deleted
+         orderby o.DueOn
+         select o)
+        .Take(500)
+        .ToListAsync(ct);
 
     public async Task<List<OccurrenceSummary>> ListOccurrencesAsync(Guid userId, CancellationToken ct)
     {
@@ -140,10 +160,7 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
             .Where(x => x.UserId == userId && !x.IsSkipped && x.TransactionId == null)
             .OrderByDescending(x => x.DueOn)
             .ThenBy(x => x.Id)
-            .Select(x => new OccurrenceSummary(
-                x.Id, x.ScheduleId, x.DueOn, x.IsExpense, x.ExpectedAmountVnd,
-                x.SuggestedPurposeId, x.RequiredGoalId, x.TransactionId, x.IsSkipped,
-                x.ExpectedSourceId, x.Name))
+            .Select(ToOccurrenceSummary)
             .ToListAsync(ct);
 
         var processed = await db.Occurrences.AsNoTracking()
@@ -151,10 +168,7 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
             .OrderByDescending(x => x.DueOn)
             .ThenByDescending(x => x.Id)
             .Take(200)
-            .Select(x => new OccurrenceSummary(
-                x.Id, x.ScheduleId, x.DueOn, x.IsExpense, x.ExpectedAmountVnd,
-                x.SuggestedPurposeId, x.RequiredGoalId, x.TransactionId, x.IsSkipped,
-                x.ExpectedSourceId, x.Name))
+            .Select(ToOccurrenceSummary)
             .ToListAsync(ct);
 
         pending.AddRange(processed);
@@ -170,21 +184,12 @@ internal sealed class EfRecurringStore(RecurringDbContext db) : IRecurringStore
     public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
         db.Occurrences.AnyAsync(x => x.UserId == userId && x.TransactionId == transactionId, ct);
 
-    public async Task<List<Occurrence>> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct)
-    {
-        var linked = await db.Occurrences.AsNoTracking()
+    public Task<List<Occurrence>> FindLinkedOccurrencesAsync(Guid userId, Guid transactionId, CancellationToken ct) =>
+        db.Occurrences
             .Where(x => x.UserId == userId && x.TransactionId == transactionId && !x.IsSkipped)
             .ToListAsync(ct);
-        if (linked.Count == 0)
-        {
-            return [];
-        }
 
-        await db.Occurrences
-            .Where(x => x.UserId == userId && x.TransactionId == transactionId)
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.TransactionId, (Guid?)null), ct);
-        return linked;
-    }
+    public void RemoveOccurrence(Occurrence occurrence) => db.Occurrences.Remove(occurrence);
 
     public async Task ClearArchivedSourceAsync(Guid userId, Guid walletId, CancellationToken ct)
     {

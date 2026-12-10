@@ -88,6 +88,7 @@ function emptyDashboardResponse(path: string): Response | null {
     '/api/v1/ledger/source-wallets',
     '/api/v1/ledger/purpose-wallets',
     '/api/v1/ledger/transactions?limit=200&offset=0',
+    '/api/v1/ledger/transactions?limit=200&offset=0&isClassified=false',
     '/api/v1/planning/goals',
     '/api/v1/planning/periods',
     '/api/v1/planning/period-bundles',
@@ -117,6 +118,56 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
       vi.restoreAllMocks();
     },
   );
+
+  it('reports empty Google login 401 without treating it as an expired session', /** Verifies Google login 401 maps to invalid credentials rather than expired session. @returns Promise settling after assertions. */ async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Returns an empty HTTP 401 response. @returns Mocked HTTP 401 response. */ async () =>
+          new Response(null, { status: 401 }),
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const initial = await gateway.load();
+    const outcome = await gateway.dispatchAccount(
+      {
+        type: 'account.google',
+        credential: 'invalid-google-credential',
+        email: USER_ACCOUNT.email,
+        outcome: 'confirm',
+      },
+      initial,
+    );
+
+    expect(outcome.result.error).toContain('Thông tin đăng nhập');
+    expect(outcome.result.error).not.toContain('Phiên đăng nhập');
+  });
+
+  it('reports empty login 401 as invalid credentials instead of an expired session', /** Verifies password login 401 maps to invalid credentials rather than expired session. @returns Promise settling after assertions. */ async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Returns an empty HTTP 401 response. @returns Mocked HTTP 401 response. */ async () =>
+          new Response(null, { status: 401 }),
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const initial = await gateway.load();
+    const outcome = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: USER_ACCOUNT.email,
+        password: 'WrongPassword!2026',
+        portal: 'user',
+      },
+      initial,
+    );
+
+    expect(outcome.result.error).toContain('Thông tin đăng nhập');
+    expect(outcome.result.error).not.toContain('Phiên đăng nhập');
+  });
 
   it('throws PostLoginHydrateError when dashboard GET fails after POST login, and retry load() never re-sends POST login', /** Verifies post-login error separation and token preservation for retry. @returns Promise settling after assertions. */ async () => {
     const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
@@ -593,6 +644,94 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(updated?.transactions[0]?.amount).toBe(10_000);
   });
 
+  it('pollLiveLedger compares confirmedBalanceVnd for reconciling SePay wallets and reloads only when confirmedBalanceVnd changes', /** Verifies pollLiveLedger avoids reload loops when confirmedBalanceVnd differs from balanceVnd and detects confirmedBalanceVnd drops. @returns Promise settling after assertions. */ async () => {
+    const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
+    let confirmedBalanceVnd = 700_000;
+    const requestedPaths: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        /** Serves a reconciling SePay wallet whose confirmedBalanceVnd differs from raw balanceVnd. @param input URL. @returns HTTP Response. */ async (
+          input: RequestInfo | URL,
+        ) => {
+          const url = String(input);
+          requestedPaths.push(url);
+          if (url === '/api/v1/ledger/source-wallets') {
+            return new Response(
+              JSON.stringify([
+                {
+                  id: 'src-sepay',
+                  name: 'OCB SePay',
+                  balanceVnd: 1_000_000,
+                  confirmedBalanceVnd,
+                  awaitingReconciliation: true,
+                  balanceConfirmedAt: '2026-11-25T12:00:00Z',
+                  provider: 'sepay',
+                  providerAccountId: 'SEPPNT83528',
+                  sourceType: 'bank',
+                  color: '#00583b',
+                  icon: 'bank',
+                },
+              ]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (url === '/api/v1/ledger/transactions?limit=10&offset=0') {
+            return new Response('[]', {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return (
+            emptyDashboardResponse(url) ??
+            new Response('Not Found', { status: 404 })
+          );
+        },
+      ),
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const ledger = createEmptyLedger(USER_ACCOUNT, '2026-11-25T19:40:00+07:00');
+    ledger.sources = [
+      {
+        id: 'src-sepay',
+        name: 'OCB SePay',
+        kind: 'manual',
+        mode: 'linked',
+        openingBalance: 1_000_000,
+        active: true,
+        status: 'active',
+        sourceType: 'bank',
+        color: '#00583b',
+        icon: 'bank',
+        linkedBalance: 700_000,
+        awaitingReconciliation: true,
+        provider: 'sepay',
+        linkedAccountId: 'SEPPNT83528',
+        syncBatchIds: [],
+      },
+    ];
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: USER_ACCOUNT,
+      ledger,
+      token,
+      migrationRaw: null,
+    };
+
+    const unchanged = await gateway.pollLiveLedger?.(token, snapshot);
+    expect(unchanged).toBeNull();
+    expect(requestedPaths).not.toContain('/api/v1/planning/goals');
+
+    confirmedBalanceVnd = 500_000;
+    const updated = await gateway.pollLiveLedger?.(token, snapshot);
+    expect(updated).not.toBeNull();
+    expect(updated?.sources[0]?.linkedBalance).toBe(500_000);
+    expect(requestedPaths).toContain('/api/v1/planning/goals');
+  });
+
+  // BUG-08 (#118), TC-051: existing startup webhook-healing regression coverage.
   it('calls POST /api/v1/sepay/heal from ensureBankWebhookHealth on session startup', /** Verifies BUG-08 (#118): webhook health uses the healing endpoint instead of the read-only status. @returns Promise settling after assertions. */ async () => {
     const token = buildTestJwt(Math.floor(Date.now() / 1000) + 3600);
     const calls: string[] = [];
@@ -820,7 +959,12 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
               { status: 200, headers: { 'Content-Type': 'application/json' } },
             );
           }
-          if (url === '/api/v1/mod/accounts' || url === '/api/v1/mod/history') {
+          if (
+            url === '/api/v1/mod/accounts' ||
+            url === '/api/v1/mod/history' ||
+            url === '/api/v1/mod/activity' ||
+            url === '/api/v1/mod/alerts'
+          ) {
             return new Response('[]', {
               status: 200,
               headers: { 'Content-Type': 'application/json' },

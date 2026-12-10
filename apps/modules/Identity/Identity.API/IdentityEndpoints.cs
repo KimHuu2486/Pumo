@@ -3,6 +3,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -70,9 +71,13 @@ public static class IdentityAuthentication
             {
                 ValidIssuer = Issuer,
                 ValidAudience = Issuer,
+                ValidateIssuer = true,
+                ValidateAudience = true,
                 IssuerSigningKey = key,
                 ValidateIssuerSigningKey = true,
                 ValidateLifetime = true,
+                RequireExpirationTime = true,
+                RequireSignedTokens = true,
                 ClockSkew = TimeSpan.Zero,
                 RoleClaimType = "role",
                 NameClaimType = JwtRegisteredClaimNames.Sub,
@@ -80,23 +85,58 @@ public static class IdentityAuthentication
             };
             options.Events = new JwtBearerEvents
             {
-                OnTokenValidated = async context =>
+                OnTokenValidated = context =>
                 {
-                    var sessions = context.HttpContext.RequestServices.GetRequiredService<SessionService>();
-                    if (!Guid.TryParse(context.Principal?.FindFirstValue("sub"), out var account) ||
-                        !Guid.TryParse(context.Principal?.FindFirstValue("sid"), out var session) ||
-                        context.Principal?.FindFirstValue("role") is not { } role ||
-                        !await sessions.IsActiveAsync(account, session, role, context.HttpContext.RequestAborted))
+                    if (!Guid.TryParse(context.Principal?.FindFirstValue("sub"), out _) ||
+                        !Guid.TryParse(context.Principal?.FindFirstValue("sid"), out _) ||
+                        string.IsNullOrWhiteSpace(context.Principal?.FindFirstValue("role")))
                     {
-                        context.Fail("Inactive Pumo session.");
+                        context.Fail("Malformed Pumo session claims.");
                     }
+
+                    return Task.CompletedTask;
                 }
             };
         });
     }
 
-    internal static string Sign(SessionSummary session, SymmetricSecurityKey key)
+    /// <summary>
+    /// Verifies server-side session liveness in PostgreSQL strictly after <c>UseRateLimiter()</c> and only on endpoints
+    /// requiring authorization so rate-limited floods never trigger database session queries before HTTP 429 rejection.
+    /// </summary>
+    public static IApplicationBuilder UsePumoSessionValidation(this IApplicationBuilder app)
     {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.Use(async (context, next) =>
+        {
+            if (context.User.Identity?.IsAuthenticated == true)
+            {
+                var endpoint = context.GetEndpoint();
+                if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is null &&
+                    endpoint?.Metadata.GetMetadata<IAuthorizeData>() is not null)
+                {
+                    var sessions = context.RequestServices.GetRequiredService<SessionService>();
+                    if (!Guid.TryParse(context.User.FindFirstValue("sub"), out var accountId) ||
+                        !Guid.TryParse(context.User.FindFirstValue("sid"), out var sessionId) ||
+                        context.User.FindFirstValue("role") is not { } role ||
+                        !await sessions.IsActiveAsync(accountId, sessionId, role, context.RequestAborted))
+                    {
+                        context.User = new ClaimsPrincipal(new ClaimsIdentity());
+                        await context.ChallengeAsync(JwtBearerDefaults.AuthenticationScheme);
+                        return;
+                    }
+                }
+            }
+
+            await next();
+        });
+    }
+
+    /// <summary>Signs a revocable session access JWT using HMAC-SHA256.</summary>
+    public static string Sign(SessionSummary session, SymmetricSecurityKey key)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(key);
         var token = new JwtSecurityToken(
             Issuer,
             Issuer,
@@ -135,69 +175,6 @@ public static class IdentityEndpoints
 
     private sealed record GoogleLoginRequest(string Credential, string? DeviceLabel = null);
 
-    internal static string ResolveDeviceLabel(HttpContext context, string? clientProvidedLabel)
-    {
-        if (!string.IsNullOrWhiteSpace(clientProvidedLabel))
-        {
-            var sanitized = new string(clientProvidedLabel.Trim().Where(ch => !char.IsControl(ch)).ToArray()).Trim();
-            if (sanitized.Length > 0)
-            {
-                return sanitized.Length <= 120 ? sanitized : sanitized[..120].TrimEnd();
-            }
-        }
-
-        var ua = context.Request.Headers.UserAgent.ToString();
-        var chUa = context.Request.Headers["Sec-CH-UA"].ToString();
-        var chPlatform = context.Request.Headers["Sec-CH-UA-Platform"].ToString().Trim('"', ' ');
-
-        var browser = chUa.Contains("Brave", StringComparison.OrdinalIgnoreCase) || ua.Contains("Brave", StringComparison.OrdinalIgnoreCase)
-            ? "Brave"
-            : chUa.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase) || ua.Contains("Edg/", StringComparison.OrdinalIgnoreCase) || ua.Contains("EdgiOS/", StringComparison.OrdinalIgnoreCase) || ua.Contains("EdgA/", StringComparison.OrdinalIgnoreCase)
-                ? "Edge"
-                : chUa.Contains("Opera", StringComparison.OrdinalIgnoreCase) || ua.Contains("OPR/", StringComparison.OrdinalIgnoreCase)
-                    ? "Opera"
-                    : ua.Contains("Firefox/", StringComparison.OrdinalIgnoreCase) || ua.Contains("FxiOS/", StringComparison.OrdinalIgnoreCase)
-                        ? "Firefox"
-                        : ua.Contains("CriOS/", StringComparison.OrdinalIgnoreCase) || chUa.Contains("Google Chrome", StringComparison.OrdinalIgnoreCase) || ua.Contains("Chrome/", StringComparison.OrdinalIgnoreCase)
-                            ? "Chrome"
-                            : ua.Contains("Safari/", StringComparison.OrdinalIgnoreCase)
-                                ? "Safari"
-                                : "";
-
-        var platform = !string.IsNullOrWhiteSpace(chPlatform) && !string.Equals(chPlatform, "Unknown", StringComparison.OrdinalIgnoreCase)
-            ? chPlatform
-            : ua.Contains("iPhone", StringComparison.OrdinalIgnoreCase)
-                ? "iPhone"
-                : ua.Contains("iPad", StringComparison.OrdinalIgnoreCase)
-                    ? "iPad"
-                    : ua.Contains("Android", StringComparison.OrdinalIgnoreCase)
-                        ? "Android"
-                        : ua.Contains("Windows", StringComparison.OrdinalIgnoreCase)
-                            ? "Windows"
-                            : ua.Contains("Macintosh", StringComparison.OrdinalIgnoreCase) || ua.Contains("Mac OS X", StringComparison.OrdinalIgnoreCase)
-                                ? "macOS"
-                                : ua.Contains("Linux", StringComparison.OrdinalIgnoreCase)
-                                    ? "Linux"
-                                    : "";
-
-        if (!string.IsNullOrEmpty(browser) && !string.IsNullOrEmpty(platform))
-        {
-            return $"{browser} trên {platform}";
-        }
-
-        if (!string.IsNullOrEmpty(browser))
-        {
-            return browser;
-        }
-
-        if (!string.IsNullOrEmpty(platform))
-        {
-            return $"Thiết bị {platform}";
-        }
-
-        return "Trình duyệt Web";
-    }
-
     private static IResult FinishLogin(HttpContext context, string deviceId, SessionSummary? session, SymmetricSecurityKey key)
     {
         if (session is not null)
@@ -218,16 +195,29 @@ public static class IdentityEndpoints
             : Results.Ok(new TokenResponse(IdentityAuthentication.Sign(session, key), session.ExpiresAt));
     }
 
+    /// <summary>Maps local account registration, password recovery, login, Google OAuth, session and profile endpoints.</summary>
     public static void MapLocalIdentityEndpoints(
         this IEndpointRouteBuilder app,
-        Func<bool> isOtpEmailReady,
-        Func<VerificationCode, bool, CancellationToken, Task> sendOtp,
         string? googleClientId = null)
     {
-        var routes = app.MapGroup("/api/v1/identity").WithTags("Tài khoản");
+        var routes = app.MapGroup("/api/v1/identity")
+            .WithTags("Tài khoản")
+            .AddEndpointFilter(async (context, next) =>
+            {
+                var request = context.HttpContext.Request;
+                var isAvatarRead = request.Path.StartsWithSegments("/api/v1/identity/profile/avatar") &&
+                                   (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method));
+                if (!isAvatarRead)
+                {
+                    context.HttpContext.Response.Headers.CacheControl = "no-store";
+                }
+
+                return await next(context);
+            });
         var otpRequests = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
-            if (!isOtpEmailReady())
+            var otpSender = context.HttpContext.RequestServices.GetRequiredService<IOtpEmailSender>();
+            if (!otpSender.IsConfigured)
             {
                 return Results.Problem("Tạm thời chưa gửi được email xác minh. Vui lòng thử lại.",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -242,10 +232,10 @@ public static class IdentityEndpoints
         });
         routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
 
-        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,
-                (issued, token) => sendOtp(issued, false, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: false, token));
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
@@ -253,16 +243,19 @@ public static class IdentityEndpoints
             verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct))
             .RequireRateLimiting("auth");
 
-        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, CancellationToken ct) =>
+        otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, null, null, true, ct,
-                (issued, token) => sendOtp(issued, true, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: true, token));
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
-        routes.MapPost("/password/reset/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
-            verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct))
-            .RequireRateLimiting("auth");
+        routes.MapPost("/password/reset/confirm", async (ConfirmOtpRequest request, VerificationService verification, HttpContext context, CancellationToken ct) =>
+        {
+            var summary = await verification.ConfirmCodeAsync(request.Email, request.Code, request.NewPassword, true, ct);
+            await ActivityLog.RecordAsync(context, summary.Id, UserActivityEvents.PasswordReset, "authentication");
+            return summary;
+        }).RequireRateLimiting("auth");
 
         routes.MapPost("/login", async (
             LoginAccountRequest request,
@@ -272,15 +265,13 @@ public static class IdentityEndpoints
             CancellationToken ct) =>
         {
             var deviceId = ReadDeviceId(context);
-            var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId);
-            if (session is not null)
+            var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
+            var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId, deviceLabel);
+            if (!request.Moderator)
             {
-                await sessions.RecordSessionDeviceAsync(
-                    session.AccountId,
-                    session.Id,
-                    ResolveDeviceLabel(context, request.DeviceLabel),
-                    ct);
+                await ActivityLog.LoginAsync(context, request.Email, session is not null, deviceLabel);
             }
+
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
@@ -307,35 +298,46 @@ public static class IdentityEndpoints
                 identity.Email.EndsWith("@googlemail.com", StringComparison.OrdinalIgnoreCase) ||
                 !string.IsNullOrWhiteSpace(identity.HostedDomain);
             var deviceId = ReadDeviceId(context);
+            var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
             var session = await sessions.LoginGoogleAsync(identity.Subject, identity.Email, identity.Name,
-                authoritative, deviceId, ct);
+                authoritative, deviceId, ct, deviceLabel);
             if (session is not null)
             {
-                await sessions.RecordSessionDeviceAsync(
-                    session.AccountId,
-                    session.Id,
-                    ResolveDeviceLabel(context, request.DeviceLabel),
-                    ct);
+                // Log by account id: the Google email may differ from the stored one after an email change.
+                await ActivityLog.RecordAsync(context, session.AccountId, UserActivityEvents.LoginSuccess, "authentication");
             }
+            else
+            {
+                await ActivityLog.LoginAsync(context, identity.Email, false, deviceLabel);
+            }
+
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
-        routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, HttpContext context, CancellationToken ct) =>
         {
+            var userId = RequestOwner.GetId(user);
             var sessionId = RequestOwner.GetSessionId(user);
-            await sessions.RevokeAsync(RequestOwner.GetId(user), request.AllDevices ? null : sessionId, ct);
+            await sessions.RevokeAsync(userId, request.AllDevices ? null : sessionId, ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
+            }
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/sessions", (ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
             sessions.ListActiveAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user), ct))
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapDelete("/sessions/{id:guid}", async (Guid id, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
             var revoked = await sessions.RevokeAsync(RequestOwner.GetId(user), id, ct);
             return revoked > 0 ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapDelete("/sessions", async (bool? keepCurrent, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
         {
@@ -348,13 +350,25 @@ public static class IdentityEndpoints
                 await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
             }
             return TypedResults.NoContent();
-        }).RequireAuthorization();
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/profile", (ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
-            accounts.ProfileAsync(RequestOwner.GetId(user), null, ct)).RequireAuthorization();
+            accounts.ProfileAsync(RequestOwner.GetId(user), null, ct))
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
 
-        routes.MapPut("/profile", (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
-            accounts.ProfileAsync(RequestOwner.GetId(user), request.Name ?? "", ct)).RequireAuthorization();
+        routes.MapPut("/profile", async (UpdateProfileRequest request, ClaimsPrincipal user, AccountService accounts, HttpContext context, CancellationToken ct) =>
+        {
+            var userId = RequestOwner.GetId(user);
+            var profile = await accounts.ProfileAsync(userId, request.Name ?? "", ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            }
+            return profile;
+        }).RequireAuthorization()
+          .RequireRateLimiting("authenticated-api");
 
         routes.MapPut("/profile/avatar", async (
             IFormFile file,
@@ -454,9 +468,14 @@ public static class IdentityEndpoints
           .RequireRateLimiting("avatar-write")
           .Produces(StatusCodes.Status204NoContent);
 
-        routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, CancellationToken ct) =>
+        routes.MapPut("/password", async (ChangePasswordRequest request, ClaimsPrincipal user, AccountService accounts, HttpContext context, CancellationToken ct) =>
         {
-            await accounts.ChangePasswordAsync(RequestOwner.GetId(user), request.CurrentPassword, request.NewPassword, ct);
+            var userId = RequestOwner.GetId(user);
+            await accounts.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, ct);
+            if (user.IsInRole(AccountRoleNames.User))
+            {
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.PasswordChange, "authentication");
+            }
             return TypedResults.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("auth");
@@ -466,7 +485,8 @@ public static class IdentityEndpoints
     {
         var routes = app.MapGroup("/api/v1/mod")
             .WithTags("Mod")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.Mod));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.Mod))
+            .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/accounts", (string? query, ModerationService moderation, CancellationToken ct) =>
             moderation.SearchAsync(query, ct));
@@ -482,15 +502,52 @@ public static class IdentityEndpoints
             CancellationToken ct) =>
         {
             var moderatorId = RequestOwner.GetId(principal);
-            return Results.Ok(await moderation.SetLockAsync(moderatorId, id, request.Locked, request.Reason, ct));
+            if (request.Locked is not { } locked)
+            {
+                throw new IdentityRuleException("Thiếu trường locked.");
+            }
+
+            return Results.Ok(await moderation.SetLockAsync(moderatorId, id, locked, request.Reason, ct));
         })
         .Produces<AccountSummary>()
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        routes.MapGet("/activity", async (
+            Guid? userId,
+            string? eventKind,
+            int? limit,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            return Results.Ok(await moderation.ListUserActivityAsync(userId, eventKind, limit ?? 100, ct));
+        })
+        .Produces<List<UserActivityEntry>>();
+
+        routes.MapGet("/alerts", async (
+            string? status,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            return Results.Ok(await moderation.ListAlertsAsync(status, ct));
+        })
+        .Produces<List<ModAlertSummary>>();
+
+        routes.MapPut("/alerts/{id:guid}/resolution", async (
+            ClaimsPrincipal principal,
+            Guid id,
+            ResolveModAlertRequest request,
+            ModerationService moderation,
+            CancellationToken ct) =>
+        {
+            var moderatorId = RequestOwner.GetId(principal);
+            return Results.Ok(await moderation.ResolveAlertAsync(moderatorId, id, request.Decision, request.Reason, ct));
+        })
+        .Produces<ModAlertSummary>()
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 }
 
 internal sealed record RegisterAccountRequest(string Email, string Name, string Password);
-public sealed class OtpDeliveryException(Exception cause) : Exception("OTP email delivery failed.", cause);
 
 internal sealed record ConfirmOtpRequest(string Email, string Code, string? NewPassword);
 internal sealed record RequestResetRequest(string Email);
@@ -499,4 +556,5 @@ internal sealed record TokenResponse(string AccessToken, DateTimeOffset ExpiresA
 internal sealed record LogoutRequest(bool AllDevices = false);
 internal sealed record UpdateProfileRequest(string? Name);
 internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-internal sealed record LockAccountRequest(bool Locked, string Reason);
+internal sealed record LockAccountRequest(bool? Locked, string Reason);
+internal sealed record ResolveModAlertRequest(string Decision, string Reason);

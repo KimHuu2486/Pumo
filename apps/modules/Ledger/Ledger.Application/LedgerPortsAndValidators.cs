@@ -89,6 +89,8 @@ public interface ILedgerStore
     Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct);
 
     Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct);
+    /// <summary>Lists non-deleted goal expense entries owned by the user within the UTC interval.</summary>
+    Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct);
     Task<bool> HasManualWalletAsync(Guid userId, CancellationToken ct);
     Task<bool> OwnsSourceWalletAsync(Guid userId, Guid walletId, CancellationToken ct);
     Task<(int SourceCount, int PurposeCount)> CountWalletsAsync(Guid userId, CancellationToken ct);

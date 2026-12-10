@@ -97,10 +97,13 @@ export function requireValidPassword(value, field = 'password') {
       'Mật khẩu phải từ 8 ký tự trở lên, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.',
     );
   }
-  const hasUpper = /[A-Z]/.test(value);
-  const hasLower = /[a-z]/.test(value);
-  const hasDigit = /\d/.test(value);
-  const hasSymbol = /[^A-Za-z0-9\s]/.test(value);
+  if (value.includes('\0')) {
+    throw validationError(field, 'Mật khẩu chứa ký tự không hợp lệ.');
+  }
+  const hasUpper = /\p{Lu}/u.test(value);
+  const hasLower = /\p{Ll}/u.test(value);
+  const hasDigit = /\p{Nd}/u.test(value);
+  const hasSymbol = /[\p{P}\p{S}]/u.test(value);
   if (!hasUpper || !hasLower || !hasDigit || !hasSymbol) {
     throw validationError(
       field,
@@ -176,7 +179,12 @@ export function validateOptionalSourceType(value) {
  * @returns Validated positive integer amount.
  */
 export function requirePositiveVnd(value, field = 'amountVnd') {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value <= 0 ||
+    value > 1_000_000_000_000_000
+  ) {
     throw validationError(field, 'Số tiền phải là số nguyên dương.');
   }
   return value;

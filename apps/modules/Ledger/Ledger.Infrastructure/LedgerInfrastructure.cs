@@ -41,6 +41,7 @@ public sealed class LedgerDbContext(
         var source = modelBuilder.Entity<SourceWallet>();
         source.ToTable("source_wallets", table =>
             table.HasCheckConstraint("nonnegative_manual_balance", """ "ProviderAccountId" IS NOT NULL OR "BalanceVnd" >= 0 """));
+        source.Ignore(x => x.ConfirmedBalanceVnd);
         source.HasAlternateKey(x => new { x.UserId, x.Id });
         source.HasIndex(x => x.ArchivedAt);
         source.HasIndex(x => new { x.UserId, x.NormalizedName }).IsUnique().HasFilter(""" "DeletedAt" IS NULL """);
@@ -62,6 +63,9 @@ public sealed class LedgerDbContext(
         entry.HasIndex(x => new { x.UserId, x.ProviderEventId });
         entry.HasIndex(x => new { x.UserId, x.CreatedAt });
         entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id });
+        entry.HasIndex(x => new { x.UserId, x.OccurredAt, x.Id }, "ix_transactions_unclassified_active")
+            .HasDatabaseName("ix_transactions_unclassified_active")
+            .HasFilter(""" NOT "IsDeleted" AND NOT "IsClassified" """);
         entry.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         entry.HasIndex(x => new { x.TransferId, x.IsExpense }).IsUnique();
         entry.HasOne<SourceWallet>().WithMany().HasForeignKey(x => new { x.UserId, x.SourceWalletId })
@@ -176,6 +180,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
                                  (x.ExcludeBalanceUntil == null || x.ExcludeBalanceUntil <= clock.GetUtcNow()))
             // BUG-03: a reconciling SePay wallet counts at most its frozen confirmed balance, minus expenses
             // imported but not yet deducted. Incomes during reconciliation and unapplied spending never leak.
+            // Keep the SQL-translatable equivalent of SourceWallet.ConfirmedBalanceVnd here.
             .SumAsync(x => x.RequiresManualDeltaConfirmation
                 ? (decimal)Math.Max(0L, Math.Min(x.BalanceVnd, x.ConfirmedBaselineVnd ?? x.BalanceVnd) - x.UnappliedExpenseVnd)
                 : (decimal)x.BalanceVnd, ct), 0, long.MaxValue);
@@ -304,9 +309,13 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
         db.SourceWallets.AsNoTracking()
             .Where(x => x.UserId == userId)
             .OrderBy(x => x.Name)
+            // Keep the SQL-translatable equivalent of SourceWallet.ConfirmedBalanceVnd here because the domain getter is ignored by EF.
             .Select(x => new WalletSummary(
                 x.Id, x.Name, x.BalanceVnd, x.Provider, x.AwaitingReconciliation,
-                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil))
+                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil,
+                x.RequiresManualDeltaConfirmation
+                    ? Math.Max(0L, Math.Min(x.BalanceVnd, x.ConfirmedBaselineVnd ?? x.BalanceVnd) - x.UnappliedExpenseVnd)
+                    : x.BalanceVnd))
             .ToListAsync(ct);
 
     public Task<List<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct) =>
@@ -330,6 +339,13 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
 
     public Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct) =>
         db.Entries.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == entryId, ct);
+
+    /// <summary>Queries owned, non-deleted goal expense identifiers by their occurrence timestamps.</summary>
+    public async Task<IReadOnlyList<Guid>> ListGoalExpenseEntryIdsAsync(Guid userId, Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, CancellationToken ct) =>
+        await db.Entries.AsNoTracking()
+            .Where(x => x.UserId == userId && x.GoalId == goalId && x.IsExpense &&
+                        x.OccurredAt >= fromInclusive && x.OccurredAt < untilExclusive)
+            .Select(x => x.Id).ToListAsync(ct);
 
     public Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
         db.Entries.IgnoreQueryFilters().SingleOrDefaultAsync(x => x.UserId == userId && x.RequestId == requestId, ct);

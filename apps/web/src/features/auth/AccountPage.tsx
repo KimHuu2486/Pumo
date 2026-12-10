@@ -657,6 +657,7 @@ export function AccountPage({
                 setCurrentPassword('');
                 setPassword('');
                 setConfirmation('');
+                setError('');
               }
             }
           }

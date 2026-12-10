@@ -8,7 +8,11 @@ import {
   sendNoContent,
   validationError,
 } from '../http-helpers.mjs';
-import { NOTIFICATION_KINDS, toNotificationSummary } from '../state.mjs';
+import {
+  cancelPendingDeliveries,
+  NOTIFICATION_KINDS,
+  toNotificationSummary,
+} from '../state.mjs';
 
 const VALID_KINDS = new Set(NOTIFICATION_KINDS);
 
@@ -28,17 +32,22 @@ export async function handleNotificationRoutes(store, req, res, url) {
     const user = store.bucket(auth.userId);
     const rawLimit = url.searchParams.get('limit');
     const rawOffset = url.searchParams.get('offset');
-    const limit = rawLimit === null ? 100 : Number(rawLimit);
-    const offset = rawOffset === null ? 0 : Number(rawOffset);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      throw new MockHttpError(
-        400,
-        'Tham số limit phải nằm trong khoảng 1–200.',
-      );
+    const parsedLimit =
+      rawLimit === null ? 100 : rawLimit.trim() === '' ? NaN : Number(rawLimit);
+    const parsedOffset =
+      rawOffset === null
+        ? 0
+        : rawOffset.trim() === ''
+          ? NaN
+          : Number(rawOffset);
+    if (!Number.isInteger(parsedLimit)) {
+      throw new MockHttpError(400, 'Tham số limit phải là số nguyên.');
     }
-    if (!Number.isInteger(offset) || offset < 0) {
-      throw new MockHttpError(400, 'Tham số offset phải từ 0 trở lên.');
+    if (!Number.isInteger(parsedOffset)) {
+      throw new MockHttpError(400, 'Tham số offset phải là số nguyên.');
     }
+    const limit = Math.min(200, Math.max(1, parsedLimit));
+    const offset = Math.max(0, parsedOffset);
     const rows = user.notifications
       .slice(offset, offset + limit)
       .map(toNotificationSummary);
@@ -119,14 +128,7 @@ export async function handleNotificationRoutes(store, req, res, url) {
             (item) => item.id,
           ),
       );
-      for (const delivery of user.emailDeliveries) {
-        if (
-          targetIds.has(delivery.notificationId) &&
-          (delivery.status === 'pending' || delivery.status === 'sending')
-        ) {
-          delivery.status = 'cancelled';
-        }
-      }
+      cancelPendingDeliveries(user, targetIds);
     }
     sendNoContent(res);
     return true;

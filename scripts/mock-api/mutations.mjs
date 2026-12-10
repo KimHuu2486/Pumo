@@ -24,7 +24,7 @@ export function hasValidManualTarget(isExpense, purposeWalletId, goalId) {
   return !purposeWalletId && !goalId;
 }
 
-/** Validates and normalizes an entry occurrence timestamp without allowing future dates.
+/** Validates transaction time against the .NET lower bound and five-minute clock tolerance.
  * @param store Mock API store.
  * @param rawValue Raw ISO timestamp string.
  * @returns Normalized UTC+7 ISO timestamp string.
@@ -34,14 +34,32 @@ export function normalizeOccurredAt(store, rawValue) {
     throw validationError('occurredAt', 'Thời gian giao dịch không hợp lệ.');
   }
   const parsedMs = Date.parse(rawValue);
-  const occurredDate = toVietnamIso(parsedMs).slice(0, 10);
-  if (occurredDate > store.todayDate()) {
+  if (
+    parsedMs < Date.parse('1900-01-01T00:00:00Z') ||
+    parsedMs > store.nowMs() + 5 * 60000
+  ) {
     throw validationError(
       'occurredAt',
-      'Không thể ghi giao dịch cho ngày trong tương lai.',
+      'Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.',
     );
   }
   return toVietnamIso(parsedMs);
+}
+
+/** Charges successful manual entry creation, including both transfer legs and deleted history.
+ * @param store Mock API clock and state.
+ * @param userId Owner account ID.
+ * @param requested Number of new manual ledger rows.
+ * @returns Nothing; throws before mutation when the daily cap would be exceeded.
+ */
+export function chargeManualQuota(store, userId, requested) {
+  const counts = store.bucket(userId).dailyManualCounts;
+  const today = store.todayDate();
+  const used = counts.get(today) ?? 0;
+  if (used > 200 - requested) {
+    throw domainError('Đã đạt hạn mức 200 giao dịch thủ công mỗi ngày.');
+  }
+  counts.set(today, used + requested);
 }
 
 /** Validates an optional transaction note string.
@@ -107,7 +125,10 @@ export function recordManualOrGoalEntry(store, userId, input) {
   }
 
   const delta = input.isExpense ? -amountVnd : amountVnd;
-  if (wallet.balanceVnd + delta < 0) {
+  if (
+    wallet.balanceVnd + delta < 0 ||
+    wallet.balanceVnd + delta > 1_000_000_000_000_000
+  ) {
     throw domainError('Số dư sau giao dịch không hợp lệ.');
   }
 
@@ -136,6 +157,7 @@ export function recordManualOrGoalEntry(store, userId, input) {
     }
   }
 
+  chargeManualQuota(store, userId, 1);
   wallet.balanceVnd += delta;
   const entry = {
     id: crypto.randomUUID(),
@@ -217,6 +239,39 @@ export function publishOccurrenceReminderIfWithinHorizon(store, userId, occ) {
   }
 }
 
+/** Reopens a confirmed occurrence after undo or transaction removal, dropping future pending rows on non-active schedules.
+ * @param store Mock API store.
+ * @param userId Owner account UUID.
+ * @param occ Occurrence record being reopened.
+ * @returns Nothing.
+ */
+export function reopenUnlinkedOccurrence(store, userId, occ) {
+  const user = store.bucket(userId);
+  occ.transactionId = null;
+  const today = store.todayDate();
+  const schedule = user.schedules.find(
+    /** Finds parent schedule for the reopened occurrence.
+     * @param item Schedule record.
+     * @returns Match flag.
+     */
+    (item) => item.id === occ.scheduleId,
+  );
+  if (occ.dueOn > today && schedule && schedule.status !== 'active') {
+    const index = user.occurrences.indexOf(occ);
+    if (index >= 0) {
+      user.occurrences.splice(index, 1);
+    }
+    if (schedule.status === 'paused' && occ.dueOn < schedule.nextDueOn) {
+      schedule.nextDueOn = occ.dueOn;
+    }
+    store.resolveNotifications(userId, 'occurrence', occ.id);
+    return;
+  }
+  if (schedule?.status !== 'deleted') {
+    publishOccurrenceReminderIfWithinHorizon(store, userId, occ);
+  }
+}
+
 /** Unlinks any recurring occurrences referencing a soft-deleted transaction and re-arms their reminders.
  * @param storeOrUser Mock API store or per-user bucket.
  * @param userIdOrTxId Owner account UUID or transaction UUID when called with a user bucket.
@@ -231,15 +286,12 @@ export function unlinkOccurrencesForTransaction(
   const hasStore = typeof storeOrUser?.bucket === 'function';
   const user = hasStore ? storeOrUser.bucket(userIdOrTxId) : storeOrUser;
   const transactionId = hasStore ? maybeTxId : userIdOrTxId;
-  for (const occurrence of user.occurrences) {
-    if (occurrence.transactionId === transactionId) {
-      occurrence.transactionId = null;
+  for (const occurrence of [...user.occurrences]) {
+    if (occurrence.transactionId === transactionId && !occurrence.isSkipped) {
       if (hasStore) {
-        publishOccurrenceReminderIfWithinHorizon(
-          storeOrUser,
-          userIdOrTxId,
-          occurrence,
-        );
+        reopenUnlinkedOccurrence(storeOrUser, userIdOrTxId, occurrence);
+      } else {
+        occurrence.transactionId = null;
       }
     }
   }

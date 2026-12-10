@@ -665,7 +665,11 @@ export async function applyAccount(
         /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]*={0,2})$/.exec(
           command.avatar,
         );
-      if (!image || (image[2]!.length * 3) / 4 > 131072)
+      if (
+        !image ||
+        (image[2]!.length * 3) / 4 - (image[2]!.match(/=/g)?.length ?? 0) >
+          131072
+      )
         return fail('Ảnh phải là JPG, PNG hoặc WebP, tối đa 128 KiB.');
     }
     actor.name = name;
@@ -697,8 +701,8 @@ export async function applyAccount(
   );
   if (!target) return fail('Không tìm thấy tài khoản User.');
   const reason = command.reason.trim();
-  if (!reason || reason.length > 200)
-    return fail('Lý do cần từ 1 đến 200 ký tự.');
+  if (!reason || reason.length > 500)
+    return fail('Lý do cần từ 1 đến 500 ký tự.');
   const action =
     command.type === 'account.setStatus'
       ? command.status === 'locked'
@@ -716,6 +720,10 @@ export async function applyAccount(
     id: id('action'),
     actorId: actor.id,
     targetId: target.id,
+    actorName: actor.name,
+    actorEmail: actor.email,
+    targetName: target.name,
+    targetEmail: target.email,
     type: action,
     reason,
     at: now,

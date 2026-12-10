@@ -17,17 +17,22 @@ public sealed class PlanningWorkflow(
     TimeProvider clock,
     IIntegrationEventPublisher events)
 {
-    /// <summary>Validates active plan targets and saves the plan within the owner transaction.</summary>
+    /// <summary>Validates plan targets, retaining previously selected paused purposes within the owner transaction.</summary>
     public Task<BudgetPlan> SavePlanAsync(Guid ownerId, BudgetPlan plan, CancellationToken ct = default)
     {
         PlanningService.ValidatePlan(plan, processor.Today);
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            var currentPlan = await planning.GetPlanAsync(ownerId, null, token);
+            var retainedPurposeIds = currentPlan?.Items.Where(item => item.TargetType == "purpose")
+                .Select(item => item.TargetId).ToHashSet() ?? [];
+            var purposes = (await ledgerQueries.ListPurposeWalletsAsync(ownerId, token)).ToDictionary(p => p.Id);
             foreach (var item in plan.Items)
             {
                 var eligible = item.TargetType == "purpose"
-                    ? await ledgerQueries.IsPurposeActiveAsync(ownerId, item.TargetId, token)
+                    ? purposes.TryGetValue(item.TargetId, out var purpose) &&
+                      (purpose.IsActive || retainedPurposeIds.Contains(item.TargetId))
                     : await goals.IsGoalActiveAsync(ownerId, item.TargetId, token);
                 if (!eligible)
                 {
@@ -42,37 +47,39 @@ public sealed class PlanningWorkflow(
     }
 
     /// <summary>Processes the current planned period or creates the requested period atomically.</summary>
-    public async Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default)
-    {
-        var end = PlanningService.PeriodEnd(startOn, cycle);
-
-        // BUG-11 (#118): only an identical date range is an idempotent retry; reject every other overlap.
-        var overlapping = (await planning.ListPeriodsAsync(ownerId, ct))
-            .FirstOrDefault(p => p.StartOn < end && startOn < p.EndOnExclusive);
-        if (overlapping is not null)
-        {
-            return overlapping.StartOn == startOn && overlapping.EndOnExclusive == end
-                ? overlapping
-                : throw new PlanningRuleException("Khoảng ngày trùng với kỳ ngân sách đã có.");
-        }
-
-        if (startOn <= processor.Today && processor.Today < end &&
-            await processor.ProcessAsync(ownerId, ct) is { } current)
-        {
-            return current.StartOn == startOn && current.EndOnExclusive == end
-                ? current
-                : throw new PlanningRuleException(
-                    $"Kế hoạch ngân sách đã mở kỳ {current.StartOn:dd/MM/yyyy} – {current.EndOnExclusive.AddDays(-1):dd/MM/yyyy}; khoảng ngày yêu cầu bị trùng.");
-        }
-
-        return await unitOfWork.ExecuteInTransactionAsync(async token =>
+    public Task<PeriodSummary> CreatePeriodAsync(Guid ownerId, DateOnly startOn, string cycle, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            var end = PlanningService.PeriodEnd(startOn, cycle);
+
+            // BUG-11 (#118): only an identical date range is an idempotent retry; reject every other overlap.
+            var periods = await planning.ListPeriodsAsync(ownerId, token);
+            var overlapping = periods
+                .FirstOrDefault(p => p.StartOn < end && startOn < p.EndOnExclusive);
+            if (overlapping is not null)
+            {
+                return overlapping.StartOn == startOn && overlapping.EndOnExclusive == end
+                    ? overlapping
+                    : throw new PlanningRuleException("Khoảng ngày trùng với kỳ ngân sách đã có.");
+            }
+
+            if (startOn <= processor.Today && processor.Today < end &&
+                await planning.GetPlanAsync(ownerId, processor.Today, token) is { } currentPlan)
+            {
+                var expected = await processor.GetPeriodRangeAsync(ownerId, currentPlan, periods, token);
+                if (expected.StartOn != startOn || expected.EndOnExclusive != end)
+                    throw new PlanningRuleException(
+                        $"Kế hoạch ngân sách sẽ mở kỳ {expected.StartOn:dd/MM/yyyy} – {expected.EndOnExclusive.AddDays(-1):dd/MM/yyyy}; khoảng ngày yêu cầu không khớp.");
+
+                // The re-entrant unit of work joins this owner transaction, including notifications and email rows.
+                return (await processor.ProcessAsync(ownerId, token))!;
+            }
+
             var created = await planning.CreatePeriodAsync(ownerId, startOn, cycle, token);
             events.Publish(new FinancialStateChangedEvent(ownerId));
             return created;
         }, ct: ct);
-    }
 
     /// <summary>Reads a repeatable-read snapshot of a budget period's allocations, spending and availability.</summary>
     public Task<BudgetSummary> ReadBudgetAsync(Guid ownerId, Guid periodId, CancellationToken ct = default) =>
@@ -215,9 +222,6 @@ public sealed class PlanningWorkflow(
     private async Task<BudgetSummary> SummarizePeriodAsync(Guid userId, Guid periodId, CancellationToken ct)
     {
         var period = await planning.ReadPeriodAsync(userId, periodId, ct);
-        var balance = await ledgerQueries.GetConfirmedBalanceAsync(userId, ct);
-        var spending = await ledgerQueries.GetPurposeSpendingAsync(userId, period.StartOn, period.EndOnExclusive, ct);
-        var reserved = await goals.ReservedAsync(userId, ct);
-        return await planning.SummarizeAsync(period, balance, reserved, spending, ct);
+        return (await PlanningSnapshot.SummarizePeriodAsync(planning, goals, ledgerQueries, userId, period, ct)).Budget;
     }
 }

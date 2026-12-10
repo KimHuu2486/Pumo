@@ -22,6 +22,7 @@ public interface IRecurringStore
 
     Task<(List<DateOnly> RetainedDates, List<Guid> ReplacedIds)> RemoveFuturePendingOccurrencesAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
     Task<(DateOnly? EarliestDue, List<Guid> RemovedIds)> RemoveFuturePendingAndGetEarliestDueAsync(Guid scheduleId, DateOnly today, CancellationToken ct);
+    Task<List<Guid>> ListPendingOccurrenceIdsAsync(Guid scheduleId, CancellationToken ct);
 
     Task AddOccurrenceAsync(Occurrence occurrence, CancellationToken ct);
     Task<List<Occurrence>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct);
@@ -29,7 +30,8 @@ public interface IRecurringStore
     Task<Occurrence?> FindOccurrenceAsync(Guid userId, Guid occurrenceId, CancellationToken ct);
     Task<bool> IsTransactionUsedByOtherOccurrenceAsync(Guid excludeOccurrenceId, Guid transactionId, CancellationToken ct);
     Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct);
-    Task<List<Occurrence>> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct);
+    Task<List<Occurrence>> FindLinkedOccurrencesAsync(Guid userId, Guid transactionId, CancellationToken ct);
+    void RemoveOccurrence(Occurrence occurrence);
     Task ClearArchivedSourceAsync(Guid userId, Guid walletId, CancellationToken ct);
     Task ClearClosedGoalAsync(Guid userId, Guid goalId, DateOnly today, CancellationToken ct);
 
@@ -125,32 +127,6 @@ public sealed class RecurringService(
             return await CreateInTransactionAsync(userId, details, token);
         }, ct: ct);
 
-    public Task UpdateAsync(
-        Guid userId,
-        Guid id,
-        string name,
-        long amount,
-        bool isExpense,
-        string frequency,
-        DateOnly firstDueOn,
-        Guid? suggestedPurposeId,
-        Guid? requiredGoalId,
-        CancellationToken ct = default,
-        int interval = 1,
-        Guid? expectedSourceId = null)
-    {
-        var details = new ScheduleDetails(
-            name, amount, isExpense, frequency, firstDueOn,
-            suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
-        ScheduleValidator.ValidateWithMinimumDate(details, MinHistoricalFirstDueOn);
-
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
-        {
-            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            await UpdateInTransactionAsync(userId, id, details, token);
-        }, ct: ct);
-    }
-
     internal async Task<Guid> CreateInTransactionAsync(
         Guid userId,
         ScheduleDetails details,
@@ -176,16 +152,12 @@ public sealed class RecurringService(
 
         var today = BusinessCalendar.Today(clock);
         var (retainedDates, replacedIds) = await store.RemoveFuturePendingOccurrencesAsync(id, today, ct);
-        foreach (var occurrenceId in replacedIds)
-        {
-            await notifications.ResolveAsync(userId, "occurrence", occurrenceId, ct);
-        }
+        await notifications.ResolveManyAsync(userId, "occurrence", replacedIds, ct);
 
         schedule.Revise(details);
         schedule.AdvanceDueDateToAtLeast(today);
 
-        var retained = retainedDates.ToHashSet();
-        while (retained.Contains(schedule.NextDueOn))
+        while (retainedDates.Any(existing => schedule.IsInSameCycle(existing, schedule.NextDueOn)))
         {
             schedule.AdvanceDueDate();
         }
@@ -274,10 +246,10 @@ public sealed class RecurringService(
             }
 
             var (earliestDue, removedIds) = await store.RemoveFuturePendingAndGetEarliestDueAsync(id, today, token);
-            foreach (var occurrenceId in removedIds)
-            {
-                await notifications.ResolveAsync(userId, "occurrence", occurrenceId, token);
-            }
+            IReadOnlyCollection<Guid> toResolve = requested == ScheduleStatus.Deleted
+                ? removedIds.Concat(await store.ListPendingOccurrenceIdsAsync(id, token)).Distinct().ToArray()
+                : removedIds;
+            await notifications.ResolveManyAsync(userId, "occurrence", toResolve, token);
 
             if (earliestDue is DateOnly dueOn)
             {
@@ -316,13 +288,7 @@ public sealed class RecurringService(
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             var occurrence = await store.FindOccurrenceAsync(userId, id, token)
                 ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
-            occurrence.UndoConfirmation();
-            await store.SaveChangesAsync(token);
-            var today = BusinessCalendar.Today(clock);
-            if (occurrence.DueOn <= today.AddDays(7))
-            {
-                await notifications.PublishAsync(BuildOccurrenceNotification(userId, occurrence, today), token);
-            }
+            await ReopenOccurrenceInTransactionAsync(userId, occurrence, token);
         }, ct: ct);
 
     public Task SkipAsync(Guid userId, Guid id, CancellationToken ct = default) =>
@@ -339,35 +305,43 @@ public sealed class RecurringService(
     public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
         store.HasLinkedOccurrenceAsync(userId, transactionId, ct);
 
-    public async Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct = default)
-    {
-        var unlinked = await store.UnlinkTransactionAsync(userId, transactionId, ct);
-        if (unlinked.Count == 0)
+    public Task<int> UnlinkTransactionAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            return 0;
-        }
-
-        var today = BusinessCalendar.Today(clock);
-        var horizon = today.AddDays(7);
-        foreach (var occurrence in unlinked)
-        {
-            if (occurrence.DueOn <= horizon)
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var linked = await store.FindLinkedOccurrencesAsync(userId, transactionId, token);
+            foreach (var occurrence in linked)
             {
-                await notifications.PublishAsync(BuildOccurrenceNotification(userId, occurrence, today), ct);
+                await ReopenOccurrenceInTransactionAsync(userId, occurrence, token);
             }
+
+            return linked.Count;
+        }, ct: ct);
+
+    private async Task ReopenOccurrenceInTransactionAsync(Guid userId, Occurrence occurrence, CancellationToken ct)
+    {
+        occurrence.UndoConfirmation();
+        var today = BusinessCalendar.Today(clock);
+        var schedule = await store.FindScheduleAsync(userId, occurrence.ScheduleId, excludeDeleted: false, ct);
+        if (occurrence.DueOn > today && schedule is { Status: not ScheduleStatus.Active })
+        {
+            store.RemoveOccurrence(occurrence);
+            if (schedule.Status == ScheduleStatus.Paused && occurrence.DueOn < schedule.NextDueOn)
+            {
+                schedule.NextDueOn = occurrence.DueOn;
+            }
+
+            await store.SaveChangesAsync(ct);
+            await notifications.ResolveAsync(userId, "occurrence", occurrence.Id, ct);
+            return;
         }
 
-        return unlinked.Count;
+        await store.SaveChangesAsync(ct);
+        if (schedule?.Status != ScheduleStatus.Deleted && occurrence.DueOn <= today.AddDays(7))
+        {
+            await notifications.PublishAsync(BuildOccurrenceNotification(userId, occurrence, today), ct);
+        }
     }
-
-    internal Task<Schedule?> FindScheduleForUpdateAsync(Guid userId, Guid scheduleId, CancellationToken ct) =>
-        store.FindScheduleAsync(userId, scheduleId, excludeDeleted: true, ct);
-
-    internal Task<Occurrence?> FindOccurrenceAsync(Guid userId, Guid occurrenceId, CancellationToken ct) =>
-        store.FindOccurrenceAsync(userId, occurrenceId, ct);
-
-    internal Task<bool> IsTransactionUsedByOtherOccurrenceAsync(Guid excludeOccurrenceId, Guid transactionId, CancellationToken ct) =>
-        store.IsTransactionUsedByOtherOccurrenceAsync(excludeOccurrenceId, transactionId, ct);
 
     internal async Task<OccurrenceSummary> DropRequiredGoalInTransactionAsync(Occurrence occurrence, CancellationToken ct)
     {
@@ -402,6 +376,7 @@ public sealed class RecurringService(
 /// <summary>Application workflow validating cross-module references and confirming occurrences via Contracts.</summary>
 public sealed class OccurrenceWorkflow(
     IUnitOfWork unitOfWork,
+    IRecurringStore store,
     RecurringService recurring,
     ILedgerQueryFacade ledgerQueries,
     ILedgerCommandFacade ledgerCommands,
@@ -452,12 +427,11 @@ public sealed class OccurrenceWorkflow(
             suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
         RecurringService.ScheduleValidator.ValidateWithMinimumDate(details, BusinessCalendar.Today(recurring.Clock));
 
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        return ExecuteWithOwnerLockAsync(ownerId, async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             await ValidateScheduleReferencesAsync(ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token);
             return await recurring.CreateInTransactionAsync(ownerId, details, token);
-        }, ct: ct);
+        }, ct);
     }
 
     public Task UpdateScheduleAsync(
@@ -479,15 +453,20 @@ public sealed class OccurrenceWorkflow(
             suggestedPurposeId, requiredGoalId, interval, expectedSourceId);
         RecurringService.ScheduleValidator.ValidateWithMinimumDate(details, RecurringService.MinHistoricalFirstDueOn);
 
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        return ExecuteWithOwnerLockAsync(ownerId, async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
-            var existing = await recurring.FindScheduleForUpdateAsync(ownerId, id, token)
+            var existing = await store.FindScheduleAsync(ownerId, id, excludeDeleted: true, token)
                 ?? throw new RecurringRuleException("Không tìm thấy lịch.");
             await ValidateScheduleReferencesAsync(
                 ownerId, suggestedPurposeId, requiredGoalId, expectedSourceId, token, existing.SuggestedPurposeId);
             await recurring.UpdateInTransactionAsync(ownerId, id, details, token);
-        }, ct: ct);
+            if (existing.Status == ScheduleStatus.Active)
+            {
+                await recurring.GenerateInTransactionAsync(ownerId, token);
+            }
+
+            return true;
+        }, ct);
     }
 
     public Task<OccurrenceSummary> ConfirmExistingAsync(
@@ -496,15 +475,13 @@ public sealed class OccurrenceWorkflow(
         Guid transactionId,
         Guid? assignGoalId,
         CancellationToken ct = default) =>
-        unitOfWork.ExecuteInTransactionAsync(async token =>
+        ExecuteWithOwnerLockAsync(ownerId, async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
-            var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
-                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
-
+            const string mismatchError = "Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.";
+            var occurrence = await FindOccurrenceOrThrowAsync(ownerId, occurrenceId, token);
             if (occurrence.IsSkipped)
             {
-                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+                throw new RecurringRuleException(mismatchError);
             }
 
             if (occurrence.TransactionId.HasValue)
@@ -514,12 +491,7 @@ public sealed class OccurrenceWorkflow(
                     return RecurringService.DescribeOccurrence(occurrence);
                 }
 
-                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
-            }
-
-            if (await recurring.IsTransactionUsedByOtherOccurrenceAsync(occurrenceId, transactionId, token))
-            {
-                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+                throw new RecurringRuleException(mismatchError);
             }
 
             var entry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
@@ -528,11 +500,13 @@ public sealed class OccurrenceWorkflow(
                 throw new RecurringRuleException("Chuyển nội bộ không dùng để xác nhận kỳ.");
             }
 
+            await ValidateCandidateSourceAndUniquenessAsync(ownerId, occurrenceId, entry, mismatchError, token);
+
             var effectiveGoalId = assignGoalId ?? entry.GoalId;
             if (entry.IsExpense != occurrence.IsExpense ||
                 (occurrence.RequiredGoalId.HasValue && occurrence.RequiredGoalId != effectiveGoalId))
             {
-                throw new RecurringRuleException("Giao dịch không phù hợp hoặc đã xác nhận một kỳ khác.");
+                throw new RecurringRuleException(mismatchError);
             }
 
             if (assignGoalId is Guid goalId && entry.GoalId != goalId)
@@ -542,7 +516,7 @@ public sealed class OccurrenceWorkflow(
             }
 
             return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
-        }, ct: ct);
+        }, ct);
 
     /// <summary>Atomically classifies an unclassified synced transaction and confirms a non-goal pending occurrence.</summary>
     public Task<OccurrenceSummary> ClassifyAndConfirmAsync(
@@ -562,14 +536,37 @@ public sealed class OccurrenceWorkflow(
             throw new ValidationException([new ValidationFailure("PurposeWalletId", "Ví mục đích không hợp lệ.")]);
         }
 
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        return ExecuteWithOwnerLockAsync(ownerId, async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
-            var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
-                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
-
-            if (occurrence.IsSkipped || occurrence.TransactionId.HasValue)
+            var occurrence = await FindOccurrenceOrThrowAsync(ownerId, occurrenceId, token);
+            if (occurrence.IsSkipped)
             {
+                throw new RecurringRuleException("Kỳ đã được xử lý.");
+            }
+
+            if (occurrence.TransactionId.HasValue)
+            {
+                if (occurrence.TransactionId.Value == transactionId && !occurrence.RequiredGoalId.HasValue)
+                {
+                    try
+                    {
+                        var confirmedEntry = await ledgerQueries.GetEntryAsync(ownerId, transactionId, token);
+                        if (confirmedEntry.ProviderEventId is not null &&
+                            confirmedEntry.IsClassified &&
+                            !confirmedEntry.TransferId.HasValue &&
+                            !confirmedEntry.GoalId.HasValue &&
+                            confirmedEntry.IsExpense == occurrence.IsExpense &&
+                            confirmedEntry.PurposeWalletId == purposeWalletId)
+                        {
+                            return RecurringService.DescribeOccurrence(occurrence);
+                        }
+                    }
+                    catch (DomainRuleException)
+                    {
+                        // Giao dịch đã bị xóa mềm hoặc không còn thuộc chủ sổ thì coi như không idempotent và rơi xuống trả 422.
+                    }
+                }
+
                 throw new RecurringRuleException("Kỳ đã được xử lý.");
             }
 
@@ -588,16 +585,18 @@ public sealed class OccurrenceWorkflow(
                 throw new RecurringRuleException("Giao dịch không phù hợp để phân loại cho kỳ này.");
             }
 
+            await ValidateCandidateSourceAndUniquenessAsync(
+                ownerId,
+                occurrenceId,
+                entry,
+                "Giao dịch này đã được dùng để xác nhận kỳ khác.",
+                token);
+
             if (entry.ProviderEventId is null || entry.IsClassified || entry.TransferId.HasValue ||
                 entry.GoalId.HasValue || entry.IsExpense != occurrence.IsExpense ||
                 (!occurrence.IsExpense && purposeWalletId.HasValue))
             {
                 throw new RecurringRuleException("Giao dịch không phù hợp để phân loại cho kỳ này.");
-            }
-
-            if (await recurring.IsTransactionUsedByOtherOccurrenceAsync(occurrenceId, entry.Id, token))
-            {
-                throw new RecurringRuleException("Giao dịch này đã được dùng để xác nhận kỳ khác.");
             }
 
             if (occurrence.IsExpense &&
@@ -608,7 +607,7 @@ public sealed class OccurrenceWorkflow(
 
             entry = await ledgerCommands.ClassifyInTransactionAsync(ownerId, entry.Id, purposeWalletId, token);
             return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
-        }, ct: ct);
+        }, ct);
     }
 
     /// <summary>Drops a closed required goal from a single pending occurrence without altering the parent schedule.</summary>
@@ -616,12 +615,9 @@ public sealed class OccurrenceWorkflow(
         Guid ownerId,
         Guid occurrenceId,
         CancellationToken ct = default) =>
-        unitOfWork.ExecuteInTransactionAsync(async token =>
+        ExecuteWithOwnerLockAsync(ownerId, async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
-            var occurrence = await recurring.FindOccurrenceAsync(ownerId, occurrenceId, token)
-                ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
-
+            var occurrence = await FindOccurrenceOrThrowAsync(ownerId, occurrenceId, token);
             if (occurrence.IsSkipped || occurrence.TransactionId.HasValue)
             {
                 throw new RecurringRuleException("Kỳ đã được xử lý.");
@@ -638,7 +634,7 @@ public sealed class OccurrenceWorkflow(
             }
 
             return await recurring.DropRequiredGoalInTransactionAsync(occurrence, token);
-        }, ct: ct);
+        }, ct);
 
     public Task<OccurrenceSummary> RecordAndConfirmAsync(
         Guid ownerId,
@@ -652,9 +648,8 @@ public sealed class OccurrenceWorkflow(
         DateTimeOffset occurredAt,
         string? note,
         CancellationToken ct = default) =>
-        unitOfWork.ExecuteInTransactionAsync(async token =>
+        ExecuteWithOwnerLockAsync(ownerId, async token =>
         {
-            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
             var entryCommand = new RecordManualEntryCommand(
                 ownerId, requestId, sourceWalletId, purposeWalletId, isExpense, amountVnd, occurredAt, note, goalId);
             var entry = await ledgerCommands.RecordManualEntryInTransactionAsync(entryCommand, token);
@@ -664,7 +659,36 @@ public sealed class OccurrenceWorkflow(
             }
 
             return await recurring.ConfirmInTransactionAsync(ownerId, occurrenceId, entry.Id, entry.IsExpense, entry.GoalId, token);
+        }, ct);
+
+    private Task<T> ExecuteWithOwnerLockAsync<T>(Guid ownerId, Func<CancellationToken, Task<T>> action, CancellationToken ct) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            return await action(token);
         }, ct: ct);
+
+    private async Task<Occurrence> FindOccurrenceOrThrowAsync(Guid ownerId, Guid occurrenceId, CancellationToken ct) =>
+        await store.FindOccurrenceAsync(ownerId, occurrenceId, ct)
+        ?? throw new RecurringRuleException("Không tìm thấy kỳ.");
+
+    private async Task ValidateCandidateSourceAndUniquenessAsync(
+        Guid ownerId,
+        Guid occurrenceId,
+        EntrySummary entry,
+        string duplicateMessage,
+        CancellationToken ct)
+    {
+        if (!await ledgerQueries.OwnsSourceWalletAsync(ownerId, entry.SourceWalletId, ct))
+        {
+            throw new RecurringRuleException("Giao dịch thuộc ví đã lưu trữ hoặc đã xóa.");
+        }
+
+        if (await store.IsTransactionUsedByOtherOccurrenceAsync(occurrenceId, entry.Id, ct))
+        {
+            throw new RecurringRuleException(duplicateMessage);
+        }
+    }
 }
 
 /// <summary>Integration event handler that reopens any recurring occurrence linked to a deleted ledger entry and re-arms its reminder.</summary>

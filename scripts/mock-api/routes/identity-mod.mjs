@@ -23,7 +23,122 @@ const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RATE_WINDOW_MS = 15 * 60 * 1000;
 const OTP_MAX_REQUESTS = 3;
 const OTP_MAX_ATTEMPTS = 3;
+const MAX_FAILED_LOGINS = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
 const MAX_AVATAR_BYTES = 131_072;
+
+const ANOMALY_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_FAILURE_THRESHOLD = 5;
+
+/** Appends one sanitized activity log entry strictly for User accounts.
+ * @param store Mock store.
+ * @param account Candidate account record.
+ * @param event Allowed UserActivityEvents code.
+ * @param category Allowed UserActivityCategories code.
+ * @param req Incoming HTTP request.
+ * @param deviceLabel Optional client device label.
+ * @returns Recorded entry timestamp or null when skipped.
+ */
+function recordUserActivity(store, account, event, category, req, deviceLabel) {
+  if (!account || account.role !== 'User') {
+    return null;
+  }
+  const nowIso = store.nowIso();
+  const rawIp = req.socket?.remoteAddress;
+  store.userActivities.unshift({
+    id: crypto.randomUUID(),
+    accountId: account.id,
+    event,
+    category,
+    occurredAt: nowIso,
+    device:
+      typeof deviceLabel === 'string' && deviceLabel.trim()
+        ? deviceLabel.trim().slice(0, 120)
+        : 'Trình duyệt Web',
+    ipAddress:
+      typeof rawIp === 'string' && rawIp.trim()
+        ? rawIp.trim().slice(0, 45)
+        : 'unknown',
+  });
+  return nowIso;
+}
+
+/** Records one sanitized login outcome for a User and coalesces repeated-failure alerts.
+ * @param store Mock store.
+ * @param account Matched User account.
+ * @param success Whether the login succeeded.
+ * @param req Incoming request.
+ * @param deviceLabel Client device label.
+ * @returns Nothing.
+ */
+function recordLoginActivity(store, account, success, req, deviceLabel) {
+  if (!account || account.role !== 'User') {
+    return;
+  }
+  const nowMs = store.nowMs();
+  const nowIso = recordUserActivity(
+    store,
+    account,
+    success ? 'login-success' : 'login-failure',
+    'authentication',
+    req,
+    deviceLabel,
+  );
+  if (success || !nowIso) {
+    return;
+  }
+  const resolvedMs = store.modAlerts.reduce(
+    /** Finds the latest resolution time for this User and alert kind. @param latest Latest time so far. @param a Candidate alert. @returns Latest time in milliseconds. */
+    (latest, a) =>
+      a.accountId === account.id &&
+      a.kind === 'repeated-login-failure' &&
+      a.resolvedAt
+        ? Math.max(latest, Date.parse(a.resolvedAt))
+        : latest,
+    0,
+  );
+  const recent = store.userActivities.filter(
+    /** Selects recent login-failure events for the target User within the 10-minute rolling window.
+     * @param row Activity log row.
+     * @returns Match flag.
+     */
+    (row) =>
+      row.accountId === account.id &&
+      row.event === 'login-failure' &&
+      nowMs - Date.parse(row.occurredAt) <= ANOMALY_WINDOW_MS &&
+      Date.parse(row.occurredAt) > resolvedMs,
+  ).length;
+  if (recent < LOGIN_FAILURE_THRESHOLD) {
+    return;
+  }
+  const open = store.modAlerts.find(
+    /** Finds an existing pending repeated-login-failure alert for the same User.
+     * @param a Candidate security alert.
+     * @returns Match flag.
+     */
+    (a) =>
+      a.accountId === account.id &&
+      a.kind === 'repeated-login-failure' &&
+      a.status === 'pending',
+  );
+  if (open) {
+    open.count = recent;
+    open.lastSeenAt = nowIso;
+    return;
+  }
+  store.modAlerts.unshift({
+    id: crypto.randomUUID(),
+    accountId: account.id,
+    kind: 'repeated-login-failure',
+    count: recent,
+    firstSeenAt: nowIso,
+    lastSeenAt: nowIso,
+    status: 'pending',
+    resolvedByModId: null,
+    resolutionReason: null,
+    resolvedAt: null,
+  });
+}
 
 /** Detects supported image MIME type from raw binary magic bytes.
  * @param bytes Buffer containing image bytes.
@@ -278,21 +393,25 @@ function findAccountByEmail(store, email) {
   return null;
 }
 
-/** Enforces the 3-requests-per-15-minutes OTP rate limit for an email and purpose.
- * @param store Mock API store.
- * @param email Lowercase email string.
- * @param purpose Challenge purpose ('register' or 'reset').
+/** Resets failed login counters and temporary lockout window on an account.
+ * @param account Target account record.
  * @returns Nothing.
  */
-function enforceOtpRateLimit(store, email, purpose) {
+function clearLoginFailures(account) {
+  account.failedLoginAttempts = 0;
+  account.lockoutUntilMs = null;
+}
+
+/** Enforces the OTP request limit across all purposes for an email.
+ * @param store Mock API store.
+ * @param email Normalized email address.
+ * @returns Nothing.
+ */
+function enforceOtpRateLimit(store, email) {
   const cutoff = store.nowMs() - OTP_RATE_WINDOW_MS;
   let recentCount = 0;
   for (const challenge of store.otpChallenges) {
-    if (
-      challenge.email === email &&
-      challenge.purpose === purpose &&
-      challenge.createdMs >= cutoff
-    ) {
+    if (challenge.email === email && challenge.createdMs >= cutoff) {
       recentCount += 1;
     }
   }
@@ -303,6 +422,17 @@ function enforceOtpRateLimit(store, email, purpose) {
   }
 }
 
+/** Validates and normalizes a 6-digit ASCII OTP code.
+ * @param code Submitted 6-digit OTP code.
+ * @returns Trimmed 6-digit ASCII OTP code.
+ */
+function requireValidOtpCode(code) {
+  if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code.trim())) {
+    throw validationError('code', 'Mã xác thực phải gồm đúng 6 chữ số.');
+  }
+  return code.trim();
+}
+
 /** Finds and validates an active OTP challenge for confirmation.
  * @param store Mock API store.
  * @param email Lowercase email string.
@@ -311,10 +441,7 @@ function enforceOtpRateLimit(store, email, purpose) {
  * @returns Validated challenge object.
  */
 function verifyOtpChallenge(store, email, purpose, code) {
-  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
-    throw validationError('code', 'Mã xác thực phải gồm đúng 6 chữ số.');
-  }
-  const normalizedCode = code.trim();
+  const normalizedCode = requireValidOtpCode(code);
   let latest = null;
   for (let i = store.otpChallenges.length - 1; i >= 0; i -= 1) {
     const candidate = store.otpChallenges[i];
@@ -355,12 +482,96 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   const method = req.method.toUpperCase();
 
   if (method === 'GET' && pathname === '/api/v1/identity/google/config') {
-    sendJson(res, 200, { clientId: null });
+    sendJson(res, 200, { clientId: store.googleClientId ?? null });
     return true;
   }
 
   if (method === 'POST' && pathname === '/api/v1/identity/google') {
-    throw new MockHttpError(503, 'Mock HTTP chưa cấu hình đăng nhập Google.');
+    if (!store.googleClientId) {
+      throw new MockHttpError(503, 'Mock HTTP chưa cấu hình đăng nhập Google.');
+    }
+    const body = await readJsonBody(req);
+    const credential =
+      typeof body.credential === 'string' ? body.credential.trim() : '';
+    if (!credential || credential.length > 16384) {
+      throw new MockHttpError(401, '');
+    }
+    const verified = store.googleTokens.get(credential);
+    if (
+      !verified ||
+      verified.emailVerified === false ||
+      !verified.subject ||
+      !verified.email
+    ) {
+      throw new MockHttpError(401, '');
+    }
+    const normalizedEmail = verified.email.trim().toLowerCase();
+    const authoritative =
+      verified.authoritative ??
+      (normalizedEmail.endsWith('@gmail.com') ||
+        normalizedEmail.endsWith('@googlemail.com'));
+    let account = null;
+    for (const candidate of store.accounts.values()) {
+      if (candidate.googleSubject === verified.subject) {
+        account = candidate;
+        break;
+      }
+    }
+    if (!account) {
+      if (!authoritative) {
+        throw domainError(
+          'Đăng nhập bằng Google chỉ hỗ trợ tài khoản Gmail hoặc Google Workspace.',
+        );
+      }
+      account = findAccountByEmail(store, normalizedEmail);
+      if (!account) {
+        account = {
+          id: crypto.randomUUID(),
+          email: normalizedEmail,
+          name:
+            typeof verified.name === 'string' && verified.name.trim()
+              ? verified.name.trim().slice(0, 100)
+              : normalizedEmail.split('@')[0],
+          password: '',
+          role: 'User',
+          locked: false,
+          googleSubject: verified.subject,
+        };
+        store.accounts.set(account.id, account);
+        store.bucket(account.id);
+      } else if (
+        account.role !== 'User' ||
+        account.locked ||
+        account.googleSubject
+      ) {
+        if (account.role === 'User') {
+          recordLoginActivity(store, account, false, req, body.deviceLabel);
+        }
+        throw new MockHttpError(401, '');
+      } else {
+        account.googleSubject = verified.subject;
+      }
+    }
+    if (account.role !== 'User' || account.locked) {
+      if (account.role === 'User') {
+        recordLoginActivity(store, account, false, req, body.deviceLabel);
+      }
+      throw new MockHttpError(401, '');
+    }
+    const session = createSessionForAccount(
+      store,
+      account,
+      req,
+      body.deviceLabel,
+    );
+    recordLoginActivity(store, account, true, req, body.deviceLabel);
+    sendJson(
+      res,
+      200,
+      { accessToken: session.accessToken, expiresAt: session.expiresAt },
+      { 'Set-Cookie': session.cookieHeader, 'X-Pumo-Device': session.deviceId },
+    );
+    return true;
   }
 
   if (
@@ -370,18 +581,18 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
     const password = requireValidPassword(body.password, 'password');
-    const name = requireTrimmedText(
-      body.name ?? email.split('@')[0],
-      'name',
-      100,
-      'Họ tên',
-    );
+    const name = requireTrimmedText(body.name ?? '', 'name', 100, 'Họ tên');
     if (findAccountByEmail(store, email)) {
       throw domainError('Email này đã được đăng ký.');
     }
-    enforceOtpRateLimit(store, email, 'register');
+    enforceOtpRateLimit(store, email);
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const nowMs = store.nowMs();
+    for (const challenge of store.otpChallenges) {
+      if (challenge.email === email) {
+        challenge.used = true;
+      }
+    }
     store.otpChallenges.push({
       email,
       purpose: 'register',
@@ -427,14 +638,27 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
-    enforceOtpRateLimit(store, email, 'reset');
+    try {
+      enforceOtpRateLimit(store, email);
+    } catch (error) {
+      if (!(error instanceof MockHttpError) || error.status !== 422) {
+        throw error;
+      }
+      sendNoContent(res);
+      return true;
+    }
     const account = findAccountByEmail(store, email);
-    if (!account) {
+    if (!account || account.role !== 'User' || account.locked) {
       sendNoContent(res);
       return true;
     }
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const nowMs = store.nowMs();
+    for (const challenge of store.otpChallenges) {
+      if (challenge.email === email) {
+        challenge.used = true;
+      }
+    }
     store.otpChallenges.push({
       email,
       purpose: 'reset',
@@ -454,14 +678,24 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
+    const code = requireValidOtpCode(body.code);
     const newPassword = requireValidPassword(body.newPassword, 'newPassword');
-    verifyOtpChallenge(store, email, 'reset', body.code);
     const account = findAccountByEmail(store, email);
-    if (!account) {
-      throw domainError('Không tìm thấy tài khoản tương ứng.');
+    if (!account || account.role !== 'User' || account.locked) {
+      throw domainError('Mã xác thực không tồn tại hoặc đã hết hạn.');
     }
+    verifyOtpChallenge(store, email, 'reset', code);
     account.password = newPassword;
+    clearLoginFailures(account);
     revokeSessions(store, account.id, null);
+    recordUserActivity(
+      store,
+      account,
+      'password-reset',
+      'authentication',
+      req,
+      body.deviceLabel,
+    );
     if (account.role === 'User') {
       store.publishNotification(account.id, {
         kind: 'password-changed',
@@ -484,24 +718,61 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const password = typeof body.password === 'string' ? body.password : '';
     const moderator = Boolean(body.moderator);
     if (!password) {
-      throw validationError('password', 'Vui lòng nhập mật khẩu.');
+      throw new MockHttpError(401, '');
     }
     const account = findAccountByEmail(store, email);
     const expectedRole = moderator ? 'Mod' : 'User';
-    if (
-      !account ||
-      account.locked ||
-      account.password !== password ||
-      account.role !== expectedRole
-    ) {
-      throw new MockHttpError(401, 'Email hoặc mật khẩu không đúng.');
+    if (!account || account.role !== expectedRole) {
+      throw new MockHttpError(401, '');
     }
+    if (account.locked) {
+      if (account.role === 'User' && !moderator) {
+        recordLoginActivity(store, account, false, req, body.deviceLabel);
+      }
+      throw new MockHttpError(401, '');
+    }
+
+    const nowMs = store.nowMs();
+
+    if (account.role === 'User') {
+      if ((account.lockoutUntilMs ?? 0) > nowMs) {
+        if (!account.password || account.password !== password) {
+          recordLoginActivity(store, account, false, req, body.deviceLabel);
+          throw new MockHttpError(401, '');
+        }
+        throw domainError(
+          'Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.',
+        );
+      }
+
+      if (account.lockoutUntilMs != null) {
+        clearLoginFailures(account);
+      }
+    }
+
+    if (!account.password || account.password !== password) {
+      if (account.role === 'User') {
+        account.failedLoginAttempts = (account.failedLoginAttempts ?? 0) + 1;
+
+        if (account.failedLoginAttempts >= MAX_FAILED_LOGINS) {
+          account.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
+        }
+        recordLoginActivity(store, account, false, req, body.deviceLabel);
+      }
+
+      throw new MockHttpError(401, '');
+    }
+
+    clearLoginFailures(account);
     const session = createSessionForAccount(
       store,
       account,
       req,
       body.deviceLabel,
     );
+    if (account.role === 'User') {
+      recordLoginActivity(store, account, true, req, body.deviceLabel);
+    }
     sendJson(
       res,
       200,
@@ -515,6 +786,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const auth = requireAuth(store, req);
     const body = await readJsonBody(req, true);
     revokeSessions(store, auth.userId, body.allDevices ? null : auth.sessionId);
+    recordUserActivity(
+      store,
+      auth.account,
+      'logout',
+      'authentication',
+      req,
+      auth.session?.deviceLabel,
+    );
     sendNoContent(res);
     return true;
   }
@@ -597,6 +876,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const auth = requireAuth(store, req);
     const body = await readJsonBody(req);
     auth.account.name = requireTrimmedText(body.name, 'name', 100, 'Họ tên');
+    recordUserActivity(
+      store,
+      auth.account,
+      'profile-update',
+      'profile',
+      req,
+      auth.session?.deviceLabel,
+    );
     sendJson(res, 200, toAccountSummary(auth.account));
     return true;
   }
@@ -686,15 +973,26 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const body = await readJsonBody(req);
     const currentPassword =
       typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    if (!auth.account.password) {
+      throw domainError(
+        'Tài khoản chưa có mật khẩu. Vui lòng sử dụng chức năng Quên mật khẩu để thiết lập mật khẩu qua OTP.',
+      );
+    }
     if (currentPassword !== auth.account.password) {
       throw domainError('Mật khẩu hiện tại không đúng.');
     }
     const newPassword = requireValidPassword(body.newPassword, 'newPassword');
-    if (newPassword === currentPassword) {
-      throw domainError('Mật khẩu mới phải khác mật khẩu hiện tại.');
-    }
     auth.account.password = newPassword;
+    clearLoginFailures(auth.account);
     revokeSessions(store, auth.userId, null);
+    recordUserActivity(
+      store,
+      auth.account,
+      'password-change',
+      'authentication',
+      req,
+      auth.session?.deviceLabel,
+    );
     if (auth.account.role === 'User') {
       store.publishNotification(auth.userId, {
         kind: 'password-changed',
@@ -727,7 +1025,15 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       }
       accounts.push(toAccountSummary(account));
     }
-    sendJson(res, 200, accounts);
+    accounts.sort(
+      /** Sorts moderator directory accounts alphabetically by email.
+       * @param a First account summary.
+       * @param b Second account summary.
+       * @returns Sort comparator result.
+       */
+      (a, b) => a.email.localeCompare(b.email),
+    );
+    sendJson(res, 200, accounts.slice(0, 100));
     return true;
   }
 
@@ -741,7 +1047,137 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
        */
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
     );
-    sendJson(res, 200, ordered);
+    sendJson(
+      res,
+      200,
+      ordered.slice(0, 100).map(
+        /** Enriches a moderation history entry with current actor and target display fields.
+         * @param entry Raw moderation history entry.
+         * @returns Enriched moderation history DTO.
+         */
+        (entry) => ({
+          ...entry,
+          modName: store.accounts.get(entry.modId)?.name ?? null,
+          modEmail: store.accounts.get(entry.modId)?.email ?? null,
+          userName: store.accounts.get(entry.userId)?.name ?? null,
+          userEmail: store.accounts.get(entry.userId)?.email ?? null,
+        }),
+      ),
+    );
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/mod/activity') {
+    requireAuth(store, req, 'Mod');
+    const userId = url.searchParams.get('userId');
+    const eventKind = url.searchParams.get('eventKind');
+    const rawLimit = Number(url.searchParams.get('limit') ?? 100);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(200, Math.max(1, Math.trunc(rawLimit)))
+      : 100;
+    const rows = store.userActivities
+      .filter(
+        /** Filters user activity records by optional target userId and eventKind.
+         * @param row Stored user activity record.
+         * @returns Match flag.
+         */
+        (row) =>
+          (!userId || row.accountId === userId) &&
+          (!eventKind || row.event === eventKind),
+      )
+      .slice(0, limit)
+      .map(
+        /** Adds account identity to a Mod list row. @param row Stored record. @returns Row with account fields. */ (
+          row,
+        ) => ({
+          ...row,
+          accountName: store.accounts.get(row.accountId)?.name ?? null,
+          accountEmail: store.accounts.get(row.accountId)?.email ?? null,
+        }),
+      );
+    sendJson(res, 200, rows);
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/mod/alerts') {
+    requireAuth(store, req, 'Mod');
+    const status = url.searchParams.get('status');
+    const rows = store.modAlerts
+      .filter(
+        /** Filters moderator alerts by optional status query parameter.
+         * @param a Stored security alert record.
+         * @returns Match flag.
+         */
+        (a) => !status || a.status === status,
+      )
+      .sort(
+        /** Orders alerts newest first. @param a First alert. @param b Second alert. @returns Sort order. */
+        (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
+      )
+      .slice(0, 200)
+      .map(
+        /** Adds account identity to a Mod list row. @param row Stored record. @returns Row with account fields. */ (
+          row,
+        ) => ({
+          ...row,
+          accountName: store.accounts.get(row.accountId)?.name ?? null,
+          accountEmail: store.accounts.get(row.accountId)?.email ?? null,
+          accountLocked: Boolean(store.accounts.get(row.accountId)?.locked),
+        }),
+      );
+    sendJson(res, 200, rows);
+    return true;
+  }
+
+  const alertMatch = pathname.match(
+    /^\/api\/v1\/mod\/alerts\/([^/]+)\/resolution$/,
+  );
+  if (method === 'PUT' && alertMatch) {
+    const auth = requireAuth(store, req, 'Mod');
+    const alertId = alertMatch[1];
+    if (!isUuid(alertId)) {
+      throw validationError('id', 'Mã cảnh báo không hợp lệ.');
+    }
+    const body = await readJsonBody(req);
+    if (body.decision !== 'lock' && body.decision !== 'dismiss') {
+      throw validationError('decision', 'Quyết định xử lý không hợp lệ.');
+    }
+    const reason = requireTrimmedText(body.reason, 'reason', 500, 'Lý do');
+    const alert = store.modAlerts.find(
+      /** Finds the target moderator alert by ID.
+       * @param a Stored security alert record.
+       * @returns Match flag.
+       */
+      (a) => a.id === alertId,
+    );
+    if (!alert) {
+      throw domainError('Không tìm thấy cảnh báo.');
+    }
+    if (alert.status !== 'pending') {
+      throw domainError('Cảnh báo này đã được xử lý.');
+    }
+    if (body.decision === 'lock') {
+      const target = store.accounts.get(alert.accountId);
+      if (!target || target.role !== 'User') {
+        throw domainError('Không tìm thấy tài khoản người dùng.');
+      }
+      if (!target.locked) {
+        target.locked = true;
+        revokeSessions(store, target.id, null);
+        store.modHistory.unshift({
+          modId: auth.userId,
+          userId: target.id,
+          locked: true,
+          reason,
+          createdAt: store.nowIso(),
+        });
+      }
+    }
+    alert.status = body.decision === 'lock' ? 'locked' : 'dismissed';
+    alert.resolvedByModId = auth.userId;
+    alert.resolutionReason = reason;
+    alert.resolvedAt = store.nowIso();
+    sendJson(res, 200, alert);
     return true;
   }
 
@@ -756,14 +1192,21 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (typeof body.locked !== 'boolean') {
       throw validationError('locked', 'Trạng thái khóa không hợp lệ.');
     }
-    const reason = requireTrimmedText(body.reason, 'reason', 300, 'Lý do');
+    const reason = requireTrimmedText(body.reason, 'reason', 500, 'Lý do');
     const target = store.accounts.get(targetId);
     if (!target || target.role !== 'User') {
       throw domainError('Chỉ có thể khóa hoặc mở khóa tài khoản người dùng.');
     }
+    if (target.locked === body.locked) {
+      sendJson(res, 200, toAccountSummary(target));
+      return true;
+    }
+
     target.locked = body.locked;
     if (body.locked) {
       revokeSessions(store, target.id, null);
+    } else {
+      clearLoginFailures(target);
     }
     store.modHistory.unshift({
       modId: auth.userId,

@@ -60,7 +60,7 @@ public sealed class PumoExceptionHandler(
             {
                 await Results.Problem(
                     detail: domainError.Message,
-                    statusCode: StatusCodes.Status422UnprocessableEntity).ExecuteAsync(httpContext);
+                    statusCode: domainError.StatusCode).ExecuteAsync(httpContext);
                 return true;
             }
             case NotImplementedException todo:
@@ -76,9 +76,12 @@ public sealed class PumoExceptionHandler(
                 var statusCode = badRequest.StatusCode is >= 400 and < 500
                     ? badRequest.StatusCode
                     : StatusCodes.Status400BadRequest;
-                var detail = statusCode == StatusCodes.Status413PayloadTooLarge
-                    ? "Kích thước dữ liệu gửi lên vượt giới hạn cho phép."
-                    : "Dữ liệu yêu cầu không hợp lệ.";
+                var detail = statusCode switch
+                {
+                    StatusCodes.Status413PayloadTooLarge => "Kích thước dữ liệu gửi lên vượt giới hạn cho phép.",
+                    StatusCodes.Status415UnsupportedMediaType => "Định dạng nội dung không được hỗ trợ.",
+                    _ => "Dữ liệu yêu cầu không hợp lệ."
+                };
                 await Results.Problem(detail: detail, statusCode: statusCode).ExecuteAsync(httpContext);
                 return true;
             }
@@ -109,7 +112,7 @@ public sealed class PumoExceptionHandler(
         }
     }
 
-    private static async Task ApplyCorsHeadersIfNeededAsync(HttpContext httpContext)
+    internal static async Task ApplyCorsHeadersIfNeededAsync(HttpContext httpContext)
     {
         if (httpContext.Response.HasStarted ||
             !httpContext.Request.Headers.ContainsKey(HeaderNames.Origin))
@@ -156,6 +159,7 @@ public static class PumoExceptionHandling
     {
         services.AddProblemDetails();
         services.AddExceptionHandler<PumoExceptionHandler>();
+        services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         return services;
     }
 
@@ -191,6 +195,22 @@ public static class PumoExceptionHandling
             };
         }
 
-        return app.UseExceptionHandler(options);
+        app.UseExceptionHandler(options);
+        app.Use(async (context, next) =>
+        {
+            await next();
+            if (context.Response.StatusCode is StatusCodes.Status405MethodNotAllowed or StatusCodes.Status415UnsupportedMediaType &&
+                !context.Response.HasStarted &&
+                context.Response.ContentLength is null or 0 &&
+                string.IsNullOrEmpty(context.Response.ContentType))
+            {
+                await PumoExceptionHandler.ApplyCorsHeadersIfNeededAsync(context);
+                var detail = context.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType
+                    ? "Định dạng nội dung không được hỗ trợ."
+                    : "Phương thức HTTP không được hỗ trợ.";
+                await Results.Problem(detail: detail, statusCode: context.Response.StatusCode).ExecuteAsync(context);
+            }
+        });
+        return app;
     }
 }

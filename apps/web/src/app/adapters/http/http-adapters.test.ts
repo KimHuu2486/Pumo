@@ -7,6 +7,7 @@ import {
   PostWriteRefreshError,
 } from '../../data/api-client';
 import { createEmptyLedger, type LocalAccount } from '../../models/index';
+import { createHttpWorkspaceGateway } from './http-workspace-gateway';
 import {
   confirmOtpChallenge,
   mapApiProfile,
@@ -228,6 +229,20 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
         toPurposeId: 'pur-food',
       },
     });
+    // R2-WEB-09 (#136): reuse a saved manual period even without automatic grants.
+    ledger.period = { ...ledger.period, id: 'period-manual', persisted: true };
+    ledger.periods = [ledger.period];
+    calls.length = 0;
+    await sendPlanningCommand('jwt', ledger, {
+      type: 'allocateBudget',
+      operationId: 'op-2',
+      purposeId: 'pur-food',
+      amount: 100_000,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      '/api/v1/planning/periods/period-manual/allocations',
+    );
   });
 
   it('rejects unsupported purpose archiving in ledger-api while routing source archiving', /** Verifies ledger-api only archives source wallets per contract. @returns Promise that settles when assertions finish. */ async () => {
@@ -461,6 +476,66 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
     ).toBe('generate-occurrences');
   });
 
+  it('calls occurrences/generate only on POST createSchedule and skips it on PUT updateSchedule', /** Verifies AC-05 2-step generation on POST while avoiding redundant generate calls on PUT schedule updates. @returns Promise settling after assertions. */ async () => {
+    const calls = mockFetch(
+      /** Returns 201 for POST schedules and 204 for PUT/generate. @param url Request URL. @param init Request options. @returns Mock HTTP response. */ (
+        url,
+        init,
+      ) => {
+        if (url.endsWith('/schedules') && init?.method === 'POST') {
+          return new Response(JSON.stringify({ id: 'sched-created' }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(null, { status: 204 });
+      },
+    );
+    const ledger = createEmptyLedger(TEST_ACCOUNT, '2026-11-11T10:00:00+07:00');
+    const newSchedule = {
+      id: 'sched-existing',
+      name: 'Tiền mạng',
+      kind: 'expense' as const,
+      amount: 220_000,
+      sourceId: '',
+      targetType: 'none' as const,
+      startDate: '2026-11-11',
+      nextDueDate: '2026-11-11',
+      unit: 'month' as const,
+      interval: 1,
+      status: 'active' as const,
+    };
+
+    await sendRecurringCommand('jwt', ledger, {
+      type: 'saveSchedule',
+      schedule: newSchedule,
+    });
+    expect(
+      calls.map(
+        /** Formats recorded HTTP call for assertion. @param c Recorded call entry. @returns Method and URL string. */ (
+          c,
+        ) => `${c.method} ${c.url}`,
+      ),
+    ).toEqual([
+      'POST /api/v1/recurring/schedules',
+      'POST /api/v1/recurring/occurrences/generate',
+    ]);
+
+    calls.length = 0;
+    await sendRecurringCommand(
+      'jwt',
+      { ...ledger, schedules: [newSchedule] },
+      { type: 'saveSchedule', schedule: { ...newSchedule, amount: 250_000 } },
+    );
+    expect(
+      calls.map(
+        /** Formats recorded HTTP call for assertion. @param c Recorded call entry. @returns Method and URL string. */ (
+          c,
+        ) => `${c.method} ${c.url}`,
+      ),
+    ).toEqual(['PUT /api/v1/recurring/schedules/sched-existing']);
+  });
+
   it('calls Pumi assistant query, comparison and receipt upload endpoints with multipart/json payloads', /** Verifies U501-U506 assistant & receipt HTTP adapter calls. @returns Promise that settles when assertions finish. */ async () => {
     const calls = mockFetch(
       /** Returns scripted Pumi assistant & receipt DTOs by path. @param url Request URL. @returns Mock HTTP response. */ (
@@ -677,6 +752,7 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
     expect(capturedHeaders[2]?.['X-Pumo-Device']).toBeUndefined();
   });
 
+  // BUG-07 (#118), TC-053: preserve the owner-confirmed balance across both HTTP contracts.
   it('sends confirmedBalanceVnd via query string for SePay sync and body for updateSource only when provided', /** Verifies SePay sync query contract and updateSource confirmedBalanceVnd payload alignment with .NET 10. @returns Promise settling after contract assertions pass. */ async () => {
     const state = createEmptyLedger(TEST_ACCOUNT);
     state.sources.push(
@@ -778,5 +854,76 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
         confirmedBalanceVnd: 1_500_000,
       },
     });
+  });
+
+  it('refreshes only notifications after markNotificationRead and markAllNotificationsRead', /** Verifies markNotificationRead and markAllNotificationsRead refresh only notifications. @returns Promise settling after assertions. */ async () => {
+    const calls = mockFetch(
+      /** Routes notification read and list endpoints while failing if full-ledger endpoints are requested. @param url Target request URL. @returns Mock HTTP response. */ (
+        url,
+      ) => {
+        if (url === '/api/v1/notifications/read') {
+          return new Response(null, { status: 204 });
+        }
+        if (
+          url === '/api/v1/notifications' ||
+          url.startsWith('/api/v1/notifications?')
+        ) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 'n-1',
+                kind: 'due',
+                title: 'Đến hạn',
+                message: 'Kỳ hôm nay',
+                targetType: 'occurrence',
+                targetId: null,
+                conditionActive: true,
+                createdAt: '2026-11-24T03:00:00Z',
+                readAt: '2026-11-24T04:00:00Z',
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('Unexpected endpoint', { status: 500 });
+      },
+    );
+
+    const gateway = createHttpWorkspaceGateway();
+    const initialSnapshot = {
+      status: 'ready' as const,
+      mode: 'api' as const,
+      token: 'jwt',
+      account: TEST_ACCOUNT,
+      ledger: createEmptyLedger(TEST_ACCOUNT),
+      state: null,
+      migrationRaw: null,
+    };
+
+    const afterSingle = await gateway.dispatchRecurring(
+      { type: 'markNotificationRead', notificationId: 'n-1' },
+      initialSnapshot,
+    );
+    const afterAll = await gateway.dispatchRecurring(
+      { type: 'markAllNotificationsRead' },
+      afterSingle,
+    );
+
+    expect(
+      calls.map(
+        /** Formats recorded method and pathname pairs. @param c Recorded request. @returns Method and path string. */ (
+          c,
+        ) => `${c.method} ${c.url.split('?')[0]}`,
+      ),
+    ).toEqual([
+      'PUT /api/v1/notifications/read',
+      'GET /api/v1/notifications',
+      'PUT /api/v1/notifications/read',
+      'GET /api/v1/notifications',
+    ]);
+    expect(afterAll.ledger?.notifications[0]?.read).toBe(true);
+    expect(
+      afterAll.state?.ledgers[TEST_ACCOUNT.id]?.notifications[0]?.read,
+    ).toBe(true);
   });
 });

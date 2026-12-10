@@ -224,6 +224,7 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
         var after = await planning.ReadBudgetAsync(owner, period.Id);
         // The 500 imported-but-unapplied expenses (50.000đ) already reduce confirmed money at import time:
         // cash 1.000.000 + SePay min(500.000 frozen, 500.000) - 50.000 = 1.450.000 (the leak counted 1.500.000).
+        // BUG-03 (#117) — Issue #119
         Assert.Equal(1_450_000, before.ConfirmedBalanceVnd);
         Assert.Equal(1_450_000, after.ConfirmedBalanceVnd);
         // Classifying them behaves like an applied expense: only the purpose allocation is consumed (+50.000),
@@ -482,6 +483,7 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
                 await bank.NotifySyncFailureAsync(owner, linked.Id);
             }
 
+            // BUG-14 (#117) — Issue #119
             Assert.True((await wallets.ListWalletsAsync(owner)).Single().AwaitingReconciliation);
             Assert.Contains(await notifications.ListAsync(owner, 100, 0), n =>
                 n.Kind == NotificationKinds.SyncError && n.TargetId == linked.Id && n.ConditionActive);

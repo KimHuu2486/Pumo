@@ -12,6 +12,7 @@ export interface ApiSourceWalletDto {
   id: string;
   name: string;
   balanceVnd: number;
+  confirmedBalanceVnd?: number | null;
   awaitingReconciliation: boolean;
   balanceConfirmedAt: string | null;
   archivedAt?: string | null;
@@ -277,21 +278,29 @@ export function fetchRecentLedgerEntries(
   );
 }
 
-/** Fetches paginated ledger entries up to a bounded safety cap.
+/** Fetches recent entries with a safety cap, or the complete filtered classification queue.
  * @param token Session token for the authenticated request.
+ * @param isClassified Optional classification filter; filtered queues are fully paginated.
  * @returns Result of type `Promise<ApiLedgerEntryDto[]>`.
  */
 export async function fetchAllLedgerEntries(
   token: string,
+  isClassified?: boolean,
 ): Promise<ApiLedgerEntryDto[]> {
   const entries: ApiLedgerEntryDto[] = [];
   const seenIds = new Set<string>();
   const pageSize = 200;
-  const maxPages = LEDGER_RECENT_ENTRIES_CAP / pageSize;
+  // R2-WEB-02 (#136): old pending movements must survive the recent-entry cap.
+  const maxPages =
+    isClassified === undefined
+      ? LEDGER_RECENT_ENTRIES_CAP / pageSize
+      : Infinity;
+  const filter =
+    isClassified === undefined ? '' : `&isClassified=${isClassified}`;
 
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
     const page = await api<ApiLedgerEntryDto[]>(
-      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${pageIndex * pageSize}`,
+      `${LEDGER_BASE}/transactions?limit=${pageSize}&offset=${pageIndex * pageSize}${filter}`,
       token,
     );
     for (const item of page) {

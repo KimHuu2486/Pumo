@@ -231,7 +231,9 @@ export function NotificationsPage({
                               : item.type === 'unclassified'
                                 ? '/wallets/pending'
                                 : item.type === 'budget'
-                                  ? item.targetType === 'budget-period'
+                                  ? item.targetType === 'budget-period' ||
+                                    (!item.targetType &&
+                                      item.referenceId === ledger.period.id)
                                     ? '/budgets'
                                     : `/budgets?purposeId=${encodeURIComponent(item.referenceId ?? '')}`
                                   : `/wallets/manage?sourceId=${encodeURIComponent(item.referenceId ?? '')}`,

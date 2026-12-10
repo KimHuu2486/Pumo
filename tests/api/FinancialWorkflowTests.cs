@@ -4,11 +4,15 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Pumo.Identity;
+using Pumo.Ledger;
 using Pumo.Notifications;
+using Pumo.Planning;
+using Pumo.Shared;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -71,6 +75,278 @@ public abstract class LedgerPlanningApiWorkflowTests : PostgresWorkflowTests
 /// <summary>Verifies financial application workflows and cross-module transaction atomicity.</summary>
 public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
 {
+    /// <summary>Rejects mismatched planned ranges without side effects and serializes identical period requests.</summary>
+    [PostgresFact]
+    public async Task CreatePeriodRejectsMismatchedPlanAtomicallyAndConcurrentRetriesReturnSamePeriod()
+    {
+        // R2-BE-01 (#136)
+        var (factory, client, owner) = await CreateAuthenticatedApiClientAsync("period-136@example.com", "Periods");
+        await using var api = factory;
+        using var http = client;
+        var today = Pumo.Shared.BusinessCalendar.Today(clock);
+        var goal = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/goals", new { name = "Reserve", targetVnd = 5_000_000 });
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Cash", openingBalanceVnd = 500_000 });
+        await using var scope = services.CreateAsyncScope();
+        var notices = scope.ServiceProvider.GetRequiredService<NotificationService>();
+        await notices.SetPreferenceAsync(owner, NotificationKinds.AllocationShortfall, true);
+        await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", new Pumo.Planning.BudgetPlan(today, "week",
+            [new(goal.GetProperty("id").GetGuid(), "goal", 2_000_000, 1, true)]));
+        var beforeNotices = await notices.ListAsync(owner, 200, 0);
+        var beforeEmails = await notices.DeliveriesAsync(owner);
+        foreach (var request in new[] { new { startOn = today, cycle = "monthly" }, new { startOn = today.AddDays(-1), cycle = "weekly" } })
+        {
+            using var rejected = await http.PostAsJsonAsync("/api/v1/planning/periods", request);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+            Assert.Empty((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/periods"))!);
+            Assert.Equal(0, Assert.Single((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals"))!).GetProperty("savedVnd").GetInt64());
+            Assert.Equal(beforeNotices, await notices.ListAsync(owner, 200, 0));
+            Assert.Equal(beforeEmails, await notices.DeliveriesAsync(owner));
+            Assert.Empty(sender.Sent);
+        }
+
+        // R2-BE-01 (#136): fail the final commit after grants, notifications and delivery rows were staged.
+        var db = scope.ServiceProvider.GetRequiredService<Pumo.Planning.PlanningDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION planning.reject_test_period() RETURNS trigger LANGUAGE plpgsql AS
+            'BEGIN RAISE EXCEPTION ''test period rollback''; END';
+            CREATE CONSTRAINT TRIGGER reject_period AFTER INSERT ON planning.budget_periods
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION planning.reject_test_period();
+            """);
+        using (var failedCommit = await http.PostAsJsonAsync("/api/v1/planning/periods", new { startOn = today, cycle = "weekly" }))
+            Assert.Equal(HttpStatusCode.InternalServerError, failedCommit.StatusCode);
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_period ON planning.budget_periods");
+        Assert.Empty((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/periods"))!);
+        Assert.Equal(0, Assert.Single((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals"))!).GetProperty("savedVnd").GetInt64());
+        Assert.Equal(beforeNotices, await notices.ListAsync(owner, 200, 0));
+        Assert.Equal(beforeEmails, await notices.DeliveriesAsync(owner));
+        Assert.Empty(sender.Sent);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+            http.PostAsJsonAsync("/api/v1/planning/periods", new { startOn = today, cycle = "weekly" })));
+        using var first = responses[0];
+        using var second = responses[1];
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        Assert.Equal((await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(),
+            (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        Assert.Single((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/periods"))!);
+        Assert.Equal(500_000, Assert.Single((await http.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals"))!).GetProperty("savedVnd").GetInt64());
+        Assert.Single(await notices.DeliveriesAsync(owner));
+
+        var manualOwner = Guid.NewGuid();
+        async Task<Pumo.Planning.PeriodSummary> CreateManual()
+        {
+            await using var requestScope = services.CreateAsyncScope();
+            return await requestScope.ServiceProvider.GetRequiredService<Pumo.Planning.PlanningWorkflow>()
+                .CreatePeriodAsync(manualOwner, today, "weekly");
+        }
+        var manual = await Task.WhenAll(CreateManual(), CreateManual());
+        Assert.Equal(manual[0].Id, manual[1].Id);
+    }
+
+    /// <summary>Checks U307 manual decision rules, interleaved savings/edit refunds, source changes and closed-goal rollback.</summary>
+    [PostgresFact]
+    public async Task GoalExpenseDecisionTable_InterleavedSavingsEditsSourceChangeAndClosure_PreservesMoneyOverHttp()
+    {
+        var (factory, client, owner) = await CreateAuthenticatedApiClientAsync("u307@example.com", "U307");
+        await using var host = factory;
+        using var http = client;
+        const string wallets = "/api/v1/ledger/source-wallets";
+        const string goals = "/api/v1/planning/goals";
+        var cash = await SendJsonAsync(http, HttpMethod.Post, wallets, new { name = "Cash", openingBalanceVnd = 5_000 });
+        var bank = await SendJsonAsync(http, HttpMethod.Post, wallets, new { name = "Bank", openingBalanceVnd = 3_000 });
+        var cashId = cash.GetProperty("id").GetGuid();
+        var bankId = bank.GetProperty("id").GetGuid();
+        var period = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods",
+            new { startOn = BusinessCalendar.Today(clock), cycle = "weekly" });
+        var budgetPath = $"/api/v1/planning/periods/{period.GetProperty("id").GetGuid()}";
+        var goal = await SendJsonAsync(http, HttpMethod.Post, goals, new { name = "Laptop", targetVnd = 600 });
+        var goalId = goal.GetProperty("id").GetGuid();
+        var goalPath = $"{goals}/{goalId}";
+        await SendJsonAsync(http, HttpMethod.Post, goalPath + "/savings", new { requestId = Guid.NewGuid(), amountVnd = 500 });
+
+        /// <summary>Reads committed money through HTTP and verifies the persisted goal expense split.</summary>
+        async Task AssertMoney(long cashBalance, long bankBalance, long saved, long spent, long available,
+            long? fromSaved = null, long? topup = null)
+        {
+            // Issue #119 - TC-061, TC-078..082: check every intermediate state, not only the final refund.
+            var sources = (await http.GetFromJsonAsync<WalletSummary[]>(wallets))!;
+            Assert.Equal(cashBalance, sources.Single(w => w.Id == cashId).BalanceVnd);
+            Assert.Equal(bankBalance, sources.Single(w => w.Id == bankId).BalanceVnd);
+            var current = (await http.GetFromJsonAsync<GoalSummary[]>(goals))!.Single(g => g.Id == goalId);
+            Assert.Equal(saved, current.SavedVnd);
+            Assert.Equal(spent, current.SpentVnd);
+            var budget = (await http.GetFromJsonAsync<BudgetSummary>(budgetPath))!;
+            Assert.Equal(available, budget.AvailableVnd);
+            Assert.Equal(0, budget.ShortfallVnd);
+            await using var scope = services.CreateAsyncScope();
+            var split = await scope.ServiceProvider.GetRequiredService<PlanningDbContext>().GoalExpenses
+                .AsNoTracking().SingleOrDefaultAsync(e => e.GoalId == goalId);
+            if (fromSaved is null)
+                Assert.Null(split);
+            else
+            {
+                Assert.NotNull(split);
+                Assert.Equal(fromSaved.Value, split.FromSavedVnd);
+                Assert.Equal(topup!.Value, split.TopupVnd);
+            }
+        }
+
+        await AssertMoney(5_000, 3_000, 500, 0, 7_500);
+        var occurredAt = clock.GetUtcNow().AddMinutes(-1);
+        // Issue #119 - TC-080: insufficient source balance leaves savings and ledger untouched.
+        using var insufficient = await http.PostAsJsonAsync(goalPath + "/expenses", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cashId, amountVnd = 5_001, occurredAt
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, insufficient.StatusCode);
+        await AssertMoney(5_000, 3_000, 500, 0, 7_500);
+        Assert.Empty((await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!);
+
+        // Issue #119 - TC-081: X > R consumes all 500 saved and tops up 200.
+        var expense = await SendJsonAsync(http, HttpMethod.Post, goalPath + "/expenses", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cashId, amountVnd = 700, occurredAt, note = "Clear me"
+        });
+        var entryId = expense.GetProperty("transactionId").GetGuid();
+        var editPath = $"{goalPath}/expenses/{entryId}";
+        await AssertMoney(4_300, 3_000, 0, 700, 7_300, 500, 200);
+        // Issue #119 - TC-079, CHG-08: appearance edits retain an unchanged target below spending.
+        var renamed = await SendJsonAsync(http, HttpMethod.Put, goalPath,
+            new { name = "Laptop renamed", color = "#0B57D0", targetVnd = 600 });
+        Assert.Equal("Laptop renamed", renamed.GetProperty("name").GetString());
+        Assert.Equal("#0B57D0", renamed.GetProperty("color").GetString());
+        Assert.Equal(600, renamed.GetProperty("targetVnd").GetInt64());
+        await AssertMoney(4_300, 3_000, 0, 700, 7_300, 500, 200);
+
+        await SendJsonAsync(http, HttpMethod.Post, goalPath + "/savings", new { requestId = Guid.NewGuid(), amountVnd = 300 });
+        await AssertMoney(4_300, 3_000, 300, 700, 7_000, 500, 200);
+        await SendJsonAsync(http, HttpMethod.Put, editPath, new { amountVnd = 1_000, note = "Clear me" });
+        await AssertMoney(4_000, 3_000, 0, 1_000, 7_000, 800, 200);
+        // Issue #119 - TC-061: reduce TopupVnd first; only the next reduction refunds SavedVnd.
+        await SendJsonAsync(http, HttpMethod.Put, editPath, new { amountVnd = 900, note = "Clear me" });
+        await AssertMoney(4_100, 3_000, 0, 900, 7_100, 800, 100);
+        await SendJsonAsync(http, HttpMethod.Put, editPath, new { amountVnd = 600, note = (string?)null });
+        await AssertMoney(4_400, 3_000, 200, 600, 7_200, 600, 0);
+        var cleared = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!.Single(e => e.Id == entryId);
+        Assert.Null(cleared.Note);
+
+        await SendJsonAsync(http, HttpMethod.Put, editPath, new { amountVnd = 600, sourceWalletId = bankId, note = (string?)null });
+        await AssertMoney(5_000, 2_400, 200, 600, 7_200, 600, 0);
+        var moved = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!.Single(e => e.Id == entryId);
+        Assert.Equal(bankId, moved.SourceWalletId);
+        using var removed = await http.DeleteAsync(editPath);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        await AssertMoney(5_000, 3_000, 800, 0, 7_200);
+        Assert.DoesNotContain((await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!, e => e.Id == entryId);
+        await using (var check = services.CreateAsyncScope())
+            Assert.True((await check.ServiceProvider.GetRequiredService<LedgerDbContext>().Entries
+                .IgnoreQueryFilters().AsNoTracking().SingleAsync(e => e.Id == entryId && e.UserId == owner)).IsDeleted);
+
+        // Issue #119 - TC-080: X <= R uses only saved funds; TC-082: closing freezes the remaining live entry.
+        expense = await SendJsonAsync(http, HttpMethod.Post, goalPath + "/expenses", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cashId, amountVnd = 100, occurredAt
+        });
+        var closedEntryId = expense.GetProperty("transactionId").GetGuid();
+        await AssertMoney(4_900, 3_000, 700, 100, 7_200, 100, 0);
+        await SendJsonAsync(http, HttpMethod.Post, goalPath + "/close", new { completed = true });
+        await AssertMoney(4_900, 3_000, 0, 100, 7_900, 100, 0);
+        foreach (var method in new[] { HttpMethod.Put, HttpMethod.Delete })
+        {
+            using var request = new HttpRequestMessage(method, $"{goalPath}/expenses/{closedEntryId}");
+            if (method == HttpMethod.Put) request.Content = JsonContent.Create(new { amountVnd = 90 });
+            using var rejected = await http.SendAsync(request);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+            await AssertMoney(4_900, 3_000, 0, 100, 7_900, 100, 0);
+            Assert.Equal(100, (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!
+                .Single(e => e.Id == closedEntryId).AmountVnd);
+        }
+    }
+
+    /// <summary>Checks grants, transfers, reclaims and replay immutability, then preserves equal-priority plan order on archive.</summary>
+    [PostgresFact]
+    public async Task BudgetAllocationTransfersAndReplays_RespectUnspentFunds_AndRebalancePreservesPlanOrder()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("allocation-flow@example.com", "Allocation Flow");
+        await using var host = factory;
+        using var http = client;
+        var cash = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Cash", openingBalanceVnd = 600 });
+        var bank = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Bank", openingBalanceVnd = 400 });
+        var purposes = new List<Guid>();
+        foreach (var name in new[] { "Food", "Travel" })
+            purposes.Add((await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name })).GetProperty("id").GetGuid());
+        // BUG-19 (#118) - Issue #119: reverse Guid order makes a missing plan-array tiebreaker observable.
+        var first = purposes.Max();
+        var second = purposes.Min();
+        var today = BusinessCalendar.Today(clock);
+        await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", new BudgetPlan(today, "week",
+            [new(first, "purpose", 600, 1, false), new(second, "purpose", 300, 1, false)]));
+        var period = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods", new { startOn = today, cycle = "weekly" });
+        var path = $"/api/v1/planning/periods/{period.GetProperty("id").GetGuid()}";
+
+        /// <summary>Asserts committed allocation and availability through HTTP after each command.</summary>
+        async Task AssertBudget(long firstAllocated, long secondAllocated, long spent, long available)
+        {
+            // Issue #119 - TC-069, TC-071: reservations conserve confirmed money and never consume spent funds.
+            var budget = (await http.GetFromJsonAsync<BudgetSummary>(path))!;
+            var firstLine = budget.Lines.SingleOrDefault(l => l.PurposeId == first);
+            var secondLine = budget.Lines.SingleOrDefault(l => l.PurposeId == second);
+            Assert.Equal(firstAllocated, firstLine?.AllocatedVnd ?? 0);
+            Assert.Equal(secondAllocated, secondLine?.AllocatedVnd ?? 0);
+            Assert.Equal(spent, firstLine?.SpentVnd ?? 0);
+            Assert.Equal(firstAllocated - spent, firstLine?.RemainingVnd ?? 0);
+            Assert.Equal(secondAllocated, secondLine?.RemainingVnd ?? 0);
+            Assert.Equal(available, budget.AvailableVnd);
+            Assert.Equal(0, budget.ShortfallVnd);
+        }
+
+        foreach (var (purposeId, amountVnd) in new[] { (first, 600), (second, 300) })
+        {
+            await SendJsonAsync(http, HttpMethod.Post, path + "/allocations",
+                new { requestId = Guid.NewGuid(), toPurposeId = purposeId, amountVnd });
+            await AssertBudget(600, purposeId == second ? 300 : 0, 0, purposeId == second ? 100 : 400);
+        }
+        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = cash.GetProperty("id").GetGuid(), purposeWalletId = first,
+            isExpense = true, amountVnd = 200, occurredAt = clock.GetUtcNow().AddMinutes(-1)
+        });
+        await AssertBudget(600, 300, 200, 100);
+
+        var transfer = new { requestId = Guid.NewGuid(), fromPurposeId = first, toPurposeId = second, amountVnd = 100 };
+        await SendJsonAsync(http, HttpMethod.Post, path + "/allocations", transfer);
+        await AssertBudget(500, 400, 200, 100);
+        var historyBeforeReplay = (await http.GetFromJsonAsync<AllocationSummary[]>(path + "/allocations"))!;
+        await SendJsonAsync(http, HttpMethod.Post, path + "/allocations", transfer);
+        await AssertBudget(500, 400, 200, 100);
+        var historyAfterReplay = (await http.GetFromJsonAsync<AllocationSummary[]>(path + "/allocations"))!;
+        Assert.Equal(historyBeforeReplay.OrderBy(x => x.PurposeId).ThenBy(x => x.AmountVnd),
+            historyAfterReplay.OrderBy(x => x.PurposeId).ThenBy(x => x.AmountVnd));
+        Assert.Equal(2, historyAfterReplay.Count(x => x.RequestId == transfer.requestId));
+        using var changedReplay = await http.PostAsJsonAsync(path + "/allocations", transfer with { amountVnd = 101 });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, changedReplay.StatusCode);
+
+        // Issue #119 - TC-071: both reclaim and transfer reject amounts above the source's 300 unspent funds.
+        foreach (var destination in new Guid?[] { null, second })
+        {
+            using var rejected = await http.PostAsJsonAsync(path + "/allocations", new
+            {
+                requestId = Guid.NewGuid(), fromPurposeId = first, toPurposeId = destination, amountVnd = 301
+            });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+            await AssertBudget(500, 400, 200, 100);
+            Assert.Equal(historyAfterReplay.Length, (await http.GetFromJsonAsync<AllocationSummary[]>(path + "/allocations"))!.Length);
+        }
+        await SendJsonAsync(http, HttpMethod.Post, path + "/allocations", new { requestId = Guid.NewGuid(), fromPurposeId = second, amountVnd = 100 });
+        await AssertBudget(500, 300, 200, 200);
+        await SendJsonAsync(http, HttpMethod.Post, path + "/allocations", new { requestId = Guid.NewGuid(), toPurposeId = first, amountVnd = 100 });
+        await AssertBudget(600, 300, 200, 100);
+
+        // BUG-19 (#118) - Issue #119: archiving 400 leaves exactly enough to keep the first plan item's remainder.
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/ledger/source-wallets/{bank.GetProperty("id").GetGuid()}/archive", new { });
+        await AssertBudget(600, 0, 200, 0);
+    }
+
     /// <summary>Verifies that an expired final email delivery attempt is committed as failed.</summary>
     [PostgresFact]
     public async Task EmptyQueueCommitsExpiredFinalAttempt()
@@ -199,7 +475,7 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
             toPurposeId = purposeId,
             amountVnd = 1_500_000
         });
-        await Send(HttpMethod.Post, "/api/v1/ledger/transactions", new
+        var expense = await Send(HttpMethod.Post, "/api/v1/ledger/transactions", new
         {
             requestId = Guid.NewGuid(),
             sourceWalletId = source.GetProperty("id").GetGuid(),
@@ -209,9 +485,14 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
             occurredAt = DateTimeOffset.UtcNow.AddMinutes(-1),
             note = "Ăn trưa"
         });
+        var expenseId = expense.GetProperty("id").GetGuid();
 
         var beforePause = await client.GetFromJsonAsync<JsonElement>($"/api/v1/planning/periods/{periodId}");
         Assert.Equal(3_500_000, beforePause.GetProperty("availableVnd").GetInt64());
+
+        // R2-BE-08 (#136)
+        var plan = new Pumo.Planning.BudgetPlan(today.AddMonths(1), "month", [new(purposeId, "purpose", 100_000, 1, true)]);
+        await Send(HttpMethod.Put, "/api/v1/planning/plan", plan);
 
         await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}", new { isActive = false });
 
@@ -221,10 +502,55 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(400_000, line.GetProperty("allocatedVnd").GetInt64());
         Assert.Equal(0, line.GetProperty("remainingVnd").GetInt64());
 
+        // R2-BE-08 (#136)
+        await Send(HttpMethod.Put, "/api/v1/planning/plan", plan);
+        var extra = await Send(HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Extra" });
+        var extraId = extra.GetProperty("id").GetGuid();
+        await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{extraId}/status", new { isActive = false });
+        using var rejected = await client.PutAsJsonAsync("/api/v1/planning/plan",
+            plan with { Items = [.. plan.Items, new(extraId, "purpose", 1, 2, true)] });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        using var foreign = await client.PutAsJsonAsync("/api/v1/planning/plan",
+            plan with { Items = [new(Guid.NewGuid(), "purpose", 1, 1, true)] });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, foreign.StatusCode);
+        var inactiveGoal = await Send(HttpMethod.Post, "/api/v1/planning/goals", new { name = "Closed", targetVnd = 100 });
+        var inactiveGoalId = inactiveGoal.GetProperty("id").GetGuid();
+        await Send(HttpMethod.Post, $"/api/v1/planning/goals/{inactiveGoalId}/close", new { completed = false });
+        using var closedGoal = await client.PutAsJsonAsync("/api/v1/planning/plan",
+            plan with { Items = [.. plan.Items, new(inactiveGoalId, "goal", 1, 2, true)] });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, closedGoal.StatusCode);
+
         var reactivated = await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = true });
         Assert.True(reactivated.GetProperty("isActive").GetBoolean());
         var repaused = await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = false });
         Assert.False(repaused.GetProperty("isActive").GetBoolean());
+
+        // R2-BE-07 (#136): reactivating, removing the prior expense so RemainingVnd > 0 again, and pausing again must reclaim (not 422).
+        await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = true });
+        using (var deletedExpense = await client.DeleteAsync($"/api/v1/ledger/transactions/{expenseId}"))
+            Assert.Equal(HttpStatusCode.NoContent, deletedExpense.StatusCode);
+        using (var repausedAfterDelete = await client.PutAsJsonAsync($"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = false }))
+            Assert.True(repausedAfterDelete.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent,
+                $"Expected 200/204, got {(int)repausedAfterDelete.StatusCode}: {await repausedAfterDelete.Content.ReadAsStringAsync()}");
+        var afterSecondPause = await client.GetFromJsonAsync<JsonElement>($"/api/v1/planning/periods/{periodId}");
+        Assert.Equal(0, afterSecondPause.GetProperty("lines").EnumerateArray().Single(x => x.GetProperty("purposeId").GetGuid() == purposeId)
+            .GetProperty("remainingVnd").GetInt64());
+
+        // R2-BE-07 (#136)
+        const long max = Pumo.Shared.Validation.InputRules.MaxVnd;
+        await Send(HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Large A", openingBalanceVnd = max });
+        await Send(HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Large B", openingBalanceVnd = max });
+        await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = true });
+        for (var chunk = 0; chunk < 2; chunk++)
+            await Send(HttpMethod.Post, $"/api/v1/planning/periods/{periodId}/allocations", new
+            {
+                requestId = Guid.NewGuid(), toPurposeId = purposeId, amountVnd = max
+            });
+        await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = false });
+        var reclaimed = await client.GetFromJsonAsync<JsonElement>($"/api/v1/planning/periods/{periodId}");
+        Assert.Equal(0, reclaimed.GetProperty("lines").EnumerateArray().Single(x => x.GetProperty("purposeId").GetGuid() == purposeId)
+            .GetProperty("remainingVnd").GetInt64());
+        await Send(HttpMethod.Put, $"/api/v1/ledger/purpose-wallets/{purposeId}/status", new { isActive = false });
     }
 
     /// <summary>Verifies source wallet corrections, goal target validation and goal appearance persistence.</summary>
@@ -286,6 +612,36 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         var reloadedGoal = Assert.Single((await client.GetFromJsonAsync<JsonElement[]>("/api/v1/planning/goals"))!);
         Assert.Equal("#0B57D0", reloadedGoal.GetProperty("color").GetString());
         Assert.Equal("shopping", reloadedGoal.GetProperty("icon").GetString());
+
+        // Issue #119 - TC-059: reducing/deleting income after spending it must leave both records and money unchanged.
+        var small = await Send(HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Income guard", openingBalanceVnd = 0 });
+        var smallId = small.GetProperty("id").GetGuid();
+        var income = await Send(HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = smallId, isExpense = false,
+            amountVnd = 100, occurredAt, note = "Original income"
+        });
+        await Send(HttpMethod.Post, "/api/v1/ledger/transactions", new
+        {
+            requestId = Guid.NewGuid(), sourceWalletId = smallId, purposeWalletId = purposeId,
+            isExpense = true, amountVnd = 80, occurredAt
+        });
+        var incomeId = income.GetProperty("id").GetGuid();
+        var before = (await client.GetFromJsonAsync<Pumo.Ledger.EntrySummary[]>("/api/v1/ledger/transactions"))!
+            .Single(e => e.Id == incomeId);
+        foreach (var method in new[] { HttpMethod.Put, HttpMethod.Delete })
+        {
+            using var request = new HttpRequestMessage(method, $"/api/v1/ledger/transactions/{incomeId}");
+            if (method == HttpMethod.Put)
+                request.Content = JsonContent.Create(new { amountVnd = 70, occurredAt, note = "Rejected correction" });
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var after = (await client.GetFromJsonAsync<Pumo.Ledger.EntrySummary[]>("/api/v1/ledger/transactions"))!
+                .Single(e => e.Id == incomeId);
+            Assert.Equal(before, after);
+            Assert.Equal(20, (await client.GetFromJsonAsync<Pumo.Ledger.WalletSummary[]>("/api/v1/ledger/source-wallets"))!
+                .Single(w => w.Id == smallId).BalanceVnd);
+        }
     }
 
     /// <summary>BUG-10 (#118): early-period spending is covered first and lower priorities receive only what is left after a shortfall.</summary>
@@ -317,6 +673,7 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         var budget = await workflow.ReadBudgetAsync(owner, period.Id);
         var allocated = budget.Lines.ToDictionary(l => l.PurposeId, l => l.AllocatedVnd);
         // P1 is fully funded (its 400.000 spend is covered), P2 receives only the 100.000 that is left.
+        // BUG-10 (#118) — Issue #119
         Assert.Equal(1_000_000, allocated[p1.Id]);
         Assert.Equal(100_000, allocated.GetValueOrDefault(p2.Id));
         Assert.Equal(0, budget.AvailableVnd);
@@ -349,12 +706,14 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
     [PostgresFact]
     public async Task SaveBudgetPlan_AcceptsZeroAndMaxVnd_AndPostPeriodsRejectsOverlappingOpenPeriodWith422()
     {
+        var (factory, client, owner) = await CreateAuthenticatedApiClientAsync("plan-boundaries@example.com", "Plan Boundaries");
+        await using var host = factory;
+        using var http = client;
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var wallets = sp.GetRequiredService<Pumo.Ledger.WalletService>();
         var planning = sp.GetRequiredService<Pumo.Planning.PlanningService>();
         var workflow = sp.GetRequiredService<Pumo.Planning.PlanningWorkflow>();
-        var owner = Guid.NewGuid();
         var today = Pumo.Shared.BusinessCalendar.Today(clock);
         await wallets.CreateWalletAsync(owner, "Tiền mặt", 100_000);
         var unfunded = await wallets.CreatePurposeAsync(owner, "Chưa cấp");
@@ -365,6 +724,12 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
             new Pumo.Planning.BudgetPlanRule(unfunded.Id, "purpose", 0, 1, false),
             new Pumo.Planning.BudgetPlanRule(large.Id, "purpose", Pumo.Shared.Validation.InputRules.MaxVnd, 2, false)
         ]), today);
+
+        // BUG-11 (#118) - Issue #119: the HTTP contract also persists zero and MaxVnd before the period opens.
+        var plan = (await planning.GetPlanAsync(owner, today))!;
+        var saved = await SendJsonAsync(http, HttpMethod.Put, "/api/v1/planning/plan", plan);
+        Assert.Equal(new long[] { 0, Pumo.Shared.Validation.InputRules.MaxVnd },
+            saved.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("amount").GetInt64()));
 
         // The plan opens [today, today+7). The same start is an idempotent retry...
         var planned = await workflow.CreatePeriodAsync(owner, today, "weekly");
@@ -378,6 +743,18 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         await Assert.ThrowsAsync<Pumo.Planning.PlanningRuleException>(() =>
             workflow.CreatePeriodAsync(owner, today.AddDays(3), "monthly"));
         Assert.Single(await planning.ListPeriodsAsync(owner));
+
+        // BUG-11 (#118) - Issue #119: the HTTP endpoint returns 422 on overlap.
+        using var overlap = await http.PostAsJsonAsync("/api/v1/planning/periods", new { startOn = today, cycle = "monthly" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, overlap.StatusCode);
+
+        // BUG-19 (#118) - Issue #119: manual future periods participate in overlap checks before any plan worker runs.
+        var future = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/planning/periods", new { startOn = today.AddDays(30), cycle = "weekly" });
+        using var futureOverlap = await http.PostAsJsonAsync("/api/v1/planning/periods", new { startOn = today.AddDays(31), cycle = "weekly" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, futureOverlap.StatusCode);
+        var periods = (await http.GetFromJsonAsync<PeriodSummary[]>("/api/v1/planning/periods"))!;
+        Assert.Equal(2, periods.Length);
+        Assert.Contains(periods, p => p.Id == future.GetProperty("id").GetGuid() && p.StartOn == today.AddDays(30));
     }
 
     /// <summary>BUG-13: prior savings and pre-grant deposits do not cover a new period's missing grant; only net later deposits do.</summary>
@@ -429,6 +806,21 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         await workflowAfterCommit.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), 600_000);
         Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
         await workflowAfterCommit.ChangeGoalSavingsAsync(owner, goalId, Guid.NewGuid(), -100_000);
+        Assert.True(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+
+        // R2-BE-07 (#136)
+        var expenseSource = await wallets.CreateWalletAsync(owner, "Expense funds", 5_000_000);
+        var expense = await workflowAfterCommit.RecordGoalExpenseAsync(owner, goalId, Guid.NewGuid(), expenseSource.Id,
+            3_500_000, clock.GetUtcNow(), null);
+        Assert.Equal(600_000, expense.TopupVnd);
+        Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+        var grantTime = (await provider.GetRequiredService<Pumo.Planning.PlanningDbContext>().AutomaticGrants.AsNoTracking()
+            .SingleAsync(g => g.PeriodId == periodId && g.TargetId == goalId)).CreatedAt;
+        await workflowAfterCommit.UpdateGoalExpenseAsync(owner, goalId, expense.TransactionId, 3_500_000, occurredAt: grantTime.AddSeconds(-1));
+        Assert.True(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+        await workflowAfterCommit.UpdateGoalExpenseAsync(owner, goalId, expense.TransactionId, 3_500_000, occurredAt: clock.GetUtcNow());
+        Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
+        await workflowAfterCommit.UpdateGoalExpenseAsync(owner, goalId, expense.TransactionId, 2_900_000);
         Assert.True(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
         await workflowAfterCommit.CloseGoalAsync(owner, goalId, false);
         Assert.False(Assert.Single(await notices.ListAsync(owner, 100, 0), n => n.Kind == NotificationKinds.AllocationShortfall && n.TargetId == periodId).ConditionActive);
@@ -505,6 +897,7 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
 
         await wallets.UpdatePurposeAsync(owner, food.Id, null, false, null, null);
         var afterPause = await workflow.ReadBudgetAsync(owner, period.Id);
+        // BUG-13 (#118) — Issue #119
         Assert.Equal(400_000, afterPause.Lines.Single(l => l.PurposeId == food.Id).AllocatedVnd);
         Assert.DoesNotContain(await notices.ListAsync(owner, 100, 0), n =>
             n.Kind == NotificationKinds.BudgetExceeded && n.TargetId == food.Id && n.ConditionActive);
@@ -515,5 +908,424 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         var line = afterDelete.Lines.Single(l => l.PurposeId == food.Id);
         Assert.Equal(0, line.RemainingVnd);
         Assert.Equal(5_000_000, afterDelete.AvailableVnd);
+    }
+}
+
+/// <summary>Verifies paused-purpose budget reclaim handlers in memory (R2-BE-07).</summary>
+public sealed class PurposePauseReclaimHandlerTests
+{
+    /// <summary>Re-pausing after deleting/reducing prior spending reclaims without colliding on the first pause's RequestId.</summary>
+    [Fact]
+    public async Task ReclaimOnPurposePaused_SecondPauseAfterSpendRemoved_ReclaimsWithoutRequestIdCollision()
+    {
+        var now = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        var today = Pumo.Shared.BusinessCalendar.Today(clock);
+        var owner = Guid.NewGuid();
+        var purposeId = Guid.NewGuid();
+        var period = new Pumo.Planning.PeriodSummary(Guid.NewGuid(), today, today.AddMonths(1));
+        var store = new InMemoryPlanningStore(period);
+        var ledgerQueries = new MutableLedgerQueryFacade(owner, purposeId, balance: 5_000_000, spent: 400_000, isActive: false);
+        var planning = new Pumo.Planning.PlanningService(store, clock, null!);
+        var goals = new Pumo.Planning.GoalService(store, clock, new RecordingIntegrationEventPublisher(), ledgerQueries);
+        var handler = new Pumo.Planning.ReclaimAllocationOnPurposePausedHandler(planning, goals, ledgerQueries, clock);
+
+        var initialBudget = await planning.SummarizeAsync(period, 5_000_000, 0, new Dictionary<Guid, long> { [purposeId] = 400_000 });
+        await planning.ChangeAllocationAsync(initialBudget, Guid.NewGuid(), null, purposeId, 1_500_000);
+
+        // First pause reclaims 1,100,000.
+        await handler.HandleAsync(new Pumo.Ledger.PurposeWalletPausedEvent(owner, purposeId));
+        var afterFirstPause = await planning.SummarizeAsync(period, 5_000_000, 0, new Dictionary<Guid, long> { [purposeId] = 400_000 });
+        Assert.Equal(0, afterFirstPause.Lines.Single(x => x.PurposeId == purposeId).RemainingVnd);
+
+        // Reactivate -> remove spend (RemainingVnd becomes 400,000) -> pause a second time.
+        ledgerQueries.Spent = 0;
+        await handler.HandleAsync(new Pumo.Ledger.PurposeWalletPausedEvent(owner, purposeId));
+        var afterSecondPause = await planning.SummarizeAsync(period, 5_000_000, 0, new Dictionary<Guid, long>());
+        Assert.Equal(0, afterSecondPause.Lines.Single(x => x.PurposeId == purposeId).RemainingVnd);
+    }
+
+    /// <summary>Reclaiming remaining budget over InputRules.MaxVnd from a paused purpose chunks cleanly.</summary>
+    [Fact]
+    public async Task ReclaimPausedPurposeRemainder_AboveMaxVnd_ChunksCleanlyToZero()
+    {
+        const long max = Pumo.Shared.Validation.InputRules.MaxVnd;
+        var now = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        var today = Pumo.Shared.BusinessCalendar.Today(clock);
+        var owner = Guid.NewGuid();
+        var purposeId = Guid.NewGuid();
+        var period = new Pumo.Planning.PeriodSummary(Guid.NewGuid(), today, today.AddMonths(1));
+        var store = new InMemoryPlanningStore(period);
+        var ledgerQueries = new MutableLedgerQueryFacade(owner, purposeId, balance: max * 2, spent: 0, isActive: false);
+        var planning = new Pumo.Planning.PlanningService(store, clock, null!);
+        var goals = new Pumo.Planning.GoalService(store, clock, new RecordingIntegrationEventPublisher(), ledgerQueries);
+        var handler = new Pumo.Planning.ReclaimPausedPurposeRemainderHandler(planning, goals, ledgerQueries, clock);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var current = await planning.SummarizeAsync(period, max * 2, 0, new Dictionary<Guid, long>());
+            await planning.ChangeAllocationAsync(current, Guid.NewGuid(), null, purposeId, max);
+        }
+
+        await handler.HandleAsync(new Pumo.Ledger.FinancialStateChangedEvent(owner));
+        var afterReclaim = await planning.SummarizeAsync(period, max * 2, 0, new Dictionary<Guid, long>());
+        Assert.Equal(0, afterReclaim.Lines.Single(x => x.PurposeId == purposeId).RemainingVnd);
+    }
+
+    /// <summary>Verifies GET /source-wallets exposes confirmedBalanceVnd matching GetConfirmedBalanceAsync and EF ignores the computed property.</summary>
+    [Fact]
+    public async Task SourceWalletsEndpoint_ConfirmedBalanceMatchesDomainAndGetConfirmedBalance_AndIsIgnoredByEf()
+    {
+        var linkedAt = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var now = linkedAt.AddHours(2);
+        var clock = new FakeTimeProvider(now);
+        var owner = Guid.NewGuid();
+        var store = new SePayOAuthTests.StubLedgerStore { Clock = clock };
+
+        var reconcilingSePay = new Pumo.Ledger.SourceWallet
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Name = "SePay đối soát",
+            NormalizedName = "sepay đối soát"
+        };
+        reconcilingSePay.Link("sepay", new Pumo.Ledger.LinkedAccount("ACC-RECON", "VCB", 0, linkedAt, HasAuthoritativeBalance: false), "bank", linkedAt, 1_000_000);
+        reconcilingSePay.RequireReconciliation();
+        // While reconciling, delta incomes are ignored and expenses accumulate in UnappliedExpenseVnd (reducing confirmed balance to 700,000).
+        reconcilingSePay.UpdateBalanceFromMovement(new Pumo.Ledger.BankMovement(
+            "sepay:inc-1", "ACC-RECON", 500_000, IsExpense: false, 0, linkedAt.AddMinutes(10), "Thu trong lúc đối soát", HasAuthoritativeBalance: false));
+        reconcilingSePay.RecordUnappliedMovement(new Pumo.Ledger.BankMovement(
+            "sepay:exp-1", "ACC-RECON", 300_000, IsExpense: true, 0, linkedAt.AddMinutes(20), "Chi chưa khấu trừ", HasAuthoritativeBalance: false));
+
+        var manualWallet = new Pumo.Ledger.SourceWallet
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Name = "Tiền mặt",
+            NormalizedName = "tiền mặt"
+        };
+        manualWallet.ApplyManualBalanceChange(500_000);
+
+        var excludedFutureWallet = new Pumo.Ledger.SourceWallet
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Name = "Ví tạm loại trừ",
+            NormalizedName = "ví tạm loại trừ",
+            ExcludeBalanceUntil = now.AddDays(5)
+        };
+        excludedFutureWallet.ApplyManualBalanceChange(400_000);
+
+        store.Wallets.AddRange([reconcilingSePay, manualWallet, excludedFutureWallet]);
+
+        Assert.Equal(1_000_000, reconcilingSePay.BalanceVnd);
+        Assert.Equal(1_000_000, reconcilingSePay.ConfirmedBaselineVnd);
+        Assert.Equal(300_000, reconcilingSePay.UnappliedExpenseVnd);
+        Assert.Equal(700_000, reconcilingSePay.ConfirmedBalanceVnd);
+
+        await using var app = await SePayOAuthTests.CreateSePayTestServerAsync(clock, store);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+
+        using var response = await client.GetAsync("/api/v1/ledger/source-wallets");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var items = await response.Content.ReadFromJsonAsync<List<Pumo.Ledger.WalletSummary>>();
+        Assert.NotNull(items);
+        var sePaySummary = Assert.Single(items, w => w.Id == reconcilingSePay.Id);
+        Assert.Equal(700_000, sePaySummary.ConfirmedBalanceVnd);
+        Assert.Equal(1_000_000, sePaySummary.BalanceVnd);
+
+        var summedConfirmed = items
+            .Where(w => w.ArchivedAt is null && w.DeletedAt is null && (w.ExcludeBalanceUntil is null || w.ExcludeBalanceUntil <= now))
+            .Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
+        using var scope = app.Services.CreateScope();
+        var ledger = scope.ServiceProvider.GetRequiredService<Pumo.Ledger.LedgerService>();
+        var totalConfirmed = await ledger.GetConfirmedBalanceAsync(owner);
+        Assert.Equal(1_200_000, totalConfirmed);
+        Assert.Equal(totalConfirmed, summedConfirmed);
+
+        // Verify EF Core ignores the computed domain property and translates the SQL projection cleanly.
+        var dbOptions = new DbContextOptionsBuilder<Pumo.Ledger.LedgerDbContext>()
+            .UseNpgsql("Host=localhost;Database=pumo_model_check")
+            .Options;
+        await using var db = new Pumo.Ledger.LedgerDbContext(dbOptions);
+        var entityType = db.Model.FindEntityType(typeof(Pumo.Ledger.SourceWallet));
+        Assert.NotNull(entityType);
+        Assert.Null(entityType.FindProperty(nameof(Pumo.Ledger.SourceWallet.ConfirmedBalanceVnd)));
+        var sql = db.SourceWallets.AsNoTracking()
+            .Where(x => x.UserId == owner)
+            .OrderBy(x => x.Name)
+            .Select(x => new Pumo.Ledger.WalletSummary(
+                x.Id, x.Name, x.BalanceVnd, x.Provider, x.AwaitingReconciliation,
+                x.ProviderAccountId, x.SourceType, x.Color, x.Icon, x.BalanceConfirmedAt, x.ArchivedAt, x.DeletedAt, x.ExcludeBalanceUntil,
+                x.RequiresManualDeltaConfirmation
+                    ? Math.Max(0L, Math.Min(x.BalanceVnd, x.ConfirmedBaselineVnd ?? x.BalanceVnd) - x.UnappliedExpenseVnd)
+                    : x.BalanceVnd))
+            .ToQueryString();
+        Assert.DoesNotContain("ConfirmedBalanceVnd", sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>Verifies resolving notices for 9 closed weekly periods in 62 days resolves all budget notices in one batch query.</summary>
+    [Fact]
+    public async Task ResolveClosedPeriodNotices_NineWeeklyPeriodsIn62Days_ResolvesAllInSingleBatchQuery()
+    {
+        var now = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(now);
+        var today = Pumo.Shared.BusinessCalendar.Today(clock);
+        var owner = Guid.NewGuid();
+        var purposeA = Guid.NewGuid();
+        var purposeB = Guid.NewGuid();
+
+        var closedPeriods = Enumerable.Range(1, 9)
+            .Select(i => new Pumo.Planning.PeriodSummary(Guid.NewGuid(), today.AddDays(-7 * i), today.AddDays(-7 * (i - 1))))
+            .ToList();
+        var tooOldPeriod = new Pumo.Planning.PeriodSummary(Guid.NewGuid(), today.AddDays(-70), today.AddDays(-63));
+        var store = new InMemoryPlanningStore(openPeriod: null)
+        {
+            AllPeriods = [.. closedPeriods, tooOldPeriod]
+        };
+
+        foreach (var period in closedPeriods)
+        {
+            await store.AddAllocationsAsync(
+            [
+                new Pumo.Planning.AllocationEntry { Id = Guid.NewGuid(), PeriodId = period.Id, RequestId = Guid.NewGuid(), PurposeId = purposeA, AmountVnd = 500_000, CreatedAt = now.AddDays(-10) },
+                new Pumo.Planning.AllocationEntry { Id = Guid.NewGuid(), PeriodId = period.Id, RequestId = Guid.NewGuid(), PurposeId = purposeA, AmountVnd = 200_000, CreatedAt = now.AddDays(-9) },
+                new Pumo.Planning.AllocationEntry { Id = Guid.NewGuid(), PeriodId = period.Id, RequestId = Guid.NewGuid(), PurposeId = purposeB, AmountVnd = 300_000, CreatedAt = now.AddDays(-9) }
+            ], CancellationToken.None);
+        }
+
+        await store.AddAllocationsAsync(
+        [
+            new Pumo.Planning.AllocationEntry { Id = Guid.NewGuid(), PeriodId = tooOldPeriod.Id, RequestId = Guid.NewGuid(), PurposeId = purposeA, AmountVnd = 100_000, CreatedAt = now.AddDays(-70) }
+        ], CancellationToken.None);
+
+        var ledgerQueries = new MutableLedgerQueryFacade(owner, purposeA, balance: 1_000_000, spent: 0, isActive: true);
+        var planning = new Pumo.Planning.PlanningService(store, clock, new NoOpLedgerCommandFacade());
+        var goals = new Pumo.Planning.GoalService(store, clock, new RecordingIntegrationEventPublisher(), ledgerQueries);
+        var notifications = new RecordingNotificationPublisher();
+        var handler = new Pumo.Planning.FinancialNotificationEventHandler(planning, goals, ledgerQueries, notifications, clock);
+
+        await handler.HandleAsync(new Pumo.Ledger.FinancialStateChangedEvent(owner));
+
+        Assert.Equal(1, store.AllocationPurposeBatchCalls);
+        Assert.Equal(0, store.ListAllocationsCalls);
+        Assert.Equal(0, store.FindPeriodCalls);
+
+        foreach (var period in closedPeriods)
+        {
+            Assert.Contains(notifications.Published, n => n.DeduplicationKey == $"funds:{period.Id}" && !n.Active);
+            Assert.Contains(notifications.Published, n => n.DeduplicationKey == $"allocation:{period.Id}" && !n.Active);
+            foreach (var purposeId in new[] { purposeA, purposeB })
+            {
+                Assert.Single(notifications.Published, n => n.DeduplicationKey == $"budget:{period.Id}:{purposeId}:near" && !n.Active);
+                Assert.Single(notifications.Published, n => n.DeduplicationKey == $"budget:{period.Id}:{purposeId}:exceeded" && !n.Active);
+            }
+        }
+
+        Assert.DoesNotContain(notifications.Published, n => n.DeduplicationKey.Contains(tooOldPeriod.Id.ToString(), StringComparison.Ordinal));
+    }
+
+    /// <summary>Verifies monthly plans effective on day 31 clamp short months (Feb/Apr) and restore day 31 on later months.</summary>
+    [Theory]
+    [InlineData("2026-01-31", "2026-02-15", "2026-01-31", "2026-02-28")]
+    [InlineData("2026-01-31", "2026-02-28", "2026-02-28", "2026-03-31")]
+    [InlineData("2026-01-31", "2026-04-15", "2026-03-31", "2026-04-30")]
+    [InlineData("2026-01-31", "2026-04-30", "2026-04-30", "2026-05-31")]
+    [InlineData("2028-01-31", "2028-02-15", "2028-01-31", "2028-02-29")]
+    [InlineData("2028-01-31", "2028-02-29", "2028-02-29", "2028-03-31")]
+    public async Task BudgetPlanProcessor_Day31MonthlyPlan_ClampsShortMonthsAndRestoresDay31(
+        string effectiveFromText,
+        string todayText,
+        string expectedStartText,
+        string expectedEndText)
+    {
+        var effectiveFrom = DateOnly.Parse(effectiveFromText);
+        var today = DateOnly.Parse(todayText);
+        var clock = new FakeTimeProvider(Pumo.Shared.BusinessCalendar.StartOfDayUtc(today).AddHours(9));
+        var owner = Guid.NewGuid();
+        var store = new InMemoryPlanningStore(openPeriod: null)
+        {
+            PlanVersions =
+            [
+                new Pumo.Planning.BudgetPlanVersion
+                {
+                    UserId = owner,
+                    EffectiveFrom = effectiveFrom,
+                    Cadence = "month",
+                    ItemsJson = "[]"
+                }
+            ]
+        };
+
+        using var uow = new InMemoryUnitOfWork();
+        var planning = new Pumo.Planning.PlanningService(store, clock, new NoOpLedgerCommandFacade());
+        var ledgerQueries = new MutableLedgerQueryFacade(owner, Guid.NewGuid(), balance: 0, spent: 0, isActive: true);
+        var goals = new Pumo.Planning.GoalService(store, clock, new RecordingIntegrationEventPublisher(), ledgerQueries);
+        var processor = new Pumo.Planning.BudgetPlanProcessor(
+            uow, planning, goals, ledgerQueries, clock, new RecordingNotificationPublisher(), new RecordingIntegrationEventPublisher());
+
+        var opened = await processor.ProcessAsync(owner);
+
+        Assert.NotNull(opened);
+        Assert.Equal(DateOnly.Parse(expectedStartText), opened.StartOn);
+        Assert.Equal(DateOnly.Parse(expectedEndText), opened.EndOnExclusive);
+    }
+
+    /// <summary>Verifies an upcoming future plan only truncates the current period when its effective date falls before natural end.</summary>
+    [Theory]
+    [InlineData("2026-03-15", "2026-02-28")]
+    [InlineData("2026-02-28", "2026-02-28")]
+    [InlineData("2026-02-20", "2026-02-20")]
+    public async Task BudgetPlanProcessor_UpcomingPlanEffectiveFrom_TruncatesOnlyWhenBeforeNaturalEnd(
+        string upcomingEffectiveFromText,
+        string expectedEndText)
+    {
+        var today = new DateOnly(2026, 2, 15);
+        var clock = new FakeTimeProvider(Pumo.Shared.BusinessCalendar.StartOfDayUtc(today).AddHours(9));
+        var owner = Guid.NewGuid();
+        var store = new InMemoryPlanningStore(openPeriod: null)
+        {
+            PlanVersions =
+            [
+                new Pumo.Planning.BudgetPlanVersion
+                {
+                    UserId = owner,
+                    EffectiveFrom = new DateOnly(2026, 1, 31),
+                    Cadence = "month",
+                    ItemsJson = "[]"
+                },
+                new Pumo.Planning.BudgetPlanVersion
+                {
+                    UserId = owner,
+                    EffectiveFrom = DateOnly.Parse(upcomingEffectiveFromText),
+                    Cadence = "week",
+                    ItemsJson = "[]"
+                }
+            ]
+        };
+
+        using var uow = new InMemoryUnitOfWork();
+        var planning = new Pumo.Planning.PlanningService(store, clock, new NoOpLedgerCommandFacade());
+        var ledgerQueries = new MutableLedgerQueryFacade(owner, Guid.NewGuid(), balance: 0, spent: 0, isActive: true);
+        var goals = new Pumo.Planning.GoalService(store, clock, new RecordingIntegrationEventPublisher(), ledgerQueries);
+        var processor = new Pumo.Planning.BudgetPlanProcessor(
+            uow, planning, goals, ledgerQueries, clock, new RecordingNotificationPublisher(), new RecordingIntegrationEventPublisher());
+
+        var opened = await processor.ProcessAsync(owner);
+
+        Assert.NotNull(opened);
+        Assert.Equal(new DateOnly(2026, 1, 31), opened.StartOn);
+        Assert.Equal(DateOnly.Parse(expectedEndText), opened.EndOnExclusive);
+    }
+
+    private sealed class NoOpLedgerCommandFacade : Pumo.Ledger.ILedgerCommandFacade
+    {
+        public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) => Task.CompletedTask;
+        public Task<Pumo.Ledger.EntrySummary> RecordManualEntryInTransactionAsync(Pumo.Ledger.RecordManualEntryCommand command, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<Pumo.Ledger.EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<Pumo.Ledger.EntrySummary> ClassifyInTransactionAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default, string? note = null) => throw new NotImplementedException();
+        public Task AdjustManualGoalExpenseInTransactionAsync(Guid userId, Guid entryId, Guid goalId, long amountVnd, bool remove, CancellationToken ct = default, Guid? sourceWalletId = null, DateTimeOffset? occurredAt = null, string? note = null) => throw new NotImplementedException();
+    }
+
+    private sealed class MutableLedgerQueryFacade(Guid owner, Guid purposeId, long balance, long spent, bool isActive)
+        : StubLedgerQueryFacadeBase
+    {
+        public long Spent { get; set; } = spent;
+        public override Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult(userId == owner ? balance : 0L);
+        public override Task<Dictionary<Guid, long>> GetPurposeSpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) =>
+            Task.FromResult(Spent > 0 ? new Dictionary<Guid, long> { [purposeId] = Spent } : new Dictionary<Guid, long>());
+        public override Task<IReadOnlyList<Pumo.Ledger.PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Pumo.Ledger.PurposeSummary>>([new(purposeId, "Ăn uống", isActive)]);
+    }
+
+    private sealed class InMemoryPlanningStore(Pumo.Planning.PeriodSummary? openPeriod) : Pumo.Planning.IPlanningStore
+    {
+        private readonly List<Pumo.Planning.AllocationEntry> allocations = [];
+
+        /// <summary>Gets or sets the full list of periods returned by ListPeriodsAsync.</summary>
+        public List<Pumo.Planning.PeriodSummary> AllPeriods { get; set; } = openPeriod is null ? [] : [openPeriod];
+
+        /// <summary>Gets or sets budget plan versions queried by FindLatestPlanAsync.</summary>
+        public List<Pumo.Planning.BudgetPlanVersion> PlanVersions { get; set; } = [];
+
+        public Task<List<Pumo.Planning.PeriodSummary>> ListOpenPeriodsAsync(Guid userId, DateOnly today, CancellationToken ct) =>
+            Task.FromResult(openPeriod is null
+                ? AllPeriods.Where(p => p.StartOn <= today && p.EndOnExclusive > today).OrderByDescending(p => p.StartOn).ToList()
+                : new List<Pumo.Planning.PeriodSummary> { openPeriod });
+
+        /// <summary>Counts the single batch lookup used for closed-period notice resolution.</summary>
+        public int AllocationPurposeBatchCalls { get; private set; }
+
+        /// <summary>Counts per-period ListAllocationsAsync calls to verify N+1 elimination.</summary>
+        public int ListAllocationsCalls { get; private set; }
+
+        /// <summary>Counts per-period FindPeriodAsync calls to verify redundant lookups are avoided.</summary>
+        public int FindPeriodCalls { get; private set; }
+
+        /// <summary>Lists distinct allocated purposes across requested periods.</summary>
+        public Task<List<(Guid PeriodId, Guid PurposeId)>> ListAllocationPurposeIdsByPeriodsAsync(IReadOnlyCollection<Guid> periodIds, CancellationToken ct)
+        {
+            AllocationPurposeBatchCalls++;
+            return Task.FromResult(allocations.Where(x => periodIds.Contains(x.PeriodId)).Select(x => (x.PeriodId, x.PurposeId)).Distinct().ToList());
+        }
+        public Task<List<Pumo.Planning.AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct)
+        {
+            ListAllocationsCalls++;
+            return Task.FromResult(allocations.Where(x => x.PeriodId == periodId)
+                .Select(x => new Pumo.Planning.AllocationSummary(x.RequestId, x.PurposeId, x.AmountVnd, x.CreatedAt)).ToList());
+        }
+        public Task<Dictionary<Guid, long>> SumPeriodAllocationsAsync(Guid periodId, CancellationToken ct) =>
+            Task.FromResult(allocations.Where(x => x.PeriodId == periodId)
+                .GroupBy(x => x.PurposeId).ToDictionary(g => g.Key, g => g.Sum(x => x.AmountVnd)));
+        public Task<List<Pumo.Planning.AllocationEntry>> FindAllocationsByRequestAsync(Guid periodId, Guid requestId, CancellationToken ct) =>
+            Task.FromResult(allocations.Where(x => x.PeriodId == periodId && x.RequestId == requestId).ToList());
+        public Task AddAllocationsAsync(IEnumerable<Pumo.Planning.AllocationEntry> entries, CancellationToken ct)
+        {
+            allocations.AddRange(entries);
+            return Task.CompletedTask;
+        }
+        public Task<long> SumReservedGoalsAsync(Guid userId, CancellationToken ct) => Task.FromResult(0L);
+        public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public Task<Pumo.Planning.BudgetPlanVersion?> FindLatestPlanAsync(Guid userId, DateOnly? asOf, CancellationToken ct) =>
+            Task.FromResult(PlanVersions
+                .Where(x => x.UserId == userId && (!asOf.HasValue || x.EffectiveFrom <= asOf.Value))
+                .OrderByDescending(x => x.EffectiveFrom)
+                .FirstOrDefault());
+        public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct) => throw new NotImplementedException();
+        public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct) => throw new NotImplementedException();
+        public Task UpsertFuturePlanVersionAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, string cadence, string itemsJson, CancellationToken ct) => throw new NotImplementedException();
+        public Task<bool> HasOverlappingPeriodAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct) =>
+            Task.FromResult(AllPeriods.Any(x => x.StartOn < endOnExclusive && x.EndOnExclusive > startOn));
+        public Task AddPeriodAsync(Pumo.Planning.BudgetPeriod period, CancellationToken ct)
+        {
+            AllPeriods.Add(new Pumo.Planning.PeriodSummary(period.Id, period.StartOn, period.EndOnExclusive));
+            return Task.CompletedTask;
+        }
+        public Task<List<Pumo.Planning.PeriodSummary>> ListPeriodsAsync(Guid userId, CancellationToken ct) =>
+            Task.FromResult(AllPeriods.OrderByDescending(x => x.StartOn).ToList());
+        public Task<Pumo.Planning.PeriodSummary?> FindPeriodAsync(Guid userId, Guid periodId, CancellationToken ct)
+        {
+            FindPeriodCalls++;
+            return Task.FromResult<Pumo.Planning.PeriodSummary?>(AllPeriods.SingleOrDefault(p => p.Id == periodId));
+        }
+        public Task<List<Pumo.Planning.AutomaticGrantSummary>> ListAutomaticGrantsAsync(Guid periodId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<List<Pumo.Planning.PeriodAllocationsBundle>> ListPeriodBundlesAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
+        public Task AddAutomaticGrantAsync(Pumo.Planning.AutomaticGrant grant, CancellationToken ct) => throw new NotImplementedException();
+        public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<List<Pumo.Planning.GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Pumo.Planning.Goal?> FindGoalAsync(Guid userId, Guid goalId, CancellationToken ct) => throw new NotImplementedException();
+        public Task AddGoalAsync(Pumo.Planning.Goal goal, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Pumo.Planning.GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<decimal> SumGoalMovementsAsync(Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, Guid excludedRequestId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<decimal> SumGoalExpenseTopupsAsync(Guid goalId, IReadOnlyList<Guid> transactionIds, CancellationToken ct) => throw new NotImplementedException();
+        public Task AddGoalMovementAsync(Pumo.Planning.GoalMovement movement, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Pumo.Planning.GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<Pumo.Planning.GoalExpense?> FindGoalExpenseAsync(Guid goalId, Guid transactionId, CancellationToken ct) => throw new NotImplementedException();
+        public Task AddGoalExpenseAsync(Pumo.Planning.GoalExpense expense, CancellationToken ct) => throw new NotImplementedException();
+        public Task RemoveGoalExpenseAsync(Pumo.Planning.GoalExpense expense, CancellationToken ct) => throw new NotImplementedException();
     }
 }

@@ -1,4 +1,5 @@
 /** Purpose: Let the account owner choose or take a photo, crop it in a round frame and save or remove it in sandbox and API mode. */
+import { clearAvatarCache } from '../../app/platform/avatar-cache';
 import { useEffect, useRef, useState } from 'react';
 import type {
   ChangeEvent,
@@ -314,6 +315,7 @@ export function AvatarDialog({
             ? failure.message
             : SAVE_FAILED,
       );
+    } finally {
       setPending('');
     }
   }
@@ -343,6 +345,7 @@ export function AvatarDialog({
       /** Delete in the active persistence mode. @returns Promise settling after the write. */ async () => {
         if (apiMode) {
           await deleteAvatar(token);
+          clearAvatarCache();
           await refreshAfterWrite();
         } else {
           await saveSandbox(undefined);

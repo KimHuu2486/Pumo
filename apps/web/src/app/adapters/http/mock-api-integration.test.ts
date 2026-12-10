@@ -17,11 +17,14 @@ import { createHttpWorkspaceGateway } from './http-workspace-gateway';
 import {
   deleteAvatar,
   fetchAvatarBlob,
+  fetchModerationActivity,
+  fetchModerationAlerts,
   fetchProfile,
   uploadAvatar,
 } from './identity-api';
 import {
   createXePayAccount,
+  fetchAllLedgerEntries,
   fetchLedgerReport,
   fetchXePayAccounts,
 } from './ledger-api';
@@ -38,6 +41,10 @@ import {
   queryPumiAssistant,
   recognizePumiTextDraft,
 } from './pumi-api';
+import type {
+  ApiPeriodAllocationsBundleDto,
+  ApiPeriodDto,
+} from './planning-api';
 import {
   createMockApiServer,
   type MockApiServerInstance,
@@ -107,6 +114,7 @@ function createMemoryStorage(): Storage {
 describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration', /** Groups real-HTTP contract tests against the mock server over localhost TCP. @returns No value. */ () => {
   const nativeFetch = globalThis.fetch.bind(globalThis);
   let server: MockApiServerInstance;
+  let mockNowMs = Date.parse('2026-11-23T10:00:00+07:00');
 
   /** Calls a /__mock/* control endpoint on the running mock server.
    * @param path Control route path.
@@ -119,6 +127,17 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     method = 'POST',
     body?: unknown,
   ): Promise<T> {
+    if (
+      body &&
+      typeof body === 'object' &&
+      'now' in body &&
+      typeof (body as { now?: unknown }).now === 'string'
+    ) {
+      const parsed = Date.parse((body as { now: string }).now);
+      if (Number.isFinite(parsed)) {
+        mockNowMs = parsed;
+      }
+    }
     const response = await nativeFetch(`${server.baseUrl}${path}`, {
       method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
@@ -154,9 +173,14 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
   );
 
   beforeEach(
-    /** Resets mock state, localStorage and sessionStorage before each integration test. @returns Promise settling after reset. */ async () => {
+    /** Resets mock state, localStorage, sessionStorage and synchronized Date.now before each integration test. @returns Promise settling after reset. */ async () => {
       vi.stubGlobal('localStorage', createMemoryStorage());
       vi.stubGlobal('sessionStorage', createMemoryStorage());
+      mockNowMs = Date.parse('2026-11-23T10:00:00+07:00');
+      vi.spyOn(Date, 'now').mockImplementation(
+        /** Returns synchronized mock business timestamp. @returns Current mock epoch ms. */ () =>
+          mockNowMs,
+      );
       await mockControl('/__mock/reset', 'POST', {
         scenario: 'seeded',
         now: '2026-11-23T10:00:00+07:00',
@@ -337,6 +361,410 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(emptyLogin.snapshot.ledger?.notifications).toHaveLength(0);
   });
 
+  it('preserves allocation shortfalls, caps goal need, stops lower priorities and retains suspended plan rules', /** Verifies R2-MOCK-01 and R2-WEB-03 (#136) over real HTTP with early spending and plan edits. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const headers = {
+      Authorization: `Bearer ${login.snapshot.token}`,
+      'Content-Type': 'application/json',
+    };
+    /** Sends an authenticated API request. @param path API path. @param body Optional JSON body. @param method HTTP method. @param status Expected status. @returns Parsed response. */
+    async function request<T>(
+      path: string,
+      body?: unknown,
+      method = 'POST',
+      status = 200,
+    ): Promise<T> {
+      const response = await fetch(path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      expect(response.status).toBe(status);
+      return response.json() as Promise<T>;
+    }
+    const source = await request<{ id: string }>(
+      '/api/v1/ledger/source-wallets',
+      { name: 'Cash', openingBalanceVnd: 1000 },
+      'POST',
+      201,
+    );
+    const purposes: { id: string }[] = [];
+    for (const name of ['Food', 'Home', 'Travel', 'Unused']) {
+      purposes.push(
+        await request<{ id: string }>(
+          '/api/v1/ledger/purpose-wallets',
+          { name },
+          'POST',
+          201,
+        ),
+      );
+    }
+    const [food, home, travel, unused] = purposes;
+    const goal = await request<{ id: string }>(
+      '/api/v1/planning/goals',
+      { name: 'Small goal', targetVnd: 50 },
+      'POST',
+      201,
+    );
+    await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        sourceId: source.id,
+        purposeId: food!.id,
+        amount: 800,
+        date: '2026-11-23',
+        time: '09:00',
+        note: 'Before opening',
+        operationId: crypto.randomUUID(),
+      },
+      await gateway.load(),
+    );
+    // R2-MOCK-01 (#136): a lower priority also has uncovered spending; exhausted must still grant it zero.
+    await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        sourceId: source.id,
+        purposeId: travel!.id,
+        amount: 30,
+        date: '2026-11-23',
+        time: '09:05',
+        note: 'Lower priority before opening',
+        operationId: crypto.randomUUID(),
+      },
+      await gateway.load(),
+    );
+    const plan = {
+      cadence: 'month',
+      effectiveFrom: '2026-11-23',
+      items: [
+        {
+          targetType: 'purpose',
+          targetId: food!.id,
+          priority: 0,
+          amount: 900,
+          auto: true,
+        },
+        {
+          targetType: 'goal',
+          targetId: goal.id,
+          priority: 1,
+          amount: 500,
+          auto: true,
+        },
+        {
+          targetType: 'purpose',
+          targetId: home!.id,
+          priority: 2,
+          amount: 100,
+          auto: true,
+        },
+        {
+          targetType: 'purpose',
+          targetId: travel!.id,
+          priority: 3,
+          amount: 50,
+          auto: true,
+        },
+      ],
+    };
+    await request('/api/v1/planning/plan', plan, 'PUT');
+    const processed = await request<{ period: ApiPeriodDto }>(
+      '/api/v1/planning/periods/process',
+      {},
+    );
+    expect(processed.period).toMatchObject({
+      startOn: '2026-11-23',
+      endOnExclusive: '2026-12-23',
+    });
+    await request('/api/v1/planning/periods/process', {});
+    const bundles = await request<ApiPeriodAllocationsBundleDto[]>(
+      '/api/v1/planning/period-bundles',
+      undefined,
+      'GET',
+    );
+    expect(
+      bundles[0]?.automaticGrants.map(
+        /** Reads granted amounts in priority order. @param grant Automatic grant. @returns Granted VND. */ (
+          grant,
+        ) => grant.grantedVnd,
+      ),
+    ).toEqual([900, 50, 20, 0]);
+    expect(bundles[0]?.automaticGrants[1]?.plannedVnd).toBe(50);
+    const afterProcess = await gateway.load();
+    expect(
+      afterProcess.ledger?.periods.find(
+        /** Selects the period opened by the mock clock. @param period Budget period. @returns Whether the IDs match. */ (
+          period,
+        ) => period.id === processed.period.id,
+      )?.processed,
+    ).toBe(true);
+    const notices = await request<{ kind: string; conditionActive: boolean }[]>(
+      '/api/v1/notifications?limit=200',
+      undefined,
+      'GET',
+    );
+    expect(notices).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'allocation-shortfall',
+          conditionActive: true,
+        }),
+      ]),
+    );
+    expect(notices).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'funds-shortfall',
+          conditionActive: true,
+        }),
+      ]),
+    );
+
+    await request(
+      `/api/v1/ledger/purpose-wallets/${food!.id}/status`,
+      { isActive: false },
+      'PUT',
+    );
+    const suspendedNotices = await request<
+      { kind: string; targetId: string; conditionActive: boolean }[]
+    >('/api/v1/notifications?limit=200', undefined, 'GET');
+    expect(suspendedNotices).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          targetId: food!.id,
+          conditionActive: true,
+          kind: expect.stringMatching(/^budget-(near|exceeded)$/),
+        }),
+      ]),
+    );
+    const nextPlan = {
+      ...plan,
+      effectiveFrom: processed.period.endOnExclusive,
+    };
+    await request('/api/v1/planning/plan', nextPlan, 'PUT');
+    const retained = await request<{ plan: typeof plan }>(
+      '/api/v1/planning/plan',
+      undefined,
+      'GET',
+    );
+    expect(retained.plan.items[0]).toEqual(plan.items[0]);
+    await request(
+      `/api/v1/ledger/purpose-wallets/${unused!.id}/status`,
+      { isActive: false },
+      'PUT',
+    );
+    await request(
+      '/api/v1/planning/plan',
+      {
+        ...nextPlan,
+        items: [
+          ...nextPlan.items,
+          {
+            targetType: 'purpose',
+            targetId: unused!.id,
+            priority: 4,
+            amount: 1,
+            auto: true,
+          },
+        ],
+      },
+      'PUT',
+      422,
+    );
+  });
+
+  it('rejects past or overlapping budget plan dates and uses effectiveFrom for mid-month manual allocation', /** Verifies R2-WEB-03b (#136) plan date validation, overlap rejection and anchored mid-month period creation. @returns Promise settling after assertions. */ async () => {
+    const nowSpy = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.parse('2026-11-23T10:00:00+07:00'));
+    try {
+      const gateway = createHttpWorkspaceGateway();
+      const login = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'empty@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const headers = {
+        Authorization: `Bearer ${login.snapshot.token}`,
+        'Content-Type': 'application/json',
+      };
+      const pastResponse = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2026-11-01',
+          items: [],
+        }),
+      });
+      expect(pastResponse.status).toBe(422);
+      expect(await pastResponse.json()).toMatchObject({
+        errors: {
+          effectiveFrom: ['Ngày hiệu lực kế hoạch không được nhỏ hơn hôm nay.'],
+        },
+      });
+
+      const sourceRes = await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví chính',
+          openingBalanceVnd: 1_000_000,
+        }),
+      });
+      expect(sourceRes.status).toBe(201);
+      const purposeRes = await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Ăn uống' }),
+      });
+      expect(purposeRes.status).toBe(201);
+      const purpose = (await purposeRes.json()) as { id: string };
+
+      const saveMidMonth = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2026-11-23',
+          items: [
+            {
+              targetType: 'purpose',
+              targetId: purpose.id,
+              priority: 0,
+              amount: 500_000,
+              auto: false,
+            },
+          ],
+        }),
+      });
+      expect(saveMidMonth.status).toBe(200);
+
+      const loaded = await gateway.load();
+      expect(loaded.ledger?.period.start).toBe('2026-11-23');
+      expect(loaded.ledger?.period.end).toBe('2026-12-22');
+
+      const allocated = await gateway.dispatchFinance(
+        {
+          type: 'allocateBudget',
+          purposeId: purpose.id,
+          amount: 200_000,
+          operationId: crypto.randomUUID(),
+        },
+        loaded,
+      );
+      expect(allocated.ledger?.period).toMatchObject({
+        persisted: true,
+        start: '2026-11-23',
+        end: '2026-12-22',
+      });
+
+      const overlappingOpen = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2026-11-25',
+          items: [],
+        }),
+      });
+      expect(overlappingOpen.status).toBe(422);
+      expect(await overlappingOpen.json()).toMatchObject({
+        detail: 'Kế hoạch mới có hiệu lực từ kỳ tiếp theo.',
+      });
+
+      const futurePeriodRes = await fetch('/api/v1/planning/periods', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ startOn: '2027-01-01', cycle: 'monthly' }),
+      });
+      expect(futurePeriodRes.status).toBe(201);
+      const overlappingFuture = await fetch('/api/v1/planning/plan', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          cadence: 'month',
+          effectiveFrom: '2027-01-10',
+          items: [],
+        }),
+      });
+      expect(overlappingFuture.status).toBe(422);
+      expect(await overlappingFuture.json()).toMatchObject({
+        detail: 'Kế hoạch mới có hiệu lực từ kỳ tiếp theo.',
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['month', '2026-10-25', '2026-10-25', '2026-11-25'],
+    ['week', '2026-11-12', '2026-11-19', '2026-11-26'],
+    ['month', '2026-08-31', '2026-10-31', '2026-11-30'],
+  ])(
+    'anchors mock %s periods to effectiveFrom %s',
+    /** Verifies R2-WEB-03 (#136) uses the backend anchor rather than calendar boundaries. @param cadence Plan cadence. @param effectiveFrom Plan anchor. @param startOn Expected start. @param endOnExclusive Expected exclusive end. @returns Promise settling after assertions. */ async (
+      cadence,
+      effectiveFrom,
+      startOn,
+      endOnExclusive,
+    ) => {
+      const gateway = createHttpWorkspaceGateway();
+      const login = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'empty@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const headers = {
+        Authorization: `Bearer ${login.snapshot.token}`,
+        'Content-Type': 'application/json',
+      };
+      await mockControl('/__mock/clock', 'POST', {
+        now: `${effectiveFrom}T10:00:00+07:00`,
+      });
+      expect(
+        (
+          await fetch('/api/v1/planning/plan', {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ cadence, effectiveFrom, items: [] }),
+          })
+        ).status,
+      ).toBe(200);
+      await mockControl('/__mock/clock', 'POST', {
+        now: '2026-11-23T10:00:00+07:00',
+      });
+      const response = await fetch('/api/v1/planning/periods/process', {
+        method: 'POST',
+        headers,
+        body: '{}',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        period: { startOn, endOnExclusive },
+      });
+      // R2-WEB-09 (#136): no grants means the API provides no evidence for the badge.
+      expect((await gateway.load()).ledger?.period.processed).toBe(false);
+    },
+  );
+
   it('completes Identity registration OTP, profile update, password change revocation and Mod lock/unlock with 403 guard', /** Verifies AC-02, AC-08, 401 session revocation and 403 cross-role rejection. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();
@@ -425,6 +853,29 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       'Kiểm tra khóa tài khoản',
     );
 
+    expect(locked.snapshot.state?.identities.modActions[0]).toMatchObject({
+      actorEmail: 'mod@example.com',
+      targetName: 'Nguyễn Minh An',
+      targetEmail: signedIn.snapshot.account!.email,
+    });
+    const modHistoryCountAfterLock = server.store.modHistory.length;
+    const duplicateLock = await nativeFetch(
+      `${server.baseUrl}/api/v1/mod/accounts/${signedIn.snapshot.account!.id}/lock`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${modLogin.snapshot.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          locked: true,
+          reason: 'Khóa lặp lại cùng trạng thái',
+        }),
+      },
+    );
+    expect(duplicateLock.status).toBe(200);
+    expect(server.store.modHistory).toHaveLength(modHistoryCountAfterLock);
+
     // Locked user token is immediately rejected with 401
     const revokedProfile = await nativeFetch(
       `${server.baseUrl}/api/v1/identity/profile`,
@@ -452,6 +903,347 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       guest,
     );
     expect(unlockedLogin.snapshot.account?.status).toBe('active');
+  });
+
+  it('requires OTP setup before changing a password on a passwordless account', /** Verifies passwordless accounts are rejected when attempting direct password change. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+
+    const account = [...server.store.accounts.values()].find(
+      /** Matches the seeded moderator account by email. @param item Mock account record. @returns True when email matches. */ (
+        item,
+      ) => item.email === 'mod@example.com',
+    );
+    expect(account).toBeDefined();
+    account!.password = '';
+
+    for (const currentPassword of ['', 'Dummy!2026']) {
+      const response = await fetch(
+        `${server.baseUrl}/api/v1/identity/password`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${login.snapshot.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword: 'PumoNew!2026',
+          }),
+        },
+      );
+      expect(response.status).toBe(422);
+      expect(await response.text()).toContain('Quên mật khẩu');
+      expect(account!.password).toBe('');
+    }
+  });
+
+  it('enforces temporary login lockout after five failed attempts', /** Verifies 5 failed user logins trigger temporary 15-minute lockout. @returns Promise settling after assertions. */ async () => {
+    /** Sends a user login POST request with the given password.
+     * @param password Candidate password string.
+     * @returns HTTP response promise.
+     */
+    const login = (password: string) =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+          password,
+          moderator: false,
+        }),
+      });
+
+    for (let i = 0; i < 5; i++) {
+      expect((await login('WrongPassword!2026')).status).toBe(401);
+    }
+
+    const invalid = await login('WrongPassword!2026');
+    expect(invalid.status).toBe(401);
+    expect(await invalid.text()).toBe('');
+
+    expect((await login('PumoDemo!2026')).status).toBe(422);
+  });
+
+  it('matches .NET for empty password, missing name, limit=0, dismissed alerts and unlock', /** Verifies mock parity over HTTP. @returns Promise settling after assertions. */ async () => {
+    /** Sends one JSON request. @param path API path. @param method HTTP verb. @param body Payload. @param token Optional bearer token. @returns HTTP response. */
+    const send = (
+      path: string,
+      method: string,
+      body?: unknown,
+      token?: string,
+    ) =>
+      nativeFetch(`${server.baseUrl}/api/v1/${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    /** Signs in the seeded User. @param password Candidate password. @returns HTTP response. */
+    const login = (password: string) =>
+      send('identity/login', 'POST', { email: 'kimhuu@example.com', password });
+
+    expect((await login('')).status).toBe(401);
+    const register = await send('identity/registration/request', 'POST', {
+      email: 'noname@example.com',
+      password: 'PumoDemo!2026',
+    });
+    expect(register.status).toBe(422);
+
+    for (let i = 0; i < 5; i++) await login('WrongPassword!2026');
+    const gateway = createHttpWorkspaceGateway();
+    const mod = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      await gateway.load(),
+    );
+    const token = mod.snapshot.token;
+    const [alert] = await fetchModerationAlerts(token, 'pending');
+    await send(
+      `mod/alerts/${alert!.id}/resolution`,
+      'PUT',
+      { decision: 'dismiss', reason: 'ok' },
+      token,
+    );
+    for (const locked of [true, false]) {
+      await send(
+        `mod/accounts/${alert!.accountId}/lock`,
+        'PUT',
+        { locked, reason: 'ok' },
+        token,
+      );
+    }
+
+    await login('WrongPassword!2026');
+    expect(await fetchModerationAlerts(token, 'pending')).toEqual([]);
+    expect((await login('PumoDemo!2026')).status).toBe(200);
+
+    const limited = await send('mod/activity?limit=0', 'GET', undefined, token);
+    expect(await limited.json()).toHaveLength(1);
+    const invalidLimit = await send(
+      'mod/activity?limit=abc',
+      'GET',
+      undefined,
+      token,
+    );
+    expect((await invalidLimit.json()).length).toBeGreaterThan(0);
+  });
+
+  it('does not issue password reset OTPs for unknown, moderator or locked accounts and validates OTP format before account lookup', /** Verifies anti-enumeration behavior on password reset request and confirm endpoints. @returns Promise settling after assertions. */ async () => {
+    const account = [...server.store.accounts.values()].find(
+      /** Matches the seeded user account by email. @param item Mock account record. @returns True when email matches. */ (
+        item,
+      ) => item.email === 'kimhuu@example.com',
+    );
+    expect(account).toBeDefined();
+    account!.locked = true;
+
+    const before = server.store.otpChallenges.length;
+
+    for (const email of [
+      'unknown@example.com',
+      'mod@example.com',
+      'kimhuu@example.com',
+    ]) {
+      const response = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/password/reset/request`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        },
+      );
+      expect(response.status).toBe(204);
+
+      const confirmInvalidCode = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/password/reset/confirm`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email,
+            code: '12ab',
+            newPassword: 'PumoNew!2026',
+          }),
+        },
+      );
+      expect(confirmInvalidCode.status).toBe(422);
+      const problem = (await confirmInvalidCode.json()) as {
+        errors?: Record<string, string[]>;
+      };
+      expect(problem.errors?.code).toBeDefined();
+    }
+
+    expect(server.store.otpChallenges).toHaveLength(before);
+  });
+
+  it('enforces the OTP request quota for password recovery and invalidates prior reset codes', /** Verifies 3-per-15-minutes reset OTP quota and invalidation of superseded challenges. @returns Promise settling after assertions. */ async () => {
+    /** Sends a password reset OTP request for the seeded user account.
+     * @returns HTTP response promise.
+     */
+    const request = () =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/password/reset/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+        }),
+      });
+
+    expect((await request()).status).toBe(204);
+    const firstChallenge = server.store.otpChallenges.at(-1);
+    expect(firstChallenge?.used).toBe(false);
+
+    expect((await request()).status).toBe(204);
+    expect(firstChallenge?.used).toBe(true);
+
+    expect((await request()).status).toBe(204);
+    const countAfterThree = server.store.otpChallenges.length;
+
+    expect((await request()).status).toBe(204);
+    expect(server.store.otpChallenges).toHaveLength(countAfterThree);
+  });
+
+  it('searches moderator accounts beyond the first 100 results', /** Verifies server-side moderator account search finds matches past the initial 100-row directory cap. @returns Promise settling after assertions. */ async () => {
+    for (let i = 0; i < 105; i++) {
+      const id = `bug04-${i}`;
+      server.store.accounts.set(id, {
+        id,
+        email: `aaa-${String(i).padStart(3, '0')}@example.com`,
+        name: `Search User ${i}`,
+        password: 'PumoDemo!2026',
+        role: 'User',
+        locked: false,
+      });
+    }
+
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+
+    const token = login.snapshot.token;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const initial = await fetch(`${server.baseUrl}/api/v1/mod/accounts`, {
+      headers,
+    });
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toHaveLength(100);
+
+    const result = await fetch(
+      `${server.baseUrl}/api/v1/mod/accounts?query=aaa-104`,
+      { headers },
+    );
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual([
+      expect.objectContaining({
+        email: 'aaa-104@example.com',
+      }),
+    ]);
+
+    const adapterMatches = await gateway.searchModerationAccounts!(
+      token,
+      'aaa-104',
+    );
+    expect(adapterMatches).toEqual([
+      expect.objectContaining({
+        email: 'aaa-104@example.com',
+      }),
+    ]);
+  });
+
+  it('returns account identity and lock state on Mod activity and alerts for users beyond the first 100', /** Verifies activity and alert rows carry name, email and lock state so no raw GUID is shown for the 105th user. @returns Promise settling after assertions. */ async () => {
+    for (let i = 0; i < 105; i++) {
+      const id = `ident-${i}`;
+      server.store.accounts.set(id, {
+        id,
+        email: `ident-${i}@example.com`,
+        name: `Ident User ${i}`,
+        password: 'PumoDemo!2026',
+        role: 'User',
+        locked: i === 104,
+      });
+    }
+    const subject = 'ident-104';
+    const now = new Date().toISOString();
+    server.store.userActivities.unshift({
+      id: crypto.randomUUID(),
+      accountId: subject,
+      event: 'login-failure',
+      category: 'authentication',
+      occurredAt: now,
+      device: 'Chrome',
+      ipAddress: '10.0.0.1',
+    });
+    server.store.modAlerts.unshift({
+      id: crypto.randomUUID(),
+      accountId: subject,
+      kind: 'repeated-login-failure',
+      count: 5,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      status: 'pending',
+      resolvedByModId: null,
+      resolutionReason: null,
+      resolvedAt: null,
+    });
+
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+
+    const activity = await fetchModerationActivity(token, subject);
+    expect(activity).toEqual([
+      expect.objectContaining({
+        accountId: subject,
+        accountName: 'Ident User 104',
+        accountEmail: 'ident-104@example.com',
+      }),
+    ]);
+
+    const alerts = await fetchModerationAlerts(token);
+    expect(
+      alerts.find(
+        /** Finds the seeded alert. @param alert Mapped alert. @returns Match flag. */ (
+          alert,
+        ) => alert.accountId === subject,
+      ),
+    ).toMatchObject({
+      accountName: 'Ident User 104',
+      accountEmail: 'ident-104@example.com',
+      accountLocked: true,
+    });
   });
 
   it('completes Ledger, Planning, Recurring, Notifications, XePay, Pumi and Partial-Success flows with reload persistence', /** Verifies AC-03 through AC-07, HMAC webhook, idempotency and write-200 + read-500 recovery. @returns Promise settling after assertions. */ async () => {
@@ -749,6 +1541,42 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       ) => tx.externalId === 'evt-valid-001',
     );
     expect(pendingTx?.classification).toBe('pending');
+    // R2-WEB-02 (#136): classification filtering precedes pagination on Mock API.
+    const pendingEntries = await fetchAllLedgerEntries(token, false);
+    expect(pendingEntries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: pendingTx!.id, isClassified: false }),
+      ]),
+    );
+    expect(
+      pendingEntries.every(
+        /** Checks the pending filter. @param entry API entry. @returns Whether unclassified. */ (
+          entry,
+        ) => !entry.isClassified,
+      ),
+    ).toBe(true);
+    const classifiedEntries = await fetchAllLedgerEntries(token, true);
+    expect(
+      classifiedEntries.some(
+        /** Finds the unclassified event. @param entry API entry. @returns Whether IDs match. */ (
+          entry,
+        ) => entry.id === pendingTx!.id,
+      ),
+    ).toBe(false);
+    expect(
+      classifiedEntries.every(
+        /** Checks the classified filter. @param entry API entry. @returns Whether classified. */ (
+          entry,
+        ) => entry.isClassified,
+      ),
+    ).toBe(true);
+    expect(
+      (
+        await fetch('/api/v1/ledger/transactions?isClassified=invalid', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(400);
 
     current = await gateway.dispatchFinance(
       {
@@ -808,6 +1636,29 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       },
       current,
     );
+    const mockStore = server.store as unknown as {
+      publishNotification: (
+        userId: string,
+        spec: {
+          kind: string;
+          deduplicationKey: string;
+          title: string;
+          message: string;
+          targetType: string;
+          targetId: string;
+          conditionActive: boolean;
+        },
+      ) => unknown;
+    };
+    mockStore.publishNotification(SEED_IDS.userId, {
+      kind: 'sync-error',
+      deduplicationKey: `sync-error:${linkedWallet!.id}`,
+      title: 'Cần đối soát trước khi ngắt liên kết',
+      message: 'Kiểm tra số dư trước khi ngắt liên kết.',
+      targetType: 'source',
+      targetId: linkedWallet!.id,
+      conditionActive: true,
+    });
     current = await gateway.dispatchFinance(
       {
         type: 'unlinkSource',
@@ -824,6 +1675,16 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         ) => s.id === linkedWallet!.id,
       )?.mode,
     ).toBe('manual');
+    expect(
+      current.ledger!.notifications.some(
+        /** Checks whether any active source notification remains for the unlinked wallet. @param notice Notification record. @returns Whether still active for the wallet. */ (
+          notice,
+        ) =>
+          notice.targetType === 'source' &&
+          notice.referenceId === linkedWallet!.id &&
+          notice.conditionActive,
+      ),
+    ).toBe(false);
 
     // --- Pumi: recognize text -> fetch draft -> confirm -> cancel second draft -> verify daily usage ---
     expect(await fetchPumiDailyUsage(token)).toBe(0);
@@ -2055,7 +2916,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     const okBody = await okRes.json();
     expect(okBody.transactionId).toBe(pendingTx.id);
 
-    // 4. Calling again on processed occurrence -> 422 "Kỳ đã được xử lý."
+    // 4. Calling again on processed occurrence with identical { transactionId, purposeWalletId } returns 200 idempotently, while mismatched purposeWalletId returns 422 "Kỳ đã được xử lý." (R2-BE-09)
     const repeatRes = await fetch(
       `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
       {
@@ -2067,8 +2928,109 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
         }),
       },
     );
-    expect(repeatRes.status).toBe(422);
-    expect((await repeatRes.json()).detail).toBe('Kỳ đã được xử lý.');
+    expect(repeatRes.status).toBe(200);
+    expect((await repeatRes.json()).transactionId).toBe(pendingTx.id);
+
+    const mismatchRepeatRes = await fetch(
+      `/api/v1/recurring/occurrences/${elecOcc.id}/classify-and-confirm`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transactionId: pendingTx.id,
+          purposeWalletId: pausedPurpose.id,
+        }),
+      },
+    );
+    expect(mismatchRepeatRes.status).toBe(422);
+    expect((await mismatchRepeatRes.json()).detail).toBe('Kỳ đã được xử lý.');
+
+    // 4b. R2-BE-09 (a) & (c) on mock-api: PUT /schedules/{id} on active schedule immediately regenerates 7-day occurrence, and PUT /confirmation rejects archived source wallet entry
+    const farScheduleRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Phí dịch vụ tòa nhà',
+        expectedAmountVnd: 150_000,
+        isExpense: true,
+        frequency: 'monthly',
+        interval: 1,
+        expectedSourceId: null,
+        firstDueOn: '2026-12-05',
+        suggestedPurposeId: null,
+        requiredGoalId: null,
+      }),
+    });
+    expect(farScheduleRes.status).toBe(201);
+    const { id: farScheduleId } = (await farScheduleRes.json()) as {
+      id: string;
+    };
+    const moveIntoHorizonRes = await fetch(
+      `/api/v1/recurring/schedules/${farScheduleId}`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Phí dịch vụ tòa nhà',
+          expectedAmountVnd: 160_000,
+          isExpense: true,
+          frequency: 'monthly',
+          interval: 1,
+          expectedSourceId: null,
+          firstDueOn: '2026-11-26',
+          suggestedPurposeId: null,
+          requiredGoalId: null,
+        }),
+      },
+    );
+    expect(moveIntoHorizonRes.status).toBe(204);
+    const occsAfterMove = (await (
+      await fetch('/api/v1/recurring/occurrences', { headers: authHeaders })
+    ).json()) as Array<{ id: string; scheduleId: string; dueOn: string }>;
+    const regeneratedBuildingOcc = occsAfterMove.find(
+      /** Finds regenerated building-fee occurrence. @param item Occurrence DTO. @returns Match flag. */ (
+        item,
+      ) => item.scheduleId === farScheduleId,
+    );
+    expect(regeneratedBuildingOcc?.dueOn).toBe('2026-11-26');
+
+    const archWalletRes = await fetch('/api/v1/ledger/source-wallets', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Ví phụ sắp lưu trữ',
+        openingBalanceVnd: 200_000,
+        sourceType: 'cash',
+      }),
+    });
+    const { id: archWalletId } = (await archWalletRes.json()) as { id: string };
+    const archTxRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: archWalletId,
+        purposeWalletId: activePurpose.id,
+        isExpense: true,
+        amountVnd: 60_000,
+        occurredAt: '2026-11-23T10:15:00+07:00',
+        note: 'Chi từ ví sắp lưu trữ',
+      }),
+    });
+    const { id: archTxId } = (await archTxRes.json()) as { id: string };
+    await fetch(`/api/v1/ledger/source-wallets/${archWalletId}/archive`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    const confirmArchivedRes = await fetch(
+      `/api/v1/recurring/occurrences/${regeneratedBuildingOcc!.id}/confirmation`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ transactionId: archTxId }),
+      },
+    );
+    expect(confirmArchivedRes.status).toBe(422);
 
     // 5. Required-goal occurrence: active goal rejects DELETE required-goal with 422; closed goal succeeds with requiredGoalId: null
     snap = await gateway.dispatchFinance(
@@ -2138,5 +3100,1895 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(closedDropRes.status).toBe(200);
     const closedDropBody = await closedDropRes.json();
     expect(closedDropBody.requiredGoalId).toBeNull();
+  });
+
+  it('records sanitized User activity events, excludes Mod actions, supports server-side activity filtering and resolves alerts', /** Verifies FR-1-12 and FR-1-13 parity on Mock HTTP server and HTTP workspace gateway. @returns Promise settling after assertions. */ async () => {
+    server.store.googleClientId = 'mock-google-client-id';
+    server.store.googleTokens.set('google-cred-kimhuu', {
+      subject: 'google-sub-kimhuu',
+      email: 'kimhuu@example.com',
+      name: 'Kim Hữu',
+      emailVerified: true,
+      authoritative: true,
+    });
+
+    const userGateway = createHttpWorkspaceGateway();
+    const guest = await userGateway.load();
+
+    // Moderator actions (login, profile update, logout) must NEVER pollute userActivities
+    const modGateway = createHttpWorkspaceGateway();
+    const modLogin = await modGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+    const modRenamed = await modGateway.dispatchAccount(
+      { type: 'account.updateProfile', name: 'Mod Kiểm Duyệt' },
+      modLogin.snapshot,
+    );
+    await modGateway.dispatchAccount(
+      { type: 'account.logout', scope: 'current' },
+      modRenamed.snapshot,
+    );
+    expect(server.store.userActivities).toHaveLength(0);
+
+    // User Google sign-in + profile update + password change + password reset + 5 failed logins
+    const googleSignedIn = await userGateway.dispatchAccount(
+      {
+        type: 'account.google',
+        credential: 'google-cred-kimhuu',
+        email: 'kimhuu@example.com',
+        outcome: 'confirm',
+      },
+      guest,
+    );
+    const userId = googleSignedIn.snapshot.account!.id;
+
+    const profileUpdated = await userGateway.dispatchAccount(
+      { type: 'account.updateProfile', name: 'Kim Hữu Mới' },
+      googleSignedIn.snapshot,
+    );
+    const loggedOut = await userGateway.dispatchAccount(
+      { type: 'account.logout', scope: 'current' },
+      profileUpdated.snapshot,
+    );
+    const reloggedIn = await userGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      loggedOut.snapshot,
+    );
+    await userGateway.dispatchAccount(
+      {
+        type: 'account.changePassword',
+        currentPassword: 'PumoDemo!2026',
+        password: 'PumoChanged!2026',
+      },
+      reloggedIn.snapshot,
+    );
+
+    // Request and confirm password reset via OTP
+    await nativeFetch(
+      `${server.baseUrl}/api/v1/identity/password/reset/request`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'kimhuu@example.com' }),
+      },
+    );
+    const resetCode = server.store.otpChallenges.at(-1)!.code;
+    const resetConfirm = await nativeFetch(
+      `${server.baseUrl}/api/v1/identity/password/reset/confirm`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'kimhuu@example.com',
+          code: resetCode,
+          newPassword: 'PumoReset!2026',
+        }),
+      },
+    );
+    expect(resetConfirm.status).toBe(200);
+
+    // 5 failed logins generate 1 coalesced pending repeated-login-failure alert
+    for (let i = 0; i < 5; i++) {
+      const failRes = await nativeFetch(
+        `${server.baseUrl}/api/v1/identity/login`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: 'kimhuu@example.com',
+            password: 'WrongPassword!2026',
+            moderator: false,
+          }),
+        },
+      );
+      expect(failRes.status).toBe(401);
+    }
+
+    // Push 105 newer synthetic rate-limited events for another user so userId's password-reset falls outside top 100
+    const otherUserId = crypto.randomUUID();
+    for (let i = 0; i < 105; i++) {
+      server.store.userActivities.unshift({
+        id: crypto.randomUUID(),
+        accountId: otherUserId,
+        event: 'rate-limited',
+        category: 'security',
+        occurredAt: server.store.nowIso(),
+        device: 'Trình duyệt Web',
+        ipAddress: 'unknown',
+      });
+    }
+
+    const modSession = await modGateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'mod@example.com',
+        password: 'PumoMod!2026',
+        portal: 'mod',
+      },
+      guest,
+    );
+    expect(modSession.snapshot.state?.identities.activity).toHaveLength(100);
+    expect(modSession.snapshot.state?.identities.activity[0]?.event).toBe(
+      'rate-limited',
+    );
+
+    // Server-side activity filtering retrieves userId's password-reset and profile-update beyond top 100
+    const filteredReset = await modGateway.searchModerationActivity!(
+      modSession.snapshot.token,
+      userId,
+      'password-reset',
+    );
+    expect(filteredReset).toHaveLength(1);
+    expect(filteredReset[0]?.address.length).toBeGreaterThan(0);
+
+    const allForUser = await modGateway.searchModerationActivity!(
+      modSession.snapshot.token,
+      userId,
+    );
+    expect(
+      allForUser.map(
+        /** Extracts event kind from activity entry. @param item Activity record. @returns Event kind. */ (
+          item,
+        ) => item.event,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'login-success',
+        'profile-update',
+        'password-change',
+        'logout',
+        'password-reset',
+        'login-failure',
+      ]),
+    );
+
+    // Resolve pending alert with dismiss and mandatory reason (up to 500 chars)
+    const alerts = modSession.snapshot.state?.identities.alerts ?? [];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      accountId: userId,
+      type: 'repeated-login-failure',
+      count: 5,
+      status: 'pending',
+    });
+
+    const resolved = await modGateway.dispatchAccount(
+      {
+        type: 'account.resolveAlert',
+        alertId: alerts[0]!.id,
+        decision: 'dismiss',
+        reason: 'Người dùng quên mật khẩu, đã xác minh qua kênh hỗ trợ.',
+      },
+      modSession.snapshot,
+    );
+    expect(resolved.result.error).toBeUndefined();
+    expect(resolved.result.message).toContain('bỏ qua cảnh báo');
+    expect(resolved.snapshot.state?.identities.alerts[0]?.status).toBe(
+      'dismissed',
+    );
+  });
+
+  it('drops future occurrences when unconfirming/unlinking on paused or deleted schedules and clamps notification pagination', /** Verifies Issue #147 mock parity for zombie future occurrence cleanup and GET /notifications limit/offset clamping. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    // 1. Notification pagination parity: out-of-range integers clamp [1, 200] & >= 0 while non-integers return 400
+    expect(
+      (
+        await fetch('/api/v1/notifications?limit=500&offset=-5', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch('/api/v1/notifications?limit=0&offset=-1', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch('/api/v1/notifications?limit=abc', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await fetch('/api/v1/notifications?offset=1.5', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).status,
+    ).toBe(400);
+
+    // 2. Paused schedule: confirming future occurrence, pausing, then DELETE confirmation removes future row and pulls nextDueOn back
+    const pausedRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Mock Paused Future',
+        expectedAmountVnd: 100_000,
+        isExpense: true,
+        frequency: 'monthly',
+        firstDueOn: '2026-11-26',
+      }),
+    });
+    const pausedSchedId = (await pausedRes.json()).id as string;
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    let occurrences = (await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{
+      id: string;
+      scheduleId: string;
+      dueOn: string;
+      transactionId: string | null;
+    }>;
+    const pausedFutureOcc = occurrences.find(
+      /** Finds occurrence for paused schedule test. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === pausedSchedId,
+    )!;
+
+    await fetch(
+      `/api/v1/recurring/occurrences/${pausedFutureOcc.id}/record-and-confirm`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: SEED_IDS.walletCash,
+          purposeWalletId: SEED_IDS.purposeFood,
+          isExpense: true,
+          amountVnd: 100_000,
+          occurredAt: '2026-11-23T09:00:00+07:00',
+          note: 'Trả kỳ tương lai tạm dừng',
+        }),
+      },
+    );
+    await fetch(`/api/v1/recurring/schedules/${pausedSchedId}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    const undoPausedRes = await fetch(
+      `/api/v1/recurring/occurrences/${pausedFutureOcc.id}/confirmation`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
+    );
+    expect(undoPausedRes.status).toBe(204);
+
+    occurrences = await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json();
+    expect(
+      occurrences.some(
+        /** Checks paused future occurrence was removed. @param o Occurrence row. @returns Match flag. */ (
+          o,
+        ) => o.id === pausedFutureOcc.id,
+      ),
+    ).toBe(false);
+    const schedulesAfterUndo = (await (
+      await fetch('/api/v1/recurring/schedules', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ id: string; nextDueOn: string }>;
+    expect(
+      schedulesAfterUndo.find(
+        /** Finds paused schedule. @param s Schedule row. @returns Match flag. */ (
+          s,
+        ) => s.id === pausedSchedId,
+      )?.nextDueOn,
+    ).toBe('2026-11-26');
+
+    // 3. Deleted schedule: unlinking soft-deleted tx drops future occurrence, while due-today occurrence stays preserved without active notifications
+    const deletedRes = await fetch('/api/v1/recurring/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Mock Deleted Schedule',
+        expectedAmountVnd: 90_000,
+        isExpense: true,
+        frequency: 'daily',
+        interval: 2,
+        firstDueOn: '2026-11-23',
+      }),
+    });
+    const deletedSchedId = (await deletedRes.json()).id as string;
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    occurrences = await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json();
+    const dueOcc = occurrences.find(
+      /** Finds today occurrence on deleted schedule. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === deletedSchedId && o.dueOn === '2026-11-23',
+    )!;
+    const futureOcc = occurrences.find(
+      /** Finds future occurrence on deleted schedule. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === deletedSchedId && o.dueOn === '2026-11-25',
+    )!;
+
+    const txDue = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${dueOcc.id}/record-and-confirm`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            sourceWalletId: SEED_IDS.walletCash,
+            purposeWalletId: SEED_IDS.purposeFood,
+            isExpense: true,
+            amountVnd: 90_000,
+            occurredAt: '2026-11-23T09:10:00+07:00',
+            note: 'Kỳ hôm nay',
+          }),
+        },
+      )
+    ).json();
+    const txFuture = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${futureOcc.id}/record-and-confirm`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            sourceWalletId: SEED_IDS.walletCash,
+            purposeWalletId: SEED_IDS.purposeFood,
+            isExpense: true,
+            amountVnd: 90_000,
+            occurredAt: '2026-11-23T09:15:00+07:00',
+            note: 'Kỳ tương lai',
+          }),
+        },
+      )
+    ).json();
+
+    await fetch(`/api/v1/recurring/schedules/${deletedSchedId}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'deleted' }),
+    });
+    await fetch(`/api/v1/ledger/transactions/${txFuture.transactionId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    await fetch(`/api/v1/ledger/transactions/${txDue.transactionId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    occurrences = await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json();
+    expect(
+      occurrences.some(
+        /** Checks future occurrence on deleted schedule was removed. @param o Occurrence row. @returns Match flag. */ (
+          o,
+        ) => o.id === futureOcc.id,
+      ),
+    ).toBe(false);
+    const preservedDue = occurrences.find(
+      /** Checks today occurrence on deleted schedule was kept intact. @param o Occurrence row. @returns Match flag. */ (
+        o,
+      ) => o.id === dueOcc.id,
+    );
+    expect(preservedDue?.transactionId).toBeNull();
+
+    const notices = (await (
+      await fetch('/api/v1/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ targetId: string | null; conditionActive: boolean }>;
+    expect(
+      notices.some(
+        /** Verifies no active reminder exists for removed/deleted occurrences. @param n Notification item. @returns Active match flag. */ (
+          n,
+        ) =>
+          (n.targetId === futureOcc.id || n.targetId === dueOcc.id) &&
+          n.conditionActive,
+      ),
+    ).toBe(false);
+
+    // Issue #151: record-and-confirm replay re-links occurrence after undo, and assignGoalId works on requiredGoalId=null
+    const schedReplayRes = await (
+      await fetch('/api/v1/recurring/schedules', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Replay & Goal',
+          expectedAmountVnd: 100_000,
+          isExpense: true,
+          frequency: 'monthly',
+          firstDueOn: '2026-11-23',
+        }),
+      })
+    ).json();
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const occReplay = (
+      await (
+        await fetch('/api/v1/recurring/occurrences', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      ).json()
+    ).find(
+      /** Finds occurrence for replay schedule. @param o Occurrence. @returns Match flag. */ (o: {
+        scheduleId: string;
+      }) => o.scheduleId === schedReplayRes.id,
+    );
+    const replayReqId = crypto.randomUUID();
+    const recordBody = JSON.stringify({
+      requestId: replayReqId,
+      sourceWalletId: SEED_IDS.walletCash,
+      purposeWalletId: SEED_IDS.purposeFood,
+      isExpense: true,
+      amountVnd: 100_000,
+      occurredAt: '2026-11-23T10:00:00+07:00',
+      note: 'Replay record-and-confirm',
+    });
+    const firstRecord = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${occReplay.id}/record-and-confirm`,
+        { method: 'POST', headers, body: recordBody },
+      )
+    ).json();
+    await fetch(`/api/v1/recurring/occurrences/${occReplay.id}/confirmation`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const replayedRecord = await (
+      await fetch(
+        `/api/v1/recurring/occurrences/${occReplay.id}/record-and-confirm`,
+        { method: 'POST', headers, body: recordBody },
+      )
+    ).json();
+    expect(replayedRecord.transactionId).toBe(firstRecord.transactionId);
+
+    // BUG-NEW-03: deleting a schedule resolves retained today due notifications while pausing keeps them active
+    const pauseSched = await (
+      await fetch('/api/v1/recurring/schedules', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Pause Today Notice',
+          expectedAmountVnd: 60_000,
+          isExpense: true,
+          frequency: 'monthly',
+          firstDueOn: '2026-11-23',
+        }),
+      })
+    ).json();
+    const deleteSched = await (
+      await fetch('/api/v1/recurring/schedules', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Delete Today Notice',
+          expectedAmountVnd: 60_000,
+          isExpense: true,
+          frequency: 'monthly',
+          firstDueOn: '2026-11-23',
+        }),
+      })
+    ).json();
+    await fetch('/api/v1/recurring/occurrences/generate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const allOccs = (await (
+      await fetch('/api/v1/recurring/occurrences', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ id: string; scheduleId: string }>;
+    const pauseTodayOcc = allOccs.find(
+      /** Finds occurrence for paused schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === pauseSched.id,
+    )!;
+    const deleteTodayOcc = allOccs.find(
+      /** Finds occurrence for deleted schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === deleteSched.id,
+    )!;
+
+    await fetch(`/api/v1/recurring/schedules/${pauseSched.id}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    await fetch(`/api/v1/recurring/schedules/${deleteSched.id}/status`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ status: 'deleted' }),
+    });
+
+    const latestNotices = (await (
+      await fetch('/api/v1/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).json()) as Array<{ targetId: string | null; conditionActive: boolean }>;
+    expect(
+      latestNotices.find(
+        /** Finds notification for paused today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.targetId === pauseTodayOcc.id,
+      )?.conditionActive,
+    ).toBe(true);
+    expect(
+      latestNotices.find(
+        /** Finds notification for deleted today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.targetId === deleteTodayOcc.id,
+      )?.conditionActive,
+    ).toBe(false);
+  });
+
+  it('enforces B1/B4/B7 mock API parity: confirmedBalanceVnd, 10^15 ceilings, 200/day manual quota, wallet quota, SePay restore, transfer pairing and occurredAt bounds', /** Verifies B1 confirmedBalanceVnd, B4 ledger/xepay guards and B7.1-B7.3 mock API parity against .NET. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+    const MAX_VND = 1_000_000_000_000_000;
+
+    // --- B1 + B4: SePay confirmedBalanceVnd projection and SePay restore sets awaitingReconciliation + excludeBalanceUntil ---
+    interface MockTestBucket {
+      sourceWallets: Record<string, unknown>[];
+      dailyManualCounts: Map<string, number>;
+    }
+    const userBucket = (
+      server.store as unknown as { bucket: (id: string) => MockTestBucket }
+    ).bucket(SEED_IDS.userId);
+    const sePayWalletId = crypto.randomUUID();
+    userBucket.sourceWallets.push({
+      id: sePayWalletId,
+      name: 'SePay OCB',
+      balanceVnd: 1_000_000,
+      provider: 'sepay',
+      awaitingReconciliation: true,
+      requiresManualDeltaConfirmation: true,
+      confirmedBaselineVnd: 800_000,
+      unappliedExpenseVnd: 100_000,
+      providerAccountId: 'sepay-ocb-01',
+      sourceType: 'bank',
+      color: '#00583B',
+      icon: 'bank',
+      balanceConfirmedAt: '2026-11-20T10:00:00+07:00',
+      archivedAt: null,
+      deletedAt: null,
+      excludeBalanceUntil: null,
+      linkedAt: '2026-11-20T10:00:00+07:00',
+    });
+    const walletsBefore = (await (
+      await fetch('/api/v1/ledger/source-wallets', { headers })
+    ).json()) as {
+      id: string;
+      balanceVnd: number;
+      confirmedBalanceVnd: number;
+    }[];
+    const sePaySummary = walletsBefore.find(
+      /** Matches seeded SePay wallet. @param item Wallet summary. @returns Match flag. */ (
+        item,
+      ) => item.id === sePayWalletId,
+    )!;
+    expect(sePaySummary.balanceVnd).toBe(1_000_000);
+    // max(0, min(1_000_000, 800_000) - 100_000) = 700_000
+    expect(sePaySummary.confirmedBalanceVnd).toBe(700_000);
+
+    // Confirm balance clears reconciliation; archiving then restoring SePay re-enables awaitingReconciliation + excludeBalanceUntil
+    const confirmRes = await fetch(
+      `/api/v1/ledger/source-wallets/${sePayWalletId}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ confirmedBalanceVnd: 1_000_000 }),
+      },
+    );
+    expect(confirmRes.status).toBe(200);
+    const archiveSePay = await fetch(
+      `/api/v1/ledger/source-wallets/${sePayWalletId}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archiveSePay.status).toBe(200);
+    const restoreSePay = await fetch(
+      `/api/v1/ledger/source-wallets/${sePayWalletId}/restore`,
+      { method: 'POST', headers, body: JSON.stringify({}) },
+    );
+    expect(restoreSePay.status).toBe(200);
+    const restoredSePay = (await restoreSePay.json()) as {
+      awaitingReconciliation: boolean;
+      excludeBalanceUntil: string | null;
+    };
+    expect(restoredSePay.awaitingReconciliation).toBe(true);
+    expect(restoredSePay.excludeBalanceUntil).toBeTruthy();
+
+    // --- B7.3: normalizeOccurredAt bounds (< 1900 and > now + 5m) ---
+    const pre1900Res = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: 10_000,
+        occurredAt: '1899-12-31T23:59:59Z',
+      }),
+    });
+    expect(pre1900Res.status).toBe(422);
+    expect(JSON.stringify(await pre1900Res.json())).toContain(
+      'Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.',
+    );
+
+    const future6mRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: 10_000,
+        occurredAt: '2026-11-23T10:06:00+07:00',
+      }),
+    });
+    expect(future6mRes.status).toBe(422);
+    expect(JSON.stringify(await future6mRes.json())).toContain(
+      'Ngày giờ giao dịch phải từ năm 1900 và không sau thời điểm hiện tại.',
+    );
+
+    // Within 5-minute tolerance succeeds
+    const within4mRes = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: 10_000,
+        occurredAt: '2026-11-23T10:04:00+07:00',
+      }),
+    });
+    expect(within4mRes.status).toBe(200);
+
+    // --- B4: requirePositiveVnd > 10^15, PUT transaction ceiling > 10^15, manual transfer ceiling > 10^15 ---
+    const overMaxTx = await fetch('/api/v1/ledger/transactions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        sourceWalletId: SEED_IDS.walletCash,
+        purposeWalletId: null,
+        isExpense: false,
+        amountVnd: MAX_VND + 1,
+        occurredAt: '2026-11-23T09:00:00+07:00',
+      }),
+    });
+    expect(overMaxTx.status).toBe(422);
+
+    const ceilingWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví gần trần',
+          openingBalanceVnd: MAX_VND - 1_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const smallIncome = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: ceilingWallet.id,
+          purposeWalletId: null,
+          isExpense: false,
+          amountVnd: 500,
+          occurredAt: '2026-11-23T09:00:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    const putOverCeiling = await fetch(
+      `/api/v1/ledger/transactions/${smallIncome.id}`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ amountVnd: 2_000 }),
+      },
+    );
+    expect(putOverCeiling.status).toBe(422);
+
+    const transferOverCeiling = await fetch(
+      '/api/v1/ledger/internal-transfers/manual',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          fromWalletId: SEED_IDS.walletCash,
+          toWalletId: ceilingWallet.id,
+          amountVnd: 2_000,
+          occurredAt: '2026-11-23T09:00:00+07:00',
+        }),
+      },
+    );
+    expect(transferOverCeiling.status).toBe(422);
+
+    // --- B7.1: 0-VND wallet with soft-deleted history is archived (not deleted); funded archive rebalances reservations ---
+    const historyZeroWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví có lịch sử xóa',
+          openingBalanceVnd: 50_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const delTx = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: historyZeroWallet.id,
+          purposeWalletId: SEED_IDS.purposeFood,
+          isExpense: true,
+          amountVnd: 50_000,
+          occurredAt: '2026-11-23T09:05:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    // Spend another 50k after deleting first? No: delete leaves balance 50k, so zero it via delete+re-spend? Even simpler: 0-balance wallet + income + delete leaves balance 0 with soft-deleted entry!
+    await fetch(`/api/v1/ledger/transactions/${delTx.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    const zeroHistoryWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví 0đ từng có giao dịch',
+          openingBalanceVnd: 0,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const zeroIncome = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: zeroHistoryWallet.id,
+          purposeWalletId: null,
+          isExpense: false,
+          amountVnd: 10_000,
+          occurredAt: '2026-11-23T09:06:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    await fetch(`/api/v1/ledger/transactions/${zeroIncome.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    const archivedZero = (await (
+      await fetch(
+        `/api/v1/ledger/source-wallets/${zeroHistoryWallet.id}/archive`,
+        { method: 'POST', headers },
+      )
+    ).json()) as { archivedAt: string | null; deletedAt: string | null };
+    expect(archivedZero.archivedAt).toBeTruthy();
+    expect(archivedZero.deletedAt).toBeNull();
+
+    // --- B4 + B7.2: Pair checks & manual-counterpart ceiling + 200/day manual quota ---
+    const xe1 = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'Pair Bank 1',
+      openingBalanceVnd: 1_000_000,
+    });
+    const xe2 = await createXePayAccount(token, {
+      institution: 'mdbank',
+      name: 'Pair Bank 2',
+      openingBalanceVnd: 1_000_000,
+    });
+    const link1 = (await (
+      await fetch('/api/v1/xepay/links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ accountId: xe1.id, name: 'Link Pair 1' }),
+      })
+    ).json()) as { id: string };
+    const link2 = (await (
+      await fetch('/api/v1/xepay/links', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ accountId: xe2.id, name: 'Link Pair 2' }),
+      })
+    ).json()) as { id: string };
+
+    /** Sends a signed XePay webhook event to the mock server.
+     * @param payload Movement object.
+     * @returns Promise settling after HTTP 204.
+     */
+    async function pushMovement(
+      payload: Record<string, unknown>,
+    ): Promise<void> {
+      const raw = JSON.stringify(payload);
+      const sig = await signXePayPayload(server.webhookKey, raw);
+      const res = await nativeFetch(`${server.baseUrl}/api/v1/xepay/webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-XePay-Signature': sig,
+        },
+        body: raw,
+      });
+      expect(res.status).toBe(204);
+    }
+    await pushMovement({
+      id: 'evt-pair-out-1',
+      accountId: xe1.id,
+      amountVnd: 50_000,
+      isExpense: true,
+      balanceAfterVnd: 950_000,
+      occurredAt: '2026-11-23T10:01:00+07:00',
+      note: 'Ra 1',
+    });
+    await pushMovement({
+      id: 'evt-pair-in-1',
+      accountId: xe2.id,
+      amountVnd: 50_000,
+      isExpense: false,
+      balanceAfterVnd: 1_050_000,
+      occurredAt: '2026-11-23T10:01:05+07:00',
+      note: 'Vào 1',
+    });
+    await pushMovement({
+      id: 'evt-pair-classified-out',
+      accountId: xe1.id,
+      amountVnd: 20_000,
+      isExpense: true,
+      balanceAfterVnd: 930_000,
+      occurredAt: '2026-11-23T10:02:00+07:00',
+      note: 'Đã phân loại',
+    });
+    await pushMovement({
+      id: 'evt-pair-in-2',
+      accountId: xe2.id,
+      amountVnd: 20_000,
+      isExpense: false,
+      balanceAfterVnd: 1_070_000,
+      occurredAt: '2026-11-23T10:02:05+07:00',
+      note: 'Vào 2',
+    });
+
+    const entriesNow = await fetchAllLedgerEntries(token);
+    const outUnclassified = entriesNow.find(
+      /** Matches evt-pair-out-1. @param e Entry. @returns Match flag. */ (e) =>
+        e.providerEventId === 'evt-pair-out-1',
+    )!;
+    const inUnclassified = entriesNow.find(
+      /** Matches evt-pair-in-1. @param e Entry. @returns Match flag. */ (e) =>
+        e.providerEventId === 'evt-pair-in-1',
+    )!;
+    const outClassified = entriesNow.find(
+      /** Matches evt-pair-classified-out. @param e Entry. @returns Match flag. */ (
+        e,
+      ) => e.providerEventId === 'evt-pair-classified-out',
+    )!;
+    const inForClassified = entriesNow.find(
+      /** Matches evt-pair-in-2. @param e Entry. @returns Match flag. */ (e) =>
+        e.providerEventId === 'evt-pair-in-2',
+    )!;
+
+    // Classify outClassified -> pairing classified synced entry must fail (422)
+    await fetch(
+      `/api/v1/ledger/transactions/${outClassified.id}/classification`,
+      {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ purposeWalletId: SEED_IDS.purposeFood }),
+      },
+    );
+    const pairClassifiedRes = await fetch(
+      '/api/v1/ledger/internal-transfers/pair',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          outgoingId: outClassified.id,
+          incomingId: inForClassified.id,
+        }),
+      },
+    );
+    expect(pairClassifiedRes.status).toBe(422);
+
+    // Pairing two manual transactions must fail (422)
+    const manualOut = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: SEED_IDS.walletCash,
+          purposeWalletId: SEED_IDS.purposeFood,
+          isExpense: true,
+          amountVnd: 15_000,
+          occurredAt: '2026-11-23T09:12:00+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    const manualIn = (await (
+      await fetch('/api/v1/ledger/transactions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          sourceWalletId: SEED_IDS.walletBank,
+          purposeWalletId: null,
+          isExpense: false,
+          amountVnd: 15_000,
+          occurredAt: '2026-11-23T09:12:05+07:00',
+        }),
+      })
+    ).json()) as { id: string };
+    const pairManualRes = await fetch(
+      '/api/v1/ledger/internal-transfers/pair',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          outgoingId: manualOut.id,
+          incomingId: manualIn.id,
+        }),
+      },
+    );
+    expect(pairManualRes.status).toBe(422);
+
+    // Manual counterpart hitting 10^15 ceiling must fail (422)
+    const counterpartOverCeiling = await fetch(
+      '/api/v1/ledger/internal-transfers/manual-counterpart',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          linkedEntryId: outUnclassified.id,
+          manualWalletId: ceilingWallet.id,
+        }),
+      },
+    );
+    expect(counterpartOverCeiling.status).toBe(422);
+
+    // Pairing 2 unclassified synced entries succeeds and is idempotent on retry
+    const pairOk = await fetch('/api/v1/ledger/internal-transfers/pair', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        outgoingId: outUnclassified.id,
+        incomingId: inUnclassified.id,
+      }),
+    });
+    expect(pairOk.status).toBe(200);
+    const { transferId } = (await pairOk.json()) as { transferId: string };
+    const pairReplay = await fetch('/api/v1/ledger/internal-transfers/pair', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        outgoingId: outUnclassified.id,
+        incomingId: inUnclassified.id,
+      }),
+    });
+    expect(pairReplay.status).toBe(200);
+    expect(
+      ((await pairReplay.json()) as { transferId: string }).transferId,
+    ).toBe(transferId);
+
+    // 200/day manual quota blocks both manual transfers (2 legs) and manual-counterpart (1 leg)
+    userBucket.dailyManualCounts.set('2026-11-23', 199);
+    const transferQuotaFail = await fetch(
+      '/api/v1/ledger/internal-transfers/manual',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          fromWalletId: SEED_IDS.walletBank,
+          toWalletId: SEED_IDS.walletCash,
+          amountVnd: 10_000,
+          occurredAt: '2026-11-23T09:20:00+07:00',
+        }),
+      },
+    );
+    expect(transferQuotaFail.status).toBe(422);
+
+    userBucket.dailyManualCounts.set('2026-11-23', 200);
+    const counterpartQuotaFail = await fetch(
+      '/api/v1/ledger/internal-transfers/manual-counterpart',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          linkedEntryId: inForClassified.id,
+          manualWalletId: SEED_IDS.walletCash,
+        }),
+      },
+    );
+    expect(counterpartQuotaFail.status).toBe(422);
+
+    // Archiving link1 blocks pairing any remaining entry from link1 (422)
+    await fetch(`/api/v1/ledger/source-wallets/${link1.id}/archive`, {
+      method: 'POST',
+      headers,
+    });
+    await pushMovement({
+      id: 'evt-archived-out',
+      accountId: xe2.id,
+      amountVnd: 20_000,
+      isExpense: true,
+      balanceAfterVnd: 1_050_000,
+      occurredAt: '2026-11-23T10:03:00+07:00',
+      note: 'Ra từ link2',
+    });
+    const archivedWalletRes = await fetch(
+      `/api/v1/ledger/source-wallets/${link2.id}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archivedWalletRes.status).toBe(200);
+    const entriesAfterArch = await fetchAllLedgerEntries(token);
+    const archivedOut = entriesAfterArch.find(
+      /** Matches evt-archived-out. @param e Entry. @returns Match flag. */ (
+        e,
+      ) => e.providerEventId === 'evt-archived-out',
+    )!;
+    const pairArchivedRes = await fetch(
+      '/api/v1/ledger/internal-transfers/pair',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          outgoingId: archivedOut.id,
+          incomingId: inForClassified.id,
+        }),
+      },
+    );
+    expect(pairArchivedRes.status).toBe(422);
+
+    // --- B4: POST /xepay/links enforces 20-source-wallet quota ---
+    while (
+      userBucket.sourceWallets.filter(
+        /** Counts non-deleted source wallets. @param w Wallet record. @returns Keep flag. */ (
+          w: Record<string, unknown>,
+        ) => !w.deletedAt,
+      ).length < 20
+    ) {
+      const created = await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: `Quota Wallet ${crypto.randomUUID().slice(0, 6)}`,
+          openingBalanceVnd: 0,
+          sourceType: 'cash',
+        }),
+      });
+      expect(created.status).toBe(201);
+    }
+    const xeOverflow = await createXePayAccount(token, {
+      institution: 'nono',
+      name: 'Overflow XePay',
+      openingBalanceVnd: 100_000,
+    });
+    const linkQuotaRes = await fetch('/api/v1/xepay/links', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        accountId: xeOverflow.id,
+        name: 'Overflow Link',
+      }),
+    });
+    expect(linkQuotaRes.status).toBe(422);
+  });
+
+  it('enforces B4/B7 planning parity: upcoming plan, idempotent/plan-checked periods, future allocation block, goal savings ceiling, archive rebalance and allocation:{periodId} key', /** Verifies B4 planning endpoints and B7.1 rebalance, B7.4 upcoming plan, B7.5 allocation deduplication key. @returns Promise settling after assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+    const MAX_VND = 1_000_000_000_000_000;
+
+    const walletA = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví A',
+          openingBalanceVnd: 600_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const walletB = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví B',
+          openingBalanceVnd: 400_000,
+          sourceType: 'bank',
+        }),
+      })
+    ).json()) as { id: string };
+    const food = (await (
+      await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Ăn uống' }),
+      })
+    ).json()) as { id: string };
+    const goal = (await (
+      await fetch('/api/v1/planning/goals', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Mua xe', targetVnd: 5_000_000 }),
+      })
+    ).json()) as { id: string };
+
+    // B4: Goal savings ceiling (> 10^15 rejected)
+    const overGoalSavings = await fetch(
+      `/api/v1/planning/goals/${goal.id}/savings`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          amountVnd: MAX_VND + 1,
+        }),
+      },
+    );
+    expect(overGoalSavings.status).toBe(422);
+
+    // B7.4: Save active plan (effective today 2026-11-23), then save upcoming plan (effective 2026-12-01) -> active plan is NOT overwritten!
+    const putActive = await fetch('/api/v1/planning/plan', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        effectiveFrom: '2026-11-23',
+        cadence: 'month',
+        items: [
+          {
+            targetId: food.id,
+            targetType: 'purpose',
+            amount: 800_000,
+            priority: 0,
+            auto: true,
+          },
+          {
+            targetId: goal.id,
+            targetType: 'goal',
+            amount: 500_000,
+            priority: 1,
+            auto: true,
+          },
+        ],
+      }),
+    });
+    expect(putActive.status).toBe(200);
+
+    const putUpcoming = await fetch('/api/v1/planning/plan', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        effectiveFrom: '2026-12-01',
+        cadence: 'month',
+        items: [
+          {
+            targetId: food.id,
+            targetType: 'purpose',
+            amount: 100_000,
+            priority: 0,
+            auto: true,
+          },
+        ],
+      }),
+    });
+    expect(putUpcoming.status).toBe(200);
+
+    // B4: POST /periods with mismatched date range during effective plan fails (422)
+    const mismatchedPeriod = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2026-11-01', cycle: 'monthly' }),
+    });
+    expect(mismatchedPeriod.status).toBe(422);
+
+    // Processing today uses the ACTIVE plan (800k food + 500k goal) and trims endOnExclusive at upcoming 2026-12-01!
+    // Total assets = 1,000,000 -> food gets 800,000, goal gets 200,000 (shortfall 300,000 -> B7.5 allocation:{period.id})
+    const processedRes = await fetch('/api/v1/planning/periods/process', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(processedRes.status).toBe(200);
+    const { period: currentPeriod } = (await processedRes.json()) as {
+      period: { id: string; startOn: string; endOnExclusive: string };
+    };
+    expect(currentPeriod.startOn).toBe('2026-11-23');
+    expect(currentPeriod.endOnExclusive).toBe('2026-12-01');
+
+    // B7.5: Allocation shortfall notification uses deduplicationKey `allocation:${period.id}` and kind `allocation-shortfall`
+    const notices = (await (
+      await fetch('/api/v1/notifications?limit=200', { headers })
+    ).json()) as {
+      kind: string;
+      targetId: string | null;
+      conditionActive: boolean;
+    }[];
+    expect(
+      notices.some(
+        /** Checks allocation shortfall HTTP summary. @param n Notification. @returns Match flag. */ (
+          n,
+        ) =>
+          n.kind === 'allocation-shortfall' &&
+          n.targetId === currentPeriod.id &&
+          n.conditionActive,
+      ),
+    ).toBe(true);
+    interface MockNotificationBucket {
+      notifications: {
+        kind: string;
+        deduplicationKey: string;
+        conditionActive: boolean;
+      }[];
+    }
+    const emptyBucket = (
+      server.store as unknown as {
+        bucket: (id: string) => MockNotificationBucket;
+      }
+    ).bucket(SEED_IDS.emptyUserId);
+    expect(
+      emptyBucket.notifications.some(
+        /** Checks allocation shortfall deduplication key in store. @param n Internal notification. @returns Match flag. */ (
+          n,
+        ) =>
+          n.kind === 'allocation-shortfall' &&
+          n.deduplicationKey === `allocation:${currentPeriod.id}` &&
+          n.conditionActive,
+      ),
+    ).toBe(true);
+
+    // B4: POST /periods with exact same future range is idempotent; POST /periods/{id}/allocations rejects future period
+    const futureCreate1 = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2027-01-01', cycle: 'monthly' }),
+    });
+    expect(futureCreate1.status).toBe(201);
+    const futurePeriod1 = (await futureCreate1.json()) as { id: string };
+    const futureCreate2 = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2027-01-01', cycle: 'monthly' }),
+    });
+    expect(futureCreate2.status).toBe(201);
+    expect(((await futureCreate2.json()) as { id: string }).id).toBe(
+      futurePeriod1.id,
+    );
+
+    const allocFuture = await fetch(
+      `/api/v1/planning/periods/${futurePeriod1.id}/allocations`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          fromPurposeId: null,
+          toPurposeId: food.id,
+          amountVnd: 50_000,
+        }),
+      },
+    );
+    expect(allocFuture.status).toBe(422);
+
+    // B7.1: Archiving funded walletB (400k) rebalances reservations (drops 200k from lower-priority goal and 200k from food -> 0 shortfall, no active funds-shortfall notice)
+    const archiveFunded = await fetch(
+      `/api/v1/ledger/source-wallets/${walletB.id}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archiveFunded.status).toBe(200);
+    const summaryAfterRebalance = (await (
+      await fetch(`/api/v1/planning/periods/${currentPeriod.id}`, { headers })
+    ).json()) as {
+      confirmedBalanceVnd: number;
+      shortfallVnd: number;
+      lines: { purposeId: string; remainingVnd: number }[];
+    };
+    expect(summaryAfterRebalance.confirmedBalanceVnd).toBe(600_000);
+    expect(summaryAfterRebalance.shortfallVnd).toBe(0);
+    expect(
+      summaryAfterRebalance.lines.find(
+        /** Matches food budget line. @param l Budget line. @returns Match flag. */ (
+          l,
+        ) => l.purposeId === food.id,
+      )?.remainingVnd,
+    ).toBe(600_000);
+    const goalsAfterRebalance = (await (
+      await fetch('/api/v1/planning/goals', { headers })
+    ).json()) as { id: string; savedVnd: number }[];
+    expect(goalsAfterRebalance[0]?.savedVnd).toBe(0);
+    const noticesAfterRebalance = (await (
+      await fetch('/api/v1/notifications?limit=200', { headers })
+    ).json()) as { kind: string; conditionActive: boolean }[];
+    expect(
+      noticesAfterRebalance.some(
+        /** Checks no active funds-shortfall notice remains after full rebalance. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.kind === 'funds-shortfall' && n.conditionActive,
+      ),
+    ).toBe(false);
+
+    // B7.4 cont.: Advance clock to 2026-12-01 -> upcoming plan activates with 100k food grant!
+    await mockControl('/__mock/clock', 'POST', {
+      now: '2026-12-01T10:00:00+07:00',
+    });
+    const decRes = await fetch('/api/v1/planning/periods/process', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(decRes.status).toBe(200);
+    const { period: decPeriod } = (await decRes.json()) as {
+      period: { id: string; startOn: string };
+    };
+    expect(decPeriod.startOn).toBe('2026-12-01');
+    const decSummary = (await (
+      await fetch(`/api/v1/planning/periods/${decPeriod.id}`, { headers })
+    ).json()) as {
+      lines: { purposeId: string; allocatedVnd: number }[];
+    };
+    expect(
+      decSummary.lines.find(
+        /** Matches food line in December period. @param l Line. @returns Match flag. */ (
+          l,
+        ) => l.purposeId === food.id,
+      )?.allocatedVnd,
+    ).toBe(100_000);
+    // Unused walletA reference sanity check
+    expect(walletA.id).toBeTruthy();
+  });
+
+  it('ignores future-dated budgetPlan in rebalanceAfterArchive and restores XePay wallets cleanly when account exists', /** Verifies mock rebalanceAfterArchive matches .NET GetPlanAsync(owner, today) and XePay restore matches RestoreAndSyncAsync. @returns Promise settling after assertions. */ async () => {
+    await mockControl('/__mock/reset', 'POST', {
+      scenario: 'empty',
+      now: '2026-11-23T10:00:00+07:00',
+    });
+    const gateway = createHttpWorkspaceGateway();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const token = login.snapshot.token;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const keepWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví giữ lại',
+          openingBalanceVnd: 500_000,
+          sourceType: 'cash',
+        }),
+      })
+    ).json()) as { id: string };
+    const archiveWallet = (await (
+      await fetch('/api/v1/ledger/source-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'Ví lưu trữ',
+          openingBalanceVnd: 500_000,
+          sourceType: 'bank',
+        }),
+      })
+    ).json()) as { id: string };
+    const purposeA = (await (
+      await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Mục đích A' }),
+      })
+    ).json()) as { id: string };
+    const purposeB = (await (
+      await fetch('/api/v1/ledger/purpose-wallets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'Mục đích B' }),
+      })
+    ).json()) as { id: string };
+
+    // Sort by ID so we can give the lexicographically LARGER ID higher priority in a future plan.
+    const [smallerId, largerId] =
+      purposeA.id.localeCompare(purposeB.id) < 0
+        ? [purposeA.id, purposeB.id]
+        : [purposeB.id, purposeA.id];
+
+    const periodRes = await fetch('/api/v1/planning/periods', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ startOn: '2026-11-01', cycle: 'monthly' }),
+    });
+    expect(periodRes.status).toBe(201);
+    const period = (await periodRes.json()) as { id: string };
+
+    for (const targetPurposeId of [smallerId, largerId]) {
+      const allocRes = await fetch(
+        `/api/v1/planning/periods/${period.id}/allocations`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            requestId: crypto.randomUUID(),
+            fromPurposeId: null,
+            toPurposeId: targetPurposeId,
+            amountVnd: 500_000,
+          }),
+        },
+      );
+      expect(allocRes.status).toBe(200);
+    }
+
+    // Place a future-dated plan (effective 2026-12-01 > today 2026-11-23) directly on user.budgetPlan (as seedStore does),
+    // preferring largerId over smallerId.
+    const emptyBucket = (
+      server.store as unknown as {
+        bucket: (id: string) => {
+          budgetPlan: {
+            effectiveFrom: string;
+            cadence: string;
+            items: {
+              targetId: string;
+              targetType: string;
+              amount: number;
+              priority: number;
+              auto: boolean;
+            }[];
+          } | null;
+        };
+      }
+    ).bucket(SEED_IDS.emptyUserId);
+    emptyBucket.budgetPlan = {
+      effectiveFrom: '2026-12-01',
+      cadence: 'month',
+      items: [
+        {
+          targetId: largerId,
+          targetType: 'purpose',
+          amount: 500_000,
+          priority: 0,
+          auto: true,
+        },
+        {
+          targetId: smallerId,
+          targetType: 'purpose',
+          amount: 500_000,
+          priority: 1,
+          auto: true,
+        },
+      ],
+    };
+
+    // Archiving archiveWallet (500k) leaves 500k total -> future plan is NOT effective today,
+    // so rebalanceAfterArchive must ignore it and preserve smallerId (ID tie-break), releasing largerId.
+    const archiveRes = await fetch(
+      `/api/v1/ledger/source-wallets/${archiveWallet.id}/archive`,
+      { method: 'POST', headers },
+    );
+    expect(archiveRes.status).toBe(200);
+
+    const summary = (await (
+      await fetch(`/api/v1/planning/periods/${period.id}`, { headers })
+    ).json()) as { lines: { purposeId: string; remainingVnd: number }[] };
+    expect(
+      summary.lines.find(
+        /** Finds budget line for smaller ID purpose. @param line Budget line. @returns Match flag. */ (
+          line,
+        ) => line.purposeId === smallerId,
+      )?.remainingVnd,
+    ).toBe(500_000);
+    expect(
+      summary.lines.find(
+        /** Finds budget line for larger ID purpose. @param line Budget line. @returns Match flag. */ (
+          line,
+        ) => line.purposeId === largerId,
+      )?.remainingVnd,
+    ).toBe(0);
+
+    // Restore XePay wallet: when account exists in store.xepayAccounts, updates balance and clears reconciliation immediately.
+    const xeAccount = await createXePayAccount(token, {
+      institution: 'techcumbank',
+      name: 'TCB Restore Test',
+      openingBalanceVnd: 1_200_000,
+    });
+    const linkedRes = await fetch('/api/v1/xepay/links', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        accountId: xeAccount.id,
+        name: 'Ví XePay Khôi Phục',
+      }),
+    });
+    expect(linkedRes.status).toBe(200);
+    const linkedWallet = (await linkedRes.json()) as { id: string };
+
+    expect(
+      (
+        await fetch(
+          `/api/v1/ledger/source-wallets/${linkedWallet.id}/archive`,
+          { method: 'POST', headers },
+        )
+      ).status,
+    ).toBe(200);
+
+    // Mutate external XePay balance while archived to confirm restore syncs the latest balance.
+    const storedAccount = (
+      server.store as unknown as {
+        xepayAccounts: Map<string, { balanceVnd: number }>;
+      }
+    ).xepayAccounts.get(xeAccount.id);
+    expect(storedAccount).toBeDefined();
+    storedAccount!.balanceVnd = 1_450_000;
+
+    const restoreXePayRes = await fetch(
+      `/api/v1/ledger/source-wallets/${linkedWallet.id}/restore`,
+      { method: 'POST', headers, body: JSON.stringify({}) },
+    );
+    expect(restoreXePayRes.status).toBe(200);
+    const restoredXePay = (await restoreXePayRes.json()) as {
+      balanceVnd: number;
+      awaitingReconciliation: boolean;
+      excludeBalanceUntil: string | null;
+    };
+    expect(restoredXePay).toMatchObject({
+      balanceVnd: 1_450_000,
+      awaitingReconciliation: false,
+      excludeBalanceUntil: null,
+    });
+
+    // When the XePay account is missing from store.xepayAccounts, restore keeps reconciliation lock & excludeBalanceUntil.
+    expect(
+      (
+        await fetch(
+          `/api/v1/ledger/source-wallets/${linkedWallet.id}/archive`,
+          { method: 'POST', headers },
+        )
+      ).status,
+    ).toBe(200);
+    (
+      server.store as unknown as { xepayAccounts: Map<string, unknown> }
+    ).xepayAccounts.delete(xeAccount.id);
+
+    const restoreMissingXePayRes = await fetch(
+      `/api/v1/ledger/source-wallets/${linkedWallet.id}/restore`,
+      { method: 'POST', headers, body: JSON.stringify({}) },
+    );
+    expect(restoreMissingXePayRes.status).toBe(200);
+    const restoredMissingXePay = (await restoreMissingXePayRes.json()) as {
+      awaitingReconciliation: boolean;
+      excludeBalanceUntil: string | null;
+    };
+    expect(restoredMissingXePay.awaitingReconciliation).toBe(true);
+    expect(restoredMissingXePay.excludeBalanceUntil).toBeTruthy();
+    expect(keepWallet.id).toBeTruthy();
+  });
+
+  it('Issue #161: editing recurring schedule firstDueOn never duplicates a confirmed or pending occurrence in the same cycle', /** Verifies Issue #161 against the Mock API over HTTP. @returns Promise resolved after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const login = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      guest,
+    );
+    let snap = login.snapshot;
+    const token = snap.token;
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createSource',
+        id: crypto.randomUUID(),
+        name: 'Tiền mặt 161',
+        openingBalance: 1_000_000,
+        sourceType: 'cash',
+      },
+      snap,
+    );
+    const cashSource = snap.ledger!.sources[0]!;
+    snap = await gateway.dispatchFinance(
+      {
+        type: 'createPurpose',
+        id: crypto.randomUUID(),
+        name: 'Chi tiêu 161',
+        kind: 'expense',
+        color: '#d9691f',
+      },
+      snap,
+    );
+    const purpose = snap.ledger!.purposes[0]!;
+
+    const confirmedScheduleId = crypto.randomUUID();
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: confirmedScheduleId,
+          name: 'Lịch đã xác nhận',
+          kind: 'expense',
+          amount: 100_000,
+          sourceId: cashSource.id,
+          targetType: 'purpose',
+          targetId: purpose.id,
+          startDate: '2026-11-23',
+          nextDueDate: '2026-11-23',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    const confirmedOcc = snap.ledger!.occurrences.find(
+      /** Finds today occurrence for confirmed schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.name === 'Lịch đã xác nhận' && o.dueDate === '2026-11-23',
+    )!;
+    const resolvedConfirmedScheduleId = confirmedOcc.scheduleId;
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'recordOccurrence',
+        occurrenceId: confirmedOcc.id,
+        transaction: {
+          type: 'recordExpense',
+          operationId: crypto.randomUUID(),
+          sourceId: cashSource.id,
+          purposeId: purpose.id,
+          amount: 100_000,
+          date: '2026-11-23',
+          note: 'Đã trả kỳ hiện tại',
+        },
+      },
+      snap,
+    );
+
+    /** Updates schedule firstDueOn via PUT and returns pending occurrences + nextDueOn.
+     * @param id Schedule ID.
+     * @param name Schedule name.
+     * @param firstDueOn New firstDueOn ISO date.
+     * @returns Pending occurrences and updated nextDueOn.
+     */
+    async function editFirstDueOn(
+      id: string,
+      name: string,
+      firstDueOn: string,
+    ) {
+      const putRes = await fetch(`/api/v1/recurring/schedules/${id}`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name,
+          expectedAmountVnd: 100_000,
+          isExpense: true,
+          sourceWalletId: cashSource.id,
+          purposeWalletId: purpose.id,
+          frequency: 'monthly',
+          interval: 1,
+          firstDueOn,
+        }),
+      });
+      expect(putRes.status).toBe(204);
+      const occsRes = await fetch('/api/v1/recurring/occurrences', {
+        headers: authHeaders,
+      });
+      const occs = (await occsRes.json()) as Array<{
+        scheduleId: string;
+        dueOn: string;
+        transactionId: string | null;
+        isSkipped: boolean;
+      }>;
+      const schedsRes = await fetch('/api/v1/recurring/schedules', {
+        headers: authHeaders,
+      });
+      const scheds = (await schedsRes.json()) as Array<{
+        id: string;
+        nextDueOn: string;
+      }>;
+      return {
+        pending: occs.filter(
+          /** Filters pending occurrences for target schedule. @param o Occurrence. @returns Match flag. */ (
+            o,
+          ) =>
+            o.scheduleId === id &&
+            o.transactionId === null &&
+            o.isSkipped === false,
+        ),
+        nextDueOn: scheds.find(
+          /** Finds target schedule. @param s Schedule. @returns Match flag. */ (
+            s,
+          ) => s.id === id,
+        )!.nextDueOn,
+      };
+    }
+
+    const afterForward = await editFirstDueOn(
+      resolvedConfirmedScheduleId,
+      'Lịch đã xác nhận',
+      '2026-11-24',
+    );
+    expect(afterForward.pending).toHaveLength(0);
+    expect(afterForward.nextDueOn).toBe('2026-12-24');
+
+    const afterBackward = await editFirstDueOn(
+      resolvedConfirmedScheduleId,
+      'Lịch đã xác nhận',
+      '2026-11-22',
+    );
+    expect(afterBackward.pending).toHaveLength(0);
+    expect(afterBackward.nextDueOn).toBe('2026-12-22');
+
+    const pendingScheduleId = crypto.randomUUID();
+    snap = await gateway.dispatchRecurring(
+      {
+        type: 'saveSchedule',
+        schedule: {
+          id: pendingScheduleId,
+          name: 'Lịch đang chờ',
+          kind: 'expense',
+          amount: 100_000,
+          sourceId: cashSource.id,
+          targetType: 'purpose',
+          targetId: purpose.id,
+          startDate: '2026-11-23',
+          nextDueDate: '2026-11-23',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      },
+      snap,
+    );
+    const resolvedPendingScheduleId = snap.ledger!.occurrences.find(
+      /** Finds today occurrence for pending schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.name === 'Lịch đang chờ' && o.dueDate === '2026-11-23',
+    )!.scheduleId;
+
+    await editFirstDueOn(
+      resolvedPendingScheduleId,
+      'Lịch đang chờ',
+      '2026-11-24',
+    );
+    const afterConsecutive = await editFirstDueOn(
+      resolvedPendingScheduleId,
+      'Lịch đang chờ',
+      '2026-11-25',
+    );
+    expect(afterConsecutive.pending).toHaveLength(1);
+    expect(afterConsecutive.pending[0]!.dueOn).toBe('2026-11-23');
+    expect(afterConsecutive.nextDueOn).toBe('2026-12-25');
   });
 });

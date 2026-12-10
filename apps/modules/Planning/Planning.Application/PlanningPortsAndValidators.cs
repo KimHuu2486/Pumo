@@ -18,6 +18,8 @@ public interface IPlanningStore
     Task<List<PeriodSummary>> ListOpenPeriodsAsync(Guid userId, DateOnly today, CancellationToken ct);
     Task<PeriodSummary?> FindPeriodAsync(Guid userId, Guid periodId, CancellationToken ct);
 
+    /// <summary>Lists distinct allocated purpose identifiers across the supplied owned periods in one query.</summary>
+    Task<List<(Guid PeriodId, Guid PurposeId)>> ListAllocationPurposeIdsByPeriodsAsync(IReadOnlyCollection<Guid> periodIds, CancellationToken ct);
     Task<List<AllocationSummary>> ListAllocationsAsync(Guid periodId, CancellationToken ct);
     Task<List<AutomaticGrantSummary>> ListAutomaticGrantsAsync(Guid periodId, CancellationToken ct);
     Task<List<PeriodAllocationsBundle>> ListPeriodBundlesAsync(Guid userId, CancellationToken ct);
@@ -34,6 +36,8 @@ public interface IPlanningStore
     Task<GoalMovement?> FindGoalMovementByRequestAsync(Guid goalId, Guid requestId, CancellationToken ct);
     /// <summary>Sums signed savings movements in the given interval, excluding the automatic grant's request.</summary>
     Task<decimal> SumGoalMovementsAsync(Guid goalId, DateTimeOffset fromInclusive, DateTimeOffset untilExclusive, Guid excludedRequestId, CancellationToken ct);
+    /// <summary>Sums current direct top-ups for the goal's eligible ledger expense entries.</summary>
+    Task<decimal> SumGoalExpenseTopupsAsync(Guid goalId, IReadOnlyList<Guid> transactionIds, CancellationToken ct);
     Task AddGoalMovementAsync(GoalMovement movement, CancellationToken ct);
     Task<GoalExpense?> FindGoalExpenseByTransactionAsync(Guid transactionId, CancellationToken ct);
     Task<GoalExpense?> FindGoalExpenseAsync(Guid goalId, Guid transactionId, CancellationToken ct);

@@ -114,6 +114,10 @@ namespace Pumo.Notifications.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TargetType", "UserId")
+                        .HasDatabaseName("ix_notifications_active_target_owners")
+                        .HasFilter("\"ConditionActive\"");
+
                     b.HasIndex("UserId", "CreatedAt");
 
                     b.HasIndex("UserId", "DeduplicationKey")

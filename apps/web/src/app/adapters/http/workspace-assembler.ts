@@ -8,19 +8,86 @@ import {
 } from '../../models/index';
 import {
   fetchAllLedgerEntries,
+  LEDGER_RECENT_ENTRIES_CAP,
   fetchPurposeWallets,
   fetchSourceWallets,
 } from './ledger-api';
 import { fetchNotifications } from './notifications-api';
 import {
   fetchBudgetPlan,
+  fetchBudgetSummary,
   fetchGoals,
   fetchPeriodBundles,
   fetchPeriods,
+  toTruncatedPeriodBundle,
+  type ApiPeriodDto,
 } from './planning-api';
 import { fetchOccurrences, fetchSchedules } from './recurring-api';
 
 const DEFAULT_GOAL_COLOR = '#00583B';
+
+/** Adds whole calendar months to a YYYY-MM-DD anchor date, clamping short month ends.
+ * @param anchorDate Base date in YYYY-MM-DD format.
+ * @param months Whole months to add.
+ * @returns Clamped date in YYYY-MM-DD format.
+ */
+function addCalendarMonths(anchorDate: string, months: number): string {
+  const year = Number(anchorDate.slice(0, 4));
+  const month = Number(anchorDate.slice(5, 7)) - 1;
+  const day = Number(anchorDate.slice(8, 10));
+  const target = new Date(Date.UTC(year, month + months, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
+/** Builds an anchored fallback period when an effective budget plan exists without an opened period for today.
+ * @param base Default empty-ledger period template.
+ * @param plan Active budget plan whose effectiveFrom is on or before today.
+ * @param periods Persisted budget periods returned by Planning API.
+ * @param today Current business date in YYYY-MM-DD format.
+ * @returns Fallback period whose range matches BudgetPlanProcessor.
+ */
+function buildAnchoredFallbackPeriod(
+  base: LedgerState['period'],
+  plan: NonNullable<LedgerState['budgetPlan']>,
+  periods: ApiPeriodDto[],
+  today: string,
+): LedgerState['period'] {
+  const anchor = plan.effectiveFrom;
+  let offset =
+    plan.cadence === 'week'
+      ? Math.floor((Date.parse(today) - Date.parse(anchor)) / (7 * 86400000))
+      : (Number(today.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+        Number(today.slice(5, 7)) -
+        Number(anchor.slice(5, 7));
+  if (plan.cadence === 'month' && addCalendarMonths(anchor, offset) > today) {
+    offset -= 1;
+  }
+  let startOn =
+    plan.cadence === 'week'
+      ? addCalendarDays(anchor, offset * 7)
+      : addCalendarMonths(anchor, offset);
+  let endOnExclusive =
+    plan.cadence === 'week'
+      ? addCalendarDays(anchor, (offset + 1) * 7)
+      : addCalendarMonths(anchor, offset + 1);
+  for (const existing of periods) {
+    if (existing.endOnExclusive <= today && existing.endOnExclusive > startOn) {
+      startOn = existing.endOnExclusive;
+    }
+    if (existing.startOn > today && existing.startOn < endOnExclusive) {
+      endOnExclusive = existing.startOn;
+    }
+  }
+  return {
+    ...base,
+    start: startOn,
+    end: addCalendarDays(endOnExclusive, -1),
+  };
+}
 
 /** Formats local time.
  * @param isoTimestamp ISO-8601 date and time.
@@ -60,7 +127,8 @@ export async function loadAssembledLedger(
   const [
     sources,
     purposes,
-    entries,
+    recentEntries,
+    pendingEntries,
     goals,
     periods,
     periodBundles,
@@ -72,6 +140,7 @@ export async function loadAssembledLedger(
     fetchSourceWallets(token),
     fetchPurposeWallets(token),
     fetchAllLedgerEntries(token),
+    fetchAllLedgerEntries(token, false),
     fetchGoals(token),
     fetchPeriods(token),
     fetchPeriodBundles(token),
@@ -80,6 +149,34 @@ export async function loadAssembledLedger(
     fetchOccurrences(token),
     fetchNotifications(token),
   ]);
+
+  state.hitEntryCap = recentEntries.length >= LEDGER_RECENT_ENTRIES_CAP;
+  let oldestLoadedDate: string | undefined;
+  if (state.hitEntryCap) {
+    for (const entry of recentEntries) {
+      const day = formatLocalTime(entry.occurredAt).slice(0, 10);
+      if (!oldestLoadedDate || day < oldestLoadedDate) {
+        oldestLoadedDate = day;
+      }
+    }
+    state.oldestLoadedDate = oldestLoadedDate;
+  }
+  state.periodBundles = [];
+
+  // R2-WEB-02 (#136): union both queries by ID before projecting balances and history.
+  const entries = [
+    ...new Map(
+      [...pendingEntries, ...recentEntries].map(
+        /** Indexes an entry by its stable ID. @param entry API ledger entry. @returns ID and entry pair. */
+        (entry) => [entry.id, entry] as const,
+      ),
+    ).values(),
+  ].sort(
+    /** Orders the merged history newest first. @param a First entry. @param b Second entry. @returns Sort order. */
+    (a, b) =>
+      Date.parse(b.occurredAt) - Date.parse(a.occurredAt) ||
+      b.id.localeCompare(a.id),
+  );
 
   state.transactions = entries.map(
     /** Transforms one element for the caller. @param entry Ledger entry. @param index Zero-based position in the input array. @returns Transformed element. */ (
@@ -133,7 +230,9 @@ export async function loadAssembledLedger(
       sourceType: source.sourceType,
       color: source.color,
       icon: source.icon,
-      linkedBalance: source.provider ? source.balanceVnd : undefined,
+      linkedBalance: source.provider
+        ? (source.confirmedBalanceVnd ?? source.balanceVnd)
+        : undefined,
       awaitingReconciliation: source.awaitingReconciliation,
       balanceConfirmedAt: source.balanceConfirmedAt
         ? formatLocalTime(source.balanceConfirmedAt)
@@ -274,23 +373,36 @@ export async function loadAssembledLedger(
       period,
     ) => ({
       id: period.id,
+      persisted: true,
       start: period.startOn,
       end: new Date(Date.parse(period.endOnExclusive) - 86400000)
         .toISOString()
         .slice(0, 10),
-      processed: true,
+      // R2-WEB-09 (#136): PeriodSummary has no processing flag; grants prove execution, including zero grants.
+      processed: periodBundles.some(
+        /** Finds evidence of automatic processing for this period. @param bundle Period allocation bundle. @returns Whether automatic grants exist. */
+        (bundle) =>
+          bundle.periodId === period.id && bundle.automaticGrants.length > 0,
+      ),
       closed: period.endOnExclusive <= today,
     }),
   );
 
   const fallbackPeriod =
-    state.budgetPlan?.cadence === 'week'
-      ? {
-          ...state.period,
-          start: startOfCalendarWeek(today),
-          end: addCalendarDays(startOfCalendarWeek(today), 6),
-        }
-      : state.period;
+    state.budgetPlan && state.budgetPlan.effectiveFrom <= today
+      ? buildAnchoredFallbackPeriod(
+          state.period,
+          state.budgetPlan,
+          periods,
+          today,
+        )
+      : state.budgetPlan?.cadence === 'week'
+        ? {
+            ...state.period,
+            start: startOfCalendarWeek(today),
+            end: addCalendarDays(startOfCalendarWeek(today), 6),
+          }
+        : state.period;
 
   state.period =
     mappedPeriods.find(
@@ -307,6 +419,35 @@ export async function loadAssembledLedger(
   )
     ? mappedPeriods
     : [...mappedPeriods, state.period];
+
+  const currentPersistedPeriod = periods.find(
+    /** Finds the persisted open period covering today. @param period Persisted API period. @returns Whether today falls inside the period. */ (
+      period,
+    ) => period.startOn <= today && today < period.endOnExclusive,
+  );
+  if (
+    state.hitEntryCap &&
+    currentPersistedPeriod &&
+    oldestLoadedDate &&
+    currentPersistedPeriod.startOn <= oldestLoadedDate
+  ) {
+    const currentMappedPeriod = mappedPeriods.find(
+      /** Matches the mapped period for the persisted current period. @param period Mapped period. @returns Match flag. */ (
+        period,
+      ) => period.id === currentPersistedPeriod.id,
+    );
+    const summary = await fetchBudgetSummary(token, currentPersistedPeriod.id);
+    state.periodBundles = [
+      toTruncatedPeriodBundle(
+        summary,
+        state.transactions,
+        currentMappedPeriod ?? {
+          start: currentPersistedPeriod.startOn,
+          end: addCalendarDays(currentPersistedPeriod.endOnExclusive, -1),
+        },
+      ),
+    ];
+  }
 
   state.schedules = schedules.map(
     /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (

@@ -54,6 +54,7 @@ export function createEmptyUserBucket() {
     purposeWallets: [],
     entries: [],
     budgetPlan: null,
+    upcomingBudgetPlan: null,
     periods: [],
     allocations: [],
     automaticGrants: [],
@@ -69,6 +70,26 @@ export function createEmptyUserBucket() {
     idempotency: new Map(),
     dailyManualCounts: new Map(),
   };
+}
+
+/** Cancels pending or sending email deliveries matching one notification ID or a set of IDs.
+ * @param user Owner mock state bucket.
+ * @param notificationIds Single notification UUID or Set of notification UUIDs.
+ * @returns Nothing.
+ */
+export function cancelPendingDeliveries(user, notificationIds) {
+  const isSet = notificationIds instanceof Set;
+  for (const delivery of user.emailDeliveries) {
+    const matched = isSet
+      ? notificationIds.has(delivery.notificationId)
+      : delivery.notificationId === notificationIds;
+    if (
+      matched &&
+      (delivery.status === 'pending' || delivery.status === 'sending')
+    ) {
+      delivery.status = 'cancelled';
+    }
+  }
 }
 
 /** Creates and initializes the mock API state container.
@@ -89,6 +110,10 @@ export function createMockStore(
     otpChallenges: [],
     knownDevices: new Map(),
     modHistory: [],
+    userActivities: [],
+    modAlerts: [],
+    googleClientId: null,
+    googleTokens: new Map(),
     users: new Map(),
     xepayAccounts: new Map(),
     xepayMovements: new Map(),
@@ -149,15 +174,7 @@ export function createMockStore(
               item.conditionActive
             ) {
               item.conditionActive = false;
-              for (const delivery of user.emailDeliveries) {
-                if (
-                  delivery.notificationId === item.id &&
-                  (delivery.status === 'pending' ||
-                    delivery.status === 'sending')
-                ) {
-                  delivery.status = 'cancelled';
-                }
-              }
+              cancelPendingDeliveries(user, item.id);
             }
           }
         } else if (spec.targetType === 'unclassified') {
@@ -169,15 +186,7 @@ export function createMockStore(
               item.conditionActive
             ) {
               item.conditionActive = false;
-              for (const delivery of user.emailDeliveries) {
-                if (
-                  delivery.notificationId === item.id &&
-                  (delivery.status === 'pending' ||
-                    delivery.status === 'sending')
-                ) {
-                  delivery.status = 'cancelled';
-                }
-              }
+              cancelPendingDeliveries(user, item.id);
             }
           }
         }
@@ -197,14 +206,7 @@ export function createMockStore(
         notice.message = spec.message;
         notice.conditionActive = nextActive;
         if (!nextActive && wasActive) {
-          for (const delivery of user.emailDeliveries) {
-            if (
-              delivery.notificationId === notice.id &&
-              (delivery.status === 'pending' || delivery.status === 'sending')
-            ) {
-              delivery.status = 'cancelled';
-            }
-          }
+          cancelPendingDeliveries(user, notice.id);
         } else if (!wasActive && nextActive) {
           // THUC-BUG-01: Re-arming a resolved notification refreshes createdAt, clears readAt, floats it newest-first, and re-delivers email if enabled.
           notice.createdAt = nowIso;
@@ -273,25 +275,26 @@ export function createMockStore(
      * @param userId Target account UUID.
      * @param targetType Notification targetType.
      * @param targetId Optional target UUID.
+     * @param deduplicationKey Optional exact notification key to avoid resolving unrelated conditions.
      * @returns Nothing.
      */
-    resolveNotifications(userId, targetType, targetId = null) {
+    resolveNotifications(
+      userId,
+      targetType,
+      targetId = null,
+      deduplicationKey = null,
+    ) {
       const user = store.bucket(userId);
       for (const notice of user.notifications) {
         if (
           notice.targetType === targetType &&
+          (deduplicationKey === null ||
+            notice.deduplicationKey === deduplicationKey) &&
           (targetId === null || notice.targetId === targetId) &&
           notice.conditionActive
         ) {
           notice.conditionActive = false;
-          for (const delivery of user.emailDeliveries) {
-            if (
-              delivery.notificationId === notice.id &&
-              (delivery.status === 'pending' || delivery.status === 'sending')
-            ) {
-              delivery.status = 'cancelled';
-            }
-          }
+          cancelPendingDeliveries(user, notice.id);
         }
       }
     },
@@ -350,6 +353,10 @@ export function createMockStore(
       store.otpChallenges.length = 0;
       store.knownDevices.clear();
       store.modHistory.length = 0;
+      store.userActivities.length = 0;
+      store.modAlerts.length = 0;
+      store.googleClientId = null;
+      store.googleTokens.clear();
       store.users.clear();
       store.xepayAccounts.clear();
       store.xepayMovements.clear();
@@ -387,9 +394,26 @@ export function computeConfirmedBalance(store, userId) {
     ) {
       continue;
     }
-    total += wallet.balanceVnd;
+    total += confirmedWalletBalance(wallet);
   }
   return total;
+}
+
+/** Projects confirmed delta funds without counting unconfirmed income or unpaid imported expenses.
+ * @param wallet Source wallet with optional SePay reconciliation baseline.
+ * @returns Confirmed spendable balance in VND.
+ */
+function confirmedWalletBalance(wallet) {
+  return wallet.provider?.toLowerCase() === 'sepay' &&
+    (wallet.requiresManualDeltaConfirmation || wallet.awaitingReconciliation)
+    ? Math.max(
+        0,
+        Math.min(
+          wallet.balanceVnd,
+          wallet.confirmedBaselineVnd ?? wallet.balanceVnd,
+        ) - (wallet.unappliedExpenseVnd ?? 0),
+      )
+    : wallet.balanceVnd;
 }
 
 /** Computes total reserved funds held across active savings goals.
@@ -516,7 +540,13 @@ export function evaluateFinancialNotifications(store, userId) {
       conditionActive: true,
     });
   } else {
-    store.resolveNotifications(userId, 'budget-period', period.id);
+    // R2-MOCK-01 (#136): resolving funds-shortfall must preserve allocation-shortfall.
+    store.resolveNotifications(
+      userId,
+      'budget-period',
+      period.id,
+      `funds-shortfall:${period.id}`,
+    );
   }
 
   for (const line of summary.lines) {
@@ -524,10 +554,28 @@ export function evaluateFinancialNotifications(store, userId) {
       /** Finds purpose wallet by ID. @param item Purpose record. @returns Match flag. */
       (item) => item.id === line.purposeId,
     );
-    if (!purpose || line.allocatedVnd <= 0) {
-      continue;
+    if (!purpose) continue;
+    // R2-MOCK-01 (#136): suspended wallets cannot keep budget threshold alerts active.
+    const ratio =
+      purpose.isActive && line.allocatedVnd > 0
+        ? line.spentVnd / line.allocatedVnd
+        : 0;
+    if (ratio < 1) {
+      store.resolveNotifications(
+        userId,
+        'purpose',
+        purpose.id,
+        `budget-exceeded:${period.id}:${purpose.id}`,
+      );
     }
-    const ratio = line.spentVnd / line.allocatedVnd;
+    if (ratio < 0.8 || ratio >= 1) {
+      store.resolveNotifications(
+        userId,
+        'purpose',
+        purpose.id,
+        `budget-near:${period.id}:${purpose.id}`,
+      );
+    }
     if (ratio >= 1) {
       store.publishNotification(userId, {
         kind: 'budget-exceeded',
@@ -548,8 +596,6 @@ export function evaluateFinancialNotifications(store, userId) {
         targetId: purpose.id,
         conditionActive: true,
       });
-    } else {
-      store.resolveNotifications(userId, 'purpose', purpose.id);
     }
   }
 }
@@ -580,6 +626,7 @@ export function toWalletSummary(wallet) {
     id: wallet.id,
     name: wallet.name,
     balanceVnd: wallet.balanceVnd,
+    confirmedBalanceVnd: confirmedWalletBalance(wallet),
     provider: wallet.provider,
     awaitingReconciliation: wallet.awaitingReconciliation,
     providerAccountId: wallet.providerAccountId,

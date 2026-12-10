@@ -1043,6 +1043,7 @@ it('unlink preserves the confirmed balance, totals and imported rows', /** Verif
   expect(result.transactions).toEqual(state.transactions);
 });
 
+// BUG-17 (#118), TC-079: existing CHG-08 appearance regression coverage.
 it('allows editing overspent goal appearance when targetVnd is unchanged and aligns 500/100/10^15 limits', /** Verifies BUG-17 / CHG-08 (#118): an unchanged target never blocks appearance edits of an overspent goal. @returns No value. */ () => {
   let ledger = createLedger(createDemoFixture());
   ledger = applyFinance(ledger, {
@@ -1209,4 +1210,532 @@ it('assigns next unused data palette color when creating purpose or goal without
   )!;
   expect(created.color).toBe(expectedColor);
   expect(created.color).not.toBe('#24a57f');
+});
+
+it('retains existing paused purpose rules in saveBudgetPlan while rejecting newly added paused or deleted purposes and closed goals', /** Verifies R2-WEB-03a (#136) plan-saving rules for paused, deleted and closed targets. @returns Nothing. */ () => {
+  let state = createLedger(createDemoFixture());
+  state = applyFinance(state, {
+    type: 'createPurpose',
+    id: 'purpose-paused-new',
+    name: 'Tạm ngưng mới',
+    kind: 'expense',
+  });
+  state = applyFinance(state, {
+    type: 'createPurpose',
+    id: 'purpose-deleted-old',
+    name: 'Đã xóa',
+    kind: 'expense',
+  });
+  state = applyFinance(state, {
+    type: 'createGoal',
+    id: 'goal-closed-plan',
+    name: 'Mục tiêu đóng',
+    target: 500000,
+  });
+  const initialPlan = {
+    cadence: 'month' as const,
+    effectiveFrom: '2026-12-01',
+    items: [
+      {
+        targetId: 'purpose-food',
+        targetType: 'purpose' as const,
+        amount: 300000,
+        priority: 0,
+        auto: true,
+      },
+      {
+        targetId: 'purpose-deleted-old',
+        targetType: 'purpose' as const,
+        amount: 100000,
+        priority: 1,
+        auto: false,
+      },
+    ],
+  };
+  state = applyFinance(state, { type: 'saveBudgetPlan', plan: initialPlan });
+  state = applyFinance(state, {
+    type: 'updatePurpose',
+    purposeId: 'purpose-food',
+    active: false,
+  });
+  state = applyFinance(state, {
+    type: 'updatePurpose',
+    purposeId: 'purpose-paused-new',
+    active: false,
+  });
+  state = applyFinance(state, {
+    type: 'archiveWallet',
+    walletId: 'purpose-deleted-old',
+  });
+  state = applyFinance(state, {
+    type: 'cancelGoal',
+    goalId: 'goal-closed-plan',
+  });
+
+  // Saving an edited plan that retains the previously included paused purpose succeeds.
+  const updated = applyFinance(state, {
+    type: 'saveBudgetPlan',
+    plan: {
+      cadence: 'month',
+      effectiveFrom: '2026-12-01',
+      items: [
+        {
+          targetId: 'purpose-food',
+          targetType: 'purpose',
+          amount: 300000,
+          priority: 0,
+          auto: false,
+        },
+      ],
+    },
+  });
+  expect(updated.budgetPlan?.items).toHaveLength(1);
+  expect(updated.budgetPlan?.items[0]?.targetId).toBe('purpose-food');
+
+  // Adding a newly paused purpose not already in the plan must fail.
+  expect(
+    /** Attempts to add a paused purpose that is not in the existing plan. @returns Rejected result. */ () =>
+      applyFinance(updated, {
+        type: 'saveBudgetPlan',
+        plan: {
+          cadence: 'month',
+          effectiveFrom: '2026-12-01',
+          items: [
+            {
+              targetId: 'purpose-food',
+              targetType: 'purpose',
+              amount: 300000,
+              priority: 0,
+              auto: false,
+            },
+            {
+              targetId: 'purpose-paused-new',
+              targetType: 'purpose',
+              amount: 50000,
+              priority: 1,
+              auto: false,
+            },
+          ],
+        },
+      }),
+  ).toThrow('Mục đích không phù hợp');
+
+  // Retaining a deleted purpose must still fail.
+  expect(
+    /** Attempts to retain an immediately deleted purpose in the plan. @returns Rejected result. */ () =>
+      applyFinance(state, {
+        type: 'saveBudgetPlan',
+        plan: {
+          cadence: 'month',
+          effectiveFrom: '2026-12-01',
+          items: [
+            {
+              targetId: 'purpose-deleted-old',
+              targetType: 'purpose',
+              amount: 100000,
+              priority: 0,
+              auto: false,
+            },
+          ],
+        },
+      }),
+  ).toThrow('Mục đích không phù hợp');
+
+  // Adding a closed goal must still fail.
+  expect(
+    /** Attempts to save a closed goal into the plan. @returns Rejected result. */ () =>
+      applyFinance(updated, {
+        type: 'saveBudgetPlan',
+        plan: {
+          cadence: 'month',
+          effectiveFrom: '2026-12-01',
+          items: [
+            {
+              targetId: 'goal-closed-plan',
+              targetType: 'goal',
+              amount: 100000,
+              priority: 0,
+              auto: false,
+            },
+          ],
+        },
+      }),
+  ).toThrow('Mục tiêu đã đóng');
+});
+
+describe('issue #146 B3 and B5 sandbox finance rules', /** Groups unit tests for B3 manual over-funding and B5 lifecycle/allocation parity. @returns No value. */ () => {
+  it('allows manual fundGoal above target when unallocated funds suffice and rejects exceeding unallocated (B3)', /** Verifies FR-3-06 manual over-funding while preserving unallocated balance guard. @returns No value. */ () => {
+    let state = createLedger(createDemoFixture());
+    state = applyFinance(state, {
+      type: 'createGoal',
+      id: 'goal-overfund',
+      name: 'Quỹ vượt mốc',
+      target: 300_000,
+    });
+    const availableBefore = getLedgerSummary(state).unallocated;
+    expect(availableBefore).toBeGreaterThan(500_000);
+
+    // Manual deposit exceeding target (500k > 300k target) succeeds while available funds suffice.
+    state = applyFinance(state, {
+      type: 'fundGoal',
+      goalId: 'goal-overfund',
+      amount: 500_000,
+    });
+    const goal = state.goals.find(
+      /** Matches over-funded goal. @param item Goal record. @returns Match flag. */ (
+        item,
+      ) => item.id === 'goal-overfund',
+    )!;
+    expect(goal.held).toBe(500_000);
+    expect(getLedgerSummary(state).unallocated).toBe(availableBefore - 500_000);
+
+    // Depositing more than remaining unallocated money still fails.
+    const remainingUnallocated = getLedgerSummary(state).unallocated;
+    expect(
+      /** Attempts to fund more than available unallocated funds. @returns Rejected result. */ () =>
+        applyFinance(state, {
+          type: 'fundGoal',
+          goalId: 'goal-overfund',
+          amount: remainingUnallocated + 1,
+        }),
+    ).toThrow();
+  });
+
+  it('clears goal targets on schedules and future pending occurrences when completing or cancelling a goal (B5.3)', /** Verifies completeGoal and cancelGoal clear schedule targets and future pending occurrence targets while preserving due/overdue pending ones. @returns No value. */ () => {
+    for (const closeType of ['completeGoal', 'cancelGoal'] as const) {
+      let state = createLedger(createDemoFixture());
+      state = applyFinance(state, {
+        type: 'createGoal',
+        id: 'goal-close-rec',
+        name: 'Mục tiêu định kỳ',
+        target: 400_000,
+      });
+      state = {
+        ...state,
+        schedules: [
+          {
+            id: 'sched-goal-1',
+            name: 'Mua sắm mục tiêu',
+            kind: 'expense',
+            amount: 100_000,
+            sourceId: state.sources[0]!.id,
+            targetType: 'goal',
+            targetId: 'goal-close-rec',
+            startDate: '2026-11-05',
+            nextDueDate: '2026-11-20',
+            unit: 'month',
+            interval: 1,
+            status: 'active',
+          },
+        ],
+        occurrences: [
+          {
+            id: 'occ-overdue',
+            scheduleId: 'sched-goal-1',
+            dueDate: '2026-11-05',
+            name: 'Mua sắm mục tiêu',
+            kind: 'expense',
+            amount: 100_000,
+            sourceId: state.sources[0]!.id,
+            targetType: 'goal',
+            targetId: 'goal-close-rec',
+            status: 'pending',
+          },
+          {
+            id: 'occ-future',
+            scheduleId: 'sched-goal-1',
+            dueDate: '2026-11-20',
+            name: 'Mua sắm mục tiêu',
+            kind: 'expense',
+            amount: 100_000,
+            sourceId: state.sources[0]!.id,
+            targetType: 'goal',
+            targetId: 'goal-close-rec',
+            status: 'pending',
+          },
+        ],
+      };
+
+      const closed = applyFinance(state, {
+        type: closeType,
+        goalId: 'goal-close-rec',
+      });
+      expect(closed.schedules[0]?.targetType).toBe('none');
+      expect(closed.schedules[0]?.targetId).toBeUndefined();
+      const futureOcc = closed.occurrences.find(
+        /** Finds future pending occurrence. @param o Occurrence. @returns Match flag. */ (
+          o,
+        ) => o.id === 'occ-future',
+      );
+      expect(futureOcc?.targetType).toBe('none');
+      expect(futureOcc?.targetId).toBeUndefined();
+      expect(
+        closed.occurrences.find(
+          /** Finds overdue pending occurrence. @param o Occurrence. @returns Match flag. */ (
+            o,
+          ) => o.id === 'occ-overdue',
+        ),
+      ).toMatchObject({
+        targetType: 'goal',
+        targetId: 'goal-close-rec',
+      });
+    }
+  });
+
+  it('clears sourceId on both overdue and future pending occurrences when archiving a source wallet (B5.4)', /** Verifies archiveWallet clears sourceId regardless of occurrence dueDate. @returns No value. */ () => {
+    let state = createLedger(createDemoFixture());
+    const sourceId = state.sources[0]!.id;
+    state = {
+      ...state,
+      schedules: [
+        {
+          id: 'sched-src-1',
+          name: 'Tiền mạng',
+          kind: 'expense',
+          amount: 50_000,
+          sourceId,
+          targetType: 'none',
+          startDate: '2026-11-01',
+          nextDueDate: '2026-12-01',
+          unit: 'month',
+          interval: 1,
+          status: 'active',
+        },
+      ],
+      occurrences: [
+        {
+          id: 'occ-src-overdue',
+          scheduleId: 'sched-src-1',
+          dueDate: '2026-11-01',
+          name: 'Tiền mạng',
+          kind: 'expense',
+          amount: 50_000,
+          sourceId,
+          targetType: 'none',
+          status: 'pending',
+        },
+        {
+          id: 'occ-src-future',
+          scheduleId: 'sched-src-1',
+          dueDate: '2026-11-25',
+          name: 'Tiền mạng',
+          kind: 'expense',
+          amount: 50_000,
+          sourceId,
+          targetType: 'none',
+          status: 'pending',
+        },
+      ],
+    };
+
+    const archived = applyFinance(state, {
+      type: 'archiveWallet',
+      walletId: sourceId,
+    });
+    expect(archived.occurrences[0]?.sourceId).toBe('');
+    expect(archived.occurrences[1]?.sourceId).toBe('');
+  });
+
+  it('includes uncoveredSpent and stops lower-priority automatic grants after a shortfall in allocatePeriod (B5.5)', /** Verifies allocatePeriod matches BudgetPlanProcessor uncoveredSpent and exhausted-cascade semantics. @returns No value. */ () => {
+    let state = createLedger(createDemoFixture());
+    // Clear existing allocations and transactions so we control exact balances and early-period spending.
+    const foodId = state.purposes[0]!.id;
+    const secondPurposeId = state.purposes[1]!.id;
+    const cashId = state.sources[0]!.id;
+    state = {
+      ...state,
+      sources: [
+        {
+          ...state.sources[0]!,
+          id: cashId,
+          openingBalance: 1_000_000,
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx-early-dec',
+          amount: 300_000,
+          type: 'expense',
+          sourceId: cashId,
+          purposeId: foodId,
+          occurredAt: '2026-12-01T08:00:00+07:00',
+          note: 'Chi sớm đầu kỳ',
+          sequence: 1,
+          internal: false,
+          origin: 'manual',
+          classification: 'confirmed',
+        },
+      ],
+      allocations: [],
+      goals: [],
+      legacyReservedGoalAmount: 0,
+      reservedGoalAmount: 0,
+      budgetPlan: {
+        cadence: 'month',
+        effectiveFrom: '2026-12-01',
+        items: [
+          {
+            targetId: foodId,
+            targetType: 'purpose',
+            amount: 1_200_000,
+            priority: 0,
+            auto: true,
+          },
+          {
+            targetId: secondPurposeId,
+            targetType: 'purpose',
+            amount: 200_000,
+            priority: 1,
+            auto: true,
+          },
+        ],
+      },
+    };
+
+    // Assets = 1,000,000 - 300,000 = 700,000; uncoveredSpent for foodId = 300,000.
+    // Fundable for foodId = 700,000 + 300,000 = 1,000,000 (< 1,200,000 planned) -> granted = 1,000,000, exhausted = true!
+    // Lower priority secondPurposeId receives 0 (stopped by exhausted).
+    const nowSpy = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.parse('2026-12-02T10:00:00+07:00'));
+    let processed: ReturnType<typeof applyFinance>;
+    try {
+      processed = applyFinance(
+        { ...state, demoNow: '2026-12-02T10:00:00+07:00' },
+        { type: 'processDuePeriods' },
+      );
+    } finally {
+      nowSpy.mockRestore();
+    }
+    const decPeriod = processed.period;
+    const decAuto = processed.allocations.filter(
+      /** Selects automatic grants in December period. @param item Allocation row. @returns Match flag. */ (
+        item,
+      ) => item.periodId === decPeriod.id && item.kind === 'auto',
+    );
+    expect(
+      decAuto.find(
+        /** Matches food purpose auto grant. @param item Allocation row. @returns Match flag. */ (
+          item,
+        ) => item.purposeId === foodId,
+      ),
+    ).toMatchObject({
+      planned: 1_200_000,
+      actual: 1_000_000,
+      missing: 200_000,
+    });
+    expect(
+      decAuto.find(
+        /** Matches lower-priority purpose auto grant. @param item Allocation row. @returns Match flag. */ (
+          item,
+        ) => item.purposeId === secondPurposeId,
+      ),
+    ).toMatchObject({
+      planned: 200_000,
+      actual: 0,
+      missing: 200_000,
+    });
+  });
+
+  it('sets awaitingReconciliation and excludeBalanceUntil when restoring a linked wallet (B5.6)', /** Verifies restoreWallet marks linked wallets awaitingReconciliation matching .NET WalletService. @returns No value. */ () => {
+    let state = createLedger(createDemoFixture());
+    state = applyFinance(state, {
+      type: 'linkSource',
+      id: 'src-linked-restore',
+      name: 'Ví liên kết',
+      linkedAccountId: 'ext-restore-1',
+      balance: 200_000,
+      provider: 'sepay',
+    });
+    state = applyFinance(state, {
+      type: 'archiveWallet',
+      walletId: 'src-linked-restore',
+    });
+    const restored = applyFinance(state, {
+      type: 'restoreWallet',
+      walletId: 'src-linked-restore',
+    });
+    const wallet = restored.sources.find(
+      /** Matches restored linked source. @param item Source wallet. @returns Match flag. */ (
+        item,
+      ) => item.id === 'src-linked-restore',
+    )!;
+    expect(wallet.status).toBe('active');
+    expect(wallet.awaitingReconciliation).toBe(true);
+    expect(wallet.excludeBalanceUntil).toBeTruthy();
+  });
+});
+
+it('accepts API note 500, name 100 and initial linked balance 10^15 but rejects each next value', /** Protects BUG-17 API-mode boundaries without changing sandbox limits. @returns Completion of boundary assertions. */ async () => {
+  vi.resetModules();
+  vi.doMock(
+    '../data/api-client',
+    /** Enables the API validation contract. @returns API client exports with API mode enabled. */ async () => {
+      const actual =
+        await vi.importActual<typeof import('../data/api-client')>(
+          '../data/api-client',
+        );
+      return { ...actual, apiMode: true };
+    },
+  );
+  try {
+    const { applyFinance: apiFinance } = await import('./phase2-finance');
+    const { parseInitialLinkBalance } =
+      await import('../../features/wallets/wallet-helpers');
+    const base = createPhase2Ledger();
+    const named = apiFinance(base, {
+      type: 'createSource',
+      id: 'boundary-wallet',
+      name: 'N'.repeat(100),
+      openingBalance: 0,
+      sourceType: 'cash',
+    });
+    expect(named.sources.at(-1)?.name).toHaveLength(100);
+    expect(
+      /** Rejects an overlong name. @returns Candidate ledger. */ () =>
+        apiFinance(base, {
+          type: 'createSource',
+          id: 'too-long',
+          name: 'N'.repeat(101),
+          openingBalance: 0,
+          sourceType: 'cash',
+        }),
+    ).toThrow();
+    const noted = apiFinance(base, {
+      type: 'recordIncome',
+      sourceId: base.sources[0]!.id,
+      amount: 1,
+      date: '2026-11-11',
+      note: 'N'.repeat(500),
+    });
+    expect(noted.transactions.at(-1)?.note).toHaveLength(500);
+    expect(
+      /** Rejects an overlong note. @returns Candidate ledger. */ () =>
+        apiFinance(base, {
+          type: 'recordIncome',
+          sourceId: base.sources[0]!.id,
+          amount: 1,
+          date: '2026-11-11',
+          note: 'N'.repeat(501),
+        }),
+    ).toThrow();
+    expect(parseInitialLinkBalance('1.000.000.000.000.000')).toBe(10 ** 15);
+    expect(parseInitialLinkBalance('1000000000000001')).toBeNull();
+    expect(parseInitialLinkBalance('0')).toBe(0);
+    expect(parseInitialLinkBalance('-1')).toBeNull();
+    expect(parseInitialLinkBalance('1.5')).toBeNull();
+    const linked = apiFinance(base, {
+      type: 'linkSource',
+      id: 'boundary-bank',
+      name: 'Bank',
+      linkedAccountId: 'boundary-account',
+      balance: 10 ** 15,
+      provider: 'sepay',
+    });
+    expect(getLedgerSourceBalance(linked, 'boundary-bank')).toBe(10 ** 15);
+    // Initial link balance ceiling is enforced by parseInitialLinkBalance at the form boundary.
+  } finally {
+    vi.doUnmock('../data/api-client');
+    vi.resetModules();
+  }
 });

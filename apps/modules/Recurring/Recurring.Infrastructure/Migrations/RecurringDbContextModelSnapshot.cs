@@ -73,6 +73,10 @@ namespace Pumo.Recurring.Migrations
 
                     b.HasIndex("UserId", "DueOn");
 
+                    b.HasIndex("DueOn", "ScheduleId", "UserId")
+                        .HasDatabaseName("ix_occurrences_pending_due")
+                        .HasFilter("NOT \"IsSkipped\" AND \"TransactionId\" IS NULL");
+
                     b.ToTable("occurrences", "recurring");
                 });
 

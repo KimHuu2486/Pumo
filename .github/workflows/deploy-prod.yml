@@ -21,7 +21,6 @@ concurrency:
 jobs:
   verify:
     name: Run CI quality gates
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'web-only' }}
     uses: ./.github/workflows/ci.yml
 
   api-prod:
@@ -79,6 +78,8 @@ jobs:
           push: true
           tags: |
             ${{ steps.meta.outputs.image }}:${{ github.sha }}
+          build-args: |
+            BUILD_COMMIT=${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
@@ -119,12 +120,13 @@ jobs:
       - name: Smoke check API readiness (/health/ready)
         env:
           PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
           READY_URL="${PROD_API_BASE_URL%/}/health/ready"
-          echo "Checking readiness at ${READY_URL} (up to 150s)..."
+          echo "Checking readiness at ${READY_URL} for commit ${TARGET_SHA} (up to 150s)..."
           for attempt in $(seq 1 30); do
             STATUS=$(curl --silent --show-error --output /tmp/health-ready.json --write-out '%{http_code}' --max-time 10 "${READY_URL}" || echo "000")
-            if [ "$STATUS" = "200" ]; then
+            if [ "$STATUS" = "200" ] && python3 -c 'import json,sys; d=json.load(open("/tmp/health-ready.json")); sys.exit(0 if d.get("status")=="ok" and d.get("commit")==sys.argv[1] else 1)' "$TARGET_SHA"; then
               echo "API readiness check passed (HTTP 200): $(cat /tmp/health-ready.json)"
               exit 0
             fi
@@ -166,7 +168,7 @@ jobs:
     if: >-
       ${{
         always() && !cancelled() &&
-        (needs.verify.result == 'success' || (inputs.target == 'web-only' && needs.verify.result == 'skipped')) &&
+        needs.verify.result == 'success' &&
         (needs.api-prod.result == 'success' || (inputs.target == 'web-only' && needs.api-prod.result == 'skipped'))
       }}
     runs-on: ubuntu-latest

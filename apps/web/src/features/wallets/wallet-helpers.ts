@@ -1,6 +1,9 @@
 /** Purpose: Provide pure formatting, query parsing and provider mapping helpers for wallet workflows. */
 import type { ApiXePayAccountDto } from '../../app/adapters/http/ledger-api';
-import type { LedgerSource } from '../../app/models/index';
+import type {
+  FinancialSnapshot as PrototypeState,
+  LedgerSource,
+} from '../../app/models/index';
 import type { Dialog, LinkAccountOption } from './wallet-types';
 
 /** Handles failure message for the current view.
@@ -99,6 +102,20 @@ export function walletIcon(icon: string): string {
     target: 'target',
   };
   return names[icon] ?? 'wallet';
+}
+
+/** Select active manual source wallets eligible for user-entered transactions. @param state Workspace snapshot. @returns Eligible manual sources. */
+export function getAvailableManualSources<T extends PrototypeState>(
+  state: T,
+): T['sources'] {
+  return state.sources.filter(
+    /** Keep active manual sources. @param source Source wallet. @returns Eligibility flag. */ (
+      source,
+    ) =>
+      source.active &&
+      (!('status' in source) || source.status === 'active') &&
+      (!('mode' in source) || source.mode === 'manual'),
+  ) as T['sources'];
 }
 
 /** Handles transaction id from query for the current view.

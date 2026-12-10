@@ -139,6 +139,10 @@ namespace Pumo.Ledger.Migrations
 
                     b.HasIndex("UserId", "OccurredAt", "Id");
 
+                    b.HasIndex(new[] { "UserId", "OccurredAt", "Id" }, "ix_transactions_unclassified_active")
+                        .HasDatabaseName("ix_transactions_unclassified_active")
+                        .HasFilter(" NOT \"IsDeleted\" AND NOT \"IsClassified\" ");
+
                     b.ToTable("transactions", "ledger", t =>
                         {
                             t.HasCheckConstraint("valid_entry", " \"AmountVnd\" > 0 AND (\"IsExpense\" OR \"PurposeWalletId\" IS NULL) ");

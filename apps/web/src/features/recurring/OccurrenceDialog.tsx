@@ -90,12 +90,30 @@ export function OccurrenceDialog({
       item,
     ) => item.id === occurrence.transactionId,
   );
+  const activeSourceIds = new Set(
+    ledger.sources
+      .filter(
+        /** Selects active source wallets allowed for occurrence confirmation.
+         * @param source Source wallet.
+         * @returns Whether the source wallet is active.
+         */
+        (source) => source.status === 'active',
+      )
+      .map(
+        /** Extracts the active source wallet ID.
+         * @param source Active source wallet.
+         * @returns Source wallet ID.
+         */
+        (source) => source.id,
+      ),
+  );
   const eligibleCandidates = ledger.transactions.filter(
     /** List compatible or pending actual rows; suggested purpose is advisory while required goal is enforced. @param tx Transaction. @returns Eligible flag. */ (
       tx,
     ) =>
       !tx.internal &&
       tx.type === occurrence.kind &&
+      activeSourceIds.has(tx.sourceId) &&
       !ledger.occurrences.some(
         /** Exclude already-linked transactions. @param item Occurrence. @returns Linked flag. */ (
           item,

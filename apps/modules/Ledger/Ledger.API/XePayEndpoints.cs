@@ -21,7 +21,8 @@ public static class XePayEndpoints
     {
         var routes = app.MapGroup("/api/v1/xepay")
             .WithTags("XePay")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+            .RequireRateLimiting("authenticated-api");
 
         routes.AddEndpointFilter(async (context, next) =>
         {

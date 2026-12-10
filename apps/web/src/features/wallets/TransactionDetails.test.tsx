@@ -15,6 +15,18 @@ const mockState = vi.hoisted(
 );
 
 vi.mock(
+  '../../app/use-workspace',
+  /** Supplies wallet workspace services for route-driven dialogs. @returns Workspace hook mock. */ () => ({
+    /** Provides inert services for read and classify dialogs. @returns Mock workspace services. */
+    useWorkspace: () => ({
+      token: 'jwt-test',
+      reload: vi.fn(),
+      refreshAfterWrite: vi.fn(),
+    }),
+  }),
+);
+
+vi.mock(
   '../../app/data/api-client',
   /** Mocks apiMode while forwarding remaining exports. @returns Mock api-client module. */ async () => {
     const actual = await vi.importActual<
@@ -58,6 +70,83 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
       vi.restoreAllMocks();
     },
   );
+
+  it('opens classification from a pending deep link and keeps confirmed and history links read-only', /** Verifies R2-WEB-02 (#136) selects the actionable modal only for pending-section unclassified entries. @returns Promise settling after assertions. */ async () => {
+    const { WalletManager } = await import('./WalletManager');
+    const ledger = createPhase2Ledger();
+    const transaction: LedgerTransaction = {
+      ...ledger.transactions[0]!,
+      id: 'pending-link',
+      classification: 'pending',
+      origin: 'sync',
+      internal: false,
+    };
+    ledger.transactions = [transaction];
+    const query = new URLSearchParams({ transactionId: transaction.id });
+    act(
+      /** Follows the overview link to the pending queue. @returns No value. */ () =>
+        root.render(
+          <WalletManager
+            ledger={ledger}
+            dispatch={vi.fn()}
+            section="pending"
+            query={query}
+          />,
+        ),
+    );
+    expect(container.querySelector('dialog form')).not.toBeNull();
+    expect(container.querySelector('dialog')?.textContent).toContain(
+      'Phân loại',
+    );
+    const archivedLedger: LedgerState = {
+      ...ledger,
+      sources: ledger.sources.map(
+        /** Marks the transaction source wallet as archived. @param item Source wallet. @returns Updated source wallet. */ (
+          item,
+        ) =>
+          item.id === transaction.sourceId
+            ? { ...item, status: 'archived', active: false }
+            : item,
+      ),
+    };
+    act(
+      /** Opens a pending entry whose source wallet is archived. @returns No value. */ () =>
+        root.render(
+          <WalletManager
+            ledger={archivedLedger}
+            dispatch={vi.fn()}
+            section="pending"
+            query={query}
+          />,
+        ),
+    );
+    expect(container.querySelector('dialog form')).toBeNull();
+    act(
+      /** Opens the same entry from history. @returns No value. */ () =>
+        root.render(
+          <WalletManager
+            ledger={ledger}
+            dispatch={vi.fn()}
+            section="transactions"
+            query={query}
+          />,
+        ),
+    );
+    expect(container.querySelector('dialog form')).toBeNull();
+    transaction.classification = 'confirmed';
+    act(
+      /** Opens a confirmed entry from a stale pending link. @returns No value. */ () =>
+        root.render(
+          <WalletManager
+            ledger={ledger}
+            dispatch={vi.fn()}
+            section="pending"
+            query={query}
+          />,
+        ),
+    );
+    expect(container.querySelector('dialog form')).toBeNull();
+  });
 
   it('renders accurate purpose/source labels for confirmed income and archived wallets while hiding edit link on closed-goal and internal transfer entries', /** Verifies all WEB-BUG-07 label and edit-link rules across API and Sandbox modes. @returns Promise settling after assertions. */ async () => {
     const base = createPhase2Ledger();
@@ -160,6 +249,7 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
     expect(container.textContent).toContain('Ví lưu trữ cũ');
     expect(container.textContent).not.toContain('Ví đã xóa');
 
+    // BUG-12 (#118), TC-062/TC-082: closed-goal expenses remain read-only.
     // Closed-goal expense in API mode -> hides "Sửa hoặc xóa"
     act(
       /** Renders closed-goal expense in API mode. @returns No value. */ () => {

@@ -72,6 +72,11 @@ public sealed class Account
             return false;
         }
 
+        if (IsLockedOutAt(now))
+        {
+            return false;
+        }
+
         if (LockoutUntil.HasValue && LockoutUntil.Value <= now)
         {
             FailedLoginAttempts = 0;
@@ -154,13 +159,16 @@ public sealed class Otp
     public int Attempts { get; private set; }
     public bool Consumed { get; private set; }
 
-    public bool IsUsableAt(DateTimeOffset now) => !Consumed && ExpiresAt > now;
+    public bool DeliveryPending { get; set; }
+
+    public bool IsUsableAt(DateTimeOffset now) =>
+        !Consumed && !DeliveryPending && ExpiresAt > now;
 
     public void RecordFailedAttempt()
     {
-        if (!Consumed)
+        if (!Consumed && ++Attempts >= 3)
         {
-            Consumed = ++Attempts >= 3;
+            Consume();
         }
     }
 
@@ -168,6 +176,7 @@ public sealed class Otp
     {
         Consumed = true;
         PendingPasswordHash = null;
+        PendingName = null;
     }
 }
 

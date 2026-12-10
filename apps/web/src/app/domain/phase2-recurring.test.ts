@@ -581,4 +581,358 @@ describe('WEB-BUG-05 occurrence reconciliation rules', /** Groups domain tests f
       'newest-other',
     ]);
   });
+
+  it('keeps today occurrence when resuming a same-day schedule and drops future occurrences when unconfirming or reconciling on paused/deleted schedules', /** Verifies Issue #151 Sandbox recurring parity fixes. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    const today = '2026-11-11';
+    let state = applyRecurring(base, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-same-day',
+        name: 'Cà phê sáng',
+        kind: 'expense',
+        amount: 35_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: today,
+        nextDueDate: today,
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    state = applyRecurring(state, {
+      type: 'pauseSchedule',
+      scheduleId: 'sched-same-day',
+    });
+    // Clear existing occurrence while paused to prove resumeSchedule generates today's occurrence
+    state = {
+      ...state,
+      occurrences: state.occurrences.filter(
+        /** Removes occurrences for sched-same-day. @param o Occurrence. @returns Keep flag. */ (
+          o,
+        ) => o.scheduleId !== 'sched-same-day',
+      ),
+    };
+    state = applyRecurring(state, {
+      type: 'resumeSchedule',
+      scheduleId: 'sched-same-day',
+    });
+    const resumedSched = state.schedules.find(
+      /** Finds resumed schedule. @param s Schedule. @returns Match flag. */ (
+        s,
+      ) => s.id === 'sched-same-day',
+    );
+    expect(resumedSched?.nextDueDate).toBe('2026-12-11');
+    expect(
+      state.occurrences.some(
+        /** Checks today occurrence exists. @param o Occurrence. @returns Match flag. */ (
+          o,
+        ) => o.scheduleId === 'sched-same-day' && o.dueDate === today,
+      ),
+    ).toBe(true);
+
+    // Future occurrence confirmed before pause -> unconfirm drops future occurrence and pulls nextDueDate back
+    const futureDate = '2026-11-14';
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-future-pause',
+        name: 'Internet tương lai',
+        kind: 'expense',
+        amount: 200_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: futureDate,
+        nextDueDate: futureDate,
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    const futureOcc = state.occurrences.find(
+      /** Finds future occurrence. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-future-pause',
+    )!;
+    state = applyRecurring(state, {
+      type: 'recordOccurrence',
+      occurrenceId: futureOcc.id,
+      transaction: {
+        operationId: 'op-future-pause',
+        type: 'recordExpense',
+        amount: 200_000,
+        sourceId: 'source-cash',
+        purposeId: 'purpose-food',
+        date: today,
+        note: 'Trả trước',
+      },
+    });
+    state = applyRecurring(state, {
+      type: 'pauseSchedule',
+      scheduleId: 'sched-future-pause',
+    });
+    state = applyRecurring(state, {
+      type: 'unconfirmOccurrence',
+      occurrenceId: futureOcc.id,
+    });
+    expect(
+      state.occurrences.some(
+        /** Checks future occurrence was removed. @param o Occurrence. @returns Match flag. */ (
+          o,
+        ) => o.id === futureOcc.id,
+      ),
+    ).toBe(false);
+    expect(
+      state.schedules.find(
+        /** Finds paused schedule. @param s Schedule. @returns Match flag. */ (
+          s,
+        ) => s.id === 'sched-future-pause',
+      )?.nextDueDate,
+    ).toBe(futureDate);
+  });
+
+  it('resolves due notifications for retained today occurrences when deleted while keeping paused active', /** Verifies BUG-NEW-03 in Sandbox recurring state. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    const today = base.demoNow.slice(0, 10);
+    let state = applyRecurring(base, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-pause-today',
+        name: 'Tạm dừng hôm nay',
+        kind: 'expense',
+        amount: 50_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: today,
+        nextDueDate: today,
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-delete-today',
+        name: 'Xóa hôm nay',
+        kind: 'expense',
+        amount: 50_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: today,
+        nextDueDate: today,
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    const pauseOcc = state.occurrences.find(
+      /** Finds occurrence on paused schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-pause-today',
+    )!;
+    const deleteOcc = state.occurrences.find(
+      /** Finds occurrence on deleted schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-delete-today',
+    )!;
+
+    state = applyRecurring(state, {
+      type: 'pauseSchedule',
+      scheduleId: 'sched-pause-today',
+    });
+    state = applyRecurring(state, {
+      type: 'deleteSchedule',
+      scheduleId: 'sched-delete-today',
+    });
+
+    expect(
+      state.notifications.find(
+        /** Finds notification for paused today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.referenceId === pauseOcc.id,
+      )?.conditionActive,
+    ).toBe(true);
+    expect(
+      state.notifications.find(
+        /** Finds notification for deleted today occurrence. @param n Notification. @returns Match flag. */ (
+          n,
+        ) => n.referenceId === deleteOcc.id,
+      )?.conditionActive,
+    ).toBe(false);
+  });
+
+  it('Issue #161: editing schedule startDate in Sandbox never duplicates a confirmed or pending cycle', /** Verifies Issue #161 in Sandbox recurring state. @returns No value. */ () => {
+    const base = seedPlanning(createLedger(createDemoFixture()));
+    let state = applyRecurring(base, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-161-confirmed',
+        name: 'Lịch đã xác nhận',
+        kind: 'expense',
+        amount: 100_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: '2026-11-11',
+        nextDueDate: '2026-11-11',
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    const confirmedOcc = state.occurrences.find(
+      /** Finds today occurrence for confirmed schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-161-confirmed' && o.dueDate === '2026-11-11',
+    )!;
+    state = applyRecurring(state, {
+      type: 'recordOccurrence',
+      occurrenceId: confirmedOcc.id,
+      transaction: {
+        type: 'recordExpense',
+        sourceId: 'source-cash',
+        purposeId: 'purpose-food',
+        amount: 100_000,
+        date: '2026-11-11',
+        note: 'Đã trả kỳ hiện tại',
+        operationId: 'op-161-confirm',
+      },
+    });
+
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-161-confirmed',
+        name: 'Lịch đã xác nhận',
+        kind: 'expense',
+        amount: 100_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: '2026-11-12',
+        nextDueDate: '2026-11-12',
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    expect(
+      state.occurrences.filter(
+        /** Filters pending occurrences for confirmed schedule. @param o Occurrence. @returns Match flag. */ (
+          o,
+        ) => o.scheduleId === 'sched-161-confirmed' && o.status === 'pending',
+      ),
+    ).toHaveLength(0);
+    expect(
+      state.schedules.find(
+        /** Finds confirmed schedule. @param s Schedule. @returns Match flag. */ (
+          s,
+        ) => s.id === 'sched-161-confirmed',
+      )?.nextDueDate,
+    ).toBe('2026-12-12');
+
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-161-confirmed',
+        name: 'Lịch đã xác nhận',
+        kind: 'expense',
+        amount: 100_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: '2026-11-10',
+        nextDueDate: '2026-11-10',
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    expect(
+      state.occurrences.filter(
+        /** Filters pending occurrences for confirmed schedule. @param o Occurrence. @returns Match flag. */ (
+          o,
+        ) => o.scheduleId === 'sched-161-confirmed' && o.status === 'pending',
+      ),
+    ).toHaveLength(0);
+    expect(
+      state.schedules.find(
+        /** Finds confirmed schedule. @param s Schedule. @returns Match flag. */ (
+          s,
+        ) => s.id === 'sched-161-confirmed',
+      )?.nextDueDate,
+    ).toBe('2026-12-10');
+
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-161-pending',
+        name: 'Lịch đang chờ',
+        kind: 'expense',
+        amount: 100_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: '2026-11-11',
+        nextDueDate: '2026-11-11',
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-161-pending',
+        name: 'Lịch đang chờ',
+        kind: 'expense',
+        amount: 100_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: '2026-11-12',
+        nextDueDate: '2026-11-12',
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    state = applyRecurring(state, {
+      type: 'saveSchedule',
+      schedule: {
+        id: 'sched-161-pending',
+        name: 'Lịch đang chờ',
+        kind: 'expense',
+        amount: 100_000,
+        sourceId: 'source-cash',
+        targetType: 'purpose',
+        targetId: 'purpose-food',
+        startDate: '2026-11-13',
+        nextDueDate: '2026-11-13',
+        status: 'active',
+        unit: 'month',
+        interval: 1,
+      },
+    });
+    const pendingOccs = state.occurrences.filter(
+      /** Filters pending occurrences for pending schedule. @param o Occurrence. @returns Match flag. */ (
+        o,
+      ) => o.scheduleId === 'sched-161-pending' && o.status === 'pending',
+    );
+    expect(pendingOccs).toHaveLength(1);
+    expect(pendingOccs[0]!.dueDate).toBe('2026-11-11');
+    expect(
+      state.schedules.find(
+        /** Finds pending schedule. @param s Schedule. @returns Match flag. */ (
+          s,
+        ) => s.id === 'sched-161-pending',
+      )?.nextDueDate,
+    ).toBe('2026-12-13');
+  });
 });
