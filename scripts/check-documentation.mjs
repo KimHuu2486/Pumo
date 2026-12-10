@@ -10,6 +10,7 @@ const excluded = new Set([
   'references',
   'prompt',
   '.work',
+  'modernize',
   '.git',
   'test-results',
   'playwright-report',

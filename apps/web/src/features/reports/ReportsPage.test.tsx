@@ -332,4 +332,41 @@ describe('ReportsPage and API getLedgerBudget (B2)', /** Groups tests for B2 rep
       1_900_000,
     );
   });
+
+  it('defaults the report range to the Vietnamese date at 01:30 UTC+7 while the UTC date is still the previous day', /** Verifies the default period end follows the business date, so the server report covers 2026-11-24 and not only 2026-11-23. @returns Promise settling after assertions. */ async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-23T18:30:00Z'));
+    try {
+      fetchLedgerReportMock.mockResolvedValue([]);
+      const ledger = buildCappedLedger();
+      const clearSession = vi.fn(
+        /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+          undefined,
+      );
+
+      await act(
+        /** Renders the page without a query so it uses its default range. @returns Promise settling after render. */ async () => {
+          root.render(
+            <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+              <ReportsPage
+                state={ledger}
+                query={new URLSearchParams('')}
+                phase2
+              />
+            </WorkspaceContext>,
+          );
+          await Promise.resolve();
+          await Promise.resolve();
+        },
+      );
+
+      expect(fetchLedgerReportMock).toHaveBeenCalledWith(
+        'jwt-reports-page',
+        ledger.period.start,
+        '2026-11-25',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
