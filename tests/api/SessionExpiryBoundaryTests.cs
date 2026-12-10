@@ -1,8 +1,9 @@
-// Purpose: Verify session and OTP expiry boundaries over HTTP using a fake clock (NFR-01, TC-001, TC-028).
+// Purpose: Verify session and OTP expiry boundaries over HTTP using a fake clock (NFR-01, TC-001, TC-014, TC-028).
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,11 +12,40 @@ using Xunit;
 
 namespace Pumo.Api.Tests;
 
-/// <summary>Boundary tests for session lifetime (Mod 24h, User 30d) and OTP lifetime (5 minutes).</summary>
+/// <summary>Boundary tests for session lifetime (Mod 24h, User 30d) and OTP lifetime/window over HTTP.</summary>
 public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
 {
     private const string Password = "PumoTest!2026";
     private static readonly DateTimeOffset Start = DateTimeOffset.Parse("2027-01-04T00:00:00Z");
+
+    private sealed class CapturingOtpEmailSender : IOtpEmailSender
+    {
+        public bool IsConfigured => true;
+        public string LastCode { get; private set; } = "";
+
+        public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default)
+        {
+            LastCode = issued.Code;
+            return Task.CompletedTask;
+        }
+    }
+
+    private WebApplicationFactory<Program> CreateClockFactory(FakeTimeProvider clock, IOtpEmailSender? otpSender = null) =>
+        CreateApiFactory(builder => builder.ConfigureTestServices(s =>
+        {
+            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
+            if (otpSender is not null)
+            {
+                s.Replace(ServiceDescriptor.Singleton<IOtpEmailSender>(otpSender));
+            }
+
+            s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, o =>
+            {
+                Assert.Equal(TimeSpan.Zero, o.TokenValidationParameters.ClockSkew);
+                o.TokenValidationParameters.LifetimeValidator = (_, expires, _, p) =>
+                    expires > clock.GetUtcNow().UtcDateTime - p.ClockSkew;
+            });
+        }));
 
     /// <summary>Verifies a User session works at +29d23h59m and is rejected at +30d.</summary>
     [PostgresFact]
@@ -23,12 +53,7 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
     {
         await RegisterVerifiedUserAsync("expiry-user@example.com", "Exp", Password);
         var clock = new FakeTimeProvider(Start);
-        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
-            s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
-                o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
-        }));
+        await using var factory = CreateClockFactory(clock);
         using var http = factory.CreateClient();
         await LoginApiClientAsync(http, "expiry-user@example.com", Password);
 
@@ -52,12 +77,7 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
         }
 
         var clock = new FakeTimeProvider(Start);
-        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
-            s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
-                o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
-        }));
+        await using var factory = CreateClockFactory(clock);
         using var http = factory.CreateClient();
         var login = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/identity/login",
             new { email = modEmail, password = Password, moderator = true });
@@ -71,17 +91,13 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
     }
 
-    /// <summary>Verifies an OTP is accepted at +4m59s and rejected at +5m00s.</summary>
+    /// <summary>Verifies an OTP requested over HTTP is accepted at +4m59s and rejected at +5m00s.</summary>
     [PostgresFact]
     public async Task Otp_ExpiresExactlyAfterFiveMinutes()
     {
         var clock = new FakeTimeProvider(Start);
-        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
-        {
-            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock));
-            s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
-                o => o.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > clock.GetUtcNow().UtcDateTime);
-        }));
+        var otp = new CapturingOtpEmailSender();
+        await using var factory = CreateClockFactory(clock, otp);
         using var http = factory.CreateClient();
         foreach (var (email, offset, expected) in new[]
                  {
@@ -89,53 +105,57 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
                      ("otp-late@example.com", TimeSpan.FromSeconds(300), HttpStatusCode.UnprocessableEntity)
                  })
         {
-            string code;
-            await using (var scope = factory.Services.CreateAsyncScope())
-            {
-                code = (await scope.ServiceProvider.GetRequiredService<VerificationService>()
-                    .RequestCodeAsync(email, "Otp", Password, false, default))!.Code;
-            }
+            using var request = await http.PostAsJsonAsync("/api/v1/identity/registration/request",
+                new { email, name = "Otp", password = Password });
+            Assert.Equal(HttpStatusCode.NoContent, request.StatusCode);
 
             clock.Advance(offset);
-            using var response = await http.PostAsJsonAsync("/api/v1/identity/registration/confirm", new { email, code });
-            Assert.Equal(expected, response.StatusCode);
+            using var confirm = await http.PostAsJsonAsync("/api/v1/identity/registration/confirm",
+                new { email, code = otp.LastCode });
+            Assert.Equal(expected, confirm.StatusCode);
+            if (expected == HttpStatusCode.UnprocessableEntity)
+            {
+                var problem = await confirm.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Mã xác thực sai hoặc hết hạn.", problem.GetProperty("detail").GetString());
+            }
         }
     }
 
-    /// <summary>Verifies the 15-minute sliding window allows 3 OTP requests, blocks the 4th, and frees a slot when the oldest leaves the window.</summary>
+    /// <summary>Verifies the 15-minute sliding window over HTTP allows 3 OTP requests, blocks the 4th, and frees a slot when the oldest leaves the window.</summary>
     [PostgresFact]
     public async Task OtpRequests_SlidingFifteenMinuteWindow_AllowsThreeThenFreesSlot()
     {
         const string email = "otp-window@example.com";
         var clock = new FakeTimeProvider(Start);
-        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
-            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock))));
+        var otp = new CapturingOtpEmailSender();
+        await using var factory = CreateClockFactory(clock, otp);
+        using var http = factory.CreateClient();
 
-        /// Requests one code in a fresh scope; a blocked request returns null or throws IdentityRuleException.
-        async Task<bool> RequestAsync()
+        // Sends one registration OTP HTTP request and validates either 204 NoContent or 422 rate-limit ProblemDetails.
+        async Task AssertOtpRequestAsync(HttpStatusCode expected)
         {
-            await using var scope = factory.Services.CreateAsyncScope();
-            try
+            using var response = await http.PostAsJsonAsync("/api/v1/identity/registration/request",
+                new { email, name = "Window", password = Password });
+            Assert.Equal(expected, response.StatusCode);
+            if (expected == HttpStatusCode.UnprocessableEntity)
             {
-                var challenge = await scope.ServiceProvider.GetRequiredService<VerificationService>()
-                    .RequestCodeAsync(email, "Window", Password, false, default);
-                return challenge is not null;
+                var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Đã đạt giới hạn gửi mã xác thực.", problem.GetProperty("detail").GetString());
             }
-            catch (IdentityRuleException) { return false; }
         }
 
-        Assert.True(await RequestAsync());
+        await AssertOtpRequestAsync(HttpStatusCode.NoContent);
         clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.True(await RequestAsync());
+        await AssertOtpRequestAsync(HttpStatusCode.NoContent);
         clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.True(await RequestAsync());
+        await AssertOtpRequestAsync(HttpStatusCode.NoContent);
         clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.False(await RequestAsync());
+        await AssertOtpRequestAsync(HttpStatusCode.UnprocessableEntity);
 
         // Oldest challenge was created at T+0; at T+14m59s it is still inside the window, at T+15m01s it has left.
         clock.Advance(TimeSpan.FromMinutes(11) + TimeSpan.FromSeconds(59));
-        Assert.False(await RequestAsync());
+        await AssertOtpRequestAsync(HttpStatusCode.UnprocessableEntity);
         clock.Advance(TimeSpan.FromSeconds(2));
-        Assert.True(await RequestAsync());
+        await AssertOtpRequestAsync(HttpStatusCode.NoContent);
     }
 }
