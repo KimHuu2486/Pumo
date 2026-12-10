@@ -205,35 +205,43 @@ export function filterLedgerTransactions(
   return state.transactions.filter(include).sort(order);
   /** Check all filters. @param tx Row. @returns Whether included. */
   function include(tx: LedgerTransaction): boolean {
-    const day = tx.occurredAt.slice(0, 10);
-    return (
-      day >= filter.from &&
-      day <= filter.to &&
-      (!filter.sourceId || tx.sourceId === filter.sourceId) &&
-      (!filter.purposeId ||
-        (filter.purposeId === 'pending'
-          ? tx.classification === 'pending'
-          : tx.purposeId === filter.purposeId ||
-            tx.goalId === filter.purposeId)) &&
-      (!filter.goalId || tx.goalId === filter.goalId) &&
-      (!filter.type ||
-        (filter.type === 'transfer'
-          ? tx.internal
-          : !tx.internal && tx.type === filter.type)) &&
-      (!filter.classification || tx.classification === filter.classification) &&
-      (filter.pending === undefined ||
-        (tx.classification === 'pending') === filter.pending) &&
-      (filter.internal === undefined || tx.internal === filter.internal) &&
-      (!filter.search ||
-        tx.note
-          .toLocaleLowerCase('vi')
-          .includes(filter.search.trim().toLocaleLowerCase('vi')))
-    );
+    return matchesLedgerTransaction(tx, filter, tx.occurredAt.slice(0, 10));
   }
   /** Sort descending chronology with stable tie break. @param a First row. @param b Second row. @returns Order. */
   function order(a: LedgerTransaction, b: LedgerTransaction): number {
     return b.occurredAt.localeCompare(a.occurredAt) || b.sequence - a.sequence;
   }
+}
+
+/** Matches ledger filters against an entry and its business day. @param tx Ledger entry. @param filter Requested filters. @param day Business date. @returns Whether included. */
+function matchesLedgerTransaction(
+  tx: LedgerTransaction,
+  filter: TransactionFilter & { pending?: boolean; internal?: boolean },
+  day: string,
+): boolean {
+  return (
+    day >= filter.from &&
+    day <= filter.to &&
+    (!filter.sourceId || tx.sourceId === filter.sourceId) &&
+    (!filter.purposeId ||
+      (filter.purposeId === 'pending'
+        ? tx.classification === 'pending'
+        : tx.purposeId === filter.purposeId ||
+          tx.goalId === filter.purposeId)) &&
+    (!filter.goalId || tx.goalId === filter.goalId) &&
+    (!filter.type ||
+      (filter.type === 'transfer'
+        ? tx.internal
+        : !tx.internal && tx.type === filter.type)) &&
+    (!filter.classification || tx.classification === filter.classification) &&
+    (filter.pending === undefined ||
+      (tx.classification === 'pending') === filter.pending) &&
+    (filter.internal === undefined || tx.internal === filter.internal) &&
+    (!filter.search ||
+      tx.note
+        .toLocaleLowerCase('vi')
+        .includes(filter.search.trim().toLocaleLowerCase('vi')))
+  );
 }
 /** Calculate reports, including pending and goal spending but excluding whole transfers. @param state Ledger. @param filter Inclusive date filters. @returns Totals, daily prefix sums and complete expense grouping. */
 export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
@@ -243,11 +251,16 @@ export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
     !Number.isFinite(Date.parse(filter.to))
   )
     throw new Error('Khoảng ngày không hợp lệ');
-  const transactions = filterLedgerTransactions(state, filter).filter(external);
-  /** Exclude internal money movement. @param tx Row. @returns Whether reportable. */
-  function external(tx: LedgerTransaction): boolean {
-    return !tx.internal;
+  const transactions: LedgerTransaction[] = [];
+  const daily = new Map<string, { income: number; expense: number }>();
+  const targets = new Map<string, { name: string; color: string }>();
+  for (const purpose of state.purposes) {
+    targets.set(purpose.id, {
+      name: purpose.status === 'deleted' ? 'Ví đã xóa' : purpose.name,
+      color: purpose.color,
+    });
   }
+  for (const goal of state.goals) targets.set(goal.id, goal);
   let income = 0;
   let expense = 0;
   const groups = new Map<
@@ -260,25 +273,24 @@ export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
       color: string;
     }
   >();
-  for (const tx of transactions) {
+  for (const tx of state.transactions) {
+    const day = tx.occurredAt.slice(0, 10);
+    if (tx.internal || !matchesLedgerTransaction(tx, filter, day)) continue;
+    transactions.push(tx);
+    const amounts = daily.get(day) ?? { income: 0, expense: 0 };
+    daily.set(day, amounts);
     if (tx.type === 'income') {
       income += tx.amount;
+      amounts.income += tx.amount;
       continue;
     }
     expense += tx.amount;
+    amounts.expense += tx.amount;
     const key = tx.goalId ?? (tx.purposeId || 'pending');
-    let name = 'Chưa phân loại';
-    let color = '#7a8695';
-    for (const purpose of state.purposes)
-      if (purpose.id === key) {
-        name = purpose.status === 'deleted' ? 'Ví đã xóa' : purpose.name;
-        color = purpose.color;
-      }
-    for (const goal of state.goals)
-      if (goal.id === key) {
-        name = goal.name;
-        color = goal.color;
-      }
+    const { name, color } = targets.get(key) ?? {
+      name: 'Chưa phân loại',
+      color: '#7a8695',
+    };
     const group = groups.get(key) ?? {
       purposeId: tx.purposeId || key,
       ...(tx.goalId ? { goalId: tx.goalId } : {}),
@@ -292,19 +304,12 @@ export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
   const intervals = [];
   let cumulativeIncome = 0;
   let cumulativeExpense = 0;
-  for (
-    let time = Date.parse(filter.from);
-    time <= Date.parse(filter.to);
-    time += 86400000
-  ) {
+  const toMs = Date.parse(filter.to);
+  for (let time = Date.parse(filter.from); time <= toMs; time += 86_400_000) {
     const day = new Date(time).toISOString().slice(0, 10);
-    let dailyIncome = 0;
-    let dailyExpense = 0;
-    for (const tx of transactions)
-      if (tx.occurredAt.slice(0, 10) === day) {
-        if (tx.type === 'income') dailyIncome += tx.amount;
-        else dailyExpense += tx.amount;
-      }
+    const amounts = daily.get(day);
+    const dailyIncome = amounts?.income ?? 0;
+    const dailyExpense = amounts?.expense ?? 0;
     cumulativeIncome += dailyIncome;
     cumulativeExpense += dailyExpense;
     intervals.push({

@@ -1,5 +1,5 @@
 /** Purpose: Render the redesigned financial overview centered on total assets, allocation strip, cashflow, budgets, recent transactions and Pumi quick-ask. */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import {
   budgetChip,
@@ -41,6 +41,7 @@ import { useCountUp } from '../../hooks/useCountUp';
 import { CashflowChart } from '../reports/CashflowChart';
 import { chartVariantFor } from '../reports/chart-scale';
 import { ReportRangeDialog } from '../reports/ReportRangeDialog';
+import { useServerReport } from '../reports/use-server-report';
 import { usePumiPanel } from '../pumi/pumi-panel-context';
 import { AllocationStrip } from './AllocationStrip';
 
@@ -202,22 +203,37 @@ export function OverviewPage({
     to = defaults.to;
     rangeError = 'Khoảng ngày không hợp lệ. Đang hiển thị kỳ mặc định.';
   }
-  const report = getReport(state, { from, to });
+  const report = useMemo(
+    /** Calculates daily chart data for the selected range. @returns Report snapshot. */
+    () => getReport(state, { from, to }),
+    [state, from, to],
+  );
+  const { activeGroups } = useServerReport(state, from, to);
+  let income = report.income;
+  let expense = report.expense;
+  if (activeGroups) {
+    income = 0;
+    expense = 0;
+    for (const group of activeGroups) {
+      if (group.isExpense) expense += group.totalVnd;
+      else income += group.totalVnd;
+    }
+  }
   const [rangeOpen, setRangeOpen] = useState(false);
 
   const animatedAssets = useCountUp(summary.assets, {
     from: intro ? 0 : undefined,
     durationMs: 800,
   });
-  const animatedIncome = useCountUp(report.income, {
+  const animatedIncome = useCountUp(income, {
     from: intro ? 0 : undefined,
     durationMs: 750,
   });
-  const animatedExpense = useCountUp(report.expense, {
+  const animatedExpense = useCountUp(expense, {
     from: intro ? 0 : undefined,
     durationMs: 750,
   });
-  const animatedNet = useCountUp(report.net, {
+  const animatedNet = useCountUp(income - expense, {
     from: intro ? 0 : undefined,
     durationMs: 750,
   });

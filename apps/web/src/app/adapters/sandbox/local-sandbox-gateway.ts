@@ -206,7 +206,10 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
      * @returns Result of the operation.
      */
     subscribeExternalChanges(
-      onExternalChange: (state: Phase2State | null) => void,
+      onExternalChange: (
+        state: Phase2State | null,
+        sessionSnapshot?: WorkspaceSnapshot,
+      ) => void,
       onError: (message: string) => void,
     ): () => void {
       /** Handles storage.
@@ -220,7 +223,22 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
             .then(
               /** Handles the resolved result. @param loaded Snapshot returned by the gateway. @returns Value for the next step. */ (
                 loaded,
-              ) => onExternalChange(loaded.state),
+              ) => {
+                const token = sessionStorage.getItem(PHASE2_SESSION_KEY);
+                if (token) {
+                  const snapshot = toSnapshot(
+                    loaded.state,
+                    token,
+                    loaded.legacyRaw,
+                  );
+                  if (!snapshot.account) {
+                    sessionStorage.removeItem(PHASE2_SESSION_KEY);
+                    onExternalChange(loaded.state, { ...snapshot, token: '' });
+                    return;
+                  }
+                }
+                onExternalChange(loaded.state);
+              },
             )
             .catch(
               /** Handles a rejected asynchronous operation. @param failure Error raised by the operation. @returns Recovery result, if any. */ (
