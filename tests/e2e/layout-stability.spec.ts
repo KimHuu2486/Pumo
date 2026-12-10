@@ -252,6 +252,13 @@ test('sub-tab navigation in Wallets and Planning keeps Tabs mounted and skips Vi
   await expect(page).toHaveURL(/#\/wallets\/transactions/);
   await walletTabs.getByRole('link', { name: /Chờ phân loại/ }).click();
   await expect(page).toHaveURL(/#\/wallets\/pending/);
+  await expect(
+    walletTabs.getByRole('link', { name: /Chờ phân loại/ }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(walletTabs.locator('.tab-indicator')).toHaveAttribute(
+    'data-ready',
+    'true',
+  );
 
   const afterWalletTabs = await page.evaluate(
     /** Reads whether the Wallets tab bar stayed mounted, indicator remained ready, and ViewTransition was skipped. @returns Inspection snapshot. */ () => {
@@ -278,6 +285,9 @@ test('sub-tab navigation in Wallets and Planning keeps Tabs mounted and skips Vi
   await expect(page).toHaveURL(/#\/wallets\/transactions/);
   await page.goForward();
   await expect(page).toHaveURL(/#\/wallets\/pending/);
+  await expect(
+    walletTabs.getByRole('link', { name: /Chờ phân loại/ }),
+  ).toHaveAttribute('aria-current', 'page');
   const afterWalletHistory = await page.evaluate(
     /** Verifies browser Back/Forward inside Wallets keeps the same tab bar and skips ViewTransition. @returns Inspection snapshot. */ () => {
       const win = window as Window & {
@@ -307,6 +317,11 @@ test('sub-tab navigation in Wallets and Planning keeps Tabs mounted and skips Vi
       .click();
   }
   await expect(page).toHaveURL(/#\/budgets/);
+  await expect(
+    page
+      .locator('[data-page-tabs]')
+      .getByRole('link', { name: 'Ngân sách', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-page-tabs] .tab-indicator')).toHaveAttribute(
     'data-ready',
     'true',
@@ -338,6 +353,13 @@ test('sub-tab navigation in Wallets and Planning keeps Tabs mounted and skips Vi
   await expect(page).toHaveURL(/#\/budgets\/history/);
   await planningTabs.getByRole('link', { name: 'Ngân sách' }).click();
   await expect(page).toHaveURL(/#\/budgets$/);
+  await expect(
+    planningTabs.getByRole('link', { name: 'Ngân sách', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(planningTabs.locator('.tab-indicator')).toHaveAttribute(
+    'data-ready',
+    'true',
+  );
 
   const afterPlanningTabs = await page.evaluate(
     /** Reads whether the Planning tab bar stayed mounted, indicator remained ready, and ViewTransition was skipped. @returns Inspection snapshot. */ () => {

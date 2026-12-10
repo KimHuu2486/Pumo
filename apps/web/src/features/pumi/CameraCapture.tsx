@@ -399,11 +399,17 @@ export function CameraCapture({
         }
       }
 
-      if (!streamRef.current) {
-        void startCamera(undefined, true);
-      }
+      let disposed = false;
+      queueMicrotask(
+        /** Starts only the final mounted effect when React probes cleanup in StrictMode. @returns No value. */
+        () => {
+          if (!disposed && !streamRef.current)
+            void startCamera(undefined, true);
+        },
+      );
 
       return /** Releases scroll lock, camera streams and preview object URLs on unmount. @returns Nothing. */ () => {
+        disposed = true;
         mountedRef.current = false;
         reqIdRef.current += 1;
         captureSeqRef.current += 1;

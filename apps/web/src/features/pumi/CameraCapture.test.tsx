@@ -44,8 +44,8 @@ it('stops a stream which resolves after its initial camera request was replaced'
   const callbacks = { onCapture: vi.fn(), onUpload: vi.fn(), onClose: vi.fn() };
 
   try {
-    act(
-      /** Opens the overlay with a delayed media request. @returns No value. */ () =>
+    await act(
+      /** Opens the overlay with a delayed media request. @returns Promise settling after mount. */ async () =>
         root.render(
           <CameraCapture {...callbacks} initialStreamPromise={first} />,
         ),
