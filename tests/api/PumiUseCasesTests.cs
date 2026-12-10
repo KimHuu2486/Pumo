@@ -660,6 +660,68 @@ public sealed class PumiUseCasesTests
         Assert.Equal(1, await h.DraftService.CountTodayAsync(UserA, default));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task R2_BE_04_ReplayClearsUnavailableTargetsAndOffersReplacementSource(bool hasGoal)
+    {
+        var h = new TestHarness();
+        var source = h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 500_000, "cash");
+        var replacement = h.Ledger.AddSourceWallet(UserA, "ACB", 500_000, "bank");
+        var inactivePurpose = h.Ledger.AddPurposeWallet(UserA, "Du lịch", false);
+        var requestId = Guid.NewGuid();
+        const string text = "Chi 50k từ ví Tiền mặt";
+        var first = await h.Assistant.QueryAsync(UserA, requestId, text);
+        Assert.Equal(source, first.Draft!.SourceWalletId);
+        var saved = await h.Drafts.FindDraftAsync(UserA, first.Draft.Id, default);
+        saved!.PurposeWalletId = hasGoal ? null : inactivePurpose;
+        saved.GoalId = hasGoal ? Guid.NewGuid() : null;
+        h.Ledger.ArchiveSourceWallet(source);
+
+        var replay = await h.Assistant.QueryAsync(UserA, requestId, text);
+
+        Assert.Equal(first.Draft.Id, replay.Draft!.Id);
+        Assert.Null(replay.Draft.PurposeWalletId);
+        Assert.Null(replay.Draft.GoalId);
+        Assert.Null(replay.Draft.SourceWalletId);
+        Assert.Contains("ví nguồn", replay.Draft.MissingFields!);
+        Assert.Equal(replacement, Assert.Single(replay.Draft.CandidateSourceWallets!).Id);
+        Assert.Equal(1, replay.UsageToday);
+    }
+
+    [Fact]
+    public async Task R2_BE_06_QueryPreservesArchivedWalletAndPausedPurposeInHistoricalReports()
+    {
+        var h = new TestHarness();
+        var source = h.Ledger.AddSourceWallet(UserA, "Thẻ cũ", 500_000, "bank");
+        var purpose = h.Ledger.AddPurposeWallet(UserA, "Du lịch", false);
+        h.Ledger.SeedEntry(UserA, source, purpose, null, 50_000, true,
+            new DateTimeOffset(2026, 10, 12, 4, 0, 0, TimeSpan.Zero), null);
+        h.Ledger.SeedEntry(UserA, source, purpose, null, 80_000, true,
+            new DateTimeOffset(2026, 11, 12, 4, 0, 0, TimeSpan.Zero), null);
+        h.Ledger.ArchiveSourceWallet(source);
+
+        var cashflow = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(),
+            "Tổng chi mục đích Du lịch tháng trước");
+
+        Assert.Equal("answer", cashflow.Kind);
+        Assert.Equal(50_000, cashflow.Answer!.TotalExpenseVnd);
+        Assert.Contains("Du lịch", cashflow.Answer.ScopeLabel);
+
+        var comparison = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(),
+            "So sánh chi ví Thẻ cũ tháng trước và tháng này");
+        var direct = await h.Assistant.CompareAsync(UserA, Guid.NewGuid(),
+            new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31),
+            new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 23), source, null);
+        Assert.Equal("compare", comparison.Kind);
+        Assert.Equal(direct.Compare!.ScopeLabel, comparison.Compare!.ScopeLabel);
+        Assert.Contains("Thẻ cũ", comparison.Compare.ScopeLabel);
+        var group = Assert.Single(comparison.Compare.Contributions);
+        Assert.Equal("Du lịch", group.Name);
+        Assert.Equal(50_000, group.FirstPeriodVnd);
+        Assert.Equal(80_000, group.SecondPeriodVnd);
+    }
+
     [Fact]
     public async Task Round3_4_U503U505_SingleSourceOfTruthRejectsAllGeminiFinancialTextAndRebuildsStoredReplay()
     {

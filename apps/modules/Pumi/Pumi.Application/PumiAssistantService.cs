@@ -23,6 +23,13 @@ public sealed class PumiAssistantService(
     private readonly PumiQueryHandlers _queryHandlers = new(ledgerQueries, planningQueries, clock);
     private readonly PumiBudgetSuggestionHandler _budgetHandler = new(ledgerQueries, planningQueries);
 
+    /// <summary>Reads a draft with its current eligible wallets and goals.</summary>
+    public async Task<DraftSummary> ReadDraftAsync(Guid userId, Guid id, CancellationToken ct = default)
+    {
+        var draft = await drafts.FindAsync(userId, id, ct);
+        return (await _draftHandler.HydrateExistingDraftAsync(userId, draft, ct)).Draft!;
+    }
+
     /// <summary>Processes a natural-language Pumi request for U502, U503, U504 or U505 with shared quota and idempotency.</summary>
     public Task<PumiAssistantResponse> QueryAsync(
         Guid userId,
@@ -52,7 +59,8 @@ public sealed class PumiAssistantService(
             var purposes = await ledgerQueries.ListPurposeWalletsAsync(userId, gateCt);
             var goals = await planningQueries.ListGoalsAsync(userId, gateCt);
 
-            var activeSources = sources.Where(w => w.ArchivedAt is null && w.DeletedAt is null).ToArray();
+            var historicalSources = sources.Where(w => w.DeletedAt is null).ToArray();
+            var activeSources = historicalSources.Where(w => w.ArchivedAt is null).ToArray();
             var activePurposes = purposes.Where(p => p.IsActive).ToArray();
             var activeGoals = goals.Where(g => string.Equals(g.Status, "active", StringComparison.OrdinalIgnoreCase)).ToArray();
 
@@ -99,9 +107,9 @@ public sealed class PumiAssistantService(
                 "balance" => await _queryHandlers.HandleBalanceAsync(
                     userId, text, intent, activeSources, activePurposes, activeGoals, gateCt),
                 "cashflow" => await _queryHandlers.HandleCashflowAsync(
-                    userId, text, today, intent, activeSources, activePurposes, gateCt),
+                    userId, text, today, intent, historicalSources, purposes.ToArray(), gateCt),
                 "compare" => await _queryHandlers.HandleCompareAsync(
-                    userId, text, today, intent, activeSources, activePurposes, gateCt),
+                    userId, text, today, intent, historicalSources, purposes.ToArray(), gateCt),
                 "budget" => await _budgetHandler.HandleAsync(
                     userId, text, today, intent, activeSources, activePurposes, gateCt),
                 _ => (

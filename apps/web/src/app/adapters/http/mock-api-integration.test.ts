@@ -1695,7 +1695,9 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     );
     expect(draft1.amountVnd).toBe(45_000);
     expect(draft1.isExpense).toBe(true);
-    expect((await fetchPumiDraft(token, draft1.id)).id).toBe(draft1.id);
+    const loadedDraft = await fetchPumiDraft(token, draft1.id);
+    expect(loadedDraft.id).toBe(draft1.id);
+    expect(loadedDraft.missingFields).toContain('ví nguồn');
 
     const confirmedDraft = await confirmPumiDraft(token, draft1.id, {
       sourceWalletId: SEED_IDS.walletCash,

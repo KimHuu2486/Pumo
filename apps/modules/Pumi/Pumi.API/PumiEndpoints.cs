@@ -17,8 +17,8 @@ public static class PumiEndpoints
             .WithTags("Pumi")
             .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User));
 
-        routes.MapGet("/drafts/{id:guid}", (ClaimsPrincipal principal, Guid id, DraftService drafts, CancellationToken ct) =>
-            drafts.ReadAsync(RequestOwner.GetId(principal), id, ct))
+        routes.MapGet("/drafts/{id:guid}", (ClaimsPrincipal principal, Guid id, PumiAssistantService assistant, CancellationToken ct) =>
+            assistant.ReadDraftAsync(RequestOwner.GetId(principal), id, ct))
             .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>

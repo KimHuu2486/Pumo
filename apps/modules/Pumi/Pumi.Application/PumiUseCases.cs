@@ -294,7 +294,7 @@ public sealed class DraftService(
         await store.SaveChangesAsync(ct);
     }
 
-    private async Task<Draft> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
+    internal async Task<Draft> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
         await store.FindDraftAsync(userId, id, ct)
         ?? throw new DraftRuleException("Không tìm thấy bản nháp.");
 

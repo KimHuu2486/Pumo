@@ -168,6 +168,77 @@ function toDraftSummary(draft) {
   };
 }
 
+/** Refreshes a pending draft against the wallets and goals that can still be used.
+ * @param user Workspace data of the draft owner.
+ * @param draft Stored Pumi draft.
+ * @returns Draft DTO with current references and missing fields.
+ */
+function hydrateDraft(user, draft) {
+  const summary = toDraftSummary(draft);
+  if (summary.transactionId) {
+    const entry = findById(user.entries, summary.transactionId);
+    if (!entry || entry.isDeleted) return summary;
+    return {
+      ...summary,
+      amountVnd: entry.amountVnd,
+      isExpense: entry.isExpense,
+      sourceWalletId: entry.sourceWalletId,
+      purposeWalletId: entry.purposeWalletId ?? null,
+      goalId: entry.goalId ?? null,
+      note: entry.note ?? summary.note,
+      occurredDate: entry.occurredAt.slice(0, 10),
+    };
+  }
+  const manualSources = user.sourceWallets.filter(
+    /** Keeps writable manual wallets. @param wallet Source wallet. @returns Whether it is available. */
+    (wallet) => !wallet.archivedAt && !wallet.deletedAt && !wallet.provider,
+  );
+  const manualById = new Map(
+    manualSources.map(
+      /** Indexes source wallets by ID. @param wallet Source wallet. @returns Index entry. */
+      (wallet) => [wallet.id, wallet],
+    ),
+  );
+  if (summary.sourceWalletId && !manualById.has(summary.sourceWalletId)) {
+    summary.sourceWalletId = null;
+    summary.candidateSourceWallets ??= manualSources.map(
+      /** Projects manual replacement option. @param wallet Source wallet. @returns Option DTO. */
+      (wallet) => ({
+        id: wallet.id,
+        name: wallet.name,
+        kind: 'source',
+        balanceOrRemainingVnd: wallet.balanceVnd,
+      }),
+    );
+  }
+  summary.candidateSourceWallets =
+    summary.candidateSourceWallets?.filter(
+      /** Keeps eligible saved source choices. @param choice Draft option. @returns Match flag. */
+      (choice) => manualById.has(choice.id),
+    ) ?? null;
+  if (!findById(user.purposeWallets, summary.purposeWalletId)?.isActive) {
+    summary.purposeWalletId = null;
+  }
+  if (findById(user.goals, summary.goalId)?.status !== 'active') {
+    summary.goalId = null;
+  }
+  summary.candidatePurposeWallets =
+    summary.candidatePurposeWallets?.filter(
+      /** Keeps active purpose choices. @param choice Draft option. @returns Match flag. */
+      (choice) => findById(user.purposeWallets, choice.id)?.isActive,
+    ) ?? null;
+  summary.candidateGoals =
+    summary.candidateGoals?.filter(
+      /** Keeps open goal choices. @param choice Draft option. @returns Match flag. */
+      (choice) => findById(user.goals, choice.id)?.status === 'active',
+    ) ?? null;
+  summary.missingFields = [];
+  if (summary.isExpense == null) summary.missingFields.push('loại thu/chi');
+  if (summary.amountVnd == null) summary.missingFields.push('số tiền');
+  if (!summary.sourceWalletId) summary.missingFields.push('ví nguồn');
+  return summary;
+}
+
 /** Validates a receipt upload and hashes its bytes for idempotency.
  * @param body Receipt request body.
  * @returns SHA-256 hash of the image.
@@ -1077,34 +1148,15 @@ export async function handlePumiRoutes(store, req, res, url) {
       if (replayDraft.text !== text || replayDraft.imageHash) {
         throw domainError('Mã yêu cầu đã được sử dụng với nội dung khác.');
       }
-      const draftDto = toDraftSummary(replayDraft);
-      let replayMessage = 'Kiểm tra giao dịch trước khi ghi sổ.';
-      if (draftDto.candidateSourceWallets?.length) {
-        const activeManualIds = new Set(
-          user.sourceWallets
-            .filter(
-              /** Keeps active manual source wallets. @param w Source wallet. @returns Eligibility. */ (
-                w,
-              ) => !w.archivedAt && !w.deletedAt && !w.provider,
-            )
-            .map(
-              /** Extracts wallet ID. @param w Source wallet. @returns Wallet ID. */ (
-                w,
-              ) => w.id,
-            ),
-        );
-        const filtered = draftDto.candidateSourceWallets.filter(
-          /** Retains only still-eligible saved source candidates. @param c Candidate option. @returns Eligibility. */ (
-            c,
-          ) => activeManualIds.has(c.id),
-        );
-        draftDto.candidateSourceWallets = filtered;
-        if (filtered.length === 0) {
-          draftDto.sourceWalletId = null;
-          replayMessage =
-            'Các lựa chọn ví nguồn trước đó không còn khả dụng. Vui lòng chủ động chọn ví nguồn khác trước khi xác nhận ghi sổ.';
-        }
-      }
+      const draftDto = hydrateDraft(user, replayDraft);
+      const sourceUnavailable =
+        !draftDto.sourceWalletId &&
+        (replayDraft.sourceWalletId ||
+          (replayDraft.candidateSourceWallets?.length &&
+            draftDto.candidateSourceWallets?.length === 0));
+      const replayMessage = sourceUnavailable
+        ? 'Các lựa chọn ví nguồn trước đó không còn khả dụng. Vui lòng chủ động chọn ví nguồn khác trước khi xác nhận ghi sổ.'
+        : 'Kiểm tra giao dịch trước khi ghi sổ.';
       sendJson(res, 200, {
         kind: 'draft',
         message: replayMessage,
@@ -1136,10 +1188,13 @@ export async function handlePumiRoutes(store, req, res, url) {
     }
 
     const lower = norm(text);
+    const historicalSources = [];
     const activeSources = [];
     const manualSources = [];
     for (const w of user.sourceWallets) {
-      if (!w.archivedAt && !w.deletedAt) {
+      if (w.deletedAt) continue;
+      historicalSources.push(w);
+      if (!w.archivedAt) {
         activeSources.push(w);
         if (!w.provider) manualSources.push(w);
       }
@@ -1190,8 +1245,8 @@ export async function handlePumiRoutes(store, req, res, url) {
       } else {
         const scopedCompare = resolveScopedFiltersMock(
           lower,
-          activeSources,
-          activePurposes,
+          historicalSources,
+          user.purposeWallets,
         );
         if (scopedCompare.ambiguous) {
           response = {
@@ -1275,8 +1330,8 @@ export async function handlePumiRoutes(store, req, res, url) {
       } else {
         const scopedCashflow = resolveScopedFiltersMock(
           lower,
-          activeSources,
-          activePurposes,
+          historicalSources,
+          user.purposeWallets,
         );
         if (scopedCashflow.ambiguous) {
           response = {
@@ -1354,8 +1409,8 @@ export async function handlePumiRoutes(store, req, res, url) {
               }
             }
           }
-          const uncertainWallets = activeSources.filter(
-            /** Checks scoped active wallets awaiting reconciliation. @param w Wallet. @returns Match flag. */ (
+          const uncertainWallets = historicalSources.filter(
+            /** Checks scoped non-deleted wallets awaiting reconciliation. @param w Wallet. @returns Match flag. */ (
               w,
             ) =>
               (!matchedSource || w.id === matchedSource.id) &&
@@ -1976,7 +2031,7 @@ export async function handlePumiRoutes(store, req, res, url) {
     }
 
     if (method === 'GET' && !action) {
-      sendJson(res, 200, toDraftSummary(draft));
+      sendJson(res, 200, hydrateDraft(user, draft));
       return true;
     }
 
