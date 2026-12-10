@@ -13,6 +13,7 @@ export default tseslint.config(
       'prompt/**',
       'references/**',
       '.work/**',
+      '.github/modernize/**',
     ],
   },
   js.configs.recommended,
