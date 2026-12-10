@@ -556,10 +556,35 @@ function GuardedRouteView({
     [account, path, publicRoute, query],
   );
 
+  const clearBudgetAction = useCallback(
+    /** Consumes the one-time budget dialog action while preserving unrelated filters. @returns No value. */
+    () => {
+      const action = query.get('action');
+      if (
+        path !== '/budgets' ||
+        (action !== 'allocate' && action !== 'transfer')
+      )
+        return;
+      const remaining = new URLSearchParams(query);
+      remaining.delete('action');
+      remaining.delete('amount');
+      remaining.delete('fromPurposeId');
+      navigate('/budgets', remaining, true);
+    },
+    [path, query],
+  );
+
   const closeDialog = useCallback(
-    /** Runs the callback for the current operation. @returns No value. */ () =>
-      setDialog(null),
-    [setDialog],
+    /** Closes a dialog and consumes allocation handoff parameters. @returns No value. */
+    () => {
+      if (dialog === 'allocation' && query.get('action') === 'allocate') {
+        setRouteDialog(null);
+        clearBudgetAction();
+      } else {
+        setDialog(null);
+      }
+    },
+    [setDialog, dialog, query, clearBudgetAction],
   );
 
   /** Opens expense.
@@ -600,7 +625,7 @@ function GuardedRouteView({
    * @returns No value.
    */
   function handleDialogSuccess(message: string): void {
-    setDialog(null);
+    closeDialog();
     setNotice(message);
   }
 
@@ -895,6 +920,7 @@ function GuardedRouteView({
         initialFromPurposeId={query.get('fromPurposeId') ?? undefined}
         initialAmount={query.get('amount') ?? undefined}
         onQuickAllocate={openAllocation}
+        onTransferHandoffClose={clearBudgetAction}
       />
     );
   } else if (path === '/reports') {

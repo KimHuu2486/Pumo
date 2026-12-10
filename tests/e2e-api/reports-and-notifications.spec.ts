@@ -13,6 +13,9 @@ test('TC-085: a report total links to the transaction history filtered by the sa
     .getByRole('link', { name: 'Xem giao dịch thu', exact: true })
     .click();
   await expect(page).toHaveURL(/#\/wallets\/transactions\?.*type=income/);
+  await expect(page.locator('.transaction-row').first()).toContainText(
+    'Khoản thu',
+  );
 });
 
 test('TC-086: comparing two periods shows both totals and the expense difference', /** Verifies the two-period comparison in API mode. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({

@@ -108,6 +108,7 @@ it('renders confirmedBalanceVnd input and enables SePay unlink while awaitingRec
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'unlinkSource',
+        operationId: expect.any(String),
         walletId: 'sepay-wallet',
         accountId: 'sepay-account',
       }),
