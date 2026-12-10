@@ -134,7 +134,22 @@ async function handleMockControlRoutes(store, req, res, url, webhookKey) {
         : 'seeded';
     const now =
       typeof body.now === 'string' && body.now.trim() ? body.now : null;
-    sendJson(res, 200, store.reset(scenario, now));
+    const summary = store.reset(scenario, now);
+    const extraUsers = Math.max(0, Math.trunc(Number(body.extraUsers ?? 0)));
+    for (let i = 1; i <= extraUsers; i += 1) {
+      const suffix = String(i).padStart(3, '0');
+      const id = `44444444-4444-4444-8444-${String(i).padStart(12, '0')}`;
+      store.accounts.set(id, {
+        id,
+        email: `bulk-${suffix}@example.com`,
+        name: `Người dùng ${suffix}`,
+        password: 'PumoDemo!2026',
+        role: 'User',
+        locked: false,
+      });
+      store.bucket(id);
+    }
+    sendJson(res, 200, summary);
     return true;
   }
 
