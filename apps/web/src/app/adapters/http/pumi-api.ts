@@ -109,6 +109,15 @@ export interface ApiPumiSuggestionDto {
   targetPurposeName: string | null;
   suggestedAmountVnd: number | null;
   basis: string;
+  lines: {
+    purposeId: string;
+    name: string;
+    allocatedVnd: number;
+    spentVnd: number;
+    remainingVnd: number;
+    utilizationPercent: number | null;
+    priority: number | null;
+  }[];
 }
 
 export interface ApiPumiAssistantResponseDto {

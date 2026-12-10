@@ -230,6 +230,122 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     },
   );
 
+  it.each([
+    ['50,000đ', 50_000],
+    ['1,250,000 vnd', 1_250_000],
+    ['1.500k', 1_500_000],
+  ] as const)(
+    'matches .NET transaction parsing for %s in the mock',
+    /** Verifies localized money, meal alias and natural date extraction. @param text Amount token. @param amountVnd Expected VND. @returns Promise settling after assertions. */ async (
+      text,
+      amountVnd,
+    ) => {
+      const gateway = createHttpWorkspaceGateway();
+      const {
+        snapshot: { token },
+      } = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const result = await queryPumiAssistant(
+        token,
+        crypto.randomUUID(),
+        `Chi ${text} cho ăn trưa hôm qua`,
+      );
+      expect(result.draft).toMatchObject({
+        amountVnd,
+        occurredDate: '2026-11-22',
+        purposeWalletId: SEED_IDS.purposeFood,
+      });
+      expect(result.draft?.note).not.toContain('hôm qua');
+    },
+  );
+
+  it.each([
+    ['Tổng thu chi ví Tiền mặt ngày 10/11/2026', 'Tiền mặt', '2026-11-10'],
+    [
+      'Tổng thu chi mục đích Ăn uống từ ngày 01/11 đến 10/11',
+      'Ăn uống',
+      '2026-11-01',
+    ],
+    ['Tổng thu chi từ 01/11 đến ngày 10/11', 'Tất cả ví', '2026-11-01'],
+  ])(
+    'matches .NET wallet and date scope for %s in the mock',
+    /** Checks historical query DTO scope and inclusive dates. @param text Natural language query. @param label Expected scope. @param from Start date. @returns Promise settling after assertions. */ async (
+      text,
+      label,
+      from,
+    ) => {
+      const gateway = createHttpWorkspaceGateway();
+      const {
+        snapshot: { token },
+      } = await gateway.dispatchAccount(
+        {
+          type: 'account.login',
+          email: 'kimhuu@example.com',
+          password: 'PumoDemo!2026',
+          portal: 'user',
+        },
+        await gateway.load(),
+      );
+      const result = await queryPumiAssistant(token, crypto.randomUUID(), text);
+      expect(result.answer).toMatchObject({
+        scopeLabel: expect.stringContaining(label),
+        startOn: from,
+        endOnInclusive: '2026-11-10',
+      });
+    },
+  );
+
+  it('matches .NET with invalid budget dates and a single purpose balance in the mock', /** Checks date rejection, budget lines and purpose balance. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const {
+      snapshot: { token },
+    } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'kimhuu@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    const balance = await queryPumiAssistant(
+      token,
+      crypto.randomUUID(),
+      'Ví mục đích Ăn uống còn bao nhiêu?',
+    );
+    expect(balance.answer?.wallets).toEqual([
+      expect.objectContaining({ walletKind: 'purpose', name: 'Ăn uống' }),
+    ]);
+    const source = await queryPumiAssistant(
+      token,
+      crypto.randomUUID(),
+      'Ví Tiền mặt còn bao nhiêu?',
+    );
+    expect(source.answer).toMatchObject({
+      startOn: null,
+      endOnInclusive: null,
+    });
+    for (const range of ['tháng 13', 'từ 20/11 đến 05/11']) {
+      const suggestion = await queryPumiAssistant(
+        token,
+        crypto.randomUUID(),
+        `Gợi ý ngân sách ${range} cho Ăn uống`,
+      );
+      expect(suggestion.message).toMatch(/không hợp lệ/);
+      expect(suggestion.suggestion).toMatchObject({
+        canApply: false,
+        lines: [],
+      });
+    }
+  });
+
   it('completes Wave 1: login, profile, 10 dashboard GETs, reload persistence, empty scenario and post-login retry isolation', /** Verifies AC-01, empty state, and post-login retry without duplicate POST /login. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();

@@ -595,7 +595,7 @@ public static partial class TransactionTextParser
     [GeneratedRegex(@"(?<!\d)(?<d1>\d{1,2})\s*[–\-]\s*(?<d2>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{4}))?(?!\d)", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CompactSameMonthRangePattern();
 
-    [GeneratedRegex(@"(?<from>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)\s*(?:đến|tới|\-|–)\s*(?<to>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<from>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|\-|–)\s*(?<to>\d{1,2}[/\-]\d{1,2}(?:[/\-]\d{4})?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex ExplicitPairRangePattern();
 
     [GeneratedRegex(@"(?<!\p{L})(?:hôm\s+nay|hôm\s+qua|hôm\s+kia|ngày|chi|mua|tiêu|thu|nhận)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]

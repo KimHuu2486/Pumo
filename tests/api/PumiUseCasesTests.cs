@@ -457,6 +457,86 @@ public sealed class PumiUseCasesTests
         Assert.Equal(150_000L, validOpen.Suggestion.SuggestedAmountVnd);
     }
 
+    [Theory]
+    [InlineData("Tổng thu chi ví Tiền mặt ngày 10/11/2026", "Tiền mặt", 10, 10)]
+    [InlineData("Tổng thu chi mục đích Ăn uống từ ngày 01/11 đến 10/11", "Ăn uống", 1, 10)]
+    [InlineData("Tổng thu chi từ 01/11 đến ngày 10/11", "Tất cả ví", 1, 10)]
+    [InlineData("Tổng thu chi từ 01/11 tới ngày 10/11", "Tất cả ví", 1, 10)]
+    public async Task Issue148_CashflowKeepsExplicitNamesAndDates(string text, string label, int from, int to)
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        var result = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), text);
+
+        Assert.Equal("answer", result.Kind);
+        Assert.Contains(label, result.Answer!.ScopeLabel);
+        Assert.Equal(new DateOnly(2026, 11, from), result.Answer.StartOn);
+        Assert.Equal(new DateOnly(2026, 11, to), result.Answer.EndOnInclusive);
+    }
+
+    [Theory]
+    [InlineData("tháng 13")]
+    [InlineData("từ 20/11 đến 05/11")]
+    public async Task Issue148_BudgetRejectsInvalidUserRange(string range)
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+        h.Planning.SetOpenPeriod(UserA,
+            new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1)),
+            1_000_000, 500_000, 0, [new BudgetLine(food, 0, 0, 0)]);
+
+        var result = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), $"Gợi ý ngân sách {range} cho Ăn uống");
+
+        Assert.Contains("không hợp lệ", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(result.Suggestion!.CanApply);
+        Assert.Null(result.Suggestion.PeriodId);
+    }
+
+    [Fact]
+    public async Task Issue148_CashflowUsesParsedDayInsteadOfAiDates()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var ai = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult("cashflow",
+                FirstFrom: new DateOnly(2026, 11, 21), FirstTo: new DateOnly(2026, 11, 21))
+        };
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, ai);
+
+        var result = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi hôm qua");
+
+        Assert.Equal(new DateOnly(2026, 11, 22), result.Answer!.StartOn);
+        Assert.Equal(result.Answer.StartOn, result.Answer.EndOnInclusive);
+    }
+
+    [Fact]
+    public async Task Issue148_ExplicitMealHintFindsFoodPurposeAndOnlyPurposeBalanceHasAPeriod()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        var food = h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+        h.Planning.SetOpenPeriod(UserA,
+            new PeriodSummary(Guid.NewGuid(), new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 1)),
+            1_000_000, 500_000, 0, [new BudgetLine(food, 500_000, 30_000, 470_000)]);
+
+        var draft = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Chi 50.000 cho ăn trưa");
+        Assert.Equal(food, draft.Draft!.PurposeWalletId);
+
+        var sourceBalance = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Ví Tiền mặt còn bao nhiêu?");
+        Assert.Null(sourceBalance.Answer!.StartOn);
+        Assert.Null(sourceBalance.Answer.EndOnInclusive);
+
+        var purposeBalance = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Ví mục đích Ăn uống còn bao nhiêu?");
+        Assert.Equal(new DateOnly(2026, 11, 1), purposeBalance.Answer!.StartOn);
+        Assert.Equal(new DateOnly(2026, 11, 30), purposeBalance.Answer.EndOnInclusive);
+        Assert.Equal(470_000, Assert.Single(purposeBalance.Answer.Wallets).RemainingVnd);
+    }
+
     [Fact]
     public async Task Round2_3_U502_ReplayPreservesGeminiCandidateScopeAndFiltersIneligibleWallets()
     {

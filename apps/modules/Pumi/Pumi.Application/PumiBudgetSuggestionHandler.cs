@@ -209,6 +209,16 @@ internal sealed class PumiBudgetSuggestionHandler(
         IReadOnlyList<PeriodSummary> allPeriods,
         PeriodSummary? openPeriod)
     {
+        if (TransactionTextParser.ParseDateScope(text, today).Kind == DateScopeKind.Invalid)
+        {
+            return new BudgetPeriodResolution(
+                BudgetPeriodQueryStatus.NonOpenRange,
+                null,
+                null,
+                null,
+                "Khoảng ngày hoặc tháng yêu cầu không hợp lệ. Vui lòng chọn lại kỳ ngân sách.");
+        }
+
         if (lower.Contains("kỳ trước", StringComparison.Ordinal) ||
             lower.Contains("kì trước", StringComparison.Ordinal) ||
             lower.Contains("tháng trước", StringComparison.Ordinal))

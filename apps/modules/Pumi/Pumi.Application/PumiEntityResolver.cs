@@ -98,6 +98,12 @@ internal static partial class PumiEntityResolver
             var exactGoals = activeGoals.Where(g => Normalize(g.Name) == hint).ToList();
             var exactPurposes = activePurposes.Where(p => Normalize(p.Name) == hint).ToList();
 
+            if (exactGoals.Count == 0 && exactPurposes.Count == 0 && !prefersGoal &&
+                !ContainsWholePhrase(hint, "ăn uống") && MealAliasPattern().IsMatch(hint))
+            {
+                exactPurposes = activePurposes.Where(p => Normalize(p.Name) == "ăn uống").ToList();
+            }
+
             if (prefersGoal && exactGoals.Count > 0)
             {
                 exactPurposes.Clear();
@@ -443,10 +449,10 @@ internal static partial class PumiEntityResolver
     [GeneratedRegex(@"(?:tất\s*cả|các|toàn\s*bộ|mọi|từng)\s+ví|ví\s+nào|toàn\s+bộ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex AllWalletsPhrasePattern();
 
-    [GeneratedRegex(@"(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(?!còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(?!mục\s+đích|mục\s+tiêu|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|ngày\s|từ\s+ngày|vào\s+ngày|trong\s+ngày|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex SpecificWalletQueryPattern();
 
-    [GeneratedRegex(@"(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(?!còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=từ\s+ví|ví\s+nguồn|theo\s+ví|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(?!còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|như\s*thế\s*nào|là\s*bao\s*nhiêu|bao\s*nhiêu)(.+?)\s*(?=từ\s+ví|ví\s+nguồn|theo\s+ví|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|hiện\s*tại|hôm\s*nay|năm\s*này|là\s*bao\s*nhiêu|bao\s*nhiêu|trong\s+(?:kỳ|tháng|tuần|năm|khoảng|\d)|giữa\s|ngày\s|từ\s+ngày|vào\s+ngày|trong\s+ngày|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/]|$|\?)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex SpecificPurposeQueryPattern();
 
     [GeneratedRegex(@"^(?:nào|của\s*(?:tôi|mình|em)|hiện\s*tại|nguồn|mục\s*đích|này|đó)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]

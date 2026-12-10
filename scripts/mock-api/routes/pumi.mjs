@@ -21,9 +21,9 @@ const RECEIPT_IMAGE_HEADERS = {
 };
 const AMOUNT_WITH_UNIT =
   /(?<![\d.,])(?<amount>[0-9]+(?:[.,][0-9]+)*)\s*(?<unit>nghìn|ngàn|triệu|k|tr|vnd|đ)(?!\p{L})/iu;
-const GROUPED_VND_DIGITS = /^\d{1,3}(?:\.\d{3})+$/;
+const GROUPED_VND_DIGITS = /^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$/;
 const PLAIN_VND_AMOUNT =
-  /(?<![\d.,/-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{4,16})(?![\d.,/\p{L}-])/u;
+  /(?<![\d.,/-])(?<amount>\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{4,16})(?![\d.,/\p{L}-])/u;
 const EXPENSE_KEYWORDS =
   /(?<!\p{L})(?:chi|mua|tiêu|trả|thanh\s+toán|chuyển(?:\s+khoản)?)(?!\p{L})/iu;
 const INCOME_KEYWORDS =
@@ -34,6 +34,8 @@ const INTERNAL_TRANSFER_CLARIFY_MSG =
   'Câu này là chuyển tiền giữa hai ví. Pumi không tạo nháp cho chuyển nội bộ; hãy dùng chức năng Chuyển tiền nội bộ.';
 const TRANSACTION_SOURCE_PHRASE =
   /(?<!\p{L})(?:từ\s+ví\s+nguồn|bằng\s+ví\s+nguồn|từ\s+ví|bằng\s+ví|ví\s+nguồn|ví|từ)\s+(?!mục\s+đích|mục\s+tiêu|nào|này|đó)(.+?)(?=\s+(?:vào|cho|mục\s+tiêu|mục\s+đích|hạng\s+mục|ngày|hôm|tháng|tuần|\d{1,2}[/-])|[,.?]|$)/iu;
+const MEAL_ALIAS =
+  /(?<!\p{L})(?:ăn|phở|cơm|bún|cà\s*phê|trà\s*sữa|ăn\s*sáng|ăn\s*trưa|ăn\s*tối)(?!\p{L})/iu;
 const TRANSACTION_TARGET_PHRASE =
   /(?<!\p{L})(?:vào\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|cho\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|vào|cho)\s+(?!ví\s+nguồn)(.+?)(?=\s+(?:từ|bằng|ngày|hôm|tháng|tuần|\d{1,2}[/-])|[,.?]|$)/iu;
 
@@ -47,13 +49,11 @@ export function parsePumiVietnameseText(text) {
   if (unitMatch?.groups) {
     let rawAmount = unitMatch.groups.amount;
     const unit = unitMatch.groups.unit.toLowerCase();
-    if (
-      (unit === 'vnd' || unit === 'đ') &&
-      GROUPED_VND_DIGITS.test(rawAmount)
-    ) {
-      rawAmount = rawAmount.replaceAll('.', '');
-    }
-    const parsed = Number(rawAmount.replace(',', '.'));
+    const grouped = GROUPED_VND_DIGITS.test(rawAmount);
+    const invalidVnd =
+      !grouped && (unit === 'vnd' || unit === 'đ') && /[.,]/.test(rawAmount);
+    if (grouped) rawAmount = rawAmount.replace(/[.,]/g, '');
+    const parsed = invalidVnd ? NaN : Number(rawAmount.replace(',', '.'));
     if (Number.isFinite(parsed) && parsed > 0) {
       const multiplier =
         unit === 'k' || unit === 'nghìn' || unit === 'ngàn'
@@ -73,7 +73,7 @@ export function parsePumiVietnameseText(text) {
   } else {
     const plainMatch = PLAIN_VND_AMOUNT.exec(text);
     if (plainMatch?.groups) {
-      const digits = plainMatch.groups.amount.replaceAll('.', '');
+      const digits = plainMatch.groups.amount.replace(/[.,]/g, '');
       const parsed = Number(digits);
       if (
         Number.isSafeInteger(parsed) &&
@@ -385,7 +385,7 @@ function parseDateScopeMock(text, today) {
   }
 
   const pairMatch =
-    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến|tới|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/iu.exec(
+    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/iu.exec(
       text,
     );
   if (pairMatch) {
@@ -483,7 +483,7 @@ function extractDateRanges(text, today) {
   if (ranges.length > 0) return ranges;
 
   const explicit =
-    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến|tới|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/giu;
+    /(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\s*(?:đến(?:\s+ngày)?|tới(?:\s+ngày)?|[–-])\s*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)/giu;
   for (const match of text.matchAll(explicit)) {
     const from = parseDateTokenMock(match[1], todayYear);
     const to = parseDateTokenMock(match[2], todayYear);
@@ -716,12 +716,12 @@ function resolveScopedFiltersMock(lower, activeSources, activePurposes) {
   const explicitSourceKw = /(?:từ\s+)?ví\s+nguồn/iu.test(lower);
 
   const sourceMatch = !allSources
-    ? /(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(.+?)(?=\s+(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s*mục|hiện\s*tại|hôm\s*nay|năm\s*này|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/])|$|\?)/iu.exec(
+    ? /(?:từ\s+ví\s+nguồn|ví\s+nguồn|từ\s+ví|theo\s+ví|ví)\s+(?!mục\s+đích|mục\s+tiêu|còn\s+lại|còn\s+bao\s+nhiêu)(.+?)(?=\s+(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s*mục|hiện\s*tại|hôm\s*nay|năm\s*này|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|ngày\s|từ\s+ngày|vào\s+ngày|trong\s+ngày|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/])|$|\?)/iu.exec(
         lower,
       )
     : null;
   const purposeMatch = !allPurposes
-    ? /(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(.+?)(?=\s+(?:từ\s+ví|ví\s+nguồn|theo\s+ví|hiện\s*tại|hôm\s*nay|năm\s*này|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/])|$|\?)/iu.exec(
+    ? /(?:cho\s+(?:ví\s+)?mục\s+đích|ví\s+mục\s+đích|mục\s+đích|hạng\s+mục)\s+(.+?)(?=\s+(?:từ\s+ví|ví\s+nguồn|theo\s+ví|hiện\s*tại|hôm\s*nay|năm\s*này|còn\s*bao\s*nhiêu|còn\s*lại|số\s*dư|ngày\s|từ\s+ngày|vào\s+ngày|trong\s+ngày|từ\s+\d|kỳ\s|tháng\s|tuần\s|hôm\s|\d{1,2}\s*[–\-/])|$|\?)/iu.exec(
         lower,
       )
     : null;
@@ -819,6 +819,7 @@ function buildBudgetSuggestionResponse(
     }
   }
 
+  const invalidScope = parseDateScopeMock(lower, today).kind === 'invalid';
   const monthMatch =
     /tháng\s+(\d{1,2})(?:\s*(?:\/|-|năm\s*)\s*(\d{4}))?/iu.exec(lower);
   const ranges = extractDateRanges(lower, today);
@@ -838,14 +839,17 @@ function buildBudgetSuggestionResponse(
   }
 
   if (
+    invalidScope ||
     /k[ỳì]\s*trước|tháng\s*trước/iu.test(lower) ||
     (reqFrom &&
       reqTo &&
       (!period || reqFrom < period.startOn || reqTo >= period.endOnExclusive))
   ) {
-    const closedMsg = reqFrom
-      ? `Khoảng ${reqFrom}–${reqTo} đã đóng hoặc không nằm trọn trong kỳ ngân sách đang mở (chỉ kỳ đang mở mới điều chỉnh được).`
-      : 'Kỳ ngân sách trước đã đóng (chỉ xem lịch sử, không thể phân bổ hoặc điều chuyển). Chỉ kỳ đang mở mới điều chỉnh được qua Phân bổ.';
+    const closedMsg = invalidScope
+      ? 'Khoảng ngày hoặc tháng yêu cầu không hợp lệ. Vui lòng chọn lại kỳ ngân sách.'
+      : reqFrom
+        ? `Khoảng ${reqFrom}–${reqTo} đã đóng hoặc không nằm trọn trong kỳ ngân sách đang mở (chỉ kỳ đang mở mới điều chỉnh được).`
+        : 'Kỳ ngân sách trước đã đóng (chỉ xem lịch sử, không thể phân bổ hoặc điều chuyển). Chỉ kỳ đang mở mới điều chỉnh được qua Phân bổ.';
     return {
       kind: 'suggestion',
       message: closedMsg,
@@ -865,6 +869,7 @@ function buildBudgetSuggestionResponse(
         targetPurposeName: null,
         suggestedAmountVnd: null,
         basis: closedMsg,
+        lines: [],
       },
     };
   }
@@ -1022,6 +1027,27 @@ function buildBudgetSuggestionResponse(
       targetPurposeName: target?.name ?? null,
       suggestedAmountVnd: suggestedAmount,
       basis: `Chưa phân bổ ${formatVnd(unallocated)}`,
+      lines: purposeLines.map(
+        /** Projects budget line amounts and utilization. @param line Computed purpose totals. @returns Suggestion line. */
+        (line) => ({
+          purposeId: line.purposeId,
+          name: line.name,
+          allocatedVnd: line.allocated,
+          spentVnd: line.spent,
+          remainingVnd: line.remaining,
+          utilizationPercent:
+            line.allocated > 0
+              ? Math.round((line.spent / line.allocated) * 1000) / 10
+              : null,
+          priority:
+            user.budgetPlan?.items.find(
+              /** Finds an allocation priority by purpose. @param item Allocation item. @returns Match flag. */
+              (item) =>
+                item.targetType === 'purpose' &&
+                item.targetId === line.purposeId,
+            )?.priority ?? null,
+        }),
+      ),
     },
   };
 }
@@ -1472,7 +1498,18 @@ export async function handlePumiRoutes(store, req, res, url) {
         !allPurposesRequested &&
         !/(?:tất cả|các)\s+ví|ví nào/iu.test(lower) &&
         /(?:ví nguồn|ví mục đích|ví)\s+\S+/iu.test(lower);
-      if (allPurposesRequested) {
+      const { matchedPurpose } = resolveScopedFiltersMock(
+        lower,
+        activeSources,
+        activePurposes,
+      );
+      const selectedPurpose =
+        matched.length === 0 || /(?:mục\s+đích|hạng\s+mục)/iu.test(lower)
+          ? matchedPurpose
+          : null;
+      if (allPurposesRequested || selectedPurpose) {
+        const purposes = selectedPurpose ? [selectedPurpose] : activePurposes;
+        const scopeLabel = selectedPurpose?.name ?? 'Tất cả ví mục đích';
         const openPeriod = user.periods.find(
           /** Checks whether a period covers today.
            * @param p Budget period.
@@ -1489,7 +1526,7 @@ export async function handlePumiRoutes(store, req, res, url) {
             message: reason,
             usageToday: currentCount + 1,
             answer: {
-              scopeLabel: 'Tất cả ví mục đích',
+              scopeLabel,
               asOf: nowIso,
               startOn: null,
               endOnInclusive: null,
@@ -1499,7 +1536,22 @@ export async function handlePumiRoutes(store, req, res, url) {
               goalExpenseVnd: 0,
               hasUnknownData: true,
               unknownReason: reason,
-              wallets: [],
+              wallets: selectedPurpose
+                ? [
+                    {
+                      walletId: selectedPurpose.id,
+                      name: selectedPurpose.name,
+                      walletKind: 'purpose',
+                      balanceVnd: null,
+                      remainingVnd: null,
+                      allocatedVnd: null,
+                      spentVnd: null,
+                      asOf: nowIso,
+                      isUnknown: true,
+                      statusNote: reason,
+                    },
+                  ]
+                : [],
             },
           };
         } else {
@@ -1537,7 +1589,7 @@ export async function handlePumiRoutes(store, req, res, url) {
             .slice(0, 10);
           const wallets = [];
           const msgParts = [];
-          for (const p of activePurposes) {
+          for (const p of purposes) {
             const allocated = allocMap.get(p.id) ?? 0;
             const spent = spentMap.get(p.id) ?? 0;
             const remaining = allocated - spent;
@@ -1562,7 +1614,7 @@ export async function handlePumiRoutes(store, req, res, url) {
               'Tài khoản chưa có ví mục đích nào đang hoạt động.',
             usageToday: currentCount + 1,
             answer: {
-              scopeLabel: 'Tất cả ví mục đích',
+              scopeLabel,
               asOf: nowIso,
               startOn: openPeriod.startOn,
               endOnInclusive: endInclusive,
@@ -1570,9 +1622,9 @@ export async function handlePumiRoutes(store, req, res, url) {
               totalExpenseVnd: null,
               unclassifiedExpenseVnd: 0,
               goalExpenseVnd: 0,
-              hasUnknownData: activePurposes.length === 0,
+              hasUnknownData: purposes.length === 0,
               unknownReason:
-                activePurposes.length === 0
+                purposes.length === 0
                   ? 'Tài khoản chưa có ví mục đích nào đang hoạt động.'
                   : null,
               wallets,
@@ -1784,7 +1836,7 @@ export async function handlePumiRoutes(store, req, res, url) {
                 g,
               ) => norm(g.name) === explicitTarget,
             );
-            const exactPurposes =
+            let exactPurposes =
               prefersGoal && exactGoals.length > 0
                 ? []
                 : activePurposes.filter(
@@ -1792,6 +1844,18 @@ export async function handlePumiRoutes(store, req, res, url) {
                       p,
                     ) => norm(p.name) === explicitTarget,
                   );
+            if (
+              !prefersGoal &&
+              exactPurposes.length === 0 &&
+              exactGoals.length === 0 &&
+              !containsWholePhraseMock(explicitTarget, 'ăn uống') &&
+              MEAL_ALIAS.test(explicitTarget)
+            ) {
+              exactPurposes = activePurposes.filter(
+                /** Matches the default food purpose. @param purpose Purpose wallet. @returns Match flag. */
+                (purpose) => norm(purpose.name) === 'ăn uống',
+              );
+            }
             if (exactGoals.length === 1 && exactPurposes.length === 0) {
               goalId = exactGoals[0].id;
             } else if (exactPurposes.length === 1 && exactGoals.length === 0) {
@@ -1817,7 +1881,7 @@ export async function handlePumiRoutes(store, req, res, url) {
               /** Goal name match. @param g Goal. @returns Match flag. */ (g) =>
                 lower.includes(norm(g.name)),
             );
-            const matchedPurposes =
+            let matchedPurposes =
               prefersGoal && matchedGoals.length > 0
                 ? []
                 : activePurposes.filter(
@@ -1825,6 +1889,16 @@ export async function handlePumiRoutes(store, req, res, url) {
                       p,
                     ) => lower.includes(norm(p.name)),
                   );
+            if (
+              matchedGoals.length === 0 &&
+              matchedPurposes.length === 0 &&
+              MEAL_ALIAS.test(lower)
+            ) {
+              matchedPurposes = activePurposes.filter(
+                /** Matches the default food purpose. @param purpose Purpose wallet. @returns Match flag. */
+                (purpose) => norm(purpose.name) === 'ăn uống',
+              );
+            }
             const maxLen = Math.max(
               0,
               ...matchedGoals.map(
@@ -1875,8 +1949,8 @@ export async function handlePumiRoutes(store, req, res, url) {
           requestId: body.requestId,
           text,
           ...parsed,
-          note: text,
-          occurredDate: today,
+          ...parsePumiTextDetails(text, today),
+
           sourceWalletId,
           purposeWalletId,
           goalId,
