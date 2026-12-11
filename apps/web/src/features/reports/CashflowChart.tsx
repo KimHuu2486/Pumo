@@ -242,14 +242,24 @@ export function CashflowChart({
   let yExpenseEnd = lastInterval
     ? yAt(lastInterval.cumulativeExpense)
     : baselineY;
-  if (Math.abs(yIncomeEnd - yExpenseEnd) < 24) {
-    const mid = (yIncomeEnd + yExpenseEnd) / 2;
+  const minLabelY = marginTop + 8;
+  const maxLabelY = marginTop + innerHeight - 4;
+  const minGap = 18;
+  yIncomeEnd = Math.max(minLabelY, Math.min(maxLabelY, yIncomeEnd));
+  yExpenseEnd = Math.max(minLabelY, Math.min(maxLabelY, yExpenseEnd));
+  if (Math.abs(yIncomeEnd - yExpenseEnd) < minGap) {
     if (yIncomeEnd <= yExpenseEnd) {
-      yIncomeEnd = Math.max(marginTop + 10, mid - 12);
-      yExpenseEnd = Math.min(marginTop + innerHeight - 4, mid + 12);
+      yExpenseEnd = Math.min(
+        maxLabelY,
+        Math.max(yExpenseEnd, minLabelY + minGap),
+      );
+      yIncomeEnd = Math.max(minLabelY, yExpenseEnd - minGap);
     } else {
-      yExpenseEnd = Math.max(marginTop + 10, mid - 12);
-      yIncomeEnd = Math.min(marginTop + innerHeight - 4, mid + 12);
+      yIncomeEnd = Math.min(
+        maxLabelY,
+        Math.max(yIncomeEnd, minLabelY + minGap),
+      );
+      yExpenseEnd = Math.max(minLabelY, yIncomeEnd - minGap);
     }
   }
 

@@ -770,8 +770,11 @@ function GuardedRouteView({
     return (
       <main className="status-page">
         <h1>Không tìm thấy trang</h1>
-        <a className="primary" href="#/overview">
-          Về Tổng quan
+        <a
+          className="primary"
+          href={account?.role === 'mod' ? '#/mod/users' : '#/overview'}
+        >
+          {account?.role === 'mod' ? 'Về Mod Portal' : 'Về Tổng quan'}
         </a>
       </main>
     );

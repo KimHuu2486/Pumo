@@ -2,7 +2,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   cardByHeading,
-  chooseCardAction,
   confirmPreview,
   fillExpense,
   login,
@@ -19,11 +18,9 @@ test.use({
 /** Change a purpose wallet's color through its card menu. @param page Signed-in page. @param name Wallet name. @param color Hex color. @returns Completion after confirmation. */
 async function recolor(page: Page, name: string, color: string): Promise<void> {
   await page.goto('./#/wallets/purposes');
-  await chooseCardAction(
-    cardByHeading(page, name),
-    `Tùy chọn mục đích ${name}`,
-    'Đổi biểu tượng & màu sắc',
-  );
+  await cardByHeading(page, name)
+    .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+    .click();
   await page.getByLabel('Màu nhận diện', { exact: true }).fill(color);
   await page
     .getByRole('button', { name: 'Xem trước thay đổi', exact: true })

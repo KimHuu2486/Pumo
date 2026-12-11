@@ -12,6 +12,8 @@ interface Props {
   onUse: (sample: 'meal', image: Blob) => Promise<void>;
   onUpload: () => void;
   onCancel: () => void;
+  autoStart?: boolean;
+  externalStreamPromise?: Promise<MediaStream>;
   disabled?: boolean;
   disabledReason?: string;
   testTools?: boolean;
@@ -27,15 +29,35 @@ export function CapturePreview({
   onUse,
   onUpload,
   onCancel,
+  autoStart = false,
+  externalStreamPromise,
   disabled = false,
   disabledReason,
   testTools = false,
 }: Props): JSX.Element {
+  const showTestTools =
+    !apiMode &&
+    (testTools ||
+      resolveDemoTools(apiMode, [
+        typeof window === 'undefined' ? '' : window.location.search,
+      ]));
+  const shouldAutoOpen = Boolean(autoStart && !showTestTools && !disabled);
+  const canBrowserStream =
+    !isNativeMobile &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function';
+
   const [stage, setStage] = useState<'ready' | 'captured' | 'review'>('ready');
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(
+    /** Open fullscreen camera overlay immediately when autoStart is active. @returns Initial open flag. */ () =>
+      shouldAutoOpen && canBrowserStream,
+  );
   const [initialStreamPromise, setInitialStreamPromise] = useState<
     Promise<MediaStream> | undefined
-  >(undefined);
+  >(
+    /** Seed pre-requested camera stream from direct user gesture. @returns Stream promise or undefined. */ () =>
+      shouldAutoOpen && canBrowserStream ? externalStreamPromise : undefined,
+  );
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -45,13 +67,8 @@ export function CapturePreview({
   const objectUrlRef = useRef('');
   const mountedRef = useRef(true);
   const cameraReqIdRef = useRef(0);
-
-  const showTestTools =
-    !apiMode &&
-    (testTools ||
-      resolveDemoTools(apiMode, [
-        typeof window === 'undefined' ? '' : window.location.search,
-      ]));
+  const hadCameraErrorRef = useRef(false);
+  const autoStartedFallbackRef = useRef(false);
 
   const revokePreviewUrl = useCallback(
     /** Releases any in-memory object URL for a captured photo. @returns No value. */ () => {
@@ -74,14 +91,15 @@ export function CapturePreview({
   );
 
   useEffect(
-    /** Releases temporary preview URLs on unmount. @returns Cleanup function. */ () => {
+    /** Releases temporary preview URLs on unmount without resetting StrictMode initial state. @returns Cleanup function. */ () => {
       mountedRef.current = true;
       return /** Invalidates pending native requests and revokes preview memory. @returns No value. */ () => {
         mountedRef.current = false;
-        invalidatePendingCapture();
+        cameraReqIdRef.current += 1;
+        revokePreviewUrl();
       };
     },
-    [invalidatePendingCapture],
+    [revokePreviewUrl],
   );
 
   /** Submits a reviewed image blob (or fallback sample) to U501 recognition.
@@ -155,6 +173,10 @@ export function CapturePreview({
         },
         audio: false,
       });
+      streamPromise.catch(
+        /** Prevent transient unhandled rejection before CameraCapture awaits it. @returns Undefined. */ () =>
+          undefined,
+      );
       setInitialStreamPromise(streamPromise);
       setCameraOpen(true);
       return;
@@ -212,6 +234,7 @@ export function CapturePreview({
     _reason: 'denied' | 'unavailable',
     message: string,
   ): void {
+    hadCameraErrorRef.current = true;
     setCameraOpen(false);
     setUnavailable(true);
     setError(message);
@@ -248,36 +271,71 @@ export function CapturePreview({
     onUpload();
   }
 
-  return (
-    <div className="phase2-card pumi-capture">
-      <h2>Chụp hóa đơn</h2>
+  useEffect(
+    /** Trigger native/input camera automatically on mount when getUserMedia streaming is unavailable. @returns Nothing. */ () => {
+      if (!shouldAutoOpen || canBrowserStream || autoStartedFallbackRef.current)
+        return;
+      autoStartedFallbackRef.current = true;
+      void openDeviceCamera();
+    },
+  );
 
-      <input
-        ref={mobileCameraInputRef}
-        type="file"
-        accept="image/jpeg,image/png"
-        capture="environment"
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={handleBrowserCameraFile}
-      />
+  const hideIdlePanel =
+    cameraOpen && stage === 'ready' && !unavailable && !error && !showTestTools;
 
-      {cameraOpen && (
-        <CameraCapture
-          initialStreamPromise={initialStreamPromise}
-          onCapture={handleFullscreenCapture}
-          onUpload={switchToUpload}
-          onClose={
-            /** Closes fullscreen camera overlay and returns to capture options. @returns Nothing. */ () => {
-              setCameraOpen(false);
-              setInitialStreamPromise(undefined);
-            }
+  const mobileCameraInput = (
+    <input
+      ref={mobileCameraInputRef}
+      type="file"
+      accept="image/jpeg,image/png"
+      capture="environment"
+      className="sr-only"
+      tabIndex={-1}
+      aria-hidden="true"
+      onChange={handleBrowserCameraFile}
+    />
+  );
+
+  const cameraOverlay = cameraOpen && (
+    <CameraCapture
+      initialStreamPromise={initialStreamPromise}
+      onCapture={handleFullscreenCapture}
+      onUpload={switchToUpload}
+      onClose={
+        /** Closes fullscreen camera overlay and returns cleanly to composer when cancelled without errors. @returns Nothing. */ () => {
+          setCameraOpen(false);
+          setInitialStreamPromise(undefined);
+          if (hadCameraErrorRef.current) {
+            hadCameraErrorRef.current = false;
+            return;
           }
-          onError={handleCameraError}
-          testTools={showTestTools}
-        />
-      )}
+          if (!showTestTools && stage === 'ready') {
+            cancelCapture();
+          }
+        }
+      }
+      onError={handleCameraError}
+      testTools={showTestTools}
+    />
+  );
+
+  if (hideIdlePanel) {
+    return (
+      <>
+        {mobileCameraInput}
+        {cameraOverlay}
+      </>
+    );
+  }
+
+  return (
+    <div className="pumi-attachment-panel pumi-capture">
+      <div className="pumi-attachment-head">
+        <h2>Chụp hóa đơn</h2>
+      </div>
+
+      {mobileCameraInput}
+      {cameraOverlay}
 
       {unavailable ? (
         <div>
@@ -299,6 +357,9 @@ export function CapturePreview({
                 /** Resets unavailable flag so user can retry camera permission. @returns No value. */ () => {
                   setUnavailable(false);
                   setError('');
+                  if (!showTestTools) {
+                    void openDeviceCamera();
+                  }
                 }
               }
             >
@@ -323,12 +384,31 @@ export function CapturePreview({
               }
             />
           )}
-          <div className="phase2-actions">
+          <div className="dialog-actions pumi-capture-actions">
+            <button type="button" className="secondary" onClick={cancelCapture}>
+              Hủy
+            </button>
             {stage === 'ready' && (
               <>
+                {showTestTools && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={
+                      /** Selects sample receipt in sandbox/desktop flow. @returns No value. */ () => {
+                        revokePreviewUrl();
+                        setCapturedBlob(null);
+                        setCapturedPhoto(null);
+                        setStage('captured');
+                      }
+                    }
+                  >
+                    Dùng ảnh mẫu
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="button-primary"
+                  className="primary"
                   disabled={disabled}
                   title={disabled ? disabledReason : undefined}
                   onClick={
@@ -338,26 +418,12 @@ export function CapturePreview({
                 >
                   Mở camera
                 </button>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  onClick={
-                    /** Selects sample receipt in sandbox/desktop flow. @returns No value. */ () => {
-                      revokePreviewUrl();
-                      setCapturedBlob(null);
-                      setCapturedPhoto(null);
-                      setStage('captured');
-                    }
-                  }
-                >
-                  Dùng ảnh mẫu
-                </button>
               </>
             )}
             {stage === 'captured' && (
               <button
                 type="button"
-                className="button-primary"
+                className="primary"
                 onClick={
                   /** Transitions to review stage before submitting. @returns No value. */ () =>
                     setStage('review')
@@ -367,18 +433,14 @@ export function CapturePreview({
               </button>
             )}
             {stage !== 'ready' && (
-              <button
-                type="button"
-                className="button-secondary"
-                onClick={retake}
-              >
+              <button type="button" className="secondary" onClick={retake}>
                 Chụp lại
               </button>
             )}
             {stage === 'review' && (
               <button
                 type="button"
-                className="button-primary"
+                className="primary"
                 disabled={busy}
                 onClick={
                   /** Submits the reviewed captured image for U501 OCR. @returns No value. */ () =>
@@ -405,13 +467,13 @@ export function CapturePreview({
           </div>
         </>
       )}
-      <button
-        type="button"
-        className="button-secondary"
-        onClick={cancelCapture}
-      >
-        Hủy
-      </button>
+      {unavailable && (
+        <div className="dialog-actions">
+          <button type="button" className="secondary" onClick={cancelCapture}>
+            Hủy
+          </button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="field-error">
           {error}

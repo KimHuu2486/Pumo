@@ -2,7 +2,15 @@
 
 /* Spec 5.2: blocks are separated by 16px. */
 .page-frame .account-page > .phase2-card,
-.page-frame .settings-page > .phase2-card {
+.page-frame .settings-page > .phase2-card,
+.page-frame .phase2-page > .history-disclosure,
+.page-frame .phase2-page > .error-banner,
+.page-frame .phase2-page > .warning,
+.page-frame .phase2-workspace > .error-banner,
+.page-frame .phase2-workspace > .warning,
+.page-frame .reports-page > .report-summary,
+.page-frame .reports-page > .empty-notice,
+.page-frame .reports-page > .phase2-comparison {
   margin: 0 0 var(--gap-section);
 }
 
@@ -13,8 +21,43 @@
 }
 
 /* Spec 5.1: spending uses the ink color; only income is tinted. */
+.recurring-row {
+  gap: 16px;
+}
+
+.recurring-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recurring-title-row h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.recurring-row-meta {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-3);
+  gap: 4px 0;
+}
+
+.recurring-row-meta > span + span::before {
+  content: '·';
+  margin-inline: 8px;
+  color: var(--ink-3);
+}
+
 .recurring-row .recurring-amount {
   color: var(--ink);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
 }
 
 .recurring-row .recurring-amount.money-positive {
@@ -30,7 +73,8 @@
 div.empty-notice {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 14px;
+  padding: 24px 20px;
 }
 
 div.empty-notice p {
@@ -76,12 +120,12 @@ div.empty-notice p {
   }
 }
 
-/* D3 turns the recurring and pending lists into card grids. */
-@media (min-width: 1600px) {
+/* Wide desktop turns recurring and pending lists into a balanced 2-column grid. */
+@media (min-width: 1180px) {
   .page-frame .recurring-list,
   .page-frame .phase2-grid.pending-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
   }
 
@@ -160,4 +204,49 @@ div.empty-notice p {
   align-items: center;
   gap: 0.75rem;
   padding-block: 0.5rem;
+}
+
+.google-login-mount {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: 400px;
+  margin-inline: auto;
+  border-radius: 4px;
+  overflow: hidden;
+  color-scheme: light;
+}
+
+.google-login-mount:empty {
+  display: none;
+}
+
+.status-page > a.primary,
+.status-page > button.primary {
+  align-self: flex-start;
+}
+
+.phase2-auth {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 28px 24px;
+}
+
+.auth-card-logo {
+  display: block;
+  margin-bottom: 16px;
+  color: var(--brand-wordmark);
+}
+
+/* Hide Mod Portal mobile drawer trigger on desktop (>= 1280px) where sidebar is visible. */
+@media (min-width: 1280px) {
+  .mobile-menu {
+    display: none;
+  }
+}
+
+.mod-portal-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
 }

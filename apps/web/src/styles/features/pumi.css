@@ -325,10 +325,56 @@
   width: auto;
 }
 
-.pumi-composer > .phase2-card {
-  max-height: 32dvh;
+.pumi-composer > .phase2-card,
+.pumi-composer > .pumi-attachment-panel {
+  max-height: 36dvh;
   overflow-y: auto;
-  margin-bottom: 12px;
+  margin-bottom: 4px;
+}
+
+.pumi-attachment-panel {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.pumi-attachment-head {
+  display: grid;
+  gap: 2px;
+}
+
+.pumi-attachment-head h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pumi-attachment-head p {
+  margin: 0;
+}
+
+.pumi-attachment-panel .receipt-preview {
+  max-height: 180px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  margin: 0 auto;
+}
+
+.pumi-attachment-panel .dialog-actions,
+.pumi-compare-form .dialog-actions {
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.pumi-compare-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
 }
 
 .pumi-composer:focus-within {

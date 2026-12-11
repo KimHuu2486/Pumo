@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { api } from '../../app/data/api-client';
 import { isNativeMobile } from '../../app/platform/runtime';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
 
 interface GoogleIdentity {
   initialize(options: {
@@ -76,6 +77,9 @@ export function GoogleLoginButton({
 }): JSX.Element {
   const container = useRef<HTMLDivElement>(null);
   const callback = useRef(onCredential);
+  const activeTheme = useActiveTheme();
+  const activeThemeRef = useRef(activeTheme);
+  const readyIdentityRef = useRef<GoogleIdentity | null>(null);
   const [failure, setFailure] = useState('');
   const [unavailable, setUnavailable] = useState(isNativeMobile);
   const [initializing, setInitializing] = useState(!isNativeMobile);
@@ -84,6 +88,23 @@ export function GoogleLoginButton({
       callback.current = onCredential;
     },
     [onCredential],
+  );
+  useEffect(
+    /** Keeps the latest active theme ref in sync and re-renders an initialized GIS button when theme changes. @returns No value. */ () => {
+      activeThemeRef.current = activeTheme;
+      const identity = readyIdentityRef.current;
+      const node = container.current;
+      if (!identity || !node) return;
+      node.innerHTML = '';
+      const buttonWidth = Math.min(400, node.clientWidth);
+      identity.renderButton(node, {
+        theme: activeTheme === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        text: 'continue_with',
+        ...(buttonWidth > 0 ? { width: buttonWidth } : {}),
+      });
+    },
+    [activeTheme],
   );
   useEffect(
     /** Fetches the configured client ID and renders the Google Sign-In button. @returns Cleanup function cancelling pending updates. */ () => {
@@ -135,8 +156,10 @@ export function GoogleLoginButton({
               initializedClientId = clientId;
             }
             const buttonWidth = Math.min(400, container.current.clientWidth);
+            readyIdentityRef.current = identity;
             identity.renderButton(container.current, {
-              theme: 'outline',
+              theme:
+                activeThemeRef.current === 'dark' ? 'filled_black' : 'outline',
               size: 'large',
               text: 'continue_with',
               ...(buttonWidth > 0 ? { width: buttonWidth } : {}),
@@ -156,13 +179,14 @@ export function GoogleLoginButton({
         );
       return /** Marks the effect inactive on unmount. @returns No value. */ () => {
         active = false;
+        readyIdentityRef.current = null;
       };
     },
     [],
   );
   return (
     <div className="google-login">
-      <div ref={container} />
+      <div ref={container} className="google-login-mount" />
       {initializing && (
         <button
           type="button"

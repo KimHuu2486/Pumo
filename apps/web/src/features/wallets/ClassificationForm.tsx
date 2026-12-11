@@ -133,8 +133,13 @@ export function ClassificationForm({
    */
   function change(event: ChangeEvent<HTMLSelectElement>): void {
     if (event.target.name === 'mode') {
-      setMode(event.target.value);
-      setTarget('');
+      const nextMode = event.target.value;
+      setMode(nextMode);
+      setTarget(
+        nextMode === 'manual' && manualSources.length === 1
+          ? (manualSources[0]?.id ?? '')
+          : '',
+      );
     } else {
       setTarget(event.target.value);
     }
@@ -284,46 +289,74 @@ export function ClassificationForm({
     )
     .join(', ');
 
+  const showGoalOption =
+    transaction.type === 'expense' &&
+    (activeGoals.length > 0 || mode === 'goal');
+  const showExistingManualOption =
+    apiMode && (eligibleManualRows.length > 0 || mode === 'existing-manual');
+  const showLinkedOption = eligibleLinkedRows.length > 0 || mode === 'linked';
+  const occurredDateLabel = transaction.occurredAt
+    .slice(0, 10)
+    .split('-')
+    .reverse()
+    .join('/');
+
   return (
     <form className="phase2-form" onSubmit={submit}>
-      <p>
-        <strong>{transaction.note || 'Biến động đồng bộ'}</strong>:{' '}
-        {currentSource ? `${currentSource.name}, ` : ''}
-        {transaction.type === 'income' ? 'Thu' : 'Chi'}{' '}
-        <strong>{formatMoney(transaction.amount)}</strong>
-      </p>
+      <div className="classify-tx-card">
+        <div className="classify-tx-top">
+          <div className="classify-tx-meta">
+            <span
+              className={`phase2-badge ${transaction.type === 'income' ? 'phase2-badge--ok' : ''}`}
+            >
+              {transaction.type === 'income' ? 'Khoản thu' : 'Khoản chi'}
+            </span>
+            <span>
+              {[currentSource?.name, occurredDateLabel]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </div>
+          <strong
+            className={`classify-tx-amount${transaction.type === 'income' ? ' is-income' : ''}`}
+          >
+            {transaction.type === 'income' ? '+' : '−'}
+            {formatMoney(transaction.amount)}
+          </strong>
+        </div>
+        {transaction.note && (
+          <p className="classify-tx-note" title={transaction.note}>
+            {transaction.note}
+          </p>
+        )}
+      </div>
       <Field label="Phân loại là" id="classify-mode">
         <select id="classify-mode" name="mode" value={mode} onChange={change}>
-          <optgroup label="Thu / Chi thực tế (tính vào ngân sách & tài sản)">
-            {apiMode && transaction.type === 'income' ? (
-              <option value="income">Xác nhận khoản thu</option>
-            ) : (
-              <option value="purpose">
-                Mục đích {transaction.type === 'income' ? 'thu' : 'chi'}
-              </option>
-            )}
-            {transaction.type === 'expense' && (
-              <option value="goal">Chi từ mục tiêu</option>
-            )}
-          </optgroup>
-          <optgroup label="Chuyển tiền nội bộ giữa các ví nguồn (không gắn mục đích/mục tiêu)">
-            <option value="manual">
-              Giao dịch nội bộ: tạo đối ứng ở ví nguồn thủ công
-              {manualSources.length === 0
-                ? ' (chưa có ví thủ công)'
-                : ` (${manualSources.length} ví)`}
+          {apiMode && transaction.type === 'income' ? (
+            <option value="income">Khoản thu thực tế</option>
+          ) : (
+            <option value="purpose">
+              {transaction.type === 'income'
+                ? 'Khoản thu theo mục đích'
+                : 'Chi tiêu theo ví mục đích'}
             </option>
-            {apiMode && (
-              <option value="existing-manual">
-                Giao dịch nội bộ: ghép giao dịch thủ công có sẵn (
-                {eligibleManualRows.length} khớp)
-              </option>
-            )}
+          )}
+          {showGoalOption && <option value="goal">Chi từ quỹ mục tiêu</option>}
+          <option value="manual">
+            {transaction.type === 'income'
+              ? 'Chuyển tiền từ ví khác'
+              : 'Chuyển tiền sang ví khác'}
+          </option>
+          {showExistingManualOption && (
+            <option value="existing-manual">
+              Ghép giao dịch đã ghi tay ({eligibleManualRows.length})
+            </option>
+          )}
+          {showLinkedOption && (
             <option value="linked">
-              Giao dịch nội bộ: ghép biến động ngân hàng liên kết (
-              {eligibleLinkedRows.length} khớp)
+              Ghép ví ngân hàng liên kết khác ({eligibleLinkedRows.length})
             </option>
-          </optgroup>
+          )}
         </select>
         {modeHelperText && <p className="caption">{modeHelperText}</p>}
       </Field>

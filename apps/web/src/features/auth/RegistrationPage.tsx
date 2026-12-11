@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
+import { BrandLogo } from '../../components/BrandLogo';
 import { Field } from '../../components/FormField';
 import { OtpForm } from './OtpForm';
 interface RegistrationPageProps {
@@ -68,6 +69,11 @@ export function RegistrationPage({
   }
   return (
     <main className="card phase2-auth page">
+      <BrandLogo
+        className="brand-logo auth-card-logo"
+        width={124}
+        height={38}
+      />
       <h1>Đăng ký tài khoản</h1>
       {error && (
         <p className="error-banner" role="alert">

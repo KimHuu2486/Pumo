@@ -94,6 +94,18 @@ export function EditTransactionForm({
         </p>
       )}
       <div className="phase2-fields">
+        <Field label="Số tiền" id="edit-amount" className="full">
+          <div className="money-input money-input--hero">
+            <input
+              id="edit-amount"
+              name="amount"
+              inputMode="numeric"
+              value={draft.amount}
+              onChange={change}
+            />
+            <span>₫</span>
+          </div>
+        </Field>
         {!transaction.internal && (
           <>
             <Field label="Loại giao dịch" id="edit-kind">
@@ -124,20 +136,12 @@ export function EditTransactionForm({
             </Field>
           </>
         )}
-        <Field label="Số tiền" id="edit-amount">
-          <div className="money-input">
-            <input
-              id="edit-amount"
-              name="amount"
-              inputMode="numeric"
-              value={draft.amount}
-              onChange={change}
-            />
-            <span>₫</span>
-          </div>
-        </Field>
         {!transaction.internal && (!apiMode || draft.kind === 'expense') && (
-          <Field label="Mục đích hoặc mục tiêu" id="edit-target">
+          <Field
+            label="Mục đích hoặc mục tiêu"
+            id="edit-target"
+            className="full"
+          >
             <select
               id="edit-target"
               name="target"

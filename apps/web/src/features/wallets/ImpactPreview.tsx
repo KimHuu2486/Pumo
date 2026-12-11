@@ -31,69 +31,121 @@ export function ImpactPreview({
     goalDiffs,
   } = computeImpactPreview({ before, after, command, isApiMode: apiMode });
 
+  const deltaRows: {
+    key: string;
+    label: string;
+    before: number;
+    after: number;
+  }[] = [
+    ...sourceDiffs.map(
+      /** Maps one source wallet balance delta row. @param row Balance delta. @returns Display row. */ (
+        row,
+      ) => ({
+        key: `src-${row.id}`,
+        label: row.name,
+        before: row.current,
+        after: row.changed,
+      }),
+    ),
+    ...budgetDiffs.map(
+      /** Maps one budget remaining delta row. @param row Budget delta. @returns Display row. */ (
+        row,
+      ) => ({
+        key: `bud-${row.id}`,
+        label: `Ngân sách ${row.name}`,
+        before: row.current,
+        after: row.changed,
+      }),
+    ),
+    ...goalDiffs.map(
+      /** Maps one goal held delta row. @param row Goal delta. @returns Display row. */ (
+        row,
+      ) => ({
+        key: `goal-${row.id}`,
+        label: `Mục tiêu ${row.name}`,
+        before: row.current,
+        after: row.changed,
+      }),
+    ),
+  ];
+
+  if (!apiMode || after) {
+    if (
+      original.assets !== next.assets &&
+      (sourceDiffs.length === 0 ||
+        before.sources.filter(
+          /** Counts active source wallets. @param s Source wallet. @returns Active flag. */ (
+            s,
+          ) => s.status === 'active',
+        ).length > 1)
+    ) {
+      deltaRows.push({
+        key: 'assets',
+        label: 'Tổng tài sản',
+        before: original.assets,
+        after: next.assets,
+      });
+    }
+    if (original.reserved !== next.reserved) {
+      deltaRows.push({
+        key: 'reserved',
+        label: 'Tiền đang dành',
+        before: original.reserved,
+        after: next.reserved,
+      });
+    }
+    if (
+      original.unallocated !== next.unallocated &&
+      (original.reserved > 0 ||
+        next.reserved > 0 ||
+        original.assets === next.assets)
+    ) {
+      deltaRows.push({
+        key: 'unallocated',
+        label: 'Chưa phân bổ',
+        before: original.unallocated,
+        after: next.unallocated,
+      });
+    }
+  }
+
   return (
-    <div className="expense-preview phase2-impact">
+    <div className="phase2-impact-wrap phase2-impact">
       {pausedPurposeName && pausedRemaining > 0 && (
         <p id={warningId} className="warning">
-          Cảnh báo: Ví mục đích &ldquo;{pausedPurposeName}&rdquo; đang còn dư{' '}
-          <strong>{formatMoney(pausedRemaining)}</strong> ngân sách chưa dùng
-          trong kỳ hiện tại. Khi bạn xác nhận tạm ngưng, khoản tiền này sẽ được
-          tự động thu hồi về quỹ <strong>Chưa phân bổ</strong>.
+          Ví &ldquo;{pausedPurposeName}&rdquo; còn{' '}
+          <strong>{formatMoney(pausedRemaining)}</strong> ngân sách chưa chi; số
+          tiền này sẽ thu hồi về Chưa phân bổ.
         </p>
       )}
-      {explanation && <p className="muted">{explanation}</p>}
-      {apiMode && !after ? (
+      {explanation && <p className="dialog-lead">{explanation}</p>}
+      {apiMode && !after && (
         <p className="caption">Số liệu chính thức được tính khi bạn lưu.</p>
-      ) : (
-        <>
-          <p>
-            Tài sản: {formatMoney(original.assets)} →{' '}
-            <strong>{formatMoney(next.assets)}</strong>
-          </p>
-          <p>
-            Tiền đã dành: {formatMoney(original.reserved)} →{' '}
-            <strong>{formatMoney(next.reserved)}</strong>
-          </p>
-          <p>
-            Chưa phân bổ: {formatMoney(original.unallocated)} →{' '}
-            <strong>{formatMoney(next.unallocated)}</strong>
-          </p>
-          {next.shortfall > 0 && (
-            <p className="warning">
-              Thiếu hụt sau thay đổi: {formatMoney(next.shortfall)}
-            </p>
+      )}
+      {deltaRows.length > 0 && (
+        <dl className="impact-delta-list">
+          {deltaRows.map(
+            /** Renders one changed balance/budget/total delta row. @param row Changed metric row. @returns Definition row. */ (
+              row,
+            ) => (
+              <div key={row.key} className="impact-delta-row">
+                <dt>{row.label}</dt>
+                <dd>
+                  <span className="expense-preview-before">
+                    {formatMoney(row.before)}
+                  </span>{' '}
+                  <span aria-hidden="true">→</span>{' '}
+                  <strong>{formatMoney(row.after)}</strong>
+                </dd>
+              </div>
+            ),
           )}
-        </>
+        </dl>
       )}
-      {sourceDiffs.map(
-        /** Renders one changed source wallet balance row. @param row Balance delta row. @returns Paragraph element. */ (
-          row,
-        ) => (
-          <p key={row.id}>
-            {row.name}: {formatMoney(row.current)} →{' '}
-            <strong>{formatMoney(row.changed)}</strong>
-          </p>
-        ),
-      )}
-      {budgetDiffs.map(
-        /** Renders one changed purpose budget remaining row. @param row Budget delta row. @returns Paragraph element. */ (
-          row,
-        ) => (
-          <p key={row.id}>
-            Ngân sách {row.name}: {formatMoney(row.current)} →{' '}
-            <strong>{formatMoney(row.changed)}</strong>
-          </p>
-        ),
-      )}
-      {goalDiffs.map(
-        /** Renders one changed savings goal held balance row. @param row Goal delta row. @returns Paragraph element. */ (
-          row,
-        ) => (
-          <p key={row.id}>
-            Mục tiêu {row.name}: {formatMoney(row.current)} →{' '}
-            <strong>{formatMoney(row.changed)}</strong>
-          </p>
-        ),
+      {next.shortfall > 0 && next.shortfall !== original.shortfall && (
+        <p className="warning">
+          Thiếu hụt sau thay đổi: {formatMoney(next.shortfall)}
+        </p>
       )}
     </div>
   );

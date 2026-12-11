@@ -33,19 +33,15 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Tên ví', { exact: true }).fill('Ví vòng đời');
   await page.getByLabel('Số dư ban đầu').fill('200000');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  await chooseCardAction(
-    cardByHeading(page, 'Ví vòng đời'),
-    'Tùy chọn ví Ví vòng đời',
-    'Sửa thông tin ví',
-  );
+  await cardByHeading(page, 'Ví vòng đời')
+    .getByRole('button', { name: 'Ví vòng đời', exact: true })
+    .click();
   await page.getByLabel('Tên ví', { exact: true }).fill('Ví vòng đời sửa');
   await page.getByLabel('Loại ví nguồn').selectOption('bank');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  await chooseCardAction(
-    cardByHeading(page, 'Ví vòng đời sửa'),
-    'Tùy chọn ví Ví vòng đời sửa',
-    'Đổi biểu tượng & màu sắc',
-  );
+  await cardByHeading(page, 'Ví vòng đời sửa')
+    .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+    .click();
   await page.getByLabel('Màu nhận diện', { exact: true }).fill('#123456');
   await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
   await page
@@ -58,11 +54,9 @@ async function wallets({ page }: { page: Page }): Promise<void> {
     .click();
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích vòng đời');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  await chooseCardAction(
-    cardByHeading(page, 'Mục đích vòng đời'),
-    'Tùy chọn mục đích Mục đích vòng đời',
-    'Sửa tên mục đích',
-  );
+  await cardByHeading(page, 'Mục đích vòng đời')
+    .getByRole('button', { name: 'Mục đích vòng đời', exact: true })
+    .click();
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích sửa');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
   await chooseCardAction(
@@ -78,11 +72,9 @@ async function wallets({ page }: { page: Page }): Promise<void> {
     'Kích hoạt lại',
   );
   await confirmPreview(page);
-  await chooseCardAction(
-    cardByHeading(page, 'Mục đích sửa'),
-    'Tùy chọn mục đích Mục đích sửa',
-    'Đổi biểu tượng & màu sắc',
-  );
+  await cardByHeading(page, 'Mục đích sửa')
+    .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+    .click();
   await page.getByLabel('Màu nhận diện', { exact: true }).fill('#654321');
   await page.getByLabel('Biểu tượng', { exact: true }).selectOption('food');
   await page

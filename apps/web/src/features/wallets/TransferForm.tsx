@@ -66,6 +66,20 @@ export function TransferForm({
           Cần ít nhất hai ví thủ công đang sử dụng để chuyển nội bộ.
         </p>
       )}
+      <Field label="Số tiền chuyển" id="transfer-amount">
+        <div className="money-input money-input--hero">
+          <input
+            id="transfer-amount"
+            name="amount"
+            autoFocus
+            inputMode="numeric"
+            value={draft.amount}
+            onChange={change}
+            placeholder="0"
+          />
+          <span>₫</span>
+        </div>
+      </Field>
       <div className="phase2-fields">
         <Field label="Ví chuyển" id="transfer-from">
           <select
@@ -81,19 +95,6 @@ export function TransferForm({
           <select id="transfer-to" name="to" value={draft.to} onChange={change}>
             {sourceOptions}
           </select>
-        </Field>
-        <Field label="Số tiền chuyển" id="transfer-amount">
-          <div className="money-input">
-            <input
-              id="transfer-amount"
-              name="amount"
-              inputMode="numeric"
-              value={draft.amount}
-              onChange={change}
-              placeholder="0"
-            />
-            <span>₫</span>
-          </div>
         </Field>
         <Field label="Ngày chuyển" id="transfer-date">
           <input
@@ -122,9 +123,10 @@ export function TransferForm({
           value={draft.note}
           maxLength={apiMode ? 500 : 200}
           onChange={change}
+          placeholder="Ví dụ: Rút tiền mặt, nạp ví điện tử…"
         />
       </Field>
-      <p className="expense-preview">
+      <p className="caption">
         Hai phía ghi nhận cùng số tiền; tổng tài sản được bảo toàn và không tính
         vào thu chi.
       </p>

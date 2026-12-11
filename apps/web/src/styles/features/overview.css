@@ -41,7 +41,25 @@
 
 .alloc-labels {
   position: relative;
-  height: 40px;
+  min-height: 46px;
+}
+
+.alloc-brackets--split {
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line-strong);
+  padding-bottom: 8px;
+}
+
+.alloc-brackets--split .alloc-bracket {
+  flex: 0 1 auto;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.alloc-brackets--split .alloc-bracket::before,
+.alloc-brackets--split .alloc-bracket::after {
+  display: none;
 }
 
 .alloc-bracket {
@@ -51,6 +69,7 @@
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
   padding: 0 2px 8px;
   border-bottom: 1px solid var(--line-strong);
   position: relative;
@@ -109,7 +128,7 @@
 
 .alloc-seg {
   flex-basis: 0;
-  min-width: 0;
+  min-width: 6px;
   border-radius: var(--radius-chip);
   background: var(--c);
   transition:
@@ -182,7 +201,7 @@
   position: absolute;
   top: 0;
   width: max-content;
-  padding: 2px 2px 0;
+  padding: 2px 2px 4px;
   transition: opacity 200ms var(--ease-out);
 }
 
@@ -344,6 +363,11 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.overview-panel-head:last-child,
+.overview-panel-head:has(+ :empty) {
+  margin-bottom: 0;
 }
 
 .overview-panel-head h2 {

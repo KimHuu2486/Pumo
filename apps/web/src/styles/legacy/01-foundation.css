@@ -1097,7 +1097,7 @@ tbody tr {
   padding-top: 68px;
 }
 .login-form {
-  width: 416px;
+  width: 400px;
   max-width: 100%;
 }
 .login-form h2 {
@@ -1126,6 +1126,9 @@ tbody tr {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.login-actions:has(> .google-login) {
+  grid-template-columns: minmax(0, 1fr);
 }
 .login-actions > button {
   min-height: var(--control-height);

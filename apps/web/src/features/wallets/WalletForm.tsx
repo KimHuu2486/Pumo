@@ -140,36 +140,55 @@ export function WalletForm({
       </Field>
       {kind === 'source' ? (
         <>
-          <Field label="Loại ví nguồn" id="wallet-type">
-            <select
-              id="wallet-type"
-              name="sourceType"
-              value={draft.sourceType}
-              disabled={Boolean(
-                wallet && 'mode' in wallet && wallet.mode === 'linked',
-              )}
-              onChange={change}
-            >
-              <option value="cash">Tiền mặt</option>
-              <option value="bank">Ngân hàng</option>
-              <option value="ewallet">Ví điện tử</option>
-            </select>
-          </Field>
-          {!wallet && (
-            <Field label="Số dư ban đầu" id="wallet-opening">
-              <div className="money-input">
-                <input
-                  id="wallet-opening"
-                  name="balance"
-                  inputMode="numeric"
-                  value={draft.balance}
+          {!wallet ? (
+            <div className="phase2-fields">
+              <Field label="Loại ví nguồn" id="wallet-type">
+                <select
+                  id="wallet-type"
+                  name="sourceType"
+                  value={draft.sourceType}
                   onChange={change}
-                />
-                <span>₫</span>
-              </div>
+                >
+                  <option value="cash">Tiền mặt</option>
+                  <option value="bank">Ngân hàng</option>
+                  <option value="ewallet">Ví điện tử</option>
+                </select>
+              </Field>
+              <Field label="Số dư ban đầu" id="wallet-opening">
+                <div className="money-input">
+                  <input
+                    id="wallet-opening"
+                    name="balance"
+                    inputMode="numeric"
+                    value={draft.balance}
+                    onChange={change}
+                  />
+                  <span>₫</span>
+                </div>
+              </Field>
+            </div>
+          ) : (
+            <Field label="Loại ví nguồn" id="wallet-type">
+              <select
+                id="wallet-type"
+                name="sourceType"
+                value={draft.sourceType}
+                disabled={Boolean(
+                  wallet && 'mode' in wallet && wallet.mode === 'linked',
+                )}
+                onChange={change}
+              >
+                <option value="cash">Tiền mặt</option>
+                <option value="bank">Ngân hàng</option>
+                <option value="ewallet">Ví điện tử</option>
+              </select>
             </Field>
           )}
-          <p className="expense-preview">
+          <p
+            className={
+              wallet ? 'caption' : 'expense-preview expense-preview--inline'
+            }
+          >
             {wallet
               ? 'Số dư không sửa trực tiếp.'
               : `Tài sản sau lưu: ${formatMoney(getLedgerSummary(ledger).assets + opening)}. Số dư ban đầu không tính là thu nhập.`}
@@ -191,7 +210,7 @@ export function WalletForm({
             </Field>
           )}
           {wallet && (
-            <p className="expense-preview">
+            <p className="caption">
               Chỉ đổi loại được khi chưa có giao dịch hoặc phân bổ.
             </p>
           )}

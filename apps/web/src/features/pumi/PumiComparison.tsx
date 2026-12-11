@@ -3,6 +3,7 @@ import { useId, useState, type JSX } from 'react';
 import { comparePumiAssistant } from '../../app/adapters/http/pumi-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { LedgerState } from '../../app/models/index';
+import { Field } from '../../components/FormField';
 import type { PumiComparisonState } from './pumi-chat-context';
 import {
   comparePumi,
@@ -149,13 +150,16 @@ export function PumiComparison({
   }
 
   return (
-    <div>
-      {error && <p role="alert">{error}</p>}
+    <div className="pumi-compare-form">
+      {error && (
+        <p role="alert" className="field-error">
+          {error}
+        </p>
+      )}
       {result.kind === 'compare' && (
         <>
-          <div className="phase2-grid">
-            <div>
-              <label htmlFor={`${prefix}-first-from`}>Kỳ đầu từ</label>
+          <div className="phase2-fields">
+            <Field label="Kỳ đầu từ" id={`${prefix}-first-from`}>
               <input
                 id={`${prefix}-first-from`}
                 type="date"
@@ -171,7 +175,8 @@ export function PumiComparison({
                     })
                 }
               />
-              <label htmlFor={`${prefix}-first-to`}>Đến</label>
+            </Field>
+            <Field label="Đến" id={`${prefix}-first-to`}>
               <input
                 id={`${prefix}-first-to`}
                 type="date"
@@ -187,9 +192,8 @@ export function PumiComparison({
                     })
                 }
               />
-            </div>
-            <div>
-              <label htmlFor={`${prefix}-second-from`}>Kỳ sau từ</label>
+            </Field>
+            <Field label="Kỳ sau từ" id={`${prefix}-second-from`}>
               <input
                 id={`${prefix}-second-from`}
                 type="date"
@@ -205,7 +209,8 @@ export function PumiComparison({
                     })
                 }
               />
-              <label htmlFor={`${prefix}-second-to`}>Đến</label>
+            </Field>
+            <Field label="Đến" id={`${prefix}-second-to`}>
               <input
                 id={`${prefix}-second-to`}
                 type="date"
@@ -221,87 +226,90 @@ export function PumiComparison({
                     })
                 }
               />
-            </div>
+            </Field>
           </div>
-          <label htmlFor={`${prefix}-comparison-source`}>Nguồn so sánh</label>
-          <select
-            id={`${prefix}-comparison-source`}
-            value={comparisonSource}
-            onChange={
-              /** Select a real source wallet scope for both ranges. @param event Source selection. @returns Nothing. */ (
-                event,
-              ) => {
-                onChange({
-                  comparisonSource: event.target.value,
-                  error: '',
-                  requestId: crypto.randomUUID(),
-                });
+          <Field label="Nguồn so sánh" id={`${prefix}-comparison-source`}>
+            <select
+              id={`${prefix}-comparison-source`}
+              value={comparisonSource}
+              onChange={
+                /** Select a real source wallet scope for both ranges. @param event Source selection. @returns Nothing. */ (
+                  event,
+                ) => {
+                  onChange({
+                    comparisonSource: event.target.value,
+                    error: '',
+                    requestId: crypto.randomUUID(),
+                  });
+                }
               }
-            }
-          >
-            <option value="">Tất cả ví nguồn</option>
-            {ledger.sources
-              .filter(
-                /** Offer existing source wallets. @param item Owner source wallet. @returns Eligibility. */ (
-                  item,
-                ) => item.status !== 'deleted',
-              )
-              .map(
-                /** Render a source wallet filter. @param item Owner source wallet. @returns Option. */ (
-                  item,
-                ) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ),
-              )}
-          </select>
-          <label htmlFor={`${prefix}-comparison-purpose`}>
-            Mục đích so sánh
-          </label>
-          <select
-            id={`${prefix}-comparison-purpose`}
-            value={comparisonPurpose}
-            onChange={
-              /** Select a real category for both ranges. @param event Category selection. @returns Nothing. */ (
-                event,
-              ) => {
-                onChange({
-                  comparisonPurpose: event.target.value,
-                  error: '',
-                  requestId: crypto.randomUUID(),
-                });
+            >
+              <option value="">Tất cả ví nguồn</option>
+              {ledger.sources
+                .filter(
+                  /** Offer existing source wallets. @param item Owner source wallet. @returns Eligibility. */ (
+                    item,
+                  ) => item.status !== 'deleted',
+                )
+                .map(
+                  /** Render a source wallet filter. @param item Owner source wallet. @returns Option. */ (
+                    item,
+                  ) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ),
+                )}
+            </select>
+          </Field>
+          <Field label="Mục đích so sánh" id={`${prefix}-comparison-purpose`}>
+            <select
+              id={`${prefix}-comparison-purpose`}
+              value={comparisonPurpose}
+              onChange={
+                /** Select a real category for both ranges. @param event Category selection. @returns Nothing. */ (
+                  event,
+                ) => {
+                  onChange({
+                    comparisonPurpose: event.target.value,
+                    error: '',
+                    requestId: crypto.randomUUID(),
+                  });
+                }
               }
-            }
-          >
-            <option value="">Tất cả khoản chi</option>
-            {ledger.purposes
-              .filter(
-                /** Offer existing expense categories. @param item Owner purpose. @returns Eligibility. */ (
-                  item,
-                ) => item.kind === 'expense',
-              )
-              .map(
-                /** Render a category filter. @param item Owner purpose. @returns Option. */ (
-                  item,
-                ) => (
-                  <option key={item.id} value={item.id}>
-                    {item.status === 'deleted' ? 'Ví đã xóa' : item.name}
-                  </option>
-                ),
-              )}
-          </select>
-          <button
-            className="button-primary"
-            disabled={busy || isUnchanged}
-            onClick={
-              /** Recalculate edited ranges from backend or current ledger. @returns No value. */ () => {
-                void runComparison();
+            >
+              <option value="">Tất cả khoản chi</option>
+              {ledger.purposes
+                .filter(
+                  /** Offer existing expense categories. @param item Owner purpose. @returns Eligibility. */ (
+                    item,
+                  ) => item.kind === 'expense',
+                )
+                .map(
+                  /** Render a category filter. @param item Owner purpose. @returns Option. */ (
+                    item,
+                  ) => (
+                    <option key={item.id} value={item.id}>
+                      {item.status === 'deleted' ? 'Ví đã xóa' : item.name}
+                    </option>
+                  ),
+                )}
+            </select>
+          </Field>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || isUnchanged}
+              onClick={
+                /** Recalculate edited ranges from backend or current ledger. @returns No value. */ () => {
+                  void runComparison();
+                }
               }
-            }
-          >
-            {busy ? 'Đang so sánh…' : 'So sánh'}
-          </button>
+            >
+              {busy ? 'Đang so sánh…' : 'So sánh'}
+            </button>
+          </div>
           {comparison && <p>{comparison}</p>}
           {state.compareFacts && (
             <dl className="pumi-facts" aria-label="Dữ kiện so sánh">

@@ -29,8 +29,9 @@ vi.mock(
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 afterEach(
-  /** Clears the mock and any global Google object. @returns No value. */ () => {
+  /** Clears the mock, theme attribute, and any global Google object. @returns No value. */ () => {
     apiMock.mockReset();
+    delete document.documentElement.dataset.theme;
     delete (window as Window & { google?: unknown }).google;
   },
 );
@@ -112,6 +113,34 @@ it('shows the disabled notice without an error when the API has no Google client
     );
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.querySelector('.google-login-placeholder')).toBeNull();
+  } finally {
+    act(/** Unmounts the button. @returns No value. */ () => root.unmount());
+    container.remove();
+  }
+});
+
+it('renders filled_black theme in dark mode and outline in light mode', /** Covers GIS button theme selection across dark and light modes. @returns Completion of the assertions. */ async () => {
+  document.documentElement.dataset.theme = 'dark';
+  apiMock.mockResolvedValue({ clientId: 'client-id' });
+  const renderButton = vi.fn();
+  (
+    window as Window & {
+      google?: { accounts: { id: unknown } };
+    }
+  ).google = { accounts: { id: { initialize: vi.fn(), renderButton } } };
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(
+      /** Mounts the button in dark mode. @returns Completion of the mount. */ async () => {
+        root.render(<GoogleLoginButton onCredential={vi.fn()} />);
+      },
+    );
+    expect(renderButton).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({ theme: 'filled_black' }),
+    );
   } finally {
     act(/** Unmounts the button. @returns No value. */ () => root.unmount());
     container.remove();
