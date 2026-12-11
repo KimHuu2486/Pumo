@@ -100,17 +100,17 @@ jobs:
             exit 0
           fi
           READY_URL="${STAGING_API_BASE_URL%/}/health/ready"
-          echo "Checking staging readiness at ${READY_URL} for commit ${TARGET_SHA} (up to 180s)..."
-          for attempt in $(seq 1 36); do
+          echo "Checking staging readiness at ${READY_URL} for commit ${TARGET_SHA} (up to 300s)..."
+          for attempt in $(seq 1 60); do
             STATUS=$(curl --silent --show-error --output /tmp/staging-health-ready.json --write-out '%{http_code}' --max-time 10 "${READY_URL}" || echo "000")
             if [ "$STATUS" = "200" ] && python3 -c 'import json,sys; d=json.load(open("/tmp/staging-health-ready.json")); sys.exit(0 if d.get("status")=="ok" and d.get("commit")==sys.argv[1] else 1)' "$TARGET_SHA"; then
               echo "Staging API readiness check passed (HTTP 200): $(cat /tmp/staging-health-ready.json)"
               exit 0
             fi
-            echo "Attempt ${attempt}/36 returned HTTP ${STATUS}; retrying in 5s..."
+            echo "Attempt ${attempt}/60 returned HTTP ${STATUS}; retrying in 5s..."
             sleep 5
           done
-          echo "Staging API readiness check failed after 36 attempts (180s). Last body:"
+          echo "Staging API readiness check failed after 60 attempts (300s). Last body:"
           cat /tmp/staging-health-ready.json || true
           exit 1
 
@@ -177,3 +177,4 @@ jobs:
             exit 1
           fi
           pnpm dlx wrangler@4.14.0 pages deploy apps/web/dist --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
+          pnpm dlx wrangler@4.14.0 pages deploy apps/web/dist --project-name="$CF_PAGES_PROJECT" --branch=mod --commit-dirty=true

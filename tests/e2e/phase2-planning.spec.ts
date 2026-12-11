@@ -53,7 +53,7 @@ async function recurringInputs({ page }: { page: Page }): Promise<void> {
   await internet.getByRole('button', { name: 'Xử lý kỳ', exact: true }).click();
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: 'Ghi giao dịch mới', exact: true })
+    .getByRole('tab', { name: 'Ghi giao dịch mới', exact: true })
     .click();
   await page.getByLabel('Số tiền', { exact: true }).fill('12000');
   await page

@@ -320,7 +320,7 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
     await expect(dialog).toContainText('Tiền mạng Internet');
 
     // TC-092: Atomic record-and-confirm rejects overdraft without marking occurrence confirmed, then succeeds with valid amount
-    await dialog.getByRole('button', { name: 'Ghi giao dịch mới' }).click();
+    await dialog.getByRole('tab', { name: 'Ghi giao dịch mới' }).click();
     await dialog.getByLabel('Số tiền', { exact: true }).fill('99000000');
     await dialog.getByRole('button', { name: 'Lưu giao dịch' }).click();
     await expect(dialog.getByRole('alert')).toContainText('Số dư');
