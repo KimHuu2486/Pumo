@@ -200,14 +200,14 @@ Kiểm tra ngày 11/12/2026:
 
 ### Tổng hợp kết quả
 
-Số test tự động lấy từ lượt chạy cục bộ ngày 11/12/2026 (PostgreSQL 18). Các bộ Playwright chỉ được liệt kê số ca bằng `playwright test --list`, chưa chạy lại trong đợt này.
+Số test backend, web và công cụ lấy từ lượt chạy cục bộ ngày 11/12/2026 (PostgreSQL 18). Hai bộ Playwright lấy từ job CI `Playwright E2E (Sandbox & API Mode)` trên `main` ngày 11/12/2026; tổng số ca lấy bằng `playwright test --list`.
 
 | Cấp                              | Bộ test                                                                                                       | Số test         | Kết quả                                                                                                             |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Đơn vị và tích hợp backend       | `tests/api` (xUnit), `33` tệp                                                                                 | 348             | 348 đạt, 0 lỗi, 0 bỏ qua                                                                                            |
 | Đơn vị và tích hợp web           | Vitest, `57` tệp                                                                                              | 329             | 329 đạt                                                                                                             |
-| Giao diện chế độ Sandbox         | `tests/e2e` (Playwright), `21` tệp, `4` cấu hình khung hình                                                   | 164             | Chưa chạy lại; `78` ca chức năng trên `20` tệp thuộc nhóm chạy trên `desktop-chromium` ở CI                         |
-| Giao diện chế độ API             | `tests/e2e-api` (Playwright), `10` tệp                                                                        | 52              | Chưa chạy lại                                                                                                       |
+| Giao diện chế độ Sandbox         | `tests/e2e` (Playwright), `21` tệp, `4` cấu hình khung hình                                                   | 164             | CI chạy `78` ca chức năng trên `desktop-chromium`: 78 đạt; các cấu hình khung hình còn lại chưa chạy lại            |
+| Giao diện chế độ API             | `tests/e2e-api` (Playwright), `10` tệp                                                                        | 52              | 52 đạt (CI)                                                                                                         |
 | Công cụ kiểm tra và xuất báo cáo | `scripts/tests` (Python `unittest`), `5` tệp                                                                  | 94              | 94 kịch bản chạy, kết quả `OK`                                                                                      |
 | Hệ thống                         | Danh mục 128 test case ([danh sách test case](03-test-cases/01-test-case-list.md)), 7 chức năng × 5 ca đặc tả | 128 (35 đặc tả) | 35 `Passed`, 0 `Chưa hoàn tất`, 0 `Failed`; chi tiết tại [mục đặc tả](03-test-cases/02-test-case-specifications.md) |
 
