@@ -506,6 +506,13 @@ export function WalletCardGrid({
         <p className="caption">
           {source?.name ?? 'Ví liên kết'}, {transaction.occurredAt.slice(0, 10)}
         </p>
+        {source?.status === 'archived' && (
+          <p className="muted">
+            Ví nguồn đang lưu trữ — vào tab{' '}
+            <a href="#/wallets/archived">Lưu trữ</a> và bấm Khôi phục ví để phân
+            loại.
+          </p>
+        )}
         <div className="wallet-card-footer">
           <button
             type="button"

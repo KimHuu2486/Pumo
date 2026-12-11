@@ -12,6 +12,7 @@ import {
   getLedgerBudget,
   getLedgerSummary,
   getManualUsage,
+  isActionablePendingTransaction,
 } from '../../app/domain/phase2-selectors';
 import type {
   LedgerSource,
@@ -150,11 +151,11 @@ export function WalletManager({
     (item) => item.status !== 'active',
   );
   const waiting = ledger.transactions.filter(
-    /** Filters entries for this view.
+    /** Filters pending movements whose source wallet is active or recoverable.
      * @param tx Ledger transaction.
      * @returns Whether to keep the entry.
      */
-    (tx) => tx.classification === 'pending',
+    (tx) => isActionablePendingTransaction(ledger, tx),
   );
   const refreshedPendingRef = useRef(false);
 
@@ -854,13 +855,16 @@ export function WalletManager({
                       ? 'Khoản chi thuộc mục tiêu đã đóng chỉ được phép xem.'
                       : apiMode && selectedTransaction.internal
                         ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
-                        : 'Giao dịch thuộc ví liên kết hoặc ví lưu trữ chỉ được phép xem.'}
+                        : 'Giao dịch thuộc ví liên kết, ví lưu trữ hoặc ví đã xóa chỉ được phép xem.'}
                   </p>
                   <p>
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
                     {formatMoney(selectedTransaction.amount)}
                   </p>
-                  {selectedTransaction.classification === 'pending' && (
+                  {isActionablePendingTransaction(
+                    ledger,
+                    selectedTransaction,
+                  ) && (
                     <a
                       className="primary"
                       href="#/wallets/pending"

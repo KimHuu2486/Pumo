@@ -2,6 +2,7 @@
 import type { JSX } from 'react';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { formatMoney } from '../../app/domain/money';
+import { isActionablePendingTransaction } from '../../app/domain/phase2-selectors';
 import { formatDate } from '../../app/domain/prototype-selectors';
 import { Modal } from '../../components/Modal';
 interface DetailProps {
@@ -128,12 +129,11 @@ export function TransactionDetails({
             Sửa hoặc xóa
           </a>
         )}
-        {'classification' in transaction &&
-          transaction.classification === 'pending' && (
-            <a className="secondary" href="#/wallets/pending">
-              Phân loại giao dịch
-            </a>
-          )}
+        {isActionablePendingTransaction(state, transaction) && (
+          <a className="secondary" href="#/wallets/pending">
+            Phân loại giao dịch
+          </a>
+        )}
         <button className="primary" onClick={onClose}>
           Đóng
         </button>

@@ -20,6 +20,10 @@ let loading: Promise<GoogleIdentity> | undefined;
  * @returns Loaded GoogleIdentity client instance.
  */
 function loadIdentity(): Promise<GoogleIdentity> {
+  const existing = (
+    window as Window & { google?: { accounts?: { id?: GoogleIdentity } } }
+  ).google?.accounts?.id;
+  if (existing) return Promise.resolve(existing);
   if (!loading) {
     loading = new Promise<GoogleIdentity>(
       /** Injects the GIS script element and waits for load or error. @param resolve Resolves with GoogleIdentity. @param reject Rejects when the script fails to load. @returns No value. */ (
@@ -74,6 +78,7 @@ export function GoogleLoginButton({
   const callback = useRef(onCredential);
   const [failure, setFailure] = useState('');
   const [unavailable, setUnavailable] = useState(isNativeMobile);
+  const [initializing, setInitializing] = useState(!isNativeMobile);
   useEffect(
     /** Keeps the latest credential callback ref in sync. @returns No value. */ () => {
       callback.current = onCredential;
@@ -86,6 +91,12 @@ export function GoogleLoginButton({
         return;
       }
       let active = true;
+      // Start loading the Google script in parallel with the config request so API cold starts do not delay it.
+      const identityPromise = loadIdentity();
+      void identityPromise.catch(
+        /** Suppresses preload errors when the API disables Google Sign-In. @returns No value. */ () =>
+          undefined,
+      );
       void api<{ clientId: string | null }>('/api/v1/identity/google/config')
         .then(
           /** Initializes and renders the Google Sign-In button for the fetched client ID. @param config API Google configuration payload. @returns Completion promise. */ async (
@@ -95,9 +106,10 @@ export function GoogleLoginButton({
             if (!active) return;
             if (!clientId) {
               setUnavailable(true);
+              setInitializing(false);
               return;
             }
-            const identity = await loadIdentity();
+            const identity = await identityPromise;
             if (!active || !container.current) return;
             deliverCredential =
               /** Forwards the credential while mounted. @param credential Google ID token. @returns No value. */ (
@@ -129,13 +141,17 @@ export function GoogleLoginButton({
               text: 'continue_with',
               ...(buttonWidth > 0 ? { width: buttonWidth } : {}),
             });
+            setInitializing(false);
           },
         )
         .catch(
           /** Displays a user-facing error when Google Sign-In cannot initialize. @param error Initialization error. @returns No value. */ (
             error: Error,
           ) => {
-            if (active) setFailure(error.message);
+            if (active) {
+              setFailure(error.message);
+              setInitializing(false);
+            }
           },
         );
       return /** Marks the effect inactive on unmount. @returns No value. */ () => {
@@ -147,6 +163,16 @@ export function GoogleLoginButton({
   return (
     <div className="google-login">
       <div ref={container} />
+      {initializing && (
+        <button
+          type="button"
+          className="secondary google-login-placeholder"
+          disabled
+          aria-busy="true"
+        >
+          Đang tải đăng nhập Google…
+        </button>
+      )}
       {unavailable && (
         <p role="status">Quản trị viên chưa bật đăng nhập bằng Google.</p>
       )}

@@ -1140,6 +1140,11 @@ tbody tr {
   min-width: 0;
   overflow: hidden;
 }
+.google-login-placeholder {
+  width: 100%;
+  min-height: var(--control-height);
+  margin: 0;
+}
 .login-links {
   display: flex;
   justify-content: space-between;
