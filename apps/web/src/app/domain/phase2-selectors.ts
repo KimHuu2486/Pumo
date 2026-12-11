@@ -3,6 +3,23 @@ import type { LedgerState, LedgerTransaction } from '../models/index';
 import type { TransactionFilter } from '../models/index';
 import { apiMode, businessNow } from '../data/api-client';
 import { getScenarioDate } from './dates';
+/** Checks whether a transaction belongs in the pending classification queue (excludes permanently deleted source wallets).
+ * @param state Ledger or legacy snapshot exposing source wallets.
+ * @param tx Transaction with an optional classification.
+ * @returns True when pending classification on an active or recoverable archived source wallet.
+ */
+export function isActionablePendingTransaction(
+  state: { sources: readonly { id: string; status?: string }[] },
+  tx: { sourceId: string; classification?: string },
+): boolean {
+  if (tx.classification !== 'pending') return false;
+  const source = state.sources.find(
+    /** Matches the transaction's source wallet. @param item Source wallet. @returns Match flag. */ (
+      item,
+    ) => item.id === tx.sourceId,
+  );
+  return Boolean(source && source.status !== 'deleted');
+}
 /** Derive source balance with linked snapshots as authority. @param state Ledger. @param id Source ID. @returns Balance. */
 export function getLedgerSourceBalance(state: LedgerState, id: string): number {
   for (const source of state.sources)

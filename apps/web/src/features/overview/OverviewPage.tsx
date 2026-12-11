@@ -15,6 +15,7 @@ import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import {
   getAllocationSegments,
+  isActionablePendingTransaction,
   type AllocationSegment,
 } from '../../app/domain/phase2-selectors';
 import {
@@ -558,7 +559,7 @@ export function OverviewPage({
                                 <a
                                   className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
                                   href={
-                                    tx.classification === 'pending'
+                                    isActionablePendingTransaction(state, tx)
                                       ? `#/wallets/pending?transactionId=${tx.id}`
                                       : `#/wallets/manage?transactionId=${tx.id}`
                                   }
