@@ -38,7 +38,7 @@ TEMPLATE3_TABLE_WIDTHS = {
     ("Thành phần", "CI trên GitHub Actions", "Kiểm thử hệ thống"): (16, 30, 54),
     ("Công cụ", "Mục đích"): (32, 68),
     ("Tiêu chí", "Nội dung"): (18, 82),
-    ("Thành viên", "MSSV", "Trách nhiệm kiểm thử", "Phạm vi phụ trách", "Thực thi chéo test case của"): (18, 12, 26, 26, 18),
+    ("Thành viên", "Mã số sinh viên", "Trách nhiệm kiểm thử", "Phạm vi phụ trách", "Thực thi chéo test case của"): (18, 12, 26, 26, 18),
     ("Mức độ", "Định nghĩa", "Hướng xử lý"): (14, 52, 34),
     ("Hạng mục đo (NFR-02)", "Ngưỡng yêu cầu", "Browser P50", "Browser P95", "Browser Max",
      "OTel Server P50", "OTel Server P95", "OTel Server Max", "Kết luận"): (20, 10, 10, 10, 10, 10, 10, 10, 10),
