@@ -7,6 +7,10 @@ import type {
 } from '../../app/models/index';
 import { validateRange } from '../../app/domain/prototype-selectors';
 import {
+  getVisibleGoal,
+  isVisibleGoal,
+} from '../../app/domain/phase2-selectors';
+import {
   getLatestReportDate,
   getScenarioDate,
   MIN_REPORT_DATE,
@@ -41,11 +45,7 @@ export function TransactionFilters({
   const validGoalId =
     filter.goalId &&
     'goals' in state &&
-    state.goals.some(
-      /** Checks whether the requested goal exists in the ledger. @param item Savings goal. @returns Match flag. */ (
-        item,
-      ) => item.id === filter.goalId,
-    )
+    getVisibleGoal(state.goals, filter.goalId)
       ? filter.goalId
       : '';
   const [draft, setDraft] = useState({
@@ -241,7 +241,7 @@ export function TransactionFilters({
                   onChange={change}
                 >
                   <option value="">Tất cả</option>
-                  {state.goals.map(goalOption)}
+                  {state.goals.filter(isVisibleGoal).map(goalOption)}
                 </select>
               </Field>
               <Field label="Trạng thái phân loại" id="filter-classification">

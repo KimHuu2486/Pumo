@@ -5,6 +5,10 @@ import { getLatestReportDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import {
+  DELETED_GOAL_LABEL,
+  getVisibleGoal,
+} from '../../app/domain/phase2-selectors';
+import {
   filterTransactions,
   formatDate,
   validateRange,
@@ -290,11 +294,7 @@ export function TransactionHistory({
                         );
                         const goal =
                           'goals' in state && transaction.goalId
-                            ? state.goals.find(
-                                /** Match linked savings goal. @param item Goal. @returns Match flag. */ (
-                                  item,
-                                ) => item.id === transaction.goalId,
-                              )
+                            ? getVisibleGoal(state.goals, transaction.goalId)
                             : undefined;
                         const source = state.sources.find(
                           /** Match source wallet. @param item Source. @returns Match flag. */ (
@@ -309,8 +309,10 @@ export function TransactionHistory({
                             : (source?.name ?? '');
                         const categoryLabel = transaction.internal
                           ? 'Chuyển tiền nội bộ'
-                          : goal
-                            ? `Mục tiêu, ${goal.name}`
+                          : transaction.goalId
+                            ? goal
+                              ? `Mục tiêu, ${goal.name}`
+                              : DELETED_GOAL_LABEL
                             : purpose?.name ||
                               (transaction.classification === 'pending'
                                 ? 'Chờ phân loại'

@@ -6,6 +6,8 @@ import type {
 } from '../../app/models/index';
 import type { Dialog, LinkAccountOption } from './wallet-types';
 
+export const EMPTY_SOURCE_LABEL = 'Chưa có ví nguồn, hãy tạo ví trước';
+
 /** Handles failure message for the current view.
  * @param failure Error raised by the operation.
  * @returns Computed text.

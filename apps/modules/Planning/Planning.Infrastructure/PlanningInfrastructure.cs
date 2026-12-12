@@ -216,7 +216,7 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
 
     public Task<List<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct) =>
         db.Goals.AsNoTracking()
-            .Where(x => x.UserId == userId)
+            .Where(x => x.UserId == userId && x.DeletedAt == null)
             .OrderBy(x => x.Name)
             .Select(x => new GoalSummary(x.Id, x.Name, x.TargetVnd, x.SavedVnd, x.SpentVnd, GoalStatusCodes.Format(x.Status), x.Color, x.Icon))
             .ToListAsync(ct);

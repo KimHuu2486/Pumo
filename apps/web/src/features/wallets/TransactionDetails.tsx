@@ -2,7 +2,11 @@
 import type { JSX } from 'react';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
 import { formatMoney } from '../../app/domain/money';
-import { isActionablePendingTransaction } from '../../app/domain/phase2-selectors';
+import {
+  DELETED_GOAL_LABEL,
+  getVisibleGoal,
+  isActionablePendingTransaction,
+} from '../../app/domain/phase2-selectors';
 import { formatDate } from '../../app/domain/prototype-selectors';
 import { Modal } from '../../components/Modal';
 interface DetailProps {
@@ -26,22 +30,13 @@ export function TransactionDetails({
       item,
     ) => item.id === transaction.purposeId,
   );
-  /** Locate the linked goal without changing its status. @param goal Owner goal. @returns Whether referenced. */
-  function matchesGoal(
-    goal: import('../../app/models/index').LedgerGoal,
-  ): boolean {
-    return 'goalId' in transaction && goal.id === transaction.goalId;
-  }
+  const goalId = 'goalId' in transaction ? transaction.goalId : undefined;
   const linkedGoal =
-    'goalId' in transaction && transaction.goalId && 'goals' in state
-      ? state.goals.find(matchesGoal)
+    goalId && 'goals' in state
+      ? getVisibleGoal(state.goals, goalId)
       : undefined;
   const isInternal = 'internal' in transaction && Boolean(transaction.internal);
-  const hasClosedGoal = Boolean(
-    'goalId' in transaction &&
-    transaction.goalId &&
-    (!linkedGoal || linkedGoal.status !== 'active'),
-  );
+  const hasClosedGoal = Boolean(goalId && linkedGoal?.status !== 'active');
   const mutable =
     'goals' in state &&
     source &&
@@ -74,8 +69,8 @@ export function TransactionDetails({
         <div>
           <dt>Mục đích</dt>
           <dd>
-            {linkedGoal
-              ? linkedGoal.name
+            {goalId
+              ? (linkedGoal?.name ?? DELETED_GOAL_LABEL)
               : purpose?.name ||
                 ('classification' in transaction &&
                 transaction.classification === 'pending'

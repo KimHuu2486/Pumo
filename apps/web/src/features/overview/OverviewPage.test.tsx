@@ -43,6 +43,9 @@ it.each([
       expect(
         container.querySelector('#overview-budgets-heading')?.textContent,
       ).toBe(heading);
+      expect(
+        container.querySelector('.overview-budget-top > span')?.textContent,
+      ).toMatch(/^\d[\d.]*\s₫ \/ \d[\d.]*\s₫$/);
     } finally {
       act(/** Unmounts overview. @returns No value. */ () => root.unmount());
       container.remove();

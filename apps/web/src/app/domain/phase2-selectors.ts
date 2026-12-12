@@ -1,8 +1,29 @@
 /** Purpose: Derive all phase two balances, budgets, goals, quota and report values from ledger records. */
-import type { LedgerState, LedgerTransaction } from '../models/index';
+import type {
+  LedgerGoal,
+  LedgerState,
+  LedgerTransaction,
+} from '../models/index';
 import type { TransactionFilter } from '../models/index';
 import { apiMode, businessNow } from '../data/api-client';
 import { getScenarioDate } from './dates';
+
+export const DELETED_GOAL_LABEL = 'Mục tiêu đã xóa';
+
+/** Checks whether a goal is visible in planning lists. @param goal Savings goal. @returns Whether the goal is visible. */
+export function isVisibleGoal(goal: LedgerGoal): boolean {
+  return !goal.deletedAt;
+}
+
+/** Finds a goal that can still be shown by name. @param goals Ledger goals. @param id Referenced goal ID. @returns Visible goal, if found. */
+export function getVisibleGoal(
+  goals: readonly LedgerGoal[],
+  id: string,
+): LedgerGoal | undefined {
+  for (const goal of goals)
+    if (goal.id === id && isVisibleGoal(goal)) return goal;
+  return undefined;
+}
 /** Checks whether a transaction belongs in the pending classification queue (excludes permanently deleted source wallets).
  * @param state Ledger or legacy snapshot exposing source wallets.
  * @param tx Transaction with an optional classification.
@@ -277,7 +298,8 @@ export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
       color: purpose.color,
     });
   }
-  for (const goal of state.goals) targets.set(goal.id, goal);
+  for (const goal of state.goals)
+    if (isVisibleGoal(goal)) targets.set(goal.id, goal);
   let income = 0;
   let expense = 0;
   const groups = new Map<
@@ -305,7 +327,7 @@ export function getLedgerReport(state: LedgerState, filter: TransactionFilter) {
     amounts.expense += tx.amount;
     const key = tx.goalId ?? (tx.purposeId || 'pending');
     const { name, color } = targets.get(key) ?? {
-      name: 'Chưa phân loại',
+      name: tx.goalId ? DELETED_GOAL_LABEL : 'Chưa phân loại',
       color: '#7a8695',
     };
     const group = groups.get(key) ?? {

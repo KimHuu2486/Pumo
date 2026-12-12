@@ -96,7 +96,7 @@ export function PlanningHistoryTab({
                 </option>
               ),
             )}
-            {ledger.goals.map(
+            {Array.from(targetLookup.goals.values()).map(
               /** Render one goal option. @param goal Savings goal. @returns Option element. */ (
                 goal,
               ) => (

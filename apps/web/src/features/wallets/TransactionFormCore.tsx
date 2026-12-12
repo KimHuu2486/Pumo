@@ -20,7 +20,10 @@ import type {
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
-import { getAvailableManualSources } from './wallet-helpers';
+import {
+  EMPTY_SOURCE_LABEL,
+  getAvailableManualSources,
+} from './wallet-helpers';
 
 export type TransactionEntryKind = 'expense' | 'income' | 'transfer' | '';
 type FieldErrors = Record<string, string>;
@@ -85,6 +88,13 @@ export function SourceOptions({
   sources: readonly PrototypeState['sources'][number][];
   showBalance: boolean;
 }): JSX.Element {
+  if (sources.length === 0) {
+    return (
+      <option value="" disabled>
+        {EMPTY_SOURCE_LABEL}
+      </option>
+    );
+  }
   return (
     <>
       {sources.map(
@@ -661,12 +671,14 @@ export function TransactionFormCore({
           <select
             id={fieldId('sourceId')}
             name="sourceId"
-            value={draft.sourceId}
+            value={availableSources.length > 0 ? draft.sourceId : ''}
             onChange={change}
             onBlur={blur}
             {...fieldAria('sourceId')}
           >
-            {!isDialog && <option value="">Chọn nguồn tiền</option>}
+            {!isDialog && availableSources.length > 0 && (
+              <option value="">Chọn nguồn tiền</option>
+            )}
             <SourceOptions
               state={state}
               sources={availableSources}
@@ -680,7 +692,7 @@ export function TransactionFormCore({
             <select
               id="toSourceId"
               name="toSourceId"
-              value={draft.toSourceId}
+              value={availableSources.length > 0 ? draft.toSourceId : ''}
               onChange={change}
               onBlur={blur}
               {...fieldAria('toSourceId')}

@@ -10,6 +10,7 @@ import {
   getLedgerSummary,
   getLedgerReport,
   getLedgerSourceBalance,
+  getVisibleGoal,
 } from './phase2-selectors';
 
 beforeEach(
@@ -26,6 +27,57 @@ afterEach(
 );
 /** Run finance contract checks. @returns Nothing. */
 describe('phase two finance', /** phase two finance. @returns Callback outcome or nothing. */ () => {
+  it('deletes only cancelled goals and retains their transactions and allocation history', /** Verifies deletion rules, idempotency and historical reporting. @returns No value. */ () => {
+    let ledger = createPhase2Ledger();
+    const goalId = ledger.goals[0]!.id;
+    const command = { type: 'deleteGoal', goalId } as const;
+    expect(
+      /** Attempts to delete an active goal. @returns Ledger if accepted. */ () =>
+        applyFinance(ledger, command),
+    ).toThrow('Chỉ xóa được mục tiêu đã hủy.');
+    const completed = applyFinance(ledger, { type: 'completeGoal', goalId });
+    expect(
+      /** Attempts to delete a completed goal. @returns Ledger if accepted. */ () =>
+        applyFinance(completed, command),
+    ).toThrow('Chỉ xóa được mục tiêu đã hủy.');
+    ledger = applyFinance(ledger, {
+      type: 'recordExpense',
+      sourceId: ledger.sources[0]!.id,
+      goalId,
+      amount: 100_000,
+      date: '2026-11-11',
+      note: 'Chi cho mục tiêu',
+    });
+    const cancelled = applyFinance(ledger, { type: 'cancelGoal', goalId });
+    const corrupt = structuredClone(cancelled);
+    corrupt.goals[0]!.held = 1;
+    expect(
+      /** Attempts to delete a cancelled goal that still holds money. @returns Ledger if accepted. */ () =>
+        applyFinance(corrupt, command),
+    ).toThrow('Không thể xóa mục tiêu còn tiền đang dành.');
+    const deleted = applyFinance(cancelled, command);
+    expect(deleted.goals[0]).toMatchObject({
+      status: 'cancelled',
+      held: 0,
+      deletedAt: expect.any(String),
+    });
+    expect(getVisibleGoal(deleted.goals, goalId)).toBeUndefined();
+    expect(applyFinance(deleted, command)).toBe(deleted);
+    expect(getLedgerSummary(deleted)).toEqual(getLedgerSummary(cancelled));
+    expect(deleted.transactions).toEqual(cancelled.transactions);
+    expect(deleted.allocations).toEqual(cancelled.allocations);
+    expect(
+      getLedgerReport(deleted, { from: '2026-11-11', to: '2026-11-11' })
+        .breakdown,
+    ).toContainEqual(
+      expect.objectContaining({
+        goalId,
+        name: 'Mục tiêu đã xóa',
+        amount: 100_000,
+      }),
+    );
+  });
+
   /** Preserve money across paired transfers and retry after deletion. @returns Nothing. */
   it('counts a manual transfer once and never recreates a deleted retry', /** counts a manual transfer once and never recreates a deleted retry. @returns Callback outcome or nothing. */ () => {
     const initial = createLedger(createDemoFixture());

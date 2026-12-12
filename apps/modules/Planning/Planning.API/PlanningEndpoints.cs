@@ -74,6 +74,12 @@ public static class PlanningEndpoints
             TypedResults.Ok(await workflow.UpdateGoalAsync(
                 RequestOwner.GetId(principal), id, request.Name, request.TargetVnd, ct, request.Color, request.Icon)));
 
+        routes.MapDelete("/goals/{id:guid}", async (ClaimsPrincipal principal, Guid id, PlanningWorkflow workflow, CancellationToken ct) =>
+        {
+            await workflow.DeleteGoalAsync(RequestOwner.GetId(principal), id, ct);
+            return TypedResults.NoContent();
+        });
+
         routes.MapPost("/goals/{id:guid}/savings", async (ClaimsPrincipal principal, Guid id, ChangeGoalSavingsRequest request, PlanningWorkflow workflow, CancellationToken ct) =>
             TypedResults.Ok(await workflow.ChangeGoalSavingsAsync(RequestOwner.GetId(principal), id, request.RequestId, request.AmountVnd, ct)));
 

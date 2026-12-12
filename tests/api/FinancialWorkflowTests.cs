@@ -452,6 +452,54 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(5000, Assert.Single((await client.GetFromJsonAsync<JsonElement[]>(wallets))!).GetProperty("balanceVnd").GetInt64());
     }
 
+    /// <summary>Verifies that only cancelled goals can be hidden and that their ledger entries survive deletion.</summary>
+    [PostgresFact]
+    public async Task DeleteCancelledGoal_IsIdempotentAndPreservesLedgerHistory()
+    {
+        var (factory, client, _) = await CreateAuthenticatedApiClientAsync("delete-goal@example.com", "Delete Goal");
+        await using var host = factory;
+        using var http = client;
+        const string goals = "/api/v1/planning/goals";
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets",
+            new { name = "Cash", openingBalanceVnd = 5_000 });
+        var cancelled = await SendJsonAsync(http, HttpMethod.Post, goals, new { name = "Laptop", targetVnd = 1_000 });
+        var cancelledId = cancelled.GetProperty("id").GetGuid();
+        var path = $"{goals}/{cancelledId}";
+        await SendJsonAsync(http, HttpMethod.Post, path + "/savings", new { requestId = Guid.NewGuid(), amountVnd = 500 });
+        var expense = await SendJsonAsync(http, HttpMethod.Post, path + "/expenses", new
+        {
+            requestId = Guid.NewGuid(),
+            sourceWalletId = wallet.GetProperty("id").GetGuid(),
+            amountVnd = 300,
+            occurredAt = clock.GetUtcNow().AddMinutes(-1)
+        });
+        var entryId = expense.GetProperty("transactionId").GetGuid();
+
+        using var activeDelete = await http.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, activeDelete.StatusCode);
+        var completed = await SendJsonAsync(http, HttpMethod.Post, goals, new { name = "Trip", targetVnd = 1_000 });
+        var completedId = completed.GetProperty("id").GetGuid();
+        await SendJsonAsync(http, HttpMethod.Post, $"{goals}/{completedId}/close", new { completed = true });
+        using var completedDelete = await http.DeleteAsync($"{goals}/{completedId}");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, completedDelete.StatusCode);
+        using var unknownDelete = await http.DeleteAsync($"{goals}/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknownDelete.StatusCode);
+
+        var closed = await SendJsonAsync(http, HttpMethod.Post, path + "/close", new { completed = false });
+        Assert.Equal(0, closed.GetProperty("savedVnd").GetInt64());
+        Assert.Contains((await http.GetFromJsonAsync<GoalSummary[]>(goals))!, goal => goal.Id == cancelledId);
+
+        using var deleted = await http.DeleteAsync(path);
+        using var retry = await http.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
+        Assert.Equal(completedId, Assert.Single((await http.GetFromJsonAsync<GoalSummary[]>(goals))!).Id);
+        var entry = Assert.Single((await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!);
+        Assert.Equal(entryId, entry.Id);
+        Assert.Equal(cancelledId, entry.GoalId);
+        Assert.Equal(300, entry.AmountVnd);
+    }
+
     /// <summary>Verifies that pausing a purpose wallet releases only its unspent budget.</summary>
     [PostgresFact]
     public async Task PausingPurposeWalletAutomaticallyReclaimsOpenPeriodRemainingBudget()

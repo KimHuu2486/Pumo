@@ -2941,6 +2941,69 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(await fetchPumiDailyUsage(token)).toBe(3);
   });
 
+  it('refreshes the ledger after hiding a goal with HTTP DELETE', /** Verifies mock routing, repeat deletion and hydration with a historical goal reference. @returns Promise settling after assertions. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const { snapshot: guest } = await gateway.dispatchAccount(
+      {
+        type: 'account.login',
+        email: 'empty@example.com',
+        password: 'PumoDemo!2026',
+        portal: 'user',
+      },
+      await gateway.load(),
+    );
+    let snapshot = await gateway.dispatchFinance(
+      {
+        type: 'createSource',
+        id: crypto.randomUUID(),
+        name: 'Tiền mặt',
+        openingBalance: 500_000,
+        sourceType: 'cash',
+      },
+      guest,
+    );
+    snapshot = await gateway.dispatchFinance(
+      {
+        type: 'createGoal',
+        id: crypto.randomUUID(),
+        name: 'Mục tiêu kiểm thử',
+        target: 300_000,
+      },
+      snapshot,
+    );
+    const goalId = snapshot.ledger!.goals[0]!.id;
+    const sourceId = snapshot.ledger!.sources[0]!.id;
+    const path = `/api/v1/planning/goals/${goalId}`;
+    const headers = { Authorization: `Bearer ${snapshot.token}` };
+    expect((await fetch(path, { method: 'DELETE', headers })).status).toBe(422);
+
+    snapshot = await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        sourceId,
+        goalId,
+        amount: 25_000,
+        date: '2026-11-23',
+        time: '09:00',
+        note: 'Chi cho mục tiêu',
+      },
+      snapshot,
+    );
+    const original = snapshot.ledger!.transactions[0]!;
+    snapshot = await gateway.dispatchFinance(
+      { type: 'cancelGoal', goalId },
+      snapshot,
+    );
+    snapshot = await gateway.dispatchFinance(
+      { type: 'deleteGoal', goalId },
+      snapshot,
+    );
+    expect(snapshot.ledger!.goals).toEqual([]);
+    expect(snapshot.ledger!.transactions).toEqual([original]);
+    expect(original.goalId).toBe(goalId);
+    expect((await fetch(path, { method: 'DELETE', headers })).status).toBe(204);
+  });
+
   it('supports atomic classify-and-confirm and dropping closed required-goal on mock recurring occurrences', /** Verifies spec-121 §5.2 mock API contract for classify-and-confirm and DELETE required-goal. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();

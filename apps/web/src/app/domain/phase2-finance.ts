@@ -133,6 +133,7 @@ export type FinanceCommand = Identity &
       }
     | { type: 'fundGoal' | 'withdrawGoal'; goalId: string; amount: number }
     | { type: 'completeGoal' | 'cancelGoal'; goalId: string }
+    | { type: 'deleteGoal'; goalId: string }
     | {
         type: 'allocateBudget' | 'reclaimAllocation';
         purposeId: string;
@@ -496,6 +497,16 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       }
       return;
     }
+    case 'deleteGoal': {
+      const goal = findGoal(state, command.goalId, true);
+      if (goal.deletedAt) return;
+      if (goal.status !== 'cancelled')
+        fail('validation', 'Chỉ xóa được mục tiêu đã hủy.');
+      if (goal.held !== 0)
+        fail('validation', 'Không thể xóa mục tiêu còn tiền đang dành.');
+      goal.deletedAt = currentBusinessNow(state);
+      return;
+    }
     case 'allocateBudget': {
       const purpose = activePurpose(state, command.purposeId, 'expense');
       amount(command.amount);
@@ -648,9 +659,14 @@ function activePurpose(
     fail('validation', 'Mục đích không phù hợp');
   return purpose;
 }
-/** Locate a goal. @param state Ledger. @param id Identifier. @returns Goal. */
-function findGoal(state: LedgerState, id: string): LedgerGoal {
-  for (const goal of state.goals) if (goal.id === id) return goal;
+/** Locate a goal. @param state Ledger. @param id Identifier. @param includeDeleted Whether to allow a deleted goal. @returns Goal. */
+function findGoal(
+  state: LedgerState,
+  id: string,
+  includeDeleted = false,
+): LedgerGoal {
+  for (const goal of state.goals)
+    if (goal.id === id && (includeDeleted || !goal.deletedAt)) return goal;
   return fail('validation', 'Không tìm thấy mục tiêu');
 }
 /** Require an open goal. @param state Ledger. @param id Identifier. @returns Goal. */

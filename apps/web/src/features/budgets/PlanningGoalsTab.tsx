@@ -2,6 +2,7 @@
 import type { JSX } from 'react';
 import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
+import { isVisibleGoal } from '../../app/domain/phase2-selectors';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import type { LedgerState } from '../../app/models/index';
 import { ActionPopover } from '../../components/ActionPopover';
@@ -22,6 +23,7 @@ export function PlanningGoalsTab({
   activeTheme,
   onOpenMode,
 }: PlanningGoalsTabProps): JSX.Element {
+  const visibleGoals = ledger.goals.filter(isVisibleGoal);
   return (
     <>
       {ledger.legacyReservedGoalAmount > 0 && (
@@ -45,7 +47,7 @@ export function PlanningGoalsTab({
         </Card>
       )}
       <div className="phase2-grid">
-        {ledger.goals.map(
+        {visibleGoals.map(
           /** Render one savings goal card. @param goal Savings goal. @returns Goal card article. */ (
             goal,
           ) => {
@@ -187,12 +189,26 @@ export function PlanningGoalsTab({
                     </a>
                   </Actions>
                 )}
+                {goal.status === 'cancelled' && (
+                  <Actions>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={
+                        /** Open the cancelled goal deletion confirmation. @returns No value. */ () =>
+                          onOpenMode('goal-delete', goal.id)
+                      }
+                    >
+                      Xóa mục tiêu
+                    </button>
+                  </Actions>
+                )}
               </article>
             );
           },
         )}
       </div>
-      {ledger.goals.length === 0 && (
+      {visibleGoals.length === 0 && (
         <div className="phase2-empty">
           <p>Chưa có mục tiêu tiết kiệm nào.</p>
           <button

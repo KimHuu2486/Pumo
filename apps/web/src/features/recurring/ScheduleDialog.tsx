@@ -9,6 +9,7 @@ import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
 import { Field } from '../../components/FormField';
+import { SourceOptions } from '../wallets/TransactionFormCore';
 interface Props {
   ledger: LedgerState;
   schedule?: Schedule;
@@ -22,18 +23,18 @@ export function ScheduleDialog({
   onClose,
   onSave,
 }: Props): JSX.Element {
+  const activeSources = ledger.sources.filter(
+    /** Lists source wallets eligible for scheduling. @param source Source wallet. @returns Whether it is active. */ (
+      source,
+    ) => source.status === 'active',
+  );
   const [draft, setDraft] = useState<Schedule>(
     schedule ?? {
       id: crypto.randomUUID(),
       name: '',
       kind: 'expense',
       amount: 50000,
-      sourceId:
-        ledger.sources.find(
-          /** Pick active source. @param item Source. @returns Match flag. */ (
-            item,
-          ) => item.status === 'active',
-        )?.id ?? '',
+      sourceId: activeSources[0]?.id ?? '',
       targetType: apiMode ? 'none' : 'purpose',
       targetId: apiMode ? undefined : '',
       startDate: getScenarioDate(),
@@ -153,29 +154,21 @@ export function ScheduleDialog({
           <Field label="Ví nguồn dự kiến" id="schedule-source">
             <select
               id="schedule-source"
-              value={draft.sourceId}
+              value={activeSources.length > 0 ? draft.sourceId : ''}
               onChange={
                 /** Change source. @param event Input event. @returns No value. */ (
                   event,
                 ) => setDraft({ ...draft, sourceId: event.target.value })
               }
             >
-              <option value="">Chưa cài đặt</option>
-              {ledger.sources
-                .filter(
-                  /** List active sources. @param item Source. @returns Match flag. */ (
-                    item,
-                  ) => item.status === 'active',
-                )
-                .map(
-                  /** Render source. @param item Source. @returns Option. */ (
-                    item,
-                  ) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ),
-                )}
+              {activeSources.length > 0 && (
+                <option value="">Chưa cài đặt</option>
+              )}
+              <SourceOptions
+                state={ledger}
+                sources={activeSources}
+                showBalance={false}
+              />
             </select>
           </Field>
           <Field label="Mục đích hoặc mục tiêu" id="schedule-target">
