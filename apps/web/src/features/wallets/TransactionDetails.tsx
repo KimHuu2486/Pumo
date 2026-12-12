@@ -147,7 +147,8 @@ export function TransactionDetails({
       )}
       {isInternal && !deletableTransferId && (
         <p className="caption">
-          Để điều chỉnh, ghi nhận khoản chuyển ngược chiều.
+          Giao dịch chuyển nội bộ này chỉ được phép xem. Để điều chỉnh, ghi nhận
+          khoản chuyển ngược chiều.
         </p>
       )}
       <div className="dialog-actions">

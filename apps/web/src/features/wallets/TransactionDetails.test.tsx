@@ -1,5 +1,5 @@
 /**
- * Purpose: Verify TransactionDetails displays accurate purpose/source labels and hides edit/delete link on internal transfers and closed-goal expenses.
+ * Purpose: Verify transaction labels, transfer deletion eligibility, and read-only details for ineligible transfers and closed-goal expenses.
  * @vitest-environment happy-dom
  */
 import { act, useState, type JSX } from 'react';
@@ -168,6 +168,12 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
       expect(container.querySelector('dialog')?.textContent).not.toContain(
         'Sửa hoặc xóa',
       );
+      expect(container.querySelector('dialog')?.textContent).not.toContain(
+        'Giao dịch chuyển nội bộ này chỉ được phép xem.',
+      );
+      expect(container.querySelector('dialog')?.textContent).not.toContain(
+        'Để điều chỉnh, ghi nhận khoản chuyển ngược chiều.',
+      );
       expect(action('Xóa khoản chuyển')).toBeDefined();
       act(
         /** Opens the transfer deletion review. @returns Nothing. */ () =>
@@ -212,8 +218,8 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
         ),
     );
     expect(action('Xóa khoản chuyển')).toBeUndefined();
-    expect(container.querySelector('dialog')?.textContent).toContain(
-      'Để điều chỉnh, ghi nhận khoản chuyển ngược chiều.',
+    expect(container.querySelector('dialog p.caption')?.textContent).toBe(
+      'Giao dịch chuyển nội bộ này chỉ được phép xem. Để điều chỉnh, ghi nhận khoản chuyển ngược chiều.',
     );
     expect(container.querySelector('dialog')?.textContent).not.toContain(
       'Sửa hoặc xóa',
