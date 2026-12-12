@@ -32,6 +32,7 @@ function previewAmount(value: string): number {
 }
 
 /** Render an additive budget allocation dialog with selectable purpose wallet and impact table.
+ * @param props Snapshot, initial allocation fields and dialog callbacks.
  * @returns Rendered interface.
  */
 export function AllocationDialog({
@@ -78,6 +79,8 @@ export function AllocationDialog({
   );
   const summary = getSummary(state);
   const amount = previewAmount(amountText);
+  const afterRemaining = Math.max(budget.limit + amount - budget.spent, 0);
+  const remainingIncrease = afterRemaining - budget.remaining;
 
   /** Handles validate for the current view.
    * @returns Computed text.
@@ -258,16 +261,12 @@ export function AllocationDialog({
               <tr>
                 <td>Còn lại</td>
                 <td>{formatMoney(budget.remaining)}</td>
-                <td>
-                  {formatMoney(
-                    Math.max(budget.limit + amount - budget.spent, 0),
-                  )}
-                </td>
+                <td>{formatMoney(afterRemaining)}</td>
               </tr>
               <tr>
                 <td>Tiền chưa phân bổ</td>
                 <td>{formatMoney(summary.unallocated)}</td>
-                <td>{formatMoney(summary.unallocated - amount)}</td>
+                <td>{formatMoney(summary.unallocated - remainingIncrease)}</td>
               </tr>
             </tbody>
           </table>
