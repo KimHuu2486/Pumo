@@ -9,10 +9,6 @@ import {
   formatDate,
   validateRange,
 } from '../../app/domain/prototype-selectors';
-import {
-  getTransferDirections,
-  transferLegLabel,
-} from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -91,7 +87,6 @@ export function TransactionHistory({
   }
 
   const rows = filterTransactions(state, filter);
-  const transferDirections = getTransferDirections(state);
   const querySearch = filter.search ?? '';
   const [search, setSearch] = useState(querySearch);
   const [prevQuerySearch, setPrevQuerySearch] = useState(querySearch);
@@ -320,35 +315,57 @@ export function TransactionHistory({
                           source.status === 'deleted'
                             ? 'Ví đã xóa'
                             : (source?.name ?? '');
-                        const categoryLabel = goal
-                          ? `Mục tiêu, ${goal.name}`
-                          : purpose?.name ||
-                            (transaction.classification === 'pending'
-                              ? 'Chờ phân loại'
-                              : transaction.type === 'income'
-                                ? 'Khoản thu'
-                                : 'Chưa phân loại');
+                        const counterpartTx =
+                          transaction.internal &&
+                          'transferId' in transaction &&
+                          transaction.transferId
+                            ? state.transactions.find(
+                                /** Match the paired leg of an internal transfer. @param item Candidate transaction. @returns Match flag. */ (
+                                  item,
+                                ) =>
+                                  item.id !== transaction.id &&
+                                  'transferId' in item &&
+                                  item.transferId === transaction.transferId,
+                              )
+                            : undefined;
+                        const counterpartSource = counterpartTx
+                          ? state.sources.find(
+                              /** Match counterpart source wallet. @param item Source wallet. @returns Match flag. */ (
+                                item,
+                              ) => item.id === counterpartTx.sourceId,
+                            )
+                          : undefined;
+                        const counterpartLabel = counterpartSource
+                          ? 'status' in counterpartSource &&
+                            counterpartSource.status === 'deleted'
+                            ? 'Ví đã xóa'
+                            : counterpartSource.name
+                          : '';
+                        const categoryLabel = transaction.internal
+                          ? counterpartLabel
+                            ? `Chuyển tiền nội bộ (${transaction.type === 'expense' ? `${sourceLabel} → ${counterpartLabel}` : `${counterpartLabel} → ${sourceLabel}`})`
+                            : `Chuyển tiền nội bộ (${transaction.type === 'expense' ? 'Chuyển đi' : 'Nhận vào'})`
+                          : goal
+                            ? `Mục tiêu, ${goal.name}`
+                            : purpose?.name ||
+                              (transaction.classification === 'pending'
+                                ? 'Chờ phân loại'
+                                : transaction.type === 'income'
+                                  ? 'Khoản thu'
+                                  : 'Chưa phân loại');
                         const transactionLabel =
                           transaction.note ||
                           (transaction.internal
-                            ? transferLegLabel(transaction.type)
+                            ? 'Chuyển tiền nội bộ'
                             : transaction.type === 'income'
                               ? 'Khoản thu'
                               : 'Khoản chi');
-                        const subText = transaction.internal
-                          ? (transferDirections.get(
-                              transaction.transferId ?? '',
-                            ) ?? sourceLabel)
-                          : [categoryLabel, sourceLabel]
-                              .filter(Boolean)
-                              .join(', ');
-                        const amount = formatMoney(transaction.amount);
-                        const signedAmount = `${transaction.type === 'income' ? '+' : '−'}${amount}`;
-                        const detailLabel = transaction.internal
-                          ? [transactionLabel, subText, signedAmount]
-                              .filter(Boolean)
-                              .join(', ')
-                          : `${transaction.note || purpose?.name || transactionLabel}, ${amount}`;
+                        const subText =
+                          transaction.internal && counterpartLabel
+                            ? categoryLabel
+                            : [categoryLabel, sourceLabel]
+                                .filter(Boolean)
+                                .join(', ');
                         const iconName = transaction.internal
                           ? 'swap'
                           : purpose
@@ -370,7 +387,7 @@ export function TransactionHistory({
                             key={transaction.id}
                             data-id={transaction.id}
                             onClick={openDetail}
-                            aria-label={`Chi tiết ${detailLabel}`}
+                            aria-label={`Chi tiết ${transaction.note || purpose?.name || transactionLabel}, ${formatMoney(transaction.amount)}`}
                           >
                             <span
                               className="history-row-icon"
@@ -385,7 +402,8 @@ export function TransactionHistory({
                             <strong
                               className={`history-row-amount${transaction.type === 'income' && !transaction.internal ? ' income' : ''}`}
                             >
-                              {signedAmount}
+                              {transaction.type === 'income' ? '+' : '−'}
+                              {formatMoney(transaction.amount)}
                             </strong>
                           </button>
                         );

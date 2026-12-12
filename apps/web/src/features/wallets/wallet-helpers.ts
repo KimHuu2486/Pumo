@@ -136,19 +136,6 @@ export function getAvailableManualSources<T extends PrototypeState>(
   ) as T['sources'];
 }
 
-/** Pick the first eligible transfer destination. @param sources Eligible wallets in display order. @param sourceId Sending wallet ID. @returns Destination ID or an empty string. */
-export function getOtherSourceId(
-  sources: readonly PrototypeState['sources'][number][],
-  sourceId: string,
-): string {
-  return (
-    sources.find(
-      /** Match a distinct wallet. @param source Eligible wallet. @returns Whether it can receive the transfer. */
-      (source) => source.id !== sourceId,
-    )?.id ?? ''
-  );
-}
-
 /** Handles transaction id from query for the current view.
  * @param query Query used by this operation.
  * @returns Computed text.

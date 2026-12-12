@@ -20,7 +20,7 @@ import type {
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
-import { getAvailableManualSources, getOtherSourceId } from './wallet-helpers';
+import { getAvailableManualSources } from './wallet-helpers';
 
 export type TransactionEntryKind = 'expense' | 'income' | 'transfer' | '';
 type FieldErrors = Record<string, string>;
@@ -75,31 +75,28 @@ function validateDialogDate(
   return date > getScenarioDate() ? 'Ngày không được sau ngày hiện tại' : '';
 }
 
-/** Render source wallet options with optional balances and a wallet exclusion. @param props Snapshot, source list, balance display flag and excluded wallet ID. @returns Option elements fragment. */
+/** Render `<option>` elements for source wallets with optional formatted balances. @param props Snapshot, source list and balance display flag. @returns Option elements fragment. */
 export function SourceOptions({
   state,
   sources,
   showBalance,
-  excludeId,
 }: {
   state: PrototypeState;
   sources: readonly PrototypeState['sources'][number][];
   showBalance: boolean;
-  excludeId?: string;
 }): JSX.Element {
   return (
     <>
       {sources.map(
-        /** Render one eligible source option. @param source Source wallet. @returns Option element or null for the excluded wallet. */ (
+        /** Render one source option. @param source Source wallet. @returns Option element. */ (
           source,
-        ) =>
-          source.id === excludeId ? null : (
-            <option key={source.id} value={source.id}>
-              {showBalance
-                ? `${source.name} (${formatMoney(getSourceBalance(state, source.id))})`
-                : source.name}
-            </option>
-          ),
+        ) => (
+          <option key={source.id} value={source.id}>
+            {showBalance
+              ? `${source.name} (${formatMoney(getSourceBalance(state, source.id))})`
+              : source.name}
+          </option>
+        ),
       )}
     </>
   );
@@ -213,14 +210,21 @@ export function TransactionFormCore({
   )
     ? state.lastSourceId
     : (availableSources[0]?.id ?? '');
-  const firstSourceId = initialSourceId ?? rememberedSource;
+  const secondSource =
+    availableSources.find(
+      /** Pick distinct destination source. @param s Source wallet. @returns Match flag. */ (
+        s,
+      ) => s.id !== rememberedSource,
+    )?.id ??
+    availableSources[0]?.id ??
+    '';
 
   const [draft, setDraft] = useState({
     kind:
       isDialog && !isLedger ? ('expense' as TransactionEntryKind) : initialKind,
     amount: initialAmount,
-    sourceId: firstSourceId,
-    toSourceId: getOtherSourceId(availableSources, firstSourceId),
+    sourceId: initialSourceId ?? rememberedSource,
+    toSourceId: secondSource,
     target: initialTarget,
     date: initialDate ?? getScenarioDate(),
     time: initialTime ?? businessTime(),
@@ -372,22 +376,54 @@ export function TransactionFormCore({
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
     const { name, value } = event.target;
-    const replaceDestination =
-      name === 'sourceId' && value === draft.toSourceId;
-    setDraft({
-      ...draft,
-      [name]: value,
-      ...(name === 'kind' ? { target: '' } : {}),
-      ...(replaceDestination
-        ? { toSourceId: getOtherSourceId(availableSources, value) }
-        : {}),
-    });
-    if (isDialog)
-      setErrors({
-        ...errors,
-        [name]: '',
-        ...(replaceDestination ? { toSourceId: '' } : {}),
-      });
+    setDraft(
+      /** Computes next draft while auto-swapping duplicate transfer wallets. @param current Previous draft state. @returns Next draft state. */ (
+        current,
+      ) => {
+        if (
+          activeKind === 'transfer' &&
+          name === 'sourceId' &&
+          value === current.toSourceId
+        ) {
+          const fallbackTo =
+            availableSources.find(
+              /** Pick a different destination wallet. @param item Candidate wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            sourceId: value,
+            toSourceId:
+              current.sourceId !== value ? current.sourceId : fallbackTo,
+          };
+        }
+        if (
+          activeKind === 'transfer' &&
+          name === 'toSourceId' &&
+          value === current.sourceId
+        ) {
+          const fallbackFrom =
+            availableSources.find(
+              /** Pick a different source wallet. @param item Candidate wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            sourceId:
+              current.toSourceId !== value ? current.toSourceId : fallbackFrom,
+            toSourceId: value,
+          };
+        }
+        return {
+          ...current,
+          [name]: value,
+          ...(name === 'kind' ? { target: '' } : {}),
+        };
+      },
+    );
+    if (isDialog) setErrors({ ...errors, [name]: '' });
     setFailure('');
     operationIdRef.current = crypto.randomUUID();
   }
@@ -693,9 +729,16 @@ export function TransactionFormCore({
             >
               <SourceOptions
                 state={state}
-                sources={availableSources}
+                sources={
+                  availableSources.length >= 2
+                    ? availableSources.filter(
+                        /** Exclude selected source wallet from destination choices. @param item Candidate wallet. @returns Keep flag. */ (
+                          item,
+                        ) => item.id !== draft.sourceId,
+                      )
+                    : availableSources
+                }
                 showBalance
-                excludeId={draft.sourceId}
               />
             </select>
           </Field>

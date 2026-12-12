@@ -6,11 +6,7 @@ import { getScenarioDate } from '../../app/domain/dates';
 import { parseMoney } from '../../app/domain/money';
 import { Field } from '../../components/FormField';
 import { SourceOptions, TransactionFormFooter } from './TransactionFormCore';
-import {
-  failureMessage,
-  getAvailableManualSources,
-  getOtherSourceId,
-} from './wallet-helpers';
+import { failureMessage, getAvailableManualSources } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 
 /** Renders the transfer form component. @param props Ledger state and form persistence callbacks. @returns Rendered interface. */
@@ -35,13 +31,41 @@ export function TransferForm({
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
-    const { name, value } = event.target;
-    const next = { ...draft, [name]: value };
-    if (name === 'from' && value === draft.to) {
-      next.to = getOtherSourceId(eligible, value);
-    }
     operationIdRef.current = crypto.randomUUID();
-    setDraft(next);
+    const { name, value } = event.target;
+    setDraft(
+      /** Computes next transfer draft while auto-swapping duplicate wallets. @param current Previous draft state. @returns Next draft state. */ (
+        current,
+      ) => {
+        if (name === 'from' && value === current.to) {
+          const fallbackTo =
+            eligible.find(
+              /** Pick a different destination wallet. @param item Candidate source wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            from: value,
+            to: current.from !== value ? current.from : fallbackTo,
+          };
+        }
+        if (name === 'to' && value === current.from) {
+          const fallbackFrom =
+            eligible.find(
+              /** Pick a different source wallet. @param item Candidate source wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            from: current.to !== value ? current.to : fallbackFrom,
+            to: value,
+          };
+        }
+        return { ...current, [name]: value };
+      },
+    );
     setError('');
   }
 
@@ -63,6 +87,10 @@ export function TransferForm({
       setError(failureMessage(failure));
     }
   }
+
+  const sourceOptions = (
+    <SourceOptions state={ledger} sources={eligible} showBalance />
+  );
 
   return (
     <form className="phase2-form" onSubmit={submit} noValidate>
@@ -93,16 +121,23 @@ export function TransferForm({
             value={draft.from}
             onChange={change}
           >
-            <SourceOptions state={ledger} sources={eligible} showBalance />
+            {sourceOptions}
           </select>
         </Field>
         <Field label="Ví nhận" id="transfer-to">
           <select id="transfer-to" name="to" value={draft.to} onChange={change}>
             <SourceOptions
               state={ledger}
-              sources={eligible}
+              sources={
+                eligible.length >= 2
+                  ? eligible.filter(
+                      /** Exclude the selected source wallet from destinations. @param item Candidate wallet. @returns Keep flag. */ (
+                        item,
+                      ) => item.id !== draft.from,
+                    )
+                  : eligible
+              }
               showBalance
-              excludeId={draft.from}
             />
           </select>
         </Field>
