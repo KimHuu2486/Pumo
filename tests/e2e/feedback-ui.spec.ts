@@ -203,10 +203,9 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
     const wallet = page.locator('.phase2-grid > article').filter({
       has: page.getByRole('heading', { name: walletName, exact: true }),
     });
-    const menuLabel = isSource
-      ? `Tùy chọn ví ${walletName}`
-      : `Tùy chọn mục đích ${walletName}`;
-    await chooseCardAction(wallet, menuLabel, 'Đổi biểu tượng & màu sắc');
+    await wallet
+      .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+      .click();
     const preview = page.getByRole('article', {
       name: `Xem trước ví ${walletName}`,
       exact: true,
@@ -224,7 +223,9 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
       .getByRole('button', { name: 'Hủy', exact: true })
       .click();
     expect(await serializedLedger(page)).toBe(before);
-    await chooseCardAction(wallet, menuLabel, 'Đổi biểu tượng & màu sắc');
+    await wallet
+      .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+      .click();
     expect(await preview.evaluate(appearance)).toEqual(initial);
     await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
     await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');

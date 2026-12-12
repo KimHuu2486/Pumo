@@ -2,7 +2,7 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import { placeStripLabels } from './strip-labels';
 
-const LABEL_GAP = 8;
+const LABEL_GAP = 20;
 
 /** Track where every strip label goes, re-measuring whenever the strip, a segment or a label changes size.
  * @param stripRef Segment bar whose children are the segments.

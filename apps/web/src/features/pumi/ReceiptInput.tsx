@@ -1,9 +1,18 @@
 /** Purpose: Validate temporary receipt uploads, identify supported content by SHA-256 and release previews. */
-import { useEffect, useRef, useState, type JSX, type ChangeEvent } from 'react';
-import mealImage from '../../assets/receipts/meal-sample.png';
-import bookImage from '../../assets/receipts/book-sample.png';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type JSX,
+  type RefObject,
+} from 'react';
 import { apiMode } from '../../app/data/api-client';
 interface Props {
+  inputRef?: RefObject<HTMLInputElement | null>;
+  promptVisible?: boolean;
+  onFilePicked?: () => void;
   onRecognize: (
     sample: 'meal' | 'book' | 'unknown',
     fingerprint: string,
@@ -12,11 +21,21 @@ interface Props {
   onCancel: () => void;
 }
 /** Render memory-only receipt input with an explicit recognition step. @param props Recognition and cancellation callbacks. @returns Receipt upload form. */
-export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
+export function ReceiptInput({
+  inputRef,
+  promptVisible = false,
+  onFilePicked,
+  onRecognize,
+  onCancel,
+}: Props): JSX.Element {
+  const uploadId = useId();
   const [url, setUrl] = useState('');
   const [hash, setHash] = useState('');
+  const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const fallbackInputRef = useRef<HTMLInputElement | null>(null);
+  const activeInputRef = inputRef ?? fallbackInputRef;
   const fileRef = useRef<File | null>(null);
   const previewRef = useRef('');
   const generationRef = useRef(0);
@@ -28,13 +47,30 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
       },
     [],
   );
+  /** Clear current receipt selection and return to idle composer. @returns Nothing. */
+  function clearSelection(): void {
+    generationRef.current++;
+    if (previewRef.current) {
+      URL.revokeObjectURL(previewRef.current);
+      previewRef.current = '';
+    }
+    fileRef.current = null;
+    setUrl('');
+    setHash('');
+    setFileName('');
+    setError('');
+    if (activeInputRef.current) activeInputRef.current.value = '';
+    onCancel();
+  }
   /** Read selected image after type and size checks. @param event File input event. @returns Completion. */
   async function select(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = event.target.files?.[0];
     if (!file) return;
+    onFilePicked?.();
     const generation = ++generationRef.current;
     setError('');
     setHash('');
+    setFileName('');
     fileRef.current = null;
     if (previewRef.current) {
       URL.revokeObjectURL(previewRef.current);
@@ -70,10 +106,13 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
         .join('');
       previewRef.current = URL.createObjectURL(file);
       setUrl(previewRef.current);
+      setFileName(file.name);
       fileRef.current = file;
       setHash(fingerprint);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Chưa đọc được ảnh');
+    } finally {
+      event.target.value = '';
     }
   }
   /** Match content identity independently from the upload name. @returns Completion. */
@@ -93,6 +132,14 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
         hash,
         fileRef.current,
       );
+      if (previewRef.current) {
+        URL.revokeObjectURL(previewRef.current);
+        previewRef.current = '';
+      }
+      fileRef.current = null;
+      setUrl('');
+      setHash('');
+      setFileName('');
     } catch (error) {
       setError(
         error instanceof Error ? error.message : 'Chưa nhận diện được ảnh',
@@ -101,30 +148,16 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
       setBusy(false);
     }
   }
-  return (
-    <div className="phase2-card">
-      <h2>
-        {apiMode
-          ? 'Nhận diện hóa đơn với Gemini'
-          : 'Nhận diện mẫu từ ảnh hóa đơn'}
-      </h2>
-      <p>
-        {apiMode
-          ? 'Ảnh được gửi đến Gemini khi bấm nhận diện.'
-          : 'Ảnh chỉ được giữ trong phiên đang mở.'}
-      </p>
-      <div className="phase2-actions">
-        <a className="text-button" href={mealImage} download="meal-sample.png">
-          Tải hóa đơn Quán cơm mẫu
-        </a>
-        <a className="text-button" href={bookImage} download="book-sample.png">
-          Tải hóa đơn Sách mẫu
-        </a>
-      </div>
-      <label htmlFor="receipt-upload">Chọn ảnh hóa đơn</label>
+  const hiddenInput = (
+    <>
+      <label htmlFor={uploadId} className="sr-only">
+        Chọn ảnh hóa đơn
+      </label>
       <input
-        id="receipt-upload"
+        ref={activeInputRef}
+        id={uploadId}
         type="file"
+        className="sr-only"
         accept={
           apiMode ? 'image/jpeg,image/png' : 'image/jpeg,image/png,image/webp'
         }
@@ -136,6 +169,22 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
           }
         }
       />
+    </>
+  );
+  if (!url && !error && !promptVisible) {
+    return hiddenInput;
+  }
+  return (
+    <div className="pumi-attachment-panel">
+      {hiddenInput}
+      <div className="pumi-attachment-head">
+        <h2>
+          {apiMode
+            ? 'Nhận diện hóa đơn với Gemini'
+            : 'Nhận diện từ ảnh hóa đơn'}
+        </h2>
+        {url && fileName && <p className="caption">{fileName}</p>}
+      </div>
       {url && (
         <img
           className="receipt-preview"
@@ -143,27 +192,44 @@ export function ReceiptInput({ onRecognize, onCancel }: Props): JSX.Element {
           alt="Ảnh hóa đơn vừa tải, chưa nhận diện"
         />
       )}
-      <div className="dialog-actions">
-        <button className="button-secondary" onClick={onCancel}>
-          Hủy
-        </button>
-        <button
-          className="button-primary"
-          disabled={!hash || busy}
-          onClick={
-            /** Accept current still for recognition. @returns No value. */ () => {
-              void recognize();
-            }
-          }
-        >
-          {apiMode ? 'Nhận diện hóa đơn' : 'Nhận diện mẫu'}
-        </button>
-      </div>
       {error && (
         <p className="field-error" role="alert">
           {error}
         </p>
       )}
+      <div className="dialog-actions">
+        <button type="button" className="secondary" onClick={clearSelection}>
+          Hủy
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={
+            /** Open native file picker to select or replace receipt image. @returns Nothing. */ () =>
+              activeInputRef.current?.click()
+          }
+        >
+          {url ? 'Chọn ảnh khác' : 'Chọn ảnh'}
+        </button>
+        {url && (
+          <button
+            type="button"
+            className="primary"
+            disabled={!hash || busy}
+            onClick={
+              /** Accept current still for recognition. @returns No value. */ () => {
+                void recognize();
+              }
+            }
+          >
+            {busy
+              ? 'Đang nhận diện…'
+              : apiMode
+                ? 'Nhận diện hóa đơn'
+                : 'Nhận diện mẫu'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

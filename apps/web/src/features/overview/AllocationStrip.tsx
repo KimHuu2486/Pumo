@@ -164,10 +164,21 @@ export function AllocationStrip({
 
   const reservedPct = Math.round(data.reservedShare * 100);
   const hasAny = visibleSegments.length > 0;
+  const totalBracketWeight = reservedWeight + unallocatedWeight;
+  const reservedRatio =
+    totalBracketWeight > 0 ? reservedWeight / totalBracketWeight : 0;
+  const isSkewedBrackets =
+    reservedWeight > 0 &&
+    unallocatedWeight > 0 &&
+    (reservedRatio < 0.28 || reservedRatio > 0.72);
   const reservedLabel =
-    metric === 'limit'
-      ? 'Hạn mức và mục tiêu'
-      : 'Đang dành cho ngân sách và mục tiêu';
+    !isSkewedBrackets && reservedRatio < 0.38
+      ? metric === 'limit'
+        ? 'Hạn mức & mục tiêu'
+        : 'Đang dành'
+      : metric === 'limit'
+        ? 'Hạn mức và mục tiêu'
+        : 'Đang dành cho ngân sách và mục tiêu';
 
   const hotSegment = visibleSegments.find(
     /** Match the currently hovered or focused segment. @param seg Segment. @returns Match flag. */ (
@@ -214,9 +225,17 @@ export function AllocationStrip({
       }
     >
       {hasAny && (
-        <div className="alloc-brackets" aria-hidden="true">
+        <div
+          className={`alloc-brackets${isSkewedBrackets ? ' alloc-brackets--split' : ''}`}
+          aria-hidden="true"
+        >
           {reservedWeight > 0 && (
-            <div className="alloc-bracket" style={{ flexGrow: reservedWeight }}>
+            <div
+              className="alloc-bracket"
+              style={
+                isSkewedBrackets ? undefined : { flexGrow: reservedWeight }
+              }
+            >
               <span>{reservedLabel}</span>
               <strong>
                 <AnimatedMoney value={reservedWeight} intro={intro} />
@@ -226,7 +245,9 @@ export function AllocationStrip({
           {unallocatedWeight > 0 && (
             <div
               className="alloc-bracket"
-              style={{ flexGrow: unallocatedWeight }}
+              style={
+                isSkewedBrackets ? undefined : { flexGrow: unallocatedWeight }
+              }
             >
               <span>Chưa phân bổ</span>
               <strong>

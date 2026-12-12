@@ -772,7 +772,7 @@ export function WalletManager({
         <Modal
           title={review ? 'Xem trước thay đổi' : dialogTitle(currentDialog!)}
           onClose={close}
-          wide
+          wide={!review && currentDialog?.kind === 'link'}
         >
           <div hidden={Boolean(review)}>
             {currentDialog?.kind === 'source' && (

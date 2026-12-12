@@ -518,12 +518,15 @@ export function TransactionFormCore({
     ),
   );
 
+  const pairDateWithNote =
+    isDialog && (activeKind === 'transfer' || showTarget);
+
   const noteField = (
     <Field
       label="Ghi chú (tùy chọn)"
       id={fieldId('note')}
       error={isDialog ? errors.note : undefined}
-      className={isDialog ? 'full' : undefined}
+      className={isDialog && !pairDateWithNote ? 'full' : undefined}
     >
       <input
         id={fieldId('note')}
@@ -542,6 +545,27 @@ export function TransactionFormCore({
         }
         maxLength={apiMode && isLedger ? 500 : 200}
         {...fieldAria('note')}
+      />
+    </Field>
+  );
+
+  const dateField = (
+    <Field
+      label="Ngày giao dịch"
+      id={fieldId('date')}
+      error={isDialog ? errors.date : undefined}
+      className={!isDialog && !showTime ? 'full' : undefined}
+    >
+      <input
+        id={fieldId('date')}
+        name="date"
+        type="date"
+        value={draft.date}
+        onChange={change}
+        onBlur={blur}
+        min={isDialog && !isLedger ? state.period.start : undefined}
+        max={getScenarioDate()}
+        {...fieldAria('date')}
       />
     </Field>
   );
@@ -590,6 +614,28 @@ export function TransactionFormCore({
       )}
 
       <div className={isDialog ? 'form-grid' : 'phase2-fields'}>
+        <Field
+          label="Số tiền"
+          id={fieldId('amount')}
+          error={isDialog ? errors.amount : undefined}
+          className="full"
+        >
+          <div className="money-input money-input--hero">
+            <input
+              id={fieldId('amount')}
+              name="amount"
+              autoFocus={isDialog}
+              value={draft.amount}
+              onChange={change}
+              onBlur={blur}
+              placeholder="0"
+              inputMode="numeric"
+              {...fieldAria('amount')}
+            />
+            <span>₫</span>
+          </div>
+        </Field>
+
         {!isDialog && (
           <Field label="Loại giao dịch" id="tx-kind">
             <select
@@ -606,28 +652,6 @@ export function TransactionFormCore({
             </select>
           </Field>
         )}
-
-        <Field
-          label="Số tiền"
-          id={fieldId('amount')}
-          error={isDialog ? errors.amount : undefined}
-          className={isDialog ? 'full' : undefined}
-        >
-          <div className="money-input money-input--hero">
-            <input
-              id={fieldId('amount')}
-              name="amount"
-              autoFocus={isDialog}
-              value={draft.amount}
-              onChange={change}
-              onBlur={blur}
-              placeholder={isDialog ? '0' : undefined}
-              inputMode="numeric"
-              {...fieldAria('amount')}
-            />
-            <span>₫</span>
-          </div>
-        </Field>
 
         <Field
           label={activeKind === 'transfer' ? 'Ví chuyển' : 'Ví nguồn'}
@@ -675,6 +699,7 @@ export function TransactionFormCore({
             error={
               isDialog && activeKind === 'expense' ? errors.target : undefined
             }
+            className={!isDialog ? 'full' : undefined}
           >
             <select
               id={fieldId('target')}
@@ -697,43 +722,37 @@ export function TransactionFormCore({
           </Field>
         ) : null}
 
-        <Field
-          label="Ngày giao dịch"
-          id={fieldId('date')}
-          error={isDialog ? errors.date : undefined}
-        >
-          <input
-            id={fieldId('date')}
-            name="date"
-            type="date"
-            value={draft.date}
-            onChange={change}
-            onBlur={blur}
-            min={isDialog && !isLedger ? state.period.start : undefined}
-            max={getScenarioDate()}
-            {...fieldAria('date')}
-          />
-        </Field>
-
-        {showTime && (
-          <Field label="Giờ giao dịch" id={fieldId('time')}>
-            <input
-              id={fieldId('time')}
-              name="time"
-              type="time"
-              value={draft.time}
-              onChange={change}
-            />
-          </Field>
+        {pairDateWithNote ? (
+          <div className="dialog-date-note-row">
+            {dateField}
+            {noteField}
+          </div>
+        ) : (
+          <>
+            {dateField}
+            {showTime && (
+              <Field label="Giờ giao dịch" id={fieldId('time')}>
+                <input
+                  id={fieldId('time')}
+                  name="time"
+                  type="time"
+                  value={draft.time}
+                  onChange={change}
+                />
+              </Field>
+            )}
+            {isDialog && noteField}
+          </>
         )}
-
-        {isDialog && noteField}
       </div>
 
       {!isDialog && noteField}
 
       {isDialog ? (
-        <div className="expense-preview" aria-live="polite">
+        <div
+          className="expense-preview expense-preview--inline"
+          aria-live="polite"
+        >
           <div className="expense-preview-line">
             <span>
               Số dư dự kiến sau khi lưu
@@ -767,7 +786,7 @@ export function TransactionFormCore({
         </div>
       ) : (
         <>
-          <div className="expense-preview transaction-balance-preview">
+          <div className="expense-preview expense-preview--inline transaction-balance-preview">
             <div>
               <span>Số dư hiện tại</span>
               <strong>{formatMoney(balance)}</strong>

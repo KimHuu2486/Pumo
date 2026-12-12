@@ -361,9 +361,6 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     await page
       .getByRole('button', { name: 'Chụp hóa đơn', exact: true })
       .click();
-    await expect(
-      page.getByRole('button', { name: 'Mở camera', exact: true }),
-    ).toBeVisible();
     // The URL above carries ?demoTools=1, which must stay inert in API mode.
     await expect(
       page.getByRole('button', {
@@ -371,7 +368,6 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
         exact: true,
       }),
     ).toHaveCount(0);
-    await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
     // A refused camera shows the fallback panel and, separately, the reason.
     await expect(
       page.getByRole('alert').filter({ hasText: 'Camera không khả dụng' }),

@@ -38,10 +38,7 @@ test('TC-034–TC-042 tạo, sửa, lưu trữ và khôi phục ví nguồn tron
     balanceVnd: 500000,
   });
   await page
-    .getByRole('button', { name: 'Tùy chọn ví Tiền mặt du lịch' })
-    .click();
-  await page
-    .getByRole('button', { name: 'Sửa thông tin ví', exact: true })
+    .getByRole('button', { name: 'Tiền mặt du lịch', exact: true })
     .click();
   await page.getByLabel('Tên ví').fill('Quỹ du lịch');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();

@@ -18,7 +18,6 @@ test('camera overlay fills the viewport', /** Checks the fullscreen camera dialo
   await pinDemoClock(page);
   await login(page, '/pumi');
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
-  await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
 
   const overlay = page.getByRole('dialog', { name: 'Chụp hóa đơn' });
   await expect(overlay).toBeVisible();
@@ -42,7 +41,6 @@ test('captured image is reviewable full screen', /** Captures one fake-camera fr
   await pinDemoClock(page);
   await login(page, '/pumi');
   await page.getByRole('button', { name: 'Chụp hóa đơn', exact: true }).click();
-  await page.getByRole('button', { name: 'Mở camera', exact: true }).click();
 
   const overlay = page.getByRole('dialog', { name: 'Chụp hóa đơn' });
   const shutter = overlay.getByRole('button', { name: 'Chụp', exact: true });

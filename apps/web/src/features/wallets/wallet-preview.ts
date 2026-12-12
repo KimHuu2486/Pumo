@@ -61,51 +61,62 @@ export function computeImpactPreview({
   let explanation = '';
   if (command.type === 'updatePurpose' && command.active === false)
     explanation =
-      'Ví mục đích tạm ngưng sẽ ẩn khỏi danh sách ghi chi mới nhưng vẫn giữ nguyên lịch sử giao dịch.';
+      'Ví tạm ngưng sẽ ẩn khỏi danh sách ghi chi mới; lịch sử cũ được giữ nguyên.';
   if (command.type === 'updatePurpose' && command.active === true)
     explanation =
-      'Kích hoạt lại ví mục đích để tiếp tục ghi nhận khoản chi mới và phân bổ ngân sách.';
+      'Mở lại ví mục đích để tiếp tục ghi chi và phân bổ ngân sách.';
   if (command.type === 'unlinkSource') {
     const wallet = before.sources.find(
       /** Matches the record being looked up. @param item Current item in the collection. @returns Whether the record matches. */ (
         item,
       ) => item.id === command.walletId,
     );
-    explanation = `Chuyển sang ví thủ công với số dư ${formatMoney(command.balance)}${wallet?.balanceConfirmedAt ? ' (đối soát ' + new Date(wallet.balanceConfirmedAt).toLocaleString('vi-VN') + ')' : ''}. Từ bây giờ bạn tự ghi giao dịch. Lịch sử được giữ nguyên.`;
+    explanation = `Chuyển sang ví thủ công với số dư ${formatMoney(command.balance)}${wallet?.balanceConfirmedAt ? ' (đối soát ' + new Date(wallet.balanceConfirmedAt).toLocaleString('vi-VN') + ')' : ''}. Từ bây giờ bạn tự ghi giao dịch.`;
   }
-  if (command.type === 'archiveWallet')
+  if (command.type === 'archiveWallet') {
+    const wallet = before.sources.find(
+      /** Matches the source wallet being archived or deleted. @param item Source wallet. @returns Whether the record matches. */ (
+        item,
+      ) => item.id === command.walletId,
+    );
+    const balance = wallet ? getLedgerSourceBalance(before, wallet.id) : 0;
+    const hasTx = before.transactions.some(
+      /** Checks whether any transaction references this wallet. @param tx Ledger transaction. @returns Match flag. */ (
+        tx,
+      ) => tx.sourceId === command.walletId,
+    );
     explanation =
-      'Ví rỗng không giao dịch và số dư bằng 0 sẽ được xóa ngay. Ví khác được lưu trữ 30 ngày; nguồn bị loại khỏi tài sản, ngân sách được cấp lại theo ưu tiên, tự động và lịch liên quan được tắt/gỡ ví.';
+      wallet && balance === 0 && !hasTx
+        ? `Ví "${wallet.name}" chưa có giao dịch và số dư bằng 0 nên sẽ được xóa ngay.`
+        : `${wallet ? `Ví "${wallet.name}"` : 'Ví'} sẽ được lưu trữ 30 ngày và tạm ngưng khỏi tổng tài sản.`;
+  }
   if (command.type === 'restoreWallet')
-    explanation =
-      'Khôi phục ví và số dư. Ngân sách, phân bổ tự động và cấu hình ví của lịch cũ không được tự khôi phục.';
+    explanation = 'Khôi phục lại ví và số dư vào tổng tài sản.';
   if (command.type === 'deleteTransaction')
-    explanation =
-      'Hoàn trả tác động của giao dịch; khoản chuyển được xóa cả cặp. Kỳ định kỳ liên quan trở về chưa hoàn thành khi mất giao dịch.';
+    explanation = 'Xóa giao dịch và hoàn trả số dư liên quan.';
   if (command.type === 'updateTransaction')
-    explanation =
-      'Cập nhật theo chênh lệch, không tạo khoản thu/chi mới. Sửa chuyển nội bộ tác động cả cặp.';
+    explanation = 'Cập nhật phần chênh lệch lên số dư liên quan.';
   if (
     command.type === 'pairLinkedManual' ||
     command.type === 'pairLinkedTransactions'
   )
     explanation =
       command.type === 'pairLinkedManual'
-        ? 'Tạo đối ứng thủ công, cập nhật số dư ví đó và loại cả hai phía khỏi báo cáo thu chi.'
-        : 'Ghép hai giao dịch đã có và loại cả hai phía khỏi báo cáo thu chi.';
+        ? 'Tạo giao dịch đối ứng ở ví thủ công, không tính vào thu chi.'
+        : 'Ghép hai biến động thành chuyển nội bộ, không tính vào thu chi.';
   if (command.type === 'linkSource')
     explanation = !isApiMode
-      ? 'Mô phỏng cục bộ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập. Lịch sử thủ công được giữ và chỉ đọc.'
+      ? 'Mô phỏng cục bộ: thay số dư hiện tại bằng snapshot tài khoản mẫu, không tạo thu nhập.'
       : command.initialBalance !== undefined
-        ? `Liên kết SePay với số dư khởi tạo ${formatMoney(command.initialBalance)} (chỉ thiết lập một lần lúc liên kết). Các giao dịch mới sau thời điểm này sẽ tự cộng/trừ vào số dư ví.`
-        : 'Liên kết tài khoản ngân hàng: thay số dư hiện tại bằng số dư xác nhận từ ngân hàng, không tạo thu nhập. Lịch sử thủ công cũ được giữ và chỉ đọc.';
+        ? `Liên kết SePay với số dư khởi tạo ${formatMoney(command.initialBalance)}. Các giao dịch mới sẽ tự cộng/trừ vào số dư ví.`
+        : 'Liên kết tài khoản ngân hàng: cập nhật số dư xác nhận từ ngân hàng, không tạo thu nhập.';
   if (command.type === 'receiveSyncBatch')
     explanation = isApiMode
       ? 'Đồng bộ biến động và số dư mới nhất từ XePay.'
-      : `Mô phỏng cục bộ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}. Lặp lại lô không nhân bản giao dịch.`;
+      : `Mô phỏng cục bộ: lô ${command.batchId}, snapshot ${formatMoney(command.balance)}.`;
   if (command.type === 'classifyTransaction')
     explanation =
-      'Giữ nguyên số dư nguồn đồng bộ; phân loại đúng kỳ của ngày giao dịch.';
+      'Giữ nguyên số dư nguồn đồng bộ; chỉ gắn phân loại cho giao dịch.';
 
   const sourceDiffs: ImpactDeltaRow[] = [];
   const budgetDiffs: ImpactDeltaRow[] = [];

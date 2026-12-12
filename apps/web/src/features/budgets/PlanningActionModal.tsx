@@ -413,6 +413,33 @@ export function PlanningActionModal({
     ),
   );
 
+  const changedTotals = preview
+    ? [
+        {
+          key: 'budget',
+          label: 'Ngân sách còn',
+          before: summary.budgetRemaining,
+          after: preview.budgetRemaining,
+        },
+        {
+          key: 'reserved',
+          label: 'Tiền đang dành',
+          before: summary.reserved,
+          after: preview.reserved,
+        },
+        {
+          key: 'unallocated',
+          label: 'Chưa phân bổ',
+          before: summary.unallocated,
+          after: preview.unallocated,
+        },
+      ].filter(
+        /** Keeps only summary totals that actually change. @param row Summary delta row. @returns Changed flag. */ (
+          row,
+        ) => row.before !== row.after,
+      )
+    : [];
+
   return (
     <Modal title={MODE_LABELS[mode]} onClose={onClose} wide={mode === 'plan'}>
       <form className="phase2-form" onSubmit={save}>
@@ -661,14 +688,16 @@ export function PlanningActionModal({
           <p className="muted">Số dư ví nguồn không đổi.</p>
         )}
 
-        {preview && (
-          <div className="allocation-preview">
+        {preview && (mode === 'process-period' || changedTotals.length > 0) && (
+          <div className="phase2-impact-wrap">
             {mode === 'process-period' &&
               (apiMode ? (
-                <p>Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu.</p>
+                <p className="caption">
+                  Pumo sẽ kiểm tra kỳ đến hạn và cấp theo kế hoạch đã lưu.
+                </p>
               ) : (
                 candidate && (
-                  <div>
+                  <div className="allocation-preview">
                     <p>
                       Kỳ sau xử lý: {formatDate(candidate.period.start)} –{' '}
                       {formatDate(candidate.period.end)}
@@ -679,7 +708,10 @@ export function PlanningActionModal({
                       ) => {
                         const name = resolveTargetName(
                           targetLookup,
-                          { purposeId: row.purposeId, goalId: row.goalId },
+                          {
+                            purposeId: row.purposeId,
+                            goalId: row.goalId,
+                          },
                           row.purposeId || row.goalId || '',
                         );
                         return (
@@ -695,18 +727,26 @@ export function PlanningActionModal({
                   </div>
                 )
               ))}
-            <p>
-              Ngân sách còn: {formatMoney(summary.budgetRemaining)} →{' '}
-              <strong>{formatMoney(preview.budgetRemaining)}</strong>
-            </p>
-            <p>
-              Tiền đang dành: {formatMoney(summary.reserved)} →{' '}
-              <strong>{formatMoney(preview.reserved)}</strong>
-            </p>
-            <p>
-              Chưa phân bổ: {formatMoney(summary.unallocated)} →{' '}
-              <strong>{formatMoney(preview.unallocated)}</strong>
-            </p>
+            {changedTotals.length > 0 && (
+              <dl className="impact-delta-list">
+                {changedTotals.map(
+                  /** Renders one changed planning summary total. @param row Changed total. @returns Definition row. */ (
+                    row,
+                  ) => (
+                    <div key={row.key} className="impact-delta-row">
+                      <dt>{row.label}</dt>
+                      <dd>
+                        <span className="expense-preview-before">
+                          {formatMoney(row.before)}
+                        </span>{' '}
+                        <span aria-hidden="true">→</span>{' '}
+                        <strong>{formatMoney(row.after)}</strong>
+                      </dd>
+                    </div>
+                  ),
+                )}
+              </dl>
+            )}
           </div>
         )}
 

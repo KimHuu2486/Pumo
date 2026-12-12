@@ -116,7 +116,13 @@
   border-radius: var(--radius-chip);
   background: var(--ink);
   opacity: 0.75;
-  pointer-events: none;
+  cursor: help;
+}
+
+.budget-bar-pace::before {
+  content: '';
+  position: absolute;
+  inset: -4px -6px;
 }
 
 .color-picker-row {
@@ -322,6 +328,26 @@
   color: var(--neg);
 }
 
+.phase2-badge--overdue {
+  background: var(--danger-bg);
+  color: var(--neg);
+}
+
+.phase2-badge--today {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.phase2-badge--upcoming {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.phase2-badge--closed {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+
 /* Cards & Surfaces (16px radius, border only, no shadow) */
 .phase2-card,
 .surface-card {
@@ -375,6 +401,12 @@
 .phase2-tabs.feature-tabs > button:hover {
   color: var(--ink);
   background: transparent;
+}
+
+.phase2-tabs.feature-tabs > a::after,
+.phase2-tabs.feature-tabs > button::after {
+  content: none;
+  display: none;
 }
 
 .phase2-tabs.feature-tabs > a.active,
@@ -590,4 +622,85 @@
 .page-frame .phase2-toolbar {
   margin: 0 0 var(--gap-section);
   padding: 0;
+}
+
+/* Global select chevron with breathing room on the right border across light & dark themes. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px !important;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+}
+
+/* File inputs outside hidden/sr-only pickers render as clean pill-button + filename controls. */
+input[type='file']:not(.sr-only):not([hidden]) {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  padding: 5px 12px 5px 6px;
+  height: auto;
+  min-height: var(--control-h);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+input[type='file']:not(.sr-only):not([hidden])::file-selector-button {
+  margin-right: 12px;
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-chip);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
+}
+
+input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
+  border-color: var(--ink-3);
+  background: var(--surface);
+}
+
+/* Standardized empty-state layout so text and CTA button always have comfortable breathing room. */
+.phase2-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.phase2-empty p {
+  margin: 0;
+}
+
+.phase2-grid > .phase2-empty,
+.phase2-list > .phase2-empty {
+  grid-column: 1 / -1;
+}
+
+.panel-empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.panel-empty p {
+  margin: 0;
 }

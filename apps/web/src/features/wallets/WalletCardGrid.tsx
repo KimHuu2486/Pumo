@@ -107,11 +107,32 @@ export function WalletCardGrid({
       >
         <div className="wallet-card-top">
           <div className="wallet-card-identity">
-            <span className="wallet-icon-pill">
+            <button
+              type="button"
+              className="wallet-icon-pill"
+              aria-label="Đổi biểu tượng & màu sắc"
+              title="Đổi biểu tượng & màu sắc"
+              onClick={
+                /** Open appearance customization dialog for this source wallet. @returns No value. */ () =>
+                  onOpenDialog('customize', source)
+              }
+            >
               <Icon name={walletIcon(source.icon)} />
-            </span>
+            </button>
             <div>
-              <h2>{source.name}</h2>
+              <h2>
+                <button
+                  type="button"
+                  className="wallet-name-button"
+                  title="Sửa thông tin ví"
+                  onClick={
+                    /** Open edit dialog for this source wallet. @returns No value. */ () =>
+                      onOpenDialog('source', source)
+                  }
+                >
+                  {source.name}
+                </button>
+              </h2>
               <p className="caption">
                 <span className="meta-phrase">
                   {sourceTypeLabel(source.sourceType)},
@@ -132,31 +153,6 @@ export function WalletCardGrid({
                 closeMenu,
               ) => (
                 <div className="popover-action-list">
-                  <button
-                    type="button"
-                    className="popover-action-item"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () => {
-                        closeMenu();
-                        onOpenDialog('source', source);
-                      }
-                    }
-                  >
-                    Sửa thông tin ví
-                  </button>
-                  <button
-                    type="button"
-                    className="popover-action-item"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () => {
-                        closeMenu();
-                        onOpenDialog('customize', source);
-                      }
-                    }
-                  >
-                    Đổi biểu tượng & màu sắc
-                  </button>
-                  <hr className="popover-divider" />
                   <button
                     type="button"
                     className="popover-action-item popover-action-danger"
@@ -302,19 +298,52 @@ export function WalletCardGrid({
   function purposeCard(purpose: LedgerPurpose): JSX.Element {
     const budget =
       purpose.kind === 'expense' ? getLedgerBudget(ledger, purpose.id) : null;
+    const txCount = ledger.transactions.filter(
+      /** Count transactions assigned to this purpose wallet. @param tx Transaction row. @returns Match flag. */ (
+        tx,
+      ) => tx.purposeId === purpose.id,
+    ).length;
+    const activeTheme =
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.theme === 'dark'
+        ? 'dark'
+        : 'light';
+    const purposeColor = displayColor(purpose.color, activeTheme);
     return (
       <article
         className={`card phase2-wallet wallet-card-clean${purpose.active ? '' : ' phase2-wallet--paused'}`}
-        style={{ '--wallet-color': purpose.color } as CSSProperties}
+        style={{ '--wallet-color': purposeColor } as CSSProperties}
         key={purpose.id}
       >
         <div className="wallet-card-top">
           <div className="wallet-card-identity">
-            <span className="wallet-icon-pill" style={{ color: purpose.color }}>
+            <button
+              type="button"
+              className="wallet-icon-pill"
+              style={{ color: purposeColor }}
+              aria-label="Đổi biểu tượng & màu sắc"
+              title="Đổi biểu tượng & màu sắc"
+              onClick={
+                /** Open appearance customization dialog for this purpose wallet. @returns No value. */ () =>
+                  onOpenDialog('customize', purpose)
+              }
+            >
               <Icon name={walletIcon(purpose.icon)} />
-            </span>
+            </button>
             <div>
-              <h2>{purpose.name}</h2>
+              <h2>
+                <button
+                  type="button"
+                  className="wallet-name-button"
+                  title="Sửa tên mục đích"
+                  onClick={
+                    /** Open edit dialog for this purpose wallet. @returns No value. */ () =>
+                      onOpenDialog('purpose', purpose)
+                  }
+                >
+                  {purpose.name}
+                </button>
+              </h2>
               <div className="wallet-status">
                 <span className="caption">
                   {purpose.kind === 'expense' ? 'Mục đích chi' : 'Mục đích thu'}
@@ -334,30 +363,6 @@ export function WalletCardGrid({
                 closeMenu,
               ) => (
                 <div className="popover-action-list">
-                  <button
-                    type="button"
-                    className="popover-action-item"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () => {
-                        closeMenu();
-                        onOpenDialog('purpose', purpose);
-                      }
-                    }
-                  >
-                    Sửa tên mục đích
-                  </button>
-                  <button
-                    type="button"
-                    className="popover-action-item"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () => {
-                        closeMenu();
-                        onOpenDialog('customize', purpose);
-                      }
-                    }
-                  >
-                    Đổi biểu tượng & màu sắc
-                  </button>
                   <button
                     type="button"
                     className="popover-action-item"
@@ -406,7 +411,7 @@ export function WalletCardGrid({
               <i
                 style={{
                   width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
-                  background: purpose.color,
+                  background: purposeColor,
                 }}
               />
             </div>
@@ -414,21 +419,12 @@ export function WalletCardGrid({
         )}
 
         <div className="wallet-card-footer">
-          <button
-            type="button"
-            className="secondary compact-button"
-            onClick={
-              /** Handles activation of this control. @returns No value. */ () =>
-                onOpenDialog('purpose', purpose)
-            }
-          >
-            Chỉnh sửa
-          </button>
+          <span className="wallet-tx-count">{txCount} giao dịch</span>
           <a
             className="subtle-link"
             href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
           >
-            Giao dịch
+            Xem giao dịch
           </a>
         </div>
       </article>

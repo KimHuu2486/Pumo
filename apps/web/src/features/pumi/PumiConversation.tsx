@@ -1,4 +1,5 @@
 /** Purpose: Provide the shared session-only Pumi conversation thread, draft confirmation, receipt capture and composer for page and floating panel views. */
+import { flushSync } from 'react-dom';
 import { resolveOccurredAt } from '../../app/adapters/http/ledger-api';
 import {
   cancelPumiDraft,
@@ -10,6 +11,8 @@ import {
 } from '../../app/adapters/http/pumi-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
+import { resolveDemoTools } from '../../app/platform/demo-tools';
+import { isNativeMobile } from '../../app/platform/runtime';
 import { useWorkspace } from '../../app/use-workspace';
 import {
   useEffect,
@@ -94,7 +97,20 @@ export function PumiConversation({
   } = usePumiChat();
   const inputId = useId();
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<'text' | 'receipt' | 'capture'>(initialMode);
+  const [uploadPromptVisible, setUploadPromptVisible] = useState(
+    initialMode === 'receipt',
+  );
+  const [pendingCameraStream, setPendingCameraStream] = useState<
+    Promise<MediaStream> | undefined
+  >(undefined);
+  const showTestTools =
+    !apiMode &&
+    (testTools ||
+      resolveDemoTools(apiMode, [
+        typeof window === 'undefined' ? '' : window.location.search,
+      ]));
   const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
   const [nowMs, setNowMs] = useState(
@@ -702,27 +718,49 @@ export function PumiConversation({
       <div
         className={`pumi-composer${variant === 'panel' ? ' pumi-composer--panel' : ''}`}
       >
-        {mode === 'receipt' && (
+        {mode !== 'capture' && (
           <ReceiptInput
+            inputRef={receiptInputRef}
+            promptVisible={mode === 'receipt' && uploadPromptVisible}
+            onFilePicked={
+              /** Switch to receipt preview once a file has been selected. @returns Nothing. */ () => {
+                setMode('receipt');
+                setUploadPromptVisible(false);
+              }
+            }
             onCancel={
-              /** Release attachment component and its object URL. @returns Nothing. */ () =>
-                setMode('text')
+              /** Release attachment component and its object URL. @returns Nothing. */ () => {
+                setUploadPromptVisible(false);
+                setMode('text');
+              }
             }
             onRecognize={receipt}
           />
         )}
         {mode === 'capture' && (
           <CapturePreview
+            autoStart={!showTestTools}
+            externalStreamPromise={pendingCameraStream}
             testTools={testTools}
             disabled={quotaExhausted}
             disabledReason="Đã hết 15 lượt Pumi hôm nay"
             onCancel={
-              /** Leave capture preview. @returns Nothing. */ () =>
-                setMode('text')
+              /** Leave capture preview. @returns Nothing. */ () => {
+                setPendingCameraStream(undefined);
+                setMode('text');
+              }
             }
             onUpload={
-              /** Switch to upload. @returns Nothing. */ () =>
-                setMode('receipt')
+              /** Switch from camera fallback to upload picker. @returns Nothing. */ () => {
+                setPendingCameraStream(undefined);
+                flushSync(
+                  /** Flush receipt mode synchronously before opening native file picker. @returns Nothing. */ () => {
+                    setUploadPromptVisible(true);
+                    setMode('receipt');
+                  },
+                );
+                receiptInputRef.current?.click();
+              }
             }
             onUse={
               /** Prepare the reviewed receipt image. @param sample Known receipt. @param file Captured receipt blob. @returns Completion. */ (
@@ -762,8 +800,21 @@ export function PumiConversation({
               aria-pressed={mode === 'receipt'}
               disabled={busy}
               onClick={
-                /** Attach a local image. @returns Nothing. */ () =>
-                  setMode(mode === 'receipt' ? 'text' : 'receipt')
+                /** Open native file picker directly to attach a receipt image. @returns Nothing. */ () => {
+                  setPendingCameraStream(undefined);
+                  if (mode === 'capture') {
+                    flushSync(
+                      /** Flush receipt mode synchronously before opening native file picker. @returns Nothing. */ () => {
+                        setUploadPromptVisible(false);
+                        setMode('receipt');
+                      },
+                    );
+                  } else {
+                    setUploadPromptVisible(false);
+                    setMode('receipt');
+                  }
+                  receiptInputRef.current?.click();
+                }
               }
             >
               <Icon name="image" />
@@ -780,9 +831,36 @@ export function PumiConversation({
               aria-pressed={mode === 'capture'}
               disabled={busy || quotaExhausted}
               onClick={
-                /** Open camera capture preview. @returns Nothing. */ () => {
+                /** Open camera capture directly (or toggle off if already open). @returns Nothing. */ () => {
                   if (quotaExhausted) return;
-                  setMode(mode === 'capture' ? 'text' : 'capture');
+                  if (mode === 'capture') {
+                    setPendingCameraStream(undefined);
+                    setMode('text');
+                    return;
+                  }
+                  setUploadPromptVisible(false);
+                  if (
+                    !showTestTools &&
+                    !isNativeMobile &&
+                    typeof navigator.mediaDevices?.getUserMedia === 'function'
+                  ) {
+                    const streamPromise = navigator.mediaDevices.getUserMedia({
+                      video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 },
+                      },
+                      audio: false,
+                    });
+                    streamPromise.catch(
+                      /** Prevent transient unhandled rejection before CapturePreview awaits it. @returns Undefined. */ () =>
+                        undefined,
+                    );
+                    setPendingCameraStream(streamPromise);
+                  } else {
+                    setPendingCameraStream(undefined);
+                  }
+                  setMode('capture');
                 }
               }
             >

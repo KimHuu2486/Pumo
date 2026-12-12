@@ -45,10 +45,11 @@ export function BudgetBar({
           } as CSSProperties
         }
       />
-      {pace !== null && (
+      {limit > 0 && pace !== null && (
         <span
           className="budget-bar-pace"
           aria-hidden="true"
+          title={`Nhịp thời gian trong kỳ (${Math.round(Math.max(0, Math.min(100, pace * 100)))}%)`}
           style={
             {
               '--p': `${Math.max(0, Math.min(100, pace * 100))}%`,

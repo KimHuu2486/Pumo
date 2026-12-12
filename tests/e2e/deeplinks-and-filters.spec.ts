@@ -12,7 +12,10 @@ async function receiptDeepLink({ page }: { page: Page }): Promise<void> {
   await login(page, '/overview');
   await page.getByRole('link', { name: 'Quét hóa đơn' }).click();
   await expect(page).toHaveURL(/#\/pumi\?action=receipt$/);
-  await expect(page.getByLabel('Chọn ảnh hóa đơn')).toBeVisible();
+  await expect(page.getByLabel('Chọn ảnh hóa đơn')).toBeAttached();
+  await expect(
+    page.getByRole('button', { name: 'Chọn ảnh', exact: true }),
+  ).toBeVisible();
 }
 test(
   'Overview receipt shortcut opens Pumi in receipt upload mode',

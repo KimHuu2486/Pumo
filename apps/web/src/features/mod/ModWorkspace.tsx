@@ -97,7 +97,7 @@ function ActivityList({
       )}
     </div>
   ) : (
-    <p>Chưa có hoạt động phù hợp.</p>
+    <div className="phase2-empty">Chưa có hoạt động phù hợp.</div>
   );
 }
 /** Render the bounded Mod workspace without receiving whole identity or ledger state. @param props Safe projections, current view and account dispatcher. @returns Moderator tools. */
@@ -419,11 +419,17 @@ export function ModWorkspace({
                     <p>{user.email}</p>
                     <p>
                       Trạng thái:{' '}
-                      <strong>
+                      <span
+                        className={`phase2-badge ${
+                          user.status === 'active'
+                            ? 'phase2-badge--ok'
+                            : 'phase2-badge--overdue'
+                        }`}
+                      >
                         {user.status === 'active'
                           ? 'Đang hoạt động'
                           : 'Đã khóa'}
-                      </strong>
+                      </span>
                     </p>
                     <div className="dialog-actions">
                       <button
@@ -457,7 +463,9 @@ export function ModWorkspace({
                 ),
               )
             ) : (
-              <p>Không tìm thấy tài khoản phù hợp.</p>
+              <div className="phase2-empty">
+                Không tìm thấy tài khoản phù hợp.
+              </div>
             )}
           </div>
         </>
@@ -556,11 +564,21 @@ export function ModWorkspace({
                     )}
                     <p>
                       Trạng thái:{' '}
-                      {alert.status === 'pending'
-                        ? 'Chưa xử lý'
-                        : alert.status === 'locked'
-                          ? 'Đã khóa tài khoản'
-                          : 'Đã bỏ qua'}
+                      <span
+                        className={`phase2-badge ${
+                          alert.status === 'pending'
+                            ? 'phase2-badge--today'
+                            : alert.status === 'locked'
+                              ? 'phase2-badge--overdue'
+                              : 'phase2-badge--closed'
+                        }`}
+                      >
+                        {alert.status === 'pending'
+                          ? 'Chưa xử lý'
+                          : alert.status === 'locked'
+                            ? 'Đã khóa tài khoản'
+                            : 'Đã bỏ qua'}
+                      </span>
                     </p>
                     {alert.reason && <p>Lý do: {alert.reason}</p>}
                     <div className="dialog-actions">
@@ -613,7 +631,7 @@ export function ModWorkspace({
               },
             )
           ) : (
-            <p>Chưa có cảnh báo.</p>
+            <div className="phase2-empty">Chưa có cảnh báo.</div>
           )}
         </div>
       )}
@@ -665,7 +683,7 @@ export function ModWorkspace({
                 ),
               )
           ) : (
-            <p>Chưa có thao tác Mod.</p>
+            <div className="phase2-empty">Chưa có thao tác Mod.</div>
           )}
         </div>
       )}
@@ -706,27 +724,30 @@ export function ModWorkspace({
               }
             />
           )}
-          <button
-            className="secondary"
-            onClick={
-              /** Switch from log to reviewed status action. @returns No value. */ () => {
-                setDialog({
-                  user: activityUser,
-                  decision:
-                    activityUser.status === 'active' ? 'lock' : 'unlock',
-                  ...(activityAlertId && activityUser.status === 'active'
-                    ? { alertId: activityAlertId }
-                    : {}),
-                });
-                setActivityUser(null);
-                setActivityAlertId(undefined);
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Switch from log to reviewed status action. @returns No value. */ () => {
+                  setDialog({
+                    user: activityUser,
+                    decision:
+                      activityUser.status === 'active' ? 'lock' : 'unlock',
+                    ...(activityAlertId && activityUser.status === 'active'
+                      ? { alertId: activityAlertId }
+                      : {}),
+                  });
+                  setActivityUser(null);
+                  setActivityAlertId(undefined);
+                }
               }
-            }
-          >
-            {activityUser.status === 'active'
-              ? 'Khóa tài khoản'
-              : 'Mở khóa tài khoản'}
-          </button>
+            >
+              {activityUser.status === 'active'
+                ? 'Khóa tài khoản'
+                : 'Mở khóa tài khoản'}
+            </button>
+          </div>
         </Modal>
       )}
       {selectedAction && (
@@ -737,38 +758,41 @@ export function ModWorkspace({
               setSelectedAction(null)
           }
         >
-          <dl>
-            <dt>Mod thực hiện</dt>
-            <dd>
-              {[selectedAction.actorName, selectedAction.actorEmail]
-                .filter(Boolean)
-                .join(' — ') || selectedAction.actorId}
-            </dd>
-            <dt>User bị tác động</dt>
-            <dd>
-              {[selectedAction.targetName, selectedAction.targetEmail]
-                .filter(Boolean)
-                .join(' — ') ||
-                data.users.find(
-                  /** Resolve action target. @param user Public user. @returns Match flag. */ (
-                    user,
-                  ) => user.id === selectedAction.targetId,
-                )?.email ||
-                selectedAction.targetId}
-            </dd>
-            <dt>Loại thao tác</dt>
-            <dd>
-              {selectedAction.type === 'lock'
-                ? 'Khóa'
-                : selectedAction.type === 'unlock'
-                  ? 'Mở khóa'
-                  : 'Bỏ qua cảnh báo'}
-            </dd>
-            <dt>Lý do</dt>
-            <dd>{selectedAction.reason}</dd>
-            <dt>Thời điểm</dt>
-            <dd>{time(selectedAction.at)}</dd>
-          </dl>
+          <InfoRows
+            items={[
+              {
+                label: 'Mod thực hiện',
+                value:
+                  [selectedAction.actorName, selectedAction.actorEmail]
+                    .filter(Boolean)
+                    .join(' — ') || selectedAction.actorId,
+              },
+              {
+                label: 'User bị tác động',
+                value:
+                  [selectedAction.targetName, selectedAction.targetEmail]
+                    .filter(Boolean)
+                    .join(' — ') ||
+                  data.users.find(
+                    /** Resolve action target. @param user Public user. @returns Match flag. */ (
+                      user,
+                    ) => user.id === selectedAction.targetId,
+                  )?.email ||
+                  selectedAction.targetId,
+              },
+              {
+                label: 'Loại thao tác',
+                value:
+                  selectedAction.type === 'lock'
+                    ? 'Khóa'
+                    : selectedAction.type === 'unlock'
+                      ? 'Mở khóa'
+                      : 'Bỏ qua cảnh báo',
+              },
+              { label: 'Lý do', value: selectedAction.reason },
+              { label: 'Thời điểm', value: time(selectedAction.at) },
+            ]}
+          />
         </Modal>
       )}
     </section>

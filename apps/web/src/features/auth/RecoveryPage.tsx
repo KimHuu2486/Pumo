@@ -6,6 +6,7 @@ import type {
   AccountDispatch,
   AccountResult,
 } from '../../app/domain/phase2-accounts';
+import { BrandLogo } from '../../components/BrandLogo';
 import { Field } from '../../components/FormField';
 import { OtpForm } from './OtpForm';
 interface RecoveryPageProps {
@@ -77,6 +78,11 @@ export function RecoveryPage({
   );
   return (
     <main className="card phase2-auth page">
+      <BrandLogo
+        className="brand-logo auth-card-logo"
+        width={124}
+        height={38}
+      />
       <h1>Khôi phục mật khẩu</h1>
       {error && (
         <p className="error-banner" role="alert">

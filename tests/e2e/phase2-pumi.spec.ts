@@ -54,7 +54,7 @@ test(
 
 /** Upload recognized content and exercise capture cancellation, retake and final confirmation. @param context Isolated browser. @returns Exactly one confirmed receipt expense. */
 async function receipts({ page }: { page: Page }): Promise<void> {
-  await login(page, '/pumi');
+  await login(page, '/pumi?demoTools=1');
   await page
     .getByRole('button', { name: 'Tải ảnh hóa đơn', exact: true })
     .click();

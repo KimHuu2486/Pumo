@@ -96,6 +96,9 @@ export function Modal({
       closingRef.current = false;
       if (!dialog.open && typeof dialog.showModal === 'function') {
         dialog.showModal();
+        if (!dialog.querySelector('[autofocus]')) {
+          dialog.focus({ preventScroll: true });
+        }
       }
 
       /** Intercept Esc cancel so the dialog animates out smoothly. @param event Cancel event. @returns Nothing. */
@@ -180,7 +183,12 @@ export function Modal({
     .join(' ');
 
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} className={classes}>
+    <dialog
+      ref={dialogRef}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      className={classes}
+    >
       <div className="dialog-heading">
         <h2 id={titleId}>{title}</h2>
         <button

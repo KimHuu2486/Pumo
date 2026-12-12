@@ -36,6 +36,11 @@
   margin-bottom: 16px;
 }
 
+.plan-panel-head:last-child,
+.plan-panel-head:has(+ :empty) {
+  margin-bottom: 0;
+}
+
 .plan-panel-head h2 {
   margin: 0;
   font-size: 15px;
@@ -270,9 +275,20 @@
   }
 }
 
-/* Goal figures use two columns only when each keeps room for a label and an amount on one line. */
+/* Goal figures use a balanced 2x2 grid on >= 640px and stack cleanly on narrow phones. */
 .page-frame .goal-card .info-rows {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 640px) {
+  .page-frame .goal-card .info-rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 28px;
+  }
+
+  .page-frame .goal-card .info-rows > div:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
 }
 
 .page-frame .goal-card .info-rows > div {
