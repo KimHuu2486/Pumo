@@ -1482,6 +1482,28 @@ public sealed class PumiUseCasesTests
         Assert.Equal(cashId, res.Draft!.SourceWalletId);
     }
 
+    [Fact]
+    public async Task ThisMonthCashflow_IgnoresEndOfMonthAiIntentAndClampsToToday()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+
+        var fakeAi = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult(
+                "cashflow",
+                FirstFrom: new DateOnly(2026, 11, 1),
+                FirstTo: new DateOnly(2026, 11, 30))
+        };
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        var res = await assistant.QueryAsync(UserA, Guid.NewGuid(), "Tổng thu chi tháng này", default);
+        Assert.Equal("answer", res.Kind);
+        Assert.Equal(new DateOnly(2026, 11, 1), res.Answer!.StartOn);
+        Assert.Equal(new DateOnly(2026, 11, 23), res.Answer.EndOnInclusive);
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {

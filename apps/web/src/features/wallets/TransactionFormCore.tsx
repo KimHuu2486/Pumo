@@ -376,11 +376,53 @@ export function TransactionFormCore({
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
     const { name, value } = event.target;
-    setDraft({
-      ...draft,
-      [name]: value,
-      ...(name === 'kind' ? { target: '' } : {}),
-    });
+    setDraft(
+      /** Computes next draft while auto-swapping duplicate transfer wallets. @param current Previous draft state. @returns Next draft state. */ (
+        current,
+      ) => {
+        if (
+          activeKind === 'transfer' &&
+          name === 'sourceId' &&
+          value === current.toSourceId
+        ) {
+          const fallbackTo =
+            availableSources.find(
+              /** Pick a different destination wallet. @param item Candidate wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            sourceId: value,
+            toSourceId:
+              current.sourceId !== value ? current.sourceId : fallbackTo,
+          };
+        }
+        if (
+          activeKind === 'transfer' &&
+          name === 'toSourceId' &&
+          value === current.sourceId
+        ) {
+          const fallbackFrom =
+            availableSources.find(
+              /** Pick a different source wallet. @param item Candidate wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            sourceId:
+              current.toSourceId !== value ? current.toSourceId : fallbackFrom,
+            toSourceId: value,
+          };
+        }
+        return {
+          ...current,
+          [name]: value,
+          ...(name === 'kind' ? { target: '' } : {}),
+        };
+      },
+    );
     if (isDialog) setErrors({ ...errors, [name]: '' });
     setFailure('');
     operationIdRef.current = crypto.randomUUID();
@@ -687,7 +729,15 @@ export function TransactionFormCore({
             >
               <SourceOptions
                 state={state}
-                sources={availableSources}
+                sources={
+                  availableSources.length >= 2
+                    ? availableSources.filter(
+                        /** Exclude selected source wallet from destination choices. @param item Candidate wallet. @returns Keep flag. */ (
+                          item,
+                        ) => item.id !== draft.sourceId,
+                      )
+                    : availableSources
+                }
                 showBalance
               />
             </select>
