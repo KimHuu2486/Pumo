@@ -6,7 +6,11 @@ import { getScenarioDate } from '../../app/domain/dates';
 import { parseMoney } from '../../app/domain/money';
 import { Field } from '../../components/FormField';
 import { SourceOptions, TransactionFormFooter } from './TransactionFormCore';
-import { failureMessage, getAvailableManualSources } from './wallet-helpers';
+import {
+  failureMessage,
+  getAvailableManualSources,
+  getOtherSourceId,
+} from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 
 /** Renders the transfer form component. @param props Ledger state and form persistence callbacks. @returns Rendered interface. */
@@ -31,8 +35,13 @@ export function TransferForm({
   function change(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
+    const { name, value } = event.target;
+    const next = { ...draft, [name]: value };
+    if (name === 'from' && value === draft.to) {
+      next.to = getOtherSourceId(eligible, value);
+    }
     operationIdRef.current = crypto.randomUUID();
-    setDraft({ ...draft, [event.target.name]: event.target.value });
+    setDraft(next);
     setError('');
   }
 
@@ -54,10 +63,6 @@ export function TransferForm({
       setError(failureMessage(failure));
     }
   }
-
-  const sourceOptions = (
-    <SourceOptions state={ledger} sources={eligible} showBalance />
-  );
 
   return (
     <form className="phase2-form" onSubmit={submit} noValidate>
@@ -88,12 +93,17 @@ export function TransferForm({
             value={draft.from}
             onChange={change}
           >
-            {sourceOptions}
+            <SourceOptions state={ledger} sources={eligible} showBalance />
           </select>
         </Field>
         <Field label="Ví nhận" id="transfer-to">
           <select id="transfer-to" name="to" value={draft.to} onChange={change}>
-            {sourceOptions}
+            <SourceOptions
+              state={ledger}
+              sources={eligible}
+              showBalance
+              excludeId={draft.from}
+            />
           </select>
         </Field>
         <Field label="Ngày chuyển" id="transfer-date">

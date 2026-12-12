@@ -353,6 +353,10 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
     public Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         db.Entries.Where(x => x.UserId == userId && ids.Contains(x.Id)).ToListAsync(ct);
 
+    /// <summary>Loads tracked transfer legs for the owner, including soft-deleted rows.</summary>
+    public Task<List<LedgerEntry>> FindTransferLegsIncludingDeletedAsync(Guid userId, Guid transferId, CancellationToken ct) =>
+        db.Entries.IgnoreQueryFilters().Where(x => x.UserId == userId && x.TransferId == transferId).ToListAsync(ct);
+
     public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct) =>
         db.Entries.AnyAsync(x => x.SourceWalletId == walletId && x.ProviderEventId == providerEventId, ct);
 

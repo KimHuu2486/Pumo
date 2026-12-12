@@ -345,6 +345,18 @@ export function fetchLedgerReport(
   );
 }
 
+/** Deletes a fully manual internal transfer pair. @param token Authenticated session token. @param transferId Transfer pair identifier. @returns Promise settling when both legs are deleted. */
+export function deleteManualTransfer(
+  token: string,
+  transferId: string,
+): Promise<void> {
+  return api<void>(
+    `${LEDGER_BASE}/internal-transfers/${transferId}`,
+    token,
+    'DELETE',
+  );
+}
+
 /** Dispatches Ledger-owned commands (wallets, manual entries, classifications, transfers, bank sync).
  * @param token Session token for the authenticated request.
  * @param state State used by this operation.
@@ -513,6 +525,9 @@ export async function sendLedgerCommand(
         occurredAt: resolveOccurredAt(command.date, command.time),
         note: command.note,
       });
+      return true;
+    case 'deleteTransferSources':
+      await deleteManualTransfer(token, command.transferId);
       return true;
     case 'linkSource': {
       const source = state.sources.find(

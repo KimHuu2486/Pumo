@@ -2,10 +2,11 @@
  * Purpose: Verify TransactionDetails displays accurate purpose/source labels and hides edit/delete link on internal transfers and closed-goal expenses.
  * @vitest-environment happy-dom
  */
-import { act } from 'react';
+import { act, useState, type JSX } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPhase2Ledger } from '../../app/data/phase2-fixture';
+import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerState, LedgerTransaction } from '../../app/models/index';
 
 const mockState = vi.hoisted(
@@ -49,6 +50,60 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
   let container: HTMLDivElement;
   let root: Root;
 
+  /** Creates two manual transfer legs with known wallet balance changes. @returns Ledger and one leg of the pair. */
+  function manualPair(): { ledger: LedgerState; outgoing: LedgerTransaction } {
+    const ledger = createPhase2Ledger();
+    const from = {
+      ...ledger.sources[0]!,
+      name: 'Ví chuyển',
+      openingBalance: 1_000_000,
+    };
+    const to = {
+      ...ledger.sources[1]!,
+      name: 'Ví nhận',
+      openingBalance: 300_000,
+    };
+    ledger.sources = [from, to];
+    ledger.allocations = [];
+    ledger.schedules = [];
+    ledger.occurrences = [];
+    const outgoing: LedgerTransaction = {
+      id: 'delete-outgoing',
+      type: 'expense',
+      sourceId: from.id,
+      purposeId: '',
+      amount: 200_000,
+      occurredAt: '2026-11-11T10:00:00+07:00',
+      note: '',
+      sequence: 1,
+      internal: true,
+      transferId: 'delete-pair',
+      origin: 'manual',
+      classification: 'confirmed',
+    };
+    ledger.transactions = [
+      outgoing,
+      {
+        ...outgoing,
+        id: 'delete-incoming',
+        type: 'income',
+        sourceId: to.id,
+        sequence: 2,
+      },
+    ];
+    return { ledger, outgoing };
+  }
+
+  /** Finds a dialog action by its visible text. @param label Button label. @returns Matching button, if present. */
+  function action(label: string): HTMLButtonElement | undefined {
+    return Array.from(
+      container.querySelectorAll<HTMLButtonElement>('dialog button'),
+    ).find(
+      /** Matches the button label. @param button Dialog button. @returns Whether the label matches. */
+      (button) => button.textContent?.trim() === label,
+    );
+  }
+
   beforeEach(
     /** Mounts a fresh DOM host before each test. @returns No value. */ () => {
       mockState.apiMode = true;
@@ -70,6 +125,100 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
       vi.restoreAllMocks();
     },
   );
+
+  it.each([true, false])(
+    'previews and removes both manual transfer rows after confirmation (API mode %s)',
+    /** Exercises the detail action in both modes through the wallet save flow. @param apiMode Whether the wallet manager uses API preview mode. @returns Promise settling after confirmation. */ async (
+      apiMode,
+    ) => {
+      mockState.apiMode = apiMode;
+      const { WalletManager } = await import('./WalletManager');
+      const { applyFinance } = await import('../../app/domain/phase2-finance');
+      const { ledger, outgoing } = manualPair();
+      const saved = vi.fn<(command: FinanceCommand) => void>();
+
+      /** Applies confirmed commands and refreshes history. @returns Stateful wallet manager. */
+      function WalletHarness(): JSX.Element {
+        const [current, setCurrent] = useState(ledger);
+        /** Saves the command and displays its resulting ledger. @param command Confirmed finance command. @returns Promise settling after the state update. */
+        async function dispatch(command: FinanceCommand): Promise<void> {
+          saved(command);
+          setCurrent(applyFinance(current, command));
+        }
+        return (
+          <WalletManager
+            ledger={current}
+            dispatch={dispatch}
+            section="transactions"
+          />
+        );
+      }
+
+      act(
+        /** Mounts history with the manual pair. @returns Nothing. */ () =>
+          root.render(<WalletHarness />),
+      );
+      expect(container.querySelectorAll('.transaction-row')).toHaveLength(2);
+      act(
+        /** Opens the outgoing leg. @returns Nothing. */ () =>
+          container
+            .querySelector<HTMLButtonElement>(`[data-id="${outgoing.id}"]`)!
+            .click(),
+      );
+      expect(container.querySelector('dialog')?.textContent).not.toContain(
+        'Sửa hoặc xóa',
+      );
+      expect(action('Xóa khoản chuyển')).toBeDefined();
+      act(
+        /** Opens the transfer deletion review. @returns Nothing. */ () =>
+          action('Xóa khoản chuyển')!.click(),
+      );
+      expect(saved).not.toHaveBeenCalled();
+      expect(container.querySelector('dialog')?.textContent).toContain(
+        'Cả hai giao dịch chuyển đi và nhận vào sẽ bị xóa khỏi lịch sử.',
+      );
+      const rows = container.querySelectorAll('.impact-delta-row');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]?.textContent).toMatch(/Ví chuyển.*800\.000.*1\.000\.000/);
+      expect(rows[1]?.textContent).toMatch(/Ví nhận.*500\.000.*300\.000/);
+
+      await act(
+        /** Confirms the pair removal. @returns Promise for the confirmation event. */ async () =>
+          action('Xóa cả hai giao dịch')!.click(),
+      );
+      expect(saved).toHaveBeenCalledExactlyOnceWith({
+        type: 'deleteTransferSources',
+        transferId: outgoing.transferId,
+      });
+      expect(container.querySelectorAll('.transaction-row')).toHaveLength(0);
+      expect(container.querySelector('dialog')).toBeNull();
+    },
+  );
+
+  it('keeps a transfer with a synced leg read-only', /** Verifies a manual-side detail still checks the synced counterpart. @returns Promise settling after rendering details. */ async () => {
+    const { TransactionDetails } = await import('./TransactionDetails');
+    const { ledger, outgoing } = manualPair();
+    ledger.transactions[1]!.origin = 'sync';
+    ledger.transactions[1]!.externalId = 'provider-entry';
+    act(
+      /** Mounts the manual leg of an ineligible pair. @returns Nothing. */ () =>
+        root.render(
+          <TransactionDetails
+            state={ledger}
+            transaction={outgoing}
+            onClose={vi.fn()}
+            onDeleteTransfer={vi.fn()}
+          />,
+        ),
+    );
+    expect(action('Xóa khoản chuyển')).toBeUndefined();
+    expect(container.querySelector('dialog')?.textContent).toContain(
+      'Để điều chỉnh, ghi nhận khoản chuyển ngược chiều.',
+    );
+    expect(container.querySelector('dialog')?.textContent).not.toContain(
+      'Sửa hoặc xóa',
+    );
+  });
 
   it('opens classification from a pending deep link and keeps confirmed and history links read-only', /** Verifies R2-WEB-02 (#136) selects the actionable modal only for pending-section unclassified entries. @returns Promise settling after assertions. */ async () => {
     const { WalletManager } = await import('./WalletManager');

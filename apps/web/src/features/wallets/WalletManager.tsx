@@ -33,6 +33,7 @@ import { CustomizeForm } from './CustomizeForm';
 import { EditTransactionForm } from './EditTransactionForm';
 import { ImpactPreview } from './ImpactPreview';
 import { TransactionEditor } from './TransactionEditor';
+import { TransactionDetails } from './TransactionDetails';
 import { TransactionHistory } from './TransactionHistory';
 import { TransferForm } from './TransferForm';
 import { WalletCardGrid } from './WalletCardGrid';
@@ -193,7 +194,7 @@ export function WalletManager({
     try {
       candidate = applyFinance(ledger, review);
     } catch (failure) {
-      if (!apiMode) {
+      if (!apiMode || review.type === 'deleteTransferSources') {
         reviewError = failureMessage(failure);
       }
     }
@@ -214,7 +215,8 @@ export function WalletManager({
     review &&
     (pausedRemaining > 0 ||
       review.type === 'archiveWallet' ||
-      review.type === 'deleteTransaction'),
+      review.type === 'deleteTransaction' ||
+      review.type === 'deleteTransferSources'),
   );
 
   /** Opens dialog.
@@ -295,6 +297,13 @@ export function WalletManager({
     }
     setReview(command);
     setError('');
+  }
+
+  /** Opens a destructive review for both legs of the selected transfer. @param transferId Transfer pair identifier. @returns Nothing. */
+  function previewTransferDeletion(transferId: string): void {
+    setError('');
+    setNotice('');
+    setReview({ type: 'deleteTransferSources', transferId });
   }
 
   /** Saves wallet.
@@ -530,6 +539,10 @@ export function WalletManager({
   }
 
   const selectedTransaction = currentDialog?.transaction;
+  const transferDetail =
+    currentDialog?.kind === 'transaction' && selectedTransaction?.internal
+      ? selectedTransaction
+      : undefined;
   // BUG-12 (#118): manual expenses of a completed or cancelled goal are read-only (FR-2-09, U211 4d).
   const selectedGoalClosed =
     Boolean(selectedTransaction?.goalId) &&
@@ -546,7 +559,7 @@ export function WalletManager({
           source.status === 'active' &&
           source.mode === 'manual' &&
           selectedTransaction.origin !== 'sync' &&
-          !(apiMode && selectedTransaction.internal) &&
+          !selectedTransaction.internal &&
           !selectedGoalClosed;
       }
     }
@@ -741,6 +754,7 @@ export function WalletManager({
         <TransactionHistory
           state={ledger}
           query={query ?? new URLSearchParams()}
+          onDeleteTransfer={previewTransferDeletion}
         />
       ) : (
         <WalletCardGrid
@@ -768,9 +782,23 @@ export function WalletManager({
         />
       )}
 
-      {(currentDialog || review) && (
+      {transferDetail && !review && (
+        <TransactionDetails
+          state={ledger}
+          transaction={transferDetail}
+          onClose={close}
+          onDeleteTransfer={previewTransferDeletion}
+        />
+      )}
+      {((currentDialog && !transferDetail) || review) && (
         <Modal
-          title={review ? 'Xem trước thay đổi' : dialogTitle(currentDialog!)}
+          title={
+            review?.type === 'deleteTransferSources'
+              ? 'Xác nhận xóa khoản chuyển'
+              : review
+                ? 'Xem trước thay đổi'
+                : dialogTitle(currentDialog!)
+          }
           onClose={close}
           wide={!review && currentDialog?.kind === 'link'}
         >
@@ -829,6 +857,7 @@ export function WalletManager({
             )}
             {currentDialog?.kind === 'transaction' &&
               selectedTransaction &&
+              !transferDetail &&
               (mutable ? (
                 <>
                   <EditTransactionForm
@@ -844,7 +873,6 @@ export function WalletManager({
                       onClick={deleteSelected}
                     >
                       Xóa giao dịch
-                      {selectedTransaction.internal ? ' (cả cặp chuyển)' : ''}
                     </button>
                   </div>
                 </>
@@ -853,9 +881,7 @@ export function WalletManager({
                   <p className="muted">
                     {selectedGoalClosed
                       ? 'Khoản chi thuộc mục tiêu đã đóng chỉ được phép xem.'
-                      : apiMode && selectedTransaction.internal
-                        ? 'Giao dịch chuyển nội bộ chỉ được phép xem khi kết nối máy chủ.'
-                        : 'Giao dịch thuộc ví liên kết, ví lưu trữ hoặc ví đã xóa chỉ được phép xem.'}
+                      : 'Giao dịch thuộc ví liên kết, ví lưu trữ hoặc ví đã xóa chỉ được phép xem.'}
                   </p>
                   <p>
                     <strong>{selectedTransaction.note || 'Giao dịch'}</strong>:{' '}
@@ -973,7 +999,11 @@ export function WalletManager({
                 </button>
                 <button
                   type="button"
-                  className="primary"
+                  className={
+                    review.type === 'deleteTransferSources'
+                      ? 'secondary danger-outline'
+                      : 'primary'
+                  }
                   aria-describedby={
                     pausedRemaining > 0 ? reviewWarningId : undefined
                   }
@@ -981,13 +1011,19 @@ export function WalletManager({
                     /** Handles activation of this control. @returns No value. */ () =>
                       void confirm()
                   }
-                  disabled={pending || (!apiMode && !candidate)}
+                  disabled={
+                    pending ||
+                    ((!apiMode || review.type === 'deleteTransferSources') &&
+                      !candidate)
+                  }
                 >
                   {pending
                     ? 'Đang lưu…'
                     : review.type === 'unlinkSource'
                       ? 'Ngắt liên kết và tự ghi giao dịch từ bây giờ'
-                      : 'Xác nhận thay đổi'}
+                      : review.type === 'deleteTransferSources'
+                        ? 'Xóa cả hai giao dịch'
+                        : 'Xác nhận thay đổi'}
                 </button>
               </div>
             </>

@@ -9,6 +9,10 @@ import {
   formatDate,
   validateRange,
 } from '../../app/domain/prototype-selectors';
+import {
+  getTransferDirections,
+  transferLegLabel,
+} from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -25,6 +29,7 @@ import { groupTransactionsByDay } from './wallet-series';
 interface HistoryProps {
   state: PrototypeState;
   query: URLSearchParams;
+  onDeleteTransfer?: (transferId: string) => void;
 }
 
 const TYPE_OPTIONS = [
@@ -40,10 +45,17 @@ const TYPE_OPTIONS = [
 export function TransactionHistory({
   state,
   query,
+  onDeleteTransfer,
 }: HistoryProps): JSX.Element {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailId, setDetailId] = useState('');
   const segRef = useRef<HTMLDivElement>(null);
+
+  /** Closes the detail and hands the selected transfer to the preview flow. @param transferId Transfer pair identifier. @returns Nothing. */
+  function previewTransferDeletion(transferId: string): void {
+    setDetailId('');
+    onDeleteTransfer?.(transferId);
+  }
 
   const filter: TransactionFilter = {
     from: query.get('from') ?? state.period.start,
@@ -79,6 +91,7 @@ export function TransactionHistory({
   }
 
   const rows = filterTransactions(state, filter);
+  const transferDirections = getTransferDirections(state);
   const querySearch = filter.search ?? '';
   const [search, setSearch] = useState(querySearch);
   const [prevQuerySearch, setPrevQuerySearch] = useState(querySearch);
@@ -307,26 +320,35 @@ export function TransactionHistory({
                           source.status === 'deleted'
                             ? 'Ví đã xóa'
                             : (source?.name ?? '');
-                        const categoryLabel = transaction.internal
-                          ? 'Chuyển tiền nội bộ'
-                          : goal
-                            ? `Mục tiêu, ${goal.name}`
-                            : purpose?.name ||
-                              (transaction.classification === 'pending'
-                                ? 'Chờ phân loại'
-                                : transaction.type === 'income'
-                                  ? 'Khoản thu'
-                                  : 'Chưa phân loại');
+                        const categoryLabel = goal
+                          ? `Mục tiêu, ${goal.name}`
+                          : purpose?.name ||
+                            (transaction.classification === 'pending'
+                              ? 'Chờ phân loại'
+                              : transaction.type === 'income'
+                                ? 'Khoản thu'
+                                : 'Chưa phân loại');
                         const transactionLabel =
                           transaction.note ||
                           (transaction.internal
-                            ? 'Chuyển tiền nội bộ'
+                            ? transferLegLabel(transaction.type)
                             : transaction.type === 'income'
                               ? 'Khoản thu'
                               : 'Khoản chi');
-                        const subText = [categoryLabel, sourceLabel]
-                          .filter(Boolean)
-                          .join(', ');
+                        const subText = transaction.internal
+                          ? (transferDirections.get(
+                              transaction.transferId ?? '',
+                            ) ?? sourceLabel)
+                          : [categoryLabel, sourceLabel]
+                              .filter(Boolean)
+                              .join(', ');
+                        const amount = formatMoney(transaction.amount);
+                        const signedAmount = `${transaction.type === 'income' ? '+' : '−'}${amount}`;
+                        const detailLabel = transaction.internal
+                          ? [transactionLabel, subText, signedAmount]
+                              .filter(Boolean)
+                              .join(', ')
+                          : `${transaction.note || purpose?.name || transactionLabel}, ${amount}`;
                         const iconName = transaction.internal
                           ? 'swap'
                           : purpose
@@ -348,7 +370,7 @@ export function TransactionHistory({
                             key={transaction.id}
                             data-id={transaction.id}
                             onClick={openDetail}
-                            aria-label={`Chi tiết ${transaction.note || purpose?.name || transactionLabel}, ${formatMoney(transaction.amount)}`}
+                            aria-label={`Chi tiết ${detailLabel}`}
                           >
                             <span
                               className="history-row-icon"
@@ -363,12 +385,7 @@ export function TransactionHistory({
                             <strong
                               className={`history-row-amount${transaction.type === 'income' && !transaction.internal ? ' income' : ''}`}
                             >
-                              {transaction.internal
-                                ? ''
-                                : transaction.type === 'income'
-                                  ? '+'
-                                  : '−'}
-                              {formatMoney(transaction.amount)}
+                              {signedAmount}
                             </strong>
                           </button>
                         );
@@ -402,6 +419,9 @@ export function TransactionHistory({
           state={state}
           transaction={detail}
           onClose={closeDetail}
+          onDeleteTransfer={
+            onDeleteTransfer ? previewTransferDeletion : undefined
+          }
         />
       )}
     </>
