@@ -276,6 +276,11 @@ public static partial class TransactionTextParser
 
         var lower = text.Trim().ToLowerInvariant();
         var thisMonthStart = new DateOnly(today.Year, today.Month, 1);
+        if (lower.Contains("tháng này", StringComparison.Ordinal))
+        {
+            return new DateScope(DateScopeKind.Valid, thisMonthStart, today);
+        }
+
         if (lower.Contains("tháng trước", StringComparison.Ordinal))
         {
             return new DateScope(DateScopeKind.Valid, thisMonthStart.AddMonths(-1), thisMonthStart.AddDays(-1));

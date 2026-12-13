@@ -307,8 +307,36 @@ export function TransactionHistory({
                           source.status === 'deleted'
                             ? 'Ví đã xóa'
                             : (source?.name ?? '');
+                        const counterpartTx =
+                          transaction.internal &&
+                          'transferId' in transaction &&
+                          transaction.transferId
+                            ? state.transactions.find(
+                                /** Match the paired leg of an internal transfer. @param item Candidate transaction. @returns Match flag. */ (
+                                  item,
+                                ) =>
+                                  item.id !== transaction.id &&
+                                  'transferId' in item &&
+                                  item.transferId === transaction.transferId,
+                              )
+                            : undefined;
+                        const counterpartSource = counterpartTx
+                          ? state.sources.find(
+                              /** Match counterpart source wallet. @param item Source wallet. @returns Match flag. */ (
+                                item,
+                              ) => item.id === counterpartTx.sourceId,
+                            )
+                          : undefined;
+                        const counterpartLabel = counterpartSource
+                          ? 'status' in counterpartSource &&
+                            counterpartSource.status === 'deleted'
+                            ? 'Ví đã xóa'
+                            : counterpartSource.name
+                          : '';
                         const categoryLabel = transaction.internal
-                          ? 'Chuyển tiền nội bộ'
+                          ? counterpartLabel
+                            ? `Chuyển tiền nội bộ (${transaction.type === 'expense' ? `${sourceLabel} → ${counterpartLabel}` : `${counterpartLabel} → ${sourceLabel}`})`
+                            : `Chuyển tiền nội bộ (${transaction.type === 'expense' ? 'Chuyển đi' : 'Nhận vào'})`
                           : transaction.goalId
                             ? goal
                               ? `Mục tiêu, ${goal.name}`
@@ -326,9 +354,12 @@ export function TransactionHistory({
                             : transaction.type === 'income'
                               ? 'Khoản thu'
                               : 'Khoản chi');
-                        const subText = [categoryLabel, sourceLabel]
-                          .filter(Boolean)
-                          .join(', ');
+                        const subText =
+                          transaction.internal && counterpartLabel
+                            ? categoryLabel
+                            : [categoryLabel, sourceLabel]
+                                .filter(Boolean)
+                                .join(', ');
                         const iconName = transaction.internal
                           ? 'swap'
                           : purpose
@@ -365,11 +396,7 @@ export function TransactionHistory({
                             <strong
                               className={`history-row-amount${transaction.type === 'income' && !transaction.internal ? ' income' : ''}`}
                             >
-                              {transaction.internal
-                                ? ''
-                                : transaction.type === 'income'
-                                  ? '+'
-                                  : '−'}
+                              {transaction.type === 'income' ? '+' : '−'}
                               {formatMoney(transaction.amount)}
                             </strong>
                           </button>

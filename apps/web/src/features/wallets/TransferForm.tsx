@@ -32,7 +32,40 @@ export function TransferForm({
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ): void {
     operationIdRef.current = crypto.randomUUID();
-    setDraft({ ...draft, [event.target.name]: event.target.value });
+    const { name, value } = event.target;
+    setDraft(
+      /** Computes next transfer draft while auto-swapping duplicate wallets. @param current Previous draft state. @returns Next draft state. */ (
+        current,
+      ) => {
+        if (name === 'from' && value === current.to) {
+          const fallbackTo =
+            eligible.find(
+              /** Pick a different destination wallet. @param item Candidate source wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            from: value,
+            to: current.from !== value ? current.from : fallbackTo,
+          };
+        }
+        if (name === 'to' && value === current.from) {
+          const fallbackFrom =
+            eligible.find(
+              /** Pick a different source wallet. @param item Candidate source wallet. @returns Match flag. */ (
+                item,
+              ) => item.id !== value,
+            )?.id ?? '';
+          return {
+            ...current,
+            from: current.to !== value ? current.to : fallbackFrom,
+            to: value,
+          };
+        }
+        return { ...current, [name]: value };
+      },
+    );
     setError('');
   }
 
@@ -98,7 +131,19 @@ export function TransferForm({
             value={eligible.length > 0 ? draft.to : ''}
             onChange={change}
           >
-            {sourceOptions}
+            <SourceOptions
+              state={ledger}
+              sources={
+                eligible.length >= 2
+                  ? eligible.filter(
+                      /** Exclude the selected source wallet from destinations. @param item Candidate wallet. @returns Keep flag. */ (
+                        item,
+                      ) => item.id !== draft.from,
+                    )
+                  : eligible
+              }
+              showBalance
+            />
           </select>
         </Field>
         <Field label="Ngày chuyển" id="transfer-date">

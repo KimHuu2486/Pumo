@@ -78,6 +78,8 @@ export function AllocationDialog({
   );
   const summary = getSummary(state);
   const amount = previewAmount(amountText);
+  const afterRemaining = Math.max(budget.limit + amount - budget.spent, 0);
+  const unallocatedDelta = afterRemaining - budget.remaining;
 
   /** Handles validate for the current view.
    * @returns Computed text.
@@ -258,16 +260,12 @@ export function AllocationDialog({
               <tr>
                 <td>Còn lại</td>
                 <td>{formatMoney(budget.remaining)}</td>
-                <td>
-                  {formatMoney(
-                    Math.max(budget.limit + amount - budget.spent, 0),
-                  )}
-                </td>
+                <td>{formatMoney(afterRemaining)}</td>
               </tr>
               <tr>
                 <td>Tiền chưa phân bổ</td>
                 <td>{formatMoney(summary.unallocated)}</td>
-                <td>{formatMoney(summary.unallocated - amount)}</td>
+                <td>{formatMoney(summary.unallocated - unallocatedDelta)}</td>
               </tr>
             </tbody>
           </table>
