@@ -3,6 +3,10 @@ import { useCallback, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { getLatestReportDate } from '../../app/domain/dates';
 import {
+  DELETED_GOAL_LABEL,
+  getVisibleGoal,
+} from '../../app/domain/phase2-selectors';
+import {
   formatDate,
   getDefaultReportRange,
   getReport,
@@ -95,11 +99,10 @@ export function ReportsPage({
             color = item.color;
           }
         }
-        for (const goal of state.goals) {
-          if (goal.id === key) {
-            name = goal.name;
-            color = goal.color;
-          }
+        if (group.goalId) {
+          const goal = getVisibleGoal(state.goals, group.goalId);
+          name = goal?.name ?? DELETED_GOAL_LABEL;
+          color = goal?.color ?? '#7a8695';
         }
         const existing = merged.get(key) ?? {
           purposeId: group.purposeWalletId ?? key,

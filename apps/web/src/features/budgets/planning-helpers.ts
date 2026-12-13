@@ -1,4 +1,8 @@
 /** Purpose: Share planning workspace types, labels and target lookup helpers across planning tabs and modals. */
+import {
+  DELETED_GOAL_LABEL,
+  isVisibleGoal,
+} from '../../app/domain/phase2-selectors';
 import type {
   LedgerGoal,
   LedgerPurpose,
@@ -13,6 +17,7 @@ export type PlanningMode =
   | 'goal-withdraw'
   | 'goal-complete'
   | 'goal-cancel'
+  | 'goal-delete'
   | 'allocate'
   | 'transfer'
   | 'reclaim'
@@ -40,6 +45,7 @@ export const MODE_LABELS: Record<Exclude<PlanningMode, null>, string> = {
   'goal-withdraw': 'Thu hồi tiền mục tiêu',
   'goal-complete': 'Hoàn thành mục tiêu',
   'goal-cancel': 'Hủy mục tiêu',
+  'goal-delete': 'Xóa mục tiêu',
   allocate: 'Phân bổ ngân sách',
   transfer: 'Điều chuyển ngân sách',
   reclaim: 'Thu hồi ngân sách',
@@ -69,11 +75,13 @@ export function buildTargetLookup(ledger: LedgerState): PlanningTargetLookup {
       ),
     ),
     goals: new Map(
-      ledger.goals.map(
-        /** Map goal id to record. @param goal Savings goal. @returns Entry tuple. */ (
-          goal,
-        ) => [goal.id, goal],
-      ),
+      ledger.goals
+        .filter(isVisibleGoal)
+        .map(
+          /** Map goal id to record. @param goal Savings goal. @returns Entry tuple. */ (
+            goal,
+          ) => [goal.id, goal],
+        ),
     ),
   };
 }
@@ -85,8 +93,8 @@ export function resolveTargetName(
   fallback: string,
   maskDeleted = false,
 ): string {
-  const goal = ids.goalId ? lookup.goals.get(ids.goalId) : undefined;
-  if (goal) return goal.name;
+  if (ids.goalId)
+    return lookup.goals.get(ids.goalId)?.name ?? DELETED_GOAL_LABEL;
   const purpose = ids.purposeId
     ? lookup.purposes.get(ids.purposeId)
     : undefined;

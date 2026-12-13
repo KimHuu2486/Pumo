@@ -471,8 +471,8 @@ export function OverviewPage({
                           )}
                         </div>
                         <span>
-                          {formatAmountNumber(budget.spent)} /{' '}
-                          {formatAmountNumber(budget.limit)}
+                          {formatMoney(budget.spent)} /{' '}
+                          {formatMoney(budget.limit)}
                         </span>
                       </div>
                       <BudgetBar

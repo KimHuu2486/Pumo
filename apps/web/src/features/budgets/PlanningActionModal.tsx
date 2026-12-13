@@ -16,6 +16,7 @@ import {
 import {
   getLedgerBudget,
   getLedgerSummary,
+  getVisibleGoal,
 } from '../../app/domain/phase2-selectors';
 import type { BudgetPlan, LedgerState } from '../../app/models/index';
 import { ColorSwatchRow } from '../../components/ColorSwatchRow';
@@ -42,6 +43,44 @@ interface PlanningActionModalProps {
   onPendingChange: (pending: boolean) => void;
   onClose: () => void;
   onSuccess: (notice: string) => void;
+}
+
+/** Builds the financial rows for a valid preview. @param summary Current totals. @param preview Totals after the action. @param goalSavings Selected goal savings before and after funding or withdrawal. @returns Impact rows. */
+function buildImpactRows(
+  summary: PlanningActionModalProps['summary'],
+  preview: PlanningActionModalProps['summary'],
+  goalSavings?: { before: number; after: number },
+) {
+  return [
+    {
+      key: 'budget',
+      label: 'Ngân sách còn',
+      before: summary.budgetRemaining,
+      after: preview.budgetRemaining,
+    },
+    goalSavings
+      ? {
+          key: 'goal-saved',
+          label: 'Tiền đang dành của mục tiêu',
+          ...goalSavings,
+        }
+      : {
+          key: 'reserved',
+          label: 'Tiền đang dành',
+          before: summary.reserved,
+          after: preview.reserved,
+        },
+    {
+      key: 'unallocated',
+      label: 'Chưa phân bổ',
+      before: summary.unallocated,
+      after: preview.unallocated,
+    },
+  ].filter(
+    /** Includes changed totals and keeps unallocated funds visible in a savings preview. @param row Impact row. @returns Whether to display the row. */ (
+      row,
+    ) => row.before !== row.after || (goalSavings && row.key === 'unallocated'),
+  );
 }
 
 /** Build the ordered editable budget plan items retaining existing suspended-purpose rules. @param ledger Active ledger snapshot. @param targetLookup Pre-built purpose/goal lookup maps. @returns Normalized plan items ordered by priority. */
@@ -299,6 +338,8 @@ export function PlanningActionModal({
       };
     }
     if (mode === 'rebalance') return { type: 'rebalanceBudget', ...identity };
+    if (mode === 'goal-delete')
+      return { type: 'deleteGoal', goalId: selectedId };
     if (mode === 'goal-complete' || mode === 'goal-cancel') {
       return {
         type: mode === 'goal-complete' ? 'completeGoal' : 'cancelGoal',
@@ -391,9 +432,11 @@ export function PlanningActionModal({
       onPendingChange(true);
       await dispatch(submitted);
       onSuccess(
-        mode === 'process-period'
-          ? 'Đã kiểm tra kỳ đến hạn.'
-          : 'Đã cập nhật kế hoạch tài chính.',
+        mode === 'goal-delete'
+          ? 'Đã xóa mục tiêu.'
+          : mode === 'process-period'
+            ? 'Đã kiểm tra kỳ đến hạn.'
+            : 'Đã cập nhật kế hoạch tài chính.',
       );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Chưa thể lưu.');
@@ -413,36 +456,30 @@ export function PlanningActionModal({
     ),
   );
 
+  const savingGoal =
+    mode === 'goal-fund' || mode === 'goal-withdraw'
+      ? targetLookup.goals.get(selectedId)
+      : undefined;
+  const updatedGoal =
+    candidate && savingGoal
+      ? getVisibleGoal(candidate.goals, savingGoal.id)
+      : undefined;
   const changedTotals = preview
-    ? [
-        {
-          key: 'budget',
-          label: 'Ngân sách còn',
-          before: summary.budgetRemaining,
-          after: preview.budgetRemaining,
-        },
-        {
-          key: 'reserved',
-          label: 'Tiền đang dành',
-          before: summary.reserved,
-          after: preview.reserved,
-        },
-        {
-          key: 'unallocated',
-          label: 'Chưa phân bổ',
-          before: summary.unallocated,
-          after: preview.unallocated,
-        },
-      ].filter(
-        /** Keeps only summary totals that actually change. @param row Summary delta row. @returns Changed flag. */ (
-          row,
-        ) => row.before !== row.after,
+    ? buildImpactRows(
+        summary,
+        preview,
+        savingGoal && updatedGoal
+          ? { before: savingGoal.held, after: updatedGoal.held }
+          : undefined,
       )
     : [];
 
   return (
     <Modal title={MODE_LABELS[mode]} onClose={onClose} wide={mode === 'plan'}>
       <form className="phase2-form" onSubmit={save}>
+        {mode === 'goal-delete' && (
+          <p>Mục tiêu sẽ ẩn khỏi danh sách, lịch sử giao dịch vẫn được giữ.</p>
+        )}
         {(mode === 'goal-create' ||
           mode === 'goal-edit' ||
           mode === 'legacy-goal') && (
@@ -581,6 +618,7 @@ export function PlanningActionModal({
           </>
         ) : mode !== 'goal-complete' &&
           mode !== 'goal-cancel' &&
+          mode !== 'goal-delete' &&
           mode !== 'rebalance' &&
           mode !== 'process-period' ? (
           <>
@@ -770,8 +808,18 @@ export function PlanningActionModal({
           >
             Hủy
           </button>
-          <button type="submit" className="primary" disabled={pending}>
-            {pending ? 'Đang lưu…' : 'Xác nhận'}
+          <button
+            type="submit"
+            className={
+              mode === 'goal-delete' ? 'secondary danger-outline' : 'primary'
+            }
+            disabled={pending}
+          >
+            {pending
+              ? 'Đang lưu…'
+              : mode === 'goal-delete'
+                ? 'Xóa mục tiêu'
+                : 'Xác nhận'}
           </button>
         </div>
       </form>

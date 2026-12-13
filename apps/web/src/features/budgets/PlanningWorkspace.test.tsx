@@ -579,4 +579,125 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
       }),
     );
   });
+
+  it.each([
+    ['Thu hồi tiền về chưa phân bổ', '400.000 ₫'],
+    ['+ Bổ sung tiền', '600.000 ₫'],
+  ])(
+    'shows the selected goal savings in %s',
+    /** Verifies the goal delta and the unallocated row. @param action Action label. @param expected Expected saved balance. @returns No value. */ (
+      action,
+      expected,
+    ) => {
+      const ledger = createPhase2Ledger();
+      const first = { ...ledger.goals[0]!, held: 1_000_000 };
+      ledger.goals = [
+        first,
+        {
+          ...first,
+          id: 'second-goal',
+          name: 'Mục tiêu thứ hai',
+          held: 500_000,
+        },
+      ];
+      ledger.reservedGoalAmount = 1_500_000;
+      act(
+        /** Renders both goals. @returns No value. */ () =>
+          root.render(
+            <PlanningWorkspace
+              ledger={ledger}
+              dispatch={vi.fn()}
+              section="goals"
+            />,
+          ),
+      );
+      const card = host.querySelectorAll('.goal-card')[1]!;
+      const button = [...card.querySelectorAll('button')].find(
+        /** Finds the action in the second card. @param item Button. @returns Whether the label matches. */ (
+          item,
+        ) => item.textContent?.trim() === action,
+      )!;
+      act(
+        /** Opens the selected goal action. @returns No value. */ () =>
+          button.click(),
+      );
+      const input = host.querySelector<HTMLInputElement>('#plan-amount')!;
+      act(
+        /** Enters a 100,000 VND savings change. @returns No value. */ () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+          )!.set!.call(input, '100000');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+      );
+      const delta = host.querySelector('.impact-delta-list')!;
+      expect(delta.textContent?.replace(/\s+/g, ' ')).toContain(
+        `Tiền đang dành của mục tiêu500.000 ₫ → ${expected}`,
+      );
+      expect(delta.textContent).toContain('Chưa phân bổ');
+      expect(delta.textContent?.replace(/\s+/g, ' ')).not.toContain(
+        '1.500.000 ₫',
+      );
+    },
+  );
+
+  it('offers deletion only for visible cancelled goals and asks for confirmation', /** Exercises the cancelled goal button and dispatch. @returns Promise settling after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    const base = { ...ledger.goals[0]!, held: 0, used: 0 };
+    ledger.goals = [
+      base,
+      { ...base, id: 'complete', status: 'completed' },
+      { ...base, id: 'cancelled', status: 'cancelled' },
+      {
+        ...base,
+        id: 'deleted',
+        name: 'Mục tiêu ẩn',
+        status: 'cancelled',
+        deletedAt: '2026-11-11T18:00:00+07:00',
+      },
+    ];
+    ledger.reservedGoalAmount = 0;
+    const dispatch = vi.fn().mockResolvedValue(undefined);
+    act(
+      /** Renders all goal statuses. @returns No value. */ () =>
+        root.render(
+          <PlanningWorkspace
+            ledger={ledger}
+            dispatch={dispatch}
+            section="goals"
+          />,
+        ),
+    );
+    const buttons = [
+      ...host.querySelectorAll<HTMLButtonElement>('.goal-card button'),
+    ].filter(
+      /** Finds delete actions across all cards. @param button Candidate button. @returns Whether this is the delete action. */ (
+        button,
+      ) => button.textContent === 'Xóa mục tiêu',
+    );
+    expect(buttons).toHaveLength(1);
+    expect(host.textContent).not.toContain('Mục tiêu ẩn');
+    act(
+      /** Opens the confirmation without dispatching. @returns No value. */ () =>
+        buttons[0]!.click(),
+    );
+    const form = host.querySelector('dialog form')!;
+    expect(form.textContent).toContain(
+      'Mục tiêu sẽ ẩn khỏi danh sách, lịch sử giao dịch vẫn được giữ.',
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    await act(
+      /** Confirms the deletion. @returns No value. */ async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      },
+    );
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith({
+      type: 'deleteGoal',
+      goalId: 'cancelled',
+    });
+  });
 });

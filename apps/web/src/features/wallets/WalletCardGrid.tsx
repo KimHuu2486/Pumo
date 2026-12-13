@@ -51,6 +51,12 @@ export interface WalletCardGridProps {
   onUnlinkSource: (command: FinanceCommand) => void;
 }
 
+/** Labels the recording mode of a source wallet. @param source Source wallet. @returns The manual, linked or reconciliation label. */
+function sourceModeLabel(source: LedgerSource): string {
+  if (source.mode !== 'linked') return 'Ghi thủ công';
+  return source.awaitingReconciliation ? 'Chờ đối soát' : 'Đã liên kết';
+}
+
 /** Renders the card grid for active sources, purposes, archived wallets or pending synced transactions.
  * @param props Derived wallet lists, focus ref and parent callbacks.
  * @returns Card grid section.
@@ -137,13 +143,7 @@ export function WalletCardGrid({
                 <span className="meta-phrase">
                   {sourceTypeLabel(source.sourceType)},
                 </span>{' '}
-                <span className="meta-phrase">
-                  {source.mode === 'linked'
-                    ? source.awaitingReconciliation
-                      ? 'Chờ đối soát'
-                      : 'Đã liên kết'
-                    : 'Ghi thủ công'}
-                </span>
+                <span className="meta-phrase">{sourceModeLabel(source)}</span>
               </p>
             </div>
           </div>
@@ -445,6 +445,24 @@ export function WalletCardGrid({
             ? 'Ví đã xóa'
             : wallet.name}
         </h2>
+        {recoverable &&
+          ('sourceType' in wallet ? (
+            <>
+              <p className="caption">
+                {sourceTypeLabel(wallet.sourceType)}, {sourceModeLabel(wallet)}
+              </p>
+              <p className="wallet-card-balance">
+                {formatMoney(getLedgerSourceBalance(ledger, wallet.id))}
+              </p>
+            </>
+          ) : wallet.kind === 'expense' ? (
+            <p className="caption">
+              Mục đích chi, còn lại kỳ này{' '}
+              {formatMoney(getLedgerBudget(ledger, wallet.id).remaining)}
+            </p>
+          ) : (
+            <p className="caption">Mục đích thu</p>
+          ))}
         <p className="muted">
           {recoverable
             ? `Còn ${days} ngày để khôi phục`

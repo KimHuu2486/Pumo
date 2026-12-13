@@ -725,7 +725,14 @@ export async function handlePlanningRoutes(store, req, res, url) {
   // --- Savings Goals ---
   if (method === 'GET' && pathname === '/api/v1/planning/goals') {
     const auth = requireAuth(store, req, 'User');
-    sendJson(res, 200, store.bucket(auth.userId).goals.map(toGoalSummary));
+    const visibleGoals = store
+      .bucket(auth.userId)
+      .goals.filter(
+        /** Exclude deleted goals from the public list. @param goal Goal record. @returns Whether the goal is visible. */ (
+          goal,
+        ) => !goal.deletedAt,
+      );
+    sendJson(res, 200, visibleGoals.map(toGoalSummary));
     return true;
   }
 
@@ -770,7 +777,7 @@ export async function handlePlanningRoutes(store, req, res, url) {
        * @param item Goal record.
        * @returns Match flag.
        */
-      (item) => item.id === goalId,
+      (item) => item.id === goalId && !item.deletedAt,
     );
     if (!goal) {
       throw domainError('Không tìm thấy mục tiêu.');
@@ -1004,6 +1011,24 @@ export async function handlePlanningRoutes(store, req, res, url) {
       (item) => item.id === goalId,
     );
     if (!goal) {
+      throw domainError('Không tìm thấy mục tiêu.');
+    }
+
+    if (method === 'DELETE' && !action) {
+      if (!goal.deletedAt) {
+        if (goal.status !== 'cancelled') {
+          throw domainError('Chỉ xóa được mục tiêu đã hủy.');
+        }
+        if (goal.savedVnd !== 0) {
+          throw domainError('Không thể xóa mục tiêu còn tiền đang dành.');
+        }
+        goal.deletedAt = store.nowIso();
+      }
+      sendNoContent(res);
+      return true;
+    }
+
+    if (goal.deletedAt) {
       throw domainError('Không tìm thấy mục tiêu.');
     }
 

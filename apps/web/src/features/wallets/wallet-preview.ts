@@ -8,6 +8,8 @@ import {
   getLedgerBudget,
   getLedgerSourceBalance,
   getLedgerSummary,
+  getVisibleGoal,
+  isVisibleGoal,
 } from '../../app/domain/phase2-selectors';
 import type { LedgerState } from '../../app/models/index';
 
@@ -174,13 +176,8 @@ export function computeImpactPreview({
       }
     }
     for (const goal of before.goals) {
-      const changedGoal = after.goals.find(
-        /** Matches the record being looked up.
-         * @param nextGoal Next goal used by this operation.
-         * @returns Whether the record matches.
-         */
-        (nextGoal) => nextGoal.id === goal.id,
-      );
+      if (!isVisibleGoal(goal)) continue;
+      const changedGoal = getVisibleGoal(after.goals, goal.id);
       if (changedGoal && changedGoal.held !== goal.held) {
         goalDiffs.push({
           id: goal.id,

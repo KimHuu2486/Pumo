@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { createPhase2Ledger } from '../../app/data/phase2-fixture';
+import { formatMoney } from '../../app/domain/money';
 import { isActionablePendingTransaction } from '../../app/domain/phase2-selectors';
 import { WalletManager } from './WalletManager';
 
@@ -181,3 +182,127 @@ it('keeps pending movements of archived wallets with a restore hint and drops th
     container.remove();
   }
 });
+
+it('shows a recoverable wallet type and balance with a labelled restore input', /** Opens the restore form and verifies the recoverable and expired cards. @returns No value. */ () => {
+  const ledger = createPhase2Ledger();
+  const archived = {
+    ...ledger.sources[0]!,
+    name: 'Ví lưu trữ còn hạn',
+    sourceType: 'cash' as const,
+    mode: 'manual' as const,
+    status: 'archived' as const,
+    active: false,
+    openingBalance: 123_456,
+    expiresAt: '2026-12-01T10:00:00+07:00',
+  };
+  ledger.sources = [
+    archived,
+    { ...archived, id: 'expired', expiresAt: '2026-11-01T10:00:00+07:00' },
+  ];
+  ledger.transactions = [];
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-23T10:00:00+07:00'));
+  try {
+    act(
+      /** Opens the archived wallet tab. @returns No value. */ () => {
+        root.render(
+          <WalletManager
+            ledger={ledger}
+            dispatch={vi.fn()}
+            section="archived"
+          />,
+        );
+      },
+    );
+    const [recoverable, expired] =
+      container.querySelectorAll('.wallet-card-clean');
+    expect(recoverable?.textContent).toContain('Tiền mặt, Ghi thủ công');
+    expect(
+      recoverable?.querySelector('.wallet-card-balance')?.textContent,
+    ).toBe(formatMoney(123_456));
+    expect(expired?.textContent).toContain('Ví đã xóa');
+    expect(expired?.querySelector('.wallet-card-balance')).toBeNull();
+    act(
+      /** Opens the restore review. @returns No value. */ () =>
+        recoverable?.querySelector('button')?.click(),
+    );
+    expect(
+      container.querySelector('label[for="restore-wallet-name"]')?.textContent,
+    ).toBe('Tên ví khi khôi phục');
+    expect(
+      container.querySelector<HTMLInputElement>('#restore-wallet-name')?.value,
+    ).toBe(archived.name);
+  } finally {
+    act(/** Unmounts the workspace. @returns No value. */ () => root.unmount());
+    vi.useRealTimers();
+    container.remove();
+  }
+});
+
+it.each([true, false])(
+  'keeps deleted goal expenses readable in history (local record: %s)',
+  /** Covers the sandbox deletion record and the omitted HTTP goal. @param keepGoal Whether the ledger retains a deletion record. @returns No value. */ (
+    keepGoal,
+  ) => {
+    const ledger = createPhase2Ledger();
+    const goal = ledger.goals[0]!;
+    ledger.goals = keepGoal
+      ? [
+          {
+            ...goal,
+            status: 'cancelled',
+            held: 0,
+            deletedAt: '2026-11-11T18:00:00+07:00',
+          },
+        ]
+      : [];
+    const transaction = {
+      ...ledger.transactions[0]!,
+      type: 'expense' as const,
+      purposeId: '',
+      goalId: goal.id,
+    };
+    ledger.transactions = [transaction];
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      act(
+        /** Mounts history filtered to the transaction's goal. @returns No value. */ () => {
+          root.render(
+            <WalletManager
+              ledger={ledger}
+              dispatch={vi.fn()}
+              section="transactions"
+              query={new URLSearchParams({ goalId: goal.id })}
+            />,
+          );
+        },
+      );
+      const row =
+        container.querySelector<HTMLButtonElement>('.transaction-row')!;
+      expect(row.querySelector('small')?.textContent).toContain(
+        'Mục tiêu đã xóa',
+      );
+      expect(row.textContent).not.toContain(goal.name);
+      act(
+        /** Opens the preserved transaction. @returns No value. */ () =>
+          row.click(),
+      );
+      expect(container.querySelector('dialog')?.textContent).toContain(
+        'Mục tiêu đã xóa',
+      );
+      expect(container.querySelector('dialog')?.textContent).not.toContain(
+        'Sửa hoặc xóa',
+      );
+    } finally {
+      act(
+        /** Unmounts the workspace. @returns No value. */ () => root.unmount(),
+      );
+      container.remove();
+    }
+  },
+);

@@ -9,9 +9,11 @@ import {
   type FinanceCommand,
 } from '../../app/domain/phase2-finance';
 import {
+  DELETED_GOAL_LABEL,
   getLedgerBudget,
   getLedgerSummary,
   getManualUsage,
+  getVisibleGoal,
   isActionablePendingTransaction,
 } from '../../app/domain/phase2-selectors';
 import type {
@@ -539,18 +541,18 @@ export function WalletManager({
   }
 
   const selectedTransaction = currentDialog?.transaction;
+  const selectedGoalId = selectedTransaction?.goalId;
+  const selectedGoal = selectedGoalId
+    ? getVisibleGoal(ledger.goals, selectedGoalId)
+    : undefined;
   const transferDetail =
     currentDialog?.kind === 'transaction' && selectedTransaction?.internal
       ? selectedTransaction
       : undefined;
   // BUG-12 (#118): manual expenses of a completed or cancelled goal are read-only (FR-2-09, U211 4d).
-  const selectedGoalClosed =
-    Boolean(selectedTransaction?.goalId) &&
-    ledger.goals.some(
-      /** Checks whether the transaction's goal is no longer active. @param goal Savings goal. @returns Whether the goal is closed. */ (
-        goal,
-      ) => goal.id === selectedTransaction?.goalId && goal.status !== 'active',
-    );
+  const selectedGoalClosed = Boolean(
+    selectedGoalId && selectedGoal?.status !== 'active',
+  );
   let mutable = false;
   if (selectedTransaction) {
     for (const source of ledger.sources) {
@@ -878,6 +880,9 @@ export function WalletManager({
                 </>
               ) : (
                 <div className="phase2-list">
+                  {selectedGoalId && !selectedGoal && (
+                    <p>{DELETED_GOAL_LABEL}</p>
+                  )}
                   <p className="muted">
                     {selectedGoalClosed
                       ? 'Khoản chi thuộc mục tiêu đã đóng chỉ được phép xem.'
@@ -923,9 +928,9 @@ export function WalletManager({
                     s,
                   ) => s.id === review.walletId,
                 ) && (
-                  <label>
-                    Tên ví khi khôi phục
+                  <Field label="Tên ví khi khôi phục" id="restore-wallet-name">
                     <input
+                      id="restore-wallet-name"
                       maxLength={100}
                       value={
                         review.name ??
@@ -942,7 +947,7 @@ export function WalletManager({
                         ) => setReview({ ...review, name: e.target.value })
                       }
                     />
-                  </label>
+                  </Field>
                 )}
               {review.type === 'unlinkSource' &&
                 ledger.sources.some(

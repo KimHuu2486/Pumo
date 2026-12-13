@@ -1,5 +1,5 @@
 /**
- * Purpose: Verify U3 (internal transfer direction & sign in TransactionHistory) and U4 (auto-swapping & filtering duplicate transfer wallets in TransferForm / ExpenseDialog).
+ * Purpose: Verify transfer direction and signs in history, auto-swapping, and receiving wallet options.
  * @vitest-environment happy-dom
  */
 import { act } from 'react';
@@ -13,6 +13,7 @@ import {
 } from '../../app/workspace-context';
 import { ExpenseDialog } from './ExpenseDialog';
 import { TransactionHistory } from './TransactionHistory';
+import { TransferForm } from './TransferForm';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -202,5 +203,53 @@ describe('Internal transfer history & form UX (U3, U4)', /** Groups regression t
         ) => opt.value === secondId,
       ),
     ).toBe(false);
+  });
+
+  it('shows the only eligible receiving wallet and uses the placeholder when none are eligible', /** Verifies receiving options for one and zero eligible wallets. @returns Promise settling after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    const wallet = ledger.sources[0]!;
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(
+      /** Renders the transfer form with one eligible wallet. @returns Promise settling after render. */ async () => {
+        root?.render(
+          <TransferForm
+            ledger={{ ...ledger, sources: [wallet] }}
+            onSave={onSave}
+            onClose={onClose}
+          />,
+        );
+      },
+    );
+
+    const receivingWallet =
+      container.querySelector<HTMLSelectElement>('#transfer-to')!;
+    expect(receivingWallet.options).toHaveLength(1);
+    expect(receivingWallet.value).toBe(wallet.id);
+    expect(receivingWallet.options[0]?.textContent).toContain(wallet.name);
+
+    await act(
+      /** Rerenders the transfer form after the last wallet becomes unavailable. @returns Promise settling after render. */ async () => {
+        root?.render(
+          <TransferForm
+            ledger={{ ...ledger, sources: [] }}
+            onSave={onSave}
+            onClose={onClose}
+          />,
+        );
+      },
+    );
+
+    expect(receivingWallet.options).toHaveLength(1);
+    expect(receivingWallet.value).toBe('');
+    expect(receivingWallet.options[0]?.disabled).toBe(true);
+    expect(receivingWallet.options[0]?.textContent).toBe(
+      'Chưa có ví nguồn, hãy tạo ví trước',
+    );
   });
 });

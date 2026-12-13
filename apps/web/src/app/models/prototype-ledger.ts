@@ -110,6 +110,7 @@ export const ledgerGoalSchema = z.object({
   held: nonnegative,
   used: nonnegative,
   status: z.enum(['active', 'completed', 'cancelled']),
+  deletedAt: timestamp.optional(),
   auto: z.boolean(),
   priority: nonnegative,
   plannedAmount: nonnegative,
@@ -270,7 +271,7 @@ function checkLedger(
     if (tx.goalId) {
       const goal = state.goals.find(matchesGoal);
       if (
-        !goal ||
+        (!goal && !serverAssembled) ||
         tx.type !== 'expense' ||
         (tx.reservedPortion ?? 0) > tx.amount
       )
@@ -309,7 +310,7 @@ function checkLedger(
       (!allocation.goalId && (!purpose || purpose.kind !== 'expense')) ||
       (allocation.goalId &&
         (allocation.purposeId !== '' ||
-          !state.goals.some(matchesAllocationGoal))) ||
+          (!serverAssembled && !state.goals.some(matchesAllocationGoal)))) ||
       !state.periods.some(matchesPeriod)
     )
       invalid = true;
@@ -334,7 +335,11 @@ function checkLedger(
     const usedMismatch = serverAssembled
       ? used > goal.used
       : used !== goal.used;
-    if (usedMismatch || (goal.status !== 'active' && goal.held !== 0))
+    if (
+      usedMismatch ||
+      (goal.status !== 'active' && goal.held !== 0) ||
+      (goal.deletedAt && goal.status !== 'cancelled')
+    )
       invalid = true;
     reserved += goal.held;
   }

@@ -95,6 +95,31 @@ describe('ExpenseDialog default date at 01:30 UTC+7', /** Groups early-morning d
     return input!;
   }
 
+  it('selects the disabled source placeholder when no wallet is available', /** Verifies the empty manual-source select in the quick transaction dialog. @returns No value. */ () => {
+    const ledger = createPhase2Ledger();
+    ledger.sources = [];
+    ledger.transactions = [];
+    act(
+      /** Renders the quick transaction dialog. @returns No value. */ () =>
+        root.render(
+          <WorkspaceContext value={buildWorkspaceValue()}>
+            <ExpenseDialog
+              state={ledger}
+              onClose={vi.fn()}
+              onSuccess={vi.fn()}
+            />
+          </WorkspaceContext>,
+        ),
+    );
+    const select = document.querySelector<HTMLSelectElement>('#sourceId')!;
+    expect(select.options).toHaveLength(1);
+    expect(select.options[0]!.textContent).toBe(
+      'Chưa có ví nguồn, hãy tạo ví trước',
+    );
+    expect(select.options[0]!.disabled).toBe(true);
+    expect(select.options[0]!.selected).toBe(true);
+  });
+
   it('pre-fills the Vietnamese date and caps the picker at it, not at the previous UTC day', /** Verifies the default value and the latest selectable date. @returns Promise settling after assertions. */ async () => {
     const input = await renderDateInput(EARLY_MORNING_UTC);
 

@@ -7,7 +7,7 @@ import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import type { LedgerTransaction } from '../../app/models/index';
 import { Field } from '../../components/FormField';
-import { failureMessage } from './wallet-helpers';
+import { EMPTY_SOURCE_LABEL, failureMessage } from './wallet-helpers';
 import type { WorkflowProps } from './wallet-types';
 
 /** Renders the classification form component.
@@ -258,7 +258,7 @@ export function ClassificationForm({
         : mode === 'manual'
           ? manualSources.length > 0
             ? 'Chọn ví nguồn thủ công (Tiền mặt, MoMo…)…'
-            : 'Chưa có ví nguồn thủ công nào (như Tiền mặt, MoMo…)'
+            : EMPTY_SOURCE_LABEL
           : mode === 'existing-manual'
             ? eligibleManualRows.length > 0
               ? 'Chọn giao dịch thủ công đối ứng…'
@@ -380,7 +380,12 @@ export function ClassificationForm({
             onChange={change}
             disabled={!hasTargetOptions}
           >
-            <option value="">{targetPlaceholder}</option>
+            <option
+              value=""
+              disabled={mode === 'manual' && manualSources.length === 0}
+            >
+              {targetPlaceholder}
+            </option>
             {mode === 'purpose' &&
               activePurposes.map(
                 /** Transforms one element for the caller. @param purpose Purpose wallet. @returns Transformed element. */ (

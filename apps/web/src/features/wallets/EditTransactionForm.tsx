@@ -124,7 +124,7 @@ export function EditTransactionForm({
               <select
                 id="edit-source"
                 name="sourceId"
-                value={draft.sourceId}
+                value={manualSources.length > 0 ? draft.sourceId : ''}
                 onChange={change}
               >
                 <SourceOptions

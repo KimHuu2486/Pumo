@@ -21,7 +21,7 @@ public sealed class GoalService(
     public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) =>
         store.IsGoalActiveAsync(userId, goalId, ct);
 
-    /// <summary>Lists all savings goals owned by the user.</summary>
+    /// <summary>Lists visible savings goals owned by the user.</summary>
     public Task<List<GoalSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
         store.ListGoalsAsync(userId, ct);
 
@@ -193,6 +193,20 @@ public sealed class GoalService(
         return Describe(goal);
     }
 
+    /// <summary>Hides a cancelled goal and invalidates financial views on the first deletion.</summary>
+    public async Task DeleteAsync(Guid userId, Guid id, CancellationToken ct = default)
+    {
+        var goal = await FindAsync(userId, id, ct, includeDeleted: true);
+        if (goal.DeletedAt is not null)
+        {
+            return;
+        }
+
+        goal.Delete(clock.GetUtcNow());
+        await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
+    }
+
     internal async Task StageAutomaticSavingsAsync(
         Guid userId,
         Guid goalId,
@@ -212,9 +226,13 @@ public sealed class GoalService(
         }, ct);
     }
 
-    private async Task<Goal> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
-        await store.FindGoalAsync(userId, id, ct)
-        ?? throw new PlanningRuleException("Không tìm thấy mục tiêu.");
+    private async Task<Goal> FindAsync(Guid userId, Guid id, CancellationToken ct, bool includeDeleted = false)
+    {
+        var goal = await store.FindGoalAsync(userId, id, ct);
+        return goal is not null && (includeDeleted || goal.DeletedAt is null)
+            ? goal
+            : throw new PlanningRuleException("Không tìm thấy mục tiêu.");
+    }
 
     private static GoalSummary Describe(Goal goal) =>
         new(goal.Id, goal.Name, goal.TargetVnd, goal.SavedVnd, goal.SpentVnd, GoalStatusCodes.Format(goal.Status), goal.Color, goal.Icon);

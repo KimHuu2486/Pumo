@@ -142,6 +142,7 @@ public sealed class Goal
     public long SavedVnd { get; private set; }
     public long SpentVnd { get; private set; }
     public GoalStatus Status { get; private set; } = GoalStatus.Active;
+    public DateTimeOffset? DeletedAt { get; private set; }
     public string Color { get; private set; } = "#00583B";
     public string Icon { get; private set; } = "target";
 
@@ -265,6 +266,27 @@ public sealed class Goal
         SavedVnd = 0;
         Status = status;
         return released;
+    }
+
+    /// <summary>Hides a cancelled goal after verifying that it holds no savings.</summary>
+    public void Delete(DateTimeOffset now)
+    {
+        if (DeletedAt is not null)
+        {
+            return;
+        }
+
+        if (Status != GoalStatus.Cancelled)
+        {
+            throw new PlanningRuleException("Chỉ xóa được mục tiêu đã hủy.");
+        }
+
+        if (SavedVnd != 0)
+        {
+            throw new PlanningRuleException("Không thể xóa mục tiêu còn tiền đang dành.");
+        }
+
+        DeletedAt = now;
     }
 
     private void EnsureActive()

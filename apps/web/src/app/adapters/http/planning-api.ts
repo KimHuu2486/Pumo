@@ -287,6 +287,13 @@ export async function sendPlanningCommand(
         completed: command.type === 'completeGoal',
       });
       return true;
+    case 'deleteGoal':
+      await send(
+        `${PLANNING_BASE}/goals/${command.goalId}`,
+        undefined,
+        'DELETE',
+      );
+      return true;
     case 'allocateBudget':
     case 'reclaimAllocation':
     case 'transferAllocation': {

@@ -5,6 +5,7 @@ import {
   rankOccurrenceCandidates,
   type RecurringCommand,
 } from '../../app/domain/phase2-recurring';
+import { getVisibleGoal } from '../../app/domain/phase2-selectors';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
 import { apiMode } from '../../app/data/api-client';
@@ -77,11 +78,7 @@ export function OccurrenceDialog({
   }
   const requiredGoal =
     occurrence.targetType === 'goal' && occurrence.targetId
-      ? ledger.goals.find(
-          /** Finds the required goal referenced by this occurrence. @param goal Savings goal. @returns Match flag. */ (
-            goal,
-          ) => goal.id === occurrence.targetId,
-        )
+      ? getVisibleGoal(ledger.goals, occurrence.targetId)
       : undefined;
   const requiredGoalActive =
     occurrence.targetType === 'goal' && requiredGoal?.status === 'active';

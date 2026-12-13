@@ -118,14 +118,19 @@ export function TransferForm({
           <select
             id="transfer-from"
             name="from"
-            value={draft.from}
+            value={eligible.length > 0 ? draft.from : ''}
             onChange={change}
           >
             {sourceOptions}
           </select>
         </Field>
         <Field label="Ví nhận" id="transfer-to">
-          <select id="transfer-to" name="to" value={draft.to} onChange={change}>
+          <select
+            id="transfer-to"
+            name="to"
+            value={eligible.length > 0 ? draft.to : ''}
+            onChange={change}
+          >
             <SourceOptions
               state={ledger}
               sources={

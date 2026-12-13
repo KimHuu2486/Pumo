@@ -7,6 +7,8 @@ import type {
 } from '../../app/models/index';
 import type { Dialog, LinkAccountOption } from './wallet-types';
 
+export const EMPTY_SOURCE_LABEL = 'Chưa có ví nguồn, hãy tạo ví trước';
+
 /** Finds the pair ID to offer for deletion from a transaction detail. @param state Workspace snapshot. @param transaction Opened history row. @returns Eligible transfer ID, if available. */
 export function getDeletableTransferId(
   state: PrototypeState,

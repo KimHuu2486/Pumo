@@ -183,6 +183,15 @@ public sealed class PlanningWorkflow(
             return await goals.CloseAsync(ownerId, goalId, completed, token);
         }, ct: ct);
 
+    /// <summary>Serializes goal deletion with other owner operations, including closing the goal.</summary>
+    public Task DeleteGoalAsync(Guid ownerId, Guid goalId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            await goals.DeleteAsync(ownerId, goalId, token);
+            return true;
+        }, ct: ct);
+
     /// <summary>Assigns a linked ledger expense to a goal and records its savings split atomically.</summary>
     public Task<GoalExpenseSummary> AssignLinkedExpenseAsync(Guid ownerId, Guid goalId, Guid entryId, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
