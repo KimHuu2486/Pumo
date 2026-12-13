@@ -459,6 +459,13 @@ function parseDateScopeMock(text, today) {
 
   const lower = norm(text);
   const monthStart = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+  if (lower.includes('tháng này')) {
+    return {
+      kind: 'valid',
+      from: monthStart.toISOString().slice(0, 10),
+      to: today,
+    };
+  }
   if (lower.includes('tháng trước')) {
     const prevEnd = new Date(monthStart.getTime() - 86_400_000);
     const prevStart = new Date(

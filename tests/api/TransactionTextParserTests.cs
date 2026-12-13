@@ -94,7 +94,7 @@ public sealed class TransactionTextParserTests
     }
 
     [Theory]
-    [InlineData("Tổng thu chi tháng này", "None", null, null)]
+    [InlineData("Tổng thu chi tháng này", "Valid", "2026-11-01", "2026-11-24")]
     [InlineData("Tổng thu chi từ 01/11/2026 đến 20/11/2026", "Valid", "2026-11-01", "2026-11-20")]
     [InlineData("Tổng thu chi ngày 10/11/2026", "Valid", "2026-11-10", "2026-11-10")]
     [InlineData("Tổng thu chi ngày 10/11", "Valid", "2026-11-10", "2026-11-10")]
