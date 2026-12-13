@@ -15,7 +15,10 @@ export function getTransferDirections(
 
   const sourceNames = new Map<string, string>();
   for (const source of state.sources) {
-    if (source.status !== 'deleted') sourceNames.set(source.id, source.name);
+    sourceNames.set(
+      source.id,
+      source.status === 'deleted' ? 'Ví đã xóa' : source.name,
+    );
   }
 
   const legs = new Map<

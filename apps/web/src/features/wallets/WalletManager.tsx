@@ -1011,11 +1011,7 @@ export function WalletManager({
                     /** Handles activation of this control. @returns No value. */ () =>
                       void confirm()
                   }
-                  disabled={
-                    pending ||
-                    ((!apiMode || review.type === 'deleteTransferSources') &&
-                      !candidate)
-                  }
+                  disabled={pending || (!apiMode && !candidate)}
                 >
                   {pending
                     ? 'Đang lưu…'

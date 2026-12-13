@@ -1,5 +1,5 @@
 /**
- * Purpose: Verify transaction labels, transfer deletion eligibility, and read-only details for ineligible transfers and closed-goal expenses.
+ * Purpose: Verify transaction labels, transfer deletion review, and read-only details for ineligible transfers and closed-goal expenses.
  * @vitest-environment happy-dom
  */
 import { act, useState, type JSX } from 'react';
@@ -200,6 +200,58 @@ describe('TransactionDetails', /** Groups component tests for WEB-BUG-07 labels 
       expect(container.querySelector('dialog')).toBeNull();
     },
   );
+
+  it('allows API confirmation when the ledger snapshot warns about the restored balance', /** Verifies the local warning stays visible and the API can decide whether to delete. @returns Promise settling after confirmation. */ async () => {
+    const { WalletManager } = await import('./WalletManager');
+    const { ledger, outgoing } = manualPair();
+    ledger.transactions.push({
+      ...outgoing,
+      id: 'spend-received-balance',
+      sourceId: ledger.sources[1]!.id,
+      amount: 500_000,
+      sequence: 3,
+      internal: false,
+      transferId: undefined,
+    });
+    const dispatch = vi.fn<(_command: FinanceCommand) => Promise<void>>(
+      /** Simulates a successful response from the server. @returns Resolved response. */ () =>
+        Promise.resolve(),
+    );
+    act(
+      /** Mounts history with the receiving wallet's available balance spent. @returns Nothing. */ () =>
+        root.render(
+          <WalletManager
+            ledger={ledger}
+            dispatch={dispatch}
+            section="transactions"
+          />,
+        ),
+    );
+    act(
+      /** Opens the outgoing transfer leg. @returns Nothing. */ () =>
+        container
+          .querySelector<HTMLButtonElement>(`[data-id="${outgoing.id}"]`)!
+          .click(),
+    );
+    act(
+      /** Opens the pair deletion review. @returns Nothing. */ () =>
+        action('Xóa khoản chuyển')!.click(),
+    );
+    const dialog = container.querySelector('dialog');
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toBe(
+      'Số dư sau giao dịch không hợp lệ.',
+    );
+    const confirm = action('Xóa cả hai giao dịch');
+    expect(confirm?.disabled).toBe(false);
+    await act(
+      /** Submits the deletion to the server. @returns Promise settling after the click. */ async () =>
+        confirm!.click(),
+    );
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      type: 'deleteTransferSources',
+      transferId: outgoing.transferId,
+    });
+  });
 
   it('keeps a transfer with a synced leg read-only', /** Verifies a manual-side detail still checks the synced counterpart. @returns Promise settling after rendering details. */ async () => {
     const { TransactionDetails } = await import('./TransactionDetails');

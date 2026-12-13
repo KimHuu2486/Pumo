@@ -9,6 +9,10 @@ import {
   formatDate,
   validateRange,
 } from '../../app/domain/prototype-selectors';
+import {
+  getTransferDirections,
+  transferLegLabel,
+} from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -86,6 +90,7 @@ export function TransactionHistory({
     filter.to = getLatestReportDate(state);
   }
 
+  const transferDirections = getTransferDirections(state);
   const rows = filterTransactions(state, filter);
   const querySearch = filter.search ?? '';
   const [search, setSearch] = useState(querySearch);
@@ -315,36 +320,12 @@ export function TransactionHistory({
                           source.status === 'deleted'
                             ? 'Ví đã xóa'
                             : (source?.name ?? '');
-                        const counterpartTx =
-                          transaction.internal &&
-                          'transferId' in transaction &&
-                          transaction.transferId
-                            ? state.transactions.find(
-                                /** Match the paired leg of an internal transfer. @param item Candidate transaction. @returns Match flag. */ (
-                                  item,
-                                ) =>
-                                  item.id !== transaction.id &&
-                                  'transferId' in item &&
-                                  item.transferId === transaction.transferId,
-                              )
+                        const direction =
+                          transaction.internal && transaction.transferId
+                            ? transferDirections.get(transaction.transferId)
                             : undefined;
-                        const counterpartSource = counterpartTx
-                          ? state.sources.find(
-                              /** Match counterpart source wallet. @param item Source wallet. @returns Match flag. */ (
-                                item,
-                              ) => item.id === counterpartTx.sourceId,
-                            )
-                          : undefined;
-                        const counterpartLabel = counterpartSource
-                          ? 'status' in counterpartSource &&
-                            counterpartSource.status === 'deleted'
-                            ? 'Ví đã xóa'
-                            : counterpartSource.name
-                          : '';
                         const categoryLabel = transaction.internal
-                          ? counterpartLabel
-                            ? `Chuyển tiền nội bộ (${transaction.type === 'expense' ? `${sourceLabel} → ${counterpartLabel}` : `${counterpartLabel} → ${sourceLabel}`})`
-                            : `Chuyển tiền nội bộ (${transaction.type === 'expense' ? 'Chuyển đi' : 'Nhận vào'})`
+                          ? `Chuyển tiền nội bộ (${direction ?? transferLegLabel(transaction.type)})`
                           : goal
                             ? `Mục tiêu, ${goal.name}`
                             : purpose?.name ||
@@ -360,12 +341,11 @@ export function TransactionHistory({
                             : transaction.type === 'income'
                               ? 'Khoản thu'
                               : 'Khoản chi');
-                        const subText =
-                          transaction.internal && counterpartLabel
-                            ? categoryLabel
-                            : [categoryLabel, sourceLabel]
-                                .filter(Boolean)
-                                .join(', ');
+                        const subText = direction
+                          ? categoryLabel
+                          : [categoryLabel, sourceLabel]
+                              .filter(Boolean)
+                              .join(', ');
                         const iconName = transaction.internal
                           ? 'swap'
                           : purpose
