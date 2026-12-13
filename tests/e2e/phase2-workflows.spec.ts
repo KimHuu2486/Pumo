@@ -1,6 +1,7 @@
 /** Purpose: Verify representative phase 2 business workflows through real controls and the shared persisted ledger. */
 import { test, expect, type Page } from '@playwright/test';
 import type {
+  LedgerState,
   Notification,
   Occurrence,
 } from '../../apps/web/src/app/models/index';
@@ -42,6 +43,63 @@ async function transactions({ page }: { page: Page }): Promise<void> {
 test(
   'U207 U208 U212 U309 manual income and transfer update one shared ledger',
   transactions,
+);
+
+/** Reconstructs a manual wallet's saved balance from its opening balance and ledger rows. @param ledger Saved ledger. @param walletId Source wallet ID. @returns Balance in VND. */
+function manualBalance(ledger: LedgerState, walletId: string): number {
+  const wallet = ledger.sources.find(
+    /** Matches either selected source wallet. @param source Source wallet. @returns Whether it is the selected wallet. */
+    (source) => source.id === walletId,
+  )!;
+  let balance = wallet.openingBalance;
+  for (const entry of ledger.transactions) {
+    if (entry.sourceId === walletId)
+      balance += entry.type === 'income' ? entry.amount : -entry.amount;
+  }
+  return balance;
+}
+
+/** Deletes a manual transfer through history and verifies both wallets regain their previous balances. @param context Isolated browser page. @returns Completion after verification. */
+async function deleteManualTransfer({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
+  await login(page, '/wallets/transactions');
+  const before = await readOwnerLedger(page);
+  await page
+    .getByRole('button', { name: 'Chuyển giữa ví', exact: true })
+    .click();
+  const from = await page.getByLabel('Ví chuyển', { exact: true }).inputValue();
+  const to = await page.getByLabel('Ví nhận', { exact: true }).inputValue();
+  await page.getByLabel('Số tiền chuyển', { exact: true }).fill('100000');
+  await page.getByLabel('Ghi chú', { exact: true }).fill('Chuyển thử để xóa');
+  await page.getByRole('button', { name: 'Xem trước chuyển tiền' }).click();
+  await confirmPreview(page);
+
+  const rows = page.getByRole('button', {
+    name: /^Chi tiết Chuyển thử để xóa/,
+  });
+  await expect(rows).toHaveCount(2);
+  await rows.first().click();
+  await page
+    .getByRole('button', { name: 'Xóa khoản chuyển', exact: true })
+    .click();
+  const confirmation = page.getByRole('dialog', {
+    name: 'Xác nhận xóa khoản chuyển',
+  });
+  await expect(confirmation.locator('.impact-delta-row')).toHaveCount(2);
+  await confirmation
+    .getByRole('button', { name: 'Xóa cả hai giao dịch' })
+    .click();
+  await expect(rows).toHaveCount(0);
+  const after = await readOwnerLedger(page);
+  for (const walletId of [from, to]) {
+    expect(manualBalance(after, walletId)).toBe(
+      manualBalance(before, walletId),
+    );
+  }
+}
+test(
+  'F2 deletes a manual transfer and restores both wallet balances',
+  deleteManualTransfer,
 );
 
 /** Open and fund a goal, then complete it without changing source money. @param context Browser fixture. @returns Saved goal lifecycle and allocation effects. */

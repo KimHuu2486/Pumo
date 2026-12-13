@@ -1,6 +1,9 @@
 /** Purpose: Compute pure balance, budget, goal and explanation deltas for ImpactPreview without JSX side effects. */
 import { formatMoney } from '../../app/domain/money';
-import type { FinanceCommand } from '../../app/domain/phase2-finance';
+import {
+  getManualTransferPair,
+  type FinanceCommand,
+} from '../../app/domain/phase2-finance';
 import {
   getLedgerBudget,
   getLedgerSourceBalance,
@@ -96,6 +99,9 @@ export function computeImpactPreview({
     explanation = 'Khôi phục lại ví và số dư vào tổng tài sản.';
   if (command.type === 'deleteTransaction')
     explanation = 'Xóa giao dịch và hoàn trả số dư liên quan.';
+  if (command.type === 'deleteTransferSources')
+    explanation =
+      'Cả hai giao dịch chuyển đi và nhận vào sẽ bị xóa khỏi lịch sử.';
   if (command.type === 'updateTransaction')
     explanation = 'Cập nhật phần chênh lệch lên số dư liên quan.';
   if (
@@ -123,6 +129,25 @@ export function computeImpactPreview({
   const sourceDiffs: ImpactDeltaRow[] = [];
   const budgetDiffs: ImpactDeltaRow[] = [];
   const goalDiffs: ImpactDeltaRow[] = [];
+
+  // Retain the proposed wallet balances in the review when the reversal is blocked.
+  if (!after && command.type === 'deleteTransferSources') {
+    const pair = getManualTransferPair(before, command.transferId);
+    for (const source of before.sources) {
+      const leg = pair?.find(
+        /** Finds the transfer leg for a wallet. @param entry Transfer leg. @returns Whether the leg belongs to the wallet. */
+        (entry) => entry.sourceId === source.id,
+      );
+      if (!leg) continue;
+      const current = getLedgerSourceBalance(before, source.id);
+      sourceDiffs.push({
+        id: source.id,
+        name: source.name,
+        current,
+        changed: current + (leg.type === 'expense' ? leg.amount : -leg.amount),
+      });
+    }
+  }
 
   if (after) {
     for (const source of before.sources) {

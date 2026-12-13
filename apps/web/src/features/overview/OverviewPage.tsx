@@ -25,6 +25,10 @@ import {
   getSummary,
   validateRange,
 } from '../../app/domain/prototype-selectors';
+import {
+  getTransferDirections,
+  transferLegLabel,
+} from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -296,6 +300,7 @@ export function OverviewPage({
   }
 
   const recentGroups = groupRecentByDay(recentTransactions);
+  const transferDirections = getTransferDirections(state);
 
   const pendingOccurrences: Occurrence[] =
     'occurrences' in state
@@ -550,14 +555,28 @@ export function OverviewPage({
                             const sourceLabel =
                               sourceNames.get(tx.sourceId) ?? '';
                             const subLabel = tx.internal
-                              ? sourceLabel
+                              ? (transferDirections.get(tx.transferId ?? '') ??
+                                sourceLabel)
                               : [purpose?.name, sourceLabel]
                                   .filter(Boolean)
                                   .join(', ');
+                            const label =
+                              tx.note ||
+                              (tx.internal
+                                ? transferLegLabel(tx.type)
+                                : 'Giao dịch');
+                            const signedAmount = `${tx.type === 'income' ? '+' : '−'}${formatMoney(tx.amount)}`;
                             return (
                               <li key={tx.id}>
                                 <a
                                   className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
+                                  aria-label={
+                                    tx.internal
+                                      ? [label, subLabel, signedAmount]
+                                          .filter(Boolean)
+                                          .join(', ')
+                                      : undefined
+                                  }
                                   href={
                                     isActionablePendingTransaction(state, tx)
                                       ? `#/wallets/pending?transactionId=${tx.id}`
@@ -571,18 +590,13 @@ export function OverviewPage({
                                     <Icon name={iconName} />
                                   </span>
                                   <span className="overview-tx-meta">
-                                    <strong>{tx.note || 'Giao dịch'}</strong>
+                                    <strong>{label}</strong>
                                     {subLabel && <small>{subLabel}</small>}
                                   </span>
                                   <strong
                                     className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
                                   >
-                                    {tx.internal
-                                      ? ''
-                                      : tx.type === 'income'
-                                        ? '+'
-                                        : '−'}
-                                    {formatMoney(tx.amount)}
+                                    {signedAmount}
                                   </strong>
                                 </a>
                               </li>

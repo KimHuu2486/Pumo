@@ -45,6 +45,7 @@ export type FinanceCommand = Identity &
         date: string;
         note: string;
       }
+    | { type: 'deleteTransferSources'; transferId: string }
     | {
         type: 'updateTransaction';
         transactionId: string;
@@ -267,6 +268,9 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       return;
     case 'transferSources':
       transfer(state, command);
+      return;
+    case 'deleteTransferSources':
+      deleteTransferSources(state, command.transferId);
       return;
     case 'updateTransaction':
       updateTransaction(state, command);
@@ -703,7 +707,7 @@ function nextId(state: LedgerState, prefix: string): string {
     1;
   while (true) {
     const id = `${prefix}-${counter}`;
-    let exists = false;
+    let exists = state.deletedTransferIds?.includes(id) ?? false;
     for (const entity of [
       ...state.transactions,
       ...state.allocations,
@@ -711,7 +715,11 @@ function nextId(state: LedgerState, prefix: string): string {
       ...state.purposes,
       ...state.goals,
     ])
-      if (entity.id === id) exists = true;
+      if (
+        entity.id === id ||
+        ('transferId' in entity && entity.transferId === id)
+      )
+        exists = true;
     if (!exists) return id;
     counter++;
   }
@@ -896,6 +904,93 @@ function appendTransferLeg(
   state.transactions.push(tx);
   return tx;
 }
+
+/** Finds the outgoing and incoming legs eligible for pair deletion. @param state Current ledger. @param transferId Transfer pair identifier. @returns The manual pair, when eligible. */
+export function getManualTransferPair(
+  state: LedgerState,
+  transferId: string,
+): [LedgerTransaction, LedgerTransaction] | undefined {
+  const legs = state.transactions.filter(
+    /** Matches rows in the requested pair. @param entry Ledger entry. @returns Whether the row belongs to the pair. */
+    (entry) => entry.transferId === transferId,
+  );
+  if (legs.length !== 2) return undefined;
+  const outgoing = legs.find(
+    /** Identifies the sending leg. @param entry Ledger entry. @returns Whether money leaves the wallet. */
+    (entry) => entry.type === 'expense',
+  );
+  const incoming = legs.find(
+    /** Identifies the receiving leg. @param entry Ledger entry. @returns Whether money enters the wallet. */
+    (entry) => entry.type === 'income',
+  );
+  if (
+    !outgoing ||
+    !incoming ||
+    outgoing.sourceId === incoming.sourceId ||
+    outgoing.amount !== incoming.amount
+  )
+    return undefined;
+
+  for (const leg of legs) {
+    const wallet = state.sources.find(
+      /** Locates the leg's source wallet. @param source Source wallet. @returns Whether it owns the leg. */
+      (source) => source.id === leg.sourceId,
+    );
+    if (
+      !leg.internal ||
+      leg.origin === 'sync' ||
+      leg.externalId ||
+      leg.goalId ||
+      leg.occurrenceId ||
+      !wallet?.active ||
+      wallet.status !== 'active' ||
+      wallet.mode !== 'manual' ||
+      wallet.provider !== undefined ||
+      state.occurrences.some(
+        /** Identifies an occurrence linked to the leg. @param occurrence Recurring occurrence. @returns Whether it references the leg. */
+        (occurrence) => occurrence.transactionId === leg.id,
+      )
+    )
+      return undefined;
+  }
+  return [outgoing, incoming];
+}
+
+/** Reverses a manual transfer by removing both legs and retaining its identifier for retries. @param state Private candidate ledger. @param transferId Transfer pair identifier. @returns Nothing. */
+function deleteTransferSources(state: LedgerState, transferId: string): void {
+  const pair = getManualTransferPair(state, transferId);
+  if (!pair) {
+    const exists = state.transactions.some(
+      /** Checks for a visible leg with the requested ID. @param entry Ledger entry. @returns Whether the transfer exists. */
+      (entry) => entry.transferId === transferId,
+    );
+    if (exists)
+      fail(
+        'read-only',
+        'Chỉ xóa được khoản chuyển nội bộ giữa hai ví thủ công đang sử dụng.',
+      );
+    if (state.deletedTransferIds?.includes(transferId)) return;
+    fail('validation', 'Không tìm thấy khoản chuyển nội bộ.');
+  }
+
+  for (const leg of pair) {
+    const balance = getLedgerSourceBalance(state, leg.sourceId);
+    const restored =
+      balance + (leg.type === 'expense' ? leg.amount : -leg.amount);
+    if (
+      !Number.isSafeInteger(restored) ||
+      restored < 0 ||
+      restored > MAX_SOURCE_BALANCE_VND
+    )
+      fail('insufficient-funds', 'Số dư sau giao dịch không hợp lệ.');
+  }
+  state.transactions = state.transactions.filter(
+    /** Removes both legs and preserves all other rows. @param entry Ledger entry. @returns Whether the entry is kept. */
+    (entry) => entry.transferId !== transferId,
+  );
+  (state.deletedTransferIds ??= []).push(transferId);
+}
+
 /** Check all manual balances after edits or deletion. @param state Candidate. @returns Nothing. */
 function validateBalances(state: LedgerState): void {
   for (const source of state.sources)
@@ -907,52 +1002,22 @@ function validateBalances(state: LedgerState): void {
 }
 /** Require mutable manual history. @param state Ledger. @param tx Row. @returns Nothing. */
 function editable(state: LedgerState, tx: LedgerTransaction): void {
+  if (tx.internal || tx.transferId)
+    fail(
+      'read-only',
+      'Giao dịch này không sửa hoặc xóa được qua luồng thu chi thủ công.',
+    );
   manualSource(state, tx.sourceId);
   if (tx.origin === 'sync')
     fail('read-only', 'Giao dịch đồng bộ chỉ được phân loại');
 }
-/** Edit one transaction or both internal manual legs atomically. @param state Candidate. @param command Update fields. @returns Nothing. */
+/** Edit one manual transaction. @param state Candidate. @param command Update fields. @returns Nothing. */
 function updateTransaction(
   state: LedgerState,
   command: Extract<FinanceCommand, { type: 'updateTransaction' }>,
 ): void {
   const tx = findTransaction(state, command.transactionId);
   editable(state, tx);
-  if (tx.internal) {
-    const pair = transferPair(state, tx);
-    for (const leg of pair) editable(state, leg);
-    if (
-      command.goalId !== undefined ||
-      command.purposeId !== undefined ||
-      command.transactionType !== undefined
-    )
-      fail('validation', 'Không đổi loại hoặc đích của chuyển nội bộ');
-    if (command.amount !== undefined) {
-      amount(command.amount);
-      for (const leg of pair) leg.amount = command.amount;
-    }
-    if (command.date !== undefined || command.time !== undefined) {
-      const occurredAt = transactionTimestamp(
-        state,
-        command.date ?? tx.occurredAt.slice(0, 10),
-        command.time ?? tx.occurredAt.slice(11, 16),
-      );
-      for (const leg of pair) leg.occurredAt = occurredAt;
-    }
-    if (command.note !== undefined) {
-      checkNoteLength(command.note);
-      for (const leg of pair) leg.note = command.note.trim();
-    }
-    if (command.sourceId !== undefined) {
-      manualSource(state, command.sourceId);
-      for (const leg of pair)
-        if (leg.id !== tx.id && leg.sourceId === command.sourceId)
-          fail('validation', 'Hai phía chuyển phải khác ví');
-      tx.sourceId = command.sourceId;
-    }
-    validateBalances(state);
-    return;
-  }
   const oldPurposeId = tx.purposeId;
   const oldType = tx.type;
   const targetChange =
@@ -1029,19 +1094,11 @@ function deleteTransaction(state: LedgerState, id: string): void {
   editable(state, tx);
   if (tx.goalId && findGoal(state, tx.goalId).status !== 'active')
     fail('read-only', 'Khoản chi thuộc mục tiêu đã đóng chỉ được xem');
-  const deleting = tx.internal ? transferPair(state, tx) : [tx];
-  for (const row of deleting) {
-    editable(state, row);
-    undoGoalSpend(state, row);
-  }
-  const ids = new Set<string>();
-  for (const row of deleting) ids.add(row.id);
-  state.transactions = state.transactions.filter(keep);
-  /** Keep unrelated rows. @param row Transaction. @returns Whether kept. */ function keep(
-    row: LedgerTransaction,
-  ): boolean {
-    return !ids.has(row.id);
-  }
+  undoGoalSpend(state, tx);
+  state.transactions = state.transactions.filter(
+    /** Keeps unrelated rows. @param entry Ledger entry. @returns Whether the entry is kept. */
+    (entry) => entry.id !== id,
+  );
   validateBalances(state);
 }
 /** Collect hex colors currently assigned to active purpose wallets and active goals. @param state Ledger candidate. @returns Active palette color list. */

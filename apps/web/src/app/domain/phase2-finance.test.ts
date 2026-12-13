@@ -101,10 +101,35 @@ describe('phase two finance', /** phase two finance. @returns Callback outcome o
         .expense,
     ).toBe(1945000);
     expect(transferred.manualUsage['2026-11-11']).toBe(1);
-    const deleted = applyFinance(transferred, {
-      type: 'deleteTransaction',
-      transactionId: transferred.transactions.at(-1)!.id,
-    });
+    const leg = transferred.transactions.at(-1)!;
+    expect(
+      /** Attempts deletion through the ordinary transaction command. @returns Unreachable ledger. */ () =>
+        applyFinance(transferred, {
+          type: 'deleteTransaction',
+          transactionId: leg.id,
+        }),
+    ).toThrow('không sửa hoặc xóa được');
+    expect(
+      /** Attempts editing an otherwise eligible manual transfer. @returns Unreachable ledger. */ () =>
+        applyFinance(transferred, {
+          type: 'updateTransaction',
+          transactionId: leg.id,
+          amount: 50_000,
+        }),
+    ).toThrow('không sửa hoặc xóa được');
+    const deletion = {
+      type: 'deleteTransferSources' as const,
+      transferId: leg.transferId!,
+    };
+    const deleted = applyFinance(transferred, deletion);
+    expect(deleted.transactions).toEqual(initial.transactions);
+    expect(getLedgerSourceBalance(deleted, fromSourceId)).toBe(
+      getLedgerSourceBalance(initial, fromSourceId),
+    );
+    expect(getLedgerSourceBalance(deleted, toSourceId)).toBe(
+      getLedgerSourceBalance(initial, toSourceId),
+    );
+    expect(applyFinance(deleted, deletion)).toBe(deleted);
     expect(applyFinance(deleted, command)).toEqual(deleted);
     expect(deleted.manualUsage['2026-11-11']).toBe(1);
   });
@@ -618,7 +643,7 @@ describe('finance edge cases', /** finance edge cases. @returns Callback outcome
     expect(getLedgerSourceBalance(ledger, 'bank')).toBe(500000);
   });
   /** All side effects of an invalid paired operation must stay private. @returns Nothing. */
-  it('rejects transfer edits/deletes that would make the recipient balance negative', /** rejects transfer edits/deletes that would make the recipient balance negative. @returns Callback outcome or nothing. */ () => {
+  it('rejects pair deletion when reversing would make the receiving wallet negative', /** Verifies an invalid reversal has no effect on either wallet or the ledger. @returns Nothing. */ () => {
     let ledger = createLedger(createDemoFixture());
     const fromSourceId = ledger.sources[0]!.id;
     ledger = applyFinance(ledger, {
@@ -635,7 +660,7 @@ describe('finance edge cases', /** finance edge cases. @returns Callback outcome
       date: '2026-11-11',
       note: '',
     });
-    const transferId = ledger.transactions.at(-1)!.id;
+    const transferId = ledger.transactions.at(-1)!.transferId!;
     ledger = applyFinance(ledger, {
       type: 'recordExpense',
       sourceId: 'empty',
@@ -648,19 +673,11 @@ describe('finance edge cases', /** finance edge cases. @returns Callback outcome
     expect(
       /** Execute the attempted domain operation for the surrounding assertion.. @returns Callback outcome or nothing. */ () =>
         applyFinance(ledger, {
-          type: 'deleteTransaction',
-          transactionId: transferId,
+          type: 'deleteTransferSources',
+          transferId,
         }),
-    ).toThrow();
+    ).toThrow('Số dư sau giao dịch không hợp lệ.');
     expect(ledger).toEqual(before);
-    expect(
-      /** Execute the attempted domain operation for the surrounding assertion.. @returns Callback outcome or nothing. */ () =>
-        applyFinance(ledger, {
-          type: 'updateTransaction',
-          transactionId: transferId,
-          amount: 50000,
-        }),
-    ).toThrow();
   });
 });
 /** Cover migration receipts and canonical scenario time. @returns Nothing. */
@@ -863,11 +880,10 @@ it(
   combinedHundredWalletCapRegression,
 );
 
-it('edits and deletes an entire manual transfer from either leg without refunding quota', /** Verify paired amounts, balances and reports remain consistent. @returns Nothing. */ () => {
+it('rejects deletion of a manual pair after a source wallet is archived', /** Verifies both transfer legs are kept when an affected wallet is archived. @returns Nothing. */ () => {
   const initial = createLedger(createDemoFixture());
   const fromSourceId = initial.sources[0]!.id;
   const toSourceId = initial.sources[1]!.id;
-  const before = getLedgerSummary(initial);
   let state = applyFinance(initial, {
     type: 'transferSources',
     operationId: 'whole-pair',
@@ -877,40 +893,23 @@ it('edits and deletes an entire manual transfer from either leg without refundin
     date: '2026-11-11',
     note: '',
   });
-  const outgoing = state.transactions.at(-2)!;
-  const incoming = state.transactions.at(-1)!;
+  const transferId = state.transactions.at(-1)!.transferId!;
   state = applyFinance(state, {
-    type: 'updateTransaction',
-    transactionId: incoming.id,
-    amount: 150000,
-    note: 'Cập nhật cả khoản chuyển',
+    type: 'archiveWallet',
+    walletId: fromSourceId,
   });
   expect(
-    state.transactions
-      .slice(-2)
-      .map(
-        /** Read pair amounts. @param item Transfer leg. @returns Amount. */ (
-          item,
-        ) => item.amount,
-      ),
-  ).toEqual([150000, 150000]);
-  expect(getLedgerSummary(state)).toEqual(before);
-  expect(getLedgerSourceBalance(state, fromSourceId)).toBe(
-    getLedgerSourceBalance(initial, fromSourceId) - 150000,
+    /** Attempts to delete the archived pair. @returns Unreachable ledger. */ () =>
+      applyFinance(state, { type: 'deleteTransferSources', transferId }),
+  ).toThrow(
+    'Chỉ xóa được khoản chuyển nội bộ giữa hai ví thủ công đang sử dụng.',
   );
-  expect(getLedgerSourceBalance(state, toSourceId)).toBe(
-    getLedgerSourceBalance(initial, toSourceId) + 150000,
-  );
-  state = applyFinance(state, {
-    type: 'deleteTransaction',
-    transactionId: outgoing.id,
-  });
-  expect(state.transactions).toEqual(initial.transactions);
-  expect(getLedgerSummary(state)).toEqual(before);
-  expect(state.manualUsage['2026-11-11']).toBe(1);
   expect(
-    getLedgerReport(state, { from: '2026-11-01', to: '2026-11-11' }),
-  ).toMatchObject({ income: 2450000, expense: 1945000 });
+    state.transactions.filter(
+      /** Finds both preserved legs. @param entry Ledger entry. @returns Whether the leg belongs to the transfer. */
+      (entry) => entry.transferId === transferId,
+    ),
+  ).toHaveLength(2);
 });
 
 it('preserves every checkpoint in the approved continuous phase two finance example', /** Follow the original fixture through all continuation operations. @returns Nothing. */ () => {

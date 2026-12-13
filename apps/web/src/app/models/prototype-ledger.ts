@@ -160,6 +160,7 @@ const ledgerShape = z.object({
   sources: z.array(ledgerSourceSchema),
   purposes: z.array(ledgerPurposeSchema),
   transactions: z.array(ledgerTransactionSchema),
+  deletedTransferIds: z.array(id).optional(),
   allocations: z.array(ledgerAllocationSchema),
   goals: z.array(ledgerGoalSchema),
   legacyReservedGoalAmount: nonnegative,

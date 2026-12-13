@@ -13,6 +13,7 @@ import {
   PostLoginHydrateError,
   PostWriteRefreshError,
 } from '../../data/api-client';
+import { getLedgerSourceBalance } from '../../domain/phase2-selectors';
 import { createHttpWorkspaceGateway } from './http-workspace-gateway';
 import {
   deleteAvatar,
@@ -1561,6 +1562,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       ),
     ).rejects.toMatchObject({ status: 422 });
 
+    const beforeTransfer = current.ledger!;
     // Transfer between manual wallets preserves total balance
     current = await gateway.dispatchFinance(
       {
@@ -1575,13 +1577,24 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       },
       current,
     );
-    expect(
-      current.ledger!.transactions.filter(
-        /** Counts transfer legs. @param tx Ledger transaction. @returns Internal flag. */ (
-          tx,
-        ) => tx.internal,
-      ),
-    ).toHaveLength(2);
+    const legs = current.ledger!.transactions.filter(
+      /** Finds the manual transfer legs. @param tx Ledger transaction. @returns Internal flag. */ (
+        tx,
+      ) => tx.internal,
+    );
+    expect(legs).toHaveLength(2);
+    const deletion = {
+      type: 'deleteTransferSources' as const,
+      transferId: legs[0]!.transferId!,
+    };
+    current = await gateway.dispatchFinance(deletion, current);
+    current = await gateway.dispatchFinance(deletion, current);
+    expect(current.ledger!.transactions).toEqual(beforeTransfer.transactions);
+    for (const walletId of [SEED_IDS.walletBank, SEED_IDS.walletCash]) {
+      expect(getLedgerSourceBalance(current.ledger!, walletId)).toBe(
+        getLedgerSourceBalance(beforeTransfer, walletId),
+      );
+    }
 
     // --- Planning: allocate + goal fund + goal expense + close ---
     current = await gateway.dispatchFinance(

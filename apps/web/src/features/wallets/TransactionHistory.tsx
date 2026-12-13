@@ -13,6 +13,10 @@ import {
   formatDate,
   validateRange,
 } from '../../app/domain/prototype-selectors';
+import {
+  getTransferDirections,
+  transferLegLabel,
+} from '../../app/domain/transfer-display';
 import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import { navigate } from '../../app/hash-router';
 import type {
@@ -29,6 +33,7 @@ import { groupTransactionsByDay } from './wallet-series';
 interface HistoryProps {
   state: PrototypeState;
   query: URLSearchParams;
+  onDeleteTransfer?: (transferId: string) => void;
 }
 
 const TYPE_OPTIONS = [
@@ -44,10 +49,17 @@ const TYPE_OPTIONS = [
 export function TransactionHistory({
   state,
   query,
+  onDeleteTransfer,
 }: HistoryProps): JSX.Element {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailId, setDetailId] = useState('');
   const segRef = useRef<HTMLDivElement>(null);
+
+  /** Closes the detail and hands the selected transfer to the preview flow. @param transferId Transfer pair identifier. @returns Nothing. */
+  function previewTransferDeletion(transferId: string): void {
+    setDetailId('');
+    onDeleteTransfer?.(transferId);
+  }
 
   const filter: TransactionFilter = {
     from: query.get('from') ?? state.period.start,
@@ -82,6 +94,7 @@ export function TransactionHistory({
     filter.to = getLatestReportDate(state);
   }
 
+  const transferDirections = getTransferDirections(state);
   const rows = filterTransactions(state, filter);
   const querySearch = filter.search ?? '';
   const [search, setSearch] = useState(querySearch);
@@ -307,36 +320,12 @@ export function TransactionHistory({
                           source.status === 'deleted'
                             ? 'Ví đã xóa'
                             : (source?.name ?? '');
-                        const counterpartTx =
-                          transaction.internal &&
-                          'transferId' in transaction &&
-                          transaction.transferId
-                            ? state.transactions.find(
-                                /** Match the paired leg of an internal transfer. @param item Candidate transaction. @returns Match flag. */ (
-                                  item,
-                                ) =>
-                                  item.id !== transaction.id &&
-                                  'transferId' in item &&
-                                  item.transferId === transaction.transferId,
-                              )
+                        const direction =
+                          transaction.internal && transaction.transferId
+                            ? transferDirections.get(transaction.transferId)
                             : undefined;
-                        const counterpartSource = counterpartTx
-                          ? state.sources.find(
-                              /** Match counterpart source wallet. @param item Source wallet. @returns Match flag. */ (
-                                item,
-                              ) => item.id === counterpartTx.sourceId,
-                            )
-                          : undefined;
-                        const counterpartLabel = counterpartSource
-                          ? 'status' in counterpartSource &&
-                            counterpartSource.status === 'deleted'
-                            ? 'Ví đã xóa'
-                            : counterpartSource.name
-                          : '';
                         const categoryLabel = transaction.internal
-                          ? counterpartLabel
-                            ? `Chuyển tiền nội bộ (${transaction.type === 'expense' ? `${sourceLabel} → ${counterpartLabel}` : `${counterpartLabel} → ${sourceLabel}`})`
-                            : `Chuyển tiền nội bộ (${transaction.type === 'expense' ? 'Chuyển đi' : 'Nhận vào'})`
+                          ? `Chuyển tiền nội bộ (${direction ?? transferLegLabel(transaction.type)})`
                           : transaction.goalId
                             ? goal
                               ? `Mục tiêu, ${goal.name}`
@@ -354,12 +343,11 @@ export function TransactionHistory({
                             : transaction.type === 'income'
                               ? 'Khoản thu'
                               : 'Khoản chi');
-                        const subText =
-                          transaction.internal && counterpartLabel
-                            ? categoryLabel
-                            : [categoryLabel, sourceLabel]
-                                .filter(Boolean)
-                                .join(', ');
+                        const subText = direction
+                          ? categoryLabel
+                          : [categoryLabel, sourceLabel]
+                              .filter(Boolean)
+                              .join(', ');
                         const iconName = transaction.internal
                           ? 'swap'
                           : purpose
@@ -431,6 +419,9 @@ export function TransactionHistory({
           state={state}
           transaction={detail}
           onClose={closeDetail}
+          onDeleteTransfer={
+            onDeleteTransfer ? previewTransferDeletion : undefined
+          }
         />
       )}
     </>
