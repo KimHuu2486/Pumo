@@ -808,8 +808,18 @@ export function PlanningActionModal({
           >
             Hủy
           </button>
-          <button type="submit" className="primary" disabled={pending}>
-            {pending ? 'Đang lưu…' : 'Xác nhận'}
+          <button
+            type="submit"
+            className={
+              mode === 'goal-delete' ? 'secondary danger-outline' : 'primary'
+            }
+            disabled={pending}
+          >
+            {pending
+              ? 'Đang lưu…'
+              : mode === 'goal-delete'
+                ? 'Xóa mục tiêu'
+                : 'Xác nhận'}
           </button>
         </div>
       </form>

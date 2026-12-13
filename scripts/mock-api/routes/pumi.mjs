@@ -225,7 +225,7 @@ function hydrateDraft(user, draft) {
   if (!findById(user.purposeWallets, summary.purposeWalletId)?.isActive) {
     summary.purposeWalletId = null;
   }
-  if (findById(user.goals, summary.goalId)?.status !== 'active') {
+  if (findVisibleGoal(user.goals, summary.goalId)?.status !== 'active') {
     summary.goalId = null;
   }
   summary.candidatePurposeWallets =
@@ -236,7 +236,7 @@ function hydrateDraft(user, draft) {
   summary.candidateGoals =
     summary.candidateGoals?.filter(
       /** Keeps open goal choices. @param choice Draft option. @returns Match flag. */
-      (choice) => findById(user.goals, choice.id)?.status === 'active',
+      (choice) => findVisibleGoal(user.goals, choice.id)?.status === 'active',
     ) ?? null;
   summary.missingFields = [];
   if (summary.isExpense == null) summary.missingFields.push('loại thu/chi');
@@ -320,6 +320,12 @@ function findById(items, id) {
     if (item.id === id) return item;
   }
   return undefined;
+}
+
+/** Finds a goal that can still be shown by name. @param goals User's savings goals. @param id Target ID. @returns Visible goal, if found. */
+function findVisibleGoal(goals, id) {
+  const goal = findById(goals, id);
+  return goal?.deletedAt == null ? goal : undefined;
 }
 
 /** Validates and formats calendar year/month/day into YYYY-MM-DD.
@@ -608,8 +614,11 @@ function buildComparison(
         : row.purposeWalletId
           ? `purpose:${row.purposeWalletId}`
           : 'unclassified';
+      const goal = row.goalId ? findVisibleGoal(user.goals, row.goalId) : null;
       const name = row.goalId
-        ? `Mục tiêu · ${findById(user.goals, row.goalId)?.name ?? 'Mục tiêu'}`
+        ? goal
+          ? `Mục tiêu · ${goal.name}`
+          : 'Mục tiêu'
         : row.purposeWalletId
           ? (findById(user.purposeWallets, row.purposeWalletId)?.name ??
             'Ví mục đích')
@@ -930,7 +939,7 @@ function buildBudgetSuggestionResponse(
   }
   let reserved = 0;
   for (const g of user.goals) {
-    if (g.status === 'active') reserved += g.savedVnd;
+    if (g.status === 'active' && g.deletedAt == null) reserved += g.savedVnd;
   }
   const allocMap = new Map();
   if (period) {
@@ -1838,7 +1847,7 @@ export async function handlePumiRoutes(store, req, res, url) {
         }
         const activeGoals = user.goals.filter(
           /** Active goal filter. @param g Goal. @returns Active flag. */ (g) =>
-            g.status === 'active',
+            g.status === 'active' && g.deletedAt == null,
         );
         let purposeWalletId = null;
         let goalId = null;

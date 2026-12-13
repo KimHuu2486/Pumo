@@ -2941,7 +2941,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(await fetchPumiDailyUsage(token)).toBe(3);
   });
 
-  it('refreshes the ledger after hiding a goal with HTTP DELETE', /** Verifies mock routing, repeat deletion and hydration with a historical goal reference. @returns Promise settling after assertions. */ async () => {
+  it('hides deleted goal names while preserving historical spending in the ledger and Pumi comparisons', /** Verifies mock repeat deletion, ledger hydration and comparison labels for a historical goal reference. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const { snapshot: guest } = await gateway.dispatchAccount(
       {
@@ -2994,6 +2994,21 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       { type: 'cancelGoal', goalId },
       snapshot,
     );
+    const range = {
+      firstFrom: '2026-11-22',
+      firstTo: '2026-11-22',
+      secondFrom: '2026-11-23',
+      secondTo: '2026-11-23',
+    };
+    const before = await comparePumiAssistant(
+      snapshot.token,
+      crypto.randomUUID(),
+      range,
+    );
+    expect(before.compare?.contributions).toMatchObject([
+      { groupKey: `goal:${goalId}`, name: 'Mục tiêu · Mục tiêu kiểm thử' },
+    ]);
+
     snapshot = await gateway.dispatchFinance(
       { type: 'deleteGoal', goalId },
       snapshot,
@@ -3002,6 +3017,22 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect(snapshot.ledger!.transactions).toEqual([original]);
     expect(original.goalId).toBe(goalId);
     expect((await fetch(path, { method: 'DELETE', headers })).status).toBe(204);
+
+    const after = await comparePumiAssistant(
+      snapshot.token,
+      crypto.randomUUID(),
+      range,
+    );
+    expect(after.compare?.contributions).toEqual([
+      {
+        groupKey: `goal:${goalId}`,
+        name: 'Mục tiêu',
+        firstPeriodVnd: 0,
+        secondPeriodVnd: 25_000,
+        deltaVnd: 25_000,
+      },
+    ]);
+    expect(after.message).not.toContain('Mục tiêu kiểm thử');
   });
 
   it('supports atomic classify-and-confirm and dropping closed required-goal on mock recurring occurrences', /** Verifies spec-121 §5.2 mock API contract for classify-and-confirm and DELETE required-goal. @returns Promise settling after assertions. */ async () => {
