@@ -53,12 +53,12 @@ public sealed class SePayRedirectAllowlistHostTests
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", SecurityHardeningTests.SignTestJwt(
             session, factory.Services.GetRequiredService<SymmetricSecurityKey>()));
-        foreach (var uri in new[] { "https://evil@pumo.example/sepay-callback.html", "https://pumo.example/evil/sepay-callback.html" })
+        foreach (var uri in new[] { "https://evil@pumo.example/sepay-callback.html", "https://pumo.example/evil/sepay-callback.html", "https://pumo.example/api/v1/sepay/oauth/mobile-callback" })
         {
             using var rejected = await client.PostAsJsonAsync("/api/v1/sepay/oauth/start", new { redirectUri = uri });
             Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
         }
-        foreach (var redirectUri in new[] { "https://pumo.example/sepay-callback.html", "https://pumo.example/api/v1/sepay/oauth/mobile-callback" })
+        foreach (var redirectUri in new[] { "https://pumo.example/sepay-callback.html" })
         {
             using var start = await client.PostAsJsonAsync("/api/v1/sepay/oauth/start", new { redirectUri });
             Assert.Equal(HttpStatusCode.OK, start.StatusCode);

@@ -1686,13 +1686,6 @@ public sealed class SePayOAuthTests
         badBodyReq.Headers.Authorization = new AuthenticationHeaderValue("Apikey", connA.WebhookSecret);
         using var badBodyResp = await client.SendAsync(badBodyReq);
         Assert.Equal(HttpStatusCode.BadRequest, badBodyResp.StatusCode);
-
-        // Mobile OAuth HTTPS callback bridge returns safe no-referrer HTML redirecting to vn.pumo.finance://oauth/sepay
-        using var mobileCbResp = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback?code=mob-123&state=st-xyz");
-        Assert.Equal(HttpStatusCode.OK, mobileCbResp.StatusCode);
-        Assert.Equal("no-referrer", Assert.Single(mobileCbResp.Headers.GetValues("Referrer-Policy")));
-        var mobileHtml = await mobileCbResp.Content.ReadAsStringAsync();
-        Assert.Contains("vn.pumo.finance://oauth/sepay?code=mob-123&amp;state=st-xyz", mobileHtml);
     }
 
     /// <summary>Verifies se pay oauth start returns503 when server credentials missing.</summary>

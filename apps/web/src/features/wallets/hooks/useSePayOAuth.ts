@@ -11,7 +11,6 @@ import {
 import { ApiError, apiMode } from '../../../app/data/api-client';
 import { WorkspaceContext } from '../../../app/workspace-context';
 import type { LedgerSource } from '../../../app/models/index';
-import { isNativeMobile } from '../../../app/platform/runtime';
 import {
   clearPendingSePayOAuthResult,
   consumePendingSePayOAuthResult,
@@ -371,9 +370,7 @@ export function useSePayOAuth({
     try {
       const started = await startSePayOAuth(token, redirectUri);
 
-      if (isNativeMobile) {
-        window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
-      } else if (!popup) {
+      if (!popup) {
         window.location.assign(started.authorizeUrl);
         return;
       } else {

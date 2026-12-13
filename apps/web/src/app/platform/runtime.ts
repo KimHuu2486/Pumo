@@ -1,15 +1,10 @@
-/** Purpose: Detect Web, Standalone PWA and Capacitor Native runtime capabilities and resolve API base URLs. */
-import { Capacitor } from '@capacitor/core';
-
-export const isNativeMobile = Capacitor.isNativePlatform();
-export const runtimePlatform = Capacitor.getPlatform() as
-  'web' | 'android' | 'ios';
+/** Purpose: Detect Web and Standalone PWA runtime capabilities and resolve API base URLs. */
 
 /** Checks whether the web app is running as an installed standalone PWA.
  * @returns Whether the condition holds.
  */
 export function isStandalonePwa(): boolean {
-  if (typeof window === 'undefined' || isNativeMobile) {
+  if (typeof window === 'undefined') {
     return false;
   }
   return (
@@ -31,11 +26,6 @@ function computeDefaultApiBaseUrl(): string {
     .replace(/\/+$/, '');
   if (configured) {
     return configured;
-  }
-  if (isNativeMobile) {
-    return runtimePlatform === 'android'
-      ? 'http://10.0.2.2:3001'
-      : 'http://127.0.0.1:3001';
   }
   return '';
 }

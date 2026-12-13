@@ -36,14 +36,7 @@ public static class SecurityHeadersExtensions
                     SetIfAbsent(headers, "Cache-Control", "no-store");
                 }
 
-                if (path.StartsWithSegments("/api/v1/sepay/oauth/mobile-callback"))
-                {
-                    SetIfAbsent(
-                        headers,
-                        "Content-Security-Policy",
-                        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-                }
-                else if (path.StartsWithSegments("/api") || path.StartsWithSegments("/health"))
+                if (path.StartsWithSegments("/api") || path.StartsWithSegments("/health"))
                 {
                     SetIfAbsent(headers, "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
                 }

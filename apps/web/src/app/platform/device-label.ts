@@ -1,5 +1,4 @@
-/** Purpose: Detect a concise Vietnamese browser and operating system label (including Brave and Capacitor shells) for active session listings. */
-import { isNativeMobile } from './runtime';
+/** Purpose: Detect a concise Vietnamese browser and operating system label (including Brave) for active session listings. */
 
 interface NavigatorWithHints extends Navigator {
   brave?: {
@@ -18,11 +17,6 @@ interface NavigatorWithHints extends Navigator {
 function detectPlatformName(nav: NavigatorWithHints): string {
   const ua = nav.userAgent || '';
   const hinted = (nav.userAgentData?.platform || '').trim();
-  if (isNativeMobile) {
-    if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
-    if (/Android/i.test(ua)) return 'Android';
-    return hinted || 'Di động';
-  }
   if (/iPhone/i.test(ua)) return 'iPhone';
   if (/iPad/i.test(ua)) return 'iPad';
   if (/Android/i.test(ua)) return 'Android';
@@ -40,9 +34,6 @@ function detectPlatformName(nav: NavigatorWithHints): string {
  * @returns Human-readable browser name or empty string.
  */
 function detectBrowserNameSync(nav: NavigatorWithHints): string {
-  if (isNativeMobile) {
-    return 'Ứng dụng Pumo';
-  }
   const brands =
     nav.userAgentData?.brands
       ?.map(
@@ -75,9 +66,6 @@ function detectBrowserNameSync(nav: NavigatorWithHints): string {
  * @returns Formatted Vietnamese device label.
  */
 function formatLabel(browser: string, platform: string): string {
-  if (isNativeMobile) {
-    return platform ? `Ứng dụng Pumo (${platform})` : 'Ứng dụng Pumo';
-  }
   if (browser && platform) {
     return `${browser} trên ${platform}`;
   }
@@ -107,7 +95,7 @@ export async function detectDeviceLabel(): Promise<string> {
   const nav = navigator as NavigatorWithHints;
   const platform = detectPlatformName(nav);
   let browser = detectBrowserNameSync(nav);
-  if (!isNativeMobile && typeof nav.brave?.isBrave === 'function') {
+  if (typeof nav.brave?.isBrave === 'function') {
     try {
       if (await nav.brave.isBrave()) {
         browser = 'Brave';

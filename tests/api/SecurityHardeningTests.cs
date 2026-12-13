@@ -510,11 +510,6 @@ public sealed class SecurityHardeningTests
             ip = ctx.Connection.RemoteIpAddress?.ToString(),
             https = ctx.Request.IsHttps
         })).RequireRateLimiting("auth");
-        app.MapGet("/api/v1/sepay/oauth/mobile-callback", (HttpContext ctx) =>
-        {
-            ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-            return Results.Content("<html></html>", "text/html; charset=utf-8");
-        });
         await app.StartAsync();
 
         using var client = app.GetTestClient();
@@ -537,13 +532,6 @@ public sealed class SecurityHardeningTests
         using var reqB1 = new HttpRequestMessage(HttpMethod.Get, "/api/v1/probe");
         reqB1.Headers.Add("X-Forwarded-For", "203.0.113.51");
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(reqB1)).StatusCode);
-
-        // Mobile OAuth HTML callback preserves Referrer-Policy: no-referrer and applies tailored inline-script CSP instead of bare default-src 'none'.
-        using var callbackResp = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback");
-        Assert.Equal("no-referrer", Assert.Single(callbackResp.Headers.GetValues("Referrer-Policy")));
-        var callbackCsp = Assert.Single(callbackResp.Headers.GetValues("Content-Security-Policy"));
-        Assert.Contains("script-src 'unsafe-inline'", callbackCsp, StringComparison.Ordinal);
-        Assert.Contains("frame-ancestors 'none'", callbackCsp, StringComparison.Ordinal);
     }
 
     /// <summary>Verifies MigrateOnStartup fails fast when ConnectionStrings:Pumo targets a transaction pooler without ConnectionStrings:PumoDirect.</summary>
@@ -1102,8 +1090,8 @@ public sealed class SecurityHardeningTests
         }
 
         Assert.True(await AllowsOriginAsync("https://pumo.pages.dev"));
-        Assert.True(await AllowsOriginAsync("capacitor://localhost"));
-        Assert.True(await AllowsOriginAsync("https://localhost"));
+        Assert.False(await AllowsOriginAsync("capacitor://localhost"));
+        Assert.False(await AllowsOriginAsync("https://localhost"));
         Assert.False(await AllowsOriginAsync("http://localhost"));
         Assert.False(await AllowsOriginAsync("ionic://localhost"));
         Assert.False(await AllowsOriginAsync("http://localhost:5173"));
@@ -1381,14 +1369,6 @@ public sealed class SecurityHardeningTests
         using (var publicWebhook = await client.PostAsJsonAsync($"/api/v1/sepay/webhook/{userA.Id}", new { id = 1 }))
         {
             Assert.Equal(HttpStatusCode.Unauthorized, publicWebhook.StatusCode);
-        }
-
-        using (var mobileCallback = await client.GetAsync("/api/v1/sepay/oauth/mobile-callback?code=abc&state=xyz"))
-        {
-            Assert.Equal(HttpStatusCode.OK, mobileCallback.StatusCode);
-            var csp = Assert.Single(mobileCallback.Headers.GetValues("Content-Security-Policy"));
-            Assert.Contains("script-src 'unsafe-inline'", csp);
-            Assert.Contains("frame-ancestors 'none'", csp);
         }
 
         var sessionChecksAfterSpecialized = store.IsSessionActiveCalls;

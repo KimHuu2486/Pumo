@@ -17,12 +17,6 @@ vi.mock(
     api: apiMock,
   }),
 );
-vi.mock(
-  '../../app/platform/runtime',
-  /** Runs the component as a browser. @returns Mocked runtime module. */ () => ({
-    isNativeMobile: false,
-  }),
-);
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

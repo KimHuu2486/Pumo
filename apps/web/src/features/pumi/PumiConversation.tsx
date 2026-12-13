@@ -12,7 +12,6 @@ import {
 import { ApiError, apiMode } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import { resolveDemoTools } from '../../app/platform/demo-tools';
-import { isNativeMobile } from '../../app/platform/runtime';
 import { useWorkspace } from '../../app/use-workspace';
 import {
   useEffect,
@@ -841,7 +840,6 @@ export function PumiConversation({
                   setUploadPromptVisible(false);
                   if (
                     !showTestTools &&
-                    !isNativeMobile &&
                     typeof navigator.mediaDevices?.getUserMedia === 'function'
                   ) {
                     const streamPromise = navigator.mediaDevices.getUserMedia({

@@ -97,7 +97,7 @@ Toàn bộ API được xây dựng bằng **ASP.NET Core Minimal APIs**. Các r
 | **`Pumo.Api`** (`:3001`)   | **Moderation**     | `/api/v1/mod/*`                 | Danh sách tài khoản, lịch sử kiểm duyệt, khóa/mở khóa tài khoản.                                                                                                                                                                                                                |
 | **`Pumo.Api`** (`:3001`)   | **Ledger**         | `/api/v1/ledger/*`              | Quản lý ví nguồn (tạo, đối soát lại số dư, lưu trữ, khôi phục, hủy liên kết), ví mục đích, giao dịch, chuyển khoản nội bộ, báo cáo.                                                                                                                                             |
 | **`Pumo.Api`** (`:3001`)   | **Ledger (XePay)** | `/api/v1/xepay/*`               | Liên kết tài khoản ngân hàng XePay, đồng bộ giao dịch thủ công, nhận webhook (`/webhook`). _(Xem điều kiện bật bên dưới)_                                                                                                                                                       |
-| **`Pumo.Api`** (`:3001`)   | **Ledger (SePay)** | `/api/v1/sepay/*`               | Kết nối SePay OAuth 2.0 theo từng user (`/status`, `/heal`, `/oauth/start`, `/oauth/complete`, `/oauth/mobile-callback`, `/connection`), danh sách/liên kết/đồng bộ tài khoản ngân hàng thật và webhook riêng `/webhook/{userId}`.                                              |
+| **`Pumo.Api`** (`:3001`)   | **Ledger (SePay)** | `/api/v1/sepay/*`               | Kết nối SePay OAuth 2.0 theo từng user (`/status`, `/heal`, `/oauth/start`, `/oauth/complete`, `/connection`), danh sách/liên kết/đồng bộ tài khoản ngân hàng thật và webhook riêng `/webhook/{userId}`.                                                                        |
 | **`Pumo.Api`** (`:3001`)   | **Planning**       | `/api/v1/planning/*`            | Kế hoạch ngân sách, xử lý kỳ ngân sách, phân bổ tiền, mục tiêu tiết kiệm & chi tiêu từ mục tiêu.                                                                                                                                                                                |
 | **`Pumo.Api`** (`:3001`)   | **Recurring**      | `/api/v1/recurring/*`           | Tạo/sửa lịch định kỳ, sinh kỳ phát sinh, bỏ qua hoặc xác nhận + ghi sổ giao dịch.                                                                                                                                                                                               |
 | **`Pumo.Api`** (`:3001`)   | **Notifications**  | `/api/v1/notifications/*`       | Đọc thông báo, đánh dấu đã đọc, bật/tắt nhận email theo loại, xem trạng thái gửi email.                                                                                                                                                                                         |
@@ -240,7 +240,7 @@ Module `Notifications` sở hữu schema `notifications` riêng với 3 bảng (
 
 Mọi request đi vào `apps/Program.cs` đều đi qua một Middleware Pipeline cố định gồm 6 bước theo thứ tự sau:
 
-1. **`UsePumoSecurityHeaders` (`SecurityHeadersExtensions` + `ProxyAndRateLimitExtensions`):** Chạy `UseForwardedHeaders` với `ForwardLimit = 1` (`Security:ForwardLimit`), dải mạng nội bộ/CGNAT mặc định gồm `100.64.0.0/10` (Azure Container Apps Envoy / Render / Docker), tùy chọn bật dải Cloudflare (`Security:TrustCloudflareProxies`) và `Security:KnownProxyNetworks` / `Security:ReplaceDefaultProxyNetworks`. Gắn OWASP headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`), `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` cho `/api/*` (riêng HTML `/api/v1/sepay/oauth/mobile-callback` dùng CSP `script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'`) và `/health*`, `Cache-Control: no-store` cho `/api/v1/identity/*` (trừ `GET`/`HEAD` `/api/v1/identity/profile/avatar` dùng `Cache-Control: private, max-age=0, must-revalidate` kèm `ETag`) và `/api/v1/mod/*`, cùng HSTS ngoài Development qua HTTPS.
+1. **`UsePumoSecurityHeaders` (`SecurityHeadersExtensions` + `ProxyAndRateLimitExtensions`):** Chạy `UseForwardedHeaders` với `ForwardLimit = 1` (`Security:ForwardLimit`), dải mạng nội bộ/CGNAT mặc định gồm `100.64.0.0/10` (Azure Container Apps Envoy / Render / Docker), tùy chọn bật dải Cloudflare (`Security:TrustCloudflareProxies`) và `Security:KnownProxyNetworks` / `Security:ReplaceDefaultProxyNetworks`. Gắn OWASP headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`), `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` cho `/api/*` và `/health*`, `Cache-Control: no-store` cho `/api/v1/identity/*` (trừ `GET`/`HEAD` `/api/v1/identity/profile/avatar` dùng `Cache-Control: private, max-age=0, must-revalidate` kèm `ETag`) và `/api/v1/mod/*`, cùng HSTS ngoài Development qua HTTPS.
 
 2. **`UsePumoExceptionHandling` (Global Exception Boundary):** Tự động chuẩn hóa ngoại lệ và các mã lỗi giao thức thành phản hồi HTTP `ProblemDetails`:
    - `BadHttpRequestException` hoặc phản hồi lỗi giao thức rỗng → **HTTP 400** (JSON/body không hợp lệ), **HTTP 405** (sai phương thức), **HTTP 413** (vượt kích thước cho phép) hoặc **HTTP 415** (sai `Content-Type`) theo chuẩn `ProblemDetails`.
@@ -248,7 +248,7 @@ Mọi request đi vào `apps/Program.cs` đều đi qua một Middleware Pipelin
    - `DomainRuleException` (lỗi vi phạm quy tắc nghiệp vụ từ bất kỳ module nào) → **HTTP 422** `ProblemDetails`.
    - `OperationCanceledException` khi client chủ động đóng kết nối → **HTTP 499**; lỗi hệ thống không mong muốn khác → **HTTP 500** (`{ "error": "Internal server error" }`).
 
-3. **`UseCors("PumoClients")` (`CorsExtensions`):** Cho phép Web dev (`localhost:5173`, `4173`), mạng LAN nội bộ ở Development, ứng dụng di động Capacitor (`capacitor://localhost`, `https://localhost`, `ionic://localhost`) và các tên miền `Cors:AllowedOrigins`, đồng thời expose header `X-Pumo-Device`.
+3. **`UseCors("PumoClients")` (`CorsExtensions`):** Cho phép Web dev (`localhost:5173`, `4173`), mạng LAN nội bộ ở Development và các tên miền `Cors:AllowedOrigins`, đồng thời expose header `X-Pumo-Device`.
 
 4. **`UseAuthentication()` (kiểm tra JWT thuần CPU):** Xác thực chữ ký HMAC-SHA256, `ValidIssuer` / `ValidAudience = "Pumo"`, hạn dùng (`RequireExpirationTime = true`, `RequireSignedTokens = true`, `ClockSkew = TimeSpan.Zero`) và định dạng claim `sub`, `sid`, `role` trên CPU mà chưa truy vấn PostgreSQL.
 
@@ -281,7 +281,7 @@ UI Components (src/features/*)
 
 - **Chế độ Sandbox & Khóa cứng công cụ Demo (`demo-tools.ts`):** Cho phép trải nghiệm toàn bộ ứng dụng trên trình duyệt không cần Backend; riêng các công cụ nạp fixture/giả lập lỗi (`?demoTools=1`) bị khóa cứng qua `resolveDemoTools(!apiMode, ...)` (`src/app/platform/demo-tools.ts`), tuyệt đối không hiển thị ở chế độ API.
 
-- **Đóng gói Mobile (Capacitor):** Thư mục `android/`, `ios/` và lớp `src/app/platform/` (`native-bridge.ts`, `runtime.ts`, `session-storage.ts`) bọc ứng dụng web thành app di động native.
+- **Nền tảng Web & Mobile Web (PWA):** Lớp `src/app/platform/` (`runtime.ts`, `session-storage.ts`, `sepay-oauth.ts`, `device-label.ts`) hỗ trợ trình duyệt desktop, trình duyệt di động và PWA standalone.
 
 ## 7. Cấu trúc Thư mục & Lộ trình Đọc Code Nhanh
 
@@ -297,7 +297,7 @@ Pumo/
 │   ├── building-blocks/             # Hạ tầng lõi (UnitOfWork, EventBus, DbSession, LeaderLock, RequestOwner)
 │   ├── shared/Pumo.Shared/          # Shared Kernel (AccountRoleNames, BusinessCalendar, InputRules)
 │   ├── modules/                     # 6 Module nghiệp vụ (Identity, Ledger, Planning, Recurring, Notifications, Pumi)
-│   └── web/                         # Frontend React + Vite + Capacitor (Web / PWA / Android / iOS)
+│   └── web/                         # Frontend React + Vite + PWA (Web / Mobile Web)
 └── tests/
     ├── api/                         # xUnit .NET 10: luật miền, ArchitectureFitnessTests & PostgreSQL 18 integration tests
     ├── e2e/                         # Playwright E2E chế độ Sandbox (desktop + mobile + layout stability)
@@ -364,7 +364,7 @@ Trên nền tảng các tích hợp đã vận hành sẵn trên `main`, các h�
 
   - **Mở rộng cổng Open Banking:** Luồng `SePayOAuthClient` + `AesGcmTokenProtector` + `ledger.bank_connections` (`/api/v1/sepay/*`, tự phục hồi webhook `/heal` và webhook riêng theo `userId`) đã sẵn sàng cho đa người dùng; có thể bổ sung thêm nhà cung cấp Open Banking theo Thông tư 64 qua cùng cổng trừu tượng.
 
-  - **Realtime Push & Mobile Push Notification:** Bổ sung SignalR / SSE để thay thế chu kỳ HTTP Polling 8 giây trên Web, và tích hợp FCM (Android) / APNs (iOS) vào shell Capacitor cho thông báo đẩy khi đóng ứng dụng.
+  - **Realtime Push:** Bổ sung SignalR / SSE để thay thế chu kỳ HTTP Polling 8 giây trên Web.
 
   - **Email vận hành:** Đã chuẩn hóa sang **Brevo HTTPS Transactional Email API** (`BrevoEmailSender`, cổng 443) chạy ổn định trên Azure Container Apps và Render; chỉ cần tách domain gửi và API key riêng giữa Staging và Production.
 

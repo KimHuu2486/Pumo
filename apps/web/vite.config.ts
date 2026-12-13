@@ -1,19 +1,17 @@
-/** Purpose: Build the Pumo Web, Mobile PWA and Capacitor Mobile bundles with offline shell manifest support. */
+/** Purpose: Build the Pumo Web and Mobile PWA bundles with offline shell manifest support. */
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
 const isRootWebDeploy =
   process.env.CF_PAGES === '1' ||
   process.env.CF_PAGES === 'true' ||
   process.env.VERCEL === '1' ||
   process.env.NETLIFY === 'true';
 const basePath =
-  process.env.VITE_BASE_PATH ??
-  (isCapacitorBuild ? './' : isRootWebDeploy ? '/' : '/Pumo/');
+  process.env.VITE_BASE_PATH ?? (isRootWebDeploy ? '/' : '/Pumo/');
 
 export default defineConfig({
   base: basePath,
@@ -26,7 +24,6 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      disable: isCapacitorBuild,
       registerType: 'autoUpdate',
       manifest: false,
       includeAssets: [

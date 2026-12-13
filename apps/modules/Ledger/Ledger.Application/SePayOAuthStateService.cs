@@ -13,7 +13,6 @@ public sealed class SePayOAuthStateService
     private readonly byte[] _signingKeyBytes;
     private readonly HashSet<string> _allowedOrigins;
     private readonly HashSet<string> _explicitUris;
-    private readonly string? _publicWebhookOrigin;
     private readonly bool _isDevelopment;
 
     /// <summary>Initializes OAuth state signing material and normalized redirect URI allowlists.</summary>
@@ -24,6 +23,7 @@ public sealed class SePayOAuthStateService
         IReadOnlyCollection<string>? allowedRedirectUris = null,
         bool isDevelopment = false)
     {
+        _ = publicWebhookBaseUrl;
         _signingKeyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.sepay.oauth.state.v1:{stateSigningKey}"));
         _allowedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (allowedRedirectOrigins is not null)
@@ -51,13 +51,6 @@ public sealed class SePayOAuthStateService
                     _explicitUris.Add(parsedUri.AbsoluteUri);
                 }
             }
-        }
-
-        if (!string.IsNullOrWhiteSpace(publicWebhookBaseUrl) &&
-            Uri.TryCreate(publicWebhookBaseUrl.Trim(), UriKind.Absolute, out var webhookBaseUri) &&
-            (webhookBaseUri.Scheme == Uri.UriSchemeHttps || webhookBaseUri.Scheme == Uri.UriSchemeHttp))
-        {
-            _publicWebhookOrigin = webhookBaseUri.GetLeftPart(UriPartial.Authority);
         }
 
         _isDevelopment = isDevelopment;
@@ -94,19 +87,6 @@ public sealed class SePayOAuthStateService
                 .Contains(uri.AbsolutePath, StringComparer.OrdinalIgnoreCase);
         if (isWebCallbackPath &&
             (_allowedOrigins.Contains(origin) || (_isDevelopment && NetworkOriginRules.IsLoopbackOrPrivateLan(uri))))
-        {
-            return uri.AbsoluteUri;
-        }
-
-        var isMobileCallbackPath = string.Equals(
-            uri.AbsolutePath,
-            "/api/v1/sepay/oauth/mobile-callback",
-            StringComparison.OrdinalIgnoreCase);
-        if (isMobileCallbackPath &&
-            ((!string.IsNullOrWhiteSpace(_publicWebhookOrigin) &&
-              string.Equals(origin, _publicWebhookOrigin, StringComparison.OrdinalIgnoreCase)) ||
-             _allowedOrigins.Contains(origin) ||
-             (_isDevelopment && NetworkOriginRules.IsLoopbackOrPrivateLan(uri))))
         {
             return uri.AbsoluteUri;
         }

@@ -1,4 +1,4 @@
-/** Purpose: Read and write Pumo data over HTTP across Web, Mobile Web PWA and Native Capacitor shells. */
+/** Purpose: Read and write Pumo data over HTTP across Web and Mobile Web PWA. */
 import { resolveApiUrl } from '../platform/runtime';
 
 export const apiMode = import.meta.env.VITE_PUMO_API_MODE === 'true';
