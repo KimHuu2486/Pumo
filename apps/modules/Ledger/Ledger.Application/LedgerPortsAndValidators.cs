@@ -115,6 +115,8 @@ public interface ILedgerStore
     Task<LedgerEntry?> FindEntryAsync(Guid userId, Guid entryId, CancellationToken ct);
     Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct);
     Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct);
+    /// <summary>Loads an owner's transfer legs, including soft-deleted rows for idempotent deletion.</summary>
+    Task<List<LedgerEntry>> FindTransferLegsIncludingDeletedAsync(Guid userId, Guid transferId, CancellationToken ct);
     Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct);
     Task<HashSet<string>> FindExistingProviderEventIdsAsync(Guid walletId, IReadOnlyCollection<string> providerEventIds, CancellationToken ct);
     /// <summary>Loads all stored provider entries for one owner's wallet after a confirmation cutoff, including soft-deleted history.</summary>

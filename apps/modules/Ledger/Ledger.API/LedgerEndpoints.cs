@@ -110,6 +110,12 @@ public static class LedgerEndpoints
 
     private static void MapTransfers(RouteGroupBuilder routes)
     {
+        routes.MapDelete("/internal-transfers/{transferId:guid}", async (ClaimsPrincipal principal, Guid transferId, LedgerTransfers transfers, CancellationToken ct) =>
+        {
+            await transfers.DeleteManualTransferAsync(RequestOwner.GetId(principal), transferId, ct);
+            return TypedResults.NoContent();
+        });
+
         routes.MapPost("/internal-transfers/manual", async (ClaimsPrincipal principal, CreateManualTransferRequest request, LedgerTransfers transfers, CancellationToken ct) =>
             TypedResults.Ok(new TransferResult(await transfers.TransferManualAsync(
                 RequestOwner.GetId(principal), request.RequestId, request.FromWalletId, request.ToWalletId,

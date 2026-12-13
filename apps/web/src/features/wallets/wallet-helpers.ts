@@ -1,10 +1,28 @@
 /** Purpose: Provide pure formatting, query parsing and provider mapping helpers for wallet workflows. */
 import type { ApiXePayAccountDto } from '../../app/adapters/http/ledger-api';
+import { getManualTransferPair } from '../../app/domain/phase2-finance';
 import type {
   FinancialSnapshot as PrototypeState,
   LedgerSource,
 } from '../../app/models/index';
 import type { Dialog, LinkAccountOption } from './wallet-types';
+
+/** Finds the pair ID to offer for deletion from a transaction detail. @param state Workspace snapshot. @param transaction Opened history row. @returns Eligible transfer ID, if available. */
+export function getDeletableTransferId(
+  state: PrototypeState,
+  transaction: PrototypeState['transactions'][number],
+): string | undefined {
+  if (
+    !('goals' in state) ||
+    !('internal' in transaction) ||
+    !transaction.internal ||
+    !transaction.transferId
+  )
+    return undefined;
+  return getManualTransferPair(state, transaction.transferId)
+    ? transaction.transferId
+    : undefined;
+}
 
 /** Handles failure message for the current view.
  * @param failure Error raised by the operation.

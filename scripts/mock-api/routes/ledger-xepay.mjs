@@ -1134,6 +1134,92 @@ export async function handleLedgerAndXePayRoutes(
   }
 
   // --- Internal Transfers ---
+  const transferMatch = pathname.match(
+    /^\/api\/v1\/ledger\/internal-transfers\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i,
+  );
+  if (method === 'DELETE' && transferMatch) {
+    const auth = requireAuth(store, req, 'User');
+    const user = store.bucket(auth.userId);
+    const transferId = transferMatch[1].toLowerCase();
+    const ineligible =
+      'Chỉ xóa được khoản chuyển nội bộ giữa hai ví thủ công đang sử dụng.';
+    const legs = user.entries.filter(
+      /** Finds both stored transfer legs. @param entry Ledger entry. @returns Whether the transfer matches. */
+      (entry) => entry.transferId === transferId,
+    );
+    if (legs.length === 0) {
+      throw domainError('Không tìm thấy khoản chuyển nội bộ.');
+    }
+
+    const active = legs.filter(
+      /** Keeps visible transfer legs. @param entry Ledger entry. @returns Whether the entry is active. */
+      (entry) => !entry.isDeleted,
+    );
+    if (active.length === 0) {
+      sendNoContent(res);
+      return true;
+    }
+
+    const outgoing = active.find(
+      /** Finds the outgoing leg. @param entry Ledger entry. @returns Whether the entry is outgoing. */
+      (entry) => entry.isExpense,
+    );
+    const incoming = active.find(
+      /** Finds the incoming leg. @param entry Ledger entry. @returns Whether the entry is incoming. */
+      (entry) => !entry.isExpense,
+    );
+    if (
+      active.length !== 2 ||
+      !outgoing ||
+      !incoming ||
+      outgoing.amountVnd !== incoming.amountVnd ||
+      outgoing.sourceWalletId === incoming.sourceWalletId
+    ) {
+      throw domainError(ineligible);
+    }
+
+    /** Loads the active manual wallet for an eligible transfer leg. @param entry Ledger entry. @returns The wallet to reverse. */
+    function transferWallet(entry) {
+      const wallet = user.sourceWallets.find(
+        /** Matches the wallet for this transfer leg. @param source Source wallet. @returns Whether the wallet matches. */
+        (source) => source.id === entry.sourceWalletId,
+      );
+      if (
+        entry.providerEventId != null ||
+        entry.goalId != null ||
+        !wallet ||
+        wallet.provider != null ||
+        wallet.archivedAt ||
+        wallet.deletedAt ||
+        hasLinkedOccurrence(user, entry.id)
+      ) {
+        throw domainError(ineligible);
+      }
+      return wallet;
+    }
+
+    const from = transferWallet(outgoing);
+    const to = transferWallet(incoming);
+    const fromBalance = from.balanceVnd + outgoing.amountVnd;
+    const toBalance = to.balanceVnd - incoming.amountVnd;
+    if (
+      fromBalance < 0 ||
+      fromBalance > 1_000_000_000_000_000 ||
+      toBalance < 0 ||
+      toBalance > 1_000_000_000_000_000
+    ) {
+      throw domainError('Số dư sau giao dịch không hợp lệ.');
+    }
+
+    from.balanceVnd = fromBalance;
+    to.balanceVnd = toBalance;
+    outgoing.isDeleted = true;
+    incoming.isDeleted = true;
+    evaluateFinancialNotifications(store, auth.userId);
+    sendNoContent(res);
+    return true;
+  }
+
   if (
     method === 'POST' &&
     pathname === '/api/v1/ledger/internal-transfers/manual'

@@ -1038,6 +1038,8 @@ public sealed class SePayOAuthTests
             Task.FromResult(Entries.SingleOrDefault(x => x.UserId == userId && x.Id == entryId && !x.IsDeleted));
         public Task<LedgerEntry?> FindEntryIncludingDeletedByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<LedgerEntry>> FindEntriesByIdsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotImplementedException();
+        /// <summary>Transfer deletion is outside the scope of the SePay store stub.</summary>
+        public Task<List<LedgerEntry>> FindTransferLegsIncludingDeletedAsync(Guid userId, Guid transferId, CancellationToken ct) => throw new NotImplementedException();
         public Task<bool> ProviderMovementExistsAsync(Guid walletId, string providerEventId, CancellationToken ct)
         {
             ProviderMovementExistsCalls++;

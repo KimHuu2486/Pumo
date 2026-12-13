@@ -157,6 +157,90 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         }
     }
 
+    /// <summary>Verifies manual transfer deletion reverses both balances, hides both legs and is idempotent.</summary>
+    [PostgresFact]
+    public async Task DeleteManualTransfer_RestoresBothBalancesAndHidesBothLegs()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("delete-transfer@example.com", "Delete Transfer");
+        await using var _ = factory;
+        using var http = client;
+        var from = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví chuyển", openingBalanceVnd = 1_000L });
+        var to = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets", new { name = "Ví nhận", openingBalanceVnd = 300L });
+        var fromId = from.GetProperty("id").GetGuid();
+        var toId = to.GetProperty("id").GetGuid();
+        var created = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/internal-transfers/manual", new
+        {
+            requestId = Guid.NewGuid(), fromWalletId = fromId, toWalletId = toId,
+            amountVnd = 200L, occurredAt = clock.GetUtcNow().AddMinutes(-1)
+        });
+        var transferId = created.GetProperty("transferId").GetGuid();
+        var entries = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!;
+        var legs = entries.Where(x => x.TransferId == transferId).ToArray();
+        Assert.Equal(2, legs.Length);
+        using var singleLeg = await http.DeleteAsync($"/api/v1/ledger/transactions/{legs[0].Id}");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, singleLeg.StatusCode);
+
+        var path = $"/api/v1/ledger/internal-transfers/{transferId}";
+        using var deleted = await http.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        using var retry = await http.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
+        entries = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!;
+        Assert.DoesNotContain(entries, x => x.TransferId == transferId);
+        var balances = (await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets"))!;
+        Assert.Equal(1_000L, balances.Single(x => x.Id == fromId).BalanceVnd);
+        Assert.Equal(300L, balances.Single(x => x.Id == toId).BalanceVnd);
+
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        var stored = await db.Entries.IgnoreQueryFilters()
+            .Where(x => x.UserId == userId && x.TransferId == transferId).ToListAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.All(stored, leg => Assert.True(leg.IsDeleted));
+
+        using var missing = await http.DeleteAsync($"/api/v1/ledger/internal-transfers/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+        var problem = await missing.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Không tìm thấy khoản chuyển nội bộ.", problem.GetProperty("detail").GetString());
+    }
+
+    /// <summary>Verifies reversal is rejected if the recipient spent the money or either wallet is archived.</summary>
+    [PostgresFact]
+    public async Task DeleteManualTransfer_RejectsNegativeBalanceAndArchivedWallet()
+    {
+        var (factory, client, userId) = await CreateAuthenticatedApiClientAsync("delete-transfer-guard@example.com", "Transfer Guard");
+        await using var _ = factory;
+        using var http = client;
+        await using var scope = services.CreateAsyncScope();
+        var walletService = scope.ServiceProvider.GetRequiredService<WalletService>();
+        var ledger = scope.ServiceProvider.GetRequiredService<LedgerService>();
+        var transfers = scope.ServiceProvider.GetRequiredService<LedgerTransfers>();
+        var from = await walletService.CreateWalletAsync(userId, "Ví chuyển", 1_000L, default);
+        var to = await walletService.CreateWalletAsync(userId, "Ví nhận", 300L, default);
+        var purpose = await walletService.CreatePurposeAsync(userId, "Sinh hoạt", default);
+        var now = clock.GetUtcNow().AddMinutes(-1);
+        var transferId = await transfers.TransferManualAsync(userId, Guid.NewGuid(), from.Id, to.Id, 200L, now, null);
+        await ledger.RecordAsync(userId, Guid.NewGuid(), to.Id, purpose.Id, true, 400L, now, null);
+
+        var path = $"/api/v1/ledger/internal-transfers/{transferId}";
+        using var negative = await http.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, negative.StatusCode);
+        var problem = await negative.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Số dư sau giao dịch không hợp lệ.", problem.GetProperty("detail").GetString());
+        var balances = (await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets"))!;
+        Assert.Equal(800L, balances.Single(x => x.Id == from.Id).BalanceVnd);
+        Assert.Equal(100L, balances.Single(x => x.Id == to.Id).BalanceVnd);
+
+        await ledger.RecordAsync(userId, Guid.NewGuid(), to.Id, null, false, 100L, now, null);
+        await SendJsonAsync(http, HttpMethod.Post, $"/api/v1/ledger/source-wallets/{from.Id}/archive", new { });
+        using var archived = await http.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, archived.StatusCode);
+        problem = await archived.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Chỉ xóa được khoản chuyển nội bộ giữa hai ví thủ công đang sử dụng.", problem.GetProperty("detail").GetString());
+        var entries = (await http.GetFromJsonAsync<EntrySummary[]>("/api/v1/ledger/transactions"))!;
+        Assert.Equal(2, entries.Count(x => x.TransferId == transferId));
+    }
+
     /// <summary>Verifies NFR-07 200/day manual transaction ceiling across manual transfers (2), counterparts (1), soft-deletes and bank pairs (0).</summary>
     /// <returns>A task that completes after verifying daily manual entry quota rules.</returns>
     [PostgresFact]
@@ -243,7 +327,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         }
 
         // 199 + 1 (manual counterpart for synced bank entry) = 200/200 succeeds
-        await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/internal-transfers/manual-counterpart", new
+        var counterpart = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/internal-transfers/manual-counterpart", new
         {
             linkedEntryId = bankAEntryId,
             manualWalletId = cashBId
@@ -278,6 +362,15 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
             incomingId = bankBInId
         });
         Assert.Equal(HttpStatusCode.OK, pairResponse.StatusCode);
+        var pair = await pairResponse.Content.ReadFromJsonAsync<JsonElement>();
+        foreach (var syncedTransfer in new[] { counterpart, pair })
+        {
+            var transferId = syncedTransfer.GetProperty("transferId").GetGuid();
+            using var rejectedDelete = await http.DeleteAsync($"/api/v1/ledger/internal-transfers/{transferId}");
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedDelete.StatusCode);
+            var problem = await rejectedDelete.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Chỉ xóa được khoản chuyển nội bộ giữa hai ví thủ công đang sử dụng.", problem.GetProperty("detail").GetString());
+        }
     }
 
     /// <summary>Verifies FR-2-08 bank movement one-way classification, goal assignment without double-deduction, and FR-3-08 wallet-scoped reports.</summary>

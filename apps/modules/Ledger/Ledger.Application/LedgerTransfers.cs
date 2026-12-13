@@ -89,6 +89,60 @@ public sealed class LedgerTransfers(
         }, ct: ct);
     }
 
+    /// <summary>Soft-deletes both legs of a manual transfer and reverses their balances atomically.</summary>
+    public Task DeleteManualTransferAsync(Guid userId, Guid transferId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            const string ineligible = "Chỉ xóa được khoản chuyển nội bộ giữa hai ví thủ công đang sử dụng.";
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var legs = await store.FindTransferLegsIncludingDeletedAsync(userId, transferId, token);
+            if (legs.Count == 0)
+            {
+                throw new LedgerRuleException("Không tìm thấy khoản chuyển nội bộ.");
+            }
+
+            var active = legs.Where(x => !x.IsDeleted).ToList();
+            if (active.Count == 0)
+            {
+                return;
+            }
+
+            if (active.Count != 2 || active.Any(x => x.ProviderEventId is not null || x.GoalId.HasValue))
+            {
+                throw new LedgerRuleException(ineligible);
+            }
+
+            var outgoing = active.Find(x => x.IsExpense);
+            var incoming = active.Find(x => !x.IsExpense);
+            if (outgoing is null || incoming is null || outgoing.AmountVnd != incoming.AmountVnd ||
+                outgoing.SourceWalletId == incoming.SourceWalletId)
+            {
+                throw new LedgerRuleException(ineligible);
+            }
+
+            var wallets = await store.FindManualWalletsByIdsAsync(userId, [outgoing.SourceWalletId, incoming.SourceWalletId], token);
+            if (!wallets.TryGetValue(outgoing.SourceWalletId, out var from) ||
+                !wallets.TryGetValue(incoming.SourceWalletId, out var to) ||
+                await recurringQueries.HasLinkedOccurrenceAsync(userId, outgoing.Id, token) ||
+                await recurringQueries.HasLinkedOccurrenceAsync(userId, incoming.Id, token))
+            {
+                throw new LedgerRuleException(ineligible);
+            }
+
+            from.ValidateManualBalanceChange(outgoing.AmountVnd);
+            to.ValidateManualBalanceChange(-incoming.AmountVnd);
+            from.ApplyManualBalanceChange(outgoing.AmountVnd);
+            to.ApplyManualBalanceChange(-incoming.AmountVnd);
+            foreach (var leg in active)
+            {
+                leg.Remove();
+                events.Publish(new LedgerEntryRemovedEvent(userId, leg.Id));
+            }
+
+            await store.SaveChangesAsync(token);
+            events.Publish(new FinancialStateChangedEvent(userId));
+        }, ct: ct);
+
     /// <summary>Pairs eligible matching bank transactions as an internal transfer.</summary>
     public Task<Guid> PairTransferAsync(Guid userId, Guid outgoingId, Guid incomingId, CancellationToken ct = default) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
