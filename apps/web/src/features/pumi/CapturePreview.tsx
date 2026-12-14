@@ -1,10 +1,8 @@
-/** Purpose: Support browser MediaDevices fullscreen camera capture, native Capacitor camera, sample review and upload fallback for U506. */
+/** Purpose: Support browser MediaDevices fullscreen camera capture, sample review and upload fallback for U506. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { resolveDemoTools } from '../../app/platform/demo-tools';
-import { captureNativeCameraPhoto } from '../../app/platform/native-bridge';
-import { isNativeMobile } from '../../app/platform/runtime';
 import mealImage from '../../assets/receipts/meal-sample.png';
 import { CameraCapture } from './CameraCapture';
 
@@ -21,7 +19,7 @@ interface Props {
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** Render receipt capture supporting fullscreen camera overlay, native mobile capture, sample review and upload fallback.
+/** Render receipt capture supporting fullscreen camera overlay, sample review and upload fallback.
  * @param props Capture completion, upload fallback, cancel callback and optional testTools flag.
  * @returns Rendered interface.
  */
@@ -43,7 +41,6 @@ export function CapturePreview({
       ]));
   const shouldAutoOpen = Boolean(autoStart && !showTestTools && !disabled);
   const canBrowserStream =
-    !isNativeMobile &&
     typeof navigator !== 'undefined' &&
     typeof navigator.mediaDevices?.getUserMedia === 'function';
 
@@ -93,7 +90,7 @@ export function CapturePreview({
   useEffect(
     /** Releases temporary preview URLs on unmount without resetting StrictMode initial state. @returns Cleanup function. */ () => {
       mountedRef.current = true;
-      return /** Invalidates pending native requests and revokes preview memory. @returns No value. */ () => {
+      return /** Invalidates pending capture requests and revokes preview memory. @returns No value. */ () => {
         mountedRef.current = false;
         cameraReqIdRef.current += 1;
         revokePreviewUrl();
@@ -138,31 +135,13 @@ export function CapturePreview({
     }
   }
 
-  /** Opens either the native Capacitor camera, the fullscreen browser overlay or the file-input fallback.
+  /** Opens the fullscreen browser camera overlay or the file-input fallback.
    * @returns Promise that settles when the camera opens or fails cleanly.
    */
   async function openDeviceCamera(): Promise<void> {
     if (disabled) return;
     invalidatePendingCapture();
-    const reqId = cameraReqIdRef.current;
     setError('');
-    if (isNativeMobile) {
-      try {
-        const dataUrl = await captureNativeCameraPhoto();
-        if (!mountedRef.current || reqId !== cameraReqIdRef.current) return;
-        if (dataUrl) {
-          revokePreviewUrl();
-          setCapturedBlob(null);
-          setCapturedPhoto(dataUrl);
-          setStage('review');
-        }
-      } catch {
-        if (!mountedRef.current || reqId !== cameraReqIdRef.current) return;
-        setUnavailable(true);
-        setError('Chưa cấp quyền camera trên thiết bị.');
-      }
-      return;
-    }
 
     if (typeof navigator.mediaDevices?.getUserMedia === 'function') {
       const streamPromise = navigator.mediaDevices.getUserMedia({
@@ -450,7 +429,7 @@ export function CapturePreview({
                 Dùng ảnh
               </button>
             )}
-            {!isNativeMobile && showTestTools && (
+            {showTestTools && (
               <button
                 type="button"
                 className="text-button"

@@ -1,5 +1,4 @@
 /** Purpose: Share SePay OAuth 2.0 callback capture, storage handoff and mobile redirect detection across boot and Wallet UI. */
-import { isNativeMobile, resolveApiUrl } from './runtime';
 
 export const SEPAY_OAUTH_STORAGE_KEY = 'pumo:sepay-oauth-result';
 export const SEPAY_OAUTH_CHANNEL = 'pumo-sepay-oauth';
@@ -97,67 +96,14 @@ export function shouldUseSameTabSePayOAuth(): boolean {
 }
 
 /** Computes the absolute callback URL registered with SePay OAuth 2.0.
- * @returns Absolute callback URL pointing to `sepay-callback.html` or the native mobile HTTPS bridge.
+ * @returns Absolute callback URL pointing to `sepay-callback.html`.
  */
 export function getSePayRedirectUri(): string {
-  if (isNativeMobile) {
-    return resolveApiUrl('/api/v1/sepay/oauth/mobile-callback');
-  }
   const baseUrl = import.meta.env.BASE_URL || '/';
   return new URL(
     'sepay-callback.html',
     new URL(baseUrl, window.location.origin),
   ).toString();
-}
-
-/** Captures SePay OAuth query parameters from a native `vn.pumo.finance://oauth/sepay` deep link.
- * @param rawUrl Deep-link URL delivered by the OS.
- * @returns True when the URL matched the SePay OAuth callback scheme.
- */
-export function captureSePayOAuthCallbackFromUrl(rawUrl: string): boolean {
-  if (!/^vn\.pumo\.finance:\/\/oauth\/sepay(?:\?|$)/i.test(rawUrl)) {
-    return false;
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-
-  const params = parsed.searchParams;
-  const payload: SePayOAuthCallbackPayload = {
-    type: 'pumo-sepay-oauth',
-    code: params.get('code') ?? '',
-    state: params.get('state') ?? '',
-    error: params.get('error') ?? '',
-    errorDescription: params.get('error_description') ?? '',
-    ts: Date.now(),
-  };
-
-  if (payload.code || payload.state || payload.error) {
-    try {
-      window.localStorage.setItem(
-        SEPAY_OAUTH_STORAGE_KEY,
-        JSON.stringify(payload),
-      );
-    } catch {
-      // ignore storage quota / private mode error
-    }
-
-    try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        const channel = new BroadcastChannel(SEPAY_OAUTH_CHANNEL);
-        channel.postMessage(payload);
-        channel.close();
-      }
-    } catch {
-      // ignore BroadcastChannel error
-    }
-  }
-
-  return true;
 }
 
 /** Captures SePay OAuth query parameters when the SPA shell is served directly on `/sepay-callback`.

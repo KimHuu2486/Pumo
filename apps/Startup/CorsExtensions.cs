@@ -1,4 +1,4 @@
-// Purpose: Configure Pumo CORS origin allowlists for web, mobile Capacitor and local development clients.
+// Purpose: Configure Pumo CORS origin allowlists for web and local development clients.
 using Pumo.Shared;
 
 namespace Pumo.Api.Startup;
@@ -20,12 +20,10 @@ public static class CorsExtensions
             .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(origin => origin.TrimEnd('/'));
         string[] devLocalOrigins = isDevelopment
-            ? ["http://localhost", "ionic://localhost", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"]
+            ? ["http://localhost", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"]
             : [];
         var allowedOrigins = new HashSet<string>(
             [
-                "capacitor://localhost",
-                "https://localhost",
                 ..devLocalOrigins,
                 ..configuredOrigins
             ],

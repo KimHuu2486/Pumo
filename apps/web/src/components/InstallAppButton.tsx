@@ -1,7 +1,7 @@
 /** Purpose: Provide progressive-enhancement PWA installation using navigator.install() with beforeinstallprompt fallback. */
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { isNativeMobile, isStandalonePwa } from '../app/platform/runtime';
+import { isStandalonePwa } from '../app/platform/runtime';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -15,7 +15,7 @@ interface NavigatorWithInstall extends Navigator {
 let cachedInstallPrompt: BeforeInstallPromptEvent | undefined;
 const promptSubscribers = new Set<() => void>();
 
-if (typeof window !== 'undefined' && !isNativeMobile) {
+if (typeof window !== 'undefined') {
   window.addEventListener(
     'beforeinstallprompt',
     /** Handles the registered event. @param event Event dispatched by the current control. @returns No value. */ (
@@ -59,9 +59,6 @@ export function InstallAppButton({
 
   useEffect(
     /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
-      if (isNativeMobile) {
-        return;
-      }
       /** Handles sync for the current view.
        * @returns No value.
        */
@@ -84,11 +81,7 @@ export function InstallAppButton({
     [],
   );
 
-  if (
-    isNativeMobile ||
-    installed ||
-    (!supportsWebInstall && !hasDeferredPrompt)
-  ) {
+  if (installed || (!supportsWebInstall && !hasDeferredPrompt)) {
     return null;
   }
 
