@@ -193,9 +193,9 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(openingBalance, refreshed.BalanceVnd);
     }
 
-    /// <summary>Quarantines unconfirmed money and spending across classification, incoming webhooks and both period-opening flows.</summary>
+    /// <summary>Quarantines unconfirmed money and spending across classification and incoming webhooks.</summary>
     [PostgresFact]
-    public async Task UnconfirmedSePayBalance_NeverLeaksIntoAvailableVnd_AcrossClassificationWebhookOrNewPeriod()
+    public async Task UnconfirmedSePayBalance_NeverLeaksIntoAvailableVnd_AcrossClassificationAndWebhook()
     {
         await using var scope = services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
@@ -239,43 +239,70 @@ public sealed class LinkedWalletApiTests : LedgerPlanningApiWorkflowTests
         await bank.ApplyMovementAsync("sepay", credit);
         Assert.Equal(confirmedBeforeCredit, await ledger.GetConfirmedBalanceAsync(owner));
         Assert.Equal(after.AvailableVnd, (await planning.ReadBudgetAsync(owner, period.Id)).AvailableVnd);
+    }
 
-        // (c) Restore without a period and an overdraft are independent from the period hold.
+    /// <summary>Resumes only confirmed wallet funds at the start of the first period after restore.</summary>
+    [PostgresFact]
+    public async Task RestoredSePayWallet_ResumesConfirmedFundsAtNewPeriodStart_WhileStillReconciling()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var wallets = sp.GetRequiredService<WalletService>();
+        var bank = sp.GetRequiredService<BankSynchronization>();
+        var ledger = sp.GetRequiredService<ILedgerStore>();
+        var db = sp.GetRequiredService<LedgerDbContext>();
+        var planning = sp.GetRequiredService<PlanningService>();
+        var workflow = sp.GetRequiredService<PlanningWorkflow>();
+        var today = BusinessCalendar.Today(clock);
         foreach (var automatic in new[] { false, true })
         {
-            var other = Guid.NewGuid();
-            var otherAccount = account with { Id = $"period-{other}" };
-            var held = await bank.LinkAsync(other, "sepay", otherAccount, initialBalanceVnd: 100_000);
-            await wallets.ArchiveAsync(other, held.Id, default);
-            await wallets.RestoreAsync(other, held.Id, null, default);
-            var overdraftAccount = account with { Id = $"overdraft-{other}", Name = "Overdraft" };
-            var overdraft = await bank.LinkAsync(other, "sepay", overdraftAccount, initialBalanceVnd: 100);
+            var owner = Guid.NewGuid();
+            var account = new LinkedAccount($"period-{owner}", "SePay", 0, clock.GetUtcNow(), false);
+            var held = await bank.LinkAsync(owner, "sepay", account, initialBalanceVnd: 100_000);
+            await wallets.ArchiveAsync(owner, held.Id, default);
+            var restored = await wallets.RestoreAsync(owner, held.Id, null, default);
+            Assert.Equal("sepay", restored.Provider);
+            Assert.Equal(DateTimeOffset.MaxValue, restored.ExcludeBalanceUntil);
+
+            var overdraftAccount = account with { Id = $"overdraft-{owner}", Name = "Overdraft" };
+            var overdraft = await bank.LinkAsync(owner, "sepay", overdraftAccount, initialBalanceVnd: 100);
             await bank.ApplyMovementAsync("sepay", new BankMovement("overdraft", overdraftAccount.Id,
                 200, true, 0, clock.GetUtcNow().AddSeconds(1), null, false));
             // A later snapshot used to clear a restored delta wallet's reconciliation lock.
-            await bank.ReconcileAsync(other, "sepay", otherAccount);
-            Assert.Equal(0, await ledger.GetConfirmedBalanceAsync(other));
+            await bank.ReconcileAsync(owner, "sepay", account);
+            await bank.ApplyMovementAsync("sepay", new BankMovement("pending-credit", account.Id,
+                300_000, false, 0, clock.GetUtcNow().AddSeconds(1), null, false));
+            await bank.ApplyMovementAsync("sepay", new BankMovement("pending-expense", account.Id,
+                40_000, true, 0, clock.GetUtcNow().AddSeconds(2), null, false));
+            Assert.True(await db.Entries.AnyAsync(x => x.SourceWalletId == held.Id && x.ProviderEventId == "pending-credit"));
+            Assert.Equal(0, await ledger.SumConfirmedBalanceAsync(owner, default));
+
             PeriodSummary opened;
             if (automatic)
             {
-                var purpose = await wallets.CreatePurposeAsync(other, "Auto");
+                var purpose = await wallets.CreatePurposeAsync(owner, "Auto");
                 var plan = new BudgetPlan(today, "week", [new BudgetPlanRule(purpose.Id, "purpose", 50_000, 1, true)]);
-                await sp.GetRequiredService<PlanningService>().SavePlanAsync(other, plan, today);
-                opened = (await sp.GetRequiredService<BudgetPlanProcessor>().ProcessAsync(other))!;
+                await planning.SavePlanAsync(owner, plan, today);
+                opened = (await sp.GetRequiredService<BudgetPlanProcessor>().ProcessAsync(owner))!;
             }
             else
             {
-                opened = await planning.CreatePeriodAsync(other, today, "weekly");
+                opened = await planning.CreatePeriodAsync(owner, today, "weekly");
             }
 
-            var budget = await planning.ReadBudgetAsync(other, opened.Id);
-            Assert.Equal(0, budget.ConfirmedBalanceVnd);
-            Assert.Equal(0, budget.AvailableVnd);
-            Assert.True((await wallets.ListWalletsAsync(other)).Single(x => x.Id == held.Id).AwaitingReconciliation);
-            Assert.True((await wallets.ListWalletsAsync(other)).Single(x => x.Id == overdraft.Id).AwaitingReconciliation);
-            // Owner confirmation is the operation that releases the restored wallet's money.
-            await wallets.UpdateSourceAsync(other, held.Id, null, null, null, null, confirmedBalanceVnd: 90_000);
-            Assert.Equal(90_000, await ledger.GetConfirmedBalanceAsync(other));
+            var resumed = await db.SourceWallets.AsNoTracking().SingleAsync(x => x.Id == held.Id);
+            Assert.Equal(BusinessCalendar.StartOfDayUtc(opened.StartOn), resumed.ExcludeBalanceUntil);
+            Assert.True(resumed.AwaitingReconciliation);
+            Assert.True(resumed.RequiresManualDeltaConfirmation);
+            Assert.Equal(60_000, resumed.ConfirmedBalanceVnd);
+            Assert.Equal(60_000, await ledger.SumConfirmedBalanceAsync(owner, default));
+
+            var budget = await workflow.ReadBudgetAsync(owner, opened.Id);
+            Assert.Equal(60_000, budget.ConfirmedBalanceVnd);
+            Assert.Equal(automatic ? 10_000 : 60_000, budget.AvailableVnd);
+            Assert.True((await wallets.ListWalletsAsync(owner)).Single(x => x.Id == overdraft.Id).AwaitingReconciliation);
+            await wallets.UpdateSourceAsync(owner, held.Id, null, null, null, null, confirmedBalanceVnd: 90_000);
+            Assert.Equal(90_000, await ledger.SumConfirmedBalanceAsync(owner, default));
         }
     }
 

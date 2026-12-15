@@ -144,9 +144,9 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
     public Task<bool> HasSourceHistoryAsync(Guid owner, Guid id, CancellationToken ct) =>
         db.Entries.IgnoreQueryFilters().AnyAsync(x => x.UserId == owner && x.SourceWalletId == id, ct);
 
+    // SumConfirmedBalanceAsync applies the ConfirmedBalanceVnd calculation to keep unconfirmed funds excluded.
     public Task ResumeUnreconciledBalancesFromAsync(Guid owner, DateTimeOffset start, CancellationToken ct) =>
-        ActiveSources.Where(x => x.UserId == owner && x.ExcludeBalanceUntil == DateTimeOffset.MaxValue &&
-                                 !x.AwaitingReconciliation && !x.RequiresManualDeltaConfirmation)
+        ActiveSources.Where(x => x.UserId == owner && x.ExcludeBalanceUntil == DateTimeOffset.MaxValue)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExcludeBalanceUntil, start), ct);
 
     public async Task ExpireArchivesAsync(DateTimeOffset cutoff, CancellationToken ct)
