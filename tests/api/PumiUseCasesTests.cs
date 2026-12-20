@@ -896,41 +896,76 @@ public sealed class PumiUseCasesTests
         private readonly List<PumiInteraction> _interactions = [];
         private readonly List<PumiInteraction> _pendingInteractions = [];
 
-        public IReadOnlyList<PumiInteraction> Interactions => _interactions;
+        // Replay lookups run before the quota gate. Protect pending and saved rows as one snapshot.
+        private readonly Lock _sync = new();
 
-        public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct) =>
-            Task.FromResult(_items.Concat(_pending).SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
+        public Task<Draft?> FindDraftAsync(Guid userId, Guid draftId, CancellationToken ct)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult(_items.Concat(_pending).SingleOrDefault(x => x.UserId == userId && x.Id == draftId));
+            }
+        }
 
-        public Task<Draft?> FindDraftByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
-            Task.FromResult(_items.Concat(_pending).SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+        public Task<Draft?> FindDraftByRequestAsync(Guid userId, Guid requestId, CancellationToken ct)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult(_items.Concat(_pending).SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+            }
+        }
 
-        public Task<int> CountDraftsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
-            Task.FromResult(_items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task<int> CountDraftsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult(_items.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+            }
+        }
 
         public Task AddDraftAsync(Draft draft, CancellationToken ct)
         {
-            _pending.Add(draft);
+            lock (_sync)
+            {
+                _pending.Add(draft);
+            }
             return Task.CompletedTask;
         }
 
-        public Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct) =>
-            Task.FromResult(_interactions.Concat(_pendingInteractions).SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+        public Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult(_interactions.Concat(_pendingInteractions).SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
+            }
+        }
 
-        public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
-            Task.FromResult(_interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult(_interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+            }
+        }
 
         public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct)
         {
-            _pendingInteractions.Add(interaction);
+            lock (_sync)
+            {
+                _pendingInteractions.Add(interaction);
+            }
             return Task.CompletedTask;
         }
 
         public Task SaveChangesAsync(CancellationToken ct)
         {
-            _items.AddRange(_pending);
-            _pending.Clear();
-            _interactions.AddRange(_pendingInteractions);
-            _pendingInteractions.Clear();
+            lock (_sync)
+            {
+                _items.AddRange(_pending);
+                _pending.Clear();
+                _interactions.AddRange(_pendingInteractions);
+                _pendingInteractions.Clear();
+            }
             return Task.CompletedTask;
         }
     }
