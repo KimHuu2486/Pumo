@@ -1,0 +1,164 @@
+// Purpose: Pin the public Pumi HTTP contract and persisted effects across AI provider changes.
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pumo.Pumi;
+using Xunit;
+
+namespace Pumo.Api.Tests;
+
+/// <summary>Real HTTP pipeline, Gemini parser and PostgreSQL. Only the outbound model transport is scripted.</summary>
+public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
+{
+    private const string Root = "/api/v1/pumi";
+    private const string Email = "pumi-baseline@example.com";
+    private const string Password = "PumoTest!2026";
+
+    private static void AssertFields(JsonElement payload, string expected) =>
+        Assert.Equal(expected.Split(' ').Order(), payload.EnumerateObject().Select(x => x.Name).Order());
+
+    private sealed class Model(params string[] replies) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("generativelanguage.googleapis.com", request.RequestUri!.Host);
+            Assert.InRange(Calls, 0, replies.Length - 1);
+            var text = replies[Calls++];
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    candidates = new[] { new { content = new { parts = new[] { new { text } } } } }
+                })
+            });
+        }
+    }
+
+    private static void ConfigureModel(IWebHostBuilder builder, Model model)
+    {
+        builder.UseSetting("Pumi:GeminiKey", "fixture-key");
+        builder.UseSetting("Pumi:GeminiModel", "fixture-model");
+        builder.ConfigureTestServices(collection => collection.AddHttpClient("GeminiRecognizer")
+            .ConfigurePrimaryHttpMessageHandler(() => model));
+    }
+
+    private async Task<Guid> PrepareAsync(HttpClient http)
+    {
+        await RegisterVerifiedUserAsync(Email, "Pumi Baseline", Password);
+        await LoginApiClientAsync(http, Email, Password);
+        var wallet = await SendJsonAsync(http, HttpMethod.Post, "/api/v1/ledger/source-wallets",
+            new { name = "Tiền mặt", openingBalanceVnd = 500_000 });
+        await AssertStateAsync(http, 0, 0, 0);
+        return wallet.GetProperty("id").GetGuid();
+    }
+
+    private async Task AssertStateAsync(HttpClient http, int drafts, int interactions, int entries)
+    {
+        Assert.Equal(drafts + interactions, await http.GetFromJsonAsync<int>($"{Root}/usage/today"));
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PumiDbContext>();
+        Assert.Equal(drafts, await db.Drafts.CountAsync());
+        Assert.Equal(interactions, await db.Interactions.CountAsync());
+        Assert.Equal(entries, await scope.ServiceProvider.GetRequiredService<Pumo.Ledger.LedgerDbContext>().Entries.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task Receipt_RejectionIsBillableAndReplayable_ButInfrastructureFailureCanRetry()
+    {
+        var model = new Model("""{"multipleReceipts":true}""", "malformed",
+            """{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"21/11/2026"}""");
+        await using var factory = CreateApiFactory(builder => ConfigureModel(builder, model));
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        var rejected = new { requestId = Guid.NewGuid(), mimeType = "image/jpeg", image = new byte[] { 255, 216, 255, 1 } };
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var response = await http.PostAsJsonAsync(path, rejected);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains("nhiều hóa đơn", problem.GetProperty("detail").GetString());
+            Assert.Equal(1, model.Calls);
+            await AssertStateAsync(http, 0, 1, 0);
+        }
+
+        var retry = rejected with { requestId = Guid.NewGuid() };
+        using var failed = await http.PostAsJsonAsync(path, retry);
+        Assert.Equal(HttpStatusCode.BadGateway, failed.StatusCode);
+        Assert.Equal(2, model.Calls);
+        await AssertStateAsync(http, 0, 1, 0);
+
+        var start = clock.GetUtcNow();
+        var draft = await SendJsonAsync(http, HttpMethod.Post, path, retry);
+        AssertFields(draft, "id amountVnd isExpense cancelled transactionId receiptDate merchant expiresAt note " +
+            "occurredDate sourceWalletId purposeWalletId goalId missingFields candidateSourceWallets candidatePurposeWallets candidateGoals");
+        Assert.Equal(42000, draft.GetProperty("amountVnd").GetInt64());
+        Assert.Equal("Quán A", draft.GetProperty("merchant").GetString());
+        Assert.Equal("2026-11-21", draft.GetProperty("receiptDate").GetString());
+        Assert.InRange(draft.GetProperty("expiresAt").GetDateTimeOffset(), start.AddHours(24), clock.GetUtcNow().AddHours(24));
+        var replay = await SendJsonAsync(http, HttpMethod.Post, path, retry);
+        Assert.Equal(draft.GetProperty("id").GetGuid(), replay.GetProperty("id").GetGuid());
+        Assert.Equal(3, model.Calls);
+        await AssertStateAsync(http, 1, 1, 0);
+    }
+
+    [PostgresFact]
+    public async Task TextAndAssistant_SurviveSwitchToLocal_WithoutSecondChargeOrDuplicateEntry()
+    {
+        var model = new Model("""{"amountVnd":50000,"isExpense":true}""",
+            """{"intent":"balance","sourceWalletHint":"Tiền mặt"}""");
+        await using var factory = CreateApiFactory(builder => ConfigureModel(builder, model));
+        using var http = factory.CreateClient();
+        var wallet = await PrepareAsync(http);
+        var text = new { requestId = Guid.NewGuid(), text = "Chi 50k ăn trưa" };
+        var draft = await SendJsonAsync(http, HttpMethod.Post, $"{Root}/drafts/text", text);
+        var id = draft.GetProperty("id").GetGuid();
+        Assert.Equal(50000, draft.GetProperty("amountVnd").GetInt64());
+        Assert.True(draft.GetProperty("isExpense").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, draft.GetProperty("expiresAt").ValueKind);
+        var query = new { requestId = Guid.NewGuid(), text = "Số dư ví Tiền mặt?" };
+        var answer = await SendJsonAsync(http, HttpMethod.Post, $"{Root}/assistant/query", query);
+        AssertFields(answer, "kind message usageToday draft clarify answer compare suggestion");
+        AssertFields(answer.GetProperty("answer"), "scopeLabel asOf startOn endOnInclusive totalIncomeVnd totalExpenseVnd " +
+            "unclassifiedExpenseVnd goalExpenseVnd hasUnknownData unknownReason wallets");
+        Assert.Equal("answer", answer.GetProperty("kind").GetString());
+        Assert.Equal(2, answer.GetProperty("usageToday").GetInt32());
+        Assert.Equal(500000, answer.GetProperty("answer").GetProperty("wallets")[0].GetProperty("balanceVnd").GetInt64());
+        Assert.Equal(2, model.Calls);
+        await AssertStateAsync(http, 1, 1, 0);
+
+        // Another API host serving the same database after a rollback, with no model configured.
+        await using var local = CreateApiFactory(builder => builder.UseSetting("Pumi:GeminiKey", ""));
+        using var client = local.CreateClient();
+        await LoginApiClientAsync(client, Email, Password);
+        var replay = await SendJsonAsync(client, HttpMethod.Post, $"{Root}/drafts/text", text);
+        Assert.Equal(id, replay.GetProperty("id").GetGuid());
+        var saved = await SendJsonAsync(client, HttpMethod.Post, $"{Root}/assistant/query", query);
+        Assert.True(JsonElement.DeepEquals(answer, saved));
+        await AssertStateAsync(client, 1, 1, 0);
+        var purpose = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/ledger/purpose-wallets", new { name = "Ăn uống" });
+        var confirmation = new
+        {
+            sourceWalletId = wallet,
+            purposeWalletId = purpose.GetProperty("id").GetGuid(),
+            isExpense = true,
+            amountVnd = 50000,
+            occurredAt = clock.GetUtcNow().AddMinutes(-1)
+        };
+        var path = $"{Root}/drafts/{id}/confirmation";
+        var confirmed = await SendJsonAsync(client, HttpMethod.Put, path, confirmation);
+        var repeated = await SendJsonAsync(client, HttpMethod.Put, path, confirmation);
+        Assert.Equal(confirmed.GetProperty("transactionId").GetGuid(), repeated.GetProperty("transactionId").GetGuid());
+        await AssertStateAsync(client, 1, 1, 1);
+        var wallets = await client.GetFromJsonAsync<Pumo.Ledger.WalletSummary[]>("/api/v1/ledger/source-wallets");
+        Assert.Equal(450_000, wallets!.Single(item => item.Id == wallet).BalanceVnd);
+    }
+}

@@ -52,12 +52,17 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     await expect(launcher).toBeVisible();
 
     await page.setViewportSize({ width: 390, height: 600 });
-    await expect(launcher).toBeVisible();
-    const box = (await launcher.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(390);
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(600);
+    // A visible launcher can still be moving while the resize handler snaps it into place.
+    await expect(
+      /** Checks all four bounds after the viewport changes. @returns Completion once the launcher is fully inside the viewport. */ async () => {
+        const box = await launcher.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(600);
+      },
+    ).toPass({ timeout: 2000 });
   });
 
   test('launcher opens for a synthetic zero-detail click', /** Exercises screen-reader activation without a pointer sequence. @param fixtures Playwright page fixture. @returns Completion after the panel opens. */ async ({
