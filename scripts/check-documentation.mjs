@@ -4,6 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 const excluded = new Set([
   'node_modules',
+  '.venv',
   '.tools',
   'build',
   'dist',
