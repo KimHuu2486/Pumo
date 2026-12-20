@@ -4,7 +4,7 @@
     <UserSecretsId>pumo-api-development</UserSecretsId>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;building-blocks/**;modules/**;shared/**;web/**;xepay/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;building-blocks/**;modules/**;shared/**;web/**;xepay/**;pumi-agent/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="building-blocks/Pumo.BuildingBlocks.Abstractions/Pumo.BuildingBlocks.Abstractions.csproj" />
