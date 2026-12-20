@@ -2,6 +2,7 @@
 
 - [Kiến trúc và vận hành Pumo](architecture-guide.md)
 - [Hợp đồng dữ liệu frontend và backend](api-contract-guide.md)
+- [Quyết định kiến trúc và hợp đồng nội bộ Pumi Agent v1](pumi-agent-contract.md)
 - [Tích hợp và kiểm thử Frontend API Mode](frontend-api-integration-guide.md)
 - [Quy trình Git](git-workflow.md)
 - [Commit convention](commit-convention.md)

@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../apps/Pumo.Api.csproj" />
+    <None Include="../../contracts/pumi-agent/v1/*.json" Link="pumi-agent/v1/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
