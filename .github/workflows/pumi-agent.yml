@@ -11,6 +11,7 @@ on:
       - 'apps/Program.cs'
       - 'apps/web/src/features/pumi/**'
       - 'tests/pumi-live/**'
+      - 'tests/pumi-eval/**'
       - 'playwright.pumi-live.config.ts'
       - 'apphost.cs'
       - '.env.example'
@@ -27,6 +28,7 @@ on:
       - 'apps/Program.cs'
       - 'apps/web/src/features/pumi/**'
       - 'tests/pumi-live/**'
+      - 'tests/pumi-eval/**'
       - 'playwright.pumi-live.config.ts'
       - 'apphost.cs'
       - '.env.example'
@@ -86,6 +88,10 @@ jobs:
           python -m pip install uv==0.11.29
           uv sync --directory apps/pumi-agent --locked
           dotnet build tests/pumi-live/Pumi.Live.csproj
+      - name: Compare both recognition adapters offline
+        run: |
+          dotnet build tests/pumi-eval/Eval.csproj
+          uv run --project apps/pumi-agent --frozen python tests/pumi-eval/run.py
       - name: Check real Pumi services with offline Gemini
         env:
           PUMO_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=pumo_test;Username=postgres;Password=pumo_ci_password
@@ -94,7 +100,9 @@ jobs:
         if: always()
         with:
           name: pumi-live-${{ github.sha }}
-          path: build/pumi-live/*.json
+          path: |
+            build/pumi-live/*.json
+            build/pumi-eval/*.json
           retention-days: 7
 
   deployment-checks:
