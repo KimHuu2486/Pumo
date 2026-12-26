@@ -99,6 +99,7 @@ test('Pumi live provider migration', /** Exercise one isolated deployment throug
       .getByRole('button', { name: 'Đóng', exact: true })
       .click();
     await expect(snap).toBeHidden();
+    await page.context().clearPermissions();
     await page.context().grantPermissions([]);
     await open.click();
     await expect(
