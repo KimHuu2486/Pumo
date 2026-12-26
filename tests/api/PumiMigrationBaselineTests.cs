@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Pumo.Api.Tests;
 
-/// <summary>Real HTTP pipeline, Gemini parser and PostgreSQL. Only the outbound model transport is scripted.</summary>
+/// <summary>Real HTTP pipeline, provider adapters and PostgreSQL. Only outbound HTTP is scripted.</summary>
 public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
 {
     private const string Root = "/api/v1/pumi";
@@ -23,14 +23,23 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
 
     private sealed class Model(params string[] replies) : HttpMessageHandler
     {
+        public bool Agent { get; init; }
         public int Calls { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal(HttpMethod.Post, request.Method);
-            Assert.Equal("generativelanguage.googleapis.com", request.RequestUri!.Host);
+            Assert.Equal(Agent ? "agent.test" : "generativelanguage.googleapis.com", request.RequestUri!.Host);
             Assert.InRange(Calls, 0, replies.Length - 1);
             var text = replies[Calls++];
+            if (Agent)
+            {
+                var status = text.Contains("MULTIPLE_RECEIPTS") ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK;
+                return Task.FromResult(new HttpResponseMessage(status)
+                {
+                    Content = new StringContent(text, System.Text.Encoding.UTF8, "application/json")
+                });
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new
@@ -41,8 +50,20 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
         }
     }
 
-    private static void ConfigureModel(IWebHostBuilder builder, Model model)
+    private static void ConfigureModel(IWebHostBuilder builder, Model model, bool textOnly = false)
     {
+        if (model.Agent)
+        {
+            builder.UseSetting("Pumi:GeminiKey", "");
+            builder.UseSetting("Pumi:Agent:BaseUrl", "https://agent.test");
+            builder.UseSetting("Pumi:Agent:ServiceToken", "test-only");
+            builder.UseSetting("Pumi:Agent:Receipt", (!textOnly).ToString());
+            builder.UseSetting("Pumi:Agent:Text", "true");
+            builder.UseSetting("Pumi:Agent:Interpret", (!textOnly).ToString());
+            builder.ConfigureTestServices(collection => collection.AddHttpClient("PythonAgentClient")
+                .ConfigurePrimaryHttpMessageHandler(() => model));
+            return;
+        }
         builder.UseSetting("Pumi:GeminiKey", "fixture-key");
         builder.UseSetting("Pumi:GeminiModel", "fixture-model");
         builder.ConfigureTestServices(collection => collection.AddHttpClient("GeminiRecognizer")
@@ -72,8 +93,40 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
     [PostgresFact]
     public async Task Receipt_RejectionIsBillableAndReplayable_ButInfrastructureFailureCanRetry()
     {
-        var model = new Model("""{"multipleReceipts":true}""", "malformed",
-            """{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"21/11/2026"}""");
+        await CheckReceiptAsync(new Model("""{"multipleReceipts":true}""", "malformed",
+            """{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"21/11/2026"}"""));
+    }
+
+    [PostgresFact]
+    public async Task TextOnlyAgent_LeavesLocalChatAndDisabledReceiptUntouched()
+    {
+        var agent = new Model("""{"amountVnd":42000,"isExpense":true}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder => ConfigureModel(builder, agent, textOnly: true));
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        var chat = await SendJsonAsync(http, HttpMethod.Post, $"{Root}/assistant/query",
+            new { requestId = Guid.NewGuid(), text = "Chi 50k ăn trưa" });
+        Assert.Equal(50000, chat.GetProperty("draft").GetProperty("amountVnd").GetInt64());
+        using var receipt = await http.PostAsJsonAsync($"{Root}/drafts/receipt",
+            new { requestId = Guid.NewGuid(), mimeType = "image/jpeg", image = new byte[] { 255, 216, 255, 1 } });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, receipt.StatusCode);
+        Assert.Equal(0, agent.Calls);
+        var draft = await SendJsonAsync(http, HttpMethod.Post, $"{Root}/drafts/text",
+            new { requestId = Guid.NewGuid(), text = "Chi 42k" });
+        Assert.Equal(42000, draft.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(1, agent.Calls);
+        await AssertStateAsync(http, 2, 0, 0);
+    }
+
+    [PostgresFact]
+    public async Task AgentReceipt_PreservesRefusalReplayAndTechnicalRetry()
+    {
+        await CheckReceiptAsync(new Model("""{"code":"MULTIPLE_RECEIPTS"}""", "malformed",
+            """{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true });
+    }
+
+    private async Task CheckReceiptAsync(Model model)
+    {
         await using var factory = CreateApiFactory(builder => ConfigureModel(builder, model));
         using var http = factory.CreateClient();
         await PrepareAsync(http);
@@ -113,8 +166,20 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
     [PostgresFact]
     public async Task TextAndAssistant_SurviveSwitchToLocal_WithoutSecondChargeOrDuplicateEntry()
     {
-        var model = new Model("""{"amountVnd":50000,"isExpense":true}""",
-            """{"intent":"balance","sourceWalletHint":"Tiền mặt"}""");
+        await CheckRollbackAsync(new Model("""{"amountVnd":50000,"isExpense":true}""",
+            """{"intent":"balance","sourceWalletHint":"Tiền mặt"}"""));
+    }
+
+    [PostgresFact]
+    public async Task AgentTextAndAssistant_PreserveReplayAndConfirmationAfterRollback()
+    {
+        await CheckRollbackAsync(new Model("""{"amountVnd":50000,"isExpense":true}""",
+            JsonSerializer.Serialize(new PumiAiIntentResult("balance", SourceWalletHint: "Tiền mặt"),
+                JsonSerializerOptions.Web)) { Agent = true });
+    }
+
+    private async Task CheckRollbackAsync(Model model)
+    {
         await using var factory = CreateApiFactory(builder => ConfigureModel(builder, model));
         using var http = factory.CreateClient();
         var wallet = await PrepareAsync(http);

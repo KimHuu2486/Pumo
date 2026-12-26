@@ -1,8 +1,22 @@
 # Pumi Agent · Khởi chạy server nội bộ
 
-FastAPI và LangGraph chạy độc lập. Pumo API vẫn gọi adapter hiện tại. Không cần khởi động server này để chạy web, xác nhận nháp hay sử dụng Pumi trong .NET.
+FastAPI và LangGraph chạy độc lập. Mặc định Pumo API dùng các adapter .NET hiện tại. Không cần khởi động Agent để chạy web, xác nhận nháp hay sử dụng Pumi với cấu hình mặc định.
 
-**Phạm vi PR 05.** Agent nhận diện văn bản và hóa đơn qua Gemini khi có cấu hình và yêu cầu hợp lệ. Chưa chuyển lưu lượng từ .NET. Agent không kết nối database.
+## Chọn provider trong Pumo API
+
+Từ PR 06, [adapter .NET](../modules/Pumi/Pumi.Infrastructure/PythonAgentClient.cs) có thể chuyển riêng từng thao tác sang Agent. Ba cờ đều mặc định là `false`. Pumo API đọc cấu hình lúc khởi động.
+
+| Biến môi trường của Pumo API | Khi bật                                |
+| ---------------------------- | -------------------------------------- |
+| `Pumi__Agent__Interpret`     | Phân tích yêu cầu chat                 |
+| `Pumi__Agent__Text`          | Nhận diện nháp văn bản qua drafts/text |
+| `Pumi__Agent__Receipt`       | Nhận diện ảnh hóa đơn                  |
+
+Khi bật ít nhất một cờ, đặt `Pumi__Agent__BaseUrl` thành địa chỉ gốc của Agent, ví dụ `http://127.0.0.1:8000` trên cùng máy. Dùng HTTPS ngoài loopback. Cấp `Pumi__Agent__ServiceToken` và `PUMI_SERVICE_TOKEN` cùng giá trị qua kho bí mật. Cấu hình thiếu hoặc không hợp lệ sẽ dừng khởi động API. Khóa Gemini của Python chỉ cấp cho Agent.
+
+`Pumi__Agent__BudgetMs` mặc định 4.500 ms, nhận giá trị từ 1 đến 4.999 ms. Adapter trừ thời gian đã qua từ đầu request khi có Activity của ASP.NET Core. Phần dự phòng 500 ms là giá trị ban đầu để thử nghiệm, cần đo lại theo NFR-02. Khi hết hạn hoặc mất kết nối, adapter không thử lại hay đổi provider trong cùng yêu cầu.
+
+Để quay lại, tắt cờ tương ứng và khởi động lại Pumo API. Giữ khóa và model Gemini .NET nếu cần quay về Gemini. Khi không có khóa .NET, các thao tác đã tắt dùng chat và phân tích văn bản cục bộ, OCR đã tắt trả 503. Bản nháp, hạn mức và xác nhận giao dịch vẫn do .NET quản lý.
 
 ## Chạy cục bộ
 
