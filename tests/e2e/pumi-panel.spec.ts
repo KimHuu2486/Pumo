@@ -121,12 +121,13 @@ test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2
 
 /** Create a receipt draft from the bundled sample inside the given conversation, cancel it and check the card. @param scope Conversation container. @returns Completion after assertions. */
 async function cancelSampleDraft(scope: Locator): Promise<void> {
+  const chooser = scope.page().waitForEvent('filechooser');
   await scope
     .getByRole('button', { name: 'Tải ảnh hóa đơn', exact: true })
     .click();
-  await scope
-    .getByLabel('Chọn ảnh hóa đơn')
-    .setInputFiles('apps/web/src/assets/receipts/meal-sample.png');
+  await (
+    await chooser
+  ).setFiles('apps/web/src/assets/receipts/meal-sample.png');
   await scope
     .getByRole('button', { name: 'Nhận diện mẫu', exact: true })
     .click();
