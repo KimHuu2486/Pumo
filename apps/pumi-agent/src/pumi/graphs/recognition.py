@@ -9,7 +9,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from pumi.providers.gemini import Gemini
-from pumi.schemas import InterpretRequest, TextRequest, TextResult
+from pumi.schemas import InterpretRequest, ReceiptRequest, TextRequest, TextResult
 
 
 class Operation(StrEnum):
@@ -47,14 +47,6 @@ def select_operation(state: RecognitionState) -> str:
     return END if "error" in state else state["operation"].value
 
 
-def unavailable(_state: RecognitionState) -> dict[str, str]:
-    """Reject _state until the corresponding provider adapter is implemented.
-
-    Returns: A technical failure that cannot be mistaken for a billable refusal.
-    """
-    return {"error": "MODEL_UNAVAILABLE"}
-
-
 def build_graph(provider: Gemini) -> CompiledStateGraph:
     """Build v1 branches with a shared provider, without a checkpointer or retries.
 
@@ -75,12 +67,19 @@ def build_graph(provider: Gemini) -> CompiledStateGraph:
         """
         return {"result": await provider.recognize_text(runtime.context)}
 
-    graph = StateGraph(RecognitionState, context_schema=TextRequest)
+    async def recognize_receipt(state: RecognitionState, runtime: Runtime[ReceiptRequest]) -> dict:
+        """Read the image from runtime without placing it in graph state.
+
+        Returns: The normalized receipt for this invocation.
+        """
+        return {"result": await provider.recognize_receipt(runtime.context)}
+
+    graph = StateGraph(RecognitionState)
     graph.add_node("check_deadline", check_deadline)
     graph.add_edge(START, "check_deadline")
     graph.add_node(Operation.INTERPRET.value, interpret)
     graph.add_node(Operation.TEXT.value, recognize_text)
-    graph.add_node(Operation.RECEIPT.value, unavailable)
+    graph.add_node(Operation.RECEIPT.value, recognize_receipt)
     for operation in Operation:
         graph.add_edge(operation.value, END)
     graph.add_conditional_edges("check_deadline", select_operation)

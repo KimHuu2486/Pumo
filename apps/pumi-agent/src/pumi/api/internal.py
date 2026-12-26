@@ -9,16 +9,27 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from langsmith import tracing_context
 from pydantic import ValidationError
+from starlette.requests import ClientDisconnect
 
 from pumi.graphs.recognition import Operation
 from pumi.providers.gemini import ProviderError
-from pumi.schemas import InterpretRequest, TextRequest
+from pumi.schemas import InterpretRequest, ReceiptRequest, TextRequest
 from pumi.settings import Settings
 
 router = APIRouter(prefix="/internal/v1")
 TRACE = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 OPERATION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 MAX_RUNTIME_MS = 5000
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+SIGNATURES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff"}
+ERROR_STATUS = {
+    "INVALID_REQUEST": 400,
+    "IMAGE_TOO_LARGE": 413,
+    "INVALID_IMAGE": 415,
+    "MULTIPLE_RECEIPTS": 422,
+    "UNREADABLE_RECEIPT": 422,
+    "DEADLINE_EXCEEDED": 504,
+}
 
 
 def single_header(request: Request, name: str) -> str:
@@ -66,18 +77,48 @@ def read_deadline(request: Request) -> int | None:
     return int(deadline)
 
 
-async def run_text(request: Request, operation: Operation, deadline: int) -> dict:
+async def read_receipt(request: Request, mime: str) -> ReceiptRequest | str:
+    """Bound the request stream and match the declared mime to the .NET signature.
+
+    Returns: A verified image or a v1 input error code.
+    """
+    signature = SIGNATURES.get(mime)
+    if not signature:
+        return "INVALID_IMAGE"
+    if "content-length" in request.headers:
+        length = single_header(request, "content-length")
+        if not re.fullmatch(r"[0-9]{1,19}", length):
+            return "INVALID_REQUEST"
+        if int(length) > MAX_IMAGE_BYTES:
+            return "IMAGE_TOO_LARGE"
+    image = bytearray()
+    async for chunk in request.stream():
+        if len(image) + len(chunk) > MAX_IMAGE_BYTES:
+            return "IMAGE_TOO_LARGE"
+        image.extend(chunk)
+    if not image.startswith(signature):
+        return "INVALID_IMAGE"
+    return ReceiptRequest(mime=mime, image=bytes(image))
+
+
+async def run_recognition(request: Request, operation: Operation, deadline: int) -> dict:
     """Validate request for operation and cancel recognition on disconnect or deadline.
 
     Returns: The result of one invocation or a v1 input error.
     """
-    if single_header(request, "content-type").split(";")[0].strip().lower() != "application/json":
-        return {"error": "INVALID_REQUEST"}
-    schema = InterpretRequest if operation == Operation.INTERPRET else TextRequest
-    try:
-        payload = schema.model_validate_json(await request.body())
-    except ValidationError:
-        return {"error": "INVALID_REQUEST"}
+    mime = single_header(request, "content-type").split(";")[0].strip().lower()
+    if operation == Operation.RECEIPT:
+        payload = await read_receipt(request, mime)
+        if isinstance(payload, str):
+            return {"error": payload}
+    else:
+        if mime != "application/json":
+            return {"error": "INVALID_REQUEST"}
+        schema = InterpretRequest if operation == Operation.INTERPRET else TextRequest
+        try:
+            payload = schema.model_validate_json(await request.body())
+        except ValidationError:
+            return {"error": "INVALID_REQUEST"}
 
     state = {"operation": operation, "deadline_ms": deadline}
     # The body has been consumed. The next ASGI receive waits for client disconnect.
@@ -115,20 +156,15 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
     try:
         with tracing_context(enabled=False):
             async with asyncio.timeout(remaining / 1000):
-                if operation == Operation.RECEIPT:
-                    result = await request.app.state.graph.ainvoke(
-                        {"operation": operation, "deadline_ms": now + remaining}
-                    )
-                else:
-                    result = await run_text(request, operation, now + remaining)
-    except TimeoutError:
+                result = await run_recognition(request, operation, now + remaining)
+    except (TimeoutError, ClientDisconnect):
         return JSONResponse({"code": "DEADLINE_EXCEEDED"}, 504)
     except ProviderError as error:
         result = {"error": str(error)}
     if "result" in result:
         return JSONResponse(result["result"].model_dump(mode="json"))
     code = result["error"]
-    status = {"INVALID_REQUEST": 400, "DEADLINE_EXCEEDED": 504}.get(code, 502)
+    status = ERROR_STATUS.get(code, 502)
     return JSONResponse({"code": code}, status)
 
 

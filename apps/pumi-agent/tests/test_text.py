@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
-from conftest import CASES, SPEC, TOKEN, headers
+from conftest import CASES, SPEC, TOKEN, candidate, headers
 from starlette.requests import Request
 
 from pumi.api.internal import dispatch
@@ -117,15 +117,6 @@ def test_parallel_requests_keep_separate_context(client, gemini):
     assert expense.result().json() == {"amountVnd": 10000, "isExpense": True}
     assert income.result().json() == {"amountVnd": 20000, "isExpense": False}
     assert gemini.await_count == 2
-
-
-def candidate(raw):
-    """Wrap raw model data in a Gemini response with a trailing thought.
-
-    Returns: A synthetic HTTP response.
-    """
-    parts = [{"text": "ignored"}, {"text": json.dumps(raw)}, {"thought": True, "text": "hidden"}]
-    return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]})
 
 
 @pytest.mark.parametrize(

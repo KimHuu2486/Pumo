@@ -2,7 +2,7 @@
 
 FastAPI và LangGraph chạy độc lập. Pumo API vẫn gọi adapter hiện tại. Không cần khởi động server này để chạy web, xác nhận nháp hay sử dụng Pumi trong .NET.
 
-**Phạm vi PR 04.** Hai đường văn bản đã gọi Gemini trực tiếp nếu có cấu hình và yêu cầu hợp lệ. Chưa chuyển lưu lượng từ .NET. Nhánh hóa đơn vẫn trả 502 MODEL_UNAVAILABLE cho đến PR 05. Agent không kết nối database.
+**Phạm vi PR 05.** Agent nhận diện văn bản và hóa đơn qua Gemini khi có cấu hình và yêu cầu hợp lệ. Chưa chuyển lưu lượng từ .NET. Agent không kết nối database.
 
 ## Chạy cục bộ
 
@@ -14,7 +14,7 @@ uv sync --locked
 uv run --frozen uvicorn pumi.main:app --app-dir src --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Các biến môi trường được đọc một lần khi khởi động. Dùng ba giá trị giả trong một shell riêng để thử health check. Không gửi câu hỏi thật khi thử cấu hình giả vì các POST văn bản có thể gửi dữ liệu tới Google. Dùng pytest bên dưới để kiểm tra luồng nhận diện ngoại tuyến. Không đưa khóa thật vào câu lệnh, file theo dõi bằng Git hoặc log.
+Các biến môi trường được đọc một lần khi khởi động. Dùng ba giá trị giả trong một shell riêng để thử health check. Không gửi câu hỏi hoặc ảnh thật khi thử cấu hình giả vì cả ba POST có thể gửi dữ liệu tới Google. Dùng pytest bên dưới để kiểm tra luồng nhận diện ngoại tuyến. Không đưa khóa thật vào câu lệnh, file theo dõi bằng Git hoặc log.
 
 ```powershell
 $env:PUMI_SERVICE_TOKEN = [guid]::NewGuid().ToString('N')
@@ -42,7 +42,7 @@ Invoke-WebRequest http://127.0.0.1:8000/health/ready -SkipHttpErrorCheck
 | GET /health/ready                   | 200 nếu đã biên dịch graph và có đủ ba biến, 503 nếu thiếu. Không xác minh khóa với Gemini và không chứng minh nhận diện đã hoạt động |
 | POST /internal/v1/interpret         | Phân loại yêu cầu chat                                                                                                                |
 | POST /internal/v1/recognize/text    | Nhận diện nháp văn bản                                                                                                                |
-| POST /internal/v1/recognize/receipt | Chưa có OCR, trả lỗi kỹ thuật 502                                                                                                     |
+| POST /internal/v1/recognize/receipt | Nhận diện một hóa đơn từ ảnh PNG hoặc JPEG                                                                                            |
 
 Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Giới hạn xử lý trong server là thời gian còn lại hoặc 5 giây nếu thời gian còn lại lớn hơn. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
 
@@ -54,6 +54,14 @@ Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu c
 - `recognize/text` chỉ nhận text, trả amountVnd và isExpense. Giữ null khi chưa biết số tiền hoặc chiều giao dịch. Giá trị false là khoản thu.
 - Một lần gọi Gemini cho mỗi yêu cầu hợp lệ còn thời gian. Không tự thử lại POST. Lỗi đầu vào trả 400 INVALID_REQUEST trước khi gọi. Lỗi kết nối hoặc HTTP không thành công trả 502 MODEL_UNAVAILABLE. Phản hồi model sai cấu trúc trả 502 INVALID_MODEL_OUTPUT. Lỗi thời hạn trả 504 DEADLINE_EXCEEDED. Kết nối đầu vào bị ngắt trong khi chờ sẽ hủy tác vụ gọi model.
 - [Bộ mẫu v1](../../contracts/pumi-agent/v1/fixtures.json) mô tả dữ liệu trên đường truyền. [Các ca văn bản](tests/test_text.py) dùng transport giả lập, kiểm tra prompt, số lần gọi, trường tiền, giới hạn UTF-16, ngày và cách xử lý lỗi. Chất lượng nhận diện với Gemini thật và độ trễ NFR-02 cần đánh giá riêng ở PR 09.
+
+## Nhận diện hóa đơn
+
+Gửi trực tiếp byte ảnh với `Content-Type` là `image/png` hoặc `image/jpeg`. Agent kiểm tra chữ ký như Pumo API và đếm byte trong lúc đọc, kể cả khi thiếu `Content-Length`. Ảnh vượt 5.242.880 byte trả 413 IMAGE_TOO_LARGE. MIME hoặc chữ ký sai trả 415 INVALID_IMAGE. Cả hai trường hợp đều dừng trước khi gọi Gemini.
+
+Ảnh nhiều hóa đơn trả 422 MULTIPLE_RECEIPTS. Ảnh không đọc được trả 422 UNREADABLE_RECEIPT. Khi nhận diện được một phần, Agent trả 200 với amountVnd, isExpense, date và merchant. Số tiền ngoài miền chuyển thành null để .NET yêu cầu bổ sung. Lỗi kỹ thuật và thời hạn dùng cùng quy tắc với văn bản.
+
+[Kiểm thử OCR](tests/test_receipt.py) dùng ảnh tổng hợp và giả lập phản hồi Gemini để kiểm tra byte gửi đi và cách xử lý kết quả. Đánh giá độ chính xác của model thật thuộc PR 09.
 
 ## Docker và kiểm thử
 

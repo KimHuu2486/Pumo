@@ -1,4 +1,4 @@
-"""Strict v1 inputs and normalized Gemini outputs for Pumi's two text ports."""
+"""Strict v1 inputs and normalized Gemini outputs for Pumi's recognition ports."""
 
 import re
 from datetime import date
@@ -94,8 +94,26 @@ class TextResult(BaseModel):
         return value if value is not None and 0 < value <= MAX_VND else None
 
 
-class RawTransaction(TextResult):
-    """Validate the additional provider fields before selecting the two text outputs."""
+class ReceiptRequest(BaseModel):
+    """Carry the verified image only in the invocation context."""
+
+    mime: str
+    image: bytes = Field(repr=False)
+
+
+class ReceiptResult(TextResult):
+    """Expose only the four receipt fields defined by v1."""
+
+    date: str | None
+    merchant: str | None
+
+
+class RawTransaction(BaseModel):
+    """Preserve out-of-range amounts until the receipt refusal decision."""
+
+    model_config = ConfigDict(strict=True)
+    amountVnd: int | None = None
+    isExpense: bool | None = None
 
     date: str | None = None
     merchant: str | None = None
