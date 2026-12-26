@@ -37,6 +37,10 @@ on:
       - '.github/workflows/pumi-agent.yml'
   workflow_dispatch:
     inputs:
+      deploy_staging:
+        description: 'Publish and trigger the private Render staging Agent only (main)'
+        type: boolean
+        default: false
       publish_image:
         description: 'Publish the Agent image to GHCR from main without changing API traffic'
         type: boolean
@@ -92,6 +96,8 @@ jobs:
         run: |
           dotnet build tests/pumi-eval/Eval.csproj
           uv run --project apps/pumi-agent --frozen python tests/pumi-eval/run.py
+      - name: Verify private TLS trust and hostname validation
+        run: uv run --project apps/pumi-agent --frozen python tests/pumi-eval/check_tls.py
       - name: Check real Pumi services with offline Gemini
         env:
           PUMO_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=pumo_test;Username=postgres;Password=pumo_ci_password
@@ -165,8 +171,29 @@ jobs:
               raise RuntimeError("Missing configuration must prevent readiness")
           PY
 
+      - name: Smoke test staging TLS without external traffic
+        run: |
+          set -euo pipefail
+          certs=$(mktemp -d)
+          trap 'if [ -n "${cid:-}" ]; then docker stop "$cid"; fi; rm -rf "$certs"' EXIT
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=agent.test \
+            -addext subjectAltName=DNS:agent.test -keyout "$certs/server.key" -out "$certs/server.pem"
+          cp "$certs/server.pem" "$certs/ca.pem"
+          chmod 755 "$certs"
+          chmod 644 "$certs"/*
+          cid=$(docker run -d --rm --network none -v "$certs:/etc/secrets:ro" \
+            -e PUMI_TLS_HOST=agent.test -e PUMI_SERVICE_TOKEN=fixture \
+            -e PUMI_GEMINI_KEY=fixture -e PUMI_GEMINI_MODEL=fixture pumi-agent:ci)
+          for attempt in {1..30}; do
+            if docker exec "$cid" /service/.venv/bin/python -c 'from pumi.staging import probe; probe()'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+
   publish-agent:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_image && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && (inputs.publish_image || inputs.deploy_staging) && github.ref == 'refs/heads/main'
     needs: [agent, deployment-checks, pumi-live]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -185,3 +212,28 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pumi-agent:${GITHUB_SHA}"
           docker build --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" -t "$image" apps/pumi-agent
           docker push "$image"
+
+  deploy-agent-staging:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging && github.ref == 'refs/heads/main'
+    needs: publish-agent
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Request private Agent deployment without switching API traffic
+        env:
+          HOOK: ${{ secrets.PUMI_RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [[ "$HOOK" != https://api.render.com/deploy/srv-* || "$HOOK" == *imgURL=* ]]; then
+            echo "::error::Configure the dedicated PUMI_RENDER_DEPLOY_HOOK_URL in staging"
+            exit 1
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pumi-agent:${GITHUB_SHA}"
+          encoded=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$image")
+          separator='?'
+          if [[ "$HOOK" == *'?'* ]]; then separator='&'; fi
+          status=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -X POST "${HOOK}${separator}imgURL=${encoded}")
+          [[ "$status" == 2?? ]] || { echo "::error::Render HTTP $status"; exit 1; }
+          echo "Render accepted $image. Verify the live revision and private readiness before routing traffic." >> "$GITHUB_STEP_SUMMARY"

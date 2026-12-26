@@ -1,4 +1,5 @@
 // Purpose: Configure opt-in recognition ports and isolate the internal service credential.
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Pumo.Pumi;
@@ -16,6 +17,8 @@ public sealed class PythonAgentOptions
     public string? BaseUrl { get; init; }
     /// <summary>Service credential from the deployment secret store.</summary>
     public string? ServiceToken { get; init; }
+    /// <summary>Optional PEM root bundle for the private Agent only. Hostname validation remains enabled.</summary>
+    public string? TrustedCaFile { get; init; }
     /// <summary>Time left for recognition from request start, reserving 500 ms by default.</summary>
     public int BudgetMs { get; init; } = 4500;
 
@@ -30,6 +33,25 @@ public sealed class PythonAgentOptions
             throw new InvalidOperationException("Invalid Pumi:Agent BaseUrl, ServiceToken or BudgetMs.");
         }
 
+        X509ChainPolicy? policy = null;
+        if (!string.IsNullOrWhiteSpace(TrustedCaFile))
+        {
+            if (origin.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("Pumi private CA requires HTTPS.");
+            // Private CA has no public CRL. Use short-lived leaves and rotate the bundle on revocation.
+            policy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true
+            };
+            policy.ApplicationPolicy.Add(new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.1"));
+            var roots = policy.CustomTrustStore;
+            roots.ImportFromPemFile(TrustedCaFile);
+            if (roots.Count == 0)
+                throw new InvalidOperationException("Empty Pumi private CA bundle.");
+        }
+
         services.AddSingleton(this);
         services.AddHttpClient<PythonAgentClient>(client =>
         {
@@ -41,7 +63,8 @@ public sealed class PythonAgentOptions
             AllowAutoRedirect = false,
             UseCookies = false,
             UseProxy = false,
-            ActivityHeadersPropagator = null
+            ActivityHeadersPropagator = null,
+            SslOptions = { CertificateChainPolicy = policy?.Clone() }
         }).RemoveAllLoggers();
 
         if (Interpret)

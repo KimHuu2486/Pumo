@@ -120,3 +120,5 @@ python -B scripts/pumi-test/check_deployment.py
 1. Sau khi merge, chọn **Pumi Agent checks → Run workflow** trên `main` và bật `publish_image` nếu cần đẩy image `ghcr.io/<owner>/pumi-agent:<commit-sha>`. Chạy PR hoặc push thông thường chỉ kiểm tra. Workflow không thay đổi lưu lượng API.
 2. Chạy image trên mạng riêng, lắng nghe cổng 8000 trong container. Chỉ cho phép API và health probe truy cập, dùng TLS nội bộ giữa các máy. Cho phép Agent gọi Gemini qua HTTPS. Không cấp kết nối PostgreSQL, khóa đăng nhập hoặc biến môi trường của web cho Agent.
 3. Cấp ba biến của Agent qua kho bí mật. Kiểm tra liveness và readiness với các cờ API đang tắt. Cấu hình URL và token phía API, thử từng cờ trên staging theo [kế hoạch](../../docs/guides/pumi-python-migration-plan.md). Giữ provider .NET sẵn sàng để quay lại.
+
+Xem [hướng dẫn staging](../../docs/guides/pumi-agent-staging.md) để cấu hình TLS, deploy riêng và diễn tập rollback.

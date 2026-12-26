@@ -26,7 +26,19 @@ def run():
     parser.add_argument(
         "--real", action="store_true", help="Allow up to 120 paid Gemini requests"
     )
-    real = parser.parse_args().real
+    parser.add_argument(
+        "--tls-dir", type=Path, help="Folder with ca.pem, server.pem and server.key"
+    )
+    args = parser.parse_args()
+    real = args.real
+    os.environ.pop("PUMI_EVAL_CA", None)
+    tls = {}
+    if args.tls_dir:
+        os.environ["PUMI_EVAL_CA"] = str(args.tls_dir / "ca.pem")
+        tls = {
+            "ssl_certfile": str(args.tls_dir / "server.pem"),
+            "ssl_keyfile": str(args.tls_dir / "server.key"),
+        }
     if real and (
         not os.getenv("PUMI_GEMINI_KEY", "").strip()
         or not re.fullmatch(
@@ -46,7 +58,7 @@ def run():
 
     mode = "real" if real else "offline"
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    config = uvicorn.Config(app, access_log=False, log_level="warning")
+    config = uvicorn.Config(app, access_log=False, log_level="warning", **tls)
     server = uvicorn.Server(config)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -104,6 +116,7 @@ def run():
                 Path("apps/modules/Pumi/Pumi.Infrastructure/GeminiRecognizer.cs"),
             )
         },
+        "tls": bool(tls),
         "concurrency": 1,
         "adapterChecksPassed": passed,
         "groups": groups,
