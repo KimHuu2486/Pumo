@@ -78,16 +78,24 @@ public sealed class LocalHeuristicTextRecognizer : IPumiTextRecognizer
 /// <summary>DI registration entry point for the Pumi bounded context.</summary>
 public static class PumiModule
 {
-    /// <summary>Registers Pumi persistence, NLP/Gemini adapters and application services.</summary>
-    public static IServiceCollection AddPumiModule(this IServiceCollection services, string? geminiKey = null, string? model = null)
+    /// <summary>Choose the recognition adapter independently for each port at startup.</summary>
+    public static IServiceCollection AddPumiModule(this IServiceCollection services, string? geminiKey = null,
+        string? model = null, PythonAgentOptions? agent = null)
     {
         services.AddModuleDbContext<PumiDbContext>("pumi");
         services.AddScoped<IDraftStore, EfDraftStore>();
+        agent ??= new PythonAgentOptions();
+        if (agent.Text || agent.Interpret || agent.Receipt)
+        {
+            agent.Register(services);
+        }
+
         if (string.IsNullOrWhiteSpace(geminiKey))
         {
-            services.AddSingleton<IPumiTextRecognizer, LocalHeuristicTextRecognizer>();
+            if (!agent.Text)
+                services.AddSingleton<IPumiTextRecognizer, LocalHeuristicTextRecognizer>();
         }
-        else
+        else if (!agent.Text || !agent.Interpret || !agent.Receipt)
         {
             if (string.IsNullOrWhiteSpace(model))
             {
@@ -110,14 +118,26 @@ public static class PumiModule
                 // Non-idempotent billable AI POST: fail fast and let the caller retry with the same requestId.
                 options.Retry.ShouldHandle = _ => ValueTask.FromResult(false);
             });
-            services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
-            services.AddScoped<IReceiptRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
-            services.AddScoped<IPumiAssistantAi>(sp => sp.GetRequiredService<GeminiRecognizer>());
+            if (!agent.Text)
+                services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
+            if (!agent.Receipt)
+                services.AddScoped<IReceiptRecognizer>(sp => sp.GetRequiredService<GeminiRecognizer>());
+            if (!agent.Interpret)
+                services.AddScoped<IPumiAssistantAi>(sp => sp.GetRequiredService<GeminiRecognizer>());
         }
 
         services.AddScoped<DraftService>();
         services.AddScoped<DraftWorkflow>();
-        services.AddScoped<PumiAssistantService>();
+        if (string.IsNullOrWhiteSpace(geminiKey) && agent.Text && !agent.Interpret)
+        {
+            // Local chat also parses transactions. Enabling only drafts/text must not send chat to Python.
+            services.AddScoped(sp => ActivatorUtilities.CreateInstance<PumiAssistantService>(
+                sp, new LocalHeuristicTextRecognizer()));
+        }
+        else
+        {
+            services.AddScoped<PumiAssistantService>();
+        }
         return services;
     }
 }

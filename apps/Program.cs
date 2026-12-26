@@ -131,7 +131,10 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddLedgerModule();
     builder.Services.AddRecurringModule();
     builder.Services.AddPlanningModule();
-    builder.Services.AddPumiModule(builder.Configuration["Pumi:GeminiKey"], builder.Configuration["Pumi:GeminiModel"]);
+    builder.Services.AddPumiModule(
+        builder.Configuration["Pumi:GeminiKey"],
+        builder.Configuration["Pumi:GeminiModel"],
+        builder.Configuration.GetSection("Pumi:Agent").Get<PythonAgentOptions>());
     builder.Services.AddSingleton<IOtpEmailSender, BrevoOtpEmailSender>();
     builder.Services.AddIdentityModule();
 
