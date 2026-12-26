@@ -2,66 +2,13 @@
 
 import asyncio
 import base64
-import json
-import socket
-from pathlib import Path
-from time import time_ns
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
+from conftest import CASES, PATHS, SPEC, headers
 from fastapi.testclient import TestClient
 
 from pumi.main import create_app
-
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts/pumi-agent/v1"
-SPEC = json.loads((CONTRACT / "openapi.json").read_text(encoding="utf-8"))
-CASES = json.loads((CONTRACT / "fixtures.json").read_text(encoding="utf-8"))
-PATHS = list(SPEC["paths"])
-TOKEN = "local-test-token"
-
-
-@pytest.fixture(autouse=True)
-def environment(monkeypatch):
-    """Supply synthetic configuration via monkeypatch and disallow network calls.
-
-    Returns: None.
-    """
-    monkeypatch.setenv("PUMI_SERVICE_TOKEN", TOKEN)
-    monkeypatch.setenv("PUMI_GEMINI_KEY", "local-test-key")
-    monkeypatch.setenv("PUMI_GEMINI_MODEL", "local-test-model")
-    monkeypatch.setattr(socket, "create_connection", deny_network)
-
-
-def deny_network(*args, **kwargs):
-    """Reject external connections with any args or kwargs.
-
-    Returns: Never.
-    """
-    pytest.fail("Unexpected network connection")
-
-
-@pytest.fixture
-def client():
-    """Open the API with startup and shutdown enabled.
-
-    Returns: A test client bound to one application.
-    """
-    with TestClient(create_app()) as http:
-        yield http
-
-
-def headers():
-    """Build valid service headers without a user ID or session.
-
-    Returns: New headers with a fresh operation ID and deadline.
-    """
-    return {
-        "Authorization": f"Bearer {TOKEN}",
-        "traceparent": f"00-{uuid4().hex}-{uuid4().hex[:16]}-01",
-        "X-Pumi-Operation-Id": str(uuid4()),
-        "X-Pumi-Deadline-Ms": str(time_ns() // 1_000_000 + 5000),
-    }
 
 
 @pytest.mark.parametrize("variable", ["PUMI_SERVICE_TOKEN", "PUMI_GEMINI_KEY", "PUMI_GEMINI_MODEL"])
@@ -194,8 +141,8 @@ def test_timeout_cancels_work(client, monkeypatch):
     """
     cancelled = False
 
-    async def wait_for_timeout(_state):
-        """Wait until the graph call with _state is cancelled.
+    async def wait_for_timeout(_state, **kwargs):
+        """Wait until the graph call with _state and kwargs is cancelled.
 
         Returns: Never when the timeout works.
         """
@@ -208,7 +155,7 @@ def test_timeout_cancels_work(client, monkeypatch):
 
     monkeypatch.setattr("pumi.api.internal.MAX_RUNTIME_MS", 50)
     monkeypatch.setattr(client.app.state.graph, "ainvoke", wait_for_timeout)
-    response = client.post(PATHS[0], headers=headers())
+    response = client.post(PATHS[0], headers=headers(), json=CASES["success"][0]["request"])
     assert response.status_code == 504
     assert response.json() == {"code": "DEADLINE_EXCEEDED"}
     assert cancelled

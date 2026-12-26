@@ -1,8 +1,8 @@
 # Pumi Agent · Khởi chạy server nội bộ
 
-PR 03 bổ sung tiến trình FastAPI và LangGraph độc lập. Pumo API vẫn gọi adapter hiện tại. Không cần khởi động server này để chạy web, xác nhận nháp hay sử dụng Pumi trong .NET.
+FastAPI và LangGraph chạy độc lập. Pumo API vẫn gọi adapter hiện tại. Không cần khởi động server này để chạy web, xác nhận nháp hay sử dụng Pumi trong .NET.
 
-**Giới hạn của PR 03.** Server chỉ kiểm tra cấu hình, xác thực, metadata, thời hạn và chọn nhánh. Chưa đọc nội dung văn bản hoặc ảnh, chưa gọi Gemini và không kết nối database. Các nhánh trả 502 MODEL_UNAVAILABLE có chủ đích. PR 04 bổ sung interpret và text, PR 05 bổ sung OCR. Chưa bật chuyển lưu lượng từ .NET.
+**Phạm vi PR 04.** Hai đường văn bản đã gọi Gemini trực tiếp nếu có cấu hình và yêu cầu hợp lệ. Chưa chuyển lưu lượng từ .NET. Nhánh hóa đơn vẫn trả 502 MODEL_UNAVAILABLE cho đến PR 05. Agent không kết nối database.
 
 ## Chạy cục bộ
 
@@ -14,7 +14,7 @@ uv sync --locked
 uv run --frozen uvicorn pumi.main:app --app-dir src --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Các biến môi trường được đọc một lần khi khởi động. Không cần khóa thật để chạy thử. Dùng ba giá trị giả trong một shell riêng nếu cần kiểm tra trạng thái đã cấu hình. Không đưa khóa thật vào câu lệnh, file theo dõi bằng Git hoặc log.
+Các biến môi trường được đọc một lần khi khởi động. Dùng ba giá trị giả trong một shell riêng để thử health check. Không gửi câu hỏi thật khi thử cấu hình giả vì các POST văn bản có thể gửi dữ liệu tới Google. Dùng pytest bên dưới để kiểm tra luồng nhận diện ngoại tuyến. Không đưa khóa thật vào câu lệnh, file theo dõi bằng Git hoặc log.
 
 ```powershell
 $env:PUMI_SERVICE_TOKEN = [guid]::NewGuid().ToString('N')
@@ -26,8 +26,8 @@ uv run --frozen uvicorn pumi.main:app --app-dir src --host 127.0.0.1 --port 8000
 | Biến               | Ý nghĩa                                                                                                                |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | PUMI_SERVICE_TOKEN | Bearer token riêng cho giao tiếp dịch vụ. Dùng chuỗi ASCII in được, không có khoảng trắng. Không chuyển JWT người dùng |
-| PUMI_GEMINI_KEY    | Khóa nhà cung cấp dành cho tiến trình Python. PR 03 chỉ kiểm tra có giá trị                                            |
-| PUMI_GEMINI_MODEL  | Tên model sẽ dùng cho các adapter                                                                                      |
+| PUMI_GEMINI_KEY    | Khóa Gemini cấp riêng cho tiến trình Python qua kho bí mật                                                             |
+| PUMI_GEMINI_MODEL  | Tên model Gemini có hỗ trợ structured output, không kèm tiền tố models/                                                |
 
 ## Kiểm tra từ shell thứ hai
 
@@ -42,11 +42,18 @@ Invoke-WebRequest http://127.0.0.1:8000/health/ready -SkipHttpErrorCheck
 | GET /health/ready                   | 200 nếu đã biên dịch graph và có đủ ba biến, 503 nếu thiếu. Không xác minh khóa với Gemini và không chứng minh nhận diện đã hoạt động |
 | POST /internal/v1/interpret         | Phân loại yêu cầu chat                                                                                                                |
 | POST /internal/v1/recognize/text    | Nhận diện nháp văn bản                                                                                                                |
-| POST /internal/v1/recognize/receipt | Nhận diện hóa đơn                                                                                                                     |
+| POST /internal/v1/recognize/receipt | Chưa có OCR, trả lỗi kỹ thuật 502                                                                                                     |
 
 Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Giới hạn xử lý trong server là thời gian còn lại hoặc 5 giây nếu thời gian còn lại lớn hơn. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
 
-Graph dùng chung trong vòng đời ứng dụng, không lưu checkpoint. State của từng yêu cầu chỉ có thao tác và deadline, thêm mã lỗi khi kết thúc. Không có endpoint ghi sổ, đọc DB hoặc gửi kết quả ngược về .NET. Mọi phản hồi ở giai đoạn này đều không tạo lượt Pumi.
+Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu cầu có ngữ cảnh riêng, tắt tracing LangSmith trong lúc xử lý và không lưu checkpoint. Máy chủ không ghi sổ, không tự tính quota và không gọi ngược .NET.
+
+## Nhận diện văn bản
+
+- `interpret` nhận text, today và ba mảng tên đã lọc. Chỉ chuyển tên được nhắc tới, bỏ mảng trống. Backend .NET vẫn phải xác minh ví, mục tiêu và ngày trước khi sử dụng kết quả. Đầu ra luôn có đủ 12 trường của InterpretResult.
+- `recognize/text` chỉ nhận text, trả amountVnd và isExpense. Giữ null khi chưa biết số tiền hoặc chiều giao dịch. Giá trị false là khoản thu.
+- Một lần gọi Gemini cho mỗi yêu cầu hợp lệ còn thời gian. Không tự thử lại POST. Lỗi đầu vào trả 400 INVALID_REQUEST trước khi gọi. Lỗi kết nối hoặc HTTP không thành công trả 502 MODEL_UNAVAILABLE. Phản hồi model sai cấu trúc trả 502 INVALID_MODEL_OUTPUT. Lỗi thời hạn trả 504 DEADLINE_EXCEEDED. Kết nối đầu vào bị ngắt trong khi chờ sẽ hủy tác vụ gọi model.
+- [Bộ mẫu v1](../../contracts/pumi-agent/v1/fixtures.json) mô tả dữ liệu trên đường truyền. [Các ca văn bản](tests/test_text.py) dùng transport giả lập, kiểm tra prompt, số lần gọi, trường tiền, giới hạn UTF-16, ngày và cách xử lý lỗi. Chất lượng nhận diện với Gemini thật và độ trễ NFR-02 cần đánh giá riêng ở PR 09.
 
 ## Docker và kiểm thử
 

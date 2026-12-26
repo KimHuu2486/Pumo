@@ -5,14 +5,15 @@ description = "Internal recognition service for Pumo"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
     "langgraph>=1,<2",
+    "langsmith>=0.4,<1",
     "pydantic>=2.10,<3",
     "uvicorn>=0.34,<1",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
     "pytest>=8,<10",
     "ruff>=0.11,<1",
 ]
