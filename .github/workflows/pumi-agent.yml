@@ -1,0 +1,71 @@
+name: Pumi Agent checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/pumi-agent/**'
+      - 'contracts/pumi-agent/**'
+      - '.github/workflows/pumi-agent.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/pumi-agent/**'
+      - 'contracts/pumi-agent/**'
+      - '.github/workflows/pumi-agent.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pumi-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/pumi-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: |
+          python -m pip install uv==0.11.29
+          uv sync --locked
+      - name: Check Python code and HTTP behavior
+        run: |
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+          uv run --frozen pytest -q
+      - name: Build and probe the independent server without credentials
+        run: |
+          docker build -t pumi-agent:ci .
+          id=$(docker run -d --rm --network none pumi-agent:ci)
+          trap 'docker stop "$id"' EXIT
+          docker exec -i "$id" python - <<'PY'
+          from time import sleep
+          from urllib.error import HTTPError, URLError
+          from urllib.request import urlopen
+
+          for _ in range(30):
+              try:
+                  with urlopen("http://127.0.0.1:8000/health/live", timeout=2) as live:
+                      assert live.status == 200
+                  break
+              except URLError:
+                  sleep(1)
+          else:
+              raise RuntimeError("Agent did not start")
+          try:
+              urlopen("http://127.0.0.1:8000/health/ready", timeout=2)
+          except HTTPError as error:
+              assert error.code == 503
+          else:
+              raise RuntimeError("Missing configuration must prevent readiness")
+          PY

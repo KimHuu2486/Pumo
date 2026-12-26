@@ -3,6 +3,7 @@
 .vscode
 node_modules
 apps/web
+apps/pumi-agent
 apps/xepay
 tests
 test-results

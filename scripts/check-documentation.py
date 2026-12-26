@@ -36,7 +36,7 @@ def main():
     Returns:
         Nonzero status when documentation is missing.
     """
-    excluded = {".tools", "node_modules", "build", "dist", "references", "prompt", ".work", ".git", "__pycache__"}
+    excluded = {".tools", ".venv", "node_modules", "build", "dist", "references", "prompt", ".work", ".git", "__pycache__"}
     errors = []
     for path in Path(".").rglob("*.py"):
         if excluded.intersection(path.parts):
