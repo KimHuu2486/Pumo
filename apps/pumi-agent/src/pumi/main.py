@@ -3,11 +3,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from pumi.api.internal import router
 from pumi.graphs.recognition import build_graph
+from pumi.providers.gemini import Gemini
 from pumi.settings import Settings
 
 
@@ -18,12 +20,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Returns: The lifespan context for this application.
     """
     app.state.settings = Settings.from_environment()
-    app.state.graph = build_graph()
-    try:
-        yield
-    finally:
-        del app.state.graph
-        del app.state.settings
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        app.state.graph = build_graph(Gemini(client, app.state.settings))
+        try:
+            yield
+        finally:
+            del app.state.graph
+            del app.state.settings
 
 
 async def live() -> dict[str, str]:

@@ -6,6 +6,10 @@ from typing import NotRequired, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+
+from pumi.providers.gemini import Gemini
+from pumi.schemas import InterpretRequest, TextRequest, TextResult
 
 
 class Operation(StrEnum):
@@ -17,11 +21,12 @@ class Operation(StrEnum):
 
 
 class RecognitionState(TypedDict):
-    """Per-call metadata only. Never include credentials in graph state."""
+    """Per-call metadata and result. Never include credentials in graph state."""
 
     operation: Operation
     deadline_ms: int
     error: NotRequired[str]
+    result: NotRequired[TextResult]
 
 
 def check_deadline(state: RecognitionState) -> dict[str, str]:
@@ -50,16 +55,33 @@ def unavailable(_state: RecognitionState) -> dict[str, str]:
     return {"error": "MODEL_UNAVAILABLE"}
 
 
-def build_graph() -> CompiledStateGraph:
-    """Build the three v1 branches without a checkpointer, retries or model calls.
+def build_graph(provider: Gemini) -> CompiledStateGraph:
+    """Build v1 branches with a shared provider, without a checkpointer or retries.
 
     Returns: A compiled graph reusable across requests.
     """
-    graph = StateGraph(RecognitionState)
+
+    async def interpret(state: RecognitionState, runtime: Runtime[InterpretRequest]) -> dict:
+        """Classify runtime input for the current state.
+
+        Returns: The validated intent.
+        """
+        return {"result": await provider.interpret(runtime.context)}
+
+    async def recognize_text(state: RecognitionState, runtime: Runtime[TextRequest]) -> dict:
+        """Extract one draft from runtime input for the current state.
+
+        Returns: The validated amount and direction.
+        """
+        return {"result": await provider.recognize_text(runtime.context)}
+
+    graph = StateGraph(RecognitionState, context_schema=TextRequest)
     graph.add_node("check_deadline", check_deadline)
     graph.add_edge(START, "check_deadline")
+    graph.add_node(Operation.INTERPRET.value, interpret)
+    graph.add_node(Operation.TEXT.value, recognize_text)
+    graph.add_node(Operation.RECEIPT.value, unavailable)
     for operation in Operation:
-        graph.add_node(operation.value, unavailable)
         graph.add_edge(operation.value, END)
     graph.add_conditional_edges("check_deadline", select_operation)
     return graph.compile()

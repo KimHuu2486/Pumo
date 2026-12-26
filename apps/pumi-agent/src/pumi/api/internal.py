@@ -7,8 +7,12 @@ from time import time_ns
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from langsmith import tracing_context
+from pydantic import ValidationError
 
 from pumi.graphs.recognition import Operation
+from pumi.providers.gemini import ProviderError
+from pumi.schemas import InterpretRequest, TextRequest
 from pumi.settings import Settings
 
 router = APIRouter(prefix="/internal/v1")
@@ -62,10 +66,38 @@ def read_deadline(request: Request) -> int | None:
     return int(deadline)
 
 
+async def run_text(request: Request, operation: Operation, deadline: int) -> dict:
+    """Validate request for operation and cancel recognition on disconnect or deadline.
+
+    Returns: The result of one invocation or a v1 input error.
+    """
+    if single_header(request, "content-type").split(";")[0].strip().lower() != "application/json":
+        return {"error": "INVALID_REQUEST"}
+    schema = InterpretRequest if operation == Operation.INTERPRET else TextRequest
+    try:
+        payload = schema.model_validate_json(await request.body())
+    except ValidationError:
+        return {"error": "INVALID_REQUEST"}
+
+    state = {"operation": operation, "deadline_ms": deadline}
+    # The body has been consumed. The next ASGI receive waits for client disconnect.
+    work = asyncio.create_task(request.app.state.graph.ainvoke(state, context=payload))
+    disconnected = asyncio.create_task(request.receive())
+    try:
+        await asyncio.wait([work, disconnected], return_when=asyncio.FIRST_COMPLETED)
+        if not work.done():
+            return {"error": "DEADLINE_EXCEEDED"}
+        return work.result()
+    finally:
+        work.cancel()
+        disconnected.cancel()
+        await asyncio.gather(work, disconnected, return_exceptions=True)
+
+
 async def dispatch(request: Request, operation: Operation) -> JSONResponse:
     """Authorize request and execute operation within the smaller of both time budgets.
 
-    Returns: A v1 error envelope until recognition providers are installed.
+    Returns: The normalized port response or a v1 error envelope.
     """
     settings = request.app.state.settings
     if not authorized(request, settings):
@@ -81,14 +113,23 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
         return JSONResponse({"code": "MODEL_UNAVAILABLE"}, 502)
 
     try:
-        async with asyncio.timeout(remaining / 1000):
-            result = await request.app.state.graph.ainvoke(
-                {"operation": operation, "deadline_ms": now + remaining}
-            )
+        with tracing_context(enabled=False):
+            async with asyncio.timeout(remaining / 1000):
+                if operation == Operation.RECEIPT:
+                    result = await request.app.state.graph.ainvoke(
+                        {"operation": operation, "deadline_ms": now + remaining}
+                    )
+                else:
+                    result = await run_text(request, operation, now + remaining)
     except TimeoutError:
         return JSONResponse({"code": "DEADLINE_EXCEEDED"}, 504)
+    except ProviderError as error:
+        result = {"error": str(error)}
+    if "result" in result:
+        return JSONResponse(result["result"].model_dump(mode="json"))
     code = result["error"]
-    return JSONResponse({"code": code}, 504 if code == "DEADLINE_EXCEEDED" else 502)
+    status = {"INVALID_REQUEST": 400, "DEADLINE_EXCEEDED": 504}.get(code, 502)
+    return JSONResponse({"code": code}, status)
 
 
 @router.post("/interpret")
