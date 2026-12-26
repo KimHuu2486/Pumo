@@ -91,6 +91,18 @@ test('Pumi live provider migration', /** Exercise one isolated deployment throug
     ).toBeVisible();
     await page.context().grantPermissions(['camera']);
     await page.reload();
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+    expect(
+      await page.evaluate(
+        /** Check Chromium's actual camera permission after reload. @returns Browser permission. */
+        async () =>
+          (
+            await navigator.permissions.query({
+              name: 'camera' as PermissionName,
+            })
+          ).state,
+      ),
+    ).toBe('granted');
     await open.click();
     const snap = page.getByRole('button', { name: 'Chụp', exact: true });
     await expect(snap).toBeEnabled();
