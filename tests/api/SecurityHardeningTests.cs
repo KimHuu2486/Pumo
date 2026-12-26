@@ -558,7 +558,7 @@ public sealed class SecurityHardeningTests
     {
         var store = new InMemoryIdentityStore();
         var hasher = new SpyPasswordHasher();
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var user = new Account
         {
             Id = Guid.NewGuid(),
@@ -683,7 +683,7 @@ public sealed class SecurityHardeningTests
     {
         var store = new InMemoryIdentityStore();
         var hasher = new SpyPasswordHasher();
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 15, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var user = new Account
         {
             Id = Guid.NewGuid(),
