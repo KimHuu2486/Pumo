@@ -1,0 +1,38 @@
+# Triển khai Pumi Agent trên staging
+
+Trạng thái đề xuất, chờ review kiến trúc và bằng chứng [điều kiện mở lưu lượng](pumi-python-migration-plan.md). Chạy Agent riêng với ba cờ tắt trước. GitHub Actions chỉ yêu cầu Render triển khai image. Kết quả job xanh chưa chứng minh bản mới đã chạy hoặc Gemini phản hồi đúng.
+
+```mermaid
+flowchart LR
+  Web[React] --> API[API .NET trên Render]
+  API --> DB[(PostgreSQL)]
+  API -->|Cờ tắt| Old[Provider .NET hiện hữu]
+  API -->|HTTPS 8000 và bearer| Agent[Render Private Service]
+  Agent -->|HTTPS| Gemini
+  Old -->|Khi có khóa| Gemini
+```
+
+## Chuẩn bị một lần
+
+1. Sau khi review và merge các PR phụ thuộc, chọn [Pumi Agent checks](../../.github/workflows/pumi-agent.yml) trên `main`, chỉ bật `publish_image`. Ghi SHA và image GHCR đã kiểm tra. Xác nhận API staging đã chạy bản hỗ trợ Python qua `/health/ready` và còn đủ cấu hình Gemini .NET để rollback.
+2. Dùng [Private Service](https://render.com/docs/private-services) cùng mạng và vùng với API staging. Xác nhận chi phí trước khi tạo. Chọn image `ghcr.io/kimhuu2486/pumi-agent:<sha>`, cấp quyền đọc package nếu cần. Dùng cổng 8000, Docker Command `/service/.venv/bin/python -m pumi.staging`. Lấy hostname nội bộ của dịch vụ, tuyệt đối không tạo public web service. Nếu cần cấp chứng chỉ sau khi lấy hostname, giữ dịch vụ dừng cho tới khi đủ cấu hình.
+3. Dùng CA riêng cho Agent. Cấp chứng chỉ server ngắn hạn với DNS SAN khớp chính xác hostname nội bộ và EKU serverAuth. Mount [secret files](https://render.com/docs/configure-environment-variables) vào `/etc/secrets`. Agent nhận `server.pem` gồm leaf và intermediate, `server.key`, `ca.pem`. API chỉ nhận `ca.pem`. Khóa riêng CA ở ngoài cả hai dịch vụ. Bảo đảm UID 10001 đọc được file trên Agent.
+4. Cấu hình các biến dưới đây trong Render. Chỉ cấp secret cần thiết. Tạo bearer ngẫu nhiên riêng cho staging từ tối thiểu 32 byte, không dùng khóa Gemini làm bearer. Dùng cùng model và hạn mức đã duyệt cho hai đường nhận diện.
+5. Lưu [deploy hook](https://render.com/docs/deploy-hooks) riêng của Agent vào GitHub environment `staging` với tên `PUMI_RENDER_DEPLOY_HOOK_URL`. Giữ nguyên hook API. Những lần sau chọn `deploy_staging` trên `main` để build, test, publish và yêu cầu Render kéo image theo SHA. Không đặt cả hai dịch vụ trên cùng hook.
+
+| Dịch vụ | Biến                                                                  | Giá trị                          |
+| ------- | --------------------------------------------------------------------- | -------------------------------- |
+| Agent   | `PUMI_TLS_HOST`                                                       | hostname nội bộ, không kèm port  |
+| Agent   | `PUMI_SERVICE_TOKEN`, `PUMI_GEMINI_KEY`, `PUMI_GEMINI_MODEL`          | bearer, khóa và model            |
+| API     | `Pumi__Agent__BaseUrl`                                                | `https://<hostname-nội-bộ>:8000` |
+| API     | `Pumi__Agent__TrustedCaFile`                                          | `/etc/secrets/ca.pem`            |
+| API     | `Pumi__Agent__ServiceToken`                                           | cùng bearer với Agent            |
+| API     | `Pumi__Agent__Text`, `Pumi__Agent__Interpret`, `Pumi__Agent__Receipt` | cả ba là `false`                 |
+
+## Xác minh và diễn tập
+
+- Xác nhận đúng SHA và trạng thái Live trong Render. Trong shell Agent chạy `/service/.venv/bin/python -c 'from pumi.staging import probe; probe()'`. Từ mạng riêng của API chạy `curl --fail --cacert /etc/secrets/ca.pem "$Pumi__Agent__BaseUrl/health/ready"` nếu có curl. Kiểm tra POST không bearer tới `/internal/v1/recognize/text` trả 401. Không bỏ kiểm tra TLS. Readiness xác minh cấu hình và graph, không gọi Gemini.
+- Chạy [đánh giá adapter](../../tests/pumi-eval/README.md) và [ma trận xuyên suốt](../../tests/pumi-live/README.md). Khi được duyệt, dùng riêng staging với tài khoản thử và bật từng cờ Text → Interpret → Receipt. Mỗi lần đổi cờ cần redeploy API. Các cờ áp dụng cho mọi tài khoản của deployment. Không bật trên staging dùng chung khi cần giới hạn theo nhóm. Không gửi bản sao dữ liệu người dùng cho hai provider.
+- U502 thử tạo nháp văn bản, U503–U505 thử chat số dư, tổng chi và so sánh hai kỳ, U501 và U506 thử tải ảnh và camera. So khớp số liệu, quyền, thời hạn, quota và xác nhận nháp. API vẫn sở hữu mọi thao tác ghi. Ghi SHA, model, trạng thái cờ, P50/P95 giao diện, tỷ lệ lỗi, chi phí và kết quả vào hồ sơ thử nghiệm, loại bỏ dữ liệu tài khoản.
+- Dừng nếu có sai số liệu, vượt quyền, ghi trùng, tăng lỗi hoặc dưới 95% kết quả trong 5 giây. Tắt các cờ và redeploy API với Gemini .NET cũ. Để request đang chạy kết thúc, kiểm tra trạng thái bằng requestId trước khi thử lại. Trên tài khoản thử, đọc usage, hỏi số dư và xác nhận một nháp Python sau rollback. Kiểm tra đúng một bút toán, không reset quota hay rollback DB. Có thể redeploy image Agent theo SHA cũ trong Render khi cờ đã tắt.
+- Khi lỗi TLS, kiểm tra DNS SAN, quyền đọc file, hạn và chuỗi CA. CA riêng chỉ được tin cậy trong HTTP client của Agent. Không có tra cứu thu hồi trực tuyến cho CA riêng. Khi cần thu hồi, tắt cờ, thay CA và chứng chỉ, xoay bearer hai đầu, redeploy và kiểm tra lại trước khi bật.

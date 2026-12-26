@@ -17,10 +17,13 @@ ServiceProvider Provider(bool python)
 {
     var services = new ServiceCollection();
     services.AddLogging();
+    var ca = Environment.GetEnvironmentVariable("PUMI_EVAL_CA");
+    var port = int.Parse(Environment.GetEnvironmentVariable("PUMI_EVAL_PORT")!);
     services.AddPumiModule(key, model, new PythonAgentOptions
     {
         Text = python, Receipt = python, Interpret = python,
-        BaseUrl = $"http://127.0.0.1:{int.Parse(Environment.GetEnvironmentVariable("PUMI_EVAL_PORT")!)}", ServiceToken = token
+        BaseUrl = new UriBuilder(ca == null ? "http" : "https", "127.0.0.1", port).ToString(),
+        TrustedCaFile = ca, ServiceToken = token
     });
     if (!real && !python)
         services.AddHttpClient("GeminiRecognizer").ConfigurePrimaryHttpMessageHandler(() => new Fixture());
