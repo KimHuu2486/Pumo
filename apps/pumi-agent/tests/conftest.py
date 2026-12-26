@@ -54,3 +54,12 @@ def headers():
         "X-Pumi-Operation-Id": str(uuid4()),
         "X-Pumi-Deadline-Ms": str(time_ns() // 1_000_000 + 5000),
     }
+
+
+def candidate(raw):
+    """Wrap raw model data in a Gemini response with a trailing thought.
+
+    Returns: A synthetic HTTP response.
+    """
+    parts = [{"text": "ignored"}, {"text": json.dumps(raw)}, {"thought": True, "text": "hidden"}]
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": parts}}]})

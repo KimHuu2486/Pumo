@@ -4,14 +4,25 @@ import json
 from urllib.parse import quote
 
 import httpx
+from pydantic import BaseModel
 
-from pumi.prompts import interpretation_body, text_body
-from pumi.schemas import InterpretRequest, InterpretResult, RawTransaction, TextRequest, TextResult
+from pumi.prompts import interpretation_body, transaction_body
+from pumi.schemas import (
+    InterpretRequest,
+    InterpretResult,
+    RawTransaction,
+    ReceiptRequest,
+    ReceiptResult,
+    TextRequest,
+    TextResult,
+    cap,
+    normalize_date,
+)
 from pumi.settings import Settings
 
 
 class ProviderError(Exception):
-    """A sanitized v1 technical failure suitable for transport."""
+    """A sanitized v1 recognition error suitable for transport."""
 
 
 def candidate(response: httpx.Response) -> dict:
@@ -47,7 +58,7 @@ class Gemini:
         )
         self.key = settings.gemini_key
 
-    async def generate[T: TextResult](self, body: dict, schema: type[T]) -> T:
+    async def generate[T: BaseModel](self, body: dict, schema: type[T]) -> T:
         """Send body once and validate the resulting model fields against schema.
 
         Returns: The normalized provider response or a sanitized exception.
@@ -85,5 +96,22 @@ class Gemini:
 
         Returns: Only amount and direction for the text draft port.
         """
-        result = await self.generate(text_body(payload), RawTransaction)
+        result = await self.generate(transaction_body(payload), RawTransaction)
         return TextResult(amountVnd=result.amountVnd, isExpense=result.isExpense)
+
+    async def recognize_receipt(self, payload: ReceiptRequest) -> ReceiptResult:
+        """Apply GeminiRecognizer refusal precedence to a verified image payload.
+
+        Returns: A partial or complete receipt for the draft workflow.
+        """
+        raw = await self.generate(transaction_body(payload), RawTransaction)
+        if raw.multipleReceipts:
+            raise ProviderError("MULTIPLE_RECEIPTS")
+        day = normalize_date(raw.date)
+        merchant = cap(raw.merchant, 200)
+        # Out-of-range numbers still indicate a receipt. TextResult clears them below.
+        if raw.unreadable or (raw.amountVnd is None and day is None and merchant is None):
+            raise ProviderError("UNREADABLE_RECEIPT")
+        return ReceiptResult(
+            amountVnd=raw.amountVnd, isExpense=raw.isExpense, date=day, merchant=merchant
+        )

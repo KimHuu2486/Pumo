@@ -1,8 +1,15 @@
 """Request builders matching Pumo's original GeminiRecognizer prompts and schemas."""
 
+import base64
 import json
 
-from pumi.schemas import InterpretRequest, InterpretResult, RawTransaction, TextRequest
+from pumi.schemas import (
+    InterpretRequest,
+    InterpretResult,
+    RawTransaction,
+    ReceiptRequest,
+    TextRequest,
+)
 
 INTERPRET = (
     "Classify one Vietnamese personal finance request into intent: "
@@ -74,14 +81,23 @@ def interpretation_body(payload: InterpretRequest) -> dict:
     return generation(INTERPRET, part, InterpretResult.model_fields, ["intent"])
 
 
-def text_body(payload: TextRequest) -> dict:
+def transaction_body(payload: TextRequest | ReceiptRequest) -> dict:
     """Build the original single-transaction request from payload.
 
     Returns: Gemini request with the existing extraction schema.
     """
+    if isinstance(payload, ReceiptRequest):
+        part = {
+            "inline_data": {
+                "mime_type": payload.mime,
+                "data": base64.b64encode(payload.image).decode("ascii"),
+            }
+        }
+    else:
+        part = {"text": payload.text}
     return generation(
         TRANSACTION,
-        {"text": payload.text},
+        part,
         RawTransaction.model_fields,
         ["amountVnd", "isExpense", "date", "merchant"],
     )
