@@ -98,7 +98,7 @@ async def read_receipt(request: Request, mime: str) -> ReceiptRequest | str:
         image.extend(chunk)
     if not image.startswith(signature):
         return "INVALID_IMAGE"
-    return ReceiptRequest(mime=mime, image=bytes(image))
+    return ReceiptRequest(mime=mime, image=image)
 
 
 async def run_recognition(request: Request, operation: Operation, deadline: int) -> dict:

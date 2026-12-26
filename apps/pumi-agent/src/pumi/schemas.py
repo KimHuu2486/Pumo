@@ -1,6 +1,7 @@
 """Strict v1 inputs and normalized Gemini outputs for Pumi's recognition ports."""
 
 import re
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated
 
@@ -94,11 +95,12 @@ class TextResult(BaseModel):
         return value if value is not None and 0 < value <= MAX_VND else None
 
 
-class ReceiptRequest(BaseModel):
+@dataclass(slots=True)
+class ReceiptRequest:
     """Carry the verified image only in the invocation context."""
 
     mime: str
-    image: bytes = Field(repr=False)
+    image: bytearray = field(repr=False)
 
 
 class ReceiptResult(TextResult):

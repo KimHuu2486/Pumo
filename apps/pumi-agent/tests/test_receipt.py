@@ -202,3 +202,36 @@ def test_exact_limit(client, gemini):
     assert result.status_code == 200
     assert result.json() == EMPTY | {"amountVnd": 1}
     gemini.assert_awaited_once()
+    req = gemini.await_args.args[0]
+    assert int(req.headers["content-length"]) == len(req.content)
+    assert req.headers["content-type"] == "application/json"
+    assert "transfer-encoding" not in req.headers
+    encoded = json.loads(req.content)["contents"][0]["parts"][0]["inline_data"]["data"]
+    assert base64.b64decode(encoded, validate=True) == PNG.ljust(LIMIT, b"x")
+
+
+@pytest.mark.parametrize("extra", [-1, 0, 1, 2])
+def test_stream_boundaries(extra):
+    """Verify the byte count and padding for extra bytes around a full chunk.
+
+    Returns: None.
+    """
+    from pumi.prompts import receipt_stream
+    from pumi.schemas import ReceiptRequest
+
+    image = bytearray(PNG.ljust(3 * 32768 + extra, b"x"))
+    length, stream = receipt_stream(ReceiptRequest("image/png", image))
+
+    async def consume():
+        """Record the outgoing request chunks.
+
+        Returns: The list of encoded fragments.
+        """
+        return [chunk async for chunk in stream]
+
+    chunks = asyncio.run(consume())
+    assert max(map(len, chunks)) <= 128 * 1024
+    assert sum(map(len, chunks)) == length
+    body = json.loads(b"".join(chunks))
+    encoded = body["contents"][0]["parts"][0]["inline_data"]["data"]
+    assert base64.b64decode(encoded, validate=True) == image

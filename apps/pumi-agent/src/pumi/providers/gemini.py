@@ -6,7 +6,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel
 
-from pumi.prompts import interpretation_body, transaction_body
+from pumi.prompts import interpretation_body, receipt_stream, transaction_body
 from pumi.schemas import (
     InterpretRequest,
     InterpretResult,
@@ -58,15 +58,19 @@ class Gemini:
         )
         self.key = settings.gemini_key
 
-    async def generate[T: BaseModel](self, body: dict, schema: type[T]) -> T:
+    async def generate[T: BaseModel](self, body: dict | ReceiptRequest, schema: type[T]) -> T:
         """Send body once and validate the resulting model fields against schema.
 
         Returns: The normalized provider response or a sanitized exception.
         """
         try:
-            response = await self.client.post(
-                self.url, headers={"x-goog-api-key": self.key.get_secret_value()}, json=body
-            )
+            headers = {"x-goog-api-key": self.key.get_secret_value()}
+            if isinstance(body, ReceiptRequest):
+                length, stream = receipt_stream(body)
+                headers.update({"Content-Type": "application/json", "Content-Length": str(length)})
+                response = await self.client.post(self.url, headers=headers, content=stream)
+            else:
+                response = await self.client.post(self.url, headers=headers, json=body)
         except httpx.TimeoutException:
             raise ProviderError("DEADLINE_EXCEEDED") from None
         except (httpx.HTTPError, UnicodeError):
@@ -104,7 +108,7 @@ class Gemini:
 
         Returns: A partial or complete receipt for the draft workflow.
         """
-        raw = await self.generate(transaction_body(payload), RawTransaction)
+        raw = await self.generate(payload, RawTransaction)
         if raw.multipleReceipts:
             raise ProviderError("MULTIPLE_RECEIPTS")
         day = normalize_date(raw.date)

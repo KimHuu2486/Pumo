@@ -91,6 +91,17 @@ Gửi trực tiếp byte ảnh với `Content-Type` là `image/png` hoặc `imag
 
 [Kiểm thử OCR](tests/test_receipt.py) dùng ảnh tổng hợp và giả lập phản hồi Gemini để kiểm tra byte gửi đi và cách xử lý kết quả. Đánh giá độ chính xác của model thật thuộc PR 09.
 
+## Giới hạn bộ nhớ khi chạy chung container ở local
+
+Đặt `Pumi__ReceiptConcurrency=5` trên API để xử lý tối đa 5 yêu cầu OCR cùng lúc trước khi đọc JSON. Khi đủ suất, tối đa 12 yêu cầu chờ theo thứ tự đến. Nếu hàng đợi đầy, API trả HTTP 429 với `Retry-After: 1`. Thời gian chờ được tính vào ngân sách 4.500 ms mặc định. Giá trị `0` (mặc định) giữ cách đọc JSON chuẩn của ASP.NET Core. Giới hạn ảnh vẫn là 5 MiB.
+
+Cấu hình thử nghiệm cho 0,5 CPU và 512 MiB, không swap, dùng một tiến trình API và một worker Uvicorn trên loopback. PostgreSQL chạy riêng.
+
+- API dùng `DOTNET_GCHeapHardLimit=8000000` (hex, 128 MiB cho managed heap), `DOTNET_GCConserveMemory=9`, `DOTNET_TieredPGO=0` và `DOTNET_SYSTEM_BUFFERS_SHAREDARRAYPOOL_MAXARRAYSPERPARTITION=1`.
+- Cả hai tiến trình dùng `MALLOC_ARENA_MAX=2`. Agent dùng thêm `MALLOC_MMAP_THRESHOLD_=131072`.
+
+Đo `memory.peak` và `memory.events` của cgroup toàn container. Kiểm tra thêm tỷ lệ thành công khi vừa khởi động và khi có nhiều ảnh lớn vì giới hạn CPU có thể gây hết thời gian chờ.
+
 ## Docker và kiểm thử
 
 Từ thư mục `apps/pumi-agent`, chạy bản độc lập. Lệnh dưới không cấp credentials nên readiness trả 503. Healthcheck trong image dùng liveness. Chỉ bind loopback, không công khai cổng nội bộ.

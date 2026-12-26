@@ -3,6 +3,8 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Shared;
 
@@ -72,51 +74,24 @@ public static class PumiEndpoints
                 request.PurposeWalletId,
                 ct)));
 
-        recognition.MapPost("/drafts/receipt", async (
-            ClaimsPrincipal principal,
-            ReceiptRequest request,
-            DraftWorkflow workflow,
-            CancellationToken ct) =>
+        var concurrency = app.ServiceProvider.GetRequiredService<IConfiguration>().GetValue<int>("Pumi:ReceiptConcurrency");
+        RouteHandlerBuilder receipt;
+        if (concurrency == 0)
         {
-            if (request.Image is not { Length: > 0 })
-            {
-                return Results.Problem(
-                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
-                    statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (request.Image.Length > 5_242_880)
-            {
-                return Results.Problem(
-                    detail: "Ảnh hóa đơn vượt quá 5 MB.",
-                    statusCode: StatusCodes.Status413PayloadTooLarge);
-            }
-
-            var validSignature = request.MimeType switch
-            {
-                "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
-                "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
-                _ => false
-            };
-            if (!validSignature)
-            {
-                return Results.Problem(
-                    detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
-                    statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (!workflow.CanRecognizeReceipts)
-            {
-                return Results.Problem("Chưa cấu hình Gemini để nhận diện hóa đơn.", statusCode: StatusCodes.Status503ServiceUnavailable);
-            }
-
-            return Results.Ok(await workflow.RecognizeReceiptAsync(
-                RequestOwner.GetId(principal),
-                request.RequestId,
-                request.MimeType,
-                request.Image,
-                ct));
-        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(7100000));
+            receipt = recognition.MapPost("/drafts/receipt", RecognizeReceiptAsync);
+        }
+        else
+        {
+            // With a shared memory limit, acquire a slot before binding the large JSON body.
+            var uploads = new ReceiptUploads(concurrency, app.ServiceProvider
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()
+                .Value.SerializerOptions);
+            app.ServiceProvider.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()
+                .ApplicationStopped.Register(uploads.Dispose);
+            receipt = recognition.MapPost("/drafts/receipt", uploads.HandleAsync)
+                .Accepts<ReceiptRequest>("application/json");
+        }
+        receipt.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ReceiptUploads.BodyLimit));
 
         routes.MapPost("/drafts/{id:guid}/cancel", async (
             ClaimsPrincipal principal,
@@ -138,6 +113,49 @@ public static class PumiEndpoints
                 RequestOwner.GetId(principal), id, request.SourceWalletId, request.PurposeWalletId,
                 request.GoalId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)))
             .RequireRateLimiting("authenticated-api");
+    }
+
+    internal static async Task<IResult> RecognizeReceiptAsync(
+        ClaimsPrincipal principal, ReceiptRequest request, DraftWorkflow workflow, CancellationToken ct)
+    {
+        if (request.Image is not { Length: > 0 })
+        {
+            return Results.Problem(
+                detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (request.Image.Length > 5_242_880)
+        {
+            return Results.Problem(
+                detail: "Ảnh hóa đơn vượt quá 5 MB.",
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        var validSignature = request.MimeType switch
+        {
+            "image/png" => request.Image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+            "image/jpeg" => request.Image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }),
+            _ => false
+        };
+        if (!validSignature)
+        {
+            return Results.Problem(
+                detail: "Chọn ảnh PNG hoặc JPEG tối đa 5 MB.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!workflow.CanRecognizeReceipts)
+        {
+            return Results.Problem("Chưa cấu hình Gemini để nhận diện hóa đơn.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return Results.Ok(await workflow.RecognizeReceiptAsync(
+            RequestOwner.GetId(principal),
+            request.RequestId,
+            request.MimeType,
+            request.Image,
+            ct));
     }
 }
 
