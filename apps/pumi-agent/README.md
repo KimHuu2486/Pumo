@@ -12,13 +12,27 @@ Từ PR 06, [adapter .NET](../modules/Pumi/Pumi.Infrastructure/PythonAgentClient
 | `Pumi__Agent__Text`          | Nhận diện nháp văn bản qua drafts/text |
 | `Pumi__Agent__Receipt`       | Nhận diện ảnh hóa đơn                  |
 
-Khi bật ít nhất một cờ, đặt `Pumi__Agent__BaseUrl` thành địa chỉ gốc của Agent, ví dụ `http://127.0.0.1:8000` trên cùng máy. Dùng HTTPS ngoài loopback. Cấp `Pumi__Agent__ServiceToken` và `PUMI_SERVICE_TOKEN` cùng giá trị qua kho bí mật. Cấu hình thiếu hoặc không hợp lệ sẽ dừng khởi động API. Khóa Gemini của Python chỉ cấp cho Agent.
+Khi tự vận hành Agent, đặt `Pumi__Agent__BaseUrl` thành địa chỉ gốc, ví dụ `http://127.0.0.1:8000` trên cùng máy. Dùng HTTPS ngoài loopback. Cấp `Pumi__Agent__ServiceToken` và `PUMI_SERVICE_TOKEN` cùng giá trị qua kho bí mật. Cấu hình thiếu hoặc không hợp lệ sẽ dừng khởi động API khi bật cờ. Khóa Gemini của Python chỉ cấp cho Agent.
 
 `Pumi__Agent__BudgetMs` mặc định 4.500 ms, nhận giá trị từ 1 đến 4.999 ms. Adapter trừ thời gian đã qua từ đầu request khi có Activity của ASP.NET Core. Phần dự phòng 500 ms là giá trị ban đầu để thử nghiệm, cần đo lại theo NFR-02. Khi hết hạn hoặc mất kết nối, adapter không thử lại hay đổi provider trong cùng yêu cầu.
 
 Để quay lại, tắt cờ tương ứng và khởi động lại Pumo API. Giữ khóa và model Gemini .NET nếu cần quay về Gemini. Khi không có khóa .NET, các thao tác đã tắt dùng chat và phân tích văn bản cục bộ, OCR đã tắt trả 503. Bản nháp, hạn mức và xác nhận giao dịch vẫn do .NET quản lý.
 
-## Chạy cục bộ
+## Chạy với Aspire
+
+Nếu cả ba cờ tắt, AppHost bỏ qua Agent. Để thử riêng nháp văn bản, cấp `PUMI_GEMINI_KEY` và `PUMI_GEMINI_MODEL` qua môi trường của AppHost, để trống `Pumi__Agent__BaseUrl` và chạy từ gốc repo với Docker đang hoạt động.
+
+```powershell
+$env:Pumi__Agent__Text = 'true'
+$env:VITE_PUMO_API_MODE = 'true'
+pnpm dev
+```
+
+[AppHost](../../apphost.cs) build Dockerfile của Agent, chọn cổng nội bộ, tạo token mới mỗi lần chạy và truyền địa chỉ cho API. Không dùng cổng 8000 cố định trên máy chủ. `PUMO_LAN` chỉ áp dụng cho web và API. Kiểm tra `/health/ready` trên dashboard trước khi thử nhận diện. API và web không chờ Agent sẵn sàng, do đó vẫn có thể xác nhận hoặc hủy nháp khi Agent gặp sự cố.
+
+Nếu đã cấu hình BaseUrl, Aspire dùng dịch vụ có sẵn và yêu cầu ServiceToken tương ứng, bỏ qua việc tạo container. Có thể đặt các cờ và cấu hình phía API qua user secrets `pumo-api-development`. Biến môi trường được ưu tiên. [Mẫu cấu hình](../../.env.example) liệt kê biến cho từng tiến trình.
+
+## Chạy cục bộ độc lập
 
 Dùng Python 3.12 và uv. Chạy từ thư mục gốc repository trong PowerShell.
 
@@ -94,4 +108,15 @@ uv run --frozen ruff format --check .
 uv run --frozen pytest -q
 ```
 
-[Workflow riêng](../../.github/workflows/pumi-agent.yml) kiểm tra lockfile, lint, test và Docker với mạng bị tắt khi chạy container. Aspire, triển khai môi trường dùng chung và chuyển provider theo từng cờ vẫn theo [kế hoạch](../../docs/guides/pumi-python-migration-plan.md).
+## Đóng gói và triển khai riêng
+
+[Workflow riêng](../../.github/workflows/pumi-agent.yml) kiểm tra lockfile, lint, test và Docker với mạng bị tắt khi chạy container. Để kiểm tra ba cấu hình Aspire và gói publish API từ gốc repo, chạy hai lệnh sau. Script tạo dữ liệu giả tạm thời dưới thư mục Agent để phát hiện khi mã Python, môi trường ảo hoặc cấu hình lọt vào gói .NET.
+
+```powershell
+dotnet build apphost.cs -nologo
+python -B scripts/pumi-test/check_deployment.py
+```
+
+1. Sau khi merge, chọn **Pumi Agent checks → Run workflow** trên `main` và bật `publish_image` nếu cần đẩy image `ghcr.io/<owner>/pumi-agent:<commit-sha>`. Chạy PR hoặc push thông thường chỉ kiểm tra. Workflow không thay đổi lưu lượng API.
+2. Chạy image trên mạng riêng, lắng nghe cổng 8000 trong container. Chỉ cho phép API và health probe truy cập, dùng TLS nội bộ giữa các máy. Cho phép Agent gọi Gemini qua HTTPS. Không cấp kết nối PostgreSQL, khóa đăng nhập hoặc biến môi trường của web cho Agent.
+3. Cấp ba biến của Agent qua kho bí mật. Kiểm tra liveness và readiness với các cờ API đang tắt. Cấu hình URL và token phía API, thử từng cờ trên staging theo [kế hoạch](../../docs/guides/pumi-python-migration-plan.md). Giữ provider .NET sẵn sàng để quay lại.
