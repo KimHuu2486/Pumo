@@ -1,0 +1,259 @@
+{
+  "success": [
+    {
+      "operation": "interpret",
+      "request": {
+        "text": "Chi 50k ăn trưa",
+        "today": "2026-12-21",
+        "sourceWalletNames": [],
+        "purposeWalletNames": [],
+        "goalNames": []
+      },
+      "response": {
+        "intent": "transaction",
+        "amountVnd": 50000,
+        "isExpense": true,
+        "occurredDate": null,
+        "note": "ăn trưa",
+        "sourceWalletHint": null,
+        "purposeOrGoalHint": null,
+        "firstFrom": null,
+        "firstTo": null,
+        "secondFrom": null,
+        "secondTo": null,
+        "clarifyReason": null
+      }
+    },
+    {
+      "operation": "interpret",
+      "request": {
+        "text": "Ví Tiền mặt còn bao nhiêu?",
+        "today": "2026-12-21",
+        "sourceWalletNames": ["Tiền mặt"],
+        "purposeWalletNames": [],
+        "goalNames": []
+      },
+      "response": {
+        "intent": "balance",
+        "amountVnd": null,
+        "isExpense": null,
+        "occurredDate": null,
+        "note": null,
+        "sourceWalletHint": "Tiền mặt",
+        "purposeOrGoalHint": null,
+        "firstFrom": null,
+        "firstTo": null,
+        "secondFrom": null,
+        "secondTo": null,
+        "clarifyReason": null
+      }
+    },
+    {
+      "operation": "interpret",
+      "request": {
+        "text": "Tháng này tôi chi bao nhiêu?",
+        "today": "2026-12-21",
+        "sourceWalletNames": [],
+        "purposeWalletNames": [],
+        "goalNames": []
+      },
+      "response": {
+        "intent": "cashflow",
+        "amountVnd": null,
+        "isExpense": null,
+        "occurredDate": null,
+        "note": null,
+        "sourceWalletHint": null,
+        "purposeOrGoalHint": null,
+        "firstFrom": "2026-12-01",
+        "firstTo": "2026-12-21",
+        "secondFrom": null,
+        "secondTo": null,
+        "clarifyReason": null
+      }
+    },
+    {
+      "operation": "interpret",
+      "request": {
+        "text": "So sánh chi phí Ăn uống tháng 10 và tháng 11 năm 2026",
+        "today": "2026-12-21",
+        "sourceWalletNames": [],
+        "purposeWalletNames": ["Ăn uống"],
+        "goalNames": []
+      },
+      "response": {
+        "intent": "compare",
+        "amountVnd": null,
+        "isExpense": null,
+        "occurredDate": null,
+        "note": null,
+        "sourceWalletHint": null,
+        "purposeOrGoalHint": "Ăn uống",
+        "firstFrom": "2026-10-01",
+        "firstTo": "2026-10-31",
+        "secondFrom": "2026-11-01",
+        "secondTo": "2026-11-30",
+        "clarifyReason": null
+      }
+    },
+    {
+      "operation": "interpret",
+      "request": {
+        "text": "Có nên tăng ngân sách Đi lại?",
+        "today": "2026-12-21",
+        "sourceWalletNames": [],
+        "purposeWalletNames": ["Đi lại"],
+        "goalNames": []
+      },
+      "response": {
+        "intent": "budget",
+        "amountVnd": null,
+        "isExpense": null,
+        "occurredDate": null,
+        "note": null,
+        "sourceWalletHint": null,
+        "purposeOrGoalHint": "Đi lại",
+        "firstFrom": null,
+        "firstTo": null,
+        "secondFrom": null,
+        "secondTo": null,
+        "clarifyReason": null
+      }
+    },
+    {
+      "operation": "interpret",
+      "request": {
+        "text": "Đà Lạt",
+        "today": "2026-12-21",
+        "sourceWalletNames": [],
+        "purposeWalletNames": [],
+        "goalNames": ["Đà Lạt"]
+      },
+      "response": {
+        "intent": "clarify",
+        "amountVnd": null,
+        "isExpense": null,
+        "occurredDate": null,
+        "note": null,
+        "sourceWalletHint": null,
+        "purposeOrGoalHint": null,
+        "firstFrom": null,
+        "firstTo": null,
+        "secondFrom": null,
+        "secondTo": null,
+        "clarifyReason": "Bạn muốn hỏi gì về mục tiêu Đà Lạt?"
+      }
+    },
+    {
+      "operation": "recognizeText",
+      "request": {
+        "text": "Thu 150k"
+      },
+      "response": {
+        "amountVnd": 150000,
+        "isExpense": false
+      }
+    },
+    {
+      "operation": "recognizeText",
+      "request": {
+        "text": "Chi tiền"
+      },
+      "response": {
+        "amountVnd": null,
+        "isExpense": true
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "request": {
+        "mimeType": "image/png",
+        "bytesBase64": "iVBORw0KGgo="
+      },
+      "response": {
+        "amountVnd": 42000,
+        "isExpense": true,
+        "date": "2026-11-21",
+        "merchant": "Quán A"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "request": {
+        "mimeType": "image/jpeg",
+        "bytesBase64": "/9j/AQ=="
+      },
+      "response": {
+        "amountVnd": null,
+        "isExpense": null,
+        "date": null,
+        "merchant": "Cửa hàng"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "operation": "recognizeReceipt",
+      "status": 400,
+      "response": {
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 401,
+      "response": {
+        "code": "UNAUTHORIZED"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 413,
+      "response": {
+        "code": "IMAGE_TOO_LARGE"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 415,
+      "response": {
+        "code": "INVALID_IMAGE"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 422,
+      "response": {
+        "code": "MULTIPLE_RECEIPTS"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 422,
+      "response": {
+        "code": "UNREADABLE_RECEIPT"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 502,
+      "response": {
+        "code": "MODEL_UNAVAILABLE"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 502,
+      "response": {
+        "code": "INVALID_MODEL_OUTPUT"
+      }
+    },
+    {
+      "operation": "recognizeReceipt",
+      "status": 504,
+      "response": {
+        "code": "DEADLINE_EXCEEDED"
+      }
+    }
+  ]
+}

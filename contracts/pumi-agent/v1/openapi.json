@@ -1,0 +1,526 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Pumi Agent internal API",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "serviceBearer": []
+    }
+  ],
+  "paths": {
+    "/internal/v1/interpret": {
+      "post": {
+        "operationId": "interpret",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Trace"
+          },
+          {
+            "$ref": "#/components/parameters/Operation"
+          },
+          {
+            "$ref": "#/components/parameters/Deadline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterpretRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Normalized recognition result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterpretResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
+    "/internal/v1/recognize/text": {
+      "post": {
+        "operationId": "recognizeText",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Trace"
+          },
+          {
+            "$ref": "#/components/parameters/Operation"
+          },
+          {
+            "$ref": "#/components/parameters/Deadline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Normalized recognition result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
+    "/internal/v1/recognize/receipt": {
+      "post": {
+        "operationId": "recognizeReceipt",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Trace"
+          },
+          {
+            "$ref": "#/components/parameters/Operation"
+          },
+          {
+            "$ref": "#/components/parameters/Deadline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "x-max-bytes": 5242880
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "x-max-bytes": 5242880
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Normalized recognition result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "serviceBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "parameters": {
+      "Trace": {
+        "in": "header",
+        "name": "traceparent",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+        }
+      },
+      "Operation": {
+        "in": "header",
+        "name": "X-Pumi-Operation-Id",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Deadline": {
+        "in": "header",
+        "name": "X-Pumi-Deadline-Ms",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1,
+          "description": "Absolute deadline in Unix milliseconds (UTC)."
+        }
+      }
+    },
+    "schemas": {
+      "InterpretRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "today",
+          "sourceWalletNames",
+          "purposeWalletNames",
+          "goalNames"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^\\u0000]*[^\\s\\u0000][^\\u0000]*$"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "sourceWalletNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "purposeWalletNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "goalNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "TextRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^\\u0000]*[^\\s\\u0000][^\\u0000]*$"
+          }
+        }
+      },
+      "InterpretResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "intent",
+          "amountVnd",
+          "isExpense",
+          "occurredDate",
+          "note",
+          "sourceWalletHint",
+          "purposeOrGoalHint",
+          "firstFrom",
+          "firstTo",
+          "secondFrom",
+          "secondTo",
+          "clarifyReason"
+        ],
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "transaction",
+              "balance",
+              "cashflow",
+              "compare",
+              "budget",
+              "clarify"
+            ]
+          },
+          "amountVnd": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 1000000000000000
+          },
+          "isExpense": {
+            "type": ["boolean", "null"]
+          },
+          "occurredDate": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "note": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sourceWalletHint": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "purposeOrGoalHint": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "firstFrom": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "firstTo": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "secondFrom": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "secondTo": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "clarifyReason": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      },
+      "TextResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["amountVnd", "isExpense"],
+        "properties": {
+          "amountVnd": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 1000000000000000
+          },
+          "isExpense": {
+            "type": ["boolean", "null"]
+          }
+        }
+      },
+      "ReceiptResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["amountVnd", "isExpense", "date", "merchant"],
+        "properties": {
+          "amountVnd": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 1000000000000000
+          },
+          "isExpense": {
+            "type": ["boolean", "null"]
+          },
+          "date": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "merchant": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "INVALID_REQUEST",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["INVALID_REQUEST"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "UNAUTHORIZED",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["UNAUTHORIZED"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "IMAGE_TOO_LARGE",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["IMAGE_TOO_LARGE"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error415": {
+        "description": "INVALID_IMAGE",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["INVALID_IMAGE"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "MULTIPLE_RECEIPTS / UNREADABLE_RECEIPT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["MULTIPLE_RECEIPTS", "UNREADABLE_RECEIPT"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error502": {
+        "description": "MODEL_UNAVAILABLE / INVALID_MODEL_OUTPUT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["MODEL_UNAVAILABLE", "INVALID_MODEL_OUTPUT"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error504": {
+        "description": "DEADLINE_EXCEEDED",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["DEADLINE_EXCEEDED"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
