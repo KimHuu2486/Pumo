@@ -7,7 +7,11 @@ on:
       - 'apps/pumi-agent/**'
       - 'contracts/pumi-agent/**'
       - 'apps/Pumo.Api.csproj'
-      - 'apps/modules/Pumi/Pumi.Infrastructure/PythonAgent*.cs'
+      - 'apps/modules/Pumi/**'
+      - 'apps/Program.cs'
+      - 'apps/web/src/features/pumi/**'
+      - 'tests/pumi-live/**'
+      - 'playwright.pumi-live.config.ts'
       - 'apphost.cs'
       - '.env.example'
       - '.dockerignore'
@@ -19,7 +23,11 @@ on:
       - 'apps/pumi-agent/**'
       - 'contracts/pumi-agent/**'
       - 'apps/Pumo.Api.csproj'
-      - 'apps/modules/Pumi/Pumi.Infrastructure/PythonAgent*.cs'
+      - 'apps/modules/Pumi/**'
+      - 'apps/Program.cs'
+      - 'apps/web/src/features/pumi/**'
+      - 'tests/pumi-live/**'
+      - 'playwright.pumi-live.config.ts'
       - 'apphost.cs'
       - '.env.example'
       - '.dockerignore'
@@ -40,6 +48,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pumi-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: pumo_ci_password
+          POSTGRES_DB: pumo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.14.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated host, browser and Agent
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          python -m pip install uv==0.11.29
+          uv sync --directory apps/pumi-agent --locked
+          dotnet build tests/pumi-live/Pumi.Live.csproj
+      - name: Check real Pumi services with offline Gemini
+        env:
+          PUMO_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=pumo_test;Username=postgres;Password=pumo_ci_password
+        run: pnpm exec playwright test --config playwright.pumi-live.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pumi-live-${{ github.sha }}
+          path: build/pumi-live/*.json
+          retention-days: 7
+
   deployment-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -102,7 +159,7 @@ jobs:
 
   publish-agent:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_image && github.ref == 'refs/heads/main'
-    needs: [agent, deployment-checks]
+    needs: [agent, deployment-checks, pumi-live]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
