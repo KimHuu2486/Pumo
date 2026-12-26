@@ -17,7 +17,11 @@ internal sealed class ReceiptUploads(int concurrency, JsonSerializerOptions opti
         QueueLimit = 12,
         QueueProcessingOrder = QueueProcessingOrder.OldestFirst
     });
-    private readonly ArrayPool<byte> _buffers = ArrayPool<byte>.Create(BodyLimit + 1, concurrency);
+    // Only the binding stage needs the large JSON buffer. Let other uploads progress
+    // while decoded images are waiting for the provider or draft persistence.
+    private const int ReaderLimit = 2;
+    private readonly SemaphoreSlim _readers = new(ReaderLimit, ReaderLimit);
+    private readonly ArrayPool<byte> _buffers = ArrayPool<byte>.Create(BodyLimit + 1, ReaderLimit);
 
     private readonly JsonSerializerOptions _json = new(options) { Converters = { new ReceiptImageConverter() } };
 
@@ -32,6 +36,7 @@ internal sealed class ReceiptUploads(int concurrency, JsonSerializerOptions opti
             return Results.Problem(statusCode: 429, detail: "Đang xử lý nhiều hóa đơn. Vui lòng thử lại sau.");
         }
 
+        await _readers.WaitAsync(ct);
         ReceiptRequest? request;
         try
         {
@@ -40,6 +45,10 @@ internal sealed class ReceiptUploads(int concurrency, JsonSerializerOptions opti
         catch (Exception error) when (error is JsonException or EndOfStreamException)
         {
             return Results.BadRequest();
+        }
+        finally
+        {
+            _readers.Release();
         }
 
         if (request is null) return Results.BadRequest();
@@ -78,7 +87,11 @@ internal sealed class ReceiptUploads(int concurrency, JsonSerializerOptions opti
         }
     }
 
-    public void Dispose() => _slots.Dispose();
+    public void Dispose()
+    {
+        _slots.Dispose();
+        _readers.Dispose();
+    }
 }
 
 internal sealed class ReceiptImageConverter : JsonConverter<byte[]>

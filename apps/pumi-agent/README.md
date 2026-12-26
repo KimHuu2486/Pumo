@@ -93,12 +93,14 @@ Gửi trực tiếp byte ảnh với `Content-Type` là `image/png` hoặc `imag
 
 ## Giới hạn bộ nhớ khi chạy chung container ở local
 
-Đặt `Pumi__ReceiptConcurrency=5` trên API để xử lý tối đa 5 yêu cầu OCR cùng lúc trước khi đọc JSON. Khi đủ suất, tối đa 12 yêu cầu chờ theo thứ tự đến. Nếu hàng đợi đầy, API trả HTTP 429 với `Retry-After: 1`. Thời gian chờ được tính vào ngân sách 4.500 ms mặc định. Giá trị `0` (mặc định) giữ cách đọc JSON chuẩn của ASP.NET Core. Giới hạn ảnh vẫn là 5 MiB.
+Đặt `Pumi__ReceiptConcurrency=10` trên API để xử lý tối đa 10 yêu cầu OCR cùng lúc. Tối đa 2 yêu cầu trong nhóm này được đọc và giải mã JSON cùng lúc. Sau khi giải mã, API trả bộ đệm và nhường suất đọc ngay để ảnh tiếp theo có thể được đọc trong khi Agent nhận diện ảnh trước. Khi hết suất xử lý, tối đa 12 yêu cầu chờ theo thứ tự đến. Nếu hàng đợi đầy, API trả HTTP 429 với `Retry-After: 1`. Thời gian chờ được tính vào ngân sách 4.500 ms mặc định. Giá trị `0` (mặc định) giữ cách đọc JSON chuẩn của ASP.NET Core. Giới hạn ảnh vẫn là 5 MiB.
 
 Cấu hình thử nghiệm cho 0,5 CPU và 512 MiB, không swap, dùng một tiến trình API và một worker Uvicorn trên loopback. PostgreSQL chạy riêng.
 
-- API dùng `DOTNET_GCHeapHardLimit=8000000` (hex, 128 MiB cho managed heap), `DOTNET_GCConserveMemory=9`, `DOTNET_TieredPGO=0` và `DOTNET_SYSTEM_BUFFERS_SHAREDARRAYPOOL_MAXARRAYSPERPARTITION=1`.
+- Đặt `Pumi__WarmReceiptQueries=true` để khởi tạo truy vấn nháp, quota và ví sau khi chạy migration, trước khi API nhận yêu cầu. Bước này chỉ đọc với mã ngẫu nhiên, không gọi Agent. Mặc định tắt. Khi bật, cần có sẵn schema Pumi và Ledger, lỗi truy vấn sẽ khiến API không khởi động.
+- API dùng `DOTNET_GCHeapHardLimit=b000000` (hex, 176 MiB cho managed heap), `DOTNET_GCConserveMemory=9`, `DOTNET_TieredPGO=0` và `DOTNET_SYSTEM_BUFFERS_SHAREDARRAYPOOL_MAXARRAYSPERPARTITION=1`.
 - Cả hai tiến trình dùng `MALLOC_ARENA_MAX=2`. Agent dùng thêm `MALLOC_MMAP_THRESHOLD_=131072`.
+- Với worker Uvicorn chỉ nghe trên loopback, thêm `--timeout-keep-alive 75` để giữ kết nối HTTP nhàn rỗi giữa các đợt tải. Tùy chọn này không thay đổi thời hạn xử lý yêu cầu.
 
 Đo `memory.peak` và `memory.events` của cgroup toàn container. Kiểm tra thêm tỷ lệ thành công khi vừa khởi động và khi có nhiều ảnh lớn vì giới hạn CPU có thể gây hết thời gian chờ.
 

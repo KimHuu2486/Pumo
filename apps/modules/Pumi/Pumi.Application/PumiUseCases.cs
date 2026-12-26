@@ -368,6 +368,16 @@ public sealed class DraftWorkflow(
     IPlanningCommandFacade planningCommands,
     IReceiptRecognizer? receiptRecognizer = null)
 {
+    /// <summary>Initialize read-only replay, quota and wallet queries before serving concurrent uploads.</summary>
+    public async Task WarmReceiptQueriesAsync(CancellationToken ct)
+    {
+        // Random, non-persisted IDs exercise the same parameterized queries as a new upload.
+        // Do not run recognition, acquire quota or create a draft during startup.
+        var owner = Guid.NewGuid();
+        await drafts.CheckBeforeRecognizeAsync(owner, Guid.NewGuid(), string.Empty, true, ct);
+        await ledgerQueries.HasManualWalletAsync(owner, ct);
+    }
+
     /// <summary>Returns whether a receipt OCR recognizer is configured for the current host.</summary>
     public bool CanRecognizeReceipts => receiptRecognizer is not null;
 

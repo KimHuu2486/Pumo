@@ -119,6 +119,43 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
     }
 
     [PostgresFact]
+    public async Task LimitedReceiptUploads_ReleaseReadersAfterInvalidJsonAndChargeConcurrentReplayOnce()
+    {
+        var model = new Model("""{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder =>
+        {
+            builder.UseSetting("Pumi:ReceiptConcurrency", "10");
+            builder.UseSetting("Pumi:WarmReceiptQueries", "true");
+            ConfigureModel(builder, model);
+        });
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        for (var i = 0; i < 2; ++i)
+        {
+            using var malformed = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+            using var error = await http.PostAsync(path, malformed, timeout.Token);
+            Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        }
+
+        var image = new byte[1024 * 1024];
+        image[0] = image[2] = 255;
+        image[1] = 216;
+        var payload = new { requestId = Guid.NewGuid(), mimeType = "image/jpeg", image };
+        var ids = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            using var response = await http.PostAsJsonAsync(path, payload, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            var draft = await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token);
+            return draft.GetProperty("id").GetGuid();
+        }));
+        Assert.Single(ids.Distinct());
+        Assert.Equal(1, model.Calls);
+        await AssertStateAsync(http, 1, 0, 0);
+    }
+
+    [PostgresFact]
     public async Task LimitedReceiptUploads_KeepSizeValidationReplayAndUsage()
     {
         var model = new Model("""{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
