@@ -6,14 +6,31 @@ on:
     paths:
       - 'apps/pumi-agent/**'
       - 'contracts/pumi-agent/**'
+      - 'apps/Pumo.Api.csproj'
+      - 'apps/modules/Pumi/Pumi.Infrastructure/PythonAgent*.cs'
+      - 'apphost.cs'
+      - '.env.example'
+      - '.dockerignore'
+      - 'scripts/pumi-test/check_deployment.py'
       - '.github/workflows/pumi-agent.yml'
   push:
     branches: [main]
     paths:
       - 'apps/pumi-agent/**'
       - 'contracts/pumi-agent/**'
+      - 'apps/Pumo.Api.csproj'
+      - 'apps/modules/Pumi/Pumi.Infrastructure/PythonAgent*.cs'
+      - 'apphost.cs'
+      - '.env.example'
+      - '.dockerignore'
+      - 'scripts/pumi-test/check_deployment.py'
       - '.github/workflows/pumi-agent.yml'
   workflow_dispatch:
+    inputs:
+      publish_image:
+        description: 'Publish the Agent image to GHCR from main without changing API traffic'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +40,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  deployment-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify optional Aspire wiring and isolated API publish
+        run: |
+          dotnet build apphost.cs -nologo
+          python3 -B scripts/pumi-test/check_deployment.py
+
   agent:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -69,3 +99,24 @@ jobs:
           else:
               raise RuntimeError("Missing configuration must prevent readiness")
           PY
+
+  publish-agent:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_image && github.ref == 'refs/heads/main'
+    needs: [agent, deployment-checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish a separate image tagged by source commit
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pumi-agent:${GITHUB_SHA}"
+          docker build --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" -t "$image" apps/pumi-agent
+          docker push "$image"

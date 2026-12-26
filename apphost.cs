@@ -3,7 +3,7 @@
 #:package Aspire.Hosting.JavaScript@17.0.0
 #:package Aspire.Hosting.PostgreSQL@17.0.0
 
-// Purpose: Start the Pumo API, PostgreSQL (local or external) and Vite for development.
+// Purpose: Start the Pumo API, PostgreSQL, Vite and optional private Pumi Agent for development.
 using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 
@@ -70,6 +70,57 @@ foreach (var setting in new[]
     if (Environment.GetEnvironmentVariable(setting) is { Length: > 0 } value)
     {
         api.WithEnvironment(setting, value);
+    }
+}
+
+// Match the API's startup flags, including development user secrets.
+string? AgentSetting(string name) =>
+    Environment.GetEnvironmentVariable($"Pumi__Agent__{name}") ?? apiSecrets[$"Pumi:Agent:{name}"];
+
+var useAgent = false;
+foreach (var operation in new[] { "Interpret", "Text", "Receipt" })
+{
+    var configured = AgentSetting(operation);
+    if (string.IsNullOrWhiteSpace(configured))
+        continue;
+    if (!bool.TryParse(configured, out var enabled))
+        throw new InvalidOperationException($"Pumi:Agent:{operation} must be true or false.");
+    useAgent |= enabled;
+    api.WithEnvironment($"Pumi__Agent__{operation}", enabled.ToString());
+}
+
+if (useAgent)
+{
+    if (AgentSetting("BudgetMs") is { Length: > 0 } budget)
+        api.WithEnvironment("Pumi__Agent__BudgetMs", budget);
+
+    if (AgentSetting("BaseUrl") is { Length: > 0 } origin)
+    {
+        // An independently managed Agent already owns its Gemini configuration.
+        var token = AgentSetting("ServiceToken");
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException("Set Pumi:Agent:ServiceToken for the external Agent.");
+        api.WithEnvironment("Pumi__Agent__BaseUrl", origin)
+            .WithEnvironment("Pumi__Agent__ServiceToken", builder.AddParameter("pumi-token", token, secret: true));
+    }
+    else
+    {
+        // A fresh local credential is shared only by the API and this container.
+        var token = builder.AddParameter("pumi-token", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), secret: true);
+        var key = Environment.GetEnvironmentVariable("PUMI_GEMINI_KEY");
+        var model = Environment.GetEnvironmentVariable("PUMI_GEMINI_MODEL");
+        if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(model))
+            throw new InvalidOperationException("Set PUMI_GEMINI_KEY and PUMI_GEMINI_MODEL for the local Agent.");
+
+        var agent = builder.AddDockerfile("pumi-agent", "./apps/pumi-agent")
+            .WithHttpEndpoint(targetPort: 8000, name: "http")
+            .WithHttpHealthCheck("/health/ready")
+            .WithEnvironment("PUMI_SERVICE_TOKEN", token)
+            .WithEnvironment("PUMI_GEMINI_KEY", builder.AddParameter("pumi-gemini-key", key, secret: true))
+            .WithEnvironment("PUMI_GEMINI_MODEL", model);
+        // Keep the endpoint local even when PUMO_LAN is enabled. No readiness gate on unrelated API routes.
+        api.WithEnvironment("Pumi__Agent__BaseUrl", agent.GetEndpoint("http"))
+            .WithEnvironment("Pumi__Agent__ServiceToken", token);
     }
 }
 
