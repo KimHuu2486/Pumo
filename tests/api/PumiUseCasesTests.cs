@@ -142,6 +142,29 @@ public sealed class PumiUseCasesTests
     }
 
     [Fact]
+    public async Task Issue187_PendingSePayWalletUsesConfirmedBalanceInStatusAndClarification()
+    {
+        var h = new TestHarness();
+        var linkedTime = new DateTimeOffset(2026, 11, 22, 14, 30, 0, TimeSpan.FromHours(7));
+        var vcb = h.Ledger.AddSourceWallet(UserA, "VCB", 1_000_000, "bank", provider: "sepay",
+            awaitingReconciliation: true, balanceConfirmedAt: linkedTime, confirmedBalanceVnd: 700_000);
+        h.Ledger.AddSourceWallet(UserA, "ACB", 500_000, "bank");
+
+        var result = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Ví VCB còn bao nhiêu?");
+        var fact = Assert.Single(result.Answer!.Wallets);
+        Assert.Null(fact.BalanceVnd);
+        Assert.Contains("số dư đã xác nhận hiện còn 700.000", fact.StatusNote, StringComparison.Ordinal);
+        Assert.DoesNotContain("1.000.000", fact.StatusNote, StringComparison.Ordinal);
+
+        var ambiguous = await h.Assistant.QueryAsync(UserA, Guid.NewGuid(), "Ví ngân hàng còn bao nhiêu?");
+        Assert.Equal("clarify", ambiguous.Kind);
+        Assert.Equal(2, ambiguous.Clarify!.CandidateWallets.Count);
+        var option = Assert.Single(ambiguous.Clarify.CandidateWallets, w => w.Id == vcb);
+        Assert.True(option.IsUncertain);
+        Assert.Equal(700_000, option.BalanceOrRemainingVnd);
+    }
+
+    [Fact]
     public async Task U503_DistinguishesUnknownBalancesFromZeroAndEnforcesOwnerIsolation()
     {
         var h = new TestHarness();
@@ -987,10 +1010,10 @@ public sealed class PumiUseCasesTests
             _entries.AddRange(snapshot.Entries);
         }
 
-        public Guid AddSourceWallet(Guid userId, string name, long balance, string type, string? provider = null, bool awaitingReconciliation = false, DateTimeOffset? balanceConfirmedAt = null)
+        public Guid AddSourceWallet(Guid userId, string name, long balance, string type, string? provider = null, bool awaitingReconciliation = false, DateTimeOffset? balanceConfirmedAt = null, long? confirmedBalanceVnd = null)
         {
             var id = Guid.NewGuid();
-            _wallets.Add((userId, new WalletSummary(id, name, balance, provider, awaitingReconciliation, provider is null ? null : "acc", type, "#00583B", type, balanceConfirmedAt)));
+            _wallets.Add((userId, new WalletSummary(id, name, balance, provider, awaitingReconciliation, provider is null ? null : "acc", type, "#00583B", type, balanceConfirmedAt, ConfirmedBalanceVnd: confirmedBalanceVnd)));
             return id;
         }
 

@@ -403,7 +403,7 @@ export function computeConfirmedBalance(store, userId) {
  * @param wallet Source wallet with optional SePay reconciliation baseline.
  * @returns Confirmed spendable balance in VND.
  */
-function confirmedWalletBalance(wallet) {
+export function confirmedWalletBalance(wallet) {
   return wallet.provider?.toLowerCase() === 'sepay' &&
     (wallet.requiresManualDeltaConfirmation || wallet.awaitingReconciliation)
     ? Math.max(
