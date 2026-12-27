@@ -20,6 +20,8 @@ export const NOTIFICATION_KINDS = [
   'unclassified',
   'password-changed',
   'new-device',
+  'forecast-overspend',
+  'runway-low',
 ];
 
 export const SEED_IDS = {

@@ -23,6 +23,9 @@ const ICON_PATHS: Record<string, ReactNode> = {
     </>
   ),
   bars: <path d="M5 20v-7M10 20V6M15 20v-9M20 20V4" />,
+  flame: (
+    <path d="M12 3c.5 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2 1-3.5 2.2-4.8.3 1.4 1 2.3 1.8 2.8C10.3 9.5 10.5 6 12 3Z" />
+  ),
   sparkles: (
     <path d="m11 4 1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9L11 4ZM19 2.5v4M17 4.5h4" />
   ),

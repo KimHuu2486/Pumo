@@ -286,6 +286,8 @@ const notificationLabels: Record<string, string> = {
   overdue: 'Lịch quá hạn',
   'budget-near': 'Ngân sách từ 80% đến dưới 100%',
   'budget-exceeded': 'Ngân sách đạt 100% hoặc vượt',
+  'forecast-overspend': 'Dự báo có khả năng vượt ngân sách',
+  'runway-low': 'Dự báo tiền trong ví mục đích hết sớm',
   'allocation-shortfall': 'Phân bổ đầu kỳ thiếu tiền',
   'funds-shortfall': 'Số dư không bảo đảm tiền đã dành',
   'sync-error': 'Đồng bộ ngân hàng cần xử lý',

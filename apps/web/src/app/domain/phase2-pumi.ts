@@ -3,6 +3,8 @@ import type {
   ApiPumiAnswerDto,
   ApiPumiCompareDto,
   ApiPumiSuggestionDto,
+  ApiPumiPlanDto,
+  ApiPumiVisualDto,
 } from '../adapters/http/pumi-api';
 import { dateSchema, type LedgerState } from '../models/index';
 import { addCalendarDays, getScenarioDate, MIN_REPORT_DATE } from './dates';
@@ -55,6 +57,8 @@ export type PumiResult =
       };
       answerFacts?: ApiPumiAnswerDto;
       suggestionFacts?: ApiPumiSuggestionDto;
+      visual?: ApiPumiVisualDto;
+      plan?: ApiPumiPlanDto;
     }
   | {
       kind: 'compare';
@@ -65,6 +69,7 @@ export type PumiResult =
       purposeId?: string;
       scopeLabel?: string;
       compareFacts?: ApiPumiCompareDto;
+      visual?: ApiPumiVisualDto;
     };
 /** Normalize only documented sample variations. @param input User text. @returns Case and whitespace normalized text. */
 function normalize(input: string): string {
@@ -442,7 +447,7 @@ export function formatCompareFromPayload(compare: ApiPumiCompareDto): string {
   const secondRange = `${formatIsoDateVi(compare.secondFrom)}–${formatIsoDateVi(compare.secondTo)}`;
   const diffSign = compare.differenceVnd > 0 ? '+' : '';
   const parts = [
-    `So sánh trên cùng phạm vi (${compare.scopeLabel}, đã loại chuyển nội bộ): Kỳ đầu (${firstRange}) chi ${money(compare.firstExpenseVnd)}; kỳ sau (${secondRange}) chi ${money(compare.secondExpenseVnd)}; chênh lệch ${diffSign}${money(compare.differenceVnd)}.`,
+    `Phạm vi: ${compare.scopeLabel}, đã loại chuyển nội bộ. Kỳ đầu (${firstRange}) chi ${money(compare.firstExpenseVnd)}; kỳ sau (${secondRange}) chi ${money(compare.secondExpenseVnd)}; chênh lệch ${diffSign}${money(compare.differenceVnd)}.`,
     compare.baseIsZero
       ? 'Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm.'
       : `Biến động ${compare.changePercent !== null ? compare.changePercent.toFixed(1) : '0.0'}%.`,

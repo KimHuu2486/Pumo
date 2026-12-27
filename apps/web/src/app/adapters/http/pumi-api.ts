@@ -3,6 +3,80 @@ import { api } from '../../data/api-client';
 
 const PUMI_BASE = '/api/v1/pumi';
 
+export interface ApiPumiInsightDto {
+  purposeId: string;
+  status: string;
+  message: string;
+  forecast: {
+    purposeId: string;
+    name: string;
+    status: string;
+    allocatedVnd: number;
+    spentVnd: number;
+    daysRemaining: number;
+    projectedSpendVnd: number | null;
+    projectedOverspendVnd: number | null;
+    exceedOn: string | null;
+    runwayDays: number | null;
+    safeDailySpendVnd: number | null;
+  };
+}
+
+/** Reads open-period warnings without consuming assistant quota.
+ * @param token Authenticated session token.
+ * @returns Prioritized warnings with server-formatted messages.
+ */
+export function fetchPumiInsights(
+  token: string,
+): Promise<{ items: ApiPumiInsightDto[] }> {
+  return api(`${PUMI_BASE}/insights`, token);
+}
+
+export interface ApiPumiStreakDto {
+  enabled: boolean;
+  days: number;
+  bestDays: number;
+  loggedToday: boolean;
+  week: { date: string; logged: boolean }[];
+}
+
+/** Reads how many days in a row the user recorded a transaction.
+ * @param token Authenticated session token.
+ * @returns Current and best run, disabled when the feature is off.
+ */
+export function fetchPumiStreak(token: string): Promise<ApiPumiStreakDto> {
+  return api(`${PUMI_BASE}/streak`, token);
+}
+
+export interface ApiPumiStyleDto {
+  address: string;
+  length: string;
+  emoji: boolean;
+  nudge: string;
+}
+
+/** Reads how the user wants Pumi to talk.
+ * @param token Authenticated session token.
+ * @returns Saved or default choices, and whether answers can follow them.
+ */
+export function fetchPumiStyle(
+  token: string,
+): Promise<{ enabled: boolean; style: ApiPumiStyleDto }> {
+  return api(`${PUMI_BASE}/style`, token);
+}
+
+/** Replaces the user's wording choices.
+ * @param token Authenticated session token.
+ * @param style Fixed option codes.
+ * @returns The saved choices.
+ */
+export function savePumiStyle(
+  token: string,
+  style: ApiPumiStyleDto,
+): Promise<{ enabled: boolean; style: ApiPumiStyleDto }> {
+  return api(`${PUMI_BASE}/style`, token, 'PUT', style);
+}
+
 export interface ApiPumiNamedOptionDto {
   id: string;
   name: string;
@@ -120,6 +194,55 @@ export interface ApiPumiSuggestionDto {
   }[];
 }
 
+export interface ApiPumiVisualItemDto {
+  label: string;
+  value: number;
+  reference?: number | null;
+  status?: string | null;
+  walletId?: string | null;
+}
+
+/** Chart data computed by the backend. The client skips a kind it does not know. */
+export interface ApiPumiVisualDto {
+  kind: string;
+  title: string;
+  unit: string;
+  items: ApiPumiVisualItemDto[];
+  subtitle?: string | null;
+  total?: number | null;
+  valueLabel?: string | null;
+  referenceLabel?: string | null;
+  projection?: {
+    from: string;
+    today: string;
+    until: string;
+    value: number;
+    exceedOn: string | null;
+  } | null;
+}
+
+/** Budget proposal computed by the backend. Only the user can save it. */
+export interface ApiPumiPlanDto {
+  current: boolean;
+  from: string;
+  until: string;
+  cadence: string;
+  days: number;
+  historyPeriods: number;
+  usualIncomeVnd: number;
+  goalsVnd: number;
+  leftVnd: number | null;
+  replacesSaved: boolean;
+  lines: {
+    id: string;
+    name: string;
+    currentVnd: number;
+    spentVnd: number;
+    usualVnd: number;
+    proposedVnd: number;
+  }[];
+}
+
 export interface ApiPumiAssistantResponseDto {
   kind: 'draft' | 'clarify' | 'answer' | 'compare' | 'suggestion';
   message: string;
@@ -129,6 +252,8 @@ export interface ApiPumiAssistantResponseDto {
   answer?: ApiPumiAnswerDto | null;
   compare?: ApiPumiCompareDto | null;
   suggestion?: ApiPumiSuggestionDto | null;
+  visual?: ApiPumiVisualDto | null;
+  plan?: ApiPumiPlanDto | null;
 }
 
 /** Fetches today's recognized Pumi usage count for the authenticated user.
@@ -160,18 +285,36 @@ export function recognizePumiTextDraft(
  * @param token Session token for the authenticated request.
  * @param requestId Client-generated ID used for idempotency and quota deduplication.
  * @param text User prompt text.
+ * @param conversationId Groups the turns that Pumi may remember.
  * @returns Structured assistant response DTO.
  */
 export function queryPumiAssistant(
   token: string,
   requestId: string,
   text: string,
+  conversationId?: string,
 ): Promise<ApiPumiAssistantResponseDto> {
   return api<ApiPumiAssistantResponseDto>(
     `${PUMI_BASE}/assistant/query`,
     token,
     'POST',
-    { requestId, text },
+    { requestId, text, conversationId },
+  );
+}
+
+/** Makes Pumi forget a conversation without touching quota or drafts.
+ * @param token Session token for the authenticated request.
+ * @param conversationId Conversation to forget.
+ * @returns Completion of the request.
+ */
+export function forgetPumiConversation(
+  token: string,
+  conversationId: string,
+): Promise<void> {
+  return api<void>(
+    `${PUMI_BASE}/conversations/${conversationId}`,
+    token,
+    'DELETE',
   );
 }
 

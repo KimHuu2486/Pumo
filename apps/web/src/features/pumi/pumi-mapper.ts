@@ -223,8 +223,10 @@ export function mapAssistantResponse(
         purposeId: response.compare.purposeWalletId ?? undefined,
         scopeLabel: response.compare.scopeLabel,
         compareFacts: response.compare,
+        visual: response.visual ?? undefined,
       },
-      comparisonMessage: formatCompareFromPayload(response.compare),
+      comparisonMessage:
+        response.message?.trim() || formatCompareFromPayload(response.compare),
     };
   }
 
@@ -240,9 +242,10 @@ export function mapAssistantResponse(
     return {
       result: {
         kind: 'answer',
-        message: formatSuggestionFromPayload(sug),
+        message: response.message?.trim() || formatSuggestionFromPayload(sug),
         canAllocate,
         suggestionFacts: sug,
+        visual: response.visual ?? undefined,
         ...(canAllocate && sug.targetPurposeId && sug.suggestedAmountVnd
           ? {
               allocation: {
@@ -274,10 +277,12 @@ export function mapAssistantResponse(
   return {
     result: {
       kind: 'answer',
-      message: response.answer
-        ? formatAnswerFromPayload(response.answer)
-        : response.message,
+      message:
+        response.message?.trim() ||
+        (response.answer ? formatAnswerFromPayload(response.answer) : ''),
       answerFacts: response.answer ?? undefined,
+      visual: response.visual ?? undefined,
+      plan: response.plan ?? undefined,
     },
   };
 }

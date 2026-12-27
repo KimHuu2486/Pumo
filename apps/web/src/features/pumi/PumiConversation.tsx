@@ -5,6 +5,7 @@ import {
   cancelPumiDraft,
   confirmPumiDraft,
   fetchPumiDailyUsage,
+  forgetPumiConversation,
   queryPumiAssistant,
   recognizeReceipt,
   type ApiPumiDraftDto,
@@ -33,6 +34,9 @@ import {
 import pumiMascot from '../../assets/pumi-card.png';
 import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
+import { PumiInsightStrip } from './PumiInsightStrip';
+import { PumiStreak } from './PumiStreak';
+import { PumiStyleSettings } from './PumiStyleSettings';
 import { ReceiptInput } from './ReceiptInput';
 import { CapturePreview } from './CapturePreview';
 import { PumiTurnCard, type PumiDraftTarget } from './PumiTurnCard';
@@ -85,6 +89,8 @@ export function PumiConversation({
 }: PumiConversationProps): JSX.Element {
   const { token, refreshAfterWrite, clearSession } = useWorkspace();
   const {
+    conversationId,
+    setConversationId,
     turns,
     setTurns,
     busy,
@@ -112,6 +118,7 @@ export function PumiConversation({
       ]));
   const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
+  const [lastConfirmedId, setLastConfirmedId] = useState<string>();
   const [nowMs, setNowMs] = useState(
     /** Initialize current wall-clock timestamp outside render. @returns Epoch milliseconds. */ () =>
       Date.now(),
@@ -233,7 +240,12 @@ export function PumiConversation({
       if (apiMode) {
         if (turn.kind === 'receipt')
           throw new Error('Chọn lại ảnh hóa đơn để thử nhận diện.');
-        const response = await queryPumiAssistant(token, turn.id, turn.text);
+        const response = await queryPumiAssistant(
+          token,
+          turn.id,
+          turn.text,
+          conversationId,
+        );
         const mapped = mapAssistantResponse(ledger, response, turn.text);
         setRemoteUsage({ used: response.usageToday, limit: PUMI_DAILY_LIMIT });
         const alreadyConfirmed =
@@ -252,6 +264,7 @@ export function PumiConversation({
                   scopeLabel: mapped.result.scopeLabel ?? '',
                   comparison: mapped.comparisonMessage,
                   compareFacts: mapped.result.compareFacts,
+                  visual: mapped.result.visual,
                   error: '',
                 },
               }
@@ -316,6 +329,22 @@ export function PumiConversation({
     );
     setMode('text');
     await process(turn, prepared);
+  }
+
+  /** Clears the thread and makes Pumi forget it. Saved drafts and quota stay unchanged.
+   * @returns Nothing.
+   */
+  function startNewConversation(): void {
+    if (busy) return;
+    if (apiMode)
+      void forgetPumiConversation(token, conversationId).catch(
+        /** Ignores a failed request because the next turn already uses a new ID. @returns Nothing. */ () =>
+          undefined,
+      );
+    setConversationId(crypto.randomUUID());
+    setTurns([]);
+    setEditing(undefined);
+    composerRef.current?.focus();
   }
 
   /** Send supported input through the backend assistant or local domain catalog.
@@ -474,6 +503,7 @@ export function PumiConversation({
         }
         throw caught;
       }
+      setLastConfirmedId(id);
       const recordedDraft: PumiDraftInput = {
         type:
           confirmed.isExpense === false
@@ -521,6 +551,28 @@ export function PumiConversation({
     });
     setEditing(undefined);
     setMode('text');
+  }
+
+  /** Sends the reviewed budget changes one by one and stops at the first failure.
+   * @param turn Answer that holds the table.
+   * @param commands Planning commands in a safe order.
+   * @param amounts Amounts by purpose shown after saving.
+   * @returns Completion; rejects when a change was not saved.
+   */
+  async function saveBudget(
+    turn: PumiTurn,
+    commands: FinanceCommand[],
+    amounts: Record<string, number>,
+  ): Promise<void> {
+    for (const command of commands) await dispatchFinance(command);
+    update(turn.id, {
+      budgetSaved: amounts,
+      budgetEdits:
+        turn.result?.kind === 'answer' && turn.result.plan
+          ? amounts
+          : undefined,
+    });
+    setLastConfirmedId(crypto.randomUUID());
   }
 
   /** Cancels the server-side draft and updates the conversation when it succeeds.
@@ -588,6 +640,12 @@ export function PumiConversation({
 
   return (
     <>
+      {apiMode && (
+        <PumiInsightStrip token={token} lastConfirmedId={lastConfirmedId} />
+      )}
+      {apiMode && (
+        <PumiStreak token={token} revision={ledger.transactions.length} />
+      )}
       <div
         className={`pumi-thread${variant === 'panel' ? ' pumi-thread--panel' : ''}`}
         ref={thread}
@@ -604,6 +662,17 @@ export function PumiConversation({
           }
         }
       >
+        {apiMode && <PumiStyleSettings token={token} />}
+        {turns.length > 0 && (
+          <button
+            type="button"
+            className="subtle-button compact-button pumi-new-conversation"
+            disabled={busy}
+            onClick={startNewConversation}
+          >
+            Cuộc trò chuyện mới
+          </button>
+        )}
         {!turns.length && (
           <div className="pumi-empty">
             <img
@@ -686,6 +755,7 @@ export function PumiConversation({
                           scopeLabel: item.result.scopeLabel ?? '',
                           comparison: '',
                           compareFacts: item.result.compareFacts,
+                          visual: item.result.visual,
                           error: '',
                           ...item.comparisonState,
                           ...patch,
@@ -709,6 +779,13 @@ export function PumiConversation({
                 }
                 onOpenBudget={onOpenBudget}
                 onOpenManual={onOpenManual}
+                onBudgetEdit={
+                  /** Keeps typed amounts with the turn. @param item Answer turn. @param budgetEdits Amounts by purpose. @returns Nothing. */ (
+                    item,
+                    budgetEdits,
+                  ) => update(item.id, { budgetEdits })
+                }
+                onBudgetSave={apiMode ? saveBudget : undefined}
               />
             );
           },
