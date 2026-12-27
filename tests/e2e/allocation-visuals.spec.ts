@@ -63,7 +63,7 @@ test('strip labels always show the currency', /** Shrinks one segment to almost 
   await saveExpense(page);
   await fillExpense(page, '645000');
   await page
-    .getByLabel('Mục đích chi', { exact: true })
+    .getByLabel('Mục đích chi (tùy chọn)', { exact: true })
     .selectOption('purpose:purpose-home');
   await page.getByLabel('Ví nguồn', { exact: true }).selectOption({ index: 1 });
   await saveExpense(page);
@@ -164,7 +164,7 @@ test('breakdown legend uses dots sorted by amount', /** Checks the expense legen
   await page.goto('./#/overview');
   await fillExpense(page, '700000');
   await page
-    .getByLabel('Mục đích chi', { exact: true })
+    .getByLabel('Mục đích chi (tùy chọn)', { exact: true })
     .selectOption('purpose:purpose-transport');
   await page.getByLabel('Ví nguồn', { exact: true }).selectOption({ index: 1 });
   await saveExpense(page);

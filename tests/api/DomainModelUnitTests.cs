@@ -45,6 +45,21 @@ public sealed class DomainModelUnitTests
         Assert.Equal(1_150_000, wallet.BalanceVnd);
     }
 
+    /// <summary>Verifies manual expenses accept no target or one target, and income accepts none.</summary>
+    [Fact]
+    public void ManualEntryAcceptsOptionalExpenseTargetButNeverTwoOrAnyOnIncome()
+    {
+        var purpose = Guid.NewGuid();
+        var goal = Guid.NewGuid();
+        Assert.True(LedgerEntry.HasValidManualTarget(true, null, null));
+        Assert.True(LedgerEntry.HasValidManualTarget(true, purpose, null));
+        Assert.True(LedgerEntry.HasValidManualTarget(true, null, goal));
+        Assert.False(LedgerEntry.HasValidManualTarget(true, purpose, goal));
+        Assert.True(LedgerEntry.HasValidManualTarget(false, null, null));
+        Assert.False(LedgerEntry.HasValidManualTarget(false, purpose, null));
+        Assert.False(LedgerEntry.HasValidManualTarget(false, null, goal));
+    }
+
     /// <summary>Verifies saved funds are spent first and top-up funds are refunded first.</summary>
     [Fact]
     public void GoalExpenseSplitConsumesSavedFundsFirstAndRefundsTopupBeforeSavings()

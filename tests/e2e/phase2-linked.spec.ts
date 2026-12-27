@@ -223,7 +223,9 @@ async function goalEntry({ page }: { page: Page }): Promise<void> {
     .getByRole('link', { name: 'Chi từ mục tiêu', exact: true })
     .click();
   await expect(
-    page.getByLabel('Mục đích hoặc mục tiêu', { exact: true }),
+    page.getByLabel('Mục đích hoặc mục tiêu (tùy chọn)', {
+      exact: true,
+    }),
   ).toHaveValue(`goal:${goal.id}`);
   await page.getByLabel('Số tiền', { exact: true }).fill('25000');
   await page

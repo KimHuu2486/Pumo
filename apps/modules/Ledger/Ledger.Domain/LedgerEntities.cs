@@ -411,8 +411,9 @@ public sealed class LedgerEntry
     public Guid? GoalId { get; private set; }
     public bool IsDeleted { get; private set; }
 
+    /// <summary>Allows a manual expense to have no target or a single one; income never has a target.</summary>
     public static bool HasValidManualTarget(bool isExpense, Guid? purposeId, Guid? goalId) => isExpense
-        ? purposeId.HasValue != goalId.HasValue
+        ? !purposeId.HasValue || !goalId.HasValue
         : !purposeId.HasValue && !goalId.HasValue;
 
     public void EnsureManualChangeAllowed(bool isManualWallet)
@@ -550,7 +551,7 @@ public sealed class LedgerEntry
 
         if (!HasValidManualTarget(IsExpense, purposeId, goalId))
         {
-            throw new LedgerRuleException("Khoản chi chọn đúng một ví mục đích hoặc mục tiêu; khoản thu không chọn cả hai.");
+            throw new LedgerRuleException("Khoản chi chỉ chọn một ví mục đích hoặc một mục tiêu; khoản thu không chọn cả hai.");
         }
 
         PurposeWalletId = purposeId;

@@ -120,6 +120,54 @@ describe('ExpenseDialog default date at 01:30 UTC+7', /** Groups early-morning d
     expect(select.options[0]!.selected).toBe(true);
   });
 
+  it('saves an expense when no purpose is chosen', /** Verifies the purpose is optional in the quick dialog. @returns Promise settling after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    const recordQuickExpense = vi.fn().mockResolvedValue(ledger);
+    const onSuccess = vi.fn();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(EARLY_MORNING_UTC));
+    await act(
+      /** Renders the quick transaction dialog. @returns Promise settling after render. */ async () =>
+        root.render(
+          <WorkspaceContext
+            value={{ ...buildWorkspaceValue(), recordQuickExpense }}
+          >
+            <ExpenseDialog
+              state={ledger}
+              onClose={vi.fn()}
+              onSuccess={onSuccess}
+            />
+          </WorkspaceContext>,
+        ),
+    );
+    const target = document.querySelector<HTMLSelectElement>('#target')!;
+    expect(target.value).toBe('');
+    expect(target.options[0]!.textContent).toBe('Không chọn mục đích');
+    const amount = document.querySelector<HTMLInputElement>('#amount')!;
+    await act(
+      /** Enters an amount. @returns Promise settling after the update. */ async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(amount, '1000');
+        amount.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+    );
+    await act(
+      /** Submits the form. @returns Promise settling after the save. */ async () => {
+        amount
+          .closest('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      },
+    );
+    expect(recordQuickExpense).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 1000, purposeId: '' }),
+    );
+    expect(onSuccess).toHaveBeenCalledOnce();
+  });
+
   it('pre-fills the Vietnamese date and caps the picker at it, not at the previous UTC day', /** Verifies the default value and the latest selectable date. @returns Promise settling after assertions. */ async () => {
     const input = await renderDateInput(EARLY_MORNING_UTC);
 
