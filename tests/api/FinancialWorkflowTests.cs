@@ -75,6 +75,62 @@ public abstract class LedgerPlanningApiWorkflowTests : PostgresWorkflowTests
 /// <summary>Verifies financial application workflows and cross-module transaction atomicity.</summary>
 public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
 {
+    /// <summary>Lists owners by budget period, whether or not they have entries to classify.</summary>
+    [PostgresFact]
+    public async Task PeriodOwners_IncludeOnlyStartedAndRecentPeriods()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var wallets = sp.GetRequiredService<Pumo.Ledger.WalletService>();
+        var (owner, idle) = (Guid.NewGuid(), Guid.NewGuid());
+        var today = Pumo.Shared.BusinessCalendar.Today(clock);
+        await wallets.CreateWalletAsync(owner, "Tiền mặt", 1_000_000);
+        await wallets.CreateWalletAsync(idle, "Tiền mặt", 1_000_000);
+        var food = await wallets.CreatePurposeAsync(owner, "Ăn uống");
+        await sp.GetRequiredService<Pumo.Planning.PlanningService>().SavePlanAsync(
+            owner, new Pumo.Planning.BudgetPlan(today, "week", [new Pumo.Planning.BudgetPlanRule(food.Id, "purpose", 500_000, 1, true)]), today);
+        var period = (await sp.GetRequiredService<Pumo.Planning.BudgetPlanProcessor>().ProcessAsync(owner))!;
+
+        var planning = sp.GetRequiredService<Pumo.Planning.IPlanningQueryFacade>();
+        var owners = await planning.ListPeriodOwnersAsync(today, today);
+        Assert.Contains(owner, owners);
+        Assert.DoesNotContain(idle, owners);
+        Assert.DoesNotContain(owner, await planning.ListPeriodOwnersAsync(today.AddDays(-1), today.AddDays(-62)));
+        Assert.DoesNotContain(owner, await planning.ListPeriodOwnersAsync(today, period.EndOnExclusive));
+    }
+
+    /// <summary>Groups entries by Vietnam day in SQL and keeps other owners and transfers out.</summary>
+    [PostgresFact]
+    public async Task DailySpending_GroupsByVietnamDay()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var wallets = scope.ServiceProvider.GetRequiredService<Pumo.Ledger.WalletService>();
+        var ledger = scope.ServiceProvider.GetRequiredService<Pumo.Ledger.LedgerService>();
+        var (owner, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var cash = await wallets.CreateWalletAsync(owner, "Tiền mặt", 1_000_000);
+        var bank = await wallets.CreateWalletAsync(owner, "Ngân hàng", 1_000_000);
+        var foreign = await wallets.CreateWalletAsync(other, "Tiền mặt", 1_000_000);
+        var food = await wallets.CreatePurposeAsync(owner, "Ăn uống");
+        var foreignFood = await wallets.CreatePurposeAsync(other, "Ăn uống");
+        var today = Pumo.Shared.BusinessCalendar.Today(clock);
+        var midnight = new DateTimeOffset(today.ToDateTime(TimeOnly.MinValue), Pumo.Shared.BusinessCalendar.Offset).ToUniversalTime();
+        await ledger.RecordAsync(owner, Guid.NewGuid(), cash.Id, food.Id, true, 100, midnight.AddMinutes(-1), "Hôm qua");
+        await ledger.RecordAsync(owner, Guid.NewGuid(), cash.Id, food.Id, true, 200, midnight, "Hôm nay");
+        await ledger.RecordAsync(owner, Guid.NewGuid(), cash.Id, food.Id, true, 300, midnight, "Hôm nay");
+        await ledger.RecordAsync(owner, Guid.NewGuid(), bank.Id, null, false, 400, midnight, "Thu");
+        await ledger.RecordAsync(other, Guid.NewGuid(), foreign.Id, foreignFood.Id, true, 999, midnight, "Người khác");
+
+        var rows = await ledger.GetDailySpendingAsync(owner, today.AddDays(-1), today.AddDays(1));
+        Assert.Equal(
+            [
+                new(today.AddDays(-1), cash.Id, food.Id, null, true, 100, 1, 100),
+                new(today, cash.Id, food.Id, null, true, 500, 2, 300),
+                new(today, bank.Id, null, null, false, 400, 1, 400)
+            ],
+            rows.OrderBy(r => r.Day).ThenByDescending(r => r.IsExpense).ToArray());
+        Assert.Single(await ledger.GetDailySpendingAsync(owner, today.AddDays(-1), today));
+    }
+
     /// <summary>Rejects mismatched planned ranges without side effects and serializes identical period requests.</summary>
     [PostgresFact]
     public async Task CreatePeriodRejectsMismatchedPlanAtomicallyAndConcurrentRetriesReturnSamePeriod()
@@ -1343,6 +1399,7 @@ public sealed class PurposePauseReclaimHandlerTests
                 .Where(x => x.UserId == userId && (!asOf.HasValue || x.EffectiveFrom <= asOf.Value))
                 .OrderByDescending(x => x.EffectiveFrom)
                 .FirstOrDefault());
+        public Task<List<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct) => throw new NotImplementedException();
         public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct) => throw new NotImplementedException();
         public Task UpsertFuturePlanVersionAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, string cadence, string itemsJson, CancellationToken ct) => throw new NotImplementedException();

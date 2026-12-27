@@ -1309,6 +1309,7 @@ public sealed class SecurityHardeningTests
             (HttpMethod.Post, $"/api/v1/sepay/links/{Guid.NewGuid()}/sync", null),
             (HttpMethod.Get, $"/api/v1/pumi/drafts/{Guid.NewGuid()}", null),
             (HttpMethod.Get, "/api/v1/pumi/usage/today", null),
+            (HttpMethod.Get, "/api/v1/pumi/insights", null),
             (HttpMethod.Post, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/cancel", null),
             (HttpMethod.Put, $"/api/v1/pumi/drafts/{Guid.NewGuid()}/confirmation", new
             {
@@ -1336,7 +1337,7 @@ public sealed class SecurityHardeningTests
             Assert.Equal("Quá nhiều yêu cầu", blockedProblem.GetProperty("title").GetString());
         }
 
-        // Only the 5 throttled OnRejected audit candidates verify active session liveness; the other 17 rejections skip DB completely.
+        // Only the 5 throttled OnRejected audit candidates verify active session liveness; the remaining rejections skip DB completely.
         var sessionChecksAfter429 = store.IsSessionActiveCalls;
         Assert.Equal(sessionChecksBefore429 + 5, sessionChecksAfter429);
         // Issue #147 (Item 2): OnRejected throttles 429 DB logging per sub at MaxLoggedRejectionsPerMinute (5) while still crossing threshold 3 to create a ModAlert

@@ -1059,6 +1059,7 @@ public sealed class SePayOAuthTests
         public Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct, bool? isClassified = null) => throw new NotImplementedException();
+        public Task<List<DailySpending>> AggregateDailyAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct) => throw new NotImplementedException();
         public Task<List<SpendingGroup>> AggregateScopedReportAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? sourceWalletId, Guid? purposeWalletId, CancellationToken ct) => throw new NotImplementedException();
         public Task AddEntryAsync(LedgerEntry entry, CancellationToken ct)
         {

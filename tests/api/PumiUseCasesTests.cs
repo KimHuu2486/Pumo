@@ -889,7 +889,7 @@ public sealed class PumiUseCasesTests
         public Task AcquireKeyLockAsync(string key, int namespaceId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class InMemoryDraftStore : IDraftStore
+    internal sealed class InMemoryDraftStore : IDraftStore
     {
         private readonly List<Draft> _items = [];
         private readonly List<Draft> _pending = [];
@@ -948,6 +948,29 @@ public sealed class PumiUseCasesTests
             }
         }
 
+        public Task<IReadOnlyList<PumiInteraction>> ListConversationAsync(
+            Guid userId, Guid conversationId, DateTimeOffset since, int take, CancellationToken ct)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult<IReadOnlyList<PumiInteraction>>(
+                    [.. _interactions.Where(x => x.UserId == userId && x.ConversationId == conversationId && x.CreatedAt >= since)
+                        .OrderBy(x => x.CreatedAt).TakeLast(take)]);
+            }
+        }
+
+        public Task ForgetConversationAsync(Guid userId, Guid conversationId, CancellationToken ct) => throw new NotSupportedException();
+
+        public PumiStyle? Style { get; private set; }
+
+        public Task<PumiStyle?> FindStyleAsync(Guid userId, CancellationToken ct) => Task.FromResult(Style);
+
+        public Task SaveStyleAsync(Guid userId, PumiStyle style, CancellationToken ct)
+        {
+            Style = style;
+            return Task.CompletedTask;
+        }
+
         public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct)
         {
             lock (_sync)
@@ -970,8 +993,9 @@ public sealed class PumiUseCasesTests
         }
     }
 
-    private sealed class InMemoryLedgerFake : ILedgerQueryFacade, ILedgerCommandFacade
+    internal sealed class InMemoryLedgerFake : ILedgerQueryFacade, ILedgerCommandFacade
     {
+        public List<(DateOnly StartOn, DateOnly EndOnExclusive)> ReportWindows { get; } = [];
         private readonly List<(Guid UserId, WalletSummary Wallet)> _wallets = [];
         private readonly List<(Guid UserId, PurposeSummary Purpose)> _purposes = [];
         private readonly List<(Guid UserId, EntrySummary Entry)> _entries = [];
@@ -1040,8 +1064,19 @@ public sealed class PumiUseCasesTests
             Task.FromResult<IReadOnlyList<WalletSummary>>(_wallets.Where(x => x.UserId == userId).Select(x => x.Wallet).ToArray());
         public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<PurposeSummary>>(_purposes.Where(x => x.UserId == userId).Select(x => x.Purpose).ToArray());
+        public Task<IReadOnlyList<DailySpending>> GetDailySpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DailySpending>>(
+            [
+                .. _entries.Where(x => x.UserId == userId && !x.Entry.TransferId.HasValue).Select(x => x.Entry)
+                    .GroupBy(e => (Day: DateOnly.FromDateTime(e.OccurredAt.ToOffset(TimeSpan.FromHours(7)).Date), e.SourceWalletId, e.PurposeWalletId, e.GoalId, e.IsExpense))
+                    .Where(g => g.Key.Day >= startOn && g.Key.Day < endOnExclusive)
+                    .Select(g => new DailySpending(g.Key.Day, g.Key.SourceWalletId, g.Key.PurposeWalletId, g.Key.GoalId, g.Key.IsExpense,
+                        g.Sum(e => e.AmountVnd), g.Count(), g.Max(e => e.AmountVnd)))
+            ]);
+
         public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, Guid? sourceWalletId = null, Guid? purposeWalletId = null, CancellationToken ct = default)
         {
+            ReportWindows.Add((startOn, endOnExclusive));
             var offset = TimeSpan.FromHours(7);
             var from = new DateTimeOffset(startOn.ToDateTime(TimeOnly.MinValue), offset);
             var until = new DateTimeOffset(endOnExclusive.ToDateTime(TimeOnly.MinValue), offset);
@@ -1050,7 +1085,7 @@ public sealed class PumiUseCasesTests
                             (!sourceWalletId.HasValue || x.Entry.SourceWalletId == sourceWalletId) &&
                             (!purposeWalletId.HasValue || x.Entry.PurposeWalletId == purposeWalletId))
                 .GroupBy(x => (x.Entry.PurposeWalletId, x.Entry.GoalId, x.Entry.IsExpense))
-                .Select(g => new SpendingGroup(g.Key.PurposeWalletId, g.Key.GoalId, g.Key.IsExpense, g.Sum(x => x.Entry.AmountVnd)))
+                .Select(g => new SpendingGroup(g.Key.PurposeWalletId, g.Key.GoalId, g.Key.IsExpense, g.Sum(x => x.Entry.AmountVnd), g.Count()))
                 .ToArray();
             return Task.FromResult<IReadOnlyList<SpendingGroup>>(groups);
         }
@@ -1071,7 +1106,7 @@ public sealed class PumiUseCasesTests
         public Task AdjustManualGoalExpenseInTransactionAsync(Guid userId, Guid entryId, Guid goalId, long amountVnd, bool remove, CancellationToken ct = default, Guid? sourceWalletId = null, DateTimeOffset? occurredAt = null, string? note = null) => throw new NotImplementedException();
     }
 
-    private sealed class InMemoryPlanningFake : IPlanningQueryFacade, IPlanningCommandFacade
+    internal sealed class InMemoryPlanningFake : IPlanningQueryFacade, IPlanningCommandFacade
     {
         private readonly List<(Guid UserId, GoalSummary Goal)> _goals = [];
         private readonly List<(Guid UserId, PeriodSummary Period)> _periods = [];
@@ -1107,11 +1142,17 @@ public sealed class PumiUseCasesTests
             _overviews[userId] = new PlanningBudgetOverview(period, budget, null, _goals.Where(x => x.UserId == userId).Select(x => x.Goal).ToArray(), userPeriods);
         }
 
+        public void SetLatestPlan(Guid userId, BudgetPlan plan) =>
+            _overviews[userId] = _overviews[userId] with { LatestPlan = plan };
+
         public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) =>
             Task.FromResult(_goals.Any(x => x.UserId == userId && x.Goal.Id == goalId && x.Goal.Status == "active"));
 
         public Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GoalSummary>>(_goals.Where(x => x.UserId == userId).Select(x => x.Goal).ToArray());
+
+        public Task<IReadOnlyList<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([.. _periods.Where(p => p.Period.StartOn <= today && p.Period.EndOnExclusive > endsAfter).Select(p => p.UserId).Distinct()]);
 
         public Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult(_overviews.TryGetValue(userId, out var overview)

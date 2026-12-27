@@ -98,6 +98,49 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
     }
 
     [PostgresFact]
+    public async Task Conversation_IsOwnedForgettableAndReversibleInPostgres()
+    {
+        var (owner, other, conversation) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var now = DateTimeOffset.UtcNow;
+        await using var scope = services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IDraftStore>();
+        PumiInteraction Turn(Guid user, string text, int minutesAgo, Guid? id) => PumiInteraction.Create(
+            user, Guid.NewGuid(), PumiInteractionKind.Clarify, "f", text, "{}", new(2026, 11, 21), now.AddMinutes(-minutesAgo), id);
+        foreach (var turn in new[]
+        {
+            Turn(owner, "ba", 1, conversation), Turn(owner, "hai", 2, conversation), Turn(owner, "một", 3, conversation),
+            Turn(owner, "cũ", 60, conversation), Turn(owner, "khác", 1, Guid.NewGuid()), Turn(owner, "rời", 1, null),
+            Turn(other, "người khác", 1, conversation)
+        })
+        {
+            await store.AddInteractionAsync(turn, default);
+        }
+        await store.SaveChangesAsync(default);
+
+        Assert.Null(await store.FindStyleAsync(owner, default));
+        await store.SaveStyleAsync(owner, new(), default);
+        var style = new PumiStyle("to-cau", "short", true, "direct");
+        await store.SaveStyleAsync(owner, style, default);
+        Assert.Equal(style, await store.FindStyleAsync(owner, default));
+        Assert.Null(await store.FindStyleAsync(other, default));
+
+        async Task<string> Read(Guid user, int take = 20) => string.Join(' ',
+            (await store.ListConversationAsync(user, conversation, now.AddMinutes(-30), take, default)).Select(t => t.PromptText));
+        Assert.Equal("một hai ba", await Read(owner));
+        Assert.Equal("hai ba", await Read(owner, 2));
+        await store.ForgetConversationAsync(owner, conversation, default);
+        Assert.Equal("", await Read(owner));
+        Assert.Equal("người khác", await Read(other));
+
+        var db = scope.ServiceProvider.GetRequiredService<PumiDbContext>();
+        var migrator = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
+            .GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(db.Database);
+        await migrator.MigrateAsync("InitialPumi");
+        await migrator.MigrateAsync();
+        Assert.Equal(7, await db.Interactions.CountAsync());
+    }
+
+    [PostgresFact]
     public async Task TextOnlyAgent_LeavesLocalChatAndDisabledReceiptUntouched()
     {
         var agent = new Model("""{"amountVnd":42000,"isExpense":true}""") { Agent = true };
