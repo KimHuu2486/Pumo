@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pumo.BuildingBlocks.Web;
+using Pumo.Shared;
 
 namespace Pumo.Notifications.Api;
 
@@ -17,7 +18,7 @@ public static class NotificationsEndpoints
     {
         var routes = app.MapGroup("/api/v1/notifications")
             .WithTags("Thông báo")
-            .RequireAuthorization()
+            .RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
             .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("", (ClaimsPrincipal user, int? limit, int? offset, NotificationService service, CancellationToken ct) =>
