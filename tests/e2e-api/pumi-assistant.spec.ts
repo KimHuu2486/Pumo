@@ -390,3 +390,45 @@ test('Pumi updates daily usage after a rejected receipt', /** Verifies a rejecte
   await expect(page.getByRole('alert')).toContainText('Không đọc được');
   await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
 });
+
+test('Pumi replaces a missing wallet even when the suggestions share no prefix', /** Reproduce the unmatched wallet question from staging. @param args Playwright page fixture. @returns Completion. */ async ({
+  page,
+}) => {
+  await resetMockAndClock(page, 'seeded');
+  await signInViaUi(page, 'kimhuu@example.com', 'PumoDemo!2026');
+  await expect(page).toHaveURL(/#\/overview/);
+  await page.goto('#/pumi');
+  let calls = 0;
+  await page.route(
+    '**/api/v1/pumi/assistant/query',
+    /** Return the unrelated wallet candidates offered after a failed lookup. @param route Intercepted request. @returns Completion. */ async (
+      route,
+    ) => {
+      calls++;
+      await route.fulfill({
+        json: {
+          kind: 'clarify',
+          usageToday: 1,
+          message: 'Không tìm thấy ví phù hợp trong tài khoản của bạn.',
+          clarify: {
+            reason: 'Không tìm thấy ví',
+            missingFields: ['sourceWallet'],
+            candidatePurposes: [],
+            candidateGoals: [],
+            candidateWallets: [
+              { id: 'a', name: 'MBbank', kind: 'source' },
+              { id: 'b', name: 'Pumi QA 2712', kind: 'source' },
+            ],
+          },
+        },
+      });
+    },
+  );
+  const field = page.getByLabel('Yêu cầu của bạn');
+  await field.fill('Ví Không Tồn Tại QA 987654 còn bao nhiêu?');
+  await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await page.getByRole('button', { name: 'Chọn ví: Pumi QA 2712' }).click();
+  await expect(field).toHaveValue('Ví Pumi QA 2712 còn bao nhiêu?');
+  await expect(field).toBeFocused();
+  expect(calls).toBe(1);
+});

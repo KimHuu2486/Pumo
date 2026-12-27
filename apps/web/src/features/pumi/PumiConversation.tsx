@@ -575,14 +575,16 @@ export function PumiConversation({
    * @param prompt Original user prompt.
    * @param candidates Candidate display names in the same group.
    * @param chosen Chosen display name.
+   * @param isWallet Whether the selection refers to a source wallet.
    * @returns No value.
    */
   function pickClarifyCandidate(
     prompt: string,
     candidates: string[],
     chosen: string,
+    isWallet: boolean,
   ): void {
-    setDraftText(rewritePromptWithChoice(prompt, candidates, chosen));
+    setDraftText(rewritePromptWithChoice(prompt, candidates, chosen, isWallet));
     composerRef.current?.focus();
   }
 

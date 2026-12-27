@@ -76,6 +76,7 @@ export interface PumiTurnCardProps {
     prompt: string,
     candidates: string[],
     chosen: string,
+    isWallet: boolean,
   ) => void;
   onComparisonChange: (
     turn: PumiTurn,
@@ -316,13 +317,13 @@ export function PumiTurnCard({
                   <>
                     {(
                       [
-                        ['Chọn ví', turn.result.candidateWallets],
-                        ['Chọn mục đích', turn.result.candidatePurposes],
-                        ['Chọn mục tiêu', turn.result.candidateGoals],
+                        ['Chọn ví', turn.result.candidateWallets, true],
+                        ['Chọn mục đích', turn.result.candidatePurposes, false],
+                        ['Chọn mục tiêu', turn.result.candidateGoals, false],
                       ] as const
                     ).map(
                       /** Renders choices that can clarify the prompt. @param group Label and available choices. @returns Clarification choices. */
-                      ([label, options]) => (
+                      ([label, options, isWallet]) => (
                         <PumiCandidateChips
                           key={label}
                           label={label}
@@ -338,6 +339,7 @@ export function PumiTurnCard({
                                   (candidate) => candidate.name,
                                 ),
                                 option.name,
+                                isWallet,
                               )
                           }
                         />

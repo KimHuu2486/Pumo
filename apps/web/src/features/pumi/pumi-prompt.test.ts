@@ -33,3 +33,39 @@ describe('rewritePromptWithChoice', /** Groups clarify candidate prompt rewrite 
     ).toBe('Còn bao nhiêu? Đi lại');
   });
 });
+
+it.each([
+  [
+    'Ví Không Tồn Tại QA 987654 còn bao nhiêu?',
+    'Ví Pumi QA 2712 còn bao nhiêu?',
+  ],
+  ['Tổng chi ví ABC tháng này', 'Tổng chi ví Pumi QA 2712 tháng này'],
+  ['Số dư ví nguồn ABC?', 'Số dư ví nguồn Pumi QA 2712?'],
+  ['Ví Pumi QA 2712 còn bao nhiêu?', 'Ví Pumi QA 2712 còn bao nhiêu?'],
+])(
+  'replaces a missing wallet without appending two names: %s',
+  /** Checks wallet selection with unrelated candidates. @param prompt Original question. @param expected Corrected question. @returns Nothing. */ (
+    prompt,
+    expected,
+  ) => {
+    expect(
+      rewritePromptWithChoice(
+        prompt,
+        ['MBbank', 'Tiền mặt', 'Pumi QA 2712'],
+        'Pumi QA 2712',
+        true,
+      ),
+    ).toBe(expected);
+  },
+);
+
+it('keeps wallet text when choosing a purpose', /** Checks separation of chip groups. @returns Nothing. */ () => {
+  expect(
+    rewritePromptWithChoice(
+      'Ví QA còn bao nhiêu?',
+      ['Ăn uống', 'Đi lại'],
+      'Đi lại',
+      false,
+    ),
+  ).toBe('Ví QA còn bao nhiêu? Đi lại');
+});
