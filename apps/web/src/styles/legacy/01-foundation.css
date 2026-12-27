@@ -894,6 +894,34 @@ dialog.dialog-drawer {
 .field [aria-invalid='true'] {
   border-color: var(--status-danger-text);
 }
+.password-input {
+  position: relative;
+}
+.password-input input {
+  padding-right: 48px;
+}
+.password-input input::-ms-reveal {
+  display: none;
+}
+.password-input button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.password-input button:hover {
+  color: var(--text-primary);
+}
+.password-input .icon {
+  width: 20px;
+  height: 20px;
+}
 .money-input {
   position: relative;
 }

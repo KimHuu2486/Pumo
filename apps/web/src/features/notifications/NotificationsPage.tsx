@@ -9,6 +9,7 @@ import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState } from '../../app/models/index';
 import { WorkspaceContext } from '../../app/workspace-context';
 import { PageHeader } from '../../components/FeatureUI';
+import { SvgIcon } from '../../components/icons';
 
 interface Props {
   ledger: LedgerState;
@@ -163,6 +164,7 @@ export function NotificationsPage({
         <details className="phase2-card history-disclosure">
           <summary>
             <strong>Cài đặt nhận thêm thông báo qua Email</strong>
+            <SvgIcon name="down" className="disclosure-chevron" />
           </summary>
           <div className="history-disclosure-body">
             <p className="caption">Nhận thêm qua email</p>

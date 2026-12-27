@@ -306,7 +306,9 @@ export function AppShell({
               <Avatar account={account} size={34} />
               <span className="sidebar-account-meta">
                 <span className="account-name">{state.profile.name}</span>
-                <span className="account-email">{state.profile.email}</span>
+                <span className="account-email" title={state.profile.email}>
+                  {state.profile.email}
+                </span>
               </span>
             </>
           )

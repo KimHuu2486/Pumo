@@ -39,6 +39,14 @@
 .feature-loading {
   padding: 16px 20px;
   color: var(--muted);
+  background: var(--paper);
+  /* Waits for the previous page to finish fading out (160ms view transition) so both never overlap. */
+  animation: feature-loading-in 120ms 200ms both;
+}
+@keyframes feature-loading-in {
+  from {
+    opacity: 0;
+  }
 }
 .feature-tabs > a,
 .feature-tabs > button {

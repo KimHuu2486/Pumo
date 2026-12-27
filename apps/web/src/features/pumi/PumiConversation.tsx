@@ -38,7 +38,7 @@ import { CapturePreview } from './CapturePreview';
 import { PumiTurnCard, type PumiDraftTarget } from './PumiTurnCard';
 import {
   PUMI_DAILY_LIMIT,
-  apiSuggestions,
+  buildApiSuggestions,
   mapAssistantResponse,
   mapServerDraftToResult,
   sandboxSuggestions,
@@ -110,7 +110,6 @@ export function PumiConversation({
       resolveDemoTools(apiMode, [
         typeof window === 'undefined' ? '' : window.location.search,
       ]));
-  const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
   const [nowMs, setNowMs] = useState(
     /** Initialize current wall-clock timestamp outside render. @returns Epoch milliseconds. */ () =>
@@ -123,6 +122,7 @@ export function PumiConversation({
   const appliedPrefillRef = useRef<string | undefined>(undefined);
 
   const today = getScenarioDate();
+  const suggestions = apiMode ? buildApiSuggestions(today) : sandboxSuggestions;
   const usedToday = apiMode
     ? (remoteUsage?.used ?? 0)
     : ledger.pumiUsage.filter(
@@ -629,7 +629,21 @@ export function PumiConversation({
                         setDraftText(sample)
                     }
                   >
-                    {sample}
+                    <span>
+                      {sample.split(/(\d{2}–\d{2}\/\d{2})/).map(
+                        /** Keep each date range on one line. @param part Text or date range. @param index Part position; odd parts are ranges. @returns Text or unbreakable span. */ (
+                          part,
+                          index,
+                        ) =>
+                          index % 2 ? (
+                            <span key={index} className="nowrap">
+                              {part}
+                            </span>
+                          ) : (
+                            part
+                          ),
+                      )}
+                    </span>
                   </button>
                 ),
               )}

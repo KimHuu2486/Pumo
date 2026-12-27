@@ -313,6 +313,18 @@
   background: var(--surface-hover);
 }
 
+.disclosure-chevron {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+  transition: transform 160ms var(--ease-out);
+}
+
+details[open] > summary > .disclosure-chevron {
+  transform: rotate(180deg);
+}
+
 .history-summary-title {
   display: flex;
   align-items: center;

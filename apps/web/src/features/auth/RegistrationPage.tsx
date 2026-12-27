@@ -4,6 +4,7 @@ import type { FormEvent, JSX } from 'react';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import { BrandLogo } from '../../components/BrandLogo';
 import { Field } from '../../components/FormField';
+import { PasswordInput } from '../../components/PasswordInput';
 import { OtpForm } from './OtpForm';
 interface RegistrationPageProps {
   dispatch: AccountDispatch;
@@ -155,9 +156,8 @@ export function RegistrationPage({
             />
           </Field>
           <Field id="register-password" label="Mật khẩu">
-            <input
+            <PasswordInput
               id="register-password"
-              type="password"
               required
               autoComplete="new-password"
               value={password}
@@ -170,9 +170,8 @@ export function RegistrationPage({
           </Field>
 
           <Field id="register-confirmation" label="Nhập lại mật khẩu">
-            <input
+            <PasswordInput
               id="register-confirmation"
-              type="password"
               required
               autoComplete="new-password"
               value={confirmation}

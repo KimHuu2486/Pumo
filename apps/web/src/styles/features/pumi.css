@@ -116,6 +116,10 @@
   line-height: 24px;
 }
 
+.pumi-samples .nowrap {
+  white-space: nowrap;
+}
+
 .pumi-samples {
   display: flex;
   flex-wrap: wrap;

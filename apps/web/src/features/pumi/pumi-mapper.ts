@@ -20,13 +20,26 @@ export const sandboxSuggestions = [
   'Gợi ý ngân sách Ăn uống',
 ];
 
-export const apiSuggestions = [
-  'Hôm nay chi 50.000 tiền mặt ăn trưa',
-  'Ví Tiền mặt còn bao nhiêu?',
-  'Tổng thu chi tháng này',
-  'So sánh chi 01–05/11 và 06–11/11',
-  'Gợi ý ngân sách Ăn uống',
-];
+/** Builds API-mode sample prompts, comparing two equal parts of the current month.
+ * @param today Current business date in YYYY-MM-DD.
+ * @returns Sample prompts, without the comparison on the first day of a month.
+ */
+export function buildApiSuggestions(today: string): string[] {
+  const [, month, day] = today.split('-');
+  const half = Math.floor(Number(day) / 2);
+  /** Formats a day range of the current month. @param from First day. @param to Last day. @returns Text such as 01–05/11. */
+  const range = (from: number, to: number) =>
+    `${String(from).padStart(2, '0')}–${String(to).padStart(2, '0')}/${month}`;
+  return [
+    'Hôm nay chi 50.000 tiền mặt ăn trưa',
+    'Ví Tiền mặt còn bao nhiêu?',
+    'Tổng thu chi tháng này',
+    ...(half > 0
+      ? [`So sánh chi ${range(1, half)} và ${range(half + 1, half * 2)}`]
+      : []),
+    'Gợi ý ngân sách Ăn uống',
+  ];
+}
 
 /** Normalizes Vietnamese prompt whitespace and casing.
  * @param value Value supplied by the caller.
