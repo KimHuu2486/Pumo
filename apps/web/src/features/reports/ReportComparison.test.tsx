@@ -292,6 +292,29 @@ describe('ReportComparison', /** Groups component tests for capped server compar
     expect(container.querySelector('.phase2-summary')).toBeNull();
   });
 
+  it('fetches server totals when the snapshot flags the cap with fewer than 5,000 rows', /** Verifies the cap flag overrides a short local list. @returns Promise settling after assertions. */ async () => {
+    const ledger = buildLedgerWithCount(10);
+    ledger.hitEntryCap = true;
+    fetchLedgerReportMock.mockResolvedValue([]);
+
+    await act(
+      /** Render the flagged snapshot. @returns No value. */ () => {
+        root.render(
+          <WorkspaceContext value={buildWorkspaceValue(vi.fn())}>
+            <ReportComparison
+              state={ledger}
+              from="2026-11-01"
+              to="2026-11-11"
+            />
+          </WorkspaceContext>,
+        );
+      },
+    );
+
+    await submitComparison(container);
+    expect(fetchLedgerReportMock).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps client-side totals below the cap', /** Verifies ledgers below 5,000 rows compute locally without calling fetchLedgerReport. @returns Promise settling after assertions. */ async () => {
     const clearSession = vi.fn(
       /** Resolves clearSession spy. @returns Resolved promise. */ async () =>

@@ -273,6 +273,17 @@ export function TransactionHistory({
           )}
         </div>
 
+        {'hitEntryCap' in state &&
+          state.hitEntryCap === true &&
+          state.oldestLoadedDate &&
+          filter.from <= state.oldestLoadedDate && (
+            <p className="empty-notice" role="status">
+              Danh sách chỉ gồm 5.000 giao dịch gần nhất và các giao dịch chờ
+              phân loại. Từ ngày {formatDate(state.oldestLoadedDate)} trở về
+              trước có thể thiếu giao dịch.
+            </p>
+          )}
+
         {invalid && (
           <p role="alert" className="warning">
             {invalid}
