@@ -11,6 +11,7 @@ import {
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
 import type { LedgerState } from '../../app/models/index';
+import { checkedMessage } from './pumi-message-check';
 
 export const PUMI_DAILY_LIMIT = 15;
 
@@ -206,6 +207,8 @@ export function mapAssistantResponse(
     };
   }
 
+  const message = checkedMessage(response);
+
   if (response.kind === 'compare' && response.compare) {
     return {
       result: {
@@ -225,8 +228,7 @@ export function mapAssistantResponse(
         compareFacts: response.compare,
         visual: response.visual ?? undefined,
       },
-      comparisonMessage:
-        response.message?.trim() || formatCompareFromPayload(response.compare),
+      comparisonMessage: message || formatCompareFromPayload(response.compare),
     };
   }
 
@@ -242,7 +244,7 @@ export function mapAssistantResponse(
     return {
       result: {
         kind: 'answer',
-        message: response.message?.trim() || formatSuggestionFromPayload(sug),
+        message: message || formatSuggestionFromPayload(sug),
         canAllocate,
         suggestionFacts: sug,
         visual: response.visual ?? undefined,
@@ -278,7 +280,7 @@ export function mapAssistantResponse(
     result: {
       kind: 'answer',
       message:
-        response.message?.trim() ||
+        message ||
         (response.answer ? formatAnswerFromPayload(response.answer) : ''),
       answerFacts: response.answer ?? undefined,
       visual: response.visual ?? undefined,

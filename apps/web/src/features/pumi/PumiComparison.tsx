@@ -11,6 +11,7 @@ import {
   formatCompareFromPayload,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
+import { checkedMessage } from './pumi-message-check';
 
 /** Builds a stable cache key for a comparison range and wallet scope.
  * @param first First date range.
@@ -106,7 +107,7 @@ export function PumiComparison({
           requestId,
           executedKey: currentKey,
           comparison:
-            response.message?.trim() ||
+            checkedMessage(response) ||
             (response.compare
               ? formatCompareFromPayload(response.compare)
               : ''),
