@@ -7,6 +7,7 @@ import httpx
 from pydantic import BaseModel
 
 from pumi.prompts import interpretation_body, receipt_stream, transaction_body
+from pumi.receipts import optimize_receipt
 from pumi.schemas import (
     InterpretRequest,
     InterpretResult,
@@ -57,6 +58,8 @@ class Gemini:
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         )
         self.key = settings.gemini_key
+        self.optimize_receipts = settings.optimize_receipts
+        self.receipt_timeout = settings.receipt_timeout_ms / 1000
 
     async def generate[T: BaseModel](self, body: dict | ReceiptRequest, schema: type[T]) -> T:
         """Send body once and validate the resulting model fields against schema.
@@ -68,7 +71,9 @@ class Gemini:
             if isinstance(body, ReceiptRequest):
                 length, stream = receipt_stream(body)
                 headers.update({"Content-Type": "application/json", "Content-Length": str(length)})
-                response = await self.client.post(self.url, headers=headers, content=stream)
+                response = await self.client.post(
+                    self.url, headers=headers, content=stream, timeout=self.receipt_timeout
+                )
             else:
                 response = await self.client.post(self.url, headers=headers, json=body)
         except httpx.TimeoutException:
@@ -108,6 +113,8 @@ class Gemini:
 
         Returns: A partial or complete receipt for the draft workflow.
         """
+        if self.optimize_receipts:
+            payload = await optimize_receipt(payload)
         raw = await self.generate(payload, RawTransaction)
         if raw.multipleReceipts:
             raise ProviderError("MULTIPLE_RECEIPTS")

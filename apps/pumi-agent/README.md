@@ -72,7 +72,7 @@ Invoke-WebRequest http://127.0.0.1:8000/health/ready -SkipHttpErrorCheck
 | POST /internal/v1/recognize/text    | Nhận diện nháp văn bản                                                                                                                |
 | POST /internal/v1/recognize/receipt | Nhận diện một hóa đơn từ ảnh PNG hoặc JPEG                                                                                            |
 
-Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Giới hạn xử lý trong server là thời gian còn lại hoặc 5 giây nếu thời gian còn lại lớn hơn. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
+Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Agent dùng thời gian còn lại và áp trần 5 giây mặc định. OCR có thể cấu hình trần riêng. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
 
 Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu cầu có ngữ cảnh riêng, tắt tracing LangSmith trong lúc xử lý và không lưu checkpoint. Máy chủ không ghi sổ, không tự tính quota và không gọi ngược .NET.
 
@@ -90,6 +90,14 @@ Gửi trực tiếp byte ảnh với `Content-Type` là `image/png` hoặc `imag
 Ảnh nhiều hóa đơn trả 422 MULTIPLE_RECEIPTS. Ảnh không đọc được trả 422 UNREADABLE_RECEIPT. Khi nhận diện được một phần, Agent trả 200 với amountVnd, isExpense, date và merchant. Số tiền ngoài miền chuyển thành null để .NET yêu cầu bổ sung. Lỗi kỹ thuật và thời hạn dùng cùng quy tắc với văn bản.
 
 [Kiểm thử OCR](tests/test_receipt.py) dùng ảnh tổng hợp và giả lập phản hồi Gemini để kiểm tra byte gửi đi và cách xử lý kết quả. Đánh giá độ chính xác của model thật thuộc PR 09.
+
+## Tối ưu OCR tùy chọn
+
+Trên API, đặt `Pumi__Agent__ReceiptBudgetMs=10000`. Trên Agent, đặt `PUMI_RECEIPT_TIMEOUT_MS=10000` và `PUMI_OPTIMIZE_RECEIPTS=true`. Khởi động lại cả hai tiến trình. Mỗi giới hạn OCR chấp nhận từ 1 đến 10.000 ms. Khi không cấu hình, API dùng `Pumi__Agent__BudgetMs` (4.500 ms mặc định), Agent áp trần 5.000 ms và gửi ảnh gốc. Chat và nháp văn bản luôn dùng ngân sách chung.
+
+API tính deadline từ lúc nhận yêu cầu, bao gồm thời gian chờ, tải ảnh và xử lý. Agent dùng mốc sớm hơn giữa deadline API và trần riêng. Lưu nháp và trả kết quả có thể cộng thêm thời gian. Tăng thời hạn không giải quyết lỗi quota của nhà cung cấp.
+
+Tối ưu chỉ thay đổi ảnh gửi từ Agent tới Gemini. API vẫn kiểm tra ảnh gốc, giới hạn 5 MiB và dùng dấu vân tay ban đầu để nhận biết yêu cầu trùng. Một luồng xử lý ảnh từ 256 KiB trở lên, giới hạn giải mã 5 triệu pixel sau khi giảm mẫu JPEG. Với ảnh phù hợp, cạnh dài tối đa 2.048 pixel. Agent giữ ảnh gốc nếu bản mới không nhỏ hơn, ảnh quá hẹp, cần xoay theo EXIF hoặc không thể xử lý an toàn. Kiểm tra độ chính xác trên mẫu hóa đơn thực trước khi bật rộng rãi.
 
 ## Giới hạn bộ nhớ khi chạy chung container ở local
 

@@ -87,7 +87,8 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             incoming = incoming.Parent;
         var now = DateTimeOffset.UtcNow;
         var started = incoming is null ? now : new DateTimeOffset(incoming.StartTimeUtc);
-        var deadline = started.AddMilliseconds(options.BudgetMs);
+        var budgetMs = path == ReceiptPath ? options.ReceiptBudgetMs ?? options.BudgetMs : options.BudgetMs;
+        var deadline = started.AddMilliseconds(budgetMs);
         var remaining = deadline - now;
         if (remaining <= TimeSpan.Zero)
             throw new HttpRequestException("Pumi Agent deadline exceeded.");
