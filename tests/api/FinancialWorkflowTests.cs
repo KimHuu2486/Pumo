@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Pumo.BuildingBlocks;
 using Pumo.Identity;
 using Pumo.Ledger;
 using Pumo.Notifications;
@@ -141,6 +142,50 @@ public sealed class FinancialWorkflowTests : LedgerPlanningApiWorkflowTests
         }
         var manual = await Task.WhenAll(CreateManual(), CreateManual());
         Assert.Equal(manual[0].Id, manual[1].Id);
+    }
+
+    /// <summary>Checks the goal creation response and pre-commit financial event under the owner lock.</summary>
+    [PostgresFact]
+    public async Task CreateGoalReturnsCreatedAndPublishesFinancialChangeUnderOwnerLock()
+    {
+        const string email = "create-goal@example.com";
+        const string password = "PumoTest!2026";
+        var owner = await RegisterVerifiedUserAsync(email, "Create Goal", password);
+        var probe = new GoalCreationProbe(testConnection);
+        await using var factory = CreateApiFactory(builder => builder.ConfigureTestServices(s =>
+            s.AddSingleton<IIntegrationEventHandler<FinancialStateChangedEvent>>(probe)));
+        using var http = factory.CreateClient();
+        await LoginApiClientAsync(http, email, password);
+
+        using var response = await http.PostAsJsonAsync("/api/v1/planning/goals", new
+        {
+            name = "Laptop", targetVnd = 1_000_000, color = "#0B57D0", icon = "shopping"
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var goal = await response.Content.ReadFromJsonAsync<GoalSummary>();
+        Assert.NotNull(goal);
+        Assert.NotEqual(Guid.Empty, goal.Id);
+        Assert.Equal(new GoalSummary(goal.Id, "Laptop", 1_000_000, 0, 0, "active", "#0B57D0", "shopping"), goal);
+        Assert.Equal(new FinancialStateChangedEvent(owner), Assert.Single(probe.Events));
+    }
+
+    /// <summary>Checks from a separate connection that the event's owner is locked during dispatch.</summary>
+    private sealed class GoalCreationProbe(string connectionString) : IIntegrationEventHandler<FinancialStateChangedEvent>
+    {
+        public List<FinancialStateChangedEvent> Events { get; } = [];
+
+        /// <inheritdoc />
+        public async Task HandleAsync(FinancialStateChangedEvent integrationEvent, CancellationToken ct = default)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(ct);
+            await using var command = new NpgsqlCommand("SELECT pg_try_advisory_xact_lock(hashtextextended(@key, @ns))", connection);
+            command.Parameters.AddWithValue("key", integrationEvent.UserId.ToString());
+            command.Parameters.AddWithValue("ns", AdvisoryLockNamespaces.Owner);
+            Assert.False((bool)(await command.ExecuteScalarAsync(ct))!);
+            Events.Add(integrationEvent);
+        }
     }
 
     /// <summary>Checks U307 manual decision rules, interleaved savings/edit refunds, source changes and closed-goal rollback.</summary>

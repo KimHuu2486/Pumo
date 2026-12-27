@@ -59,10 +59,11 @@ export interface IWorkspaceGateway {
   /** Polls latest notifications without reloading the full financial state. */
   pollNotifications?(token: string): Promise<LedgerState['notifications']>;
 
-  /** Polls lightweight wallet, transaction-head, and notification signals, hydrating the full ledger only when state changed. */
+  /** Polls wallet, transaction and notification changes or reloads the full ledger on request or day rollover. */
   pollLiveLedger?(
     token: string,
     currentSnapshot: WorkspaceSnapshot,
+    forceReload?: boolean,
   ): Promise<LedgerState | null>;
 
   /** Triggers a best-effort SePay connection/webhook health check and backfill when the user owns active SePay wallets. */
