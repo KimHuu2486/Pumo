@@ -189,6 +189,120 @@
         "date": null,
         "merchant": "Cửa hàng"
       }
+    },
+    {
+      "operation": "narrate",
+      "request": {
+        "kind": "answer",
+        "text": "Ăn uống (Kỳ [[1]]–[[2]]): thực cấp [[3]], đã chi [[4]], còn lại [[5]].",
+        "names": ["Ăn uống"]
+      },
+      "response": {
+        "text": "Trong kỳ [[1]] đến [[2]], Ăn uống được cấp [[3]]. Bạn đã chi [[4]] nên còn [[5]]."
+      }
+    },
+    {
+      "operation": "agentStep",
+      "request": {
+        "style": {
+          "address": "to-cau",
+          "length": "short",
+          "emoji": true,
+          "nudge": "direct"
+        },
+        "today": "2026-12-21",
+        "messages": [
+          {
+            "role": "user",
+            "text": "Tiền ăn còn nhiều không?",
+            "calls": null
+          }
+        ],
+        "tools": [
+          {
+            "name": "get_budget_status",
+            "description": "Hạn mức và phần còn lại",
+            "parameters": [
+              {
+                "name": "purpose",
+                "type": "string",
+                "description": "Tên ví mục đích",
+                "required": false
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "c1",
+            "name": "get_budget_status",
+            "arguments": {
+              "purpose": "Ăn uống"
+            },
+            "signature": "c2lnbmF0dXJl"
+          }
+        ],
+        "text": null
+      }
+    },
+    {
+      "operation": "agentStep",
+      "request": {
+        "style": null,
+        "today": "2026-12-21",
+        "messages": [
+          {
+            "role": "user",
+            "text": "Tiền ăn còn nhiều không?",
+            "calls": null
+          },
+          {
+            "role": "tool",
+            "text": null,
+            "calls": [
+              {
+                "id": "c1",
+                "name": "get_budget_status",
+                "arguments": {
+                  "purpose": "Ăn uống"
+                },
+                "signature": "c2lnbmF0dXJl",
+                "result": {
+                  "status": "ok",
+                  "facts": [
+                    {
+                      "id": "f1",
+                      "label": "Ăn uống, còn lại",
+                      "value": "200.000 ₫"
+                    }
+                  ],
+                  "notes": []
+                }
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "name": "get_budget_status",
+            "description": "Hạn mức và phần còn lại",
+            "parameters": [
+              {
+                "name": "purpose",
+                "type": "string",
+                "description": "Tên ví mục đích",
+                "required": false
+              }
+            ]
+          }
+        ]
+      },
+      "response": {
+        "toolCalls": [],
+        "text": "Ăn uống còn {{f1}}, bạn chi vừa phải nhé."
+      }
     }
   ],
   "errors": [

@@ -177,6 +177,106 @@
           }
         }
       }
+    },
+    "/internal/v1/narrate": {
+      "post": {
+        "operationId": "narrate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Trace"
+          },
+          {
+            "$ref": "#/components/parameters/Operation"
+          },
+          {
+            "$ref": "#/components/parameters/Deadline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NarrateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified narration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrateResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
+    "/internal/v1/agent/step": {
+      "post": {
+        "operationId": "agentStep",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Trace"
+          },
+          {
+            "$ref": "#/components/parameters/Operation"
+          },
+          {
+            "$ref": "#/components/parameters/Deadline"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tool calls to run, or an unverified final text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -390,6 +490,205 @@
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 200
+          }
+        }
+      },
+      "NarrateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "text", "names"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["answer", "compare", "suggestion"]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(?:\\[\\[[1-9][0-9]{0,2}\\]\\]|[^0-9\\u0000])*$",
+            "description": "Backend answer with every figure replaced by [[n]]"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^0-9\\u0000]*$"
+            },
+            "description": "Wallet and purpose names to keep"
+          }
+        }
+      },
+      "NarrateResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200,
+            "pattern": "^(?:\\[\\[[1-9][0-9]{0,2}\\]\\]|[^0-9\\u0000])*$"
+          }
+        }
+      },
+      "StepRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["today", "messages", "tools", "style"],
+        "properties": {
+          "style": {
+            "type": ["object", "null"],
+            "description": "Fixed wording choices of the user. Null uses the defaults",
+            "additionalProperties": false,
+            "required": ["address", "length", "emoji", "nudge"],
+            "properties": {
+              "address": { "type": "string", "enum": ["minh-ban", "to-cau"] },
+              "length": {
+                "type": "string",
+                "enum": ["short", "medium", "detailed"]
+              },
+              "emoji": { "type": "boolean" },
+              "nudge": { "type": "string", "enum": ["gentle", "direct"] }
+            }
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "messages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["role", "text", "calls"],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": ["user", "assistant", "tool"]
+                },
+                "text": {
+                  "type": ["string", "null"]
+                },
+                "calls": {
+                  "type": ["array", "null"],
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "name",
+                      "arguments",
+                      "signature",
+                      "result"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "arguments": {
+                        "type": "object"
+                      },
+                      "signature": {
+                        "type": ["string", "null"],
+                        "description": "Opaque provider value, returned unchanged"
+                      },
+                      "result": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tools": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "Allowlisted backend tools. An empty list forces a final answer",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "description", "parameters"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "type", "description", "required"],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": ["string", "date"]
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "StepResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["toolCalls", "text"],
+        "properties": {
+          "toolCalls": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name", "arguments", "signature"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "arguments": {
+                  "type": "object"
+                },
+                "signature": {
+                  "type": ["string", "null"],
+                  "description": "Opaque provider value, returned unchanged"
+                }
+              }
+            }
+          },
+          "text": {
+            "type": ["string", "null"],
+            "maxLength": 4000
           }
         }
       }

@@ -2,9 +2,9 @@
 
 import re
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_VND = 10**15
 INTENTS = {"transaction", "balance", "cashflow", "compare", "budget", "clarify"}
@@ -92,6 +92,148 @@ class TextResult(BaseModel):
         Returns: An eligible amount or null.
         """
         return value if value is not None and 0 < value <= MAX_VND else None
+
+
+PLACEHOLDER = re.compile(r"\[\[[1-9][0-9]{0,2}\]\]")
+MAX_NARRATION = 1200
+
+
+class NarrateRequest(BaseModel):
+    """Carry a backend answer whose figures were already replaced by placeholders."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["answer", "compare", "suggestion"]
+    text: str
+    names: list[Name]
+
+    @model_validator(mode="after")
+    def validate_masked(self) -> Self:
+        """Reject text that still carries a figure outside a placeholder.
+
+        Returns: The masked request.
+        """
+        visible = PLACEHOLDER.sub("", self.text)
+        if (
+            not self.text.strip()
+            or len(self.text.encode("utf-16-le")) > 4000
+            or any(c.isdecimal() or c == "\0" for c in visible + "".join(self.names))
+        ):
+            raise ValueError("Invalid masked text")
+        return self
+
+
+class NarrateResult(BaseModel):
+    """Hold a rephrased answer. Callers must run check before using it."""
+
+    model_config = ConfigDict(strict=True)
+    text: str
+
+    def check(self, payload: NarrateRequest) -> Self:
+        """Verify that the placeholders and names of payload survived without new figures.
+
+        Returns: The trimmed narration.
+        """
+        text = self.text.strip()
+        visible = PLACEHOLDER.sub("", text)
+        if (
+            not text
+            or len(text.encode("utf-16-le")) > 2 * MAX_NARRATION
+            or PLACEHOLDER.findall(text) != PLACEHOLDER.findall(payload.text)
+            or any(c.isdecimal() for c in visible)
+            or "[[" in visible
+            or "]]" in visible
+            or any(name not in text for name in payload.names)
+        ):
+            raise ValueError("Invalid narration")
+        return NarrateResult(text=text)
+
+
+class ToolParameter(BaseModel):
+    """Describe one string argument of a backend tool."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: Name
+    type: Literal["string", "date"]
+    description: str
+    required: bool
+
+
+class Tool(BaseModel):
+    """Describe a backend tool that the model may request."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: Name
+    description: str
+    parameters: list[ToolParameter]
+
+
+class ToolCall(BaseModel):
+    """Carry one requested call. The provider signature must return unchanged."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: Name
+    name: Name
+    arguments: dict[str, Any]
+    signature: str | None
+
+
+class CompletedCall(ToolCall):
+    """Pair a call with the result computed by the backend."""
+
+    result: dict[str, Any]
+
+
+class Message(BaseModel):
+    """Hold a user or assistant text, or the completed calls of one round."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    role: Literal["user", "assistant", "tool"]
+    text: str | None
+    calls: list[CompletedCall] | None
+
+    @model_validator(mode="after")
+    def validate_content(self) -> Self:
+        """Require calls for a tool message and text for the other roles.
+
+        Returns: The consistent message.
+        """
+        if self.role == "tool":
+            valid = bool(self.calls) and self.text is None
+        else:
+            valid = bool(self.text and self.text.strip()) and self.calls is None
+        if not valid:
+            raise ValueError("Invalid message")
+        return self
+
+
+class Style(BaseModel):
+    """Hold the user's wording choices as fixed codes, never free text."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    address: Literal["minh-ban", "to-cau"] = "minh-ban"
+    length: Literal["short", "medium", "detailed"] = "medium"
+    emoji: bool = False
+    nudge: Literal["gentle", "direct"] = "gentle"
+
+
+class StepRequest(BaseModel):
+    """Carry the complete context of one stateless agent step."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    today: str
+    messages: Annotated[list[Message], Field(min_length=1, max_length=40)]
+    tools: Annotated[list[Tool], Field(max_length=20)]
+    style: Style | None
+
+    _today = field_validator("today")(InterpretRequest.validate_date.__func__)
+
+
+class StepResult(BaseModel):
+    """Return calls to run, or an unverified final text, never both."""
+
+    model_config = ConfigDict(strict=True)
+    toolCalls: list[ToolCall]
+    text: str | None
 
 
 class ReceiptRequest(BaseModel):

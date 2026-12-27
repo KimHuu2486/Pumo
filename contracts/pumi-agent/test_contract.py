@@ -50,6 +50,8 @@ class PumiAgentContract(unittest.TestCase):
             {path: item["post"]["operationId"] for path, item in SPEC["paths"].items()},
             {
                 "/internal/v1/interpret": "interpret",
+                "/internal/v1/narrate": "narrate",
+                "/internal/v1/agent/step": "agentStep",
                 "/internal/v1/recognize/text": "recognizeText",
                 "/internal/v1/recognize/receipt": "recognizeReceipt",
             },

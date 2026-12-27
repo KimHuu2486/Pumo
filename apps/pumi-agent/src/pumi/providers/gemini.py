@@ -6,23 +6,42 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel
 
-from pumi.prompts import interpretation_body, transaction_body
+from pumi.prompts import interpretation_body, narration_body, step_body, transaction_body
 from pumi.schemas import (
     InterpretRequest,
     InterpretResult,
+    NarrateRequest,
+    NarrateResult,
     RawTransaction,
     ReceiptRequest,
     ReceiptResult,
+    StepRequest,
+    StepResult,
     TextRequest,
     TextResult,
+    ToolCall,
     cap,
     normalize_date,
 )
 from pumi.settings import Settings
 
+MAX_CALLS = 16
+MAX_ANSWER = 4000
+
 
 class ProviderError(Exception):
     """A sanitized v1 recognition error suitable for transport."""
+
+
+def visible_parts(response: httpx.Response) -> list[dict]:
+    """Read the parts of the first candidate of response, leaving out thoughts.
+
+    Returns: Text and function call parts in order.
+    """
+    parts = json.loads(response.content)["candidates"][0]["content"]["parts"]
+    if not isinstance(parts, list):
+        raise ValueError("Missing parts")
+    return [p for p in parts if isinstance(p, dict) and p.get("thought") is not True]
 
 
 def candidate(response: httpx.Response) -> dict:
@@ -30,12 +49,8 @@ def candidate(response: httpx.Response) -> dict:
 
     Returns: The model's parsed JSON object.
     """
-    envelope = json.loads(response.content)
-    parts = envelope["candidates"][0]["content"]["parts"]
-    if not isinstance(parts, list):
-        raise ValueError("Missing parts")
-    for part in reversed(parts):
-        if isinstance(part, dict) and "text" in part and part.get("thought") is not True:
+    for part in reversed(visible_parts(response)):
+        if "text" in part:
             raw = json.loads(part["text"])
             if not isinstance(raw, dict):
                 raise ValueError("Invalid model object")
@@ -58,10 +73,10 @@ class Gemini:
         )
         self.key = settings.gemini_key
 
-    async def generate[T: BaseModel](self, body: dict, schema: type[T]) -> T:
-        """Send body once and validate the resulting model fields against schema.
+    async def send(self, body: dict) -> httpx.Response:
+        """Send body once without forwarding service credentials.
 
-        Returns: The normalized provider response or a sanitized exception.
+        Returns: A successful provider response or a sanitized exception.
         """
         try:
             response = await self.client.post(
@@ -74,6 +89,14 @@ class Gemini:
 
         if not response.is_success:
             raise ProviderError("MODEL_UNAVAILABLE")
+        return response
+
+    async def generate[T: BaseModel](self, body: dict, schema: type[T]) -> T:
+        """Send body once and validate the resulting model fields against schema.
+
+        Returns: The normalized provider response or a sanitized exception.
+        """
+        response = await self.send(body)
         try:
             raw = candidate(response)
             # System.Text.Json web defaults match provider field names case-insensitively.
@@ -90,6 +113,45 @@ class Gemini:
         Returns: All twelve fields of the assistant intent.
         """
         return await self.generate(interpretation_body(payload), InterpretResult)
+
+    async def narrate(self, payload: NarrateRequest) -> NarrateResult:
+        """Rephrase the masked payload once and verify it kept every placeholder.
+
+        Returns: A narration safe to unmask, or a sanitized exception.
+        """
+        result = await self.generate(narration_body(payload), NarrateResult)
+        try:
+            return result.check(payload)
+        except ValueError:
+            raise ProviderError("INVALID_MODEL_OUTPUT") from None
+
+    async def step(self, payload: StepRequest) -> StepResult:
+        """Run one function-calling request for payload. The backend validates and runs the calls.
+
+        Returns: Requested calls, or the final text when the model asked for none.
+        """
+        response = await self.send(step_body(payload))
+        used = sum(len(message.calls or []) for message in payload.messages)
+        try:
+            parts = visible_parts(response)
+            calls = []
+            for part in parts:
+                if "functionCall" in part:
+                    call = part["functionCall"]
+                    calls.append(
+                        ToolCall(
+                            id=f"c{used + len(calls) + 1}",
+                            name=call["name"],
+                            arguments=call.get("args") or {},
+                            signature=part.get("thoughtSignature"),
+                        )
+                    )
+            text = "".join(part["text"] for part in parts if "text" in part).strip()
+            if len(calls) > MAX_CALLS or (calls and not payload.tools) or not (calls or text):
+                raise ValueError("Invalid step")
+            return StepResult(toolCalls=calls, text=None if calls else cap(text, MAX_ANSWER))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+            raise ProviderError("INVALID_MODEL_OUTPUT") from None
 
     async def recognize_text(self, payload: TextRequest) -> TextResult:
         """Extract a single transaction from payload.
