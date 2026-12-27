@@ -119,6 +119,98 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
     }
 
     [PostgresFact]
+    public async Task LimitedReceiptUploads_ReleaseReadersAfterInvalidJsonAndChargeConcurrentReplayOnce()
+    {
+        var model = new Model("""{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder =>
+        {
+            builder.UseSetting("Pumi:ReceiptConcurrency", "10");
+            builder.UseSetting("Pumi:WarmReceiptQueries", "true");
+            ConfigureModel(builder, model);
+        });
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        string[] malformedPayloads =
+        [
+            "{",
+            """{"requestId":"00000000-0000-0000-0000-000000000001","mimeType":"image/jpeg","image":"not-base64!"}""",
+            """{"requestId":"00000000-0000-0000-0000-000000000001","mimeType":"image/jpeg","image":123}"""
+        ];
+        foreach (var body in malformedPayloads)
+        {
+            using var malformed = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var error = await http.PostAsync(path, malformed, timeout.Token);
+            Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        }
+
+        var image = new byte[1024 * 1024];
+        image[0] = image[2] = 255;
+        image[1] = 216;
+        var payload = new { requestId = Guid.NewGuid(), mimeType = "image/jpeg", image };
+        var ids = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            using var response = await http.PostAsJsonAsync(path, payload, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            var draft = await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token);
+            return draft.GetProperty("id").GetGuid();
+        }));
+        Assert.Single(ids.Distinct());
+        Assert.Equal(1, model.Calls);
+        await AssertStateAsync(http, 1, 0, 0);
+    }
+
+    [PostgresFact]
+    public async Task LimitedReceiptUploads_KeepSizeValidationReplayAndUsage()
+    {
+        var model = new Model("""{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder =>
+        {
+            builder.UseSetting("Pumi:ReceiptConcurrency", "1");
+            ConfigureModel(builder, model);
+        });
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        var id = Guid.NewGuid();
+        var image = new byte[5_242_881];
+        image[0] = image[2] = 255;
+        image[1] = 216;
+
+        async Task<HttpResponseMessage> UploadAsync(byte[] bytes)
+        {
+            var body = JsonSerializer.SerializeToUtf8Bytes(new { requestId = id, mimeType = "image/jpeg", image = bytes });
+            using var content = new ByteArrayContent(body);
+            content.Headers.ContentType = new("application/json");
+            return await http.PostAsync(path, content);
+        }
+
+        using var oversized = await UploadAsync(image);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        Array.Resize(ref image, 5_242_880);
+        image[0] = 0;
+        using var invalid = await UploadAsync(image);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(0, model.Calls);
+
+        image[0] = 255;
+        using var first = await UploadAsync(image);
+        first.EnsureSuccessStatusCode();
+        using var replay = await UploadAsync(image);
+        replay.EnsureSuccessStatusCode();
+        var original = await first.Content.ReadFromJsonAsync<JsonElement>();
+        var persisted = await replay.Content.ReadFromJsonAsync<JsonElement>();
+        // The PostgreSQL round trip can truncate the timestamp to microseconds.
+        var expiry = original.GetProperty("expiresAt").GetDateTimeOffset();
+        Assert.InRange(persisted.GetProperty("expiresAt").GetDateTimeOffset(), expiry.AddMicroseconds(-1), expiry);
+        foreach (var property in original.EnumerateObject().Where(x => x.Name != "expiresAt"))
+            Assert.True(JsonElement.DeepEquals(property.Value, persisted.GetProperty(property.Name)), property.Name);
+        Assert.Equal(1, model.Calls);
+        await AssertStateAsync(http, 1, 0, 0);
+    }
+
+    [PostgresFact]
     public async Task AgentReceipt_PreservesRefusalReplayAndTechnicalRetry()
     {
         await CheckReceiptAsync(new Model("""{"code":"MULTIPLE_RECEIPTS"}""", "malformed",

@@ -98,7 +98,7 @@ async def read_receipt(request: Request, mime: str) -> ReceiptRequest | str:
         image.extend(chunk)
     if not image.startswith(signature):
         return "INVALID_IMAGE"
-    return ReceiptRequest(mime=mime, image=bytes(image))
+    return ReceiptRequest(mime=mime, image=image)
 
 
 async def run_recognition(request: Request, operation: Operation, deadline: int) -> dict:
@@ -147,7 +147,8 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
     if deadline is None:
         return JSONResponse({"code": "INVALID_REQUEST"}, 400)
     now = time_ns() // 1_000_000
-    remaining = min(deadline - now, MAX_RUNTIME_MS)
+    limit = settings.receipt_timeout_ms if operation == Operation.RECEIPT else MAX_RUNTIME_MS
+    remaining = min(deadline - now, limit)
     if remaining <= 0:
         return JSONResponse({"code": "DEADLINE_EXCEEDED"}, 504)
     if not settings.configured:

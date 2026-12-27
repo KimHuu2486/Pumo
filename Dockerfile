@@ -46,7 +46,7 @@ COPY apps ./apps
 
 RUN dotnet publish apps/Pumo.Api.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS api
 WORKDIR /app
 
 ARG BUILD_COMMIT=""
@@ -62,3 +62,28 @@ USER app
 EXPOSE 8080
 
 ENTRYPOINT ["dotnet", "Pumo.Api.dll"]
+
+# Only the staging workflow selects this target. Production keeps the API-only default.
+FROM python:3.12-slim-trixie AS agent-deps
+WORKDIR /service
+COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv
+COPY apps/pumi-agent/pyproject.toml apps/pumi-agent/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --no-cache
+
+FROM python:3.12-slim-trixie AS pumi-staging
+RUN apt-get update && apt-get install -y --no-install-recommends libicu76 libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=api /usr/share/dotnet /usr/share/dotnet
+COPY --from=agent-deps /service/.venv /service/.venv
+COPY apps/pumi-agent/src /service/src
+WORKDIR /app
+COPY --from=build /app/publish ./
+ARG BUILD_COMMIT=""
+ENV HOST=0.0.0.0 PORT=8080 ASPNETCORE_ENVIRONMENT=Production Database__MigrateOnStartup=true \
+    PUMO_BUILD_COMMIT=${BUILD_COMMIT} DOTNET_RUNNING_IN_CONTAINER=true \
+    PYTHONPATH=/service/src PYTHONDONTWRITEBYTECODE=1
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/service/.venv/bin/python", "-m", "pumi.combined"]
+
+FROM api AS runtime

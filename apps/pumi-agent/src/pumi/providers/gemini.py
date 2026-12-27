@@ -1,12 +1,14 @@
 """Single-attempt Gemini adapter. Never forward service tokens or provider error bodies."""
 
+import asyncio
 import json
 from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel
 
-from pumi.prompts import interpretation_body, transaction_body
+from pumi.prompts import interpretation_body, receipt_stream, transaction_body
+from pumi.receipts import optimize_receipt
 from pumi.schemas import (
     InterpretRequest,
     InterpretResult,
@@ -57,16 +59,29 @@ class Gemini:
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         )
         self.key = settings.gemini_key
+        self.receipt_slots = (
+            asyncio.Semaphore(settings.receipt_concurrency)
+            if settings.receipt_concurrency
+            else None
+        )
+        self.optimize_receipts = settings.optimize_receipts
+        self.receipt_timeout = settings.receipt_timeout_ms / 1000
 
-    async def generate[T: BaseModel](self, body: dict, schema: type[T]) -> T:
+    async def generate[T: BaseModel](self, body: dict | ReceiptRequest, schema: type[T]) -> T:
         """Send body once and validate the resulting model fields against schema.
 
         Returns: The normalized provider response or a sanitized exception.
         """
         try:
-            response = await self.client.post(
-                self.url, headers={"x-goog-api-key": self.key.get_secret_value()}, json=body
-            )
+            headers = {"x-goog-api-key": self.key.get_secret_value()}
+            if isinstance(body, ReceiptRequest):
+                length, stream = receipt_stream(body)
+                headers.update({"Content-Type": "application/json", "Content-Length": str(length)})
+                response = await self.client.post(
+                    self.url, headers=headers, content=stream, timeout=self.receipt_timeout
+                )
+            else:
+                response = await self.client.post(self.url, headers=headers, json=body)
         except httpx.TimeoutException:
             raise ProviderError("DEADLINE_EXCEEDED") from None
         except (httpx.HTTPError, UnicodeError):
@@ -104,7 +119,14 @@ class Gemini:
 
         Returns: A partial or complete receipt for the draft workflow.
         """
-        raw = await self.generate(transaction_body(payload), RawTransaction)
+        if self.optimize_receipts:
+            payload = await optimize_receipt(payload)
+        if self.receipt_slots is None:
+            raw = await self.generate(payload, RawTransaction)
+        else:
+            # Queue inside the existing absolute deadline, without retrying provider errors.
+            async with self.receipt_slots:
+                raw = await self.generate(payload, RawTransaction)
         if raw.multipleReceipts:
             raise ProviderError("MULTIPLE_RECEIPTS")
         day = normalize_date(raw.date)

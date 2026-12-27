@@ -47,21 +47,62 @@ function sharedWordPrefix(candidates: string[]): string {
   return shared.join(' ');
 }
 
+/** Replace only an explicit wallet name in a balance or period question.
+ * @param prompt Original user text.
+ * @param chosen Selected source wallet.
+ * @returns Corrected question, or undefined when the name cannot be isolated.
+ */
+function replaceWalletName(prompt: string, chosen: string): string | undefined {
+  const prefix = /(?<![\p{L}\p{N}])ví(?:\s+nguồn)?\s+/iu.exec(prompt);
+  if (!prefix) return;
+  const start = prefix.index + prefix[0].length;
+  const rest = prompt.slice(start);
+  // Do not discard another wallet, category or amount in a compound request.
+  if (/(?:^|\s)(?:và|sang|với|hoặc|đến)\s+ví\s/iu.test(rest)) return;
+  const balance =
+    /\s+(?:còn|hiện còn|có bao nhiêu|đang có|là bao nhiêu|bao nhiêu)(?![\p{L}\p{N}])/iu;
+  const period =
+    /\s+(?:tháng|tuần|hôm nay|hôm qua|từ ngày|trong tháng)(?![\p{L}\p{N}])/iu;
+  const summary = /(?:số dư|tổng chi|tổng thu|thu chi)/iu.test(
+    prompt.slice(0, start),
+  );
+  const end =
+    balance.exec(rest)?.index ??
+    (summary ? (period.exec(rest)?.index ?? rest.search(/[?!]?$/u)) : -1);
+  if (end <= 0) return;
+  const name = rest.slice(0, end);
+  if (
+    /^(?:còn|có|tháng|tuần|này|nào|mục đích)(?:\s|$)/iu.test(name) ||
+    /[?!;,]|(?:^|\s)(?:và|sang|với|hoặc|đến|từ|trong|tháng|tuần|ngày|hôm)(?:\s|$)/iu.test(
+      name,
+    )
+  )
+    return;
+  return prompt.slice(0, start) + chosen + rest.slice(end);
+}
+
 /** Rewrites an ambiguous Pumi prompt by replacing the shared candidate prefix or appending the chosen name.
  * @param prompt Original user prompt text.
  * @param candidates Candidate display names belonging to the same entity group.
  * @param chosen Full display name chosen by the user.
+ * @param isWallet Whether the selection refers to a source wallet.
  * @returns Rewritten prompt ready for editing in the composer.
  */
 export function rewritePromptWithChoice(
   prompt: string,
   candidates: string[],
   chosen: string,
+  isWallet = false,
 ): string {
   const trimmedPrompt = prompt.trim();
   const trimmedChosen = chosen.trim();
   if (!trimmedChosen) {
     return trimmedPrompt;
+  }
+
+  if (isWallet) {
+    const corrected = replaceWalletName(trimmedPrompt, trimmedChosen);
+    if (corrected) return corrected;
   }
 
   const token = sharedWordPrefix(candidates);

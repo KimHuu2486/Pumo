@@ -1,6 +1,22 @@
 # Triển khai Pumi Agent trên staging
 
-Trạng thái đề xuất, chờ review kiến trúc và bằng chứng [điều kiện mở lưu lượng](pumi-python-migration-plan.md). Chạy Agent riêng với ba cờ tắt trước. GitHub Actions chỉ yêu cầu Render triển khai image. Kết quả job xanh chưa chứng minh bản mới đã chạy hoặc Gemini phản hồi đúng.
+## Chạy chung trên pumo-api-staging
+
+Workflow Deploy Staging dùng target `pumi-staging` và tag `staging-<sha>`. Bật `api_only` khi chỉ cập nhật API. Target Docker mặc định vẫn chỉ có API .NET. Service Render giữ nguyên gói và chỉ mở cổng HTTP của API. Không cần tạo tài nguyên khác.
+
+Image đọc `Pumi__GeminiKey` và `Pumi__GeminiModel` từ cấu hình Render hiện có. Tiến trình giám sát sinh token riêng từng lần khởi động và chỉ chuyển cho Agent các biến cần thiết. Agent nghe tại `127.0.0.1:8198`. Khi Agent sẵn sàng, API chạy cả ba thao tác nhận diện qua Python. Nếu một tiến trình thoát, tiến trình giám sát dừng tiến trình còn lại và thoát. Cấu hình bộ nhớ và OCR được ghi trong [hướng dẫn Agent](../../apps/pumi-agent/README.md).
+
+Kiểm tra log `Pumi loopback ready`, mã commit tại `/health/ready` và xác nhận đường dẫn nội bộ không mở công khai. Các kiểm tra sức khỏe không gọi Gemini. Để trở lại adapter .NET, đặt `PUMI_COLOCATED=false` trên service rồi triển khai lại. Để khôi phục cả image, chọn bản deploy hoạt động trước đó trong Render. Không xóa hai biến Gemini.
+
+### Kiểm tra sau khi cập nhật web
+
+- Nhập câu hỏi về số dư với tên ví không tồn tại. Chọn ví từ danh sách gợi ý và kiểm tra tên cũ được thay thế. Ô nhập giữ tiêu điểm, chỉ tốn thêm lượt khi người dùng gửi lại.
+- Thử cùng hóa đơn ở dạng PNG và JPEG lớn. Web kiểm tra giới hạn 5 MiB trước khi tối ưu. Với JPEG từ 256 KiB, tối đa 24 megapixel và cạnh dài trên 2048 px, trình duyệt hỗ trợ có thể thu nhỏ ảnh trước khi gửi. Giữ ảnh gốc khi hóa đơn quá hẹp, trình duyệt thiếu hỗ trợ, mã hóa thất bại hoặc ảnh mới không nhỏ hơn. Kiểm tra số tiền, ngày, nơi bán và loại giao dịch trước khi ghi sổ.
+- So sánh thời gian tải lên ở cùng tốc độ mạng. Khi thử nhiều ảnh, ghi riêng số yêu cầu đồng thời, khoảng nghỉ giữa các đợt và đỉnh RAM của cả container. Nếu API trả 502, kiểm tra mã phản hồi phía Gemini trước khi kết luận là timeout. Trong thử nghiệm local, Gemini 429 cũng có thể dẫn đến 502. Không ghi khóa hoặc nội dung hóa đơn vào log.
+
+## Phương án Private Service riêng
+
+Đây là phương án thay thế theo [kế hoạch tách Agent](pumi-python-migration-plan.md). Chạy Agent riêng với ba cờ tắt trước. GitHub Actions chỉ yêu cầu Render triển khai image. Kết quả job xanh chưa chứng minh bản mới đã chạy hoặc Gemini phản hồi đúng.
 
 ```mermaid
 flowchart LR

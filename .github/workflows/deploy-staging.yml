@@ -5,6 +5,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      api_only:
+        description: Deploy only the staging API and leave Cloudflare Pages unchanged
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-staging
@@ -54,9 +59,10 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          target: pumi-staging
           push: true
           tags: |
-            ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
+            ${{ steps.meta.outputs.image }}:staging-${{ env.TARGET_SHA }}
           build-args: |
             BUILD_COMMIT=${{ env.TARGET_SHA }}
           labels: |
@@ -67,7 +73,7 @@ jobs:
       - name: Trigger Render Deploy Hook
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
+          TARGET_IMAGE: ${{ steps.meta.outputs.image }}:staging-${{ env.TARGET_SHA }}
           STAGING_TAG: ${{ steps.meta.outputs.image }}:staging
         run: |
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
@@ -96,8 +102,8 @@ jobs:
           STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
         run: |
           if [ -z "${STAGING_API_BASE_URL:-}" ]; then
-            echo "STAGING_API_BASE_URL variable is empty; skipping staging /health/ready poll."
-            exit 0
+            echo "Missing STAGING_API_BASE_URL for deployment verification."
+            exit 1
           fi
           READY_URL="${STAGING_API_BASE_URL%/}/health/ready"
           echo "Checking staging readiness at ${READY_URL} for commit ${TARGET_SHA} (up to 300s)..."
@@ -116,12 +122,13 @@ jobs:
 
       - name: Promote verified image to :staging tag
         env:
-          SOURCE_IMAGE: ${{ steps.meta.outputs.image }}:${{ env.TARGET_SHA }}
+          SOURCE_IMAGE: ${{ steps.meta.outputs.image }}:staging-${{ env.TARGET_SHA }}
           STAGING_TAG: ${{ steps.meta.outputs.image }}:staging
         run: |
           docker buildx imagetools create --tag "$STAGING_TAG" "$SOURCE_IMAGE"
 
   web-staging:
+    if: ${{ !inputs.api_only }}
     name: Build Web & deploy Cloudflare Pages
     needs: api-staging
     runs-on: ubuntu-latest

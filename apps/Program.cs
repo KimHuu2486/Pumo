@@ -197,6 +197,12 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
         isDevelopment: isDevelopmentEnv);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();
+    if (app.Configuration.GetValue<bool>("Pumi:WarmReceiptQueries"))
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+            .WarmReceiptQueriesAsync(app.Lifetime.ApplicationStopping);
+    }
     app.MapPumiEndpoints();
     app.MapModerationEndpoints();
 }

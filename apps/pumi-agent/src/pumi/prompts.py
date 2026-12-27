@@ -2,6 +2,7 @@
 
 import base64
 import json
+from collections.abc import AsyncIterator
 
 from pumi.schemas import (
     InterpretRequest,
@@ -90,7 +91,7 @@ def transaction_body(payload: TextRequest | ReceiptRequest) -> dict:
         part = {
             "inline_data": {
                 "mime_type": payload.mime,
-                "data": base64.b64encode(payload.image).decode("ascii"),
+                "data": "__PUMI_IMAGE__",
             }
         }
     else:
@@ -101,3 +102,27 @@ def transaction_body(payload: TextRequest | ReceiptRequest) -> dict:
         RawTransaction.model_fields,
         ["amountVnd", "isExpense", "date", "merchant"],
     )
+
+
+def receipt_stream(payload: ReceiptRequest) -> tuple[int, AsyncIterator[bytes]]:
+    """Encode payload incrementally without allocating a second image-sized JSON buffer.
+
+    Returns: Exact HTTP content length and a one-shot stream of the original Gemini JSON.
+    """
+    envelope = json.dumps(transaction_body(payload), separators=(",", ":")).encode()
+    prefix, suffix = envelope.split(b"__PUMI_IMAGE__")
+    image = memoryview(payload.image)
+    # Every non-final chunk must contain complete triples to avoid interior Base64 padding.
+    block = 3 * 32768
+
+    async def chunks() -> AsyncIterator[bytes]:
+        """Yield the JSON envelope around the encoded image.
+
+        Returns: An asynchronous sequence of bounded byte chunks.
+        """
+        yield prefix
+        for offset in range(0, len(image), block):
+            yield base64.b64encode(image[offset : offset + block])
+        yield suffix
+
+    return len(prefix) + 4 * ((len(image) + 2) // 3) + len(suffix), chunks()
