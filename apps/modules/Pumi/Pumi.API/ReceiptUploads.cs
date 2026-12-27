@@ -98,8 +98,11 @@ internal sealed class ReceiptImageConverter : JsonConverter<byte[]>
 {
     public override byte[] Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
     {
+        if (reader.TokenType != JsonTokenType.String)
+            throw new JsonException("Receipt image must be a Base64 string.");
+
         // Decode canonical Base64 directly into the exact-sized final image.
-        if (reader.TokenType == JsonTokenType.String && !reader.ValueIsEscaped && !reader.HasValueSequence)
+        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
         {
             var src = reader.ValueSpan;
             if (src.Length >= 4 && src.Length % 4 == 0)
@@ -111,7 +114,9 @@ internal sealed class ReceiptImageConverter : JsonConverter<byte[]>
                     return image;
             }
         }
-        return reader.GetBytesFromBase64();
+        return reader.TryGetBytesFromBase64(out var bytes)
+            ? bytes
+            : throw new JsonException("Receipt image is not valid Base64.");
     }
 
     public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options) =>

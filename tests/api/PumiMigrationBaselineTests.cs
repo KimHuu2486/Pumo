@@ -132,9 +132,15 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
         await PrepareAsync(http);
         const string path = Root + "/drafts/receipt";
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        for (var i = 0; i < 2; ++i)
+        string[] malformedPayloads =
+        [
+            "{",
+            """{"requestId":"00000000-0000-0000-0000-000000000001","mimeType":"image/jpeg","image":"not-base64!"}""",
+            """{"requestId":"00000000-0000-0000-0000-000000000001","mimeType":"image/jpeg","image":123}"""
+        ];
+        foreach (var body in malformedPayloads)
         {
-            using var malformed = new StringContent("{", System.Text.Encoding.UTF8, "application/json");
+            using var malformed = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
             using var error = await http.PostAsync(path, malformed, timeout.Token);
             Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
         }
