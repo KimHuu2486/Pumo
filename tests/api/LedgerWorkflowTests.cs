@@ -205,6 +205,36 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         Assert.False(Assert.Single(await notifications.ListAsync(owner, 20, 0, default)).ConditionActive);
     }
 
+    /// <summary>Verifies an expense without a purpose stays classified, is reported separately and can gain or drop a purpose.</summary>
+    [PostgresFact]
+    public async Task ManualExpenseWithoutPurpose_StaysClassifiedAndCanGainOrDropPurpose()
+    {
+        var owner = Guid.NewGuid();
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var ledger = provider.GetRequiredService<LedgerService>();
+        var walletService = provider.GetRequiredService<WalletService>();
+        var wallet = await walletService.CreateWalletAsync(owner, "Cash", 10_000, default);
+        var purpose = await walletService.CreatePurposeAsync(owner, "Food", default);
+        var now = clock.GetUtcNow();
+        var today = BusinessCalendar.Today(clock);
+
+        var entry = await ledger.RecordAsync(owner, Guid.NewGuid(), wallet.Id, null, true, 3_000, now, null, default);
+        Assert.True(entry.IsClassified);
+        Assert.Null(entry.PurposeWalletId);
+        Assert.Null(entry.GoalId);
+        Assert.Empty(await ledger.ListEntriesAsync(owner, 50, default, 0, false));
+        Assert.Equal(7_000, Assert.Single(await walletService.ListWalletsAsync(owner, default)).BalanceVnd);
+        var group = Assert.Single(await ledger.GetScopedReportAsync(owner, today, today.AddDays(1)));
+        Assert.Equal(new SpendingGroup(null, null, true, 3_000), group);
+
+        var assigned = await ledger.ChangeManualAsync(owner, entry.Id, 3_000, now, purpose.Id, null, false);
+        Assert.Equal(purpose.Id, assigned.PurposeWalletId);
+        var cleared = await ledger.ChangeManualAsync(owner, entry.Id, 3_000, now, null, null, false);
+        Assert.Null(cleared.PurposeWalletId);
+        Assert.True(cleared.IsClassified);
+    }
+
     /// <summary>Verifies ledger changes trigger budget thresholds once.</summary>
     /// <returns>A task that completes after checking the workflow.</returns>
     [PostgresFact]

@@ -138,7 +138,7 @@ export function EditTransactionForm({
         )}
         {!transaction.internal && (!apiMode || draft.kind === 'expense') && (
           <Field
-            label="Mục đích hoặc mục tiêu"
+            label="Mục đích hoặc mục tiêu (tùy chọn)"
             id="edit-target"
             className="full"
           >
@@ -149,7 +149,7 @@ export function EditTransactionForm({
               disabled={apiMode && Boolean(transaction.goalId)}
               onChange={change}
             >
-              <option value="">Không chọn</option>
+              <option value="">Không chọn mục đích</option>
               {(!apiMode || !transaction.goalId) && (
                 <PurposeOptions purposes={matchingPurposes} />
               )}

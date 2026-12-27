@@ -780,8 +780,6 @@ function record(
     fail('validation', 'Mục tiêu chỉ dùng cho chi');
   if (input.goalId) activeGoal(state, input.goalId);
   else if (input.purposeId) activePurpose(state, input.purposeId, kind);
-  else if (kind === 'expense')
-    fail('validation', 'Chọn mục đích hoặc mục tiêu');
   if (
     kind === 'expense' &&
     getLedgerSourceBalance(state, input.sourceId) < input.amount
@@ -1061,8 +1059,6 @@ function updateTransaction(
   if (tx.purposeId && (tx.purposeId !== oldPurposeId || tx.type !== oldType))
     activePurpose(state, tx.purposeId, tx.type);
   else if (tx.purposeId) findPurpose(state, tx.purposeId);
-  else if (!tx.goalId && tx.type === 'expense')
-    fail('validation', 'Chọn mục đích hoặc mục tiêu');
   if (!closed && targetChange) {
     delete tx.reservedPortion;
     applyGoalSpend(state, tx);

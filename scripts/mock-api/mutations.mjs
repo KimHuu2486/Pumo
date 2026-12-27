@@ -19,7 +19,7 @@ import { evaluateFinancialNotifications } from './state.mjs';
  */
 export function hasValidManualTarget(isExpense, purposeWalletId, goalId) {
   if (isExpense) {
-    return Boolean(purposeWalletId) !== Boolean(goalId);
+    return !purposeWalletId || !goalId;
   }
   return !purposeWalletId && !goalId;
 }
@@ -109,7 +109,7 @@ export function recordManualOrGoalEntry(store, userId, input) {
   }
   if (!hasValidManualTarget(input.isExpense, purposeWalletId, goalId)) {
     throw domainError(
-      'Khoản chi chọn đúng một ví mục đích hoặc mục tiêu; khoản thu không chọn cả hai.',
+      'Khoản chi chỉ chọn một ví mục đích hoặc một mục tiêu; khoản thu không chọn cả hai.',
     );
   }
 

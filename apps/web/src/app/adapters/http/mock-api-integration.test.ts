@@ -1568,6 +1568,50 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       ),
     ).rejects.toMatchObject({ status: 422 });
 
+    // #186: an expense may skip its purpose, take one later and drop it again
+    const untargetedNote = 'Chi không chọn mục đích';
+    /** Reads the untargeted expense from the current snapshot. @returns Ledger transaction. */
+    const untargeted = () =>
+      current.ledger!.transactions.find(
+        /** Matches the untargeted note. @param tx Transaction record. @returns Match flag. */ (
+          tx,
+        ) => tx.note === untargetedNote,
+      )!;
+    current = await gateway.dispatchFinance(
+      {
+        type: 'recordExpense',
+        operationId: crypto.randomUUID(),
+        sourceId: SEED_IDS.walletCash,
+        amount: 10_000,
+        date: '2026-11-23',
+        time: '09:35',
+        note: untargetedNote,
+      },
+      current,
+    );
+    expect(untargeted()).toMatchObject({
+      purposeId: '',
+      classification: 'confirmed',
+    });
+    for (const purposeId of [SEED_IDS.purposeFood, '']) {
+      current = await gateway.dispatchFinance(
+        {
+          type: 'updateTransaction',
+          transactionId: untargeted().id,
+          purposeId,
+        },
+        current,
+      );
+      expect(untargeted()).toMatchObject({
+        purposeId,
+        classification: 'confirmed',
+      });
+    }
+    current = await gateway.dispatchFinance(
+      { type: 'deleteTransaction', transactionId: untargeted().id },
+      current,
+    );
+
     const beforeTransfer = current.ledger!;
     // Transfer between manual wallets preserves total balance
     current = await gateway.dispatchFinance(
