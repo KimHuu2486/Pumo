@@ -177,20 +177,47 @@ internal sealed partial class PumiFactSheet
         OnDayWording().IsMatch(between);
 
     // Catches an amount cited with the wrong meaning, such as "đã vượt" followed by the amount spent.
-    private static bool ContradictsWording(PumiFact fact, string before)
+    private bool ContradictsWording(PumiFact fact, string before)
     {
+        if (ReversesDirection(fact.Label, before))
+        {
+            return true;
+        }
+
         if (!fact.Value.EndsWith('₫') || fact.Label.StartsWith("Số trong ghi chú", StringComparison.Ordinal))
         {
             return false;
         }
 
-        var label = fact.Label.ToLowerInvariant();
+        // The wallet's own name says nothing about the figure: "Thuê nhà" is not income.
+        var owner = _names.FirstOrDefault(n => fact.Label.StartsWith(n + ",", StringComparison.Ordinal));
+        var label = fact.Label[(owner?.Length ?? 0)..].ToLowerInvariant();
+        if ((IncomeWording().IsMatch(before) && !IncomeLabel().IsMatch(label)) || NamesAnotherPeriod(label, before))
+        {
+            return true;
+        }
+
         return ExceededWording().IsMatch(before)
             ? !(LimitWording().IsMatch(before) && label.EndsWith("được cấp", StringComparison.Ordinal)) &&
               !label.Contains("vượt", StringComparison.Ordinal)
             : SpentWording().IsMatch(before)
                 ? !label.Contains("chi", StringComparison.Ordinal)
                 : LeftWording().IsMatch(before) && !LeftLabel().IsMatch(label);
+    }
+
+    // "giảm" followed by a rise, or the reverse.
+    private static bool ReversesDirection(string label, string before) =>
+        (label.EndsWith("tăng", StringComparison.Ordinal) || label.EndsWith("nhiều hơn", StringComparison.Ordinal))
+            ? FallWording().IsMatch(before)
+            : (label.EndsWith("giảm", StringComparison.Ordinal) || label.EndsWith("ít hơn", StringComparison.Ordinal)) &&
+              RiseWording().IsMatch(before);
+
+    // "Tháng trước chi" followed by the amount of the later period. A sentence naming both periods is left alone.
+    private static bool NamesAnotherPeriod(string label, string before)
+    {
+        var (earlier, later) = (EarlierWording().IsMatch(before), LaterWording().IsMatch(before));
+        return earlier != later &&
+            ((label == "chi khoảng trước" && later) || (label == "chi khoảng sau" && earlier));
     }
 
     // "Ăn uống còn {{giai_tri_con_lai}}": the nearest wallet named around the citation must be its own.
@@ -247,6 +274,24 @@ internal sealed partial class PumiFactSheet
 
     [GeneratedRegex(@"\b(?:đã|tổng)\s+chi(?:\s+(?:tiêu|hết|khoảng|là)){0,2}\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex SpentWording();
+
+    [GeneratedRegex(@"\bthu(?:\s+(?:nhập|về|vào|được|khoảng|là)){0,3}\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex IncomeWording();
+
+    [GeneratedRegex(@"\bthu\b", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex IncomeLabel();
+
+    [GeneratedRegex(@"\b(?:tăng|nhiều hơn|cao hơn)(?:\s+(?:thêm|lên|khoảng|tới|đến|là|mạnh|nhẹ)){0,2}\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex RiseWording();
+
+    [GeneratedRegex(@"\b(?:giảm|ít hơn|thấp hơn)(?:\s+(?:bớt|xuống|đi|được|khoảng|tới|đến|là|mạnh|nhẹ)){0,2}\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex FallWording();
+
+    [GeneratedRegex(@"\b(?:tháng|tuần|kỳ|khoảng|quý|năm|hôm)\s+(?:trước|qua)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex EarlierWording();
+
+    [GeneratedRegex(@"\b(?:tháng|tuần|kỳ|khoảng|quý|năm|hôm)\s+(?:này|nay|sau)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex LaterWording();
 
     [GeneratedRegex(@"\bcòn(?:\s+(?:lại|khoảng|đúng|là)){0,2}\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex LeftWording();

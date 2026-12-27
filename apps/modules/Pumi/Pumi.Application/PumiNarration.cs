@@ -1,4 +1,5 @@
-// Purpose: Hide figures from the narration model and accept its text only when every figure survives.
+// Purpose: Hide figures from the narration model and accept its text only when every label keeps its figure.
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Pumo.Pumi;
@@ -8,12 +9,10 @@ internal sealed partial class PumiNarration
 {
     internal const int MaxLength = 1200;
     private const int MaxMaskedLength = 2000;
-    private readonly string _template;
     private readonly List<string> _figures = [];
 
     private PumiNarration(string template, IEnumerable<string> names)
     {
-        _template = template;
         var mentioned = names
             .Where(name => !string.IsNullOrWhiteSpace(name) && template.Contains(name, StringComparison.Ordinal))
             .Distinct(StringComparer.Ordinal)
@@ -33,6 +32,9 @@ internal sealed partial class PumiNarration
     // Amounts, percentages, dates, times and any other run of digits, with their sign and unit.
     internal const string FigurePattern = @"[+\-−]?\d+(?:[.,:/]\d+)*(?:\s?[₫%])?";
 
+    // Ordinary punctuation is not a word. Any other symbol is, so an added one is refused.
+    private const string WordPattern = @"\[\[[1-9][0-9]{0,2}\]\]|(?i:của bạn)(?![\p{L}\p{M}])|[\p{L}\p{M}]+|–|[^\s\p{L}\p{M},.:;()!""']";
+
     internal string Masked { get; }
     internal IReadOnlyList<string> Names { get; }
 
@@ -51,26 +53,15 @@ internal sealed partial class PumiNarration
             : null;
     }
 
-    /// <summary>Restores the figures, or returns null when the text changed, lost or added anything checkable.</summary>
+    /// <summary>
+    /// Restores the figures only when every backend word keeps its place, so a label can never move to another figure.
+    /// The model may add a greeting, a closing particle and a few neutral words. Anything else returns null and the caller keeps the template.
+    /// </summary>
     internal string? Restore(string? text)
     {
         var narrated = text?.Trim();
-        if (string.IsNullOrEmpty(narrated) || narrated.Length > MaxLength || HasFigures(narrated) ||
-            UnsafePattern().IsMatch(narrated) ||
-            Names.Any(name => !narrated.Contains(name, StringComparison.Ordinal)))
-        {
-            return null;
-        }
-
-        var expected = Enumerable.Range(1, _figures.Count).Select(i => $"[[{i}]]");
-        if (!Placeholder().Matches(narrated).Select(m => m.Value).SequenceEqual(expected))
-        {
-            return null;
-        }
-
-        // Number words cannot be checked against the figures, so new ones are refused.
-        var known = NumberWord().Matches(_template).Select(m => m.Value.ToLowerInvariant()).ToHashSet();
-        if (NumberWord().Matches(narrated).Any(m => !known.Contains(m.Value.ToLowerInvariant())))
+        if (string.IsNullOrEmpty(narrated) || narrated.Length > MaxLength || UnsafePattern().IsMatch(narrated) ||
+            !KeepsEveryWord(narrated) || !KeepsClauses(narrated))
         {
             return null;
         }
@@ -78,6 +69,61 @@ internal sealed partial class PumiNarration
         var restored = Placeholder().Replace(narrated, m => _figures[int.Parse(m.Value.AsSpan(2, m.Length - 4)) - 1]);
         return restored.Length <= 2 * MaxLength ? restored : null;
     }
+
+    private bool KeepsEveryWord(string narrated)
+    {
+        var expected = Words(Masked);
+        var actual = Words(Closing().Replace(Greeting().Replace(narrated, ""), ""));
+        var kept = 0;
+        for (var i = 0; i < actual.Length; i++)
+        {
+            if (kept < expected.Length && actual[i] == expected[kept])
+            {
+                kept++;
+            }
+            else if (!IsNeutral(actual, i))
+            {
+                return false;
+            }
+        }
+
+        return kept == expected.Length;
+    }
+
+    // These additions change no figure where they are allowed: "A và B", "tổng thu là [[1]]", "Ăn uống của bạn".
+    private bool IsNeutral(string[] words, int index) => words[index] switch
+    {
+        "và" => true,
+        "là" => index + 1 < words.Length && Placeholder().IsMatch(words[index + 1]),
+        "của bạn" => index > 0 && Names.Contains(words[index - 1], StringComparer.Ordinal),
+        _ => false
+    };
+
+    // Names are compared whole and with their case, so "Mẹ" and "Cho Mẹ" stay different wallets.
+    private string[] Words(string text)
+    {
+        var pattern = string.Join('|', Names.Select(name => $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(name)}(?![\p{{L}}\p{{M}}])").Append(WordPattern));
+        return [.. Regex.Matches(text, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250)).Select(m =>
+            Names.Contains(m.Value, StringComparer.Ordinal) ? m.Value
+            : m.Value == "–" ? "đến"
+            : m.Value.Normalize(NormalizationForm.FormC).ToLowerInvariant())];
+    }
+
+    // Moved punctuation could attach a figure to the next label: "Ăn uống. 5 ₫ Giải trí".
+    private bool KeepsClauses(string narrated)
+    {
+        var before = Placeholder().Matches(Masked);
+        var after = Placeholder().Matches(narrated);
+        return before.Zip(after).All(pair =>
+            ClosesClause(Masked, pair.First) == ClosesClause(narrated, pair.Second) &&
+            (OpensClause(Masked, pair.First) || !OpensClause(narrated, pair.Second)));
+    }
+
+    private static bool ClosesClause(string text, Match figure) =>
+        ClauseEnd().IsMatch(text[(figure.Index + figure.Length)..]);
+
+    private static bool OpensClause(string text, Match figure) =>
+        text[..figure.Index].TrimEnd(' ') is { Length: > 0 } before && ".,;!\n".Contains(before[^1]);
 
     /// <summary>Replaces every figure except digits that belong to the owner's wallet names.</summary>
     internal static string ReplaceFigures(string text, IEnumerable<string> ownNames, Func<string, string> replace)
@@ -103,9 +149,18 @@ internal sealed partial class PumiNarration
     [GeneratedRegex(@"\[\[[1-9][0-9]{0,2}\]\]", RegexOptions.CultureInvariant, 250)]
     private static partial Regex Placeholder();
 
+    [GeneratedRegex(@"^(?:dạ,? )?chào bạn[,.!]? ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex Greeting();
+
+    [GeneratedRegex(@" (?:nhé|nha|ạ)(?=[.!]?$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex Closing();
+
+    [GeneratedRegex(@"^ *(?:(?:nhé|nha|ạ) *)?(?:$|[.,;:!)–\n]|(?:và|đến)(?![\p{L}\p{M}]))", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex ClauseEnd();
+
     [GeneratedRegex(@"https?:|www\.|[<>`*#]|\]\(|[\p{Cc}-[\n]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex UnsafePattern();
 
-    [GeneratedRegex(@"\b(?:trăm|nghìn|ngàn|triệu|tỷ|tỉ|chục|mươi|gấp đôi|một nửa)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"\b(?:trăm|nghìn|ngàn|triệu|t[ỷỉ](?!\s+(?:lệ|trọng|giá))|chục|mươi|gấp đôi|một nửa)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex NumberWord();
 }

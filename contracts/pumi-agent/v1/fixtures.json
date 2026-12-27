@@ -198,7 +198,7 @@
         "names": ["Ăn uống"]
       },
       "response": {
-        "text": "Trong kỳ [[1]] đến [[2]], Ăn uống được cấp [[3]]. Bạn đã chi [[4]] nên còn [[5]]."
+        "text": "Ăn uống của bạn (Kỳ [[1]] đến [[2]]): thực cấp [[3]], đã chi [[4]] và còn lại [[5]] nhé."
       }
     },
     {
