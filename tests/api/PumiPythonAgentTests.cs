@@ -262,6 +262,45 @@ public sealed class PumiPythonAgentTests
     }
 
     [Fact]
+    public async Task RateLimitInTheSecondRound_KeepsTheComputedFiguresWithoutARetry()
+    {
+        // The Agent reports a Gemini 429 as MODEL_UNAVAILABLE.
+        var transport = new Transport((_, _) => Task.FromResult(Reply(502, """{"code":"MODEL_UNAVAILABLE"}""")));
+        using var provider = Create(transport);
+        var user = Guid.NewGuid();
+        var ledger = new PumiUseCasesTests.InMemoryLedgerFake();
+        ledger.AddSourceWallet(user, "Tiền mặt", 5_000_000, "cash");
+        var recognizer = new LocalHeuristicTextRecognizer();
+        var store = new PumiUseCasesTests.InMemoryDraftStore();
+        using var work = new InMemoryUnitOfWork();
+        var step = new FirstStepWorks(provider.GetRequiredService<IPumiAgentStep>());
+        var assistant = new PumiAssistantService(
+            work, store, new DraftService(store, recognizer, TimeProvider.System), recognizer, ledger,
+            new PumiUseCasesTests.InMemoryPlanningFake(), TimeProvider.System, agentLoop: new PumiAgentLoop(step, recognizer));
+        var result = await assistant.QueryAsync(user, Guid.NewGuid(), "Tôi còn bao nhiêu tiền?");
+        Assert.Contains("5.000.000 ₫", result.Message);
+        Assert.Equal(1, result.UsageToday);
+        Assert.Equal(1, transport.Calls);
+    }
+
+    private sealed class FirstStepWorks(IPumiAgentStep agent) : IPumiAgentStep
+    {
+        private bool _called;
+
+        public Task<PumiAgentStepResult> StepAsync(PumiAgentStepRequest request, TimeSpan limit, CancellationToken ct)
+        {
+            if (_called)
+            {
+                return agent.StepAsync(request, limit, ct);
+            }
+
+            _called = true;
+            return Task.FromResult(new PumiAgentStepResult(
+                [new PumiAgentCall("c0", "get_balances", JsonSerializer.SerializeToElement(new { }), null)], null));
+        }
+    }
+
+    [Fact]
     public async Task NarrationHasItsOwnShorterDeadline()
     {
         var transport = new Transport((request, _) =>

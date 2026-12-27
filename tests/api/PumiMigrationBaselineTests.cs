@@ -135,9 +135,26 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
         var db = scope.ServiceProvider.GetRequiredService<PumiDbContext>();
         var migrator = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
             .GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(db.Database);
+        const string rows = """
+            select coalesce(string_agg(concat_ws('|', "Id", "UserId", "RequestId", "PromptText", "ResponseJson", "CreatedAt"), ';' order by "Id"), '') as "Value"
+            from pumi.interactions
+            """;
+        var before = await db.Database.SqlQueryRaw<string>(rows).SingleAsync();
         await migrator.MigrateAsync("InitialPumi");
+        Assert.Equal(before, await db.Database.SqlQueryRaw<string>(rows).SingleAsync());
+
+        // The previous release keeps writing after the rollback, and its rows survive the next upgrade.
+        await db.Database.ExecuteSqlRawAsync("""
+            create temp table copy as select * from pumi.interactions limit 1;
+            update copy set "Id" = gen_random_uuid(), "RequestId" = gen_random_uuid(), "PromptText" = 'bản cũ';
+            insert into pumi.interactions select * from copy;
+            drop table copy;
+            """);
         await migrator.MigrateAsync();
-        Assert.Equal(7, await db.Interactions.CountAsync());
+        db.ChangeTracker.Clear();
+        Assert.Equal(8, await db.Interactions.CountAsync(t => t.ConversationId == null));
+        Assert.Equal(1, await db.Interactions.CountAsync(t => t.PromptText == "bản cũ"));
+        Assert.Null(await store.FindStyleAsync(owner, default));
     }
 
     [PostgresFact]
