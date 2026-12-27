@@ -140,6 +140,9 @@ public sealed class PumiInteraction
     public DateOnly BusinessDate { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>Groups the turns Pumi may remember. Null once forgotten or when memory is off.</summary>
+    public Guid? ConversationId { get; private set; }
+
     /// <summary>Creates a validated persisted interaction record for idempotency and shared daily quota accounting.</summary>
     public static PumiInteraction Create(
         Guid userId,
@@ -149,7 +152,8 @@ public sealed class PumiInteraction
         string promptText,
         string responseJson,
         DateOnly businessDate,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? conversationId = null)
     {
         if (userId == Guid.Empty || requestId == Guid.Empty)
         {
@@ -171,7 +175,8 @@ public sealed class PumiInteraction
             PromptText = promptText.Trim(),
             ResponseJson = responseJson,
             BusinessDate = businessDate,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            ConversationId = conversationId
         };
     }
 }
@@ -607,4 +612,14 @@ public static partial class TransactionTextParser
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex WhitespacePattern();
+}
+
+/// <summary>Wording choices of one user, stored as fixed codes.</summary>
+public sealed class PumiPreference
+{
+    public Guid UserId { get; init; }
+    public string Address { get; init; } = "";
+    public string Length { get; init; } = "";
+    public bool Emoji { get; init; }
+    public string Nudge { get; init; } = "";
 }

@@ -34,6 +34,13 @@ public interface IPumiAssistantAi
     Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct);
 }
 
+/// <summary>Optional port that rephrases an answer whose figures were replaced by placeholders.</summary>
+public interface IPumiNarrator
+{
+    /// <summary>Returns unverified text. Callers must check it before restoring the figures.</summary>
+    Task<string> NarrateAsync(string kind, string maskedText, IReadOnlyList<string> names, CancellationToken ct);
+}
+
 internal enum BudgetPeriodQueryStatus
 {
     OpenOrUnspecified,

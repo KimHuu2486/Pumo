@@ -13,6 +13,10 @@ public sealed class PythonAgentOptions
     public bool Text { get; init; }
     /// <summary>Delegate receipt recognition.</summary>
     public bool Receipt { get; init; }
+    /// <summary>Rephrase computed answers after their figures are replaced by placeholders.</summary>
+    public bool Narrate { get; init; }
+    /// <summary>Let the model choose backend tools to answer open questions.</summary>
+    public bool Loop { get; init; }
     /// <summary>Internal service origin. Plain HTTP is allowed on loopback only.</summary>
     public string? BaseUrl { get; init; }
     /// <summary>Service credential from the deployment secret store.</summary>
@@ -71,6 +75,15 @@ public sealed class PythonAgentOptions
             services.AddScoped<IPumiAssistantAi>(sp => sp.GetRequiredService<PythonAgentClient>());
         if (Text)
             services.AddScoped<IPumiTextRecognizer>(sp => sp.GetRequiredService<PythonAgentClient>());
+        if (Narrate)
+            services.AddScoped<IPumiNarrator>(sp => sp.GetRequiredService<PythonAgentClient>());
+        if (Loop)
+        {
+            services.AddSingleton<IPumiToolAudit, PumiToolAuditLog>();
+            services.AddScoped<IPumiAgentStep>(sp => sp.GetRequiredService<PythonAgentClient>());
+            services.AddScoped(sp => new PumiAgentLoop(
+                sp.GetRequiredService<IPumiAgentStep>(), new LocalHeuristicTextRecognizer(), sp.GetService<IPumiToolAudit>()));
+        }
         if (Receipt)
             services.AddScoped<IReceiptRecognizer>(sp => sp.GetRequiredService<PythonAgentClient>());
     }

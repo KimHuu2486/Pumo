@@ -93,6 +93,15 @@ public sealed class LedgerService(
         return await store.AggregateScopedReportAsync(userId, fromUtc, untilUtc, sourceWalletId, purposeWalletId, ct);
     }
 
+    /// <summary>Returns daily totals for business dates, never single entries.</summary>
+    public async Task<IReadOnlyList<DailySpending>> GetDailySpendingAsync(
+        Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default)
+    {
+        ReportRangeValidator.ValidateAndThrow(new ReportRangeInput(startOn, endOnExclusive));
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        return await store.AggregateDailyAsync(userId, fromUtc, untilUtc, ct);
+    }
+
     /// <summary>Lists the user's ledger entries with bounded pagination.</summary>
     public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0, bool? isClassified = null) =>
         store.ListEntriesAsync(userId, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct, isClassified);

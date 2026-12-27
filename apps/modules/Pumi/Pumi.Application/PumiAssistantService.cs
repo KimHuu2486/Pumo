@@ -1,5 +1,7 @@
 // Purpose: Orchestrate unified Pumi U502-U505 assistant workflows, idempotency, shared quota and handler dispatch.
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
 using Pumo.Planning;
@@ -16,8 +18,15 @@ public sealed class PumiAssistantService(
     ILedgerQueryFacade ledgerQueries,
     IPlanningQueryFacade planningQueries,
     TimeProvider clock,
-    IPumiAssistantAi? assistantAi = null)
+    IPumiAssistantAi? assistantAi = null,
+    PumiFeatureOptions? features = null,
+    IPumiNarrator? narrator = null,
+    PumiAgentLoop? agentLoop = null)
 {
+    // Saved next to the response so a replay shows the first wording. Never part of the public response.
+    internal const string NarrationField = "narration";
+    private readonly PumiForecastReader? _forecastReader = features?.Forecast == true ? new(ledgerQueries) : null;
+    private readonly bool _visuals = features?.Visuals == true;
     private readonly PumiIntentClassifier _classifier = new(textRecognizer, assistantAi);
     private readonly PumiTransactionDraftHandler _draftHandler = new(unitOfWork, drafts, ledgerQueries, planningQueries);
     private readonly PumiQueryHandlers _queryHandlers = new(ledgerQueries, planningQueries, clock);
@@ -35,8 +44,11 @@ public sealed class PumiAssistantService(
         Guid userId,
         Guid requestId,
         string input,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? conversationId = null)
     {
+        // Without the agent there is no memory, so nothing links the turns.
+        var conversation = agentLoop is null || conversationId == Guid.Empty ? null : conversationId;
         var text = DraftService.ValidateInput(requestId, input);
         var normalized = PumiEntityResolver.Normalize(text);
         var fingerprint = PumiEntityResolver.ComputeFingerprint($"query:{normalized}");
@@ -78,13 +90,40 @@ public sealed class PumiAssistantService(
                     [],
                     []);
                 return await PersistInteractionAsync(
-                    userId, requestId, PumiInteractionKind.Clarify, fingerprint, text, transferClarify, gateCt);
+                    userId, requestId, PumiInteractionKind.Clarify, fingerprint, text, transferClarify, gateCt, conversationId: conversation);
+            }
+
+            var classifier = _classifier;
+            var agentFailed = false;
+            if (agentLoop is not null)
+            {
+                var turn = await agentLoop.RunAsync(
+                    new PumiToolScope(userId, today, historicalSources, [.. purposes], [.. goals],
+                        features?.Planning == true, features?.Streak == true),
+                    conversation is { } id
+                        ? await draftStore.ListConversationAsync(
+                            userId, id, clock.GetUtcNow() - PumiConversationContext.Lifetime, PumiConversationContext.MaxTurns, gateCt)
+                        : [],
+                    text, ledgerQueries, planningQueries, clock, await draftStore.FindStyleAsync(userId, gateCt), gateCt);
+                if (turn.Response is not null)
+                {
+                    var answered = await PumiVisuals.AttachAsync(turn.Response, _visuals, ledgerQueries, userId, today, gateCt);
+                    return await PersistInteractionAsync(
+                        userId, requestId, turn.Kind, fingerprint, text, answered, gateCt, turn.Narration, conversation);
+                }
+
+                if (!turn.Handover)
+                {
+                    // The agent has used the time budget, so today's flow continues without another model call.
+                    classifier = new PumiIntentClassifier(agentLoop.LocalRecognizer, null);
+                    agentFailed = true;
+                }
             }
 
             PumiAiIntentResult intent;
             try
             {
-                intent = await _classifier.ClassifyAsync(text, today, activeSources, activePurposes, activeGoals, gateCt);
+                intent = await classifier.ClassifyAsync(text, today, activeSources, activePurposes, activeGoals, gateCt);
             }
             catch (DraftRuleException recognitionError)
             {
@@ -99,24 +138,31 @@ public sealed class PumiAssistantService(
                 throw;
             }
 
+            if (agentFailed && (intent is { Intent: "clarify" } or { Intent: "transaction", AmountVnd: null }))
+            {
+                // The keyword rules read a question such as "Tháng trước tôi chi bao nhiêu?" as an entry without an amount.
+                // An open question cannot be answered without the agent. The user may retry without losing a turn.
+                throw new HttpRequestException("Pumi Agent could not answer.");
+            }
+
             if (intent.Intent == "transaction")
             {
                 var (persistedDraft, clarify) = await _draftHandler.HandleAsync(
                     userId, requestId, text, today, intent, activeSources, activePurposes, activeGoals, gateCt);
                 return persistedDraft ?? await PersistInteractionAsync(
-                    userId, requestId, PumiInteractionKind.Clarify, fingerprint, text, clarify!, gateCt);
+                    userId, requestId, PumiInteractionKind.Clarify, fingerprint, text, clarify!, gateCt, conversationId: conversation);
             }
 
             var (kind, response) = intent.Intent switch
             {
                 "balance" => await _queryHandlers.HandleBalanceAsync(
-                    userId, text, intent, activeSources, activePurposes, activeGoals, gateCt),
+                    userId, text, today, intent, activeSources, activePurposes, activeGoals, _forecastReader, gateCt),
                 "cashflow" => await _queryHandlers.HandleCashflowAsync(
                     userId, text, today, intent, historicalSources, purposes.ToArray(), gateCt),
                 "compare" => await _queryHandlers.HandleCompareAsync(
                     userId, text, today, intent, historicalSources, purposes.ToArray(), gateCt),
                 "budget" => await _budgetHandler.HandleAsync(
-                    userId, text, today, intent, activeSources, activePurposes, gateCt),
+                    userId, text, today, intent, activeSources, activePurposes, _forecastReader, gateCt),
                 _ => (
                     PumiInteractionKind.Clarify,
                     PumiMessageFormatter.BuildClarifyResponse(
@@ -128,9 +174,15 @@ public sealed class PumiAssistantService(
                         activeGoals.Select(PumiMessageFormatter.ToGoalOption).ToArray()))
             };
 
-            return await PersistInteractionAsync(userId, requestId, kind, fingerprint, text, response, gateCt);
+            var narration = agentFailed ? null : await NarrateAsync(response, gateCt);
+            response = await PumiVisuals.AttachAsync(response, _visuals, ledgerQueries, userId, today, gateCt);
+            return await PersistInteractionAsync(userId, requestId, kind, fingerprint, text, response, gateCt, narration, conversation);
         }, ct);
     }
+
+    /// <summary>Unlinks every turn of the owner's conversation, so Pumi no longer remembers it. Quota and replay stay intact.</summary>
+    public Task ForgetConversationAsync(Guid userId, Guid conversationId, CancellationToken ct = default) =>
+        draftStore.ForgetConversationAsync(userId, conversationId, ct);
 
     /// <summary>Executes an authoritative two-period spending comparison on the same scope for U504.</summary>
     public async Task<PumiAssistantResponse> CompareAsync(
@@ -191,6 +243,9 @@ public sealed class PumiAssistantService(
             var payload = await _queryHandlers.ComputeComparisonPayloadAsync(
                 userId, firstFrom, firstTo, secondFrom, secondTo, sourceWalletId, purposeWalletId, sources, purposes, goals, gateCt);
             var message = PumiMessageFormatter.BuildComparisonMessage(payload);
+            var response = new PumiAssistantResponse("compare", message, 0, Compare: payload);
+            var narration = await NarrateAsync(response, gateCt);
+            response = await PumiVisuals.AttachAsync(response, _visuals, ledgerQueries, userId, today, gateCt);
 
             return await PersistInteractionAsync(
                 userId,
@@ -198,9 +253,45 @@ public sealed class PumiAssistantService(
                 PumiInteractionKind.Comparison,
                 fingerprint,
                 prompt,
-                new PumiAssistantResponse("compare", message, 0, Compare: payload),
-                gateCt);
+                response,
+                gateCt,
+                narration);
         }, ct);
+    }
+
+    /// <summary>Rephrases a computed answer. Any failure keeps the template and never affects the quota.</summary>
+    private async Task<string?> NarrateAsync(PumiAssistantResponse response, CancellationToken ct)
+    {
+        if (narrator is null || response.Kind is not ("answer" or "compare" or "suggestion"))
+        {
+            return null;
+        }
+
+        try
+        {
+            return PumiNarration.Create(response.Message, NamesIn(response)) is { } narration
+                ? narration.Restore(await narrator.NarrateAsync(response.Kind, narration.Masked, narration.Names, ct))
+                : null;
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested &&
+            error is HttpRequestException or OperationCanceledException or RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private static IEnumerable<string> NamesIn(PumiAssistantResponse response)
+    {
+        var names = (response.Answer?.Wallets.Select(w => w.Name) ?? [])
+            .Concat(response.Answer?.Forecasts?.Select(f => f.Name) ?? [])
+            .Concat(response.Compare?.Contributions.Select(c => c.Name) ?? [])
+            .Concat(response.Suggestion?.Lines.Select(l => l.Name) ?? []);
+        string?[] labels =
+        [
+            response.Answer?.ScopeLabel, response.Compare?.ScopeLabel,
+            response.Suggestion?.FromPurposeName, response.Suggestion?.TargetPurposeName
+        ];
+        return names.Concat(labels.OfType<string>());
     }
 
     private async Task<PumiAssistantResponse?> FindExistingAsync(
@@ -244,7 +335,9 @@ public sealed class PumiAssistantService(
                              PumiEntityResolver.JsonOptions)
                 ?? throw new DraftRuleException("Không đọc được kết quả tương tác đã lưu.");
             var usage = await drafts.CountTodayAsync(userId, ct);
-            return PumiMessageFormatter.NormalizeResponseFromTypedPayload(stored) with { UsageToday = usage };
+            var narration = (string?)JsonNode.Parse(existingInteraction.ResponseJson)![NarrationField];
+            var response = PumiMessageFormatter.NormalizeResponseFromTypedPayload(stored);
+            return response with { Message = narration ?? response.Message, UsageToday = usage };
         }
 
         return null;
@@ -257,7 +350,9 @@ public sealed class PumiAssistantService(
         string fingerprint,
         string promptText,
         PumiAssistantResponse response,
-        CancellationToken ct) =>
+        CancellationToken ct,
+        string? narration = null,
+        Guid? conversationId = null) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
@@ -274,12 +369,19 @@ public sealed class PumiAssistantService(
 
             var today = BusinessCalendar.Today(clock);
             var json = JsonSerializer.Serialize(response, PumiEntityResolver.JsonOptions);
+            if (narration is not null)
+            {
+                var stored = JsonNode.Parse(json)!.AsObject();
+                stored[NarrationField] = narration;
+                json = stored.ToJsonString(PumiEntityResolver.JsonOptions);
+            }
+
             var interaction = PumiInteraction.Create(
-                userId, requestId, kind, fingerprint, promptText, json, today, clock.GetUtcNow());
+                userId, requestId, kind, fingerprint, promptText, json, today, clock.GetUtcNow(), conversationId);
             await draftStore.AddInteractionAsync(interaction, token);
             await draftStore.SaveChangesAsync(token);
 
             var usage = await drafts.CountTodayAsync(userId, token);
-            return response with { UsageToday = usage };
+            return response with { Message = narration ?? response.Message, UsageToday = usage };
         }, ct: ct);
 }

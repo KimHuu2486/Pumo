@@ -1,4 +1,6 @@
 // Purpose: Define public DTOs exposed by the Pumi AI assistant bounded context.
+using System.Text.Json.Serialization;
+
 namespace Pumo.Pumi;
 
 /// <summary>Selectable wallet, purpose or goal option returned when Pumi detects multiple candidates or needs clarification.</summary>
@@ -54,7 +56,12 @@ public sealed record PumiAnswerPayload(
     long GoalExpenseVnd,
     bool HasUnknownData,
     string? UnknownReason,
-    IReadOnlyList<PumiWalletBalanceFact> Wallets);
+    IReadOnlyList<PumiWalletBalanceFact> Wallets,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<PumiPurposeForecast>? Forecasts = null,
+    // Set only when the user asked for a daily amount: full days left in the period after today.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? DailyDaysRemaining = null);
 
 /// <summary>Category or goal spending contribution between two comparison periods (U504).</summary>
 public sealed record PumiContributionFact(
@@ -98,6 +105,12 @@ public sealed record PumiPurposeForecast(
     int? RunwayDays,
     long? SafeDailySpendVnd);
 
+/// <summary>One purpose warning with the same wording as the assistant answer.</summary>
+public sealed record PumiInsight(Guid PurposeId, string Status, string Message, PumiPurposeForecast Forecast);
+
+/// <summary>Prioritized warnings for the authenticated user's open budget period.</summary>
+public sealed record PumiInsightsResponse(IReadOnlyList<PumiInsight> Items);
+
 /// <summary>Per-purpose budget line included in U505 adjustment analysis.</summary>
 public sealed record PumiBudgetSuggestionLine(
     Guid PurposeId,
@@ -124,7 +137,9 @@ public sealed record PumiSuggestionPayload(
     string? TargetPurposeName,
     long? SuggestedAmountVnd,
     string Basis,
-    IReadOnlyList<PumiBudgetSuggestionLine> Lines);
+    IReadOnlyList<PumiBudgetSuggestionLine> Lines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<PumiPurposeForecast>? Forecasts = null);
 
 /// <summary>Clarification payload asking the user for missing details or disambiguation (U502/U503/U504/U505).</summary>
 public sealed record PumiClarifyPayload(
@@ -143,4 +158,24 @@ public sealed record PumiAssistantResponse(
     PumiClarifyPayload? Clarify = null,
     PumiAnswerPayload? Answer = null,
     PumiComparePayload? Compare = null,
-    PumiSuggestionPayload? Suggestion = null);
+    PumiSuggestionPayload? Suggestion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    PumiVisual? Visual = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    PumiPlan? Plan = null);
+
+/// <summary>Proposed budget of one purpose. The current and spent amounts are zero when planning the next period.</summary>
+/// <param name="UsualVnd">Average spending of recent closed periods.</param>
+public sealed record PumiPlanLine(Guid Id, string Name, long CurrentVnd, long SpentVnd, long UsualVnd, long ProposedVnd);
+
+/// <summary>A budget proposal that the user may edit and save. Pumi itself saves nothing.</summary>
+/// <param name="Current">Adjusts the open period instead of planning the next one.</param>
+/// <param name="Until">Last day, included.</param>
+/// <param name="Cadence">Length of a planned period, week or month.</param>
+/// <param name="Days">Days that the unspent amounts must last.</param>
+/// <param name="GoalsVnd">Automatic goal savings already in the saved plan.</param>
+/// <param name="LeftVnd">Unallocated money after the proposal, negative when it needs more than there is. Open period only.</param>
+/// <param name="ReplacesSaved">A plan for a later period is already saved.</param>
+public sealed record PumiPlan(
+    bool Current, DateOnly From, DateOnly Until, string Cadence, int Days, int HistoryPeriods, long UsualIncomeVnd,
+    long GoalsVnd, long? LeftVnd, bool ReplacesSaved, IReadOnlyList<PumiPlanLine> Lines);

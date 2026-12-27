@@ -98,7 +98,31 @@ internal static class PumiMessageFormatter
             result = $"{result} {payload.UnknownReason}";
         }
 
-        return result;
+        var daily = BuildDailyAmounts(payload);
+        return daily.Length == 0
+            ? AppendForecasts(result, payload.Forecasts)
+            : AppendForecasts($"{daily} {result}", payload.Forecasts, includeSafeDaily: false);
+    }
+
+    /// <summary>Answers "how much per day" directly for each purpose with confirmed figures.</summary>
+    private static string BuildDailyAmounts(PumiAnswerPayload payload)
+    {
+        if (payload.DailyDaysRemaining is not { } days || payload.EndOnInclusive is not { } end)
+        {
+            return "";
+        }
+
+        return string.Join(" ", payload.Wallets
+            .Where(w => w is { WalletKind: "purpose", IsUnknown: false, RemainingVnd: not null })
+            .Select(w => Math.Min(w.RemainingVnd!.Value, (w.AllocatedVnd ?? 0) - (w.SpentVnd ?? 0)) switch
+            {
+                < 0 and var over => $"{w.Name} đã vượt ngân sách {FormatVnd(-over)}, không còn tiền để chia cho các ngày còn lại.",
+                0 when w.AllocatedVnd is null or 0 => $"{w.Name} chưa được cấp ngân sách trong kỳ này.",
+                0 => $"{w.Name} đã dùng hết ngân sách kỳ này.",
+                var left when days == 0 => $"Hôm nay là ngày cuối kỳ, {w.Name} còn {FormatVnd(left)}.",
+                var left => FormattableString.Invariant(
+                    $"Từ mai đến hết kỳ ({end:dd/MM}) còn {days} ngày, {w.Name} còn {FormatVnd(left)}, tức khoảng {FormatVnd(left / days)} mỗi ngày.")
+            }));
     }
 
     internal static string BuildCashflowAnswerMessage(PumiAnswerPayload payload)
@@ -134,7 +158,7 @@ internal static class PumiMessageFormatter
     {
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture,
-            $"So sánh trên cùng phạm vi ({payload.ScopeLabel}, đã loại chuyển nội bộ): Kỳ đầu ({payload.FirstFrom:dd/MM/yyyy}–{payload.FirstTo:dd/MM/yyyy}) chi {FormatVnd(payload.FirstExpenseVnd)}; kỳ sau ({payload.SecondFrom:dd/MM/yyyy}–{payload.SecondTo:dd/MM/yyyy}) chi {FormatVnd(payload.SecondExpenseVnd)}; chênh lệch {(payload.DifferenceVnd > 0 ? "+" : "")}{FormatVnd(payload.DifferenceVnd)}. ");
+            $"Phạm vi: {payload.ScopeLabel}, đã loại chuyển nội bộ. Kỳ đầu ({payload.FirstFrom:dd/MM/yyyy}–{payload.FirstTo:dd/MM/yyyy}) chi {FormatVnd(payload.FirstExpenseVnd)}; kỳ sau ({payload.SecondFrom:dd/MM/yyyy}–{payload.SecondTo:dd/MM/yyyy}) chi {FormatVnd(payload.SecondExpenseVnd)}; chênh lệch {(payload.DifferenceVnd > 0 ? "+" : "")}{FormatVnd(payload.DifferenceVnd)}. ");
         sb.Append(payload.BaseIsZero
             ? "Kỳ gốc bằng 0 nên chỉ nêu chênh lệch bằng tiền, không tính tỷ lệ phần trăm. "
             : string.Create(CultureInfo.InvariantCulture, $"Biến động {payload.ChangePercent:0.0}%. "));
@@ -162,13 +186,75 @@ internal static class PumiMessageFormatter
     {
         if (!payload.CanApply)
         {
-            return payload.Basis;
+            return AppendForecasts(payload.Basis, payload.Forecasts);
         }
 
         var source = payload.FromPurposeId.HasValue
             ? $"từ phần chưa chi của {payload.FromPurposeName}"
             : "từ tiền chưa phân bổ";
-        return $"Gợi ý điều chỉnh {FormatVnd(payload.SuggestedAmountVnd ?? 0)} {source} sang {payload.TargetPurposeName}. Căn cứ: {payload.Basis} Mở Phân bổ để kiểm tra và xác nhận.";
+        var message = $"Gợi ý điều chỉnh {FormatVnd(payload.SuggestedAmountVnd ?? 0)} {source} sang {payload.TargetPurposeName}. Căn cứ: {payload.Basis} Mở Phân bổ để kiểm tra và xác nhận.";
+        return AppendForecasts(message, payload.Forecasts);
+    }
+
+    private static string AppendForecasts(
+        string message, IReadOnlyList<PumiPurposeForecast>? forecasts, bool includeSafeDaily = true)
+    {
+        if (forecasts is not { Count: > 0 })
+        {
+            return message;
+        }
+
+        var sb = new StringBuilder(message);
+        foreach (var insight in BuildInsights(forecasts, includeSafeDaily))
+        {
+            sb.Append(' ').Append(insight.Message);
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Shares the warning order, limit and wording between chat and the insights strip.</summary>
+    internal static IEnumerable<PumiInsight> BuildInsights(
+        IReadOnlyList<PumiPurposeForecast> forecasts, bool includeSafeDaily = true)
+    {
+        var warnings = forecasts
+            .Where(f => f.Status != "on-track")
+            .OrderBy(f => f.Status switch
+            {
+                "exceeded" => 0,
+                "exhausted" => 1,
+                "overspend" => 2,
+                "runway-low" => 3,
+                _ => 4
+            })
+            .ThenBy(f => f.Name, StringComparer.Ordinal)
+            .Take(3);
+
+        foreach (var f in warnings)
+        {
+            var warning = f.Status switch
+            {
+                "exceeded" when f.ProjectedOverspendVnd is { } excess =>
+                    $"{f.Name} đã vượt ngân sách {FormatVnd(excess)}.",
+                "exhausted" => $"{f.Name} đã dùng hết ngân sách kỳ này.",
+                "overspend" when f.ExceedOn is { } date && f.ProjectedOverspendVnd is { } projected =>
+                    FormattableString.Invariant($"Theo nhịp chi hiện tại, {f.Name} có khả năng vượt ngân sách từ khoảng ngày {date:dd/MM/yyyy}, đến cuối kỳ vượt khoảng {FormatVnd(projected)}."),
+                "runway-low" when f.RunwayDays is { } days =>
+                    FormattableString.Invariant($"Theo mức chi 14 ngày gần đây, {f.Name} còn đủ khoảng {days} ngày, trong khi kỳ này còn {f.DaysRemaining} ngày."),
+                _ => null
+            };
+            if (warning is null)
+            {
+                continue;
+            }
+
+            if (includeSafeDaily && f.SafeDailySpendVnd is { } safe)
+            {
+                warning += $" Để đủ đến cuối kỳ, nên chi tối đa khoảng {FormatVnd(safe)} mỗi ngày.";
+            }
+
+            yield return new PumiInsight(f.PurposeId, f.Status, warning, f);
+        }
     }
 
     internal static string FormatVnd(long value) =>

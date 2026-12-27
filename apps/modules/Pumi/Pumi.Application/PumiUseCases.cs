@@ -83,6 +83,14 @@ public interface IDraftStore
     Task<PumiInteraction?> FindInteractionByRequestAsync(Guid userId, Guid requestId, CancellationToken ct);
     Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct);
     Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct);
+    /// <summary>Returns the latest turns of the owner's conversation since a moment, oldest first.</summary>
+    Task<IReadOnlyList<PumiInteraction>> ListConversationAsync(Guid userId, Guid conversationId, DateTimeOffset since, int take, CancellationToken ct);
+    /// <summary>Removes the conversation link from the owner's turns.</summary>
+    Task ForgetConversationAsync(Guid userId, Guid conversationId, CancellationToken ct);
+    /// <summary>Returns the owner's saved wording choices.</summary>
+    Task<PumiStyle?> FindStyleAsync(Guid userId, CancellationToken ct);
+    /// <summary>Creates or replaces the owner's wording choices.</summary>
+    Task SaveStyleAsync(Guid userId, PumiStyle style, CancellationToken ct);
     Task SaveChangesAsync(CancellationToken ct);
 }
 

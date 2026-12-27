@@ -11,6 +11,7 @@
     <ProjectReference Include="../Pumi.Domain/Pumi.Domain.csproj" />
     <ProjectReference Include="../Pumi.Contracts/Pumi.Contracts.csproj" />
     <ProjectReference Include="../../Ledger/Ledger.Contracts/Ledger.Contracts.csproj" />
+    <ProjectReference Include="../../Notifications/Notifications.Contracts/Notifications.Contracts.csproj" />
     <ProjectReference Include="../../Planning/Planning.Contracts/Planning.Contracts.csproj" />
   </ItemGroup>
 </Project>

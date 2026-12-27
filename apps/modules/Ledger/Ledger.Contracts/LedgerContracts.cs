@@ -43,7 +43,13 @@ public sealed record EntrySummary(
     Guid? GoalId);
 
 /// <summary>Aggregated total grouped by classification and direction over a date range.</summary>
-public sealed record SpendingGroup(Guid? PurposeWalletId, Guid? GoalId, bool IsExpense, long TotalVnd);
+/// <remarks>EntryCount is the number of non-transfer entries contributing to TotalVnd.</remarks>
+public sealed record SpendingGroup(Guid? PurposeWalletId, Guid? GoalId, bool IsExpense, long TotalVnd, int EntryCount = 0);
+
+/// <summary>Non-transfer totals of one Vietnam day, wallet and classification.</summary>
+public sealed record DailySpending(
+    DateOnly Day, Guid SourceWalletId, Guid? PurposeWalletId, Guid? GoalId, bool IsExpense,
+    long TotalVnd, int EntryCount, long LargestVnd);
 
 /// <summary>Snapshot of confirmed wallet balance, purpose spending and purpose names for budget evaluation.</summary>
 public sealed record LedgerPeriodSnapshot(
@@ -113,6 +119,9 @@ public interface ILedgerQueryFacade
         Guid? sourceWalletId = null,
         Guid? purposeWalletId = null,
         CancellationToken ct = default);
+    /// <summary>Returns daily totals for business dates, never single entries.</summary>
+    Task<IReadOnlyList<DailySpending>> GetDailySpendingAsync(
+        Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default);
 }
 
 /// <summary>Write facade exposing atomic Ledger entry mutations to cross-module application workflows.</summary>

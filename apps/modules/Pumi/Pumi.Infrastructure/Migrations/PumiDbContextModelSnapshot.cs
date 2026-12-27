@@ -18,7 +18,7 @@ namespace Pumo.Pumi.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("pumi")
-                .HasAnnotation("ProductVersion", "10.0.4")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -103,6 +103,9 @@ namespace Pumo.Pumi.Migrations
                     b.Property<DateOnly>("BusinessDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -135,7 +138,37 @@ namespace Pumo.Pumi.Migrations
                     b.HasIndex("UserId", "RequestId")
                         .IsUnique();
 
+                    b.HasIndex("UserId", "ConversationId", "CreatedAt");
+
                     b.ToTable("interactions", "pumi");
+                });
+
+            modelBuilder.Entity("Pumo.Pumi.PumiPreference", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("Emoji")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Length")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Nudge")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("preferences", "pumi");
                 });
 #pragma warning restore 612, 618
         }

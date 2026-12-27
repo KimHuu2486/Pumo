@@ -12,6 +12,7 @@ using Polly.CircuitBreaker;
 using Polly.Timeout;
 using Pumo.BuildingBlocks;
 using Pumo.BuildingBlocks.Infrastructure;
+using Pumo.Shared;
 using Pumo.Notifications;
 
 namespace Pumo.Ledger;
@@ -421,6 +422,28 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
                 x.OccurredAt, x.Note, x.ProviderEventId, x.IsClassified, x.TransferId, x.GoalId))
             .ToListAsync(ct);
 
+    public async Task<List<DailySpending>> AggregateDailyAsync(
+        Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct)
+    {
+        // The range starts at midnight in Vietnam, which has no daylight saving time, so whole days count from there.
+        var first = DateOnly.FromDateTime(fromUtc.ToOffset(BusinessCalendar.Offset).DateTime);
+        var rows = await db.Entries.AsNoTracking()
+            .Where(x => x.UserId == userId && x.TransferId == null && x.OccurredAt >= fromUtc && x.OccurredAt < untilUtc)
+            .GroupBy(x => new
+            {
+                Day = (x.OccurredAt - fromUtc).Days,
+                x.SourceWalletId,
+                x.PurposeWalletId,
+                x.GoalId,
+                x.IsExpense
+            })
+            .Select(x => new { x.Key, Total = x.Sum(y => y.AmountVnd), Count = x.Count(), Largest = x.Max(y => y.AmountVnd) })
+            .ToListAsync(ct);
+        return rows.ConvertAll(x => new DailySpending(
+            first.AddDays(x.Key.Day), x.Key.SourceWalletId, x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense,
+            x.Total, x.Count, x.Largest));
+    }
+
     public Task<List<SpendingGroup>> AggregateScopedReportAsync(
         Guid userId,
         DateTimeOffset fromUtc,
@@ -436,7 +459,7 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
                         (!sourceWalletId.HasValue || x.SourceWalletId == sourceWalletId.Value) &&
                         (!purposeWalletId.HasValue || x.PurposeWalletId == purposeWalletId.Value))
             .GroupBy(x => new { x.PurposeWalletId, x.GoalId, x.IsExpense })
-            .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd)))
+            .Select(x => new SpendingGroup(x.Key.PurposeWalletId, x.Key.GoalId, x.Key.IsExpense, x.Sum(y => y.AmountVnd), x.Count()))
             .ToListAsync(ct);
 
     public Task AddEntryAsync(LedgerEntry entry, CancellationToken ct)

@@ -16,7 +16,7 @@ internal static partial class PumiEntityResolver
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     internal static bool IsInternalTransferPhrase(string normalizedText) =>
-        InternalTransferPattern().IsMatch(normalizedText);
+        InternalTransferPattern().IsMatch(normalizedText) && !TransferQuestionPattern().IsMatch(normalizedText);
 
     internal static string? ExtractTransactionSourceHint(string lower)
     {
@@ -394,6 +394,7 @@ internal static partial class PumiEntityResolver
 
     internal static bool IsAllWalletsPhrase(string lower) => AllWalletsPhrasePattern().IsMatch(lower);
     internal static bool IsAllPurposesPhrase(string lower) => AllPurposesPhrasePattern().IsMatch(lower);
+    internal static bool IsDailyAmountPhrase(string lower) => DailyAmountPhrasePattern().IsMatch(lower);
     internal static bool HasExplicitSourceKeyword(string lower) => ExplicitSourceKeywordPattern().IsMatch(lower);
     private const int RegexTimeoutMs = 250;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(RegexTimeoutMs);
@@ -456,9 +457,16 @@ internal static partial class PumiEntityResolver
     [GeneratedRegex(@"(?<!\p{L})chuyển(?:\s+(?:khoản|trả))?(?!\p{L}).*(?<!\p{L})từ\s+\S.+?\s+(?:sang|qua|vào)\s+\S", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex InternalTransferPattern();
 
+    // "Nên chuyển tiền từ đâu sang Giải trí?" asks for a budget suggestion.
+    [GeneratedRegex(@"(?<!\p{L})(?:từ\s+(?:đâu|(?:ví|mục)\s+nào)|nên\s+chuyển)(?!\p{L})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex TransferQuestionPattern();
+
     [GeneratedRegex(@"(?<!\p{L})(?:từ\s+ví\s+nguồn|bằng\s+ví\s+nguồn|từ\s+ví|bằng\s+ví|ví\s+nguồn|ví|từ)\s+(?!mục\s+đích|mục\s+tiêu|nào|này|đó)(.+?)(?=\s+(?:vào|cho|mục\s+tiêu|mục\s+đích|hạng\s+mục|ngày|hôm|tháng|tuần|\d{1,2}[/\-])|[,.?]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex TransactionSourcePhrasePattern();
 
     [GeneratedRegex(@"(?<!\p{L})(?:vào\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|cho\s+(?:ví\s+)?(?:mục\s+đích|mục\s+tiêu|hạng\s+mục)|vào|cho)\s+(?!ví\s+nguồn)(.+?)(?=\s+(?:từ|bằng|ngày|hôm|tháng|tuần|\d{1,2}[/\-])|[,.?]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex TransactionTargetPhrasePattern();
+
+    [GeneratedRegex(@"\b(?:mỗi|một|1|hằng|hàng|từng)\s*ngày\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex DailyAmountPhrasePattern();
 }

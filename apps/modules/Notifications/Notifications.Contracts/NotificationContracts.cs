@@ -9,6 +9,8 @@ public static class NotificationKinds
     public const string Overdue = "overdue";
     public const string BudgetNear = "budget-near";
     public const string BudgetExceeded = "budget-exceeded";
+    public const string ForecastOverspend = "forecast-overspend";
+    public const string RunwayLow = "runway-low";
     public const string AllocationShortfall = "allocation-shortfall";
     public const string FundsShortfall = "funds-shortfall";
     public const string SyncError = "sync-error";
@@ -19,7 +21,8 @@ public static class NotificationKinds
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(
     [
         Upcoming, Due, Overdue, BudgetNear, BudgetExceeded, AllocationShortfall,
-        FundsShortfall, SyncError, Unclassified, PasswordChanged, NewDevice
+        FundsShortfall, SyncError, Unclassified, PasswordChanged, NewDevice,
+        ForecastOverspend, RunwayLow
     ]);
 }
 
