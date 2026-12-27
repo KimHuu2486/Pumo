@@ -3,7 +3,13 @@
 .vscode
 node_modules
 apps/web
-apps/pumi-agent
+apps/pumi-agent/*
+!apps/pumi-agent/pyproject.toml
+!apps/pumi-agent/uv.lock
+!apps/pumi-agent/src
+apps/pumi-agent/src/**
+!apps/pumi-agent/src/**/
+!apps/pumi-agent/src/**/*.py
 apps/xepay
 tests
 test-results
