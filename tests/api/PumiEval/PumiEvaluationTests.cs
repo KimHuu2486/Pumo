@@ -12,23 +12,13 @@ using Xunit;
 namespace Pumo.Api.Tests;
 
 /// <summary>
-/// The live run needs PUMI_EVAL_AGENT and PUMI_EVAL_TOKEN of a local Agent. PUMI_EVAL_RPM paces it to the model's
+/// The live run calls a real model, so it is a test only when built on request and never a skipped one:
+/// <c>dotnet test tests/api/Pumo.Api.Tests.csproj -p:PumiLiveEval=true --filter LiveAgent</c>.
+/// It needs PUMI_EVAL_AGENT and PUMI_EVAL_TOKEN of a local Agent. PUMI_EVAL_RPM paces it to the model's
 /// limit, PUMI_EVAL_FILTER selects questions by text ("a|b" takes both) and PUMI_EVAL_REPORT names the Markdown report.
 /// </summary>
 public sealed class PumiEvaluationTests
 {
-    /// <summary>Skips the paid, network-bound run unless an Agent address is given.</summary>
-    private sealed class LiveAgentFactAttribute : FactAttribute
-    {
-        public LiveAgentFactAttribute()
-        {
-            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PUMI_EVAL_AGENT")))
-            {
-                Skip = "Set PUMI_EVAL_AGENT to score a running Agent.";
-            }
-        }
-    }
-
     /// <summary>One question. Tools lists acceptable sources and "a|b" in Contains accepts either text.</summary>
     private sealed record Question(
         string Text, string[] Tools, string[] Contains, string? Kind = null, string? After = null, string[]? Absent = null);
@@ -68,10 +58,16 @@ public sealed class PumiEvaluationTests
         Assert.Empty(known.Except(questions.SelectMany(q => q.Tools)));
     }
 
-    [LiveAgentFact]
-    public async Task LiveAgent_MeetsTheMinimumScore()
+#if PUMI_LIVE_EVAL
+    [Fact]
+    public Task LiveAgent_MeetsTheMinimumScore() => ScoreLiveAgentAsync();
+#endif
+
+    // Always compiled, so the runner cannot fall behind the code it scores.
+    internal static async Task ScoreLiveAgentAsync()
     {
         var agent = Environment.GetEnvironmentVariable("PUMI_EVAL_AGENT");
+        Assert.False(string.IsNullOrEmpty(agent), "Set PUMI_EVAL_AGENT to the address of a running Agent.");
         var filter = Environment.GetEnvironmentVariable("PUMI_EVAL_FILTER") ?? "";
         var perMinute = int.TryParse(Environment.GetEnvironmentVariable("PUMI_EVAL_RPM"), out var rpm) ? rpm : 14;
         var services = new ServiceCollection();
@@ -172,6 +168,6 @@ public sealed class PumiEvaluationTests
         var recognizer = new LocalHeuristicTextRecognizer();
         return (user, new PumiAssistantService(
             new InMemoryUnitOfWork(), store, new DraftService(store, recognizer, clock), recognizer, ledger, planning, clock,
-            features: new PumiFeatureOptions { Planning = true, Streak = true }, agentLoop: new PumiAgentLoop(step, recognizer, audit)));
+            features: new PumiFeatureOptions { Planning = true, Streak = true, Forecast = true }, agentLoop: new PumiAgentLoop(step, recognizer, audit)));
     }
 }
