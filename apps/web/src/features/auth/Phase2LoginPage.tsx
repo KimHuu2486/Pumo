@@ -7,6 +7,7 @@ import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import { GoogleLoginButton } from './GoogleLoginButton';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { Field } from '../../components/FormField';
+import { PasswordInput } from '../../components/PasswordInput';
 import { BrandLogo } from '../../components/BrandLogo';
 import pumi from '../../assets/pumi-login.png';
 interface LoginProps {
@@ -113,10 +114,9 @@ export function Phase2LoginPage({
               />
             </Field>
             <Field label="Mật khẩu" id="password" error={errors.password}>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete="current-password"
                 value={draft.password}
                 onChange={change}

@@ -16,6 +16,7 @@ import { useWorkspace } from '../../app/use-workspace';
 import { PageHeader, InfoRows, Actions } from '../../components/FeatureUI';
 import { Avatar } from '../../components/Avatar';
 import { Field } from '../../components/FormField';
+import { PasswordInput } from '../../components/PasswordInput';
 import { Modal } from '../../components/Modal';
 import { AvatarDialog } from './AvatarDialog';
 
@@ -679,9 +680,8 @@ export function AccountPage({
               </p>
             )}
             <Field id="current-password" label="Mật khẩu hiện tại">
-              <input
+              <PasswordInput
                 id="current-password"
-                type="password"
                 autoComplete="current-password"
                 required
                 value={currentPassword}
@@ -693,9 +693,8 @@ export function AccountPage({
               />
             </Field>
             <Field id="new-password" label="Mật khẩu mới">
-              <input
+              <PasswordInput
                 id="new-password"
-                type="password"
                 autoComplete="new-password"
                 required
                 value={password}
@@ -712,9 +711,8 @@ export function AccountPage({
                 : 'Sau khi lưu, mọi phiên cục bộ sẽ bị thu hồi.'}
             </p>
             <Field id="confirm-password" label="Nhập lại mật khẩu mới">
-              <input
+              <PasswordInput
                 id="confirm-password"
-                type="password"
                 autoComplete="new-password"
                 required
                 value={confirmation}

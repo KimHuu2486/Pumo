@@ -4,6 +4,7 @@ import type {
   ApiPumiAnswerDto,
   ApiPumiSuggestionDto,
 } from '../../app/adapters/http/pumi-api';
+import { formatDate } from '../../app/domain/dates';
 
 export interface PumiFactsCardProps {
   answerFacts?: ApiPumiAnswerDto;
@@ -34,7 +35,8 @@ export function PumiFactsCard({
               <>
                 <dt>Kỳ thống kê</dt>
                 <dd>
-                  {answerFacts.startOn} → {answerFacts.endOnInclusive}
+                  {formatDate(answerFacts.startOn)} –{' '}
+                  {formatDate(answerFacts.endOnInclusive)}
                 </dd>
               </>
             )}

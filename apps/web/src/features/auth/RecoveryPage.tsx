@@ -8,6 +8,7 @@ import type {
 } from '../../app/domain/phase2-accounts';
 import { BrandLogo } from '../../components/BrandLogo';
 import { Field } from '../../components/FormField';
+import { PasswordInput } from '../../components/PasswordInput';
 import { OtpForm } from './OtpForm';
 interface RecoveryPageProps {
   dispatch: AccountDispatch;
@@ -142,9 +143,8 @@ export function RecoveryPage({
           }
         >
           <Field id="recovery-password" label="Mật khẩu mới">
-            <input
+            <PasswordInput
               id="recovery-password"
-              type="password"
               autoComplete="new-password"
               required
               value={password}
@@ -157,9 +157,8 @@ export function RecoveryPage({
           </Field>
 
           <Field id="recovery-confirmation" label="Nhập lại mật khẩu">
-            <input
+            <PasswordInput
               id="recovery-confirmation"
-              type="password"
               autoComplete="new-password"
               required
               value={confirmation}

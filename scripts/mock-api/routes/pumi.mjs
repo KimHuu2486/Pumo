@@ -300,6 +300,14 @@ function formatVnd(value) {
   return `${Number(value).toLocaleString('vi-VN')} ₫`;
 }
 
+/** Formats an ISO calendar date as DD/MM/YYYY like the .NET formatter.
+ * @param date Calendar date in YYYY-MM-DD.
+ * @returns Display date.
+ */
+function formatDay(date) {
+  return date.split('-').reverse().join('/');
+}
+
 /** Normalizes Vietnamese text for matching.
  * @param value Raw text.
  * @returns Normalized lowercase text.
@@ -880,7 +888,7 @@ function buildBudgetSuggestionResponse(
     const closedMsg = invalidScope
       ? 'Khoảng ngày hoặc tháng yêu cầu không hợp lệ. Vui lòng chọn lại kỳ ngân sách.'
       : reqFrom
-        ? `Khoảng ${reqFrom}–${reqTo} đã đóng hoặc không nằm trọn trong kỳ ngân sách đang mở (chỉ kỳ đang mở mới điều chỉnh được).`
+        ? `Khoảng ${formatDay(reqFrom)}–${formatDay(reqTo)} đã đóng hoặc không nằm trọn trong kỳ ngân sách đang mở (chỉ kỳ đang mở mới điều chỉnh được).`
         : 'Kỳ ngân sách trước đã đóng (chỉ xem lịch sử, không thể phân bổ hoặc điều chuyển). Chỉ kỳ đang mở mới điều chỉnh được qua Phân bổ.';
     return {
       kind: 'suggestion',
@@ -1517,7 +1525,7 @@ export async function handlePumiRoutes(store, req, res, url) {
             scopeParts.length > 0 ? scopeParts.join(' · ') : 'Tất cả ví';
           response = {
             kind: 'answer',
-            message: `${scopeLabel} (${from}–${to}): Tổng thu ${formatVnd(inc)}, tổng chi ${formatVnd(exp)} (đã loại chuyển nội bộ).`,
+            message: `${scopeLabel} (${formatDay(from)}–${formatDay(to)}): Tổng thu ${formatVnd(inc)}, tổng chi ${formatVnd(exp)} (đã loại chuyển nội bộ).`,
             usageToday: currentCount + 1,
             answer: {
               scopeLabel,
@@ -1659,7 +1667,7 @@ export async function handlePumiRoutes(store, req, res, url) {
               spentVnd: spent,
               asOf: nowIso,
               isUnknown: false,
-              statusNote: `Kỳ ${openPeriod.startOn}–${endInclusive}`,
+              statusNote: `Kỳ ${formatDay(openPeriod.startOn).slice(0, 5)}–${formatDay(endInclusive).slice(0, 5)}`,
             });
           }
           response = {
