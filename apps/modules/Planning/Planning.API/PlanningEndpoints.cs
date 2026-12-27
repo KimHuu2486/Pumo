@@ -66,8 +66,8 @@ public static class PlanningEndpoints
         routes.MapGet("/goals", (ClaimsPrincipal principal, GoalService goals, CancellationToken ct) =>
             goals.ListAsync(RequestOwner.GetId(principal), ct));
 
-        routes.MapPost("/goals", async (ClaimsPrincipal principal, CreateGoalRequest request, GoalService goals, CancellationToken ct) =>
-            TypedResults.Created((string?)null, await goals.CreateAsync(
+        routes.MapPost("/goals", async (ClaimsPrincipal principal, CreateGoalRequest request, PlanningWorkflow workflow, CancellationToken ct) =>
+            TypedResults.Created((string?)null, await workflow.CreateGoalAsync(
                 RequestOwner.GetId(principal), request.Name, request.TargetVnd, ct, request.Color, request.Icon)));
 
         routes.MapPut("/goals/{id:guid}", async (ClaimsPrincipal principal, Guid id, UpdateGoalRequest request, PlanningWorkflow workflow, CancellationToken ct) =>
