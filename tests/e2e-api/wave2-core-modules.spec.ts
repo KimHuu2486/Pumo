@@ -509,7 +509,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     expect(recorded?.[0]?.amountVnd).toBe(60000);
   });
 
-  test('Round3: Pumi enforces exact partial wallet clarify, explicit prior-year budget block, and single typed payload truth on UI', /** Verifies end-to-end API and UI handling of partial wallet hints, explicit user budget period priority, and typed payload display overriding tampered text. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
+  test('Round3: Pumi enforces exact partial wallet clarify, explicit prior-year budget block, and typed payload figures on UI', /** Verifies end-to-end API and UI handling of partial wallet hints, explicit user budget period priority, and the figures card reading only the typed payload. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
     page,
   }) => {
     await resetMockAndClock(page, 'seeded');
@@ -538,10 +538,10 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       page.getByRole('button', { name: 'Mở Phân bổ để kiểm tra' }),
     ).toHaveCount(0);
 
-    // 4) Even if response.message is tampered ("tiền vào 200.000 ₫, tiền ra 500.000 ₫" + wrong period), UI builds exclusively from typed backend payload
+    // 4) The backend writes and checks the sentence, so the UI shows it as is. The figures card reads only the typed payload, even when both disagree.
     await page.route(
       '**/api/v1/pumi/assistant/query',
-      /** Injects a deceptive response.message alongside authoritative typed answer fields to verify UI builds purely from typed payload. @param route Playwright route. @returns Promise settling after response fulfillment. */ async (
+      /** Injects a response.message that disagrees with the typed answer fields to verify the figures card reads only the typed payload. @param route Playwright route. @returns Promise settling after response fulfillment. */ async (
         route,
       ) => {
         if (route.request().method() === 'POST') {
@@ -578,13 +578,14 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       .getByLabel('Yêu cầu của bạn')
       .fill('Tổng thu chi ngày 10/11/2026');
     await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-    await expect(
-      page.getByText(
-        /10\/11\/2026–10\/11\/2026\): Tổng thu 500\.000 ₫, tổng chi 200\.000 ₫/,
-      ),
-    ).toBeVisible();
-    await expect(page.getByText(/tiền vào 200\.000/)).toHaveCount(0);
-    await expect(page.getByText(/01\/10\/2026/)).toHaveCount(0);
+    const turn = page.locator('.pumi-turn').last();
+    await expect(turn.getByText(/tiền vào 200\.000/)).toBeVisible();
+    await expect(turn.locator('dd')).toContainText([
+      'Tất cả ví',
+      '2026-11-10 → 2026-11-10',
+      '500.000 ₫',
+      '200.000 ₫',
+    ]);
   });
 
   test('an unauthorized avatar download ends the session', /** Verifies a 401 from the avatar image request returns the user to sign-in. @param args Playwright fixtures. @returns Promise settling after the login form returns. */ async ({

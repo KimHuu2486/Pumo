@@ -709,7 +709,7 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
     ).toContainText('Đã bỏ qua');
   });
 
-  test('TC-103..TC-104: deduplicates notifications across sweeps, marks single and all notifications read without changing balances, persists 11 email toggles, and navigates "Mở chi tiết" across targets', /** Verifies NotificationsPage deduplication, read state controls, all 11 email preference toggles, and target navigation routes. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  test('TC-103..TC-104: deduplicates notifications across sweeps, marks single and all notifications read without changing balances, persists 13 email toggles, and navigates "Mở chi tiết" across targets', /** Verifies NotificationsPage deduplication, read state controls, all 11 email preference toggles, and target navigation routes. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
     page,
   }) => {
     await resetMockAndClock(page, 'pending-sync', DEFAULT_FIXED_NOW);
@@ -781,7 +781,7 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
       }
     ).sourceWallets;
 
-    // TC-104: Verify all 11 email preference toggles render and persist across reload
+    // TC-104: Verify all 13 email preference toggles render and persist across reload
     await page
       .locator('summary')
       .filter({ hasText: 'Cài đặt nhận thêm thông báo qua Email' })
@@ -789,7 +789,7 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
     const prefCheckboxes = page.locator(
       '.phase2-email-preference input[type="checkbox"]',
     );
-    await expect(prefCheckboxes).toHaveCount(11);
+    await expect(prefCheckboxes).toHaveCount(13);
 
     const duePref = page
       .locator('label.phase2-email-preference')
