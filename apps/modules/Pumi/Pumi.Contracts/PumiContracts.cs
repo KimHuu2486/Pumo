@@ -84,6 +84,20 @@ public sealed record PumiComparePayload(
     string? IncompleteReason,
     IReadOnlyList<PumiContributionFact> Contributions);
 
+/// <summary>Spending forecast and remaining runway for one purpose wallet in the open budget period.</summary>
+public sealed record PumiPurposeForecast(
+    Guid PurposeId,
+    string Name,
+    string Status,
+    long AllocatedVnd,
+    long SpentVnd,
+    int DaysRemaining,
+    long? ProjectedSpendVnd,
+    long? ProjectedOverspendVnd,
+    DateOnly? ExceedOn,
+    int? RunwayDays,
+    long? SafeDailySpendVnd);
+
 /// <summary>Per-purpose budget line included in U505 adjustment analysis.</summary>
 public sealed record PumiBudgetSuggestionLine(
     Guid PurposeId,
