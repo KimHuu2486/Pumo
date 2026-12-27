@@ -1,5 +1,6 @@
 """Single-attempt Gemini adapter. Never forward service tokens or provider error bodies."""
 
+import asyncio
 import json
 from urllib.parse import quote
 
@@ -58,6 +59,11 @@ class Gemini:
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         )
         self.key = settings.gemini_key
+        self.receipt_slots = (
+            asyncio.Semaphore(settings.receipt_concurrency)
+            if settings.receipt_concurrency
+            else None
+        )
         self.optimize_receipts = settings.optimize_receipts
         self.receipt_timeout = settings.receipt_timeout_ms / 1000
 
@@ -115,7 +121,12 @@ class Gemini:
         """
         if self.optimize_receipts:
             payload = await optimize_receipt(payload)
-        raw = await self.generate(payload, RawTransaction)
+        if self.receipt_slots is None:
+            raw = await self.generate(payload, RawTransaction)
+        else:
+            # Queue inside the existing absolute deadline, without retrying provider errors.
+            async with self.receipt_slots:
+                raw = await self.generate(payload, RawTransaction)
         if raw.multipleReceipts:
             raise ProviderError("MULTIPLE_RECEIPTS")
         day = normalize_date(raw.date)

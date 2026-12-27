@@ -13,6 +13,7 @@ class Settings(BaseModel):
     gemini_key: SecretStr
     gemini_model: str
     optimize_receipts: bool = False
+    receipt_concurrency: int = Field(default=0, ge=0)
     receipt_timeout_ms: int = Field(default=5000, ge=1, le=10_000)
 
     @classmethod
@@ -24,6 +25,7 @@ class Settings(BaseModel):
         return cls(
             service_token=os.getenv("PUMI_SERVICE_TOKEN", "").strip(),
             gemini_key=os.getenv("PUMI_GEMINI_KEY", "").strip(),
+            receipt_concurrency=int(os.getenv("PUMI_RECEIPT_CONCURRENCY", "0")),
             optimize_receipts=os.getenv("PUMI_OPTIMIZE_RECEIPTS", "false").lower() == "true",
             receipt_timeout_ms=int(os.getenv("PUMI_RECEIPT_TIMEOUT_MS", "5000")),
             gemini_model=os.getenv("PUMI_GEMINI_MODEL", "").strip(),

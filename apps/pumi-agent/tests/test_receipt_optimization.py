@@ -4,12 +4,14 @@ import asyncio
 from io import BytesIO
 from time import time_ns
 
+import httpx
 import pytest
 from conftest import candidate, headers
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from pumi.main import create_app
+from pumi.providers.gemini import Gemini, ProviderError
 from pumi.receipts import optimize_receipt
 from pumi.schemas import ReceiptRequest
 from pumi.settings import Settings
@@ -116,3 +118,37 @@ def test_optimized_agent_keeps_earlier_deadline(monkeypatch, gemini):
         request = gemini.await_args.args[0]
         assert request.extensions["timeout"]["read"] == 10
         assert len(request.content) < len(body.getvalue())
+
+
+def test_receipt_slots_cancel_waiters_and_release_on_failure(monkeypatch, gemini):
+    """Use monkeypatch to limit gemini to one OCR and cancel a queued caller.
+
+    Returns: None.
+    """
+    monkeypatch.setenv("PUMI_RECEIPT_CONCURRENCY", "1")
+    gemini.return_value = candidate({"amountVnd": 42000, "isExpense": True})
+
+    async def exercise():
+        """Check cancellation and slot reuse with a single shared client.
+
+        Returns: None.
+        """
+        async with httpx.AsyncClient() as client:
+            provider = Gemini(client, Settings.from_environment())
+            payload = ReceiptRequest("image/png", bytearray(b"abc"))
+            assert provider.receipt_slots is not None
+            async with provider.receipt_slots:
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(0.02):
+                        await provider.recognize_receipt(payload)
+                gemini.assert_not_awaited()
+            gemini.side_effect = httpx.ReadTimeout("test")
+            with pytest.raises(ProviderError):
+                await provider.recognize_receipt(payload)
+            gemini.side_effect = None
+            async with asyncio.timeout(1):
+                result = await provider.recognize_receipt(payload)
+            assert result.amountVnd == 42000
+            assert gemini.await_count == 2
+
+    asyncio.run(exercise())

@@ -97,6 +97,8 @@ Trên API, đặt `Pumi__Agent__ReceiptBudgetMs=10000`. Trên Agent, đặt `PUM
 
 API tính deadline từ lúc nhận yêu cầu, bao gồm thời gian chờ, tải ảnh và xử lý. Agent dùng mốc sớm hơn giữa deadline API và trần riêng. Lưu nháp và trả kết quả có thể cộng thêm thời gian. Tăng thời hạn không giải quyết lỗi quota của nhà cung cấp.
 
+Trên Agent, `PUMI_RECEIPT_CONCURRENCY=4` cho phép mỗi worker gọi Gemini tối đa 4 lần đồng thời cho OCR. Mặc định `0` tắt giới hạn này. Thời gian chờ nằm trong deadline gốc. Yêu cầu đã hết hạn khi đang chờ không gọi model. Các lỗi từ Google không được tự động thử lại.
+
 Tối ưu chỉ thay đổi ảnh gửi từ Agent tới Gemini. API vẫn kiểm tra ảnh gốc, giới hạn 5 MiB và dùng dấu vân tay ban đầu để nhận biết yêu cầu trùng. Một luồng xử lý ảnh từ 256 KiB trở lên, giới hạn giải mã 5 triệu pixel sau khi giảm mẫu JPEG. Với ảnh phù hợp, cạnh dài tối đa 2.048 pixel. Agent giữ ảnh gốc nếu bản mới không nhỏ hơn, ảnh quá hẹp, cần xoay theo EXIF hoặc không thể xử lý an toàn. Kiểm tra độ chính xác trên mẫu hóa đơn thực trước khi bật rộng rãi.
 
 ## Giới hạn bộ nhớ khi chạy chung container ở local
