@@ -99,7 +99,7 @@ public sealed class PumiAssistantService(
             {
                 var turn = await agentLoop.RunAsync(
                     new PumiToolScope(userId, today, historicalSources, [.. purposes], [.. goals],
-                        features?.Planning == true, features?.Streak == true),
+                        features?.Planning == true, features?.Streak == true, features?.Forecast == true),
                     conversation is { } id
                         ? await draftStore.ListConversationAsync(
                             userId, id, clock.GetUtcNow() - PumiConversationContext.Lifetime, PumiConversationContext.MaxTurns, gateCt)

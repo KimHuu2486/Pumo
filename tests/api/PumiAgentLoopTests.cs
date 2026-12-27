@@ -81,11 +81,12 @@ public sealed class PumiAgentLoopTests : IDisposable
         return $"{{{{{fact.GetProperty("id").GetString()}}}}}";
     }
 
-    private PumiAssistantService Assistant(IPumiAgentStep? agent)
+    private PumiAssistantService Assistant(IPumiAgentStep? agent, bool forecast = true)
     {
         var recognizer = new LocalHeuristicTextRecognizer();
         return new PumiAssistantService(
             _unitOfWork, _store, new DraftService(_store, recognizer, _clock), recognizer, _ledger, _planning, _clock,
+            features: new PumiFeatureOptions { Forecast = forecast && agent is not null },
             agentLoop: agent is null ? null : new PumiAgentLoop(agent, recognizer, _audit));
     }
 
@@ -93,7 +94,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     {
         var scope = new PumiToolScope(_user, new(2026, 11, 20),
             [.. await _ledger.ListSourceWalletsAsync(_user, ct)], [.. await _ledger.ListPurposeWalletsAsync(_user, ct)],
-            [.. await _planning.ListGoalsAsync(_user, ct)]);
+            [.. await _planning.ListGoalsAsync(_user, ct)], Forecast: true);
         return await new PumiToolbox(scope, ledger ?? _ledger, _planning, _clock, new PumiFactSheet(scope.Purposes.Select(p => p.Name)), _audit, timeout)
             .RunAsync(name, Json(arguments), ct);
     }
@@ -303,6 +304,35 @@ public sealed class PumiAgentLoopTests : IDisposable
         Assert.Equal(accepted ? null : "meaning", problem?.Code);
     }
 
+    [Theory]
+    [InlineData("Tổng thu {{tong_thu}}, tổng chi {{tong_chi}}.", true)]
+    [InlineData("Tổng thu {{tong_chi}}, tổng chi {{tong_thu}}.", false)]
+    [InlineData("Bạn thu về {{tong_chi}}.", false)]
+    [InlineData("Thuê nhà thu nhập {{thue_nha_da_chi}}.", false)]
+    [InlineData("Thuê nhà tăng {{thue_nha_tang}}, tỷ lệ giảm {{ty_le_giam}}.", true)]
+    [InlineData("Thuê nhà giảm {{thue_nha_tang}}.", false)]
+    [InlineData("Mức chi tăng khoảng {{ty_le_giam}}.", false)]
+    [InlineData("Tháng này chi ít hơn {{khoang_sau_chi_nhieu_hon}}.", false)]
+    [InlineData("Tháng trước chi {{chi_khoang_truoc}}, tháng này chi {{chi_khoang_sau}}.", true)]
+    [InlineData("So với tháng trước, tháng này chi {{chi_khoang_sau}}.", true)]
+    [InlineData("Tháng trước chi {{chi_khoang_sau}}.", false)]
+    [InlineData("Tháng này chi {{chi_khoang_truoc}}.", false)]
+    public void IncomeDirectionAndPeriod_MustMatchTheFigure(string text, bool accepted)
+    {
+        var sheet = new PumiFactSheet(["Thuê nhà"]);
+        foreach (var (label, value) in new[]
+        {
+            ("Tổng thu", "9 ₫"), ("Tổng chi", "8 ₫"), ("Thuê nhà, đã chi", "7 ₫"), ("Thuê nhà, tăng", "6 ₫"), ("Tỷ lệ giảm", "5.0%"),
+            ("Khoảng sau chi nhiều hơn", "4 ₫"), ("Chi khoảng trước", "3 ₫"), ("Chi khoảng sau", "2 ₫")
+        })
+        {
+            sheet.Add(label, value);
+        }
+
+        Assert.Equal(accepted, sheet.Render(text, out var problem) is not null);
+        Assert.Equal(accepted ? null : "meaning", problem?.Code);
+    }
+
     [Fact]
     public async Task RejectedAnswer_CanBeCorrectedOnce()
     {
@@ -386,11 +416,11 @@ public sealed class PumiAgentLoopTests : IDisposable
         var expected = (await Assistant(null).QueryAsync(_user, Guid.NewGuid(), prompt)).Message;
         foreach (var error in new Exception[] { new HttpRequestException("offline"), new TaskCanceledException() })
         {
-            Assert.Equal(expected, (await Assistant(new Script(Throw(error))).QueryAsync(_user, Guid.NewGuid(), prompt)).Message);
+            Assert.Equal(expected, (await Assistant(new Script(Throw(error)), forecast: false).QueryAsync(_user, Guid.NewGuid(), prompt)).Message);
         }
 
         var partial = new Script(Call(("get_budget_status", """{"purpose":"Ăn uống"}""")), Throw(new HttpRequestException("offline")));
-        Assert.Equal(expected, (await Assistant(partial).QueryAsync(_user, Guid.NewGuid(), prompt)).Message);
+        Assert.Equal(expected, (await Assistant(partial, forecast: false).QueryAsync(_user, Guid.NewGuid(), prompt)).Message);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             Assistant(new Script(Throw(new TaskCanceledException()))).QueryAsync(_user, Guid.NewGuid(), "Tháng trước tôi chi bao nhiêu?"));
@@ -436,6 +466,61 @@ public sealed class PumiAgentLoopTests : IDisposable
         Assert.Equal("Ăn uống", Assert.Single(result.Answer!.Wallets).Name);
         Assert.StartsWith(PumiConversationContext.SnapshotTitle, Texts(script.Requests[0]));
         Assert.EndsWith(Question, Texts(script.Requests[0]));
+    }
+
+    [Fact]
+    public async Task ForecastOff_ReachesNeitherTheSnapshotNorTheTools()
+    {
+        var script = new Script(
+            Call(("get_forecast", """{"purpose":"Ăn uống"}""")),
+            Say("Ăn uống còn {{an_uong_con_lai}}, mỗi ngày nên chi tối đa {{an_uong_moi_ngay_nen_chi_toi_da}}."),
+            Say("Ăn uống còn {{an_uong_con_lai}}."));
+        var result = await Assistant(script, forecast: false).QueryAsync(_user, Guid.NewGuid(), Question);
+
+        Assert.Equal("Ăn uống còn 200.000 ₫.", result.Message);
+        Assert.Null(result.Answer!.Forecasts);
+        Assert.Contains("an_uong_con_lai", script.Requests[0]);
+        Assert.DoesNotContain("moi_ngay_nen_chi_toi_da", script.Requests[0]);
+        Assert.DoesNotContain("get_forecast", script.Requests[0]);
+        Assert.Contains("unknown_tool", script.Requests[1]);
+        Assert.DoesNotContain(_audit.Records, r => r.Tool == "get_forecast");
+
+        var on = new Script(Say("Chào bạn."));
+        await Assistant(on).QueryAsync(_user, Guid.NewGuid(), Question);
+        Assert.Contains("moi_ngay_nen_chi_toi_da", on.Requests[0]);
+        Assert.Contains("get_forecast", on.Requests[0]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task SlowModel_StopsAtFourSecondsAndKeepsTheComputedAnswer(int slowStep)
+    {
+        const string prompt = "Ví mục đích Ăn uống còn bao nhiêu?";
+        var expected = (await Assistant(null).QueryAsync(_user, Guid.NewGuid(), prompt)).Message;
+        var slow = new SlowStep(slowStep, Call(("get_budget_status", """{"purpose":"Ăn uống"}""")));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = await Assistant(slow, forecast: false).QueryAsync(_user, Guid.NewGuid(), prompt);
+        Assert.Equal(expected, result.Message);
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(6));
+        Assert.Equal(slowStep, slow.Calls);
+        Assert.Equal(2, result.UsageToday);
+    }
+
+    /// <summary>Answers at once until the slow step, which never finishes by itself.</summary>
+    private sealed class SlowStep(int slowAt, Func<PumiAgentStepRequest, PumiAgentStepResult> reply) : IPumiAgentStep
+    {
+        public int Calls { get; private set; }
+
+        public async Task<PumiAgentStepResult> StepAsync(PumiAgentStepRequest request, TimeSpan limit, CancellationToken ct)
+        {
+            if (++Calls == slowAt)
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return reply(request);
+        }
     }
 
     [Fact]

@@ -15,7 +15,8 @@ internal sealed record PumiToolScope(
     PurposeSummary[] Purposes,
     GoalSummary[] Goals,
     bool Planning = false,
-    bool Streak = false)
+    bool Streak = false,
+    bool Forecast = false)
 {
     internal WalletSummary[] ActiveSources { get; } = Sources.Where(w => w.ArchivedAt is null).ToArray();
     internal PurposeSummary[] ActivePurposes { get; } = Purposes.Where(p => p.IsActive).ToArray();
@@ -38,6 +39,7 @@ internal sealed class PumiToolbox(
     private const long MaxAmountVnd = 1_000_000_000_000_000;
     private const string PlanTool = "plan_spending";
     private const string StreakTool = "get_streak";
+    internal const string ForecastTool = "get_forecast";
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMilliseconds(1000);
     private static readonly PumiAiIntentResult NoIntent = new("tool");
 
@@ -63,7 +65,7 @@ internal sealed class PumiToolbox(
             Source, Purpose
         ]),
         new("get_budget_status", "Hạn mức, đã chi và còn lại của các ví mục đích trong kỳ ngân sách đang mở.", [Purpose]),
-        new("get_forecast", "Dự báo có vượt ngân sách không, tiền còn đủ bao nhiêu ngày và mỗi ngày nên chi tối đa bao nhiêu đến hết kỳ.", [Purpose]),
+        new(ForecastTool, "Dự báo có vượt ngân sách không, tiền còn đủ bao nhiêu ngày và mỗi ngày nên chi tối đa bao nhiêu đến hết kỳ.", [Purpose]),
         new("suggest_budget", "Gợi ý cấp thêm hoặc điều chuyển ngân sách cho một ví mục đích.",
             [Purpose with { Description = "Tên ví mục đích cần thêm tiền.", Required = true }]),
         new("get_goals", "Mục tiêu tiết kiệm: số tiền cần, đang để dành, đã chi và còn thiếu.",
@@ -94,7 +96,8 @@ internal sealed class PumiToolbox(
 
     /// <summary>The allowlist without features that are switched off.</summary>
     internal IReadOnlyList<PumiToolDefinition> Available { get; } =
-        [.. Definitions.Where(d => (scope.Planning || d.Name != PlanTool) && (scope.Streak || d.Name != StreakTool))];
+        [.. Definitions.Where(d => (scope.Planning || d.Name != PlanTool) && (scope.Streak || d.Name != StreakTool) &&
+            (scope.Forecast || d.Name != ForecastTool))];
 
     /// <summary>Runs one call. Invalid calls, timeouts and business refusals become results the model can read.</summary>
     internal async Task<PumiToolResult> RunAsync(string name, JsonElement arguments, CancellationToken ct)
@@ -195,7 +198,7 @@ internal sealed class PumiToolbox(
             Range(values, "first_from", "first_to"), Range(values, "second_from", "second_to"),
             FindSource(values, scope.Sources), FindPurpose(values, scope.Purposes), ct),
         "get_budget_status" => GetBudgetAsync(FindPurpose(values, scope.ActivePurposes), forecast: false, ct),
-        "get_forecast" => GetBudgetAsync(FindPurpose(values, scope.ActivePurposes), forecast: true, ct),
+        ForecastTool => GetBudgetAsync(FindPurpose(values, scope.ActivePurposes), forecast: true, ct),
         "get_goals" => Task.FromResult(GetGoals(
             values.TryGetValue("goal", out var goal) ? Find(goal, scope.Goals, g => g.Name, "mục tiêu") : null)),
         "query_transactions" => QueryAsync(

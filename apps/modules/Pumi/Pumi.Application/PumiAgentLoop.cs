@@ -65,11 +65,12 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
             var snapshotStarted = Stopwatch.GetTimestamp();
             var silent = new PumiToolbox(scope, ledger, planning, clock, sheet);
             var noArguments = JsonSerializer.SerializeToElement(new { });
-            PumiToolResult[] results =
-            [
-                await silent.RunAsync("get_budget_status", noArguments, limit.Token),
-                await silent.RunAsync("get_forecast", noArguments, limit.Token)
-            ];
+            List<PumiToolResult> results = [await silent.RunAsync("get_budget_status", noArguments, limit.Token)];
+            if (scope.Forecast)
+            {
+                results.Add(await silent.RunAsync(PumiToolbox.ForecastTool, noArguments, limit.Token));
+            }
+
             fresh = results.LastOrDefault(r => r is { Response: not null, Rows: > 0 });
             var snapshot = fresh is null ? null : PumiConversationContext.Snapshot(results.Where(r => r.Response is not null));
             audit?.Record(new PumiToolAudit(
