@@ -34,7 +34,7 @@ function makeLedger(): LedgerState {
   } as unknown as LedgerState;
 }
 
-/** Builds a text-draft DTO as returned by the backend.
+/** Builds a draft DTO as returned by the backend.
  * @param overrides Fields that differ from the base draft.
  * @returns Draft DTO.
  */
@@ -79,22 +79,50 @@ describe('mapServerDraftToResult purpose resolution', /** Groups purpose resolut
     expect(result.draft.purposeId).toBeUndefined();
   });
 
-  it('keeps inferring the purpose when the server returns neither a target nor candidates', /** Without candidates the server left the target open and the client hint still applies. @returns No value. */ () => {
+  it('leaves the chat purpose empty when the server returns neither a target nor candidates', /** A matching purpose name in a chat note is not a server selection. @returns No value. */ () => {
     const result = mapServerDraftToResult(
       makeLedger(),
       makeDraft({ purposeWalletId: null }),
       'fallback',
     );
-    expect(result.draft.purposeId).toBe(FOOD_ID);
+    expect(result.draft.purposeId).toBeUndefined();
   });
 
-  it('uses the purpose chosen by the server', /** Server value always wins. @returns No value. */ () => {
+  it('uses the purpose chosen by the server for an expense', /** Checks the server-selected expense purpose. @returns No value. */ () => {
     const result = mapServerDraftToResult(
       makeLedger(),
       makeDraft({ purposeWalletId: FOOD_ID }),
       'fallback',
     );
     expect(result.draft.purposeId).toBe(FOOD_ID);
+  });
+
+  it.each([false, null])(
+    'ignores the server purpose when isExpense is %s',
+    /** Covers income and unknown draft types. @param isExpense Server expense flag. @returns No value. */ (
+      isExpense,
+    ) => {
+      const result = mapServerDraftToResult(
+        makeLedger(),
+        makeDraft({ isExpense, purposeWalletId: FOOD_ID }),
+        'fallback',
+      );
+      expect(result.draft.purposeId).toBeUndefined();
+    },
+  );
+
+  it('does not infer a purpose from the receipt label', /** Checks receipts without a merchant or note. @returns No value. */ () => {
+    const ledger = makeLedger();
+    ledger.purposes[0]!.name = 'Hóa đơn';
+    const result = mapServerDraftToResult(
+      ledger,
+      makeDraft({ merchant: null, note: null, purposeWalletId: null }),
+      'Ảnh hóa đơn',
+      undefined,
+      'receipt',
+    );
+    expect(result.draft.purposeId).toBeUndefined();
+    expect(result.draft.note).toBe('Ảnh hóa đơn');
   });
 
   it('requires a manual source for OCR when more than one manual source is available', /** Covers the linked lastSourceId and receipt-expiry regressions. @returns No value. */ () => {
@@ -123,12 +151,55 @@ describe('mapServerDraftToResult purpose resolution', /** Groups purpose resolut
         expiresAt: '2026-12-05T00:00:00Z',
       }),
       'Ảnh hóa đơn',
+      undefined,
+      'receipt',
     );
     expect(result.draft.sourceId).toBe('');
     expect(result.draft.missingFields).toContain('ví nguồn');
   });
 
-  it('still infers the purpose for a receipt draft without server candidates', /** OCR drafts have expiresAt and no backend target resolution. @returns No value. */ () => {
+  it('uses the only manual source for OCR even when the last source is linked', /** Verifies receipt source selection ignores linked wallets. @returns No value. */ () => {
+    const ledger = makeLedger();
+    ledger.sources.push({ ...ledger.sources[0]!, id: 'sepay', mode: 'linked' });
+    ledger.lastSourceId = 'sepay';
+    const result = mapServerDraftToResult(
+      ledger,
+      makeDraft({ sourceWalletId: null, note: null }),
+      'Ảnh hóa đơn',
+      undefined,
+      'receipt',
+    );
+    expect(result.draft.sourceId).toBe(SOURCE_ID);
+    expect(result.draft.missingFields).not.toContain('ví nguồn');
+  });
+
+  it.each([
+    ['Xe', 'Vé xem phim CGV', undefined],
+    ['Xe', 'Gửi xe Vincom', 'purpose-1'],
+    ['Ăn (ngoài)', 'Quán Ăn (ngoài)', 'purpose-1'],
+    ['Ăn (ngoài)', 'Quán Ăn ngoài', undefined],
+  ])(
+    'matches receipt purpose "%s" literally in "%s"',
+    /** Checks whole phrases in merchant names. @param name Purpose name. @param merchant Receipt merchant. @param expected Expected purpose ID. @returns No value. */ (
+      name,
+      merchant,
+      expected,
+    ) => {
+      const ledger = makeLedger();
+      ledger.purposes[0]!.id = 'purpose-1';
+      ledger.purposes[0]!.name = name;
+      const result = mapServerDraftToResult(
+        ledger,
+        makeDraft({ purposeWalletId: null, merchant }),
+        'Ảnh hóa đơn',
+        undefined,
+        'receipt',
+      );
+      expect(result.draft.purposeId).toBe(expected);
+    },
+  );
+
+  it('still infers the purpose for a receipt draft without server candidates', /** Checks the meal alias in a receipt merchant. @returns No value. */ () => {
     const result = mapServerDraftToResult(
       makeLedger(),
       makeDraft({
@@ -138,6 +209,8 @@ describe('mapServerDraftToResult purpose resolution', /** Groups purpose resolut
         expiresAt: '2026-12-05T00:00:00Z',
       }),
       'fallback',
+      undefined,
+      'receipt',
     );
     expect(result.draft.purposeId).toBe(FOOD_ID);
   });

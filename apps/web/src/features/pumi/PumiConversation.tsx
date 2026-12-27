@@ -380,6 +380,7 @@ export function PumiConversation({
           missing.length
             ? `Chưa đọc được ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi ghi sổ.`
             : 'Kiểm tra số tiền, ngày, loại giao dịch và nơi bán trước khi ghi sổ.',
+          'receipt',
         );
         result.draft.missingFields = [
           ...new Set([...(result.draft.missingFields ?? []), ...missing]),

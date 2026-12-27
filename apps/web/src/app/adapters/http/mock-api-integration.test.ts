@@ -1069,6 +1069,12 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     );
     expect(modLogin.snapshot.account?.role).toBe('mod');
 
+    const notifications = await nativeFetch(
+      `${server.baseUrl}/api/v1/notifications`,
+      { headers: { Authorization: `Bearer ${modLogin.snapshot.token}` } },
+    );
+    expect(notifications.status).toBe(403);
+
     const locked = await modGateway.dispatchAccount(
       {
         type: 'account.setStatus',

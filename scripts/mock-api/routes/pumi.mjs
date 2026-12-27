@@ -12,6 +12,7 @@ import {
   validationError,
 } from '../http-helpers.mjs';
 import { recordManualOrGoalEntry } from '../mutations.mjs';
+import { confirmedWalletBalance } from '../state.mjs';
 
 const DAILY_QUOTA = 15;
 const RECEIPT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -1718,7 +1719,7 @@ export async function handlePumiRoutes(store, req, res, url) {
             id: w.id,
             name: w.name,
             kind: 'source',
-            balanceOrRemainingVnd: w.balanceVnd,
+            balanceOrRemainingVnd: confirmedWalletBalance(w),
             isUncertain: w.awaitingReconciliation,
           });
         }

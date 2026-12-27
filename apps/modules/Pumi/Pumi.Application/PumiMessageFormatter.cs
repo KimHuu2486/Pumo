@@ -10,7 +10,7 @@ namespace Pumo.Pumi;
 internal static class PumiMessageFormatter
 {
     internal static PumiNamedOption ToSourceOption(WalletSummary w) =>
-        new(w.Id, w.Name, "source", w.BalanceVnd, w.AwaitingReconciliation);
+        new(w.Id, w.Name, "source", w.ConfirmedBalanceVnd ?? w.BalanceVnd, w.AwaitingReconciliation);
 
     internal static PumiNamedOption ToManualSourceOption(WalletSummary w) =>
         new(w.Id, w.Name, "source", w.BalanceVnd);

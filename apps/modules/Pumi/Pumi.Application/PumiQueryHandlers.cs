@@ -58,7 +58,7 @@ internal sealed class PumiQueryHandlers(
                 null,
                 wallet.Provider is not null ? wallet.BalanceConfirmedAt : now,
                 uncertain,
-                uncertain ? $"Chờ đối soát{(wallet.BalanceConfirmedAt.HasValue ? $"; số dư xác nhận gần nhất {PumiMessageFormatter.FormatVnd(wallet.BalanceVnd)} lúc {PumiMessageFormatter.FormatVietnamTime(wallet.BalanceConfirmedAt.Value)}" : "")}" : null));
+                uncertain ? $"Chờ đối soát{(wallet.BalanceConfirmedAt.HasValue ? $"; số dư đã xác nhận hiện còn {PumiMessageFormatter.FormatVnd(wallet.ConfirmedBalanceVnd ?? wallet.BalanceVnd)}, lần xác nhận gần nhất lúc {PumiMessageFormatter.FormatVietnamTime(wallet.BalanceConfirmedAt.Value)}" : "")}" : null));
         }
         else if (scoped.Purpose is { } purpose)
         {
