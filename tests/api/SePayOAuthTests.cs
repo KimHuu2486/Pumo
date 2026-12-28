@@ -22,6 +22,66 @@ namespace Pumo.Api.Tests;
 /// <summary>Verifies Ledger workflows and connection behavior covered by SePayOAuthTests.</summary>
 public sealed class SePayOAuthTests
 {
+    /// <summary>Only a complete update of the registered bank hooks can authorize a local key change.</summary>
+    [Theory]
+    [InlineData("701,702", false, true)]
+    [InlineData("701,702", true, false)]
+    [InlineData("701,703", false, false)]
+    public async Task RotationRequiresEveryRegisteredBank(string ids, bool rejectSecond, bool success)
+    {
+        const string url = "https://api.pumo.vn/webhook";
+        var patched = new List<string>();
+        using var http = new HttpClient(new StubHttpHandler(async (request, ct) =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new { data = new[] {
+                        new { id = 701, webhook_url = url, bank_account_id = 19 },
+                        new { id = 702, webhook_url = url, bank_account_id = 25 }
+                    } })
+                };
+            Assert.Equal(HttpMethod.Patch, request.Method);
+            var id = request.RequestUri!.Segments.Last();
+            patched.Add(id);
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(id == "701" ? 19 : 25, body.GetProperty("bank_account_id").GetInt32());
+            return new HttpResponseMessage(rejectSecond && id == "702" ? HttpStatusCode.BadGateway : HttpStatusCode.OK);
+        }));
+        var client = new SePayOAuthClient(http, new SePayOAuthOptions("client", "secret"), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var result = await client.EnsureWebhookAsync("token", url, "new-key", default, ids);
+        Assert.Equal(success ? ids : null, result);
+        if (ids == "701,702") Assert.Equal(["701", "702"], patched);
+        else Assert.Empty(patched);
+    }
+
+    /// <summary>A reconnect between token lookup and snapshot must not send the old token to SePay.</summary>
+    [Fact]
+    public async Task RotationRejectsReconnectionBeforeSnapshot()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var protector = new AesGcmTokenProtector("rotate-key");
+        var service = new SePayConnectionService(uow, store, clock, protector, oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        var connection = Assert.Single(store.Connections);
+        var oldSecret = connection.WebhookSecret;
+        oauth.WebhookCalls.Clear();
+        var reads = 0;
+        store.BeforeConnectionRead = () =>
+        {
+            if (++reads == 3) connection.ProtectedAccessToken = protector.Protect("replacement");
+        };
+        var error = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false));
+        Assert.Equal(409, error.StatusCode);
+        Assert.Empty(oauth.WebhookCalls);
+        Assert.Equal(oldSecret, connection.WebhookSecret);
+    }
+
     /// <summary>Rotates only the secret and registration metadata through the authenticated, bodyless endpoint.</summary>
     [Fact]
     public async Task RotateWebhookSecretPreservesOAuthAndLinkedWallets()
@@ -140,7 +200,7 @@ public sealed class SePayOAuthTests
         var error = await Assert.ThrowsAsync<LedgerRuleException>(() =>
             service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false));
         Assert.Equal(502, error.StatusCode);
-        Assert.Contains("Khóa cũ vẫn được giữ nguyên", error.Message);
+        Assert.Contains(restoredId is null ? "Chưa xác nhận" : "Khóa cũ vẫn được giữ nguyên", error.Message);
         Assert.Equal(2, oauth.WebhookCalls.Count);
         Assert.NotEqual(oldSecret, oauth.WebhookCalls[0].Secret);
         Assert.Equal(oldSecret, oauth.WebhookCalls[1].Secret);
@@ -1144,6 +1204,7 @@ public sealed class SePayOAuthTests
         public List<SourceWallet> Wallets { get; } = [];
         public List<LedgerEntry> Entries { get; } = [];
         private int _trackedBankConnectionReads;
+        public Action? BeforeConnectionRead { get; set; }
         private int _readOnlyBankConnectionReads;
         public int SaveChangesCalls { get; private set; }
         public int AddEntriesCalls { get; private set; }
@@ -1163,6 +1224,7 @@ public sealed class SePayOAuthTests
 
         public Task<BankConnection?> FindBankConnectionReadOnlyAsync(Guid userId, string provider, CancellationToken ct)
         {
+            BeforeConnectionRead?.Invoke();
             Interlocked.Increment(ref _readOnlyBankConnectionReads);
             var found = Connections.SingleOrDefault(x => x.UserId == userId && x.Provider == provider);
             if (found is null)
@@ -1541,7 +1603,7 @@ public sealed class SePayOAuthTests
                 ? ListMovementsHook(accessToken, accountNumber, ct)
                 : Task.FromResult(Movements);
 
-        public Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct)
+        public Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct, string? rotationIds = null)
         {
             WebhookCalls.Add((accessToken, webhookUrl, webhookApiKey));
             if (WebhookFailure is { } error)

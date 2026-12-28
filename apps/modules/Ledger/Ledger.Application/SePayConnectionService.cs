@@ -157,13 +157,16 @@ public sealed class SePayConnectionService(
         // Refresh can advance UpdatedAt, so take the concurrency snapshot only after it completes.
         var existing = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct)
             ?? throw ConnectionChanged();
+        if (string.IsNullOrWhiteSpace(existing.RemoteWebhookId) ||
+            !string.Equals(accessToken, UnprotectToken(existing.ProtectedAccessToken), StringComparison.Ordinal))
+            throw ConnectionChanged();
         var secret = GenerateWebhookSecret();
 
         // Once SePay may hold the new key, a closed browser must not stop Pumo from saving the matching one.
         // Each SePay request is bounded by the HTTP client's own total timeout.
         ct.ThrowIfCancellationRequested();
         ct = CancellationToken.None;
-        var remoteId = await TryEnsureWebhookAsync(accessToken, webhookUrl, secret, ct);
+        var remoteId = await TryEnsureWebhookAsync(accessToken, webhookUrl, secret, ct, existing.RemoteWebhookId);
         var rotated = !string.IsNullOrWhiteSpace(remoteId);
         if (!rotated)
         {
@@ -171,13 +174,15 @@ public sealed class SePayConnectionService(
             var latest = await store.FindBankConnectionReadOnlyAsync(userId, Provider, ct);
             secret = existing.WebhookSecret;
             remoteId = latest is not null && MatchesSnapshot(latest, existing) && !string.IsNullOrWhiteSpace(secret)
-                ? await TryEnsureWebhookAsync(accessToken, webhookUrl, secret, ct)
+                ? await TryEnsureWebhookAsync(accessToken, webhookUrl, secret, ct, existing.RemoteWebhookId)
                 : null;
             if (string.IsNullOrWhiteSpace(remoteId)) remoteId = null;
         }
 
         if (!await TrySaveWebhookAsync(existing, accessToken, webhookUrl, secret, remoteId, rotating: true, ct))
             throw ConnectionChanged();
+        if (!rotated && remoteId is null)
+            throw new LedgerRuleException("Chưa xác nhận được khóa webhook trên SePay. Vui lòng kiểm tra lại kết nối để khôi phục đồng bộ.") { StatusCode = 502 };
         if (!rotated)
             throw RotationFailed();
 
@@ -199,7 +204,8 @@ public sealed class SePayConnectionService(
             : null;
 
     private static bool MatchesSnapshot(BankConnection current, BankConnection snapshot) =>
-        current.UpdatedAt == snapshot.UpdatedAt && current.WebhookSecret == snapshot.WebhookSecret;
+        current.Id == snapshot.Id && current.UpdatedAt == snapshot.UpdatedAt &&
+        current.ProtectedAccessToken == snapshot.ProtectedAccessToken && current.WebhookSecret == snapshot.WebhookSecret;
 
     private async Task<bool> TrySaveWebhookAsync(
         BankConnection snapshot, string accessToken, string webhookUrl, string webhookSecret,
@@ -476,11 +482,11 @@ public sealed class SePayConnectionService(
     }
 
     /// <summary>Registers or reasserts a webhook, returning no ID on upstream failure.</summary>
-    private async Task<string?> TryEnsureWebhookAsync(string accessToken, string url, string secret, CancellationToken ct)
+    private async Task<string?> TryEnsureWebhookAsync(string accessToken, string url, string secret, CancellationToken ct, string? rotationIds = null)
     {
         try
         {
-            return await oauthClient!.EnsureWebhookAsync(accessToken, url, secret, ct);
+            return await oauthClient!.EnsureWebhookAsync(accessToken, url, secret, ct, rotationIds);
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
                                       (error is OperationCanceledException && !ct.IsCancellationRequested))

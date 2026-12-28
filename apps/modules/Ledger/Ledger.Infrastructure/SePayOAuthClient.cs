@@ -219,7 +219,7 @@ public sealed class SePayOAuthClient(
     }
 
     /// <inheritdoc />
-    public async Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct)
+    public async Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct, string? rotationIds = null)
     {
         var allBanksPayload = BuildWebhookPayload(webhookUrl, webhookApiKey);
         var existingMatchingIds = new List<(string Id, long BankAccountId)>();
@@ -251,6 +251,27 @@ public sealed class SePayOAuthClient(
                 "SePay GET /webhooks returned HTTP {StatusCode}{Excerpt}",
                 (int)listResponse.StatusCode,
                 await HttpResponseErrorReader.ReadExcerptAsync(listResponse, ct));
+        }
+
+        // Rotation must update every stored registration, never delete and recreate a live hook.
+        // Validate the complete set before sending a key, including the per-bank fallback.
+        if (rotationIds is not null)
+        {
+            var expected = rotationIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.Ordinal);
+            if (expected.Count == 0 || expected.Count != existingMatchingIds.Count ||
+                !expected.SetEquals(existingMatchingIds.Select(hook => hook.Id)))
+                return null;
+
+            var complete = true;
+            foreach (var (id, bankId) in existingMatchingIds)
+            {
+                var payload = bankId > 0 ? BuildWebhookPayload(webhookUrl, webhookApiKey, bankId) : allBanksPayload;
+                using var response = await SendAuthorizedAsync(HttpMethod.Patch,
+                    $"{ApiRoot}/webhooks/{Uri.EscapeDataString(id)}", accessToken, ct, payload);
+                complete &= response.IsSuccessStatusCode;
+            }
+            return complete ? rotationIds : null;
         }
 
         var existingGlobal = existingMatchingIds.FirstOrDefault(x => x.BankAccountId <= 0);
