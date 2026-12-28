@@ -256,6 +256,12 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
 
         using (response)
         {
+            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                var delay = response.Headers.RetryAfter?.Delta?.TotalSeconds ?? 5;
+                throw new PumiProviderBusyException((int)Math.Clamp(delay, 1, 60));
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 var excerpt = await HttpResponseErrorReader.ReadExcerptAsync(response, ct);

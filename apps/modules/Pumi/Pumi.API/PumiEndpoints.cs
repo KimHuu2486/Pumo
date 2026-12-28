@@ -35,6 +35,14 @@ public static class PumiEndpoints
             {
                 return await next(context);
             }
+            catch (PumiProviderBusyException busy)
+            {
+                context.HttpContext.Response.Headers.RetryAfter =
+                    busy.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Problem(
+                    detail: $"Pumi đang bị giới hạn lượt gọi. Vui lòng thử lại sau {busy.RetryAfterSeconds} giây. Yêu cầu này chưa tính vào lượt hôm nay.",
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
             catch (Exception error) when (error is HttpRequestException ||
                                           (error is OperationCanceledException && !context.HttpContext.RequestAborted.IsCancellationRequested))
             {

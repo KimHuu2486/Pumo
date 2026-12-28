@@ -113,6 +113,11 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             if (response.StatusCode == HttpStatusCode.OK)
                 return await ReadAsync<T>(response.Content, budget.Token);
 
+            if (response.StatusCode == HttpStatusCode.BadGateway &&
+                response.Headers.RetryAfter?.Delta?.TotalSeconds is >= 1 and <= 60 and double seconds &&
+                (await ReadAsync<Failure>(response.Content, budget.Token)).Code == "MODEL_UNAVAILABLE")
+                throw new PumiProviderBusyException((int)seconds);
+
             if (path == ReceiptPath && response.StatusCode == HttpStatusCode.UnprocessableEntity)
             {
                 var failure = await ReadAsync<Failure>(response.Content, budget.Token);
@@ -125,6 +130,11 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             }
 
             throw InvalidResponse();
+        }
+        catch (PumiProviderBusyException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw;
         }
         catch (Exception error) when (error is JsonException or IOException or HttpRequestException or InvalidOperationException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))

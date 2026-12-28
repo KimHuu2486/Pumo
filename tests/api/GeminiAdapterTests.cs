@@ -203,6 +203,7 @@ public sealed class GeminiAdapterTests
             text = "Ví Tiền mặt còn bao nhiêu?"
         });
         Assert.Equal(HttpStatusCode.BadGateway, failedResp.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(5), failedResp.Headers.RetryAfter?.Delta);
         Assert.Equal(0, await client.GetFromJsonAsync<int>("/api/v1/pumi/usage/today"));
 
         using var okResp = await client.PostAsJsonAsync("/api/v1/pumi/assistant/query", new
