@@ -1,11 +1,11 @@
 # Build only locked runtime dependencies. No model key is needed at build time.
-FROM python:3.12-slim AS dependencies
+FROM python:3.15-slim AS dependencies
 WORKDIR /service
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 WORKDIR /service
 ENV PYTHONPATH=/service/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=dependencies /service/.venv ./.venv
