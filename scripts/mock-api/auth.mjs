@@ -75,17 +75,49 @@ export function verifyJwt(token) {
   }
 }
 
+/** Resolves a device within one account without registering failed sign-ins.
+ * @param store Mock API state store.
+ * @param account Account record.
+ * @param req Incoming HTTP request with an optional device header or cookie.
+ * @returns Device identifier, scoped hash and any existing failure counter.
+ */
+export function resolveDevice(store, account, req) {
+  const rawHeaderDevice = String(req.headers['x-pumo-device'] ?? '')
+    .trim()
+    .replace(/-/g, '')
+    .toLowerCase();
+  const cookies = parseCookies(req.headers.cookie);
+  const rawCookieDevice = String(cookies['pumo-device'] ?? '')
+    .trim()
+    .replace(/-/g, '')
+    .toLowerCase();
+  const emptyGuidHex = '0'.repeat(32);
+  const deviceId =
+    /^[0-9a-f]{32}$/.test(rawHeaderDevice) && rawHeaderDevice !== emptyGuidHex
+      ? rawHeaderDevice
+      : /^[0-9a-f]{32}$/.test(rawCookieDevice) &&
+          rawCookieDevice !== emptyGuidHex
+        ? rawCookieDevice
+        : crypto.randomBytes(16).toString('hex');
+  const deviceHash = crypto
+    .createHash('sha256')
+    .update(`pumo.device.v1:${account.id.replace(/-/g, '')}:${deviceId}`)
+    .digest('hex');
+  const known = store.knownDevices.get(account.id) ?? new Map();
+  return { deviceId, deviceHash, known, failures: known.get(deviceHash) };
+}
+
 /** Creates an active session and signed access token for an authenticated account.
  * @param store Mock API state store.
  * @param account Account record.
- * @param req Incoming HTTP request for device cookie inspection.
+ * @param device Device resolved for this account and request.
  * @param deviceLabel Optional client-provided device label.
  * @returns Session token metadata and Set-Cookie header value.
  */
 export function createSessionForAccount(
   store,
   account,
-  req,
+  device,
   deviceLabel = null,
 ) {
   const nowMs = store.nowMs();
@@ -112,25 +144,7 @@ export function createSessionForAccount(
   };
   store.sessions.set(sessionId, session);
 
-  const rawHeaderDevice = String(req.headers['x-pumo-device'] ?? '')
-    .trim()
-    .replace(/-/g, '')
-    .toLowerCase();
-  const cookies = parseCookies(req.headers.cookie);
-  const rawCookieDevice = String(cookies['pumo-device'] ?? '')
-    .trim()
-    .replace(/-/g, '')
-    .toLowerCase();
-  const emptyGuidHex = '0'.repeat(32);
-  let deviceId =
-    /^[0-9a-f]{32}$/.test(rawHeaderDevice) && rawHeaderDevice !== emptyGuidHex
-      ? rawHeaderDevice
-      : /^[0-9a-f]{32}$/.test(rawCookieDevice) &&
-          rawCookieDevice !== emptyGuidHex
-        ? rawCookieDevice
-        : crypto.randomBytes(16).toString('hex');
-  const deviceHash = crypto.createHash('sha256').update(deviceId).digest('hex');
-  const known = store.knownDevices.get(account.id) ?? new Set();
+  const { deviceId, deviceHash, known } = device;
   if (known.size > 0 && !known.has(deviceHash) && account.role === 'User') {
     store.publishNotification(account.id, {
       kind: 'new-device',
@@ -143,7 +157,9 @@ export function createSessionForAccount(
       conditionActive: true,
     });
   }
-  known.add(deviceHash);
+  if (!known.has(deviceHash)) {
+    known.set(deviceHash, { failedLoginAttempts: 0, lockoutUntilMs: null });
+  }
   store.knownDevices.set(account.id, known);
 
   const accessToken = signJwt({

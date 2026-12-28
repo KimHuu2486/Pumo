@@ -19,7 +19,7 @@ internal sealed partial class PumiIntentClassifier(
     {
         // Execute external AI interpretation outside PostgreSQL transactions and advisory locks.
         // Restrict context names strictly to entities explicitly mentioned in user text.
-        if (assistantAi is not null)
+        if (assistantAi is not null && !CombinedCashflowQuestion().IsMatch(text))
         {
             return assistantAi.InterpretAsync(
                 new PumiAiInterpretRequest(
@@ -70,7 +70,7 @@ internal sealed partial class PumiIntentClassifier(
                 SecondTo: ranges.Count >= 2 ? ranges[1].To : null);
         }
 
-        if (CashflowIntentPattern().IsMatch(lower))
+        if (CashflowIntentPattern().IsMatch(lower) || CombinedCashflowQuestion().IsMatch(lower))
         {
             var ranges = TransactionTextParser.ExtractDateRanges(text, today);
             var (sourceHint, purposeHint) = PumiEntityResolver.ExtractLocalScopedHints(lower, sources, purposes);
@@ -123,6 +123,10 @@ internal sealed partial class PumiIntentClassifier(
 
     [GeneratedRegex(@"tổng\s*(?:thu\s*chi|thu|chi)|thu\s*chi\s*(?:từ|tháng|tuần|hôm)|đã\s*chi\s*bao\s*nhiêu", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CashflowIntentPattern();
+
+    // A numeric suffix in a wallet name must not become an amount on fallback or draft handover.
+    [GeneratedRegex(@"\b(?:thu\s*(?:và|/)\s*chi|chi\s*(?:và|/)\s*thu)\s+(?:là\s+)?bao\s+nhiêu\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    private static partial Regex CombinedCashflowQuestion();
 
     [GeneratedRegex(@"còn\s*bao\s*nhiêu|số\s*dư|còn\s*lại\s*(?:bao\s*nhiêu|mấy)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex BalanceIntentPattern();

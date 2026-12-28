@@ -4,7 +4,9 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors;
@@ -50,7 +52,15 @@ public sealed class SecurityHardeningTests
         public int VerifyCalls { get; private set; }
         public string? LastVerifiedHash { get; private set; }
 
-        public string Hash(string secret) => $"hashed:{secret}";
+        /// <summary>Counts hashes to compare real and decoy registration work.</summary>
+        public int HashCalls { get; private set; }
+
+        /// <inheritdoc />
+        public string Hash(string secret)
+        {
+            HashCalls++;
+            return $"hashed:{secret}";
+        }
 
         public bool Verify(string hashedSecret, string candidate)
         {
@@ -93,12 +103,20 @@ public sealed class SecurityHardeningTests
             return Task.CompletedTask;
         }
 
-        public Task<int> CountChallengesSinceAsync(string email, DateTimeOffset since, CancellationToken ct) =>
-            Task.FromResult(Challenges.Count(x => x.Email == email && x.CreatedAt > since));
+        /// <inheritdoc />
+        public Task<int> CountChallengesSinceAsync(string email, string purpose, DateTimeOffset since, CancellationToken ct) =>
+            Task.FromResult(Challenges.Count(x => x.Email == email && x.Purpose == purpose && x.CreatedAt > since));
 
-        public Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct)
+        /// <inheritdoc />
+        public Task<bool> HasRecentRegistrationAsync(string email, string? clientKeyHash, DateTimeOffset since, CancellationToken ct) =>
+            Task.FromResult(Challenges.Any(x => x.Email == email && x.Purpose == "register"
+                && x.ClientKeyHash == clientKeyHash && x.CreatedAt > since));
+
+        /// <inheritdoc />
+        public Task InvalidateActiveChallengesAsync(string email, string purpose, string? deviceHash, bool allDevices, CancellationToken ct)
         {
-            foreach (var c in Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed))
+            foreach (var c in Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed
+                && (allDevices || x.DeviceHash == deviceHash)))
             {
                 c.Consume();
             }
@@ -106,8 +124,9 @@ public sealed class SecurityHardeningTests
             return Task.CompletedTask;
         }
 
-        public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
-            Task.FromResult(Challenges.Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed && !x.DeliveryPending).OrderByDescending(x => x.CreatedAt).FirstOrDefault());
+        /// <inheritdoc />
+        public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, string? deviceHash, CancellationToken ct) =>
+            Task.FromResult(Challenges.Where(x => x.Email == email && x.Purpose == purpose && x.DeviceHash == deviceHash && !x.Consumed && !x.DeliveryPending).OrderByDescending(x => x.CreatedAt).FirstOrDefault());
 
         public Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct)
         {
@@ -120,6 +139,7 @@ public sealed class SecurityHardeningTests
             foreach (var c in Challenges.Where(x =>
                 x.Email == current.Email
                 && x.Purpose == current.Purpose
+                && x.DeviceHash == current.DeviceHash
                 && x.Id != current.Id
                 && !x.Consumed
                 && (!x.DeliveryPending || x.CreatedAt <= current.CreatedAt)))
@@ -148,6 +168,16 @@ public sealed class SecurityHardeningTests
 
         public Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct) =>
             Task.FromResult(KnownDevices.Any(x => x.AccountId == accountId));
+
+        /// <inheritdoc />
+        public Task ClearDeviceLoginFailuresAsync(Guid accountId, CancellationToken ct)
+        {
+            foreach (var device in KnownDevices.Where(x => x.AccountId == accountId))
+            {
+                device.ClearLoginFailures();
+            }
+            return Task.CompletedTask;
+        }
 
         public Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct)
         {
@@ -760,6 +790,10 @@ public sealed class SecurityHardeningTests
     {
         public bool IsConfigured => false;
 
+        /// <inheritdoc />
+        public Task SendRegistrationWarningAsync(string email, CancellationToken ct = default) =>
+            throw new OtpDeliveryException("OTP email transport is not configured.");
+
         public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
             throw new OtpDeliveryException("OTP email transport is not configured.");
     }
@@ -844,6 +878,128 @@ public sealed class SecurityHardeningTests
         Assert.Null(account.LockoutUntil);
     }
 
+    /// <summary>Unknown browsers share a lock even when one is recognized for another account.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnknownBrowserLockoutDoesNotBlockOrGetClearedByKnownBrowser(bool legacy)
+    {
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var store = new InMemoryIdentityStore();
+        var owner = new Account { Id = Guid.NewGuid(), Email = "owner@pumo.vn", PasswordHash = hasher.Hash("Owner!2026") };
+        var other = new Account { Id = Guid.NewGuid(), Email = "other@pumo.vn", PasswordHash = hasher.Hash("Other!2026") };
+        store.Accounts.AddRange([owner, other]);
+        var sessions = new SessionService(uow, store, TimeProvider.System, new RecordingNotificationPublisher(), hasher);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        var home = Assert.Single(store.KnownDevices);
+        var scopedHash = home.DeviceHash;
+        if (legacy) home.DeviceHash = Convert.ToHexString(SHA256.HashData("home"u8));
+        Assert.NotNull(await sessions.LoginAsync(other.Email, "Other!2026", false, deviceId: "other"));
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+        Assert.Equal(1, home.FailedLoginAttempts);
+        Assert.Equal(legacy, home.DeviceHash != scopedHash);
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "stranger"));
+        }
+
+        var until = owner.LockoutUntil;
+        Assert.NotNull(until);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.Equal(scopedHash, home.DeviceHash);
+        Assert.Equal(0, home.FailedLoginAttempts);
+        Assert.Equal(5, owner.FailedLoginAttempts);
+        Assert.Equal(until, owner.LockoutUntil);
+        foreach (var id in new[] { "stranger", "other", null })
+        {
+            await Assert.ThrowsAsync<IdentityRuleException>(() =>
+                sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: id));
+        }
+
+        owner.SetLock(true);
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+    }
+
+    /// <summary>A device lock affects only that browser and wrong guesses cannot extend it.</summary>
+    [Fact]
+    public async Task KnownBrowserLocksOnlyItselfForFifteenMinutes()
+    {
+        using var uow = new InMemoryUnitOfWork();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hasher = new SpyPasswordHasher();
+        var store = new InMemoryIdentityStore();
+        var owner = new Account { Id = Guid.NewGuid(), Email = "owner@pumo.vn", PasswordHash = hasher.Hash("Owner!2026") };
+        store.Accounts.Add(owner);
+        var sessions = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        var device = Assert.Single(store.KnownDevices);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "work"));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(device.LockoutUntil);
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+        }
+
+        var until = clock.GetUtcNow().AddMinutes(15);
+        Assert.Equal(5, device.FailedLoginAttempts);
+        Assert.Equal(until, device.LockoutUntil);
+        Assert.Equal(0, owner.FailedLoginAttempts);
+        Assert.Null(owner.LockoutUntil);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "work"));
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false));
+
+        clock.Advance(TimeSpan.FromMinutes(14));
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+        Assert.Equal(until, device.LockoutUntil);
+        var error = await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.Equal("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.", error.Message);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.Equal(0, device.FailedLoginAttempts);
+        Assert.Null(device.LockoutUntil);
+    }
+
+    /// <summary>OTP recovery clears all of the owner's counters while preserving another account's failures.</summary>
+    [Fact]
+    public async Task PasswordResetClearsAccountAndKnownDevicesOnlyForRecoveringUser()
+    {
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var store = new InMemoryIdentityStore();
+        var notifications = new RecordingNotificationPublisher();
+        var sessions = new SessionService(uow, store, TimeProvider.System, notifications, hasher);
+        var verification = new VerificationService(uow, store, TimeProvider.System, notifications, hasher, sessions);
+        var owner = new Account { Id = Guid.NewGuid(), Email = "owner@pumo.vn", PasswordHash = hasher.Hash("Owner!2026") };
+        var other = new Account { Id = Guid.NewGuid(), Email = "other@pumo.vn", PasswordHash = hasher.Hash("Other!2026") };
+        store.Accounts.AddRange([owner, other]);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "work"));
+        Assert.NotNull(await sessions.LoginAsync(other.Email, "Other!2026", false, deviceId: "home"));
+        Assert.Null(await sessions.LoginAsync(other.Email, "Wrong!2026", false, deviceId: "home"));
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "work"));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false));
+        }
+
+        Assert.NotNull(owner.LockoutUntil);
+        Assert.Contains(store.KnownDevices, x => x.AccountId == owner.Id && x.LockoutUntil != null);
+        var challenge = await verification.RequestCodeAsync(owner.Email, null, null, reset: true);
+        await verification.ConfirmCodeAsync(owner.Email, challenge!.Code, "Recovered!2026", reset: true);
+        Assert.Equal(0, owner.FailedLoginAttempts);
+        Assert.Null(owner.LockoutUntil);
+        Assert.All(store.KnownDevices.Where(x => x.AccountId == owner.Id), device =>
+        {
+            Assert.Equal(0, device.FailedLoginAttempts);
+            Assert.Null(device.LockoutUntil);
+        });
+        Assert.Equal(1, store.KnownDevices.Single(x => x.AccountId == other.Id).FailedLoginAttempts);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Recovered!2026", false, deviceId: "home"));
+    }
+
     /// <summary>Verifies SessionService lists active caller sessions with IsCurrent flags and supports single or all-device revocation.</summary>
     [Fact]
     public async Task SessionServiceListsActiveSessionsAndRevokesSingleOrAllDevices()
@@ -879,6 +1035,239 @@ public sealed class SecurityHardeningTests
 
         Assert.Equal(1, await service.RevokeAsync(account.Id, null));
         Assert.Empty(await service.ListActiveAsync(account.Id, second.Id));
+    }
+
+    private sealed class RegistrationMail(InMemoryIdentityStore store, InMemoryUnitOfWork uow) : IEmailSender
+    {
+        /// <inheritdoc />
+        public bool IsConfigured => true;
+
+        /// <summary>Simulates a transport failure before accepting an email.</summary>
+        public bool Fail { get; set; }
+
+        /// <summary>Records messages accepted by the transport.</summary>
+        public List<(string Recipient, string Subject, string Body)> Sent { get; } = [];
+
+        /// <inheritdoc />
+        public Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct)
+        {
+            Assert.Equal(0, uow.ActiveTransactions);
+            Assert.Equal(0, uow.ActiveLocks);
+            Assert.True(store.Challenges.Last(x => x.Email == recipient).DeliveryPending);
+            if (Fail) throw new HttpRequestException("Unavailable");
+            Sent.Add((recipient, subject, message));
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Real and decoy registration have identical HTTP responses and delivery lifecycles.</summary>
+    [Fact]
+    public async Task RegistrationDoesNotDiscloseExistingEmail()
+    {
+        const string existing = "existing@example.com";
+        const string fresh = "fresh@example.com";
+        var store = new InMemoryIdentityStore();
+        store.Accounts.Add(Account.CreateModerator(Guid.NewGuid(), existing, "Mod", "original"));
+        using var uow = new InMemoryUnitOfWork();
+        var mail = new RegistrationMail(store, uow);
+        var hasher = new SpyPasswordHasher();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("ConnectionStrings:Pumo", "Host=127.0.0.1;Database=unused;Username=unused;Password=unused");
+            builder.UseSetting("Identity:SigningKey", new string('k', 32));
+            builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostedService>();
+                services.Replace(ServiceDescriptor.Singleton<IUnitOfWork>(uow));
+                services.Replace(ServiceDescriptor.Singleton<IIdentityStore>(store));
+                services.Replace(ServiceDescriptor.Singleton<IPasswordHasherPort>(hasher));
+                services.Replace(ServiceDescriptor.Singleton<IEmailSender>(mail));
+            });
+        });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Pumo-Device", "browser-a");
+
+        async Task<string> CompareAsync(string step, HttpStatusCode expected, string? code = null)
+        {
+            async Task<string> PostAsync(string email)
+            {
+                using var response = await client.PostAsJsonAsync($"/api/v1/identity/registration/{step}",
+                    new { email, name = "Owner", password = "PumoTest!2026", code });
+                Assert.Equal(expected, response.StatusCode);
+                return await response.Content.ReadAsStringAsync();
+            }
+
+            static string WithoutTraceId(string body)
+            {
+                if (body.Length == 0 || JsonNode.Parse(body) is not JsonObject obj)
+                    return body;
+
+                obj.Remove("traceId");
+                return obj.ToJsonString();
+            }
+
+            var body = await PostAsync(fresh);
+            Assert.Equal(WithoutTraceId(body), WithoutTraceId(await PostAsync(existing)));
+            return body;
+        }
+
+        mail.Fail = true;
+        await CompareAsync("request", HttpStatusCode.ServiceUnavailable);
+        Assert.Empty(store.Challenges);
+        mail.Fail = false;
+        var before = hasher.HashCalls;
+        Assert.Empty(await CompareAsync("request", HttpStatusCode.NoContent));
+        Assert.Equal(4, hasher.HashCalls - before);
+        var real = Assert.Single(store.Challenges, x => x.Email == fresh);
+        var decoy = Assert.Single(store.Challenges, x => x.Email == existing);
+        Assert.All(store.Challenges, x =>
+        {
+            Assert.False(x.DeliveryPending);
+            Assert.Equal(64, x.ClientKeyHash?.Length);
+            Assert.Equal(64, x.DeviceHash?.Length);
+        });
+        Assert.NotEqual(real.ClientKeyHash, decoy.ClientKeyHash);
+        Assert.NotEqual(real.DeviceHash, decoy.DeviceHash);
+        Assert.Null(decoy.PendingName);
+        Assert.Null(decoy.PendingPasswordHash);
+        var warning = Assert.Single(mail.Sent, x => x.Recipient == existing);
+        Assert.Equal("Pumo – Có người đăng ký bằng email của bạn", warning.Subject);
+        Assert.Equal("""
+            Email này đã có tài khoản Pumo, nên không có tài khoản mới nào được tạo.
+
+            Nếu là bạn, hãy đăng nhập bằng mật khẩu hoặc Google. Nếu quên mật khẩu, chọn "Quên mật khẩu" ở trang đăng nhập.
+
+            Nếu không phải bạn, bạn có thể bỏ qua thư này. Tài khoản của bạn không bị thay đổi.
+            """, warning.Body, ignoreLineEndingDifferences: true);
+        var code = real.CodeHash["hashed:".Length..];
+        Assert.Contains(code, Assert.Single(mail.Sent, x => x.Recipient == fresh).Body);
+        var limited = await CompareAsync("request", HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("Bạn vừa yêu cầu gửi email cho địa chỉ này. Hãy kiểm tra hộp thư hoặc thử lại sau 15 phút.",
+            JsonDocument.Parse(limited).RootElement.GetProperty("detail").GetString());
+        Assert.Equal(2, mail.Sent.Count);
+        var invalid = await CompareAsync("confirm", HttpStatusCode.UnprocessableEntity, code == "000000" ? "111111" : "000000");
+        Assert.Equal("Mã xác thực sai hoặc hết hạn.", JsonDocument.Parse(invalid).RootElement.GetProperty("detail").GetString());
+        Assert.All(store.Challenges, x => Assert.Equal(1, x.Attempts));
+        Assert.Equal("original", Assert.Single(store.Accounts).PasswordHash);
+    }
+
+    /// <summary>Locked accounts get only a warning and even an exact decoy code fails generically.</summary>
+    [Fact]
+    public async Task LockedAccountRegistrationNeverIssuesAnOtp()
+    {
+        var account = new Account { Id = Guid.NewGuid(), Email = "locked@example.com", Name = "Locked" };
+        account.SetLock(true);
+        var store = new InMemoryIdentityStore();
+        store.Accounts.Add(account);
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var notifications = new RecordingNotificationPublisher();
+        var verification = new VerificationService(uow, store, TimeProvider.System, notifications, hasher,
+            new SessionService(uow, store, TimeProvider.System, notifications, hasher));
+        string? warned = null;
+        Assert.Null(await verification.RequestCodeAsync(account.Email, "Owner", "OtherPass!2026", false,
+            deliver: (_, _) => throw new InvalidOperationException("Unexpected OTP"),
+            deliverWarning: (email, _) =>
+            {
+                warned = email;
+                return Task.CompletedTask;
+            }));
+        Assert.Equal(account.Email, warned);
+        var decoy = Assert.Single(store.Challenges);
+        var error = await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync(account.Email, decoy.CodeHash["hashed:".Length..], null, false));
+        Assert.Equal("Mã xác thực sai hoặc hết hạn.", error.Message);
+        Assert.True(account.Locked);
+    }
+
+    /// <summary>Per-client cooldowns and the rolling daily cap apply to stored real and decoy registrations only.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RegistrationQuotasAreIndependentOfRecovery(bool existing)
+    {
+        const string email = "quota@example.com";
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var store = new InMemoryIdentityStore();
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var notifications = new RecordingNotificationPublisher();
+        var verification = new VerificationService(uow, store, clock, notifications, hasher,
+            new SessionService(uow, store, clock, notifications, hasher));
+        if (existing)
+        {
+            store.Accounts.Add(new Account { Id = Guid.NewGuid(), Email = email, Name = "Owner" });
+        }
+
+        Task<VerificationCode?> RequestAsync(string? key) =>
+            verification.RequestCodeAsync(email, "Owner", "PumoTest!2026", false, clientKey: key);
+
+        Assert.Equal(existing, await RequestAsync(null) is null);
+        var cooldown = await Assert.ThrowsAsync<IdentityRuleException>(() => RequestAsync(null));
+        if (existing)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.NotNull(await verification.RequestCodeAsync(email, null, null, true, deviceId: "ignored"));
+            }
+            Assert.Null(await verification.RequestCodeAsync(email, null, null, true));
+            Assert.All(store.Challenges.Where(x => x.Purpose == "reset"), x => Assert.Null(x.DeviceHash));
+        }
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        for (var i = 1; i < 10; i++)
+        {
+            Assert.Equal(existing, await RequestAsync($"client-{i}") is null);
+        }
+        clock.Advance(TimeSpan.FromHours(24) - TimeSpan.FromMinutes(1) - TimeSpan.FromSeconds(1));
+        var daily = await Assert.ThrowsAsync<IdentityRuleException>(() => RequestAsync("new-client"));
+        Assert.Equal(cooldown.Message, daily.Message);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(existing, await RequestAsync("new-client") is null);
+        Assert.Equal(11, store.Challenges.Count(x => x.Purpose == "register"));
+    }
+
+    /// <summary>Only the requesting browser can use a registration code, including clients without a device header.</summary>
+    [Theory]
+    [InlineData("owner", "stranger")]
+    [InlineData(null, "stranger")]
+    [InlineData("owner", null)]
+    public async Task RegistrationKeepsEachBrowsersCredentialsSeparate(string? owner, string? stranger)
+    {
+        const string email = "owner@example.com";
+        var store = new InMemoryIdentityStore();
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var notifications = new RecordingNotificationPublisher();
+        var verification = new VerificationService(uow, store, TimeProvider.System, notifications, hasher,
+            new SessionService(uow, store, TimeProvider.System, notifications, hasher));
+        var first = await verification.RequestCodeAsync(email, "Owner", "OwnerPass!2026", false,
+            deliver: (_, _) => Task.CompletedTask, clientKey: "one", deviceId: owner);
+        Assert.NotNull(first);
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync(email, first.Code, null, false, deviceId: stranger));
+        Assert.Equal(0, Assert.Single(store.Challenges).Attempts);
+        var second = await verification.RequestCodeAsync(email, "Other", "OtherPass!2026", false,
+            deliver: (_, _) => Task.CompletedTask, clientKey: "two", deviceId: stranger);
+        Assert.NotNull(second);
+        Assert.All(store.Challenges, x => Assert.False(x.Consumed));
+        // Make the negative assertion deterministic even if the random six-digit strings coincide.
+        var foreignCode = second.Code == first.Code ? (first.Code == "000000" ? "111111" : "000000") : second.Code;
+        store.Challenges[1].CodeHash = hasher.Hash(foreignCode);
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync(email, foreignCode, null, false, deviceId: owner));
+        Assert.Equal(0, store.Challenges[1].Attempts);
+        var account = await verification.ConfirmCodeAsync(email, first.Code, null, false, deviceId: owner);
+        Assert.Equal("Owner", account.Name);
+        Assert.True(hasher.Verify(Assert.Single(store.Accounts).PasswordHash, "OwnerPass!2026"));
+        Assert.All(store.Challenges, x =>
+        {
+            Assert.True(x.Consumed);
+            Assert.Null(x.PendingName);
+            Assert.Null(x.PendingPasswordHash);
+        });
     }
 
     /// <summary>Verifies OTP email delivery executes outside DB transactions and cleans up unsent challenges on failure.</summary>
@@ -963,6 +1352,13 @@ public sealed class SecurityHardeningTests
 
         Assert.False(mod.IsLockedOutAt(clock.GetUtcNow()));
         Assert.NotNull(await sessions.LoginAsync("mod@pumo.vn", "ModPass!2026", moderator: true));
+        Assert.NotNull(await sessions.LoginAsync(mod.Email, "ModPass!2026", true, deviceId: "admin"));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await sessions.LoginAsync(mod.Email, "WrongModPass!2026", true, deviceId: "admin"));
+        }
+        Assert.Equal(0, Assert.Single(store.KnownDevices).FailedLoginAttempts);
+        Assert.NotNull(await sessions.LoginAsync(mod.Email, "ModPass!2026", true, deviceId: "admin"));
 
         // Public password-reset OTP flow silently ignores Moderator and moderator-locked accounts.
         Assert.Null(await verification.RequestCodeAsync("mod@pumo.vn", null, null, reset: true));
@@ -1754,6 +2150,10 @@ public sealed class SecurityHardeningTests
     private sealed class NoOpOtpEmailSender : IOtpEmailSender
     {
         public bool IsConfigured => true;
+        /// <inheritdoc />
+        public Task SendRegistrationWarningAsync(string email, CancellationToken ct = default) =>
+            Task.CompletedTask;
+
         public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

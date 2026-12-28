@@ -36,6 +36,8 @@ public sealed class IdentityDbContext(
         model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
         model.Entity<Session>().Property(x => x.DeviceLabel).HasMaxLength(120);
         model.Entity<Otp>().ToTable("otp_challenges").HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
+        model.Entity<Otp>().Property(x => x.ClientKeyHash).HasMaxLength(64);
+        model.Entity<Otp>().Property(x => x.DeviceHash).HasMaxLength(64);
         model.Entity<ModAction>().ToTable("mod_actions");
         model.Entity<ModAction>().HasIndex(x => x.CreatedAt);
         model.Entity<AccountAvatar>().ToTable("account_avatars").HasKey(x => x.AccountId);
@@ -163,20 +165,29 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         return Task.CompletedTask;
     }
 
-    public Task<int> CountChallengesSinceAsync(string email, DateTimeOffset since, CancellationToken ct) =>
-        db.Challenges.CountAsync(x => x.Email == email && x.CreatedAt > since, ct);
+    /// <inheritdoc />
+    public Task<int> CountChallengesSinceAsync(string email, string purpose, DateTimeOffset since, CancellationToken ct) =>
+        db.Challenges.CountAsync(x => x.Email == email && x.Purpose == purpose && x.CreatedAt > since, ct);
 
-    public Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct) =>
+    /// <inheritdoc />
+    public Task<bool> HasRecentRegistrationAsync(string email, string? clientKeyHash, DateTimeOffset since, CancellationToken ct) =>
+        db.Challenges.AnyAsync(x => x.Email == email && x.Purpose == "register"
+            && x.ClientKeyHash == clientKeyHash && x.CreatedAt > since, ct);
+
+    /// <inheritdoc />
+    public Task InvalidateActiveChallengesAsync(string email, string purpose, string? deviceHash, bool allDevices, CancellationToken ct) =>
         db.Challenges
-            .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
+            .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed
+                && (allDevices || x.DeviceHash == deviceHash))
             .ExecuteUpdateAsync(u => u
                 .SetProperty(x => x.Consumed, true)
                 .SetProperty(x => x.PendingPasswordHash, (string?)null)
                 .SetProperty(x => x.PendingName, (string?)null), ct);
 
-    public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct) =>
+    /// <inheritdoc />
+    public Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, string? deviceHash, CancellationToken ct) =>
         db.Challenges
-            .Where(x => x.Email == email && x.Purpose == purpose && !x.Consumed)
+            .Where(x => x.Email == email && x.Purpose == purpose && x.DeviceHash == deviceHash && !x.Consumed)
             .Where(x => !x.DeliveryPending)
             .OrderByDescending(x => x.CreatedAt)
             .FirstOrDefaultAsync(ct);
@@ -192,6 +203,7 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
         await db.Challenges
             .Where(x => x.Email == current.Email
                 && x.Purpose == current.Purpose
+                && x.DeviceHash == current.DeviceHash
                 && x.Id != current.Id
                 && !x.Consumed
                 && (!x.DeliveryPending || x.CreatedAt <= current.CreatedAt))
@@ -218,6 +230,18 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
 
     public Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct) =>
         db.KnownDevices.AnyAsync(x => x.AccountId == accountId, ct);
+
+    /// <inheritdoc />
+    public async Task ClearDeviceLoginFailuresAsync(Guid accountId, CancellationToken ct)
+    {
+        var devices = await db.KnownDevices
+            .Where(x => x.AccountId == accountId && x.FailedLoginAttempts > 0)
+            .ToListAsync(ct);
+        foreach (var device in devices)
+        {
+            device.ClearLoginFailures();
+        }
+    }
 
     public Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct)
     {
@@ -458,6 +482,10 @@ public static class IdentityModule
 internal sealed class UnconfiguredOtpEmailSender : IOtpEmailSender
 {
     public bool IsConfigured => false;
+
+    /// <inheritdoc />
+    public Task SendRegistrationWarningAsync(string email, CancellationToken ct = default) =>
+        throw new OtpDeliveryException("OTP email transport is not configured.");
 
     public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default) =>
         throw new OtpDeliveryException("OTP email transport is not configured.");

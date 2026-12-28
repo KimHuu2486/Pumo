@@ -23,6 +23,10 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
         public bool IsConfigured => true;
         public string LastCode { get; private set; } = "";
 
+        /// <inheritdoc />
+        public Task SendRegistrationWarningAsync(string email, CancellationToken ct = default) =>
+            Task.CompletedTask;
+
         public Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default)
         {
             LastCode = issued.Code;
@@ -121,9 +125,9 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
         }
     }
 
-    /// <summary>Verifies the 15-minute sliding window over HTTP allows 3 OTP requests, blocks the 4th, and frees a slot when the oldest leaves the window.</summary>
+    /// <summary>Verifies the 15-minute sliding window over HTTP allows one registration, blocks repeats, and frees a slot when the oldest leaves the window.</summary>
     [PostgresFact]
-    public async Task OtpRequests_SlidingFifteenMinuteWindow_AllowsThreeThenFreesSlot()
+    public async Task OtpRequests_SlidingFifteenMinuteWindow_AllowsOneThenFreesSlot()
     {
         const string email = "otp-window@example.com";
         var clock = new FakeTimeProvider(Start);
@@ -140,15 +144,15 @@ public sealed class SessionExpiryBoundaryTests : LedgerPlanningApiWorkflowTests
             if (expected == HttpStatusCode.UnprocessableEntity)
             {
                 var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
-                Assert.Equal("Đã đạt giới hạn gửi mã xác thực.", problem.GetProperty("detail").GetString());
+                Assert.Equal("Bạn vừa yêu cầu gửi email cho địa chỉ này. Hãy kiểm tra hộp thư hoặc thử lại sau 15 phút.", problem.GetProperty("detail").GetString());
             }
         }
 
         await AssertOtpRequestAsync(HttpStatusCode.NoContent);
         clock.Advance(TimeSpan.FromMinutes(1));
-        await AssertOtpRequestAsync(HttpStatusCode.NoContent);
+        await AssertOtpRequestAsync(HttpStatusCode.UnprocessableEntity);
         clock.Advance(TimeSpan.FromMinutes(1));
-        await AssertOtpRequestAsync(HttpStatusCode.NoContent);
+        await AssertOtpRequestAsync(HttpStatusCode.UnprocessableEntity);
         clock.Advance(TimeSpan.FromMinutes(1));
         await AssertOtpRequestAsync(HttpStatusCode.UnprocessableEntity);
 

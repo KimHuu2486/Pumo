@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { FormEvent, JSX, ReactNode } from 'react';
 import { Field } from '../../components/FormField';
 interface OtpFormProps {
+  purpose: 'register' | 'reset';
   pending: boolean;
   onVerify: (code: string) => Promise<void>;
   onResend: () => Promise<void>;
@@ -11,6 +12,7 @@ interface OtpFormProps {
 }
 /** Render OTP verification without exposing the deterministic integration code. @param props Form callbacks, pending state and optional password fields. @returns Verification form. */
 export function OtpForm({
+  purpose,
   pending,
   onVerify,
   onResend,
@@ -26,8 +28,9 @@ export function OtpForm({
   return (
     <form className="phase2-form" onSubmit={submit}>
       <p>
-        Mã xác minh có hiệu lực 5 phút. Bạn có tối đa 3 lần thử và 3 lần gửi
-        trong 15 phút.
+        {purpose === 'register'
+          ? 'Mã xác minh có hiệu lực 5 phút. Bạn có tối đa 3 lần thử và có thể yêu cầu gửi lại sau 15 phút.'
+          : 'Mã xác minh có hiệu lực 5 phút. Bạn có tối đa 3 lần thử và 3 lần gửi trong 15 phút.'}
       </p>
       <Field id="verification-code" label="Mã xác minh">
         <input

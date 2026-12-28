@@ -43,35 +43,25 @@ public static class AccountRoleCodes
         FromCode(code) ?? throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown account role.");
 }
 
-/// <summary>Aggregate root representing a registered Pumo user or moderator account.</summary>
-public sealed class Account
+/// <summary>Temporary password lockout shared by an account and its individual known devices.</summary>
+public abstract class LoginLockout
 {
+    /// <summary>Consecutive failures required to start a lockout.</summary>
     public const int MaxFailedLoginAttempts = 5;
+    /// <summary>How long a temporary lockout lasts.</summary>
     public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
-    public Guid Id { get; set; }
-    public string Email { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string? GoogleSubject { get; set; }
-    public string PasswordHash { get; set; } = "";
-    public AccountRole Role { get; private set; } = AccountRole.User;
-    public bool Locked { get; private set; }
+    /// <summary>Consecutive wrong passwords for this account or device.</summary>
     public int FailedLoginAttempts { get; private set; }
+    /// <summary>End of the last temporary lockout, if any.</summary>
     public DateTimeOffset? LockoutUntil { get; private set; }
 
     /// <summary>Returns whether temporary brute-force lockout is active at the supplied timestamp.</summary>
     public bool IsLockedOutAt(DateTimeOffset now) => LockoutUntil.HasValue && LockoutUntil.Value > now;
 
     /// <summary>Records one failed password attempt and activates temporary lockout after reaching the threshold.</summary>
-    public bool RecordFailedLogin(DateTimeOffset now)
+    public virtual bool RecordFailedLogin(DateTimeOffset now)
     {
-        // Moderators are protected by strict auth IP rate-limiting and cannot be unlocked via SetLock;
-        // exempt them from unauthenticated password-guess lockout DoS.
-        if (Role == AccountRole.Mod)
-        {
-            return false;
-        }
-
         if (IsLockedOutAt(now))
         {
             return false;
@@ -79,8 +69,7 @@ public sealed class Account
 
         if (LockoutUntil.HasValue && LockoutUntil.Value <= now)
         {
-            FailedLoginAttempts = 0;
-            LockoutUntil = null;
+            ClearLoginFailures();
         }
 
         FailedLoginAttempts++;
@@ -99,6 +88,22 @@ public sealed class Account
         FailedLoginAttempts = 0;
         LockoutUntil = null;
     }
+}
+
+/// <summary>Aggregate root representing a registered Pumo user or moderator account.</summary>
+public sealed class Account : LoginLockout
+{
+    public Guid Id { get; set; }
+    public string Email { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? GoogleSubject { get; set; }
+    public string PasswordHash { get; set; } = "";
+    public AccountRole Role { get; private set; } = AccountRole.User;
+    public bool Locked { get; private set; }
+
+    /// <summary>Moderators rely on IP rate limiting and cannot be locked out by password guesses.</summary>
+    public override bool RecordFailedLogin(DateTimeOffset now) =>
+        Role != AccountRole.Mod && base.RecordFailedLogin(now);
 
     /// <summary>Creates an active Moderator account aggregate.</summary>
     public static Account CreateModerator(Guid id, string email, string name, string passwordHash) =>
@@ -151,6 +156,10 @@ public sealed class Otp
     public Guid Id { get; set; }
     public string Email { get; set; } = "";
     public string Purpose { get; set; } = "";
+    /// <summary>Email-scoped hash of the registration request's client IP partition.</summary>
+    public string? ClientKeyHash { get; set; }
+    /// <summary>Email-scoped browser binding, absent for recovery and legacy clients.</summary>
+    public string? DeviceHash { get; set; }
     public string CodeHash { get; set; } = "";
     public string? PendingPasswordHash { get; set; }
     public string? PendingName { get; set; }
@@ -181,7 +190,7 @@ public sealed class Otp
 }
 
 /// <summary>Hashed browser/device fingerprint used to detect sign-ins from unrecognized browsers.</summary>
-public sealed class KnownDevice
+public sealed class KnownDevice : LoginLockout
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }

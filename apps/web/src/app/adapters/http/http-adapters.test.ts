@@ -679,7 +679,7 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
     expect(withoutStamp.avatarUpdatedAt).toBeNull();
   });
 
-  it('attaches and persists X-Pumo-Device for /api/v1 login and google endpoints only', /** Verifies X-Pumo-Device request attachment and response persistence across prefixed sign-in endpoints. @returns Promise settling after header assertions pass. */ async () => {
+  it('binds registration to the device and only persists sign-in responses', /** Verifies X-Pumo-Device request attachment and response persistence across prefixed sign-in endpoints. @returns Promise settling after header assertions pass. */ async () => {
     const storage = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem:
@@ -750,6 +750,14 @@ describe('HTTP adapters and api-client error handling', /** Groups contract test
 
     await api('/api/v1/identity/profile', 'jwt-1', 'GET');
     expect(capturedHeaders[2]?.['X-Pumo-Device']).toBeUndefined();
+
+    await api('/api/v1/identity/registration/request', '', 'POST');
+    await api('/api/v1/identity/registration/confirm', '', 'POST');
+    await api('/api/v1/identity/password/reset/request', '', 'POST');
+    expect(capturedHeaders[3]?.['X-Pumo-Device']).toBe(serverDeviceId);
+    expect(capturedHeaders[4]?.['X-Pumo-Device']).toBe(serverDeviceId);
+    expect(capturedHeaders[5]?.['X-Pumo-Device']).toBeUndefined();
+    expect(storage.get('pumo.device.id')).toBe(serverDeviceId);
   });
 
   // BUG-07 (#118), TC-053: preserve the owner-confirmed balance across both HTTP contracts.

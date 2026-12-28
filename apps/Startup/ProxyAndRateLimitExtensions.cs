@@ -1,10 +1,10 @@
 // Purpose: Configure trusted reverse-proxy forwarded headers and per-client/per-user rate limiting policies.
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using static Pumo.BuildingBlocks.Web.ClientIpPartition;
 
 namespace Pumo.Api.Startup;
 
@@ -316,27 +316,5 @@ public static class ProxyAndRateLimitExtensions
                 }
             }
         }
-    }
-
-    private static string ResolveClientIpPartitionKey(HttpContext context)
-    {
-        var remoteIp = context.Connection.RemoteIpAddress;
-        if (remoteIp is { IsIPv4MappedToIPv6: true })
-        {
-            remoteIp = remoteIp.MapToIPv4();
-        }
-
-        if (remoteIp is null)
-        {
-            return "unknown";
-        }
-
-        if (remoteIp.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            var bytes = remoteIp.GetAddressBytes();
-            return $"v6:{Convert.ToHexString(bytes.AsSpan(0, 6))}";
-        }
-
-        return remoteIp.ToString();
     }
 }
