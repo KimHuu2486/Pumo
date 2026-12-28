@@ -19,7 +19,7 @@ Danh sách bảng theo schema:
 | --------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `identity`      | `accounts`                 | Lưu tài khoản người dùng (`User`) và kiểm duyệt viên (`Mod`) của Pumo.                                            |
 | `identity`      | `sessions`                 | Lưu phiên đăng nhập kèm nhãn thiết bị và thời điểm tạo để liệt kê, thu hồi từng thiết bị hoặc toàn bộ phiên.      |
-| `identity`      | `known_devices`            | Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới.                                     |
+| `identity`      | `known_devices`            | Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo thiết bị mới và đếm riêng số lần nhập sai mật khẩu.            |
 | `identity`      | `otp_challenges`           | Lưu mã OTP xác minh khi đăng ký tài khoản hoặc đặt lại mật khẩu.                                                  |
 | `identity`      | `mod_actions`              | Nhật ký bất biến các lần kiểm duyệt viên khóa hoặc mở khóa tài khoản người dùng.                                  |
 | `ledger`        | `source_wallets`           | Lưu ví nguồn, nơi giữ tiền thật: ví thủ công hoặc tài khoản ngân hàng, ví điện tử đã liên kết.                    |
@@ -87,32 +87,36 @@ Quy ước chung cho mọi bảng:
 
 #### Bảng known_devices
 
-`identity.known_devices` — Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới.
+`identity.known_devices` — Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới và đếm riêng số lần nhập sai mật khẩu.
 
-| STT | Tên thuộc tính | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                       | Diễn giải                           |
-| --- | -------------- | ------------- | ---- | -------------------------------------------------------------------------- | ----------------------------------- |
-| 1   | `Id`           | `uuid`        | PK   | Not Null                                                                   | Mã bản ghi thiết bị.                |
-| 2   | `AccountId`    | `uuid`        | FK   | Not Null; FK → `accounts.Id` (Cascade); Unique (`AccountId`, `DeviceHash`) | Tài khoản đã đăng nhập từ thiết bị. |
-| 3   | `DeviceHash`   | `varchar(64)` |      | Not Null; Tối đa 64 ký tự                                                  | Dấu vân tay trình duyệt đã băm.     |
-| 4   | `FirstSeenAt`  | `timestamptz` |      | Not Null                                                                   | Lần đầu thấy thiết bị.              |
-| 5   | `LastSeenAt`   | `timestamptz` |      | Not Null                                                                   | Lần gần nhất thấy thiết bị.         |
+| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                       | Diễn giải                                                                                 |
+| --- | --------------------- | ------------- | ---- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 1   | `Id`                  | `uuid`        | PK   | Not Null                                                                   | Mã bản ghi thiết bị.                                                                      |
+| 2   | `AccountId`           | `uuid`        | FK   | Not Null; FK → `accounts.Id` (Cascade); Unique (`AccountId`, `DeviceHash`) | Tài khoản đã đăng nhập từ thiết bị.                                                       |
+| 3   | `DeviceHash`          | `varchar(64)` |      | Not Null; Tối đa 64 ký tự                                                  | Dấu vân tay trình duyệt đã băm.                                                           |
+| 4   | `FirstSeenAt`         | `timestamptz` |      | Not Null                                                                   | Lần đầu thấy thiết bị.                                                                    |
+| 5   | `LastSeenAt`          | `timestamptz` |      | Not Null                                                                   | Lần gần nhất thấy thiết bị.                                                               |
+| 6   | `FailedLoginAttempts` | `integer`     |      | Not Null; mặc định `0`                                                     | Số lần nhập sai mật khẩu liên tiếp trên thiết bị; đạt 5 lần sẽ khóa tạm thiết bị 15 phút. |
+| 7   | `LockoutUntil`        | `timestamptz` |      | Nullable                                                                   | Thời điểm hết khóa tạm của thiết bị; Null nếu không bị khóa.                              |
 
 #### Bảng otp_challenges
 
 `identity.otp_challenges` — Lưu mã OTP xác minh khi đăng ký tài khoản hoặc đặt lại mật khẩu.
 
-| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                         | Diễn giải                                                           |
-| --- | --------------------- | ------------- | ---- | ------------------------------------------------------------ | ------------------------------------------------------------------- |
-| 1   | `Id`                  | `uuid`        | PK   | Not Null                                                     | Mã thử thách OTP.                                                   |
-| 2   | `Email`               | `text`        |      | Not Null; Chỉ mục (`Email`, `Purpose`, `CreatedAt`)          | Email nhận mã.                                                      |
-| 3   | `Purpose`             | `text`        |      | Not Null; `register` hoặc `reset` (kiểm tra ở tầng ứng dụng) | Mục đích của mã: đăng ký tài khoản hoặc đặt lại mật khẩu.           |
-| 4   | `CodeHash`            | `text`        |      | Not Null                                                     | Mã OTP 6 chữ số đã băm.                                             |
-| 5   | `PendingPasswordHash` | `text`        |      | Nullable                                                     | Mật khẩu đã băm chờ áp dụng sau khi xác minh; xóa khi mã được dùng. |
-| 6   | `PendingName`         | `text`        |      | Nullable                                                     | Họ tên chờ tạo tài khoản khi đăng ký.                               |
-| 7   | `CreatedAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm phát hành mã.                                             |
-| 8   | `ExpiresAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm mã hết hiệu lực, 5 phút sau khi phát hành.                |
-| 9   | `Attempts`            | `integer`     |      | Not Null                                                     | Số lần nhập sai mã.                                                 |
-| 10  | `Consumed`            | `boolean`     |      | Not Null                                                     | True khi mã đã dùng hoặc đã nhập sai 3 lần.                         |
+| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                         | Diễn giải                                                                                                   |
+| --- | --------------------- | ------------- | ---- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| 1   | `Id`                  | `uuid`        | PK   | Not Null                                                     | Mã thử thách OTP.                                                                                           |
+| 2   | `Email`               | `text`        |      | Not Null; Chỉ mục (`Email`, `Purpose`, `CreatedAt`)          | Email nhận mã.                                                                                              |
+| 3   | `Purpose`             | `text`        |      | Not Null; `register` hoặc `reset` (kiểm tra ở tầng ứng dụng) | Mục đích của mã: đăng ký tài khoản hoặc đặt lại mật khẩu.                                                   |
+| 4   | `CodeHash`            | `text`        |      | Not Null                                                     | Mã OTP 6 chữ số đã băm.                                                                                     |
+| 5   | `PendingPasswordHash` | `text`        |      | Nullable                                                     | Mật khẩu đã băm chờ áp dụng sau khi xác minh; xóa khi mã được dùng.                                         |
+| 6   | `PendingName`         | `text`        |      | Nullable                                                     | Họ tên chờ tạo tài khoản khi đăng ký.                                                                       |
+| 7   | `CreatedAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm phát hành mã.                                                                                     |
+| 8   | `ExpiresAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm mã hết hiệu lực, 5 phút sau khi phát hành.                                                        |
+| 9   | `Attempts`            | `integer`     |      | Not Null                                                     | Số lần nhập sai mã.                                                                                         |
+| 10  | `Consumed`            | `boolean`     |      | Not Null                                                     | True khi mã đã dùng hoặc đã nhập sai 3 lần.                                                                 |
+| 11  | `ClientKeyHash`       | `varchar(64)` |      | Nullable                                                     | Bản băm của email và nhóm địa chỉ IP yêu cầu đăng ký, dùng để giới hạn tần suất; Null với đặt lại mật khẩu. |
+| 12  | `DeviceHash`          | `varchar(64)` |      | Nullable                                                     | Bản băm của email và trình duyệt yêu cầu đăng ký; mã chỉ dùng được trên trình duyệt này.                    |
 
 #### Bảng mod_actions
 

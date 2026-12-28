@@ -10,9 +10,10 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
   - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
   - Phiên đăng nhập của User hết hạn sau 30 ngày, phiên của Mod hết hạn sau 1 ngày.
-  - Khi tài khoản User nhập sai mật khẩu 5 lần liên tiếp, tài khoản bị tạm khóa đăng nhập trong 15 phút; trạng thái tạm khóa tự mở lại sau 15 phút hoặc ngay khi khôi phục mật khẩu thành công.
+  - Khi tài khoản User nhập sai mật khẩu 5 lần liên tiếp, tài khoản bị tạm khóa đăng nhập trong 15 phút; trạng thái tạm khóa tự mở lại sau 15 phút hoặc ngay khi khôi phục mật khẩu thành công. Trình duyệt từng đăng nhập vào tài khoản được đếm và tạm khóa riêng.
   - Mã OTP (xác nhận email khi đăng ký và đặt lại mật khẩu) có hiệu lực 5 phút, chỉ dùng một lần và bị vô hiệu sau lần nhập sai thứ ba.
-  - Mỗi email được gửi mã tối đa 3 lần trong 15 phút; khi đã có 3 lần gửi trong khoảng này, yêu cầu tiếp theo bị từ chối. Gửi mã mới làm mã cũ mất hiệu lực.
+  - Yêu cầu đăng ký được tối đa 1 lần trong 15 phút cho mỗi cặp địa chỉ IP và email, và tối đa 10 lần trong 24 giờ cho mỗi email. Đặt lại mật khẩu được gửi mã tối đa 3 lần trong 15 phút cho mỗi email và được đếm riêng với đăng ký. Mã mới làm mất hiệu lực mã cũ cùng mục đích; với đăng ký, chỉ áp dụng cho mã của cùng trình duyệt.
+  - Phản hồi đăng ký không cho biết email đã có tài khoản hay chưa.
   - Email đăng ký phải đúng định dạng (đúng một ký tự @, tối đa 254 ký tự), có tên miền nhận được thư (bản ghi MX) và không thuộc danh sách dịch vụ email tạm thời.
   - Tài khoản chỉ được tạo sau khi người đăng ký nhập đúng mã OTP gửi tới email, nhằm xác minh người đăng ký có quyền truy cập email đó; OTP không bảo đảm chặn hoàn toàn đăng ký tự động hoặc email tạm thời.
   - Hệ thống giới hạn tần suất gọi API để kiểm soát lưu lượng và chống spam.
