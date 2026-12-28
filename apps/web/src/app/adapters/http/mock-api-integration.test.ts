@@ -1274,6 +1274,42 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     expect((await login('PumoDemo!2026')).status).toBe(422);
   });
 
+  it('isolates a known browser from the shared login lockout', /** Checks device cookie and header recognition over HTTP. @returns Completion after both counters lock independently. */ async () => {
+    /** Attempts sign-in from one browser.
+     * @param password Candidate password.
+     * @param headers Optional device header or cookie.
+     * @returns Login response.
+     */
+    const login = (password: string, headers: Record<string, string> = {}) =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ email: 'kimhuu@example.com', password }),
+      });
+
+    const password = 'PumoDemo!2026';
+    const first = await login(password);
+    expect(first.status).toBe(200);
+    const device = first.headers.get('X-Pumo-Device')!;
+    const home = { Cookie: `pumo-device=${device}` };
+    for (let i = 0; i < 5; i++) {
+      expect((await login('WrongPassword!2026')).status).toBe(401);
+    }
+    expect((await login(password, home)).status).toBe(200);
+    expect((await login(password)).status).toBe(422);
+
+    await mockControl('/__mock/clock', 'POST', {
+      now: new Date(mockNowMs + 15 * 60_000).toISOString(),
+    });
+    for (let i = 0; i < 5; i++) {
+      expect((await login('WrongPassword!2026', home)).status).toBe(401);
+    }
+    expect((await login(password)).status).toBe(200);
+    expect((await login(password, { 'X-Pumo-Device': device })).status).toBe(
+      422,
+    );
+  });
+
   it('matches .NET for empty password, missing name, limit=0, dismissed alerts and unlock', /** Verifies mock parity over HTTP. @returns Promise settling after assertions. */ async () => {
     /** Sends one JSON request. @param path API path. @param method HTTP verb. @param body Payload. @param token Optional bearer token. @returns HTTP response. */
     const send = (

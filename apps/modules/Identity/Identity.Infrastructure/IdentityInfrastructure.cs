@@ -231,6 +231,18 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
     public Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct) =>
         db.KnownDevices.AnyAsync(x => x.AccountId == accountId, ct);
 
+    /// <inheritdoc />
+    public async Task ClearDeviceLoginFailuresAsync(Guid accountId, CancellationToken ct)
+    {
+        var devices = await db.KnownDevices
+            .Where(x => x.AccountId == accountId && x.FailedLoginAttempts > 0)
+            .ToListAsync(ct);
+        foreach (var device in devices)
+        {
+            device.ClearLoginFailures();
+        }
+    }
+
     public Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct)
     {
         db.KnownDevices.Add(device);

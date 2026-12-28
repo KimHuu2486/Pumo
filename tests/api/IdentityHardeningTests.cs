@@ -50,6 +50,63 @@ public sealed class IdentityHardeningTests : PostgresWorkflowTests
         Assert.Equal(lockedUntil, after);
     }
 
+    /// <summary>Device and account lockouts persist across requests and are both cleared by OTP recovery.</summary>
+    [PostgresFact]
+    public async Task DeviceLockoutPersistsIndependentlyUntilOtpRecovery()
+    {
+        const string email = "device-lock@example.com";
+        const string deviceId = "home";
+        Guid accountId;
+        await using (var setup = services.CreateAsyncScope())
+        {
+            var verification = setup.ServiceProvider.GetRequiredService<VerificationService>();
+            var registration = await verification.RequestCodeAsync(email, "Owner", Password, false);
+            accountId = (await verification.ConfirmCodeAsync(email, registration!.Code, null, false)).Id;
+            var sessions = setup.ServiceProvider.GetRequiredService<SessionService>();
+            Assert.NotNull(await sessions.LoginAsync(email, Password, false, deviceId: deviceId));
+        }
+
+        for (var i = 0; i < Account.MaxFailedLoginAttempts; i++)
+        {
+            await using var attempt = services.CreateAsyncScope();
+            var sessions = attempt.ServiceProvider.GetRequiredService<SessionService>();
+            Assert.Null(await sessions.LoginAsync(email, "Wrong!2026", false, deviceId: deviceId));
+        }
+
+        await using (var check = services.CreateAsyncScope())
+        {
+            var db = check.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var device = await db.KnownDevices.AsNoTracking().SingleAsync(x => x.AccountId == accountId);
+            Assert.Equal(5, device.FailedLoginAttempts);
+            Assert.NotNull(device.LockoutUntil);
+            Assert.Equal(0, (await db.Accounts.AsNoTracking().SingleAsync(x => x.Id == accountId)).FailedLoginAttempts);
+            var sessions = check.ServiceProvider.GetRequiredService<SessionService>();
+            await Assert.ThrowsAsync<IdentityRuleException>(() => sessions.LoginAsync(email, Password, false, deviceId: deviceId));
+            for (var i = 0; i < Account.MaxFailedLoginAttempts; i++)
+            {
+                Assert.Null(await sessions.LoginAsync(email, "Wrong!2026", false));
+            }
+        }
+
+        await using (var recovery = services.CreateAsyncScope())
+        {
+            var db = recovery.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.NotNull((await db.Accounts.AsNoTracking().SingleAsync(x => x.Id == accountId)).LockoutUntil);
+            var verification = recovery.ServiceProvider.GetRequiredService<VerificationService>();
+            var reset = await verification.RequestCodeAsync(email, null, null, true);
+            await verification.ConfirmCodeAsync(email, reset!.Code, "Recovered!2026", true);
+        }
+
+        await using var read = services.CreateAsyncScope();
+        var persisted = read.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var account = await persisted.Accounts.SingleAsync(x => x.Id == accountId);
+        var browser = await persisted.KnownDevices.SingleAsync(x => x.AccountId == accountId);
+        Assert.Equal(0, account.FailedLoginAttempts);
+        Assert.Null(account.LockoutUntil);
+        Assert.Equal(0, browser.FailedLoginAttempts);
+        Assert.Null(browser.LockoutUntil);
+    }
+
     /// <summary>Password-reset OTP requests are silently ignored for Moderator and locked User accounts.</summary>
     [PostgresFact]
     public async Task PasswordResetRequestIsIgnoredForModeratorAndLockedUser()

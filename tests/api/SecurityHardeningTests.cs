@@ -4,6 +4,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -166,6 +167,16 @@ public sealed class SecurityHardeningTests
 
         public Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct) =>
             Task.FromResult(KnownDevices.Any(x => x.AccountId == accountId));
+
+        /// <inheritdoc />
+        public Task ClearDeviceLoginFailuresAsync(Guid accountId, CancellationToken ct)
+        {
+            foreach (var device in KnownDevices.Where(x => x.AccountId == accountId))
+            {
+                device.ClearLoginFailures();
+            }
+            return Task.CompletedTask;
+        }
 
         public Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct)
         {
@@ -866,6 +877,128 @@ public sealed class SecurityHardeningTests
         Assert.Null(account.LockoutUntil);
     }
 
+    /// <summary>Unknown browsers share a lock even when one is recognized for another account.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnknownBrowserLockoutDoesNotBlockOrGetClearedByKnownBrowser(bool legacy)
+    {
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var store = new InMemoryIdentityStore();
+        var owner = new Account { Id = Guid.NewGuid(), Email = "owner@pumo.vn", PasswordHash = hasher.Hash("Owner!2026") };
+        var other = new Account { Id = Guid.NewGuid(), Email = "other@pumo.vn", PasswordHash = hasher.Hash("Other!2026") };
+        store.Accounts.AddRange([owner, other]);
+        var sessions = new SessionService(uow, store, TimeProvider.System, new RecordingNotificationPublisher(), hasher);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        var home = Assert.Single(store.KnownDevices);
+        var scopedHash = home.DeviceHash;
+        if (legacy) home.DeviceHash = Convert.ToHexString(SHA256.HashData("home"u8));
+        Assert.NotNull(await sessions.LoginAsync(other.Email, "Other!2026", false, deviceId: "other"));
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+        Assert.Equal(1, home.FailedLoginAttempts);
+        Assert.Equal(legacy, home.DeviceHash != scopedHash);
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "stranger"));
+        }
+
+        var until = owner.LockoutUntil;
+        Assert.NotNull(until);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.Equal(scopedHash, home.DeviceHash);
+        Assert.Equal(0, home.FailedLoginAttempts);
+        Assert.Equal(5, owner.FailedLoginAttempts);
+        Assert.Equal(until, owner.LockoutUntil);
+        foreach (var id in new[] { "stranger", "other", null })
+        {
+            await Assert.ThrowsAsync<IdentityRuleException>(() =>
+                sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: id));
+        }
+
+        owner.SetLock(true);
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+    }
+
+    /// <summary>A device lock affects only that browser and wrong guesses cannot extend it.</summary>
+    [Fact]
+    public async Task KnownBrowserLocksOnlyItselfForFifteenMinutes()
+    {
+        using var uow = new InMemoryUnitOfWork();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var hasher = new SpyPasswordHasher();
+        var store = new InMemoryIdentityStore();
+        var owner = new Account { Id = Guid.NewGuid(), Email = "owner@pumo.vn", PasswordHash = hasher.Hash("Owner!2026") };
+        store.Accounts.Add(owner);
+        var sessions = new SessionService(uow, store, clock, new RecordingNotificationPublisher(), hasher);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        var device = Assert.Single(store.KnownDevices);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "work"));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(device.LockoutUntil);
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+        }
+
+        var until = clock.GetUtcNow().AddMinutes(15);
+        Assert.Equal(5, device.FailedLoginAttempts);
+        Assert.Equal(until, device.LockoutUntil);
+        Assert.Equal(0, owner.FailedLoginAttempts);
+        Assert.Null(owner.LockoutUntil);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "work"));
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false));
+
+        clock.Advance(TimeSpan.FromMinutes(14));
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+        Assert.Equal(until, device.LockoutUntil);
+        var error = await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.Equal("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.", error.Message);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.Equal(0, device.FailedLoginAttempts);
+        Assert.Null(device.LockoutUntil);
+    }
+
+    /// <summary>OTP recovery clears all of the owner's counters while preserving another account's failures.</summary>
+    [Fact]
+    public async Task PasswordResetClearsAccountAndKnownDevicesOnlyForRecoveringUser()
+    {
+        using var uow = new InMemoryUnitOfWork();
+        var hasher = new SpyPasswordHasher();
+        var store = new InMemoryIdentityStore();
+        var notifications = new RecordingNotificationPublisher();
+        var sessions = new SessionService(uow, store, TimeProvider.System, notifications, hasher);
+        var verification = new VerificationService(uow, store, TimeProvider.System, notifications, hasher, sessions);
+        var owner = new Account { Id = Guid.NewGuid(), Email = "owner@pumo.vn", PasswordHash = hasher.Hash("Owner!2026") };
+        var other = new Account { Id = Guid.NewGuid(), Email = "other@pumo.vn", PasswordHash = hasher.Hash("Other!2026") };
+        store.Accounts.AddRange([owner, other]);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "home"));
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Owner!2026", false, deviceId: "work"));
+        Assert.NotNull(await sessions.LoginAsync(other.Email, "Other!2026", false, deviceId: "home"));
+        Assert.Null(await sessions.LoginAsync(other.Email, "Wrong!2026", false, deviceId: "home"));
+        Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "work"));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false, deviceId: "home"));
+            Assert.Null(await sessions.LoginAsync(owner.Email, "Wrong!2026", false));
+        }
+
+        Assert.NotNull(owner.LockoutUntil);
+        Assert.Contains(store.KnownDevices, x => x.AccountId == owner.Id && x.LockoutUntil != null);
+        var challenge = await verification.RequestCodeAsync(owner.Email, null, null, reset: true);
+        await verification.ConfirmCodeAsync(owner.Email, challenge!.Code, "Recovered!2026", reset: true);
+        Assert.Equal(0, owner.FailedLoginAttempts);
+        Assert.Null(owner.LockoutUntil);
+        Assert.All(store.KnownDevices.Where(x => x.AccountId == owner.Id), device =>
+        {
+            Assert.Equal(0, device.FailedLoginAttempts);
+            Assert.Null(device.LockoutUntil);
+        });
+        Assert.Equal(1, store.KnownDevices.Single(x => x.AccountId == other.Id).FailedLoginAttempts);
+        Assert.NotNull(await sessions.LoginAsync(owner.Email, "Recovered!2026", false, deviceId: "home"));
+    }
+
     /// <summary>Verifies SessionService lists active caller sessions with IsCurrent flags and supports single or all-device revocation.</summary>
     [Fact]
     public async Task SessionServiceListsActiveSessionsAndRevokesSingleOrAllDevices()
@@ -1209,6 +1342,13 @@ public sealed class SecurityHardeningTests
 
         Assert.False(mod.IsLockedOutAt(clock.GetUtcNow()));
         Assert.NotNull(await sessions.LoginAsync("mod@pumo.vn", "ModPass!2026", moderator: true));
+        Assert.NotNull(await sessions.LoginAsync(mod.Email, "ModPass!2026", true, deviceId: "admin"));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Null(await sessions.LoginAsync(mod.Email, "WrongModPass!2026", true, deviceId: "admin"));
+        }
+        Assert.Equal(0, Assert.Single(store.KnownDevices).FailedLoginAttempts);
+        Assert.NotNull(await sessions.LoginAsync(mod.Email, "ModPass!2026", true, deviceId: "admin"));
 
         // Public password-reset OTP flow silently ignores Moderator and moderator-locked accounts.
         Assert.Null(await verification.RequestCodeAsync("mod@pumo.vn", null, null, reset: true));

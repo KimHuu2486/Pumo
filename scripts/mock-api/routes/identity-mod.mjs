@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import {
   createSessionForAccount,
   requireAuth,
+  resolveDevice,
   revokeSessions,
 } from '../auth.mjs';
 import {
@@ -398,13 +399,13 @@ function findAccountByEmail(store, email) {
   return null;
 }
 
-/** Resets failed login counters and temporary lockout window on an account.
- * @param account Target account record.
+/** Resets failed login counters and temporary lockout window.
+ * @param failures Target account or known device.
  * @returns Nothing.
  */
-function clearLoginFailures(account) {
-  account.failedLoginAttempts = 0;
-  account.lockoutUntilMs = null;
+function clearLoginFailures(failures) {
+  failures.failedLoginAttempts = 0;
+  failures.lockoutUntilMs = null;
 }
 
 /** Hashes a registration key without retaining the raw IP or browser identifier.
@@ -614,7 +615,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const session = createSessionForAccount(
       store,
       account,
-      req,
+      resolveDevice(store, account, req),
       body.deviceLabel,
     );
     recordLoginActivity(store, account, true, req, body.deviceLabel);
@@ -766,6 +767,9 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     verifyOtpChallenge(store, email, 'reset', code);
     account.password = newPassword;
     clearLoginFailures(account);
+    for (const device of store.knownDevices.get(account.id)?.values() ?? []) {
+      clearLoginFailures(device);
+    }
     revokeSessions(store, account.id, null);
     recordUserActivity(
       store,
@@ -812,9 +816,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     }
 
     const nowMs = store.nowMs();
+    const device = resolveDevice(store, account, req);
+    const failures = device.failures ?? account;
 
     if (account.role === 'User') {
-      if ((account.lockoutUntilMs ?? 0) > nowMs) {
+      if ((failures.lockoutUntilMs ?? 0) > nowMs) {
         if (!account.password || account.password !== password) {
           recordLoginActivity(store, account, false, req, body.deviceLabel);
           throw new MockHttpError(401, '');
@@ -824,17 +830,17 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
         );
       }
 
-      if (account.lockoutUntilMs != null) {
-        clearLoginFailures(account);
+      if (failures.lockoutUntilMs != null) {
+        clearLoginFailures(failures);
       }
     }
 
     if (!account.password || account.password !== password) {
       if (account.role === 'User') {
-        account.failedLoginAttempts = (account.failedLoginAttempts ?? 0) + 1;
+        failures.failedLoginAttempts = (failures.failedLoginAttempts ?? 0) + 1;
 
-        if (account.failedLoginAttempts >= MAX_FAILED_LOGINS) {
-          account.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
+        if (failures.failedLoginAttempts >= MAX_FAILED_LOGINS) {
+          failures.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
         }
         recordLoginActivity(store, account, false, req, body.deviceLabel);
       }
@@ -842,11 +848,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       throw new MockHttpError(401, '');
     }
 
-    clearLoginFailures(account);
+    clearLoginFailures(failures);
     const session = createSessionForAccount(
       store,
       account,
-      req,
+      device,
       body.deviceLabel,
     );
     if (account.role === 'User') {
