@@ -65,6 +65,8 @@ public interface IIdentityStore
     Task<KnownDevice?> FindKnownDeviceAsync(Guid accountId, string deviceHash, CancellationToken ct);
     Task<bool> HasAnyKnownDeviceAsync(Guid accountId, CancellationToken ct);
     Task AddKnownDeviceAsync(KnownDevice device, CancellationToken ct);
+    /// <summary>Clears password failures on all browsers recognized for the recovering account.</summary>
+    Task ClearDeviceLoginFailuresAsync(Guid accountId, CancellationToken ct);
 
     Task AddSessionAsync(Session session, CancellationToken ct);
     Task<List<Session>> ListActiveSessionsAsync(Guid accountId, DateTimeOffset now, CancellationToken ct);
@@ -135,24 +137,28 @@ public sealed class SessionService(
                 return null;
             }
 
+            var device = await ResolveDeviceAsync(account.Id, deviceId, token);
+            LoginLockout failures = account.Role == AccountRole.User && device.Known is not null
+                ? device.Known
+                : account;
             if (!passwordValid)
             {
-                if (!account.IsLockedOutAt(now))
+                if (!failures.IsLockedOutAt(now))
                 {
-                    account.RecordFailedLogin(now);
+                    failures.RecordFailedLogin(now);
                     await store.SaveChangesAsync(token);
                 }
 
                 return null;
             }
 
-            if (account.IsLockedOutAt(now))
+            if (failures.IsLockedOutAt(now))
             {
                 throw new IdentityRuleException("Tài khoản tạm thời bị khóa 15 phút do nhập sai mật khẩu quá nhiều lần.");
             }
 
-            account.ClearLoginFailures();
-            return await IssueSessionAsync(account, deviceId, deviceLabel, token);
+            failures.ClearLoginFailures();
+            return await IssueSessionAsync(account, device, deviceLabel, token);
         }, ct: ct);
     }
 
@@ -210,13 +216,30 @@ public sealed class SessionService(
                 account.GoogleSubject = subject;
             }
             if (account.Role != AccountRole.User || account.Locked) return null;
-            return await IssueSessionAsync(account, deviceId, deviceLabel, token);
+            var device = await ResolveDeviceAsync(account.Id, deviceId, token);
+            return await IssueSessionAsync(account, device, deviceLabel, token);
         }, ct: ct);
+    }
+
+    private async Task<(string? ScopedHash, KnownDevice? Known)> ResolveDeviceAsync(
+        Guid accountId, string? deviceId, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(deviceId)) return default;
+
+        var scopedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.device.v1:{accountId:N}:{deviceId}")));
+        var known = await store.FindKnownDeviceAsync(accountId, scopedHash, token);
+        if (known is null)
+        {
+            var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)));
+            known = await store.FindKnownDeviceAsync(accountId, legacyHash, token);
+        }
+
+        return (scopedHash, known);
     }
 
     private async Task<SessionSummary> IssueSessionAsync(
         Account account,
-        string? deviceId,
+        (string? ScopedHash, KnownDevice? Known) resolved,
         string? deviceLabel,
         CancellationToken token)
     {
@@ -231,20 +254,9 @@ public sealed class SessionService(
             ExpiresAt = now.AddDays(account.Role == AccountRole.Mod ? 1 : 30)
         };
 
-        if (!string.IsNullOrEmpty(deviceId))
+        var (scopedHash, known) = resolved;
+        if (scopedHash is not null)
         {
-            var scopedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.device.v1:{account.Id:N}:{deviceId}")));
-            var known = await store.FindKnownDeviceAsync(account.Id, scopedHash, token);
-            if (known is null)
-            {
-                var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)));
-                known = await store.FindKnownDeviceAsync(account.Id, legacyHash, token);
-                if (known is not null)
-                {
-                    known.DeviceHash = scopedHash;
-                }
-            }
-
             if (known is null)
             {
                 var hasPreviousDevice = await store.HasAnyKnownDeviceAsync(account.Id, token);
@@ -271,6 +283,7 @@ public sealed class SessionService(
             }
             else
             {
+                known.DeviceHash = scopedHash;
                 known.LastSeenAt = now;
             }
         }
@@ -488,6 +501,7 @@ public sealed class VerificationService(
             {
                 account.PasswordHash = hasher.Hash(newPassword!);
                 account.ClearLoginFailures();
+                await store.ClearDeviceLoginFailuresAsync(account.Id, token);
                 await sessions.RevokeAsync(account.Id, null, token);
             }
             else if (!reset)
