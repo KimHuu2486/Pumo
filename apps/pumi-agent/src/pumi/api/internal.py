@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from starlette.requests import ClientDisconnect
 
 from pumi.graphs.recognition import Operation
-from pumi.providers.gemini import ProviderError
+from pumi.providers.gemini import ProviderBusy, ProviderError
 from pumi.schemas import InterpretRequest, ReceiptRequest, TextRequest
 from pumi.settings import Settings
 
@@ -160,6 +160,8 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
                 result = await run_recognition(request, operation, now + remaining)
     except (TimeoutError, ClientDisconnect):
         return JSONResponse({"code": "DEADLINE_EXCEEDED"}, 504)
+    except ProviderBusy as busy:
+        return JSONResponse({"code": str(busy)}, 502, headers={"Retry-After": str(busy.seconds)})
     except ProviderError as error:
         result = {"error": str(error)}
     if "result" in result:

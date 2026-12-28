@@ -8,6 +8,13 @@ using Pumo.Shared;
 
 namespace Pumo.Pumi;
 
+/// <summary>Temporary provider limit. The operation can be submitted again with its original ID.</summary>
+public sealed class PumiProviderBusyException(int seconds) : HttpRequestException("Pumi provider rate limited.")
+{
+    /// <summary>Bounded wait before another manual attempt.</summary>
+    public int RetryAfterSeconds { get; } = Math.Clamp(seconds, 1, 60);
+}
+
 internal static class PumiQuotaGate
 {
     private sealed class UserGate

@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import math
+import re
+from time import monotonic
 from urllib.parse import quote
 
 import httpx
@@ -25,6 +28,42 @@ from pumi.settings import Settings
 
 class ProviderError(Exception):
     """A sanitized v1 recognition error suitable for transport."""
+
+
+class ProviderBusy(ProviderError):
+    """Tell the caller when to retry without exposing the provider response."""
+
+    def __init__(self, seconds: int):
+        """Keep the existing v1 code and a separate retry hint in seconds.
+
+        Returns: None.
+        """
+        super().__init__("MODEL_UNAVAILABLE")
+        self.seconds = seconds
+
+
+def retry_seconds(response: httpx.Response) -> int:
+    """Read only numeric Retry-After or Google RetryInfo from a 429 response.
+
+    Returns: A bounded delay, defaulting to five seconds for missing or bad hints.
+    """
+    header = response.headers.get("retry-after", "")
+    if re.fullmatch(r"[0-9]{1,9}", header):
+        return min(60, max(1, int(header)))
+    try:
+        details = response.json()["error"]["details"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return 5
+    if isinstance(details, list):
+        for item in details:
+            if not isinstance(item, dict) or item.get("@type") != (
+                "type.googleapis.com/google.rpc.RetryInfo"
+            ):
+                continue
+            delay = item.get("retryDelay")
+            if isinstance(delay, str) and re.fullmatch(r"[0-9]{1,9}(?:[.][0-9]{1,9})?s", delay):
+                return min(60, max(1, math.ceil(float(delay[:-1]))))
+    return 5
 
 
 def candidate(response: httpx.Response) -> dict:
@@ -54,6 +93,7 @@ class Gemini:
         Returns: None.
         """
         self.client = client
+        self._blocked_until = 0.0
         model = quote(settings.gemini_model, safe="")
         self.url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -67,11 +107,21 @@ class Gemini:
         self.optimize_receipts = settings.optimize_receipts
         self.receipt_timeout = settings.receipt_timeout_ms / 1000
 
+    def _check_capacity(self) -> None:
+        """Reject new and queued work while this model is rate limited.
+
+        Returns: None when the provider can be called.
+        """
+        remaining = self._blocked_until - monotonic()
+        if remaining > 0:
+            raise ProviderBusy(math.ceil(remaining))
+
     async def generate[T: BaseModel](self, body: dict | ReceiptRequest, schema: type[T]) -> T:
         """Send body once and validate the resulting model fields against schema.
 
         Returns: The normalized provider response or a sanitized exception.
         """
+        self._check_capacity()
         try:
             headers = {"x-goog-api-key": self.key.get_secret_value()}
             if isinstance(body, ReceiptRequest):
@@ -87,6 +137,10 @@ class Gemini:
         except (httpx.HTTPError, UnicodeError):
             raise ProviderError("MODEL_UNAVAILABLE") from None
 
+        if response.status_code == 429:
+            # Concurrent responses may extend the window, never shorten it.
+            self._blocked_until = max(self._blocked_until, monotonic() + retry_seconds(response))
+            self._check_capacity()
         if not response.is_success:
             raise ProviderError("MODEL_UNAVAILABLE")
         try:
@@ -119,6 +173,7 @@ class Gemini:
 
         Returns: A partial or complete receipt for the draft workflow.
         """
+        self._check_capacity()
         if self.optimize_receipts:
             payload = await optimize_receipt(payload)
         if self.receipt_slots is None:
