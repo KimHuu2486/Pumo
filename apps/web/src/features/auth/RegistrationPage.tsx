@@ -88,6 +88,7 @@ export function RegistrationPage({
         </button>
       ) : challengeId ? (
         <OtpForm
+          purpose="register"
           pending={pending}
           onVerify={
             /** Verify and finish registration. @param code Entered OTP. @returns Completion. */ async (

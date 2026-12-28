@@ -151,6 +151,10 @@ public sealed class Otp
     public Guid Id { get; set; }
     public string Email { get; set; } = "";
     public string Purpose { get; set; } = "";
+    /// <summary>Email-scoped hash of the registration request's client IP partition.</summary>
+    public string? ClientKeyHash { get; set; }
+    /// <summary>Email-scoped browser binding, absent for recovery and legacy clients.</summary>
+    public string? DeviceHash { get; set; }
     public string CodeHash { get; set; } = "";
     public string? PendingPasswordHash { get; set; }
     public string? PendingName { get; set; }

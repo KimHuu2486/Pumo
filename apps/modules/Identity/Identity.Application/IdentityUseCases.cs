@@ -49,9 +49,15 @@ public interface IIdentityStore
     Task<bool> EmailExistsAsync(string email, CancellationToken ct);
     Task AddAccountAsync(Account account, CancellationToken ct);
 
-    Task<int> CountChallengesSinceAsync(string email, DateTimeOffset since, CancellationToken ct);
-    Task InvalidateActiveChallengesAsync(string email, string purpose, CancellationToken ct);
-    Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, CancellationToken ct);
+    /// <summary>Counts all stored challenges for a purpose within the rolling window.</summary>
+    Task<int> CountChallengesSinceAsync(string email, string purpose, DateTimeOffset since, CancellationToken ct);
+
+    /// <summary>Checks the registration cooldown for one client, including the null client bucket.</summary>
+    Task<bool> HasRecentRegistrationAsync(string email, string? clientKeyHash, DateTimeOffset since, CancellationToken ct);
+    /// <summary>Consumes pending challenges for a browser or, after registration, for all browsers.</summary>
+    Task InvalidateActiveChallengesAsync(string email, string purpose, string? deviceHash, bool allDevices, CancellationToken ct);
+    /// <summary>Looks up the most recent delivered challenge for the exact browser binding.</summary>
+    Task<Otp?> FindLatestActiveChallengeAsync(string email, string purpose, string? deviceHash, CancellationToken ct);
     Task AddChallengeAsync(Otp challenge, CancellationToken ct);
     Task RemoveChallengeAsync(Guid challengeId, CancellationToken ct);
     Task CompleteChallengeDeliveryAsync(Guid challengeId, CancellationToken ct);
@@ -303,14 +309,28 @@ public sealed class VerificationService(
     IPasswordHasherPort hasher,
     SessionService sessions)
 {
-    /// <summary>Issues a 6-digit OTP verification challenge subject to rate limits.</summary>
+    private static readonly TimeSpan RequestWindow = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan RegistrationWindow = TimeSpan.FromHours(24);
+    private const int MaxDailyRegistrations = 10;
+    private const int MaxResetRequests = 3;
+    private const string RegistrationLimitMessage =
+        "Bạn vừa yêu cầu gửi email cho địa chỉ này. Hãy kiểm tra hộp thư hoặc thử lại sau 15 phút.";
+
+    private static string? RegistrationHash(string domain, string email, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null :
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.register.{domain}.v1:{email}:{value}")));
+
+    /// <summary>Issues a rate-limited OTP or privately warns the owner of an existing account.</summary>
     public async Task<VerificationCode?> RequestCodeAsync(
         string email,
         string? name,
         string? password,
         bool reset,
         CancellationToken ct = default,
-        Func<VerificationCode, CancellationToken, Task>? deliver = null)
+        Func<VerificationCode, CancellationToken, Task>? deliver = null,
+        Func<string, CancellationToken, Task>? deliverWarning = null,
+        string? clientKey = null,
+        string? deviceId = null)
     {
         email = NormalizeEmail(email);
         if (!reset)
@@ -319,39 +339,37 @@ public sealed class VerificationService(
             InputRules.Name.ValidateAndThrow(name);
         }
 
-        var created = await unitOfWork.ExecuteInTransactionAsync<(Guid ChallengeId, VerificationCode Issued)?>(async token =>
+        var purpose = reset ? "reset" : "register";
+        var clientKeyHash = reset ? null : RegistrationHash("client", email, clientKey);
+        var deviceHash = reset ? null : RegistrationHash("device", email, deviceId);
+        var created = await unitOfWork.ExecuteInTransactionAsync<(Guid ChallengeId, VerificationCode? Issued, bool Deliver)?>(async token =>
         {
             await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var existingAccount = await store.FindAccountByEmailAsync(email, token);
+            var now = clock.GetUtcNow();
             if (reset)
             {
-                if (existingAccount is null || existingAccount.Role != AccountRole.User || existingAccount.Locked)
+                if (existingAccount is not { Role: AccountRole.User, Locked: false } ||
+                    await store.CountChallengesSinceAsync(email, purpose, now - RequestWindow, token) >= MaxResetRequests)
                 {
                     return null;
                 }
             }
-            else if (existingAccount is not null)
+            else if (await store.HasRecentRegistrationAsync(email, clientKeyHash, now - RequestWindow, token) ||
+                     await store.CountChallengesSinceAsync(email, purpose, now - RegistrationWindow, token) >= MaxDailyRegistrations)
             {
-                throw new IdentityRuleException("Email đã được sử dụng.");
+                throw new IdentityRuleException(RegistrationLimitMessage);
             }
 
-            var now = clock.GetUtcNow();
-            if (await store.CountChallengesSinceAsync(email, now.AddMinutes(-15), token) >= 3)
+            var decoy = !reset && existingAccount is not null;
+            var deliveryPending = decoy ? deliverWarning is not null : deliver is not null;
+            if (!deliveryPending)
             {
-                // Return null silently on password reset so 4th+ reset requests do not reveal account existence via 422 vs 204.
-                if (reset)
-                {
-                    return null;
-                }
-
-                throw new IdentityRuleException("Đã đạt giới hạn gửi mã xác thực.");
+                await store.InvalidateActiveChallengesAsync(email, purpose, deviceHash, allDevices: false, token);
             }
 
-            var purpose = reset ? "reset" : "register";
-            if (deliver is null)
-            {
-                await store.InvalidateActiveChallengesAsync(email, purpose, token);
-            }
+            // Do the same password and code hashing work for real and decoy registrations.
+            var passwordHash = reset ? null : hasher.Hash(password!);
             var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
             var challengeId = Guid.NewGuid();
             await store.AddChallengeAsync(new Otp
@@ -360,15 +378,17 @@ public sealed class VerificationService(
                 Email = email,
                 Purpose = purpose,
                 CodeHash = hasher.Hash(code),
-                PendingPasswordHash = reset ? null : hasher.Hash(password!),
-                PendingName = reset ? null : name!.Trim(),
+                ClientKeyHash = clientKeyHash,
+                DeviceHash = deviceHash,
+                PendingPasswordHash = decoy ? null : passwordHash,
+                PendingName = reset || decoy ? null : name!.Trim(),
                 CreatedAt = now,
                 ExpiresAt = now.AddMinutes(5),
-                DeliveryPending = deliver is not null
+                DeliveryPending = deliveryPending
             }, token);
 
             await store.SaveChangesAsync(token);
-            return (challengeId, new VerificationCode(email, code));
+            return (challengeId, decoy ? null : new VerificationCode(email, code), deliveryPending);
         }, ct: ct);
 
         if (created is null)
@@ -376,12 +396,19 @@ public sealed class VerificationService(
             return null;
         }
 
-        if (deliver is not null)
+        if (created.Value.Deliver)
         {
             try
             {
                 // Deliver OTP email strictly outside DB transactions and advisory locks.
-                await deliver(created.Value.Issued, ct);
+                if (created.Value.Issued is { } issued)
+                {
+                    await deliver!(issued, ct);
+                }
+                else
+                {
+                    await deliverWarning!(email, ct);
+                }
             }
             catch
             {
@@ -411,7 +438,8 @@ public sealed class VerificationService(
         string code,
         string? newPassword,
         bool reset,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? deviceId = null)
     {
         email = NormalizeEmail(email);
         code = code?.Trim() ?? string.Empty;
@@ -432,13 +460,15 @@ public sealed class VerificationService(
             await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var purpose = reset ? "reset" : "register";
             var now = clock.GetUtcNow();
-            var challenge = await store.FindLatestActiveChallengeAsync(email, purpose, token);
+            var deviceHash = reset ? null : RegistrationHash("device", email, deviceId);
+            var challenge = await store.FindLatestActiveChallengeAsync(email, purpose, deviceHash, token);
             if (challenge is null || !challenge.IsUsableAt(now))
             {
                 throw new IdentityRuleException("Mã xác thực sai hoặc hết hạn.");
             }
 
-            if (string.IsNullOrEmpty(code) || !hasher.Verify(challenge.CodeHash, code))
+            if (!hasher.Verify(challenge.CodeHash, code) ||
+                (!reset && (challenge.PendingPasswordHash is null || challenge.PendingName is null)))
             {
                 challenge.RecordFailedAttempt();
                 await store.SaveChangesAsync(token);
@@ -460,8 +490,13 @@ public sealed class VerificationService(
                 account.ClearLoginFailures();
                 await sessions.RevokeAsync(account.Id, null, token);
             }
-            else if (!reset && account is null)
+            else if (!reset)
             {
+                if (account is not null)
+                {
+                    throw new IdentityRuleException("Mã xác thực sai hoặc hết hạn.");
+                }
+
                 account = new Account
                 {
                     Id = Guid.NewGuid(),
@@ -469,6 +504,7 @@ public sealed class VerificationService(
                     Name = challenge.PendingName!,
                     PasswordHash = challenge.PendingPasswordHash!
                 };
+                await store.InvalidateActiveChallengesAsync(email, purpose, deviceHash, allDevices: true, token);
                 await store.AddAccountAsync(account, token);
             }
             else

@@ -232,15 +232,19 @@ public static class IdentityEndpoints
         });
         routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
 
-        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>
+        otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, HttpContext context, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,
-                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: false, token));
+                (issued, token) => otpSender.SendOtpAsync(issued, isPasswordReset: false, token),
+                otpSender.SendRegistrationWarningAsync,
+                ClientIpPartition.ResolveClientIpPartitionKey(context),
+                context.Request.Headers[DeviceHeaderName].ToString());
             return Results.NoContent();
         }).RequireRateLimiting("auth");
 
-        routes.MapPost("/registration/confirm", (ConfirmOtpRequest request, VerificationService verification, CancellationToken ct) =>
-            verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct))
+        routes.MapPost("/registration/confirm", (ConfirmOtpRequest request, VerificationService verification, HttpContext context, CancellationToken ct) =>
+            verification.ConfirmCodeAsync(request.Email, request.Code, null, false, ct,
+                context.Request.Headers[DeviceHeaderName].ToString()))
             .RequireRateLimiting("auth");
 
         otpRequests.MapPost("/password/reset/request", async (RequestResetRequest request, VerificationService verification, IOtpEmailSender otpSender, CancellationToken ct) =>

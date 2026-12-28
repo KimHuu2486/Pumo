@@ -88,6 +88,38 @@ public sealed class IdentityHardeningTests : PostgresWorkflowTests
         Assert.Null(await sessions.LoginAsync("t110-late@example.com", "Recovered!2026", false, default));
     }
 
+    /// <summary>Delivery supersedes only one binding, then registration wipes every browser's pending data.</summary>
+    [PostgresFact]
+    public async Task RegistrationDeliveryAndConfirmationRespectBrowserBindings()
+    {
+        const string email = "bound@example.com";
+        await using var scope = services.CreateAsyncScope();
+        var verification = scope.ServiceProvider.GetRequiredService<VerificationService>();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var owner = await verification.RequestCodeAsync(email, "Owner", Password, false,
+            deliver: (_, _) => Task.CompletedTask, clientKey: "one", deviceId: "browser");
+        var other = await verification.RequestCodeAsync(email, "Other", "OtherPass!2026", false,
+            deliver: (_, _) => Task.CompletedTask, clientKey: "two");
+        Assert.NotNull(owner);
+        Assert.NotNull(other);
+        Assert.Equal(2, await db.Challenges.CountAsync(x => x.Email == email && !x.Consumed && !x.DeliveryPending));
+        await Assert.ThrowsAsync<IdentityRuleException>(() =>
+            verification.ConfirmCodeAsync(email, other.Code, null, false, deviceId: "third"));
+        Assert.All(await db.Challenges.AsNoTracking().Where(x => x.Email == email).ToListAsync(),
+            row => Assert.Equal(0, row.Attempts));
+
+        var account = await verification.ConfirmCodeAsync(email, owner.Code, null, false, deviceId: "browser");
+        Assert.Equal("Owner", account.Name);
+        var persisted = await db.Accounts.AsNoTracking().SingleAsync(x => x.Id == account.Id);
+        Assert.True(scope.ServiceProvider.GetRequiredService<IPasswordHasherPort>().Verify(persisted.PasswordHash, Password));
+        Assert.All(await db.Challenges.AsNoTracking().Where(x => x.Email == email).ToListAsync(), row =>
+        {
+            Assert.True(row.Consumed);
+            Assert.Null(row.PendingName);
+            Assert.Null(row.PendingPasswordHash);
+        });
+    }
+
     /// <summary>Pending password hash and name are wiped when an OTP is exhausted or superseded.</summary>
     [PostgresFact]
     public async Task OtpPendingDataIsWipedWhenChallengeIsExhaustedOrSuperseded()
@@ -105,7 +137,7 @@ public sealed class IdentityHardeningTests : PostgresWorkflowTests
                     verification.ConfirmCodeAsync(exhausted, wrong, null, false, default));
             }
 
-            await verification.RequestCodeAsync(superseded, "Wipe B", Password, false, default);
+            await verification.RequestCodeAsync(superseded, "Wipe B", Password, false, default, clientKey: "first");
             await verification.RequestCodeAsync(superseded, "Wipe B", Password, false, default);
         }
 

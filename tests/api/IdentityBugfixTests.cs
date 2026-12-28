@@ -80,7 +80,7 @@ public sealed class IdentityBugfixTests : LedgerPlanningApiWorkflowTests
             verification.RequestCodeAsync(
                 email, "Bug02", Password, false, default,
                 deliver: (_, _) => Task.FromException(
-                    new InvalidOperationException("Email delivery failed"))));
+                    new InvalidOperationException("Email delivery failed")), clientKey: "second"));
 
         var account = await verification.ConfirmCodeAsync(
             email, first!.Code, null, false, default);
@@ -118,7 +118,7 @@ public sealed class IdentityBugfixTests : LedgerPlanningApiWorkflowTests
         {
             var newer = await second.RequestCodeAsync(
                 email, "Bug02", NewPassword, false, default,
-                deliver: (_, _) => Task.CompletedTask);
+                deliver: (_, _) => Task.CompletedTask, clientKey: "second");
 
             Assert.NotNull(newer);
 

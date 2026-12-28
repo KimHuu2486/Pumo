@@ -29,7 +29,8 @@ export interface MockApiServerInstance {
     otpChallenges: readonly {
       email: string;
       purpose: 'register' | 'reset';
-      code: string;
+      code?: string;
+      warning?: boolean;
       used: boolean;
     }[];
     modHistory: readonly {
