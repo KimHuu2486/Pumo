@@ -40,6 +40,7 @@ Danh sách bảng theo schema:
 | `notifications` | `notification_preferences` | Lưu lựa chọn bật, tắt email theo từng loại thông báo.                                                             |
 | `pumi`          | `drafts`                   | Lưu bản nháp giao dịch Pumi nhận diện từ văn bản hoặc ảnh hóa đơn, chờ người dùng xác nhận.                       |
 | `pumi`          | `interactions`             | Lưu lịch sử tương tác trợ lý Pumi không tạo bản nháp (hỏi đáp số dư, thu chi, so sánh kỳ, gợi ý ngân sách).       |
+| `pumi`          | `preferences`              | Lưu tùy chọn cách trả lời của Pumi cho từng tài khoản.                                                            |
 
 ## Đặc tả dữ liệu
 
@@ -438,14 +439,27 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 
 `pumi.interactions` — Lưu lịch sử các lượt tương tác trợ lý Pumi không tạo bản nháp (làm rõ câu hỏi, hỏi đáp số dư/thu chi, so sánh kỳ, gợi ý ngân sách), dùng chung hạn mức 15 lượt mỗi ngày với `pumi.drafts`.
 
-| STT | Tên thuộc tính       | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                      |
-| --- | -------------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 1   | `Id`                 | `uuid`        | PK   | Not Null                                                                              | Mã bản ghi tương tác.                                                                          |
-| 2   | `UserId`             | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản thực hiện lượt tương tác.                                                            |
-| 3   | `RequestId`          | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency chống xử lý trùng và trừ trùng lượt dùng.                                     |
-| 4   | `Kind`               | `text`        |      | Not Null; `clarify`, `balance`, `cashflow`, `compare` hoặc `budget`                   | Loại tương tác trợ lý Pumi.                                                                    |
-| 5   | `RequestFingerprint` | `text`        |      | Not Null                                                                              | Dấu vân tay chuẩn hóa của nội dung yêu cầu để phát hiện tái sử dụng `RequestId` khác nội dung. |
-| 6   | `PromptText`         | `text`        |      | Not Null                                                                              | Nội dung câu hỏi hoặc mô tả yêu cầu so sánh người dùng gửi lên.                                |
-| 7   | `ResponseJson`       | `text`        |      | Not Null                                                                              | Phản hồi JSON đã tính từ dữ liệu thật của hệ thống để trả lại idempotent khi gửi lại request.  |
-| 8   | `BusinessDate`       | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng tính chung hạn mức 15 lượt mỗi ngày.                    |
-| 9   | `CreatedAt`          | `timestamptz` |      | Not Null                                                                              | Thời điểm tạo bản ghi tương tác (UTC).                                                         |
+| STT | Tên thuộc tính       | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                          | Diễn giải                                                                                      |
+| --- | -------------------- | ------------- | ---- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 1   | `Id`                 | `uuid`        | PK   | Not Null                                                                                      | Mã bản ghi tương tác.                                                                          |
+| 2   | `UserId`             | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id`         | Tài khoản thực hiện lượt tương tác.                                                            |
+| 3   | `RequestId`          | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                                      | Khóa idempotency chống xử lý trùng và trừ trùng lượt dùng.                                     |
+| 4   | `Kind`               | `text`        |      | Not Null; `clarify`, `balance-query`, `cashflow-query`, `comparison` hoặc `budget-suggestion` | Loại tương tác trợ lý Pumi.                                                                    |
+| 5   | `RequestFingerprint` | `text`        |      | Not Null                                                                                      | Dấu vân tay chuẩn hóa của nội dung yêu cầu để phát hiện tái sử dụng `RequestId` khác nội dung. |
+| 6   | `PromptText`         | `text`        |      | Not Null                                                                                      | Nội dung câu hỏi hoặc mô tả yêu cầu so sánh người dùng gửi lên.                                |
+| 7   | `ResponseJson`       | `text`        |      | Not Null                                                                                      | Phản hồi JSON đã tính từ dữ liệu thật của hệ thống để trả lại idempotent khi gửi lại request.  |
+| 8   | `BusinessDate`       | `date`        |      | Not Null                                                                                      | Ngày nghiệp vụ theo giờ Việt Nam, dùng tính chung hạn mức 15 lượt mỗi ngày.                    |
+| 9   | `CreatedAt`          | `timestamptz` |      | Not Null                                                                                      | Thời điểm tạo bản ghi tương tác (UTC).                                                         |
+| 10  | `ConversationId`     | `uuid`        |      | Nullable; Chỉ mục (`UserId`, `ConversationId`, `CreatedAt`)                                   | Hội thoại chứa lượt tương tác, dùng để lấy lại ngữ cảnh khi hỏi tiếp.                          |
+
+#### Bảng preferences
+
+`pumi.preferences` — Lưu tùy chọn cách trả lời của Pumi, mỗi tài khoản tối đa một bản ghi.
+
+| STT | Tên thuộc tính | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                              | Diễn giải                              |
+| --- | -------------- | ------------- | ---- | ------------------------------------------------- | -------------------------------------- |
+| 1   | `UserId`       | `uuid`        | PK   | Not Null; Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu tùy chọn.             |
+| 2   | `Address`      | `varchar(20)` |      | Not Null; `minh-ban` hoặc `to-cau`                | Cách xưng hô.                          |
+| 3   | `Length`       | `varchar(20)` |      | Not Null; `short`, `medium` hoặc `detailed`       | Độ dài câu trả lời.                    |
+| 4   | `Emoji`        | `boolean`     |      | Not Null                                          | Cho phép dùng emoji trong câu trả lời. |
+| 5   | `Nudge`        | `varchar(20)` |      | Not Null; `gentle` hoặc `direct`                  | Cách nhắc nhở chi tiêu.                |

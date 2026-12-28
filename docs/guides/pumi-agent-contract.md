@@ -26,6 +26,17 @@ Không tự thay đổi tài liệu đã duyệt. NFR-02 vẫn đo đến khi hi
 
 Đường so sánh có cấu trúc `/assistant/compare` và các thao tác trên nháp đã có tiếp tục chạy trong .NET. Không gửi payload UI đến Agent.
 
+### Hai thao tác bổ sung
+
+PR #203 thêm hai thao tác vào cùng hợp đồng v1. Cả hai mặc định tắt và không ghi dữ liệu.
+
+| POST nội bộ               | Cờ phía .NET           | Dữ liệu gửi và nhận                                                                                                                                  |
+| ------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/internal/v1/agent/step` | `Pumi__Agent__Loop`    | Gửi today, messages, tools và style. Trả toolCalls hoặc text. .NET chỉ chạy các công cụ đọc có trong danh sách và kiểm tra số liệu trước khi trả lời |
+| `/internal/v1/narrate`    | `Pumi__Agent__Narrate` | Gửi kind, text đã che số và names. Trả text diễn đạt lại. .NET từ chối câu làm đổi nghĩa và dùng lại câu mẫu                                         |
+
+Mã lỗi giống `/internal/v1/interpret`: 400, 401, 502 và 504. [Hướng dẫn staging](pumi-agent-staging.md) có bảng cờ, thứ tự kiểm tra và cách khôi phục.
+
 ### Truyền dữ liệu
 
 - Dùng `Authorization: Bearer <service-token>` riêng cho cặp dịch vụ, cấp từ kho bí mật. Không chuyển cookie hoặc JWT người dùng. Chỉ cho Pumo API gọi qua mạng nội bộ, dùng TLS giữa các máy. Không ghi header xác thực, nội dung câu hỏi, tên ví, ảnh hay phản hồi model vào log.

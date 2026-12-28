@@ -4,13 +4,15 @@ FastAPI và LangGraph chạy độc lập. Mặc định Pumo API dùng các ada
 
 ## Chọn provider trong Pumo API
 
-Từ PR 06, [adapter .NET](../modules/Pumi/Pumi.Infrastructure/PythonAgentClient.cs) có thể chuyển riêng từng thao tác sang Agent. Ba cờ đều mặc định là `false`. Pumo API đọc cấu hình lúc khởi động.
+Từ PR 06, [adapter .NET](../modules/Pumi/Pumi.Infrastructure/PythonAgentClient.cs) có thể chuyển riêng từng thao tác sang Agent. Các cờ đều mặc định là `false`. Pumo API đọc cấu hình lúc khởi động.
 
-| Biến môi trường của Pumo API | Khi bật                                |
-| ---------------------------- | -------------------------------------- |
-| `Pumi__Agent__Interpret`     | Phân tích yêu cầu chat                 |
-| `Pumi__Agent__Text`          | Nhận diện nháp văn bản qua drafts/text |
-| `Pumi__Agent__Receipt`       | Nhận diện ảnh hóa đơn                  |
+| Biến môi trường của Pumo API | Khi bật                                 |
+| ---------------------------- | --------------------------------------- |
+| `Pumi__Agent__Interpret`     | Phân tích yêu cầu chat                  |
+| `Pumi__Agent__Text`          | Nhận diện nháp văn bản qua drafts/text  |
+| `Pumi__Agent__Receipt`       | Nhận diện ảnh hóa đơn                   |
+| `Pumi__Agent__Loop`          | Chọn công cụ đọc dữ liệu cho câu hỏi mở |
+| `Pumi__Agent__Narrate`       | Diễn đạt lại câu trả lời mẫu            |
 
 Khi tự vận hành Agent, đặt `Pumi__Agent__BaseUrl` thành địa chỉ gốc, ví dụ `http://127.0.0.1:8000` trên cùng máy. Dùng HTTPS ngoài loopback. Cấp `Pumi__Agent__ServiceToken` và `PUMI_SERVICE_TOKEN` cùng giá trị qua kho bí mật. Cấu hình thiếu hoặc không hợp lệ sẽ dừng khởi động API khi bật cờ. Khóa Gemini của Python chỉ cấp cho Agent.
 
@@ -71,8 +73,10 @@ Invoke-WebRequest http://127.0.0.1:8000/health/ready -SkipHttpErrorCheck
 | POST /internal/v1/interpret         | Phân loại yêu cầu chat                                                                                                                |
 | POST /internal/v1/recognize/text    | Nhận diện nháp văn bản                                                                                                                |
 | POST /internal/v1/recognize/receipt | Nhận diện một hóa đơn từ ảnh PNG hoặc JPEG                                                                                            |
+| POST /internal/v1/agent/step        | Chọn công cụ đọc hoặc trả lời bằng lời                                                                                                |
+| POST /internal/v1/narrate           | Diễn đạt lại câu mẫu đã che số                                                                                                        |
 
-Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Agent dùng thời gian còn lại và áp trần 5 giây mặc định. OCR có thể cấu hình trần riêng. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
+Các POST này dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Agent dùng thời gian còn lại và áp trần 5 giây mặc định. OCR có thể cấu hình trần riêng. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
 
 Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu cầu có ngữ cảnh riêng, tắt tracing LangSmith trong lúc xử lý và không lưu checkpoint. Máy chủ không ghi sổ, không tự tính quota và không gọi ngược .NET.
 

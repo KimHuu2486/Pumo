@@ -69,3 +69,13 @@ Ghi lại use case, thiết bị, model Gemini, dữ liệu mẫu, kết quả t
 2. Hỏi tổng thu chi hôm nay với tên đầy đủ của ví nguồn. So sánh số liệu với sổ và kiểm tra `get_cashflow` dùng `source_wallet`. Nếu phải sửa bộ lọc của mô hình, .NET dùng câu trả lời và số liệu của công cụ.
 3. Thử lại với cả ví nguồn lẫn mục đích, câu hỏi tiếp nối và câu nhắc đến hai ví. Xác minh bộ lọc hợp lệ vẫn được giữ.
 4. Chạy `dotnet test tests/api/Pumo.Api.Tests.csproj --filter FullyQualifiedName~PumiAgentLoopTests` để kiểm tra cả trường hợp truy vấn bị hủy. Lỗi đọc do hết thời gian xử lý của công cụ phải trả trạng thái timeout. Lỗi kết nối khi còn thời gian vẫn phải được báo.
+
+## Kiểm tra dự báo, kế hoạch chi, biểu đồ và streak
+
+Bật các cờ theo [bảng cờ staging](pumi-agent-staging.md) rồi khởi động lại API. Kế hoạch chi cần bật cả `Pumi__Planning` và `Pumi__Agent__Loop`. Dữ liệu mẫu 12 tháng cho tài khoản test cục bộ nằm ở [sample-data.sql](../../scripts/pumi-test/sample-data.sql); không chạy file này trên staging hoặc production.
+
+1. **Dự báo:** hỏi ngân sách nào có thể vượt trong kỳ này. So sánh số đã chi và hạn mức với màn hình Ngân sách. Tắt `Pumi__Forecast` và kiểm tra Pumi không còn nêu dự báo.
+2. **Kế hoạch chi:** yêu cầu lập kế hoạch cho kỳ này, sau đó cho kỳ sau. Sửa vài số trong bảng và rời đi mà không lưu, kiểm tra ngân sách không đổi. Lưu lại và đối chiếu với màn hình Ngân sách.
+3. **Biểu đồ:** hỏi cơ cấu chi hoặc so sánh hai kỳ, đối chiếu số trên biểu đồ với câu trả lời.
+4. **Streak:** kiểm tra khi hôm nay chưa có giao dịch, chuỗi ngày vẫn giữ. Ghi một khoản và kiểm tra số ngày tăng.
+5. **Hội thoại và cách trả lời:** hỏi tiếp một câu thiếu chủ ngữ, đổi cách xưng hô, rồi bắt đầu hội thoại mới và kiểm tra Pumi không dùng lại ngữ cảnh cũ.
