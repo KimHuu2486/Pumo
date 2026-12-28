@@ -19,7 +19,7 @@ Danh sách bảng theo schema:
 | --------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `identity`      | `accounts`                 | Lưu tài khoản người dùng (`User`) và kiểm duyệt viên (`Mod`) của Pumo.                                            |
 | `identity`      | `sessions`                 | Lưu phiên đăng nhập kèm nhãn thiết bị và thời điểm tạo để liệt kê, thu hồi từng thiết bị hoặc toàn bộ phiên.      |
-| `identity`      | `known_devices`            | Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới.                                     |
+| `identity`      | `known_devices`            | Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo thiết bị mới và đếm riêng số lần nhập sai mật khẩu.            |
 | `identity`      | `otp_challenges`           | Lưu mã OTP xác minh khi đăng ký tài khoản hoặc đặt lại mật khẩu.                                                  |
 | `identity`      | `mod_actions`              | Nhật ký bất biến các lần kiểm duyệt viên khóa hoặc mở khóa tài khoản người dùng.                                  |
 | `ledger`        | `source_wallets`           | Lưu ví nguồn, nơi giữ tiền thật: ví thủ công hoặc tài khoản ngân hàng, ví điện tử đã liên kết.                    |
@@ -40,6 +40,7 @@ Danh sách bảng theo schema:
 | `notifications` | `notification_preferences` | Lưu lựa chọn bật, tắt email theo từng loại thông báo.                                                             |
 | `pumi`          | `drafts`                   | Lưu bản nháp giao dịch Pumi nhận diện từ văn bản hoặc ảnh hóa đơn, chờ người dùng xác nhận.                       |
 | `pumi`          | `interactions`             | Lưu lịch sử tương tác trợ lý Pumi không tạo bản nháp (hỏi đáp số dư, thu chi, so sánh kỳ, gợi ý ngân sách).       |
+| `pumi`          | `preferences`              | Lưu tùy chọn cách trả lời của Pumi cho từng tài khoản.                                                            |
 
 ## Đặc tả dữ liệu
 
@@ -86,32 +87,36 @@ Quy ước chung cho mọi bảng:
 
 #### Bảng known_devices
 
-`identity.known_devices` — Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới.
+`identity.known_devices` — Ghi nhận trình duyệt đã từng đăng nhập để cảnh báo đăng nhập từ thiết bị mới và đếm riêng số lần nhập sai mật khẩu.
 
-| STT | Tên thuộc tính | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                       | Diễn giải                           |
-| --- | -------------- | ------------- | ---- | -------------------------------------------------------------------------- | ----------------------------------- |
-| 1   | `Id`           | `uuid`        | PK   | Not Null                                                                   | Mã bản ghi thiết bị.                |
-| 2   | `AccountId`    | `uuid`        | FK   | Not Null; FK → `accounts.Id` (Cascade); Unique (`AccountId`, `DeviceHash`) | Tài khoản đã đăng nhập từ thiết bị. |
-| 3   | `DeviceHash`   | `varchar(64)` |      | Not Null; Tối đa 64 ký tự                                                  | Dấu vân tay trình duyệt đã băm.     |
-| 4   | `FirstSeenAt`  | `timestamptz` |      | Not Null                                                                   | Lần đầu thấy thiết bị.              |
-| 5   | `LastSeenAt`   | `timestamptz` |      | Not Null                                                                   | Lần gần nhất thấy thiết bị.         |
+| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                       | Diễn giải                                                                                 |
+| --- | --------------------- | ------------- | ---- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 1   | `Id`                  | `uuid`        | PK   | Not Null                                                                   | Mã bản ghi thiết bị.                                                                      |
+| 2   | `AccountId`           | `uuid`        | FK   | Not Null; FK → `accounts.Id` (Cascade); Unique (`AccountId`, `DeviceHash`) | Tài khoản đã đăng nhập từ thiết bị.                                                       |
+| 3   | `DeviceHash`          | `varchar(64)` |      | Not Null; Tối đa 64 ký tự                                                  | Dấu vân tay trình duyệt đã băm.                                                           |
+| 4   | `FirstSeenAt`         | `timestamptz` |      | Not Null                                                                   | Lần đầu thấy thiết bị.                                                                    |
+| 5   | `LastSeenAt`          | `timestamptz` |      | Not Null                                                                   | Lần gần nhất thấy thiết bị.                                                               |
+| 6   | `FailedLoginAttempts` | `integer`     |      | Not Null; mặc định `0`                                                     | Số lần nhập sai mật khẩu liên tiếp trên thiết bị; đạt 5 lần sẽ khóa tạm thiết bị 15 phút. |
+| 7   | `LockoutUntil`        | `timestamptz` |      | Nullable                                                                   | Thời điểm hết khóa tạm của thiết bị; Null nếu không bị khóa.                              |
 
 #### Bảng otp_challenges
 
 `identity.otp_challenges` — Lưu mã OTP xác minh khi đăng ký tài khoản hoặc đặt lại mật khẩu.
 
-| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                         | Diễn giải                                                           |
-| --- | --------------------- | ------------- | ---- | ------------------------------------------------------------ | ------------------------------------------------------------------- |
-| 1   | `Id`                  | `uuid`        | PK   | Not Null                                                     | Mã thử thách OTP.                                                   |
-| 2   | `Email`               | `text`        |      | Not Null; Chỉ mục (`Email`, `Purpose`, `CreatedAt`)          | Email nhận mã.                                                      |
-| 3   | `Purpose`             | `text`        |      | Not Null; `register` hoặc `reset` (kiểm tra ở tầng ứng dụng) | Mục đích của mã: đăng ký tài khoản hoặc đặt lại mật khẩu.           |
-| 4   | `CodeHash`            | `text`        |      | Not Null                                                     | Mã OTP 6 chữ số đã băm.                                             |
-| 5   | `PendingPasswordHash` | `text`        |      | Nullable                                                     | Mật khẩu đã băm chờ áp dụng sau khi xác minh; xóa khi mã được dùng. |
-| 6   | `PendingName`         | `text`        |      | Nullable                                                     | Họ tên chờ tạo tài khoản khi đăng ký.                               |
-| 7   | `CreatedAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm phát hành mã.                                             |
-| 8   | `ExpiresAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm mã hết hiệu lực, 5 phút sau khi phát hành.                |
-| 9   | `Attempts`            | `integer`     |      | Not Null                                                     | Số lần nhập sai mã.                                                 |
-| 10  | `Consumed`            | `boolean`     |      | Not Null                                                     | True khi mã đã dùng hoặc đã nhập sai 3 lần.                         |
+| STT | Tên thuộc tính        | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                         | Diễn giải                                                                                                   |
+| --- | --------------------- | ------------- | ---- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| 1   | `Id`                  | `uuid`        | PK   | Not Null                                                     | Mã thử thách OTP.                                                                                           |
+| 2   | `Email`               | `text`        |      | Not Null; Chỉ mục (`Email`, `Purpose`, `CreatedAt`)          | Email nhận mã.                                                                                              |
+| 3   | `Purpose`             | `text`        |      | Not Null; `register` hoặc `reset` (kiểm tra ở tầng ứng dụng) | Mục đích của mã: đăng ký tài khoản hoặc đặt lại mật khẩu.                                                   |
+| 4   | `CodeHash`            | `text`        |      | Not Null                                                     | Mã OTP 6 chữ số đã băm.                                                                                     |
+| 5   | `PendingPasswordHash` | `text`        |      | Nullable                                                     | Mật khẩu đã băm chờ áp dụng sau khi xác minh; xóa khi mã được dùng.                                         |
+| 6   | `PendingName`         | `text`        |      | Nullable                                                     | Họ tên chờ tạo tài khoản khi đăng ký.                                                                       |
+| 7   | `CreatedAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm phát hành mã.                                                                                     |
+| 8   | `ExpiresAt`           | `timestamptz` |      | Not Null                                                     | Thời điểm mã hết hiệu lực, 5 phút sau khi phát hành.                                                        |
+| 9   | `Attempts`            | `integer`     |      | Not Null                                                     | Số lần nhập sai mã.                                                                                         |
+| 10  | `Consumed`            | `boolean`     |      | Not Null                                                     | True khi mã đã dùng hoặc đã nhập sai 3 lần.                                                                 |
+| 11  | `ClientKeyHash`       | `varchar(64)` |      | Nullable                                                     | Bản băm của email và nhóm địa chỉ IP yêu cầu đăng ký, dùng để giới hạn tần suất; Null với đặt lại mật khẩu. |
+| 12  | `DeviceHash`          | `varchar(64)` |      | Nullable                                                     | Bản băm của email và trình duyệt yêu cầu đăng ký; mã chỉ dùng được trên trình duyệt này.                    |
 
 #### Bảng mod_actions
 
@@ -438,14 +443,27 @@ Ví dụ giá trị `ItemsJson`; mỗi phần tử là một quy tắc phân b�
 
 `pumi.interactions` — Lưu lịch sử các lượt tương tác trợ lý Pumi không tạo bản nháp (làm rõ câu hỏi, hỏi đáp số dư/thu chi, so sánh kỳ, gợi ý ngân sách), dùng chung hạn mức 15 lượt mỗi ngày với `pumi.drafts`.
 
-| STT | Tên thuộc tính       | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                  | Diễn giải                                                                                      |
-| --- | -------------------- | ------------- | ---- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 1   | `Id`                 | `uuid`        | PK   | Not Null                                                                              | Mã bản ghi tương tác.                                                                          |
-| 2   | `UserId`             | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id` | Tài khoản thực hiện lượt tương tác.                                                            |
-| 3   | `RequestId`          | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                              | Khóa idempotency chống xử lý trùng và trừ trùng lượt dùng.                                     |
-| 4   | `Kind`               | `text`        |      | Not Null; `clarify`, `balance`, `cashflow`, `compare` hoặc `budget`                   | Loại tương tác trợ lý Pumi.                                                                    |
-| 5   | `RequestFingerprint` | `text`        |      | Not Null                                                                              | Dấu vân tay chuẩn hóa của nội dung yêu cầu để phát hiện tái sử dụng `RequestId` khác nội dung. |
-| 6   | `PromptText`         | `text`        |      | Not Null                                                                              | Nội dung câu hỏi hoặc mô tả yêu cầu so sánh người dùng gửi lên.                                |
-| 7   | `ResponseJson`       | `text`        |      | Not Null                                                                              | Phản hồi JSON đã tính từ dữ liệu thật của hệ thống để trả lại idempotent khi gửi lại request.  |
-| 8   | `BusinessDate`       | `date`        |      | Not Null                                                                              | Ngày nghiệp vụ theo giờ Việt Nam, dùng tính chung hạn mức 15 lượt mỗi ngày.                    |
-| 9   | `CreatedAt`          | `timestamptz` |      | Not Null                                                                              | Thời điểm tạo bản ghi tương tác (UTC).                                                         |
+| STT | Tên thuộc tính       | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                                                                          | Diễn giải                                                                                      |
+| --- | -------------------- | ------------- | ---- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 1   | `Id`                 | `uuid`        | PK   | Not Null                                                                                      | Mã bản ghi tương tác.                                                                          |
+| 2   | `UserId`             | `uuid`        |      | Not Null; Chỉ mục (`UserId`, `BusinessDate`); Tham chiếu logic `identity.accounts.Id`         | Tài khoản thực hiện lượt tương tác.                                                            |
+| 3   | `RequestId`          | `uuid`        |      | Not Null; Unique (`UserId`, `RequestId`)                                                      | Khóa idempotency chống xử lý trùng và trừ trùng lượt dùng.                                     |
+| 4   | `Kind`               | `text`        |      | Not Null; `clarify`, `balance-query`, `cashflow-query`, `comparison` hoặc `budget-suggestion` | Loại tương tác trợ lý Pumi.                                                                    |
+| 5   | `RequestFingerprint` | `text`        |      | Not Null                                                                                      | Dấu vân tay chuẩn hóa của nội dung yêu cầu để phát hiện tái sử dụng `RequestId` khác nội dung. |
+| 6   | `PromptText`         | `text`        |      | Not Null                                                                                      | Nội dung câu hỏi hoặc mô tả yêu cầu so sánh người dùng gửi lên.                                |
+| 7   | `ResponseJson`       | `text`        |      | Not Null                                                                                      | Phản hồi JSON đã tính từ dữ liệu thật của hệ thống để trả lại idempotent khi gửi lại request.  |
+| 8   | `BusinessDate`       | `date`        |      | Not Null                                                                                      | Ngày nghiệp vụ theo giờ Việt Nam, dùng tính chung hạn mức 15 lượt mỗi ngày.                    |
+| 9   | `CreatedAt`          | `timestamptz` |      | Not Null                                                                                      | Thời điểm tạo bản ghi tương tác (UTC).                                                         |
+| 10  | `ConversationId`     | `uuid`        |      | Nullable; Chỉ mục (`UserId`, `ConversationId`, `CreatedAt`)                                   | Hội thoại chứa lượt tương tác, dùng để lấy lại ngữ cảnh khi hỏi tiếp.                          |
+
+#### Bảng preferences
+
+`pumi.preferences` — Lưu tùy chọn cách trả lời của Pumi, mỗi tài khoản tối đa một bản ghi.
+
+| STT | Tên thuộc tính | Kiểu dữ liệu  | Khóa | Ràng buộc và giá trị                              | Diễn giải                              |
+| --- | -------------- | ------------- | ---- | ------------------------------------------------- | -------------------------------------- |
+| 1   | `UserId`       | `uuid`        | PK   | Not Null; Tham chiếu logic `identity.accounts.Id` | Tài khoản sở hữu tùy chọn.             |
+| 2   | `Address`      | `varchar(20)` |      | Not Null; `minh-ban` hoặc `to-cau`                | Cách xưng hô.                          |
+| 3   | `Length`       | `varchar(20)` |      | Not Null; `short`, `medium` hoặc `detailed`       | Độ dài câu trả lời.                    |
+| 4   | `Emoji`        | `boolean`     |      | Not Null                                          | Cho phép dùng emoji trong câu trả lời. |
+| 5   | `Nudge`        | `varchar(20)` |      | Not Null; `gentle` hoặc `direct`                  | Cách nhắc nhở chi tiêu.                |
