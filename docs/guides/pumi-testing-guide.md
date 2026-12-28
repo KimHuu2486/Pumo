@@ -62,3 +62,10 @@ Trình duyệt trên điện thoại cần một địa chỉ được coi là a
 | ADB hiện `unauthorized` hoặc danh sách trống | Mở khóa điện thoại, kiểm tra **Gỡ lỗi USB** và chấp nhận yêu cầu kết nối trước khi chạy `adb reverse`.                                 |
 
 Ghi lại use case, thiết bị, model Gemini, dữ liệu mẫu, kết quả thực tế và thời gian từ lúc gửi đến lúc thấy nháp hoặc câu trả lời. Mục tiêu là ít nhất 95% yêu cầu hợp lệ phản hồi trong 5 giây. [Hướng dẫn kiểm thử chung](testing-guide.md) · [Yêu cầu hiệu năng](../template1-analysis/03-requirements-overview/03-non-functional-requirements.md)
+
+## Kiểm tra phạm vi ví khi bật Loop
+
+1. Tạo ví nguồn thử và một mục đích có hậu tố giống nhau. Ghi một khoản thu và một khoản chi chưa phân loại vào ví thử. Giữ nguyên ngày khi so sánh.
+2. Hỏi tổng thu chi hôm nay với tên đầy đủ của ví nguồn. So sánh số liệu với sổ và kiểm tra `get_cashflow` dùng `source_wallet`. Nếu phải sửa bộ lọc của mô hình, .NET dùng câu trả lời và số liệu của công cụ.
+3. Thử lại với cả ví nguồn lẫn mục đích, câu hỏi tiếp nối và câu nhắc đến hai ví. Xác minh bộ lọc hợp lệ vẫn được giữ.
+4. Chạy `dotnet test tests/api/Pumo.Api.Tests.csproj --filter FullyQualifiedName~PumiAgentLoopTests` để kiểm tra cả trường hợp truy vấn bị hủy. Lỗi đọc do hết thời gian xử lý của công cụ phải trả trạng thái timeout. Lỗi kết nối khi còn thời gian vẫn phải được báo.

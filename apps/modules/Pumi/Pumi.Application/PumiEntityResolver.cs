@@ -399,7 +399,7 @@ internal static partial class PumiEntityResolver
     private const int RegexTimeoutMs = 250;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(RegexTimeoutMs);
 
-    private static bool ContainsWholePhrase(string fullNormalizedName, string normalizedHint)
+    internal static bool ContainsWholePhrase(string fullNormalizedName, string normalizedHint)
     {
         if (string.IsNullOrWhiteSpace(normalizedHint) || normalizedHint.Length > fullNormalizedName.Length)
         {
