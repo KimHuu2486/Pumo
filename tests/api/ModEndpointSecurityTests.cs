@@ -33,6 +33,35 @@ public sealed class ModEndpointSecurityTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(HttpStatusCode.Forbidden, resolve.StatusCode);
     }
 
+    /// <summary>Verifies a Mod receives 403 on every user notification route.</summary>
+    [PostgresFact]
+    public async Task ModeratorIsForbiddenOnNotificationRoutes()
+    {
+        const string modEmail = "mod-notifications@pumo.vn";
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var moderation = scope.ServiceProvider.GetRequiredService<ModerationService>();
+            await moderation.EnsureBootstrapModeratorAsync(modEmail, Password, "Moderator", default);
+        }
+
+        await using var factory = CreateApiFactory();
+        using var mod = factory.CreateClient();
+        var login = await SendJsonAsync(mod, HttpMethod.Post, "/api/v1/identity/login",
+            new { email = modEmail, password = Password, moderator = true });
+        mod.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+
+        using var list = await mod.GetAsync("/api/v1/notifications");
+        using var read = await mod.PutAsJsonAsync("/api/v1/notifications/read", new { notificationId = (Guid?)null });
+        using var preferences = await mod.GetAsync("/api/v1/notifications/preferences");
+        using var update = await mod.PutAsJsonAsync("/api/v1/notifications/preferences/due", new { emailEnabled = true });
+        using var deliveries = await mod.GetAsync("/api/v1/notifications/email-deliveries");
+        Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, preferences.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, update.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, deliveries.StatusCode);
+    }
+
     /// <summary>Verifies payloads carry no financial fields and dismiss requires a reason.</summary>
     [PostgresFact]
     public async Task PayloadsAreFinanceFreeAndDismissRequiresReason()

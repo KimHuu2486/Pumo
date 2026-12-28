@@ -13,6 +13,48 @@ import { TransactionHistory } from './TransactionHistory';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 it.each([
+  { from: '2026-11-04', hitEntryCap: true, visible: true },
+  { from: '2026-11-05', hitEntryCap: true, visible: true },
+  { from: '2026-11-06', hitEntryCap: true, visible: false },
+  { from: '2026-11-04', hitEntryCap: false, visible: false },
+  { from: 'invalid', hitEntryCap: true, visible: true },
+])(
+  'sets the history notice visibility to $visible for from=$from and hitEntryCap=$hitEntryCap',
+  /** Check the effective date range even with no matching rows. @param testCase Filter and cap settings. @returns No value. */ (
+    testCase,
+  ) => {
+    const { from, hitEntryCap, visible } = testCase;
+    const state = createPhase2Ledger();
+    state.hitEntryCap = hitEntryCap;
+    state.oldestLoadedDate = '2026-11-05';
+    const query = new URLSearchParams({ from, search: 'no-matching-note' });
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    try {
+      act(
+        /** Mount the filtered list. @returns No value. */ () => {
+          root.render(<TransactionHistory state={state} query={query} />);
+        },
+      );
+      expect(container.querySelector('.empty-state')).not.toBeNull();
+      const notice = container.querySelector('.empty-notice[role="status"]');
+      if (visible) {
+        expect(notice?.textContent).toBe(
+          'Danh sách chỉ gồm 5.000 giao dịch gần nhất và các giao dịch chờ phân loại. Từ ngày 05/11/2026 trở về trước có thể thiếu giao dịch.',
+        );
+      } else {
+        expect(notice).toBeNull();
+      }
+    } finally {
+      act(
+        /** Unmount the history list. @returns No value. */ () =>
+          root.unmount(),
+      );
+    }
+  },
+);
+
+it.each([
   {
     scenario: 'the wallet filter hides the receiving leg',
     deleted: false,

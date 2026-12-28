@@ -57,6 +57,7 @@ Trình duyệt trên điện thoại cần một địa chỉ được coi là a
 | Chạy nhầm `scripts/pumi-test/run.sh` bị dừng | Không dùng `run.sh` trên `main`; chạy trực tiếp `pnpm dev` kèm `VITE_PUMO_API_MODE=true`, `Pumi__GeminiKey` và `Pumi__GeminiModel`.    |
 | Endpoint `/drafts/receipt` trả `503`         | Kiểm tra `Pumi__GeminiKey` và `Pumi__GeminiModel` đã được truyền vào tiến trình `Pumo.Api` trước khi khởi chạy.                        |
 | `Phiên đăng nhập không hợp lệ`               | Xóa giá trị tự điền và đăng nhập lại. Mật khẩu phân biệt chữ hoa và chữ thường; quá 5 lần sai liên tiếp tài khoản `User` khóa tạm 15p. |
+| Pumi báo giới hạn lượt gọi và số giây chờ    | Chờ đủ thời gian rồi thử lại cùng yêu cầu. Kiểm tra HTTP 502 có Retry-After, lượt hôm nay không tăng và không có giao dịch mới.        |
 | Pumi báo Gemini tạm thời không sẵn sàng      | Bấm **Thử lại yêu cầu** (`502`). Nếu tiếp tục lỗi, kiểm tra log của `Pumo.Api`, tên model, khóa API và hạn mức dự án trên Google AI.   |
 | ADB hiện `unauthorized` hoặc danh sách trống | Mở khóa điện thoại, kiểm tra **Gỡ lỗi USB** và chấp nhận yêu cầu kết nối trước khi chạy `adb reverse`.                                 |
 

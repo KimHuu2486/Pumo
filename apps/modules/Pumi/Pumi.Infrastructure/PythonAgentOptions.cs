@@ -26,15 +26,18 @@ public sealed class PythonAgentOptions
     /// <summary>Time left for recognition from request start, reserving 500 ms by default.</summary>
     public int BudgetMs { get; init; } = 4500;
 
+    /// <summary>Optional receipt-only deadline from request start, capped at ten seconds.</summary>
+    public int? ReceiptBudgetMs { get; init; }
+
     internal void Register(IServiceCollection services)
     {
         if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var origin) ||
             !(origin.Scheme == Uri.UriSchemeHttps || (origin.Scheme == Uri.UriSchemeHttp && origin.IsLoopback)) ||
             origin.UserInfo.Length != 0 || origin.PathAndQuery != "/" || origin.Fragment.Length != 0 ||
             string.IsNullOrEmpty(ServiceToken) || ServiceToken.Any(c => c is < '!' or > '~') ||
-            BudgetMs is <= 0 or >= 5000)
+            BudgetMs is <= 0 or >= 5000 || ReceiptBudgetMs is <= 0 or > 10_000)
         {
-            throw new InvalidOperationException("Invalid Pumi:Agent BaseUrl, ServiceToken or BudgetMs.");
+            throw new InvalidOperationException("Invalid Pumi:Agent BaseUrl, ServiceToken, BudgetMs or ReceiptBudgetMs.");
         }
 
         X509ChainPolicy? policy = null;

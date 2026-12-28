@@ -21,13 +21,26 @@ export const sandboxSuggestions = [
   'Gợi ý ngân sách Ăn uống',
 ];
 
-export const apiSuggestions = [
-  'Hôm nay chi 50.000 tiền mặt ăn trưa',
-  'Ví Tiền mặt còn bao nhiêu?',
-  'Tổng thu chi tháng này',
-  'So sánh chi 01–05/11 và 06–11/11',
-  'Gợi ý ngân sách Ăn uống',
-];
+/** Builds API-mode sample prompts, comparing two equal parts of the current month.
+ * @param today Current business date in YYYY-MM-DD.
+ * @returns Sample prompts, without the comparison on the first day of a month.
+ */
+export function buildApiSuggestions(today: string): string[] {
+  const [, month, day] = today.split('-');
+  const half = Math.floor(Number(day) / 2);
+  /** Formats a day range of the current month. @param from First day. @param to Last day. @returns Text such as 01–05/11. */
+  const range = (from: number, to: number) =>
+    `${String(from).padStart(2, '0')}–${String(to).padStart(2, '0')}/${month}`;
+  return [
+    'Hôm nay chi 50.000 tiền mặt ăn trưa',
+    'Ví Tiền mặt còn bao nhiêu?',
+    'Tổng thu chi tháng này',
+    ...(half > 0
+      ? [`So sánh chi ${range(1, half)} và ${range(half + 1, half * 2)}`]
+      : []),
+    'Gợi ý ngân sách Ăn uống',
+  ];
+}
 
 /** Normalizes Vietnamese prompt whitespace and casing.
  * @param value Value supplied by the caller.
@@ -37,12 +50,12 @@ export function normalizePrompt(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
 }
 
-/** Infers draft targets locally when server metadata does not specify them.
+/** Suggests a unique manual source and expense purpose for a receipt.
  * @param ledger Current ledger snapshot.
- * @param rawText Original text entered by the user.
+ * @param rawText Receipt merchant, note, or an empty string if both are missing.
  * @returns Matched unique source and purpose IDs.
  */
-export function inferDraftTargets(ledger: LedgerState, rawText: string) {
+function inferReceiptTargets(ledger: LedgerState, rawText: string) {
   const lower = normalizePrompt(rawText);
   const manualSources = ledger.sources.filter(
     /** Filters entries for this view.
@@ -51,24 +64,7 @@ export function inferDraftTargets(ledger: LedgerState, rawText: string) {
      */
     (item) => item.status === 'active' && item.mode === 'manual',
   );
-  const matchedSources = manualSources.filter(
-    /** Filters entries for this view.
-     * @param item Current item in the collection.
-     * @returns Whether to keep the entry.
-     */
-    (item) =>
-      lower.includes(normalizePrompt(item.name)) ||
-      (lower.includes('tiền mặt') && item.sourceType === 'cash'),
-  );
-  const sourceId =
-    matchedSources.length === 1
-      ? matchedSources[0]!.id
-      : matchedSources.length === 0
-        ? (manualSources.find(
-            /** Finds an eligible previous source. @param source Manual wallet. @returns Match flag. */
-            (source) => source.id === ledger.lastSourceId,
-          )?.id ?? '')
-        : '';
+  const sourceId = manualSources.length === 1 ? manualSources[0]!.id : '';
 
   const activePurposes = ledger.purposes.filter(
     /** Filters entries for this view.
@@ -83,12 +79,22 @@ export function inferDraftTargets(ledger: LedgerState, rawText: string) {
      * @param item Current item in the collection.
      * @returns Whether to keep the entry.
      */
-    (item) =>
-      lower.includes(normalizePrompt(item.name)) ||
-      (/(?<![\p{L}\p{N}])(ăn|phở|cơm|bún|cà phê|trà sữa|bữa sáng|ăn sáng|ăn trưa|ăn tối)(?![\p{L}\p{N}])/u.test(
-        lower,
-      ) &&
-        normalizePrompt(item.name) === 'ăn uống'),
+    (item) => {
+      const name = normalizePrompt(item.name);
+      if (!name) return false;
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const phrase = new RegExp(
+        `(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,
+        'u',
+      );
+      return (
+        phrase.test(lower) ||
+        (name === 'ăn uống' &&
+          /(?<![\p{L}\p{N}])(ăn|phở|cơm|bún|cà phê|trà sữa|bữa sáng|ăn sáng|ăn trưa|ăn tối)(?![\p{L}\p{N}])/u.test(
+            lower,
+          ))
+      );
+    },
   );
   const purposeId =
     matchedPurposes.length === 1 ? matchedPurposes[0]!.id : undefined;
@@ -99,8 +105,9 @@ export function inferDraftTargets(ledger: LedgerState, rawText: string) {
 /** Maps a backend DraftSummary DTO into the UI draft result model.
  * @param ledger Current owner ledger snapshot.
  * @param draft Server draft DTO.
- * @param fallbackText Original text prompt or receipt label.
+ * @param fallbackText Original prompt or receipt label used only as a fallback note.
  * @param customMessage Optional override message from assistant.
+ * @param origin Only receipt drafts allow local target hints.
  * @returns Mapped draft result.
  */
 export function mapServerDraftToResult(
@@ -108,35 +115,22 @@ export function mapServerDraftToResult(
   draft: ApiPumiDraftDto,
   fallbackText: string,
   customMessage?: string,
+  origin: 'chat' | 'receipt' = 'chat',
 ): Extract<PumiResult, { kind: 'draft' }> {
-  const inferred = inferDraftTargets(
-    ledger,
-    draft.merchant ?? draft.note ?? fallbackText,
-  );
+  const inferred =
+    origin === 'receipt'
+      ? inferReceiptTargets(ledger, draft.merchant ?? draft.note ?? '')
+      : undefined;
   const draftType =
     draft.isExpense === true
       ? ('recordExpense' as const)
       : draft.isExpense === false
         ? ('recordIncome' as const)
         : undefined;
-  const candidateSources = draft.candidateSourceWallets ?? undefined;
   const hasTargetCandidates =
     (draft.candidatePurposeWallets?.length ?? 0) > 0 ||
     (draft.candidateGoals?.length ?? 0) > 0;
-  const activeManualCount = ledger.sources.filter(
-    /** Counts active manual sources for ambiguity safety. @param item Source wallet. @returns Eligibility flag. */ (
-      item,
-    ) => item.status === 'active' && item.mode === 'manual',
-  ).length;
-  const explicitMissingSource =
-    draft.missingFields?.includes('ví nguồn') ?? false;
-  const resolvedSourceId = draft.sourceWalletId
-    ? draft.sourceWalletId
-    : explicitMissingSource ||
-        (candidateSources && candidateSources.length > 0) ||
-        (!draft.transactionId && activeManualCount > 1)
-      ? ''
-      : inferred.sourceId;
+  const resolvedSourceId = draft.sourceWalletId ?? inferred?.sourceId ?? '';
   const missing = draft.missingFields?.length
     ? [...draft.missingFields]
     : ([
@@ -165,7 +159,7 @@ export function mapServerDraftToResult(
           ? (draft.purposeWalletId ??
             (draft.goalId || hasTargetCandidates
               ? undefined
-              : inferred.purposeId))
+              : inferred?.purposeId))
           : undefined,
       goalId:
         draftType === 'recordExpense' ? (draft.goalId ?? undefined) : undefined,
@@ -173,7 +167,7 @@ export function mapServerDraftToResult(
       origin: 'pumi',
       expiresAt: draft.expiresAt ?? null,
       missingFields: missing,
-      candidateSources,
+      candidateSources: draft.candidateSourceWallets ?? undefined,
       candidatePurposes: draft.candidatePurposeWallets ?? undefined,
       candidateGoals: draft.candidateGoals ?? undefined,
     },

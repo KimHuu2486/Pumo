@@ -301,7 +301,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
         )
           fail('validation', 'Số dư xác nhận không hợp lệ');
         source.linkedBalance = command.confirmedBalanceVnd;
-        source.balanceConfirmedAt = currentBusinessNow(state);
+        source.balanceConfirmedAt = businessNow();
         source.awaitingReconciliation = false;
         delete source.excludeBalanceUntil;
       }
@@ -352,7 +352,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       const net =
         getLedgerSourceBalance(state, source.id) - source.openingBalance;
       source.openingBalance = command.balance - net;
-      source.unlinkedAt = currentBusinessNow(state);
+      source.unlinkedAt = businessNow();
       delete source.linkedAt;
       delete source.linkedAccountId;
       delete source.linkedBalance;
@@ -367,7 +367,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
         if (
           wallet.status === 'archived' &&
           wallet.expiresAt &&
-          Date.parse(wallet.expiresAt) <= Date.parse(currentBusinessNow(state))
+          Date.parse(wallet.expiresAt) <= Date.parse(businessNow())
         ) {
           wallet.status = 'deleted';
           wallet.active = false;
@@ -481,7 +481,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
       goal.auto = false;
       goal.status = command.type === 'completeGoal' ? 'completed' : 'cancelled';
       disablePlanTarget(state, goal.id);
-      const today = currentBusinessNow(state).slice(0, 10);
+      const today = businessNow().slice(0, 10);
       for (const schedule of state.schedules) {
         if (schedule.targetType === 'goal' && schedule.targetId === goal.id) {
           schedule.targetType = 'none';
@@ -508,7 +508,7 @@ function execute(state: LedgerState, command: FinanceCommand): void {
         fail('validation', 'Chỉ xóa được mục tiêu đã hủy.');
       if (goal.held !== 0)
         fail('validation', 'Không thể xóa mục tiêu còn tiền đang dành.');
-      goal.deletedAt = currentBusinessNow(state);
+      goal.deletedAt = businessNow();
       return;
     }
     case 'allocateBudget': {
@@ -731,16 +731,9 @@ function checkWalletCap(state: LedgerState): void {
     if (wallet.status !== 'deleted') count++;
   if (count >= 100) fail('quota', 'Đã đạt giới hạn 100 ví');
 }
-/** Resolve the authoritative Vietnam (UTC+7) timestamp for sandbox or API ledger execution. @param state Ledger snapshot. @returns ISO timestamp with +07:00 offset. */
-function currentBusinessNow(state: LedgerState): string {
-  return apiMode ? state.demoNow : businessNow();
-}
 /** Validate supported nonfuture calendar date and run due period rollover when entering a new period. @param state Ledger. @param date Calendar date. @returns Nothing. */
 function transactionDate(state: LedgerState, date: string): void {
-  if (
-    !dateSchema.safeParse(date).success ||
-    date > currentBusinessNow(state).slice(0, 10)
-  )
+  if (!dateSchema.safeParse(date).success || date > businessNow().slice(0, 10))
     fail('validation', 'Ngày giao dịch không hợp lệ');
   if (apiMode) return;
   for (const period of state.periods)
@@ -754,7 +747,7 @@ function transactionDate(state: LedgerState, date: string): void {
 }
 /** Charge successful new manual operation by execution day. @param state Candidate ledger. @returns Nothing. */
 function chargeQuota(state: LedgerState): void {
-  const day = currentBusinessNow(state).slice(0, 10);
+  const day = businessNow().slice(0, 10);
   const used = getManualUsage(state, day);
   if (used >= 200) fail('quota', 'Đã đạt 200 giao dịch thủ công trong ngày');
   state.manualUsage[day] = used + 1;
@@ -787,8 +780,6 @@ function record(
     fail('validation', 'Mục tiêu chỉ dùng cho chi');
   if (input.goalId) activeGoal(state, input.goalId);
   else if (input.purposeId) activePurpose(state, input.purposeId, kind);
-  else if (kind === 'expense')
-    fail('validation', 'Chọn mục đích hoặc mục tiêu');
   if (
     kind === 'expense' &&
     getLedgerSourceBalance(state, input.sourceId) < input.amount
@@ -807,7 +798,7 @@ function record(
     purposeId: input.purposeId ?? '',
     ...(input.goalId ? { goalId: input.goalId } : {}),
     occurredAt,
-    createdAt: currentBusinessNow(state),
+    createdAt: businessNow(),
     note: input.note.trim(),
     sequence: sequence + 1,
     internal: false,
@@ -893,7 +884,7 @@ function appendTransferLeg(
     amount: value,
     purposeId: '',
     occurredAt,
-    createdAt: currentBusinessNow(state),
+    createdAt: businessNow(),
     note,
     sequence: sequence + 1,
     internal: true,
@@ -1068,8 +1059,6 @@ function updateTransaction(
   if (tx.purposeId && (tx.purposeId !== oldPurposeId || tx.type !== oldType))
     activePurpose(state, tx.purposeId, tx.type);
   else if (tx.purposeId) findPurpose(state, tx.purposeId);
-  else if (!tx.goalId && tx.type === 'expense')
-    fail('validation', 'Chọn mục đích hoặc mục tiêu');
   if (!closed && targetChange) {
     delete tx.reservedPortion;
     applyGoalSpend(state, tx);
@@ -1242,7 +1231,7 @@ function allocation(
     amount: value,
     kind,
     periodId: state.period.id,
-    createdAt: currentBusinessNow(state),
+    createdAt: businessNow(),
   });
 }
 /** Determine target priority from the approved plan or entity ordering. @param state Ledger. @param id Target. @returns Priority, smaller first. */
@@ -1338,7 +1327,7 @@ function archiveWallet(state: LedgerState, id: string): void {
   wallet.status = immediate ? 'deleted' : 'archived';
   wallet.active = false;
   if (!immediate) {
-    wallet.archivedAt = currentBusinessNow(state);
+    wallet.archivedAt = businessNow();
     wallet.expiresAt = new Date(
       Date.parse(wallet.archivedAt) + 30 * 86400000,
     ).toISOString();
@@ -1376,7 +1365,7 @@ function restoreWallet(state: LedgerState, id: string, name?: string): void {
   if (
     wallet.status !== 'archived' ||
     !wallet.expiresAt ||
-    Date.parse(wallet.expiresAt) <= Date.parse(currentBusinessNow(state))
+    Date.parse(wallet.expiresAt) <= Date.parse(businessNow())
   )
     fail('read-only', 'Ví không còn trong hạn khôi phục');
   if ('mode' in wallet) {
@@ -1477,7 +1466,7 @@ function followingPeriod(state: LedgerState): LedgerState['period'] {
 }
 /** Mark due periods once and allocate each priority before the next target. @param state Candidate. @returns Nothing. */
 function processDuePeriods(state: LedgerState): void {
-  const today = currentBusinessNow(state).slice(0, 10);
+  const today = businessNow().slice(0, 10);
   while (state.period.start <= today) {
     if (!state.period.processed) {
       allocatePeriod(state);
@@ -1548,7 +1537,7 @@ function allocatePeriod(state: LedgerState): void {
           amount: 0,
           kind: 'auto',
           periodId: state.period.id,
-          createdAt: currentBusinessNow(state),
+          createdAt: businessNow(),
         });
     } else {
       findGoal(state, item.targetId).held += value;
@@ -1598,7 +1587,7 @@ function linkSource(
     });
     source = findSource(state, command.id);
   }
-  const now = currentBusinessNow(state);
+  const now = businessNow();
   source.mode = 'linked';
   if (command.provider) source.provider = command.provider;
   source.linkedAccountId = command.linkedAccountId;
@@ -1632,7 +1621,7 @@ function receiveSyncBatch(
       ) {
         source.awaitingReconciliation = false;
         delete source.excludeBalanceUntil;
-        source.balanceConfirmedAt = currentBusinessNow(state);
+        source.balanceConfirmedAt = businessNow();
       }
       return;
     }
@@ -1645,7 +1634,7 @@ function receiveSyncBatch(
     command.version <= (source.syncVersion ?? 0)
   )
     fail('validation', 'Lô đồng bộ cũ hoặc không hợp lệ');
-  const now = currentBusinessNow(state);
+  const now = businessNow();
   let sequence = 0;
   for (const tx of state.transactions)
     sequence = Math.max(sequence, tx.sequence);
@@ -1844,7 +1833,7 @@ function transactionTimestamp(
   time?: string,
 ): string {
   transactionDate(state, date);
-  const now = currentBusinessNow(state);
+  const now = businessNow();
   const resolvedTime =
     time ?? (date === now.slice(0, 10) ? now.slice(11, 16) : '18:00');
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(resolvedTime))
@@ -1872,7 +1861,7 @@ function goalAllocation(
     amount: value,
     kind,
     periodId: state.period.id,
-    createdAt: currentBusinessNow(state),
+    createdAt: businessNow(),
     ...(operationId ? { operationId } : {}),
     ...(planned !== undefined
       ? {

@@ -1,8 +1,14 @@
 /** Purpose: Verify pure impact preview calculations for balance, budget, goal diffs and command explanations. */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { businessNow } from '../../app/data/api-client';
 import { createPhase2Ledger } from '../../app/data/phase2-fixture';
 import { applyFinance } from '../../app/domain/phase2-finance';
-import { getLedgerBudget } from '../../app/domain/phase2-selectors';
+import {
+  getLedgerBudget,
+  getLedgerSourceBalance,
+  getLedgerSummary,
+  getWalletRestoreDaysRemaining,
+} from '../../app/domain/phase2-selectors';
 import { computeImpactPreview } from './wallet-preview';
 
 const mockApi = vi.hoisted(
@@ -24,11 +30,59 @@ vi.mock(
 );
 
 describe('computeImpactPreview', /** Groups unit tests for pure ImpactPreview calculations. @returns No value. */ () => {
+  beforeEach(
+    /** Pins the business clock to the preview fixture date. @returns No value. */ () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-11T18:00:00+07:00'));
+    },
+  );
   afterEach(
-    /** Resets apiMode to Sandbox default after each test. @returns No value. */ () => {
+    /** Restores the real clock and Sandbox mode. @returns No value. */ () => {
+      vi.useRealTimers();
       mockApi.apiMode = false;
     },
   );
+  it('previews a new-day API transaction after Vietnam midnight without reloading', /** Checks the command and its asset delta against the live clock. @returns No value. */ () => {
+    mockApi.apiMode = true;
+    vi.setSystemTime(new Date('2026-11-11T16:59:59Z'));
+    const before = { ...createPhase2Ledger(), demoNow: businessNow() };
+    vi.advanceTimersByTime(2_000);
+    const command = {
+      type: 'recordIncome' as const,
+      sourceId: 'source-cash',
+      amount: 100_000,
+      date: '2026-11-12',
+      note: 'Income',
+    };
+    const after = applyFinance(before, command);
+    const preview = computeImpactPreview({
+      before,
+      after,
+      command,
+      isApiMode: true,
+    });
+    expect(preview.next.assets).toBe(preview.original.assets + 100_000);
+    expect(after.manualUsage['2026-11-12']).toBe(1);
+  });
+
+  it('counts an API wallet as soon as its exclusion expires', /** Checks both wallet deadlines against the live clock on an unchanged snapshot. @returns No value. */ () => {
+    mockApi.apiMode = true;
+    vi.setSystemTime(new Date('2026-11-11T16:59:59Z'));
+    const ledger = { ...createPhase2Ledger(), demoNow: businessNow() };
+    const wallet = ledger.sources[0]!;
+    const expiresAt = '2026-11-12T00:00:00+07:00';
+    wallet.excludeBalanceUntil = expiresAt;
+    const balance = getLedgerSourceBalance(ledger, wallet.id);
+    const archived = { status: 'archived' as const, expiresAt };
+    const excluded = getLedgerSummary(ledger).assets;
+    expect(balance).toBeGreaterThan(0);
+    expect(getWalletRestoreDaysRemaining(ledger, archived)).toBe(1);
+
+    vi.advanceTimersByTime(2_000);
+    expect(getLedgerSummary(ledger).assets).toBe(excluded + balance);
+    expect(getWalletRestoreDaysRemaining(ledger, archived)).toBe(0);
+  });
+
   it('computes source balance, budget remaining and summary deltas for an expense', /** Verifies sourceDiffs, budgetDiffs and summary totals match before/after ledgers. @returns No value. */ () => {
     const before = createPhase2Ledger();
     const command = {

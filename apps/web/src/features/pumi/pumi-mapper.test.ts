@@ -123,6 +123,36 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
     }
   });
 
+  it('leaves chat targets empty even with Xe in xem and only one manual source', /** Verifies null chat targets stay unresolved. @returns No value. */ () => {
+    const ledger = createLedger(createDemoFixture());
+    ledger.sources = [ledger.sources[0]!];
+    ledger.lastSourceId = ledger.sources[0]!.id;
+    ledger.purposes[0]!.name = 'Xe';
+    const note = 'mua vé xem phim';
+    const { result } = mapAssistantResponse(
+      ledger,
+      {
+        kind: 'draft',
+        message: 'Kiểm tra giao dịch.',
+        usageToday: 1,
+        draft: makeDraftDto({
+          note,
+          sourceWalletId: null,
+          purposeWalletId: null,
+        }),
+      },
+      note,
+    );
+    expect(result).toMatchObject({
+      kind: 'draft',
+      draft: {
+        purposeId: undefined,
+        sourceId: '',
+        missingFields: expect.arrayContaining(['ví nguồn']),
+      },
+    });
+  });
+
   it('maps clarify responses with wallet, purpose, and goal candidates', /** Verifies clarify candidate arrays are preserved verbatim. @returns No value. */ () => {
     const ledger = createLedger(createDemoFixture());
     const mapped = mapAssistantResponse(

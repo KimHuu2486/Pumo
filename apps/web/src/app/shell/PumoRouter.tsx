@@ -101,6 +101,15 @@ const PumiPage = lazy(
   }),
 );
 
+/** Renders the placeholder shown while a lazily loaded page is being fetched. @returns Loading text. */
+function RouteLoading(): JSX.Element {
+  return (
+    <p className="feature-loading" role="status">
+      Đang mở trang…
+    </p>
+  );
+}
+
 /** Handles page title for path for the current view.
  * @param path Route or API path.
  * @returns Computed text.
@@ -839,9 +848,7 @@ function GuardedRouteView({
               </button>
             </p>
           )}
-          <Suspense
-            fallback={<p className="feature-loading">Đang mở trang…</p>}
-          >
+          <Suspense fallback={<RouteLoading />}>
             <ModWorkspace
               data={modData}
               searchAccounts={searchModerationAccounts}
@@ -976,7 +983,7 @@ function GuardedRouteView({
       />
     );
   } else {
-    page = <p role="status">Đang mở trang…</p>;
+    page = <RouteLoading />;
   }
 
   return (
@@ -1023,7 +1030,7 @@ function GuardedRouteView({
       )}
       <Suspense
         key={getRouteGroup(path) ?? routeKey}
-        fallback={<p className="feature-loading">Đang mở trang…</p>}
+        fallback={<RouteLoading />}
       >
         <div className="route-page-content">{page}</div>
       </Suspense>

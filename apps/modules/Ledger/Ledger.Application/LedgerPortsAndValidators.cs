@@ -211,7 +211,7 @@ internal sealed class ManualEntryInputValidator : AbstractValidator<ManualEntryI
             .WithMessage("Ghi chú chứa ký tự không hợp lệ.");
         RuleFor(input => input.PurposeWalletId)
             .Must((input, purpose) => LedgerEntry.HasValidManualTarget(input.IsExpense, purpose, input.GoalId))
-            .WithMessage("Khoản chi chọn đúng một ví mục đích hoặc mục tiêu; khoản thu không chọn cả hai.");
+            .WithMessage("Khoản chi chỉ chọn một ví mục đích hoặc một mục tiêu; khoản thu không chọn cả hai.");
     }
 }
 

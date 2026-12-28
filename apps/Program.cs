@@ -194,7 +194,7 @@ if (hasAuthAndDatabase)
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))
 {
     app.MapLocalIdentityEndpoints(app.Configuration["Identity:GoogleClientId"]);
-    app.MapNotificationsEndpoints();
+    app.MapNotificationsEndpoints(app.Configuration.GetValue<bool>("Pumi:ForecastNotices"));
     app.MapLedgerEndpoints();
     app.MapSePayEndpoints(
         xePayEnabled: xePayEnabled,
@@ -205,6 +205,12 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
         isDevelopment: isDevelopmentEnv);
     app.MapRecurringEndpoints();
     app.MapPlanningEndpoints();
+    if (app.Configuration.GetValue<bool>("Pumi:WarmReceiptQueries"))
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<DraftWorkflow>()
+            .WarmReceiptQueriesAsync(app.Lifetime.ApplicationStopping);
+    }
     app.MapPumiEndpoints();
     app.MapModerationEndpoints();
 }

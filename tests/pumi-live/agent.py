@@ -22,7 +22,7 @@ async def gemini(_transport, request: httpx.Request) -> httpx.Response:
     assert request.url.host == "generativelanguage.googleapis.com"
     assert request.headers["x-goog-api-key"] == "fixture"
     assert "authorization" not in request.headers
-    part = json.loads(request.content)["contents"][0]["parts"][0]
+    part = json.loads(await request.aread())["contents"][0]["parts"][0]
     if "inline_data" in part:
         result = {
             "amountVnd": 42000,

@@ -191,7 +191,7 @@ export async function fillExpense(page: Page, amount = '50000'): Promise<void> {
   await quickAddButton(page).click();
   await page.getByLabel('Số tiền', { exact: true }).fill(amount);
   await page
-    .getByLabel('Mục đích chi', { exact: true })
+    .getByLabel('Mục đích chi (tùy chọn)', { exact: true })
     .selectOption('purpose:purpose-food');
   await page.getByLabel('Ghi chú (tùy chọn)', { exact: true }).fill('Ăn trưa');
 }

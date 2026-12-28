@@ -109,7 +109,8 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             incoming = incoming.Parent;
         var now = DateTimeOffset.UtcNow;
         var started = incoming is null ? now : new DateTimeOffset(incoming.StartTimeUtc);
-        var deadline = started.AddMilliseconds(options.BudgetMs);
+        var budgetMs = path == ReceiptPath ? options.ReceiptBudgetMs ?? options.BudgetMs : options.BudgetMs;
+        var deadline = started.AddMilliseconds(budgetMs);
         if (limitMs is { } limit && now.AddMilliseconds(limit) is var capped && capped < deadline)
             deadline = capped;
         var remaining = deadline - now;
@@ -136,6 +137,11 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             if (response.StatusCode == HttpStatusCode.OK)
                 return await ReadAsync<T>(response.Content, budget.Token);
 
+            if (response.StatusCode == HttpStatusCode.BadGateway &&
+                response.Headers.RetryAfter?.Delta?.TotalSeconds is >= 1 and <= 60 and double seconds &&
+                (await ReadAsync<Failure>(response.Content, budget.Token)).Code == "MODEL_UNAVAILABLE")
+                throw new PumiProviderBusyException((int)seconds);
+
             if (path == ReceiptPath && response.StatusCode == HttpStatusCode.UnprocessableEntity)
             {
                 var failure = await ReadAsync<Failure>(response.Content, budget.Token);
@@ -148,6 +154,11 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             }
 
             throw InvalidResponse();
+        }
+        catch (PumiProviderBusyException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw;
         }
         catch (Exception error) when (error is JsonException or IOException or HttpRequestException or InvalidOperationException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))

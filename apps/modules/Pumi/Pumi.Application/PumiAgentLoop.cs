@@ -32,6 +32,7 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
         PumiAssistantResponse? Response = null, string? Narration = null)
     {
         internal static readonly Turn Failed = new(false);
+        internal int? RetryAfterSeconds { get; init; }
     }
 
     /// <summary>Returns a verified answer, the last useful template, a hand-over or a failed turn.</summary>
@@ -136,6 +137,10 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
 
                 messages.Add(new PumiAgentMessage("tool", Calls: completed));
             }
+        }
+        catch (PumiProviderBusyException busy) when (!ct.IsCancellationRequested)
+        {
+            return Finish(null, main) with { RetryAfterSeconds = busy.RetryAfterSeconds };
         }
         catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or OperationCanceledException)
         {

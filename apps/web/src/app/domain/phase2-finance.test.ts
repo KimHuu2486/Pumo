@@ -133,6 +133,48 @@ describe('phase two finance', /** phase two finance. @returns Callback outcome o
     expect(applyFinance(deleted, command)).toEqual(deleted);
     expect(deleted.manualUsage['2026-11-11']).toBe(1);
   });
+  it('records an expense without a target, then assigns and clears its purpose', /** Verifies #186 keeps untargeted expenses confirmed and outside every purpose. @returns No value. */ () => {
+    const initial = createLedger(createDemoFixture());
+    const sourceId = initial.sources[0]!.id;
+    const purposeId = initial.purposes.find(
+      /** Finds an active expense purpose. @param purpose Purpose wallet. @returns Match flag. */ (
+        purpose,
+      ) => purpose.kind === 'expense' && purpose.active,
+    )!.id;
+    const recorded = applyFinance(initial, {
+      type: 'recordExpense',
+      operationId: 'untargeted-expense',
+      sourceId,
+      amount: 30_000,
+      date: '2026-11-11',
+      note: 'Mua nhanh',
+    });
+    const created = recorded.transactions.at(-1)!;
+    expect(created).toMatchObject({
+      purposeId: '',
+      classification: 'confirmed',
+    });
+    expect(created.goalId).toBeUndefined();
+    expect(getLedgerSourceBalance(recorded, sourceId)).toBe(
+      getLedgerSourceBalance(initial, sourceId) - 30_000,
+    );
+    const assigned = applyFinance(recorded, {
+      type: 'updateTransaction',
+      transactionId: created.id,
+      purposeId,
+    });
+    expect(assigned.transactions.at(-1)!.purposeId).toBe(purposeId);
+    const cleared = applyFinance(assigned, {
+      type: 'updateTransaction',
+      transactionId: created.id,
+      purposeId: '',
+      goalId: '',
+    });
+    expect(cleared.transactions.at(-1)!).toMatchObject({
+      purposeId: '',
+      classification: 'confirmed',
+    });
+  });
   /** BUG-12 (#118): closed goals keep their manual expenses read-only, like the .NET API (U211 4d). @returns Nothing. */
   it('locks manual goal expenses as read-only once the linked goal is completed or cancelled', /** Verifies closed-goal expenses cannot be edited or deleted and nothing changes. @returns Callback outcome or nothing. */ () => {
     let ledger = createLedger(createDemoFixture());

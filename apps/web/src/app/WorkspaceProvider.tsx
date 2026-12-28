@@ -369,6 +369,8 @@ export function WorkspaceProvider({
 
       let active = true;
       let busy = false;
+      let pendingReload = false;
+      let lastForcedReload = -Infinity;
       const activeToken = snapshot.token;
 
       /** Applies a refreshed LedgerState onto the current WorkspaceSnapshot while keeping Phase2State synchronized.
@@ -399,19 +401,29 @@ export function WorkspaceProvider({
       }
 
       /** Polls server-side financial and notification changes if the tab is visible and idle.
+       * @param onReturn Whether the window gained focus or the tab became visible.
        * @returns Promise that settles when the poll finishes.
        */
-      async function refreshLiveWorkspace(): Promise<void> {
-        if (document.hidden || busy) {
+      async function refreshLiveWorkspace(onReturn = false): Promise<void> {
+        if (document.hidden) return;
+        const now = Date.now();
+        const forceReload =
+          onReturn &&
+          !!gateway.pollLiveLedger &&
+          now - lastForcedReload >= 60_000;
+        if (busy) {
+          pendingReload ||= forceReload;
           return;
         }
         busy = true;
         const epochAtStart = mutationEpochRef.current;
         try {
           if (gateway.pollLiveLedger) {
+            if (forceReload) lastForcedReload = now;
             const nextLedger = await gateway.pollLiveLedger(
               activeToken,
               snapshotRef.current,
+              forceReload,
             );
             if (
               active &&
@@ -439,6 +451,12 @@ export function WorkspaceProvider({
           }
         } finally {
           busy = false;
+          if (pendingReload) {
+            pendingReload = false;
+            if (active && epochAtStart === mutationEpochRef.current) {
+              void refreshLiveWorkspace(true);
+            }
+          }
         }
       }
 
@@ -473,30 +491,21 @@ export function WorkspaceProvider({
         8000,
       );
 
-      /** Triggers immediate live workspace polling when the window regains focus.
+      /** Refreshes when the window regains focus or the tab becomes visible.
        * @returns No value.
        */
       const onFocus = () => {
-        void refreshLiveWorkspace();
-      };
-
-      /** Triggers immediate live workspace polling when the browser tab becomes visible again.
-       * @returns No value.
-       */
-      const onVisibilityChange = () => {
-        if (!document.hidden) {
-          void refreshLiveWorkspace();
-        }
+        void refreshLiveWorkspace(true);
       };
 
       window.addEventListener('focus', onFocus);
-      document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('visibilitychange', onFocus);
 
       return /** Releases live workspace polling timers and listeners. @returns No value. */ () => {
         active = false;
         window.clearInterval(timer);
         window.removeEventListener('focus', onFocus);
-        document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('visibilitychange', onFocus);
       };
     },
     [

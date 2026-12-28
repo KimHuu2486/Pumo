@@ -586,7 +586,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       await expect(page.locator('.pumi-turn')).toHaveCount(before + 1);
       await expect(turn.locator('dd')).toContainText([
         'Tất cả ví',
-        '2026-11-10 → 2026-11-10',
+        '10/11/2026 – 10/11/2026',
         '500.000 ₫',
         '200.000 ₫',
       ]);

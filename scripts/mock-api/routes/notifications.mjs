@@ -28,7 +28,7 @@ export async function handleNotificationRoutes(store, req, res, url) {
   const method = req.method.toUpperCase();
 
   if (method === 'GET' && pathname === '/api/v1/notifications') {
-    const auth = requireAuth(store, req);
+    const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const rawLimit = url.searchParams.get('limit');
     const rawOffset = url.searchParams.get('offset');
@@ -56,7 +56,7 @@ export async function handleNotificationRoutes(store, req, res, url) {
   }
 
   if (method === 'PUT' && pathname === '/api/v1/notifications/read') {
-    const auth = requireAuth(store, req);
+    const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const body = await readJsonBody(req);
     const targetId = body.notificationId ?? null;
@@ -76,7 +76,7 @@ export async function handleNotificationRoutes(store, req, res, url) {
   }
 
   if (method === 'GET' && pathname === '/api/v1/notifications/preferences') {
-    const auth = requireAuth(store, req);
+    const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const result = NOTIFICATION_KINDS.map(
       /** Maps each notification kind to its persisted email preference.
@@ -96,7 +96,7 @@ export async function handleNotificationRoutes(store, req, res, url) {
     /^\/api\/v1\/notifications\/preferences\/([^/]+)$/,
   );
   if (method === 'PUT' && prefMatch) {
-    const auth = requireAuth(store, req);
+    const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const kind = decodeURIComponent(prefMatch[1]);
     if (!VALID_KINDS.has(kind)) {
@@ -138,7 +138,7 @@ export async function handleNotificationRoutes(store, req, res, url) {
     method === 'GET' &&
     pathname === '/api/v1/notifications/email-deliveries'
   ) {
-    const auth = requireAuth(store, req);
+    const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     sendJson(res, 200, user.emailDeliveries.slice(0, 200));
     return true;

@@ -29,7 +29,16 @@ def gemini(monkeypatch):
     monkeypatch.setenv("PUMI_GEMINI_KEY", "local-test-key")
     monkeypatch.setenv("PUMI_GEMINI_MODEL", "local-test-model")
     send = AsyncMock(return_value=httpx.Response(503))
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
+
+    async def transport(self, request):
+        """Consume request streams like the HTTP transport before inspecting their contents.
+
+        Returns: The configured test response.
+        """
+        await request.aread()
+        return await send(request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", transport)
     return send
 
 

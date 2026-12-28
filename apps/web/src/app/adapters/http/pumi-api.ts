@@ -1,5 +1,6 @@
 /** Purpose: Encapsulate Pumi AI assistant bounded-context HTTP API calls. */
 import { api } from '../../data/api-client';
+import { prepareReceiptUpload } from './receipt-upload';
 
 const PUMI_BASE = '/api/v1/pumi';
 
@@ -373,6 +374,7 @@ export async function recognizeReceipt(
   ) {
     throw new Error('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
   }
+  const upload = await prepareReceiptUpload(file);
   const image = await new Promise<string>(
     /** Reads the selected receipt blob into base64. @param resolve Resolves with base64 image payload. @param reject Rejects on file read error. @returns No value. */ (
       resolve,
@@ -385,7 +387,7 @@ export async function recognizeReceipt(
       reader.onerror =
         /** Rejects the promise when reading the blob fails. @returns No value. */ () =>
           reject(new Error('Không đọc được ảnh.'));
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(upload);
     },
   );
   return api<ApiPumiDraftDto>(`${PUMI_BASE}/drafts/receipt`, token, 'POST', {

@@ -598,6 +598,17 @@ public sealed class PumiAgentLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task ThrottledOpenQuestion_PreservesWaitAndDoesNotUseATurn()
+    {
+        var id = Guid.NewGuid();
+        var assistant = Assistant(new Script(Throw(new PumiProviderBusyException(13)), Say("Chào bạn.")));
+        var busy = await Assert.ThrowsAsync<PumiProviderBusyException>(() =>
+            assistant.QueryAsync(_user, id, "Giải trí sao rồi?"));
+        Assert.Equal(13, busy.RetryAfterSeconds);
+        Assert.Equal(1, (await assistant.QueryAsync(_user, id, "Giải trí sao rồi?")).UsageToday);
+    }
+
+    [Fact]
     public async Task RejectedAnswerAboutEveryPurpose_UsesTheShortTemplate()
     {
         var script = new Script(Call(("get_forecast", "{}")), Say("Còn 5 đồng."));

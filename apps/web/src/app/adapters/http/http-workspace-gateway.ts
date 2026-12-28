@@ -1,6 +1,8 @@
 /** Purpose: Implement IWorkspaceGateway against the authenticated Pumo .NET Modular Monolith REST API. */
 import {
   ApiError,
+  businessDate,
+  businessTimestamp,
   PostLoginHydrateError,
   type PostWriteRecoveryAction,
   PostWriteRefreshError,
@@ -202,6 +204,10 @@ function hasFinancialHeadChanged(
       existing.status !== expectedStatus ||
       Boolean(existing.awaitingReconciliation) !== dto.awaitingReconciliation ||
       existing.name !== dto.name ||
+      existing.color !== dto.color ||
+      existing.icon !== dto.icon ||
+      existing.sourceType !== dto.sourceType ||
+      existing.excludeBalanceUntil !== (dto.excludeBalanceUntil ?? undefined) ||
       (existing.provider ?? null) !== dto.provider ||
       getLedgerSourceBalance(current, existing.id) !== expectedBalance
     ) {
@@ -227,6 +233,9 @@ function hasFinancialHeadChanged(
     if (
       dto.id !== local.id ||
       dto.amountVnd !== local.amount ||
+      dto.sourceWalletId !== local.sourceId ||
+      (dto.isExpense ? 'expense' : 'income') !== local.type ||
+      businessTimestamp(Date.parse(dto.occurredAt)) !== local.occurredAt ||
       dto.isClassified !== (local.classification === 'confirmed') ||
       (dto.purposeWalletId ?? '') !== local.purposeId ||
       (dto.goalId ?? undefined) !== local.goalId ||
@@ -411,14 +420,16 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
       return fetchNotifications(token);
     },
 
-    /** Polls lightweight wallet, transaction-head, and notification endpoints, reloading the full ledger only when changes are detected.
+    /** Polls the ledger head unless a full refresh is requested or a new business day has begun.
      * @param token Session token for the authenticated request.
      * @param current Current workspace snapshot in memory.
+     * @param forceReload Skip the lightweight checks and reload the full ledger.
      * @returns Updated LedgerState when server state changed, or null when unchanged.
      */
     async pollLiveLedger(
       token: string,
       current: WorkspaceSnapshot,
+      forceReload = false,
     ): Promise<LedgerState | null> {
       if (
         !current.account ||
@@ -426,6 +437,9 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
         !current.ledger
       ) {
         return null;
+      }
+      if (forceReload || current.ledger.demoNow.slice(0, 10) < businessDate()) {
+        return loadAssembledLedger(token, current.account);
       }
       const headLimit = 10;
       const [sources, recentEntries, notifications] = await Promise.all([

@@ -42,7 +42,7 @@ import { CapturePreview } from './CapturePreview';
 import { PumiTurnCard, type PumiDraftTarget } from './PumiTurnCard';
 import {
   PUMI_DAILY_LIMIT,
-  apiSuggestions,
+  buildApiSuggestions,
   mapAssistantResponse,
   mapServerDraftToResult,
   sandboxSuggestions,
@@ -116,7 +116,6 @@ export function PumiConversation({
       resolveDemoTools(apiMode, [
         typeof window === 'undefined' ? '' : window.location.search,
       ]));
-  const suggestions = apiMode ? apiSuggestions : sandboxSuggestions;
   const [editing, setEditing] = useState<string>();
   const [lastConfirmedId, setLastConfirmedId] = useState<string>();
   const [nowMs, setNowMs] = useState(
@@ -130,6 +129,7 @@ export function PumiConversation({
   const appliedPrefillRef = useRef<string | undefined>(undefined);
 
   const today = getScenarioDate();
+  const suggestions = apiMode ? buildApiSuggestions(today) : sandboxSuggestions;
   const usedToday = apiMode
     ? (remoteUsage?.used ?? 0)
     : ledger.pumiUsage.filter(
@@ -409,6 +409,7 @@ export function PumiConversation({
           missing.length
             ? `Chưa đọc được ${missing.join(', ')}. Hãy kiểm tra và bổ sung trước khi ghi sổ.`
             : 'Kiểm tra số tiền, ngày, loại giao dịch và nơi bán trước khi ghi sổ.',
+          'receipt',
         );
         result.draft.missingFields = [
           ...new Set([...(result.draft.missingFields ?? []), ...missing]),
@@ -627,14 +628,16 @@ export function PumiConversation({
    * @param prompt Original user prompt.
    * @param candidates Candidate display names in the same group.
    * @param chosen Chosen display name.
+   * @param isWallet Whether the selection refers to a source wallet.
    * @returns No value.
    */
   function pickClarifyCandidate(
     prompt: string,
     candidates: string[],
     chosen: string,
+    isWallet: boolean,
   ): void {
-    setDraftText(rewritePromptWithChoice(prompt, candidates, chosen));
+    setDraftText(rewritePromptWithChoice(prompt, candidates, chosen, isWallet));
     composerRef.current?.focus();
   }
 
@@ -698,7 +701,21 @@ export function PumiConversation({
                         setDraftText(sample)
                     }
                   >
-                    {sample}
+                    <span>
+                      {sample.split(/(\d{2}–\d{2}\/\d{2})/).map(
+                        /** Keep each date range on one line. @param part Text or date range. @param index Part position; odd parts are ranges. @returns Text or unbreakable span. */ (
+                          part,
+                          index,
+                        ) =>
+                          index % 2 ? (
+                            <span key={index} className="nowrap">
+                              {part}
+                            </span>
+                          ) : (
+                            part
+                          ),
+                      )}
+                    </span>
                   </button>
                 ),
               )}

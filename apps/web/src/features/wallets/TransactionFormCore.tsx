@@ -360,7 +360,7 @@ export function TransactionFormCore({
       if (!draft.toSourceId) result.toSourceId = 'Vui lòng chọn ví nhận';
       else if (draft.toSourceId === draft.sourceId)
         result.toSourceId = 'Ví nhận phải khác ví chuyển';
-    } else if (activeKind === 'expense') {
+    } else if (activeKind === 'expense' && draft.target) {
       const hasPurpose = expensePurposes.some(
         /** Verify expense purpose exists. @param p Purpose wallet. @returns Match flag. */ (
           p,
@@ -371,7 +371,8 @@ export function TransactionFormCore({
           g,
         ) => g.id === targetGoalId,
       );
-      if (!hasPurpose && !hasGoal) result.target = 'Vui lòng chọn mục đích chi';
+      if (!hasPurpose && !hasGoal)
+        result.target = 'Mục đích đã chọn không còn hoạt động';
     }
     const invalidDate = validateDialogDate(draft.date, state, isLedger);
     if (invalidDate) result.date = invalidDate;
@@ -477,8 +478,7 @@ export function TransactionFormCore({
         if (draft.kind !== 'expense' && draft.kind !== 'income')
           throw new Error('Vui lòng chọn loại giao dịch Thu hoặc Chi.');
         parsedAmount = parseMoney(draft.amount);
-        if (!draft.sourceId || (draft.kind === 'expense' && !draft.target))
-          throw new Error('Chọn nguồn tiền và mục đích hoặc mục tiêu.');
+        if (!draft.sourceId) throw new Error('Chọn ví nguồn.');
         const today = getScenarioDate();
         const latestTime = businessTime();
         if (
@@ -533,16 +533,12 @@ export function TransactionFormCore({
   const targetLabel =
     activeKind === 'expense'
       ? isDialog
-        ? 'Mục đích chi'
-        : 'Mục đích hoặc mục tiêu'
+        ? 'Mục đích chi (tùy chọn)'
+        : 'Mục đích hoặc mục tiêu (tùy chọn)'
       : isDialog
         ? 'Nguồn thu (tùy chọn)'
         : 'Mục đích thu (tùy chọn)';
-  const targetEmpty = isDialog
-    ? activeKind === 'expense'
-      ? 'Chọn ví mục đích…'
-      : 'Không gán mục đích'
-    : 'Chọn mục đích';
+  const targetEmpty = 'Không chọn mục đích';
 
   const nextBalance =
     activeKind === 'income' ? balance + amount : balance - amount;

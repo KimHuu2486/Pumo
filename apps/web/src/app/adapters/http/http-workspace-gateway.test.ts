@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
+  businessNow,
   PostLoginHydrateError,
   PostWriteRefreshError,
 } from '../../data/api-client';
@@ -107,7 +108,9 @@ function emptyDashboardResponse(path: string): Response | null {
 
 describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway session and error semantics. @returns No value. */ () => {
   beforeEach(
-    /** Installs fresh localStorage and sessionStorage mocks before each test. @returns No value. */ () => {
+    /** Installs fresh storage mocks and pins the clock to the ledger fixtures. @returns No value. */ () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-25T19:40:00+07:00'));
       vi.stubGlobal('localStorage', createMemoryStorage());
       vi.stubGlobal('sessionStorage', createMemoryStorage());
     },
@@ -115,6 +118,7 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
 
   afterEach(
     /** Restores mocked globals after each test. @returns No value. */ () => {
+      vi.useRealTimers();
       vi.restoreAllMocks();
     },
   );
@@ -576,6 +580,7 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
                         balanceVnd: 10_000,
                         awaitingReconciliation: false,
                         balanceConfirmedAt: '2026-11-25T12:45:00Z',
+                        excludeBalanceUntil: null,
                         provider: 'sepay',
                         providerAccountId: 'SEPPNT83528',
                         sourceType: 'bank',
@@ -602,7 +607,7 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
                         purposeWalletId: null,
                         amountVnd: 10_000,
                         isExpense: false,
-                        occurredAt: '2026-11-25T19:45:00+07:00',
+                        occurredAt: '2026-11-25T12:45:00Z',
                         note: 'Chuyen khoan OCB',
                         providerEventId: 'sepay:991',
                         isClassified: false,
@@ -642,6 +647,78 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
     expect(updated?.sources).toHaveLength(1);
     expect(updated?.transactions).toHaveLength(1);
     expect(updated?.transactions[0]?.amount).toBe(10_000);
+
+    snapshot.ledger = updated!;
+    vi.mocked(fetch).mockClear();
+    expect(await gateway.pollLiveLedger?.(token, snapshot)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    const [entry] = updated!.transactions;
+    const [source] = updated!.sources;
+    for (const change of [
+      { sourceId: 'other' },
+      { type: 'expense' as const },
+      { occurredAt: '2026-11-25T19:46:00.000+07:00' },
+    ]) {
+      const ledger = { ...updated!, transactions: [{ ...entry!, ...change }] };
+      expect(
+        await gateway.pollLiveLedger?.(token, { ...snapshot, ledger }),
+      ).toEqual(updated);
+    }
+    for (const change of [
+      { color: '#ffffff' },
+      { icon: 'cash' },
+      { sourceType: 'cash' as const },
+      { excludeBalanceUntil: '2026-11-26T00:00:00Z' },
+    ]) {
+      const ledger = { ...updated!, sources: [{ ...source!, ...change }] };
+      expect(
+        await gateway.pollLiveLedger?.(token, { ...snapshot, ledger }),
+      ).toEqual(updated);
+    }
+  });
+
+  it('skips the head on forced refresh and reloads just once at Vietnam midnight', /** Checks full refresh request paths and the new snapshot date. @returns Promise settling after assertions. */ async () => {
+    const paths: string[] = [];
+    const head = '/api/v1/ledger/transactions?limit=10&offset=0';
+    vi.stubGlobal(
+      'fetch',
+      /** Serves an empty ledger and records each request. @param input Request URL. @returns Empty response. */ async (
+        input: RequestInfo | URL,
+      ) => {
+        const path = String(input);
+        paths.push(path);
+        return path === head ? Response.json([]) : emptyDashboardResponse(path);
+      },
+    );
+    const gateway = createHttpWorkspaceGateway();
+    const snapshot: WorkspaceSnapshot = {
+      state: null,
+      account: USER_ACCOUNT,
+      ledger: createEmptyLedger(USER_ACCOUNT, businessNow()),
+      token: 'token',
+      migrationRaw: null,
+    };
+    snapshot.ledger = (await gateway.pollLiveLedger?.(
+      'token',
+      snapshot,
+      true,
+    ))!;
+    expect(snapshot.ledger.demoNow).toBe(businessNow());
+    expect(paths).toContain('/api/v1/planning/goals');
+    expect(paths).not.toContain(head);
+
+    paths.length = 0;
+    vi.setSystemTime(new Date('2026-11-25T17:00:01Z'));
+    snapshot.ledger = (await gateway.pollLiveLedger?.('token', snapshot))!;
+    expect(snapshot.ledger.demoNow.slice(0, 10)).toBe('2026-11-26');
+    expect(paths).toContain('/api/v1/planning/goals');
+    expect(paths).not.toContain(head);
+
+    paths.length = 0;
+    expect(await gateway.pollLiveLedger?.('token', snapshot)).toBeNull();
+    expect(paths).toHaveLength(3);
+    expect(paths).toContain(head);
   });
 
   it('pollLiveLedger compares confirmedBalanceVnd for reconciling SePay wallets and reloads only when confirmedBalanceVnd changes', /** Verifies pollLiveLedger avoids reload loops when confirmedBalanceVnd differs from balanceVnd and detects confirmedBalanceVnd drops. @returns Promise settling after assertions. */ async () => {

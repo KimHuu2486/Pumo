@@ -111,6 +111,20 @@ public sealed class PlanningWorkflow(
             return await SummarizePeriodAsync(ownerId, periodId, token);
         }, ct: ct);
 
+    /// <summary>Creates a savings goal while holding the owner lock.</summary>
+    public Task<GoalSummary> CreateGoalAsync(
+        Guid ownerId,
+        string name,
+        long targetVnd,
+        CancellationToken ct = default,
+        string? color = null,
+        string? icon = null) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(ownerId, AdvisoryLockNamespaces.Owner, token);
+            return await goals.CreateAsync(ownerId, name, targetVnd, token, color, icon);
+        }, ct: ct);
+
     /// <summary>Updates goal details while holding the owner lock.</summary>
     public Task<GoalSummary> UpdateGoalAsync(
         Guid ownerId,

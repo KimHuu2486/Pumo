@@ -95,6 +95,7 @@ public sealed class PumiAssistantService(
 
             var classifier = _classifier;
             var agentFailed = false;
+            int? retryAfterSeconds = null;
             if (agentLoop is not null)
             {
                 var turn = await agentLoop.RunAsync(
@@ -117,6 +118,7 @@ public sealed class PumiAssistantService(
                     // The agent has used the time budget, so today's flow continues without another model call.
                     classifier = new PumiIntentClassifier(agentLoop.LocalRecognizer, null);
                     agentFailed = true;
+                    retryAfterSeconds = turn.RetryAfterSeconds;
                 }
             }
 
@@ -142,6 +144,8 @@ public sealed class PumiAssistantService(
             {
                 // The keyword rules read a question such as "Tháng trước tôi chi bao nhiêu?" as an entry without an amount.
                 // An open question cannot be answered without the agent. The user may retry without losing a turn.
+                if (retryAfterSeconds is { } seconds)
+                    throw new PumiProviderBusyException(seconds);
                 throw new HttpRequestException("Pumi Agent could not answer.");
             }
 

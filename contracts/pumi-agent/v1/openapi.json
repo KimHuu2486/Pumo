@@ -786,6 +786,12 @@
       },
       "Error502": {
         "description": "MODEL_UNAVAILABLE / INVALID_MODEL_OUTPUT",
+        "headers": {
+          "Retry-After": {
+            "description": "Optional seconds to wait after provider throttling. Only for MODEL_UNAVAILABLE.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 60 }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {

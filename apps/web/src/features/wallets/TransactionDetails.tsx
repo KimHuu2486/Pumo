@@ -97,11 +97,12 @@ export function TransactionDetails({
             {goalId
               ? (linkedGoal?.name ?? DELETED_GOAL_LABEL)
               : purpose?.name ||
-                ('classification' in transaction &&
-                transaction.classification === 'pending'
-                  ? 'Chưa phân loại'
-                  : isInternal
-                    ? 'Giao dịch nội bộ'
+                (isInternal
+                  ? 'Giao dịch nội bộ'
+                  : transaction.type === 'expense' ||
+                      ('classification' in transaction &&
+                        transaction.classification === 'pending')
+                    ? 'Chưa phân loại'
                     : 'Không áp dụng')}
           </dd>
         </div>

@@ -125,8 +125,7 @@ export function getLedgerSummary(state: LedgerState) {
       source.active &&
       source.status === 'active' &&
       (!source.excludeBalanceUntil ||
-        Date.parse(source.excludeBalanceUntil) <=
-          Date.parse(apiMode ? state.demoNow : businessNow()))
+        Date.parse(source.excludeBalanceUntil) <= Date.parse(businessNow()))
     )
       assets += getLedgerSourceBalance(state, source.id);
   for (const purpose of state.purposes)
@@ -377,16 +376,16 @@ export function getManualUsage(
 ): number {
   return state.manualUsage[day] ?? 0;
 }
-/** Compute remaining whole days to restore an archived wallet against the active UTC+7 clock. @param state Ledger snapshot. @param wallet Archived source or purpose wallet. @returns Non-negative days left before expiration. */
+/** Compute remaining whole days to restore an archived wallet against the active UTC+7 clock. @param _state Ledger snapshot retained for existing callers. @param wallet Archived source or purpose wallet. @returns Non-negative days left before expiration. */
 export function getWalletRestoreDaysRemaining(
-  state: LedgerState,
+  _state: LedgerState,
   wallet: Pick<
     LedgerState['sources'][number] | LedgerState['purposes'][number],
     'status' | 'expiresAt'
   >,
 ): number {
   if (wallet.status !== 'archived' || !wallet.expiresAt) return 0;
-  const now = apiMode ? state.demoNow : businessNow();
+  const now = businessNow();
   return Math.max(
     0,
     Math.ceil((Date.parse(wallet.expiresAt) - Date.parse(now)) / 86400000),

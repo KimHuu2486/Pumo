@@ -102,7 +102,7 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Số tiền', { exact: true }).fill('30000');
   await page.getByLabel('Ví nguồn', { exact: true }).selectOption(source.id);
   await page
-    .getByLabel('Mục đích chi', { exact: true })
+    .getByLabel('Mục đích chi (tùy chọn)', { exact: true })
     .selectOption(`purpose:${purpose.id}`);
   await page
     .getByLabel('Ghi chú (tùy chọn)', { exact: true })

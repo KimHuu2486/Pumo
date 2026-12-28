@@ -53,6 +53,7 @@ public sealed class GoalService(
         var goal = new Goal(Guid.NewGuid(), userId, name, target, color, icon);
         await store.AddGoalAsync(goal, ct);
         await store.SaveChangesAsync(ct);
+        events.Publish(new FinancialStateChangedEvent(userId));
         return Describe(goal);
     }
 

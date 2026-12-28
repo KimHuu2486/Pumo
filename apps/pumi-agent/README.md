@@ -72,7 +72,7 @@ Invoke-WebRequest http://127.0.0.1:8000/health/ready -SkipHttpErrorCheck
 | POST /internal/v1/recognize/text    | Nhận diện nháp văn bản                                                                                                                |
 | POST /internal/v1/recognize/receipt | Nhận diện một hóa đơn từ ảnh PNG hoặc JPEG                                                                                            |
 
-Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Giới hạn xử lý trong server là thời gian còn lại hoặc 5 giây nếu thời gian còn lại lớn hơn. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
+Cả ba POST dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Agent dùng thời gian còn lại và áp trần 5 giây mặc định. OCR có thể cấu hình trần riêng. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
 
 Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu cầu có ngữ cảnh riêng, tắt tracing LangSmith trong lúc xử lý và không lưu checkpoint. Máy chủ không ghi sổ, không tự tính quota và không gọi ngược .NET.
 
@@ -80,7 +80,8 @@ Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu c
 
 - `interpret` nhận text, today và ba mảng tên đã lọc. Chỉ chuyển tên được nhắc tới, bỏ mảng trống. Backend .NET vẫn phải xác minh ví, mục tiêu và ngày trước khi sử dụng kết quả. Đầu ra luôn có đủ 12 trường của InterpretResult.
 - `recognize/text` chỉ nhận text, trả amountVnd và isExpense. Giữ null khi chưa biết số tiền hoặc chiều giao dịch. Giá trị false là khoản thu.
-- Một lần gọi Gemini cho mỗi yêu cầu hợp lệ còn thời gian. Không tự thử lại POST. Lỗi đầu vào trả 400 INVALID_REQUEST trước khi gọi. Lỗi kết nối hoặc HTTP không thành công trả 502 MODEL_UNAVAILABLE. Phản hồi model sai cấu trúc trả 502 INVALID_MODEL_OUTPUT. Lỗi thời hạn trả 504 DEADLINE_EXCEEDED. Kết nối đầu vào bị ngắt trong khi chờ sẽ hủy tác vụ gọi model.
+- Khi Gemini trả 429, Agent giữ mã 502 MODEL_UNAVAILABLE và gửi thêm `Retry-After` theo giây. Mỗi tiến trình dùng chung thời gian chờ cho các thao tác dùng cùng model và khóa. Ưu tiên `Retry-After` dạng số giây rồi đến `google.rpc.RetryInfo`, làm tròn lên, giới hạn 1–60 giây và mặc định 5 giây nếu không đọc được. Đây là thời điểm có thể thử lại, không đảm bảo Gemini đã cấp lại hạn mức. Lỗi kỹ thuật không tiêu lượt Pumi. Yêu cầu đã gửi đến Gemini có thể vẫn hoàn tất. Yêu cầu mới hoặc đang chờ suất OCR không gọi Gemini trong khoảng này. Không giữ ảnh trong hàng đợi để tự gửi lại.
+- Tối đa một lần gọi Gemini cho mỗi yêu cầu hợp lệ còn thời gian. Không tự thử lại POST. Lỗi đầu vào trả 400 INVALID_REQUEST trước khi gọi. Lỗi kết nối hoặc HTTP không thành công trả 502 MODEL_UNAVAILABLE. Phản hồi model sai cấu trúc trả 502 INVALID_MODEL_OUTPUT. Lỗi thời hạn trả 504 DEADLINE_EXCEEDED. Kết nối đầu vào bị ngắt trong khi chờ sẽ hủy tác vụ gọi model.
 - [Bộ mẫu v1](../../contracts/pumi-agent/v1/fixtures.json) mô tả dữ liệu trên đường truyền. [Các ca văn bản](tests/test_text.py) dùng transport giả lập, kiểm tra prompt, số lần gọi, trường tiền, giới hạn UTF-16, ngày và cách xử lý lỗi. Chất lượng nhận diện với Gemini thật và độ trễ NFR-02 cần đánh giá riêng ở PR 09.
 
 ## Nhận diện hóa đơn
@@ -90,6 +91,29 @@ Gửi trực tiếp byte ảnh với `Content-Type` là `image/png` hoặc `imag
 Ảnh nhiều hóa đơn trả 422 MULTIPLE_RECEIPTS. Ảnh không đọc được trả 422 UNREADABLE_RECEIPT. Khi nhận diện được một phần, Agent trả 200 với amountVnd, isExpense, date và merchant. Số tiền ngoài miền chuyển thành null để .NET yêu cầu bổ sung. Lỗi kỹ thuật và thời hạn dùng cùng quy tắc với văn bản.
 
 [Kiểm thử OCR](tests/test_receipt.py) dùng ảnh tổng hợp và giả lập phản hồi Gemini để kiểm tra byte gửi đi và cách xử lý kết quả. Đánh giá độ chính xác của model thật thuộc PR 09.
+
+## Tối ưu OCR tùy chọn
+
+Trên API, đặt `Pumi__Agent__ReceiptBudgetMs=10000`. Trên Agent, đặt `PUMI_RECEIPT_TIMEOUT_MS=10000` và `PUMI_OPTIMIZE_RECEIPTS=true`. Khởi động lại cả hai tiến trình. Mỗi giới hạn OCR chấp nhận từ 1 đến 10.000 ms. Khi không cấu hình, API dùng `Pumi__Agent__BudgetMs` (4.500 ms mặc định), Agent áp trần 5.000 ms và gửi ảnh gốc. Chat và nháp văn bản luôn dùng ngân sách chung.
+
+API tính deadline từ lúc nhận yêu cầu, bao gồm thời gian chờ, tải ảnh và xử lý. Agent dùng mốc sớm hơn giữa deadline API và trần riêng. Lưu nháp và trả kết quả có thể cộng thêm thời gian. Tăng thời hạn không giải quyết lỗi quota của nhà cung cấp.
+
+Trên Agent, `PUMI_RECEIPT_CONCURRENCY=4` cho phép mỗi worker gọi Gemini tối đa 4 lần đồng thời cho OCR. Mặc định `0` tắt giới hạn này. Thời gian chờ nằm trong deadline gốc. Yêu cầu đã hết hạn khi đang chờ không gọi model. Các lỗi từ Google không được tự động thử lại.
+
+Tối ưu chỉ thay đổi ảnh gửi từ Agent tới Gemini. API vẫn kiểm tra ảnh gốc, giới hạn 5 MiB và dùng dấu vân tay ban đầu để nhận biết yêu cầu trùng. Một luồng xử lý ảnh từ 256 KiB trở lên, giới hạn giải mã 5 triệu pixel sau khi giảm mẫu JPEG. Với ảnh phù hợp, cạnh dài tối đa 2.048 pixel. Agent giữ ảnh gốc nếu bản mới không nhỏ hơn, ảnh quá hẹp, cần xoay theo EXIF hoặc không thể xử lý an toàn. Kiểm tra độ chính xác trên mẫu hóa đơn thực trước khi bật rộng rãi.
+
+## Giới hạn bộ nhớ khi chạy chung container ở local
+
+Đặt `Pumi__ReceiptConcurrency=10` trên API để xử lý tối đa 10 yêu cầu OCR cùng lúc. Tối đa 2 yêu cầu trong nhóm này được đọc và giải mã JSON cùng lúc. Sau khi giải mã, API trả bộ đệm và nhường suất đọc ngay để ảnh tiếp theo có thể được đọc trong khi Agent nhận diện ảnh trước. Khi hết suất xử lý, tối đa 12 yêu cầu chờ theo thứ tự đến. Nếu hàng đợi đầy, API trả HTTP 429 với `Retry-After: 1`. Thời gian chờ được tính vào ngân sách 4.500 ms mặc định. Giá trị `0` (mặc định) giữ cách đọc JSON chuẩn của ASP.NET Core. Giới hạn ảnh vẫn là 5 MiB.
+
+Cấu hình thử nghiệm cho 0,5 CPU và 512 MiB, không swap, dùng một tiến trình API và một worker Uvicorn trên loopback. PostgreSQL chạy riêng.
+
+- Đặt `Pumi__WarmReceiptQueries=true` để khởi tạo truy vấn nháp, quota và ví sau khi chạy migration, trước khi API nhận yêu cầu. Bước này chỉ đọc với mã ngẫu nhiên, không gọi Agent. Mặc định tắt. Khi bật, cần có sẵn schema Pumi và Ledger, lỗi truy vấn sẽ khiến API không khởi động.
+- API dùng `DOTNET_GCHeapHardLimit=b000000` (hex, 176 MiB cho managed heap), `DOTNET_GCConserveMemory=9`, `DOTNET_TieredPGO=0` và `DOTNET_SYSTEM_BUFFERS_SHAREDARRAYPOOL_MAXARRAYSPERPARTITION=1`.
+- Cả hai tiến trình dùng `MALLOC_ARENA_MAX=2`. Agent dùng thêm `MALLOC_MMAP_THRESHOLD_=131072`.
+- Với worker Uvicorn chỉ nghe trên loopback, thêm `--timeout-keep-alive 75` để giữ kết nối HTTP nhàn rỗi giữa các đợt tải. Tùy chọn này không thay đổi thời hạn xử lý yêu cầu.
+
+Đo `memory.peak` và `memory.events` của cgroup toàn container. Kiểm tra thêm tỷ lệ thành công khi vừa khởi động và khi có nhiều ảnh lớn vì giới hạn CPU có thể gây hết thời gian chờ.
 
 ## Docker và kiểm thử
 

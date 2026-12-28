@@ -32,6 +32,15 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
             Assert.Equal(Agent ? "agent.test" : "generativelanguage.googleapis.com", request.RequestUri!.Host);
             Assert.InRange(Calls, 0, replies.Length - 1);
             var text = replies[Calls++];
+            if (text == "throttled")
+            {
+                var busy = new HttpResponseMessage(HttpStatusCode.BadGateway)
+                {
+                    Content = JsonContent.Create(new { code = "MODEL_UNAVAILABLE" })
+                };
+                busy.Headers.RetryAfter = new(TimeSpan.FromSeconds(17));
+                return Task.FromResult(busy);
+            }
             if (Agent)
             {
                 var status = text.Contains("MULTIPLE_RECEIPTS") ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK;
@@ -176,6 +185,152 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(42000, draft.GetProperty("amountVnd").GetInt64());
         Assert.Equal(1, agent.Calls);
         await AssertStateAsync(http, 2, 0, 0);
+    }
+
+    [PostgresFact]
+    public async Task LimitedReceiptUploads_ReleaseReadersAfterInvalidJsonAndChargeConcurrentReplayOnce()
+    {
+        var model = new Model("""{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder =>
+        {
+            builder.UseSetting("Pumi:ReceiptConcurrency", "10");
+            builder.UseSetting("Pumi:WarmReceiptQueries", "true");
+            ConfigureModel(builder, model);
+        });
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        string[] malformedPayloads =
+        [
+            "{",
+            """{"requestId":"00000000-0000-0000-0000-000000000001","mimeType":"image/jpeg","image":"not-base64!"}""",
+            """{"requestId":"00000000-0000-0000-0000-000000000001","mimeType":"image/jpeg","image":123}"""
+        ];
+        foreach (var body in malformedPayloads)
+        {
+            using var malformed = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var error = await http.PostAsync(path, malformed, timeout.Token);
+            Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        }
+
+        var image = new byte[1024 * 1024];
+        image[0] = image[2] = 255;
+        image[1] = 216;
+        var payload = new { requestId = Guid.NewGuid(), mimeType = "image/jpeg", image };
+        var ids = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            using var response = await http.PostAsJsonAsync(path, payload, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            var draft = await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token);
+            return draft.GetProperty("id").GetGuid();
+        }));
+        Assert.Single(ids.Distinct());
+        Assert.Equal(1, model.Calls);
+        await AssertStateAsync(http, 1, 0, 0);
+    }
+
+    [PostgresFact]
+    public async Task LimitedReceiptUploads_KeepSizeValidationReplayAndUsage()
+    {
+        var model = new Model("""{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder =>
+        {
+            builder.UseSetting("Pumi:ReceiptConcurrency", "1");
+            ConfigureModel(builder, model);
+        });
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        var id = Guid.NewGuid();
+        var image = new byte[5_242_881];
+        image[0] = image[2] = 255;
+        image[1] = 216;
+
+        async Task<HttpResponseMessage> UploadAsync(byte[] bytes)
+        {
+            var body = JsonSerializer.SerializeToUtf8Bytes(new { requestId = id, mimeType = "image/jpeg", image = bytes });
+            using var content = new ByteArrayContent(body);
+            content.Headers.ContentType = new("application/json");
+            return await http.PostAsync(path, content);
+        }
+
+        using var oversized = await UploadAsync(image);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        Array.Resize(ref image, 5_242_880);
+        image[0] = 0;
+        using var invalid = await UploadAsync(image);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(0, model.Calls);
+
+        image[0] = 255;
+        using var first = await UploadAsync(image);
+        first.EnsureSuccessStatusCode();
+        using var replay = await UploadAsync(image);
+        replay.EnsureSuccessStatusCode();
+        var original = await first.Content.ReadFromJsonAsync<JsonElement>();
+        var persisted = await replay.Content.ReadFromJsonAsync<JsonElement>();
+        // The PostgreSQL round trip can truncate the timestamp to microseconds.
+        var expiry = original.GetProperty("expiresAt").GetDateTimeOffset();
+        Assert.InRange(persisted.GetProperty("expiresAt").GetDateTimeOffset(), expiry.AddMicroseconds(-1), expiry);
+        foreach (var property in original.EnumerateObject().Where(x => x.Name != "expiresAt"))
+            Assert.True(JsonElement.DeepEquals(property.Value, persisted.GetProperty(property.Name)), property.Name);
+        Assert.Equal(1, model.Calls);
+        await AssertStateAsync(http, 1, 0, 0);
+    }
+
+    [PostgresFact]
+    public async Task ForecastEmailChoicesFollowTheNotificationWorkerAndPreserveSavedPreferences()
+    {
+        const string path = "/api/v1/notifications/preferences";
+        const string overspend = path + "/forecast-overspend";
+        await RegisterVerifiedUserAsync(Email, "Pumi Baseline", Password);
+        var wasEnabled = false;
+        foreach (var enabled in new[] { true, false, true })
+        {
+            await using var factory = CreateApiFactory(builder =>
+            {
+                builder.UseSetting("Pumi:ForecastNotices", enabled.ToString());
+                builder.UseSetting("Pumi:Forecast", (!enabled).ToString());
+            });
+            using var http = factory.CreateClient();
+            await LoginApiClientAsync(http, Email, Password);
+            var items = await http.GetFromJsonAsync<JsonElement[]>(path);
+            Assert.Equal(enabled ? 13 : 11, items!.Length);
+            foreach (var kind in new[] { "forecast-overspend", "runway-low" })
+                Assert.Equal(enabled, items.Any(item => item.GetProperty("kind").GetString() == kind));
+            if (enabled && wasEnabled)
+                Assert.True(items.Single(item => item.GetProperty("kind").GetString() == "forecast-overspend")
+                    .GetProperty("emailEnabled").GetBoolean());
+            using var saved = await http.PutAsJsonAsync(overspend, new { emailEnabled = enabled });
+            wasEnabled |= enabled;
+            Assert.Equal(enabled ? HttpStatusCode.NoContent : HttpStatusCode.NotFound, saved.StatusCode);
+        }
+    }
+
+    [PostgresFact]
+    public async Task AgentThrottle_PreservesQuotaAndLetsTheUserRetryTheSameReceipt()
+    {
+        var model = new Model("throttled",
+            """{"amountVnd":42000,"isExpense":true,"merchant":"Quán A","date":"2026-11-21"}""") { Agent = true };
+        await using var factory = CreateApiFactory(builder => ConfigureModel(builder, model));
+        using var http = factory.CreateClient();
+        await PrepareAsync(http);
+        const string path = Root + "/drafts/receipt";
+        var request = new { requestId = Guid.NewGuid(), mimeType = "image/jpeg", image = new byte[] { 255, 216, 255, 1 } };
+        using var limited = await http.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.BadGateway, limited.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(17), limited.Headers.RetryAfter?.Delta);
+        var problem = await limited.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("17 giây", problem.GetProperty("detail").GetString());
+        Assert.Equal(1, model.Calls);
+        await AssertStateAsync(http, 0, 0, 0);
+
+        var draft = await SendJsonAsync(http, HttpMethod.Post, path, request);
+        var replay = await SendJsonAsync(http, HttpMethod.Post, path, request);
+        Assert.Equal(draft.GetProperty("id").GetGuid(), replay.GetProperty("id").GetGuid());
+        Assert.Equal(2, model.Calls);
+        await AssertStateAsync(http, 1, 0, 0);
     }
 
     [PostgresFact]

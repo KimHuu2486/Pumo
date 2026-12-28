@@ -76,7 +76,8 @@ export function ReportComparison({
   const hitEntryCap =
     apiMode &&
     'goals' in state &&
-    state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP;
+    (state.hitEntryCap === true ||
+      state.transactions.length >= LEDGER_RECENT_ENTRIES_CAP);
   const requestKey = range
     ? `${attempt}|${from}:${to}|${range.from}:${range.to}`
     : '';

@@ -35,7 +35,7 @@ public sealed class PumiPythonAgentTests
         }
     }
 
-    private static ServiceProvider Create(Transport transport, int budget = 4500)
+    private static ServiceProvider Create(Transport transport, int budget = 4500, int? receiptBudget = null)
     {
         var services = new ServiceCollection();
         services.AddPumiModule(agent: new PythonAgentOptions
@@ -43,6 +43,7 @@ public sealed class PumiPythonAgentTests
             BaseUrl = "https://agent.test",
             ServiceToken = "test-only",
             BudgetMs = budget,
+            ReceiptBudgetMs = receiptBudget,
             Interpret = true,
             Text = true,
             Receipt = true,
@@ -241,6 +242,41 @@ public sealed class PumiPythonAgentTests
     {
         Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddPumiModule(agent:
             new PythonAgentOptions { Text = true, BaseUrl = url, ServiceToken = token }));
+    }
+
+    [Theory]
+    [InlineData(null, 4500)]
+    [InlineData(10000, 10000)]
+    public async Task ReceiptBudgetIncludesPriorWorkAndLeavesTextUnchanged(int? receiptBudget, int expected)
+    {
+        var start = DateTime.UtcNow.AddSeconds(-2);
+        using var activity = new Activity("test").SetStartTime(start).Start();
+        var transport = new Transport((request, _) =>
+        {
+            var receipt = request.RequestUri!.AbsolutePath.EndsWith("/receipt", StringComparison.Ordinal);
+            var deadline = long.Parse(request.Headers.GetValues("X-Pumi-Deadline-Ms").Single());
+            Assert.Equal(new DateTimeOffset(start).ToUnixTimeMilliseconds() + (receipt ? expected : 4500), deadline);
+            return Task.FromResult(Reply(200, receipt
+                ? """{"amountVnd":42000,"isExpense":true,"merchant":"Cafe","date":"2026-10-10"}"""
+                : """{"amountVnd":null,"isExpense":null}"""));
+        });
+        using var provider = Create(transport, receiptBudget: receiptBudget);
+        await provider.GetRequiredService<IReceiptRecognizer>().RecognizeReceiptAsync(
+            "image/jpeg", [255, 216, 255], CancellationToken.None);
+        await provider.GetRequiredService<IPumiTextRecognizer>().RecognizeAsync("test");
+        Assert.Equal(2, transport.Calls);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10001)]
+    public void InvalidReceiptBudgetFailsAtStartup(int budget)
+    {
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddPumiModule(agent:
+            new PythonAgentOptions
+            {
+                Receipt = true, BaseUrl = "https://agent.test", ServiceToken = "test-only", ReceiptBudgetMs = budget
+            }));
     }
 
     [Fact]
