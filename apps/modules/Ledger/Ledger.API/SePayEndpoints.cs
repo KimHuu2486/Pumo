@@ -75,6 +75,17 @@ public static class SePayEndpoints
                 xePayEnabled,
                 ct));
 
+        routes.MapPost("/webhook-secret/rotate", (
+            HttpContext httpContext,
+            ClaimsPrincipal principal,
+            SePayConnectionService connections,
+            CancellationToken ct) =>
+            connections.RotateWebhookSecretAsync(
+                RequestOwner.GetId(principal),
+                ResolvePublicWebhookBaseUrl(publicWebhookBaseUrl, httpContext.Request, isDevelopment),
+                xePayEnabled,
+                ct));
+
         routes.MapPost("/oauth/start", async (
             ClaimsPrincipal principal,
             StartSePayOAuthRequest request,

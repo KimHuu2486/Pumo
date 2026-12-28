@@ -22,6 +22,253 @@ namespace Pumo.Api.Tests;
 /// <summary>Verifies Ledger workflows and connection behavior covered by SePayOAuthTests.</summary>
 public sealed class SePayOAuthTests
 {
+    /// <summary>Rotates only the secret and registration metadata through the authenticated, bodyless endpoint.</summary>
+    [Fact]
+    public async Task RotateWebhookSecretPreservesOAuthAndLinkedWallets()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        var oauth = new FakeSePayOAuthClient();
+        await using var app = await CreateSePayTestServerAsync(clock, store, new AesGcmTokenProtector("rotate-key"),
+            oauth, xePayEnabled: true, publicWebhookBaseUrl: "https://api.pumo.vn/");
+        using var scope = app.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<SePayConnectionService>();
+        var uow = Assert.IsType<InMemoryUnitOfWork>(scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
+        var before = await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", true);
+        var connection = Assert.Single(store.Connections);
+        var oldSecret = connection.WebhookSecret;
+        var tokens = (connection.ProtectedAccessToken, connection.ProtectedRefreshToken, connection.AccessTokenExpiresAt);
+        foreach (var id in new[] { "active", "pending" })
+        {
+            var wallet = new SourceWallet { Id = Guid.NewGuid(), UserId = owner, Name = id, NormalizedName = id.ToUpperInvariant() };
+            wallet.Link("sepay", new LinkedAccount(id, id, 0, clock.GetUtcNow(), false), "bank", clock.GetUtcNow(), 100_000);
+            if (id == "pending") wallet.RequireReconciliation();
+            store.Wallets.Add(wallet);
+        }
+        var wallets = JsonSerializer.Serialize(store.Wallets);
+        clock.Advance(TimeSpan.FromMinutes(30));
+        oauth.WebhookCalls.Clear();
+        oauth.WebhookHook = (_, _, _, _) =>
+        {
+            Assert.False(uow.InTransaction);
+            Assert.Equal(oldSecret, connection.WebhookSecret);
+            return Task.FromResult<string?>("wh-rotated");
+        };
+
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+        using var response = await client.PostAsync("/api/v1/sepay/webhook-secret/rotate", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(before, JsonSerializer.Deserialize<SePayConnectionStatus>(body, JsonSerializerOptions.Web));
+        Assert.DoesNotContain(oldSecret, body);
+        Assert.DoesNotContain(connection.WebhookSecret, body);
+        Assert.Matches("^[0-9a-f]{64}$", connection.WebhookSecret);
+        Assert.False(await service.VerifyWebhookSecretAsync(owner, oldSecret));
+        Assert.True(await service.VerifyWebhookSecretAsync(owner, connection.WebhookSecret));
+        Assert.Equal(("access-initial", $"https://api.pumo.vn/api/v1/sepay/webhook/{owner}", connection.WebhookSecret),
+            Assert.Single(oauth.WebhookCalls));
+        Assert.Equal("wh-rotated", connection.RemoteWebhookId);
+        Assert.Equal(clock.GetUtcNow(), connection.UpdatedAt);
+        Assert.Equal(tokens, (connection.ProtectedAccessToken, connection.ProtectedRefreshToken, connection.AccessTokenExpiresAt));
+        Assert.Equal(0, oauth.RefreshCalls);
+        Assert.Empty(oauth.DeletedWebhooks);
+        Assert.Equal(wallets, JsonSerializer.Serialize(store.Wallets));
+    }
+
+    /// <summary>Uses the refreshed access token and post-refresh snapshot when rotating an expired connection.</summary>
+    [Fact]
+    public async Task RotateWebhookSecretRefreshesExpiredAccessToken()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var protector = new AesGcmTokenProtector("rotate-key");
+        var service = new SePayConnectionService(uow, store, clock, protector, oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        var connection = Assert.Single(store.Connections);
+        var oldSecret = connection.WebhookSecret;
+        clock.Advance(TimeSpan.FromMinutes(61));
+        oauth.WebhookCalls.Clear();
+
+        var status = await service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false);
+
+        Assert.True(status.WebhookRegistered);
+        Assert.Equal(1, oauth.RefreshCalls);
+        Assert.Equal("refreshed-from-refresh-initial", protector.Unprotect(connection.ProtectedAccessToken));
+        Assert.Equal("refresh-initial-v2", protector.Unprotect(connection.ProtectedRefreshToken!));
+        Assert.NotEqual(oldSecret, connection.WebhookSecret);
+        Assert.Equal(("refreshed-from-refresh-initial", $"https://api.pumo.vn/api/v1/sepay/webhook/{owner}", connection.WebhookSecret),
+            Assert.Single(oauth.WebhookCalls));
+    }
+
+    /// <summary>Restores the old key on ambiguous failures and leaves a missing registration eligible for healing.</summary>
+    [Theory]
+    [InlineData("null", "wh-restored")]
+    [InlineData("http", null)]
+    [InlineData("json", "wh-restored")]
+    [InlineData("timeout", null)]
+    public async Task FailedWebhookRotationReassertsOldSecret(string failure, string? restoredId)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var service = new SePayConnectionService(uow, store, clock, new AesGcmTokenProtector("rotate-key"), oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        var connection = Assert.Single(store.Connections);
+        var oldSecret = connection.WebhookSecret;
+        oauth.WebhookCalls.Clear();
+        oauth.WebhookHook = (_, _, key, _) =>
+        {
+            Assert.False(uow.InTransaction);
+            if (key == oldSecret)
+                return failure == "http" ? throw new HttpRequestException() : Task.FromResult(restoredId);
+            return failure switch
+            {
+                "http" => throw new HttpRequestException(),
+                "json" => throw new JsonException(),
+                "timeout" => throw new TaskCanceledException(),
+                _ => Task.FromResult<string?>(null)
+            };
+        };
+
+        var error = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false));
+        Assert.Equal(502, error.StatusCode);
+        Assert.Contains("Khóa cũ vẫn được giữ nguyên", error.Message);
+        Assert.Equal(2, oauth.WebhookCalls.Count);
+        Assert.NotEqual(oldSecret, oauth.WebhookCalls[0].Secret);
+        Assert.Equal(oldSecret, oauth.WebhookCalls[1].Secret);
+        Assert.True(await service.VerifyWebhookSecretAsync(owner, oldSecret));
+        Assert.False(await service.VerifyWebhookSecretAsync(owner, oauth.WebhookCalls[0].Secret));
+        Assert.Equal(restoredId, connection.RemoteWebhookId);
+        if (restoredId is null)
+        {
+            oauth.WebhookHook = null;
+            Assert.True(await service.EnsureWebhookRegisteredAsync(owner, "https://api.pumo.vn"));
+            Assert.Equal(oldSecret, oauth.WebhookCalls.Last().Secret);
+        }
+    }
+
+    /// <summary>Stops before SePay is called, but finishes with matching keys once SePay may hold the new one.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task WebhookRotationCancellationKeepsKeysInSync(bool cancelDuringRemoteCall, bool failRegistration)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var service = new SePayConnectionService(uow, store, clock, new AesGcmTokenProtector("rotate-key"), oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        var connection = Assert.Single(store.Connections);
+        var oldSecret = connection.WebhookSecret;
+        using var cancellation = new CancellationTokenSource();
+        oauth.WebhookCalls.Clear();
+        oauth.WebhookHook = (_, _, key, ct) =>
+        {
+            cancellation.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<string?>(failRegistration && key != oldSecret ? null : "wh-kept");
+        };
+        if (!cancelDuringRemoteCall) cancellation.Cancel();
+
+        var rotation = service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false, cancellation.Token);
+
+        if (!cancelDuringRemoteCall)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rotation);
+            Assert.Empty(oauth.WebhookCalls);
+            Assert.Equal(oldSecret, connection.WebhookSecret);
+            return;
+        }
+
+        if (failRegistration)
+            Assert.Equal(502, (await Assert.ThrowsAsync<LedgerRuleException>(() => rotation)).StatusCode);
+        else
+            await rotation;
+        Assert.Equal(failRegistration, connection.WebhookSecret == oldSecret);
+        Assert.Equal(oauth.WebhookCalls.Last().Secret, connection.WebhookSecret);
+        Assert.Equal("wh-kept", connection.RemoteWebhookId);
+    }
+
+    /// <summary>Rejects rotation without configuration, a connection or an HTTPS callback before contacting SePay.</summary>
+    [Fact]
+    public async Task WebhookRotationRequiresConfiguredConnectionAndHttps()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var unconfigured = new SePayConnectionService(uow, store, clock);
+        var unavailable = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            unconfigured.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false));
+        Assert.Equal(503, unavailable.StatusCode);
+        var service = new SePayConnectionService(uow, store, clock, new AesGcmTokenProtector("rotate-key"), oauth);
+        var missing = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false));
+        Assert.Equal(409, missing.StatusCode);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", null, false);
+        var insecure = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            service.RotateWebhookSecretAsync(owner, "http://api.pumo.vn", false));
+        Assert.Equal(409, insecure.StatusCode);
+        Assert.Empty(oauth.WebhookCalls);
+    }
+
+    /// <summary>Repairs the winning OAuth key or removes the raced registration when disconnect wins.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task WebhookRotationDoesNotOverwriteConcurrentConnectionChanges(bool disconnect, bool failRegistration)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-23T00:00:00Z"));
+        var owner = Guid.NewGuid();
+        var store = new StubLedgerStore();
+        using var uow = new InMemoryUnitOfWork();
+        var oauth = new FakeSePayOAuthClient();
+        var service = new SePayConnectionService(uow, store, clock, new AesGcmTokenProtector("rotate-key"), oauth);
+        await service.CompleteOAuthAsync(owner, "initial", "https://app.pumo.vn/callback", "https://api.pumo.vn", false);
+        oauth.WebhookCalls.Clear();
+        oauth.WebhookHook = async (_, _, _, ct) =>
+        {
+            Assert.False(uow.InTransaction);
+            if (oauth.WebhookCalls.Count > 1) return "wh-winner";
+            if (disconnect)
+                await service.DisconnectAsync(owner, ct);
+            else
+                await service.CompleteOAuthAsync(owner, "winner", "https://app.pumo.vn/callback", "https://api.pumo.vn", false, ct);
+            return failRegistration ? null : "wh-loser";
+        };
+
+        var error = await Assert.ThrowsAsync<LedgerRuleException>(() =>
+            service.RotateWebhookSecretAsync(owner, "https://api.pumo.vn", false));
+        Assert.Equal(409, error.StatusCode);
+        if (disconnect)
+        {
+            Assert.Empty(store.Connections);
+            Assert.Contains(("access-initial", "wh-loser"), oauth.DeletedWebhooks);
+        }
+        else
+        {
+            var winner = Assert.Single(store.Connections);
+            Assert.Equal("wh-winner", winner.RemoteWebhookId);
+            Assert.Equal(3, oauth.WebhookCalls.Count);
+            Assert.Equal(oauth.WebhookCalls[1].Secret, winner.WebhookSecret);
+            Assert.Equal(winner.WebhookSecret, oauth.WebhookCalls.Last().Secret);
+            Assert.Equal("access-winner", oauth.WebhookCalls.Last().Token);
+        }
+    }
+
     /// <summary>Repairs remote secrets for both orders of overlapping OAuth completion and forced webhook refresh.</summary>
     [Theory]
     [InlineData(false)]
@@ -374,6 +621,8 @@ public sealed class SePayOAuthTests
             if (req.Method == HttpMethod.Patch && path == "/api/v1/webhooks/77")
             {
                 Assert.True(fallbackStarted);
+                var payload = await req.Content!.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal("new-secret", payload.GetProperty("api_key").GetString());
                 perAccountSequence.Add($"PATCH {path}");
                 return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed)
                 {

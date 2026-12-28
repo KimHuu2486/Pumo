@@ -5,6 +5,7 @@ import {
   disconnectSePayConnection,
   fetchProviderBankAccounts,
   fetchSePayStatus,
+  rotateSePayWebhookSecret,
   startSePayOAuth,
   type ApiSePayStatusDto,
 } from '../../../app/adapters/http/ledger-api';
@@ -97,6 +98,9 @@ export function useSePayOAuth({
   const [loading, setLoading] = useState(apiMode);
   const [authorizing, setAuthorizing] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [rotating, setRotating] = useState(false);
+  const [webhookRotated, setWebhookRotated] = useState(false);
+  const sePayBusy = loading || authorizing || disconnecting || rotating;
   const oauthCleanupRef = useRef<(() => void) | null>(null);
   const sourcesRef = useRef(sources);
   const handleFailure = useCallback(
@@ -291,8 +295,9 @@ export function useSePayOAuth({
    * @returns Promise that settles when the switch finishes.
    */
   async function switchProvider(next: 'sepay' | 'xepay'): Promise<void> {
-    if (next === provider || authorizing || disconnecting) return;
+    if (next === provider || authorizing || disconnecting || rotating) return;
     const requestSeq = ++providerRequestSeqRef.current;
+    setWebhookRotated(false);
     setProvider(next);
     setError('');
     setAccounts([]);
@@ -319,8 +324,9 @@ export function useSePayOAuth({
    * @returns Promise that settles when refresh finishes.
    */
   async function refreshSePayAccounts(): Promise<void> {
-    if (loading || authorizing) return;
+    if (sePayBusy) return;
     const requestSeq = ++providerRequestSeqRef.current;
+    setWebhookRotated(false);
     setLoading(true);
     setError('');
     try {
@@ -332,6 +338,27 @@ export function useSePayOAuth({
       handleFailure(failure, requestSeq);
     } finally {
       if (requestSeq === providerRequestSeqRef.current) setLoading(false);
+    }
+  }
+
+  /** Rotates the webhook key without reloading accounts or changing wallet links.
+   * @returns Promise that settles when rotation finishes.
+   */
+  async function rotateWebhookSecret(): Promise<void> {
+    if (sePayBusy || !sePayStatus?.webhookRegistered) return;
+    const requestSeq = ++providerRequestSeqRef.current;
+    setRotating(true);
+    setWebhookRotated(false);
+    setError('');
+    try {
+      const status = await rotateSePayWebhookSecret(token);
+      if (requestSeq !== providerRequestSeqRef.current) return;
+      setSePayStatus(status);
+      setWebhookRotated(true);
+    } catch (failure) {
+      handleFailure(failure, requestSeq);
+    } finally {
+      setRotating(false);
     }
   }
 
@@ -553,8 +580,9 @@ export function useSePayOAuth({
    * @returns Promise that settles when disconnect finishes.
    */
   async function disconnectSePay(): Promise<void> {
-    if (disconnecting || authorizing) return;
+    if (sePayBusy) return;
     ++providerRequestSeqRef.current;
+    setWebhookRotated(false);
     setDisconnecting(true);
     setError('');
     try {
@@ -604,6 +632,10 @@ export function useSePayOAuth({
     loading,
     authorizing,
     disconnecting,
+    rotating,
+    webhookRotated,
+    sePayBusy,
+    rotateWebhookSecret,
     switchProvider,
     refreshSePayAccounts,
     connectSePay,

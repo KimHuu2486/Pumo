@@ -42,6 +42,10 @@ export function LinkForm({
     loading,
     authorizing,
     disconnecting,
+    rotating,
+    webhookRotated,
+    sePayBusy,
+    rotateWebhookSecret,
     switchProvider,
     refreshSePayAccounts,
     connectSePay,
@@ -193,7 +197,7 @@ export function LinkForm({
                 ? 'primary compact-button'
                 : 'secondary compact-button'
             }
-            disabled={authorizing || disconnecting}
+            disabled={authorizing || disconnecting || rotating}
             onClick={
               /** Switches to the SePay provider tab. @returns No value. */ () =>
                 void switchProvider('sepay')
@@ -208,7 +212,7 @@ export function LinkForm({
                 ? 'primary compact-button'
                 : 'secondary compact-button'
             }
-            disabled={authorizing || disconnecting}
+            disabled={authorizing || disconnecting || rotating}
             onClick={
               /** Switches to the XePay provider tab. @returns No value. */ () =>
                 void switchProvider('xepay')
@@ -291,11 +295,11 @@ export function LinkForm({
                   ? ', đồng bộ realtime'
                   : ', đồng bộ thủ công'}
               </span>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 <button
                   type="button"
                   className="secondary compact-button"
-                  disabled={loading || disconnecting}
+                  disabled={sePayBusy}
                   onClick={
                     /** Refreshes the user's SePay account list. @returns No value. */ () =>
                       void refreshSePayAccounts()
@@ -303,10 +307,23 @@ export function LinkForm({
                 >
                   {loading ? 'Đang tải…' : 'Làm mới'}
                 </button>
+                {sePayStatus.webhookRegistered && (
+                  <button
+                    type="button"
+                    className="secondary compact-button"
+                    disabled={sePayBusy}
+                    onClick={
+                      /** Rotates the connected user's webhook key. @returns No value. */ () =>
+                        void rotateWebhookSecret()
+                    }
+                  >
+                    {rotating ? 'Đang đổi…' : 'Đổi khóa webhook'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary compact-button"
-                  disabled={loading || disconnecting}
+                  disabled={sePayBusy}
                   onClick={
                     /** Disconnects the user's SePay OAuth connection. @returns No value. */ () =>
                       void disconnectSePay()
@@ -315,6 +332,11 @@ export function LinkForm({
                   {disconnecting ? 'Đang ngắt…' : 'Ngắt SePay'}
                 </button>
               </div>
+              {webhookRotated && (
+                <p className="caption" role="status">
+                  Đã đổi khóa webhook. Kết nối SePay vẫn giữ nguyên.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -446,7 +468,8 @@ export function LinkForm({
             effectiveBalance === null ||
             opening ||
             authorizing ||
-            disconnecting
+            disconnecting ||
+            rotating
           }
         >
           Xem trước liên kết
