@@ -9,6 +9,7 @@ public interface IPlanningStore
 {
     Task<BudgetPlanVersion?> FindLatestPlanAsync(Guid userId, DateOnly? asOf, CancellationToken ct);
     Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct);
+    Task<List<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct);
     Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct);
     Task UpsertFuturePlanVersionAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, string cadence, string itemsJson, CancellationToken ct);
 

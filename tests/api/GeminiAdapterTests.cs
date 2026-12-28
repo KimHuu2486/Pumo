@@ -399,6 +399,21 @@ public sealed class GeminiAdapterTests
             Task.FromResult(Interactions.SingleOrDefault(x => x.UserId == userId && x.RequestId == requestId));
         public Task<int> CountInteractionsOnDateAsync(Guid userId, DateOnly businessDate, CancellationToken ct) =>
             Task.FromResult(Interactions.Count(x => x.UserId == userId && x.BusinessDate == businessDate));
+        public Task<IReadOnlyList<PumiInteraction>> ListConversationAsync(
+            Guid userId, Guid conversationId, DateTimeOffset since, int take, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task ForgetConversationAsync(Guid userId, Guid conversationId, CancellationToken ct) => throw new NotSupportedException();
+
+        public PumiStyle? Style { get; private set; }
+
+        public Task<PumiStyle?> FindStyleAsync(Guid userId, CancellationToken ct) => Task.FromResult(Style);
+
+        public Task SaveStyleAsync(Guid userId, PumiStyle style, CancellationToken ct)
+        {
+            Style = style;
+            return Task.CompletedTask;
+        }
+
         public Task AddInteractionAsync(PumiInteraction interaction, CancellationToken ct) { Interactions.Add(interaction); return Task.CompletedTask; }
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
@@ -414,6 +429,9 @@ public sealed class GeminiAdapterTests
             ]);
         public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
+        public Task<IReadOnlyList<DailySpending>> GetDailySpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DailySpending>>([]);
+
         public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, Guid? sourceWalletId = null, Guid? purposeWalletId = null, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<SpendingGroup>>([]);
         public Task<long> GetConfirmedBalanceAsync(Guid userId, CancellationToken ct = default) => Task.FromResult(500_000L);
@@ -433,6 +451,9 @@ public sealed class GeminiAdapterTests
     {
         public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) => Task.FromResult(false);
         public Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GoalSummary>>([]);
+        public Task<IReadOnlyList<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
         public Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult(new PlanningBudgetOverview(null, null, null, []));
     }

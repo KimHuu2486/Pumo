@@ -40,8 +40,15 @@ public sealed class PumiPythonAgentTests
         var services = new ServiceCollection();
         services.AddPumiModule(agent: new PythonAgentOptions
         {
-            BaseUrl = "https://agent.test", ServiceToken = "test-only", BudgetMs = budget, ReceiptBudgetMs = receiptBudget,
-            Interpret = true, Text = true, Receipt = true
+            BaseUrl = "https://agent.test",
+            ServiceToken = "test-only",
+            BudgetMs = budget,
+            ReceiptBudgetMs = receiptBudget,
+            Interpret = true,
+            Text = true,
+            Receipt = true,
+            Narrate = true,
+            Loop = true
         });
         services.AddHttpClient("PythonAgentClient").ConfigurePrimaryHttpMessageHandler(() => transport);
         return services.BuildServiceProvider();
@@ -53,7 +60,7 @@ public sealed class PumiPythonAgentTests
     };
 
     [Fact]
-    public async Task SharedExamplesMatchAllThreePortsAndOnlySendContractFields()
+    public async Task SharedExamplesMatchEveryPortAndOnlySendContractFields()
     {
         foreach (var sample in Cases.GetProperty("success").EnumerateArray())
         {
@@ -62,6 +69,8 @@ public sealed class PumiPythonAgentTests
             var path = sample.GetProperty("operation").GetString() switch
             {
                 "interpret" => "interpret",
+                "narrate" => "narrate",
+                "agentStep" => "agent/step",
                 "recognizeText" => "recognize/text",
                 _ => "recognize/receipt"
             };
@@ -86,6 +95,23 @@ public sealed class PumiPythonAgentTests
             if (path == "interpret")
                 result = await ports.GetRequiredService<IPumiAssistantAi>().InterpretAsync(
                     input.Deserialize<PumiAiInterpretRequest>(JsonSerializerOptions.Web)!, default);
+            else if (path == "agent/step")
+            {
+                var step = await ports.GetRequiredService<IPumiAgentStep>().StepAsync(
+                    input.Deserialize<PumiAgentStepRequest>(JsonSerializerOptions.Web)!, TimeSpan.FromSeconds(2), default);
+                result = new
+                {
+                    toolCalls = step.ToolCalls.Select(c => new { c.Id, c.Name, c.Arguments, c.Signature }),
+                    text = step.Text
+                };
+            }
+            else if (path == "narrate")
+                result = new
+                {
+                    text = await ports.GetRequiredService<IPumiNarrator>().NarrateAsync(
+                        input.GetProperty("kind").GetString()!, input.GetProperty("text").GetString()!,
+                        input.GetProperty("names").Deserialize<string[]>()!, default)
+                };
             else if (path == "recognize/text")
             {
                 var (amountVnd, isExpense) = await ports.GetRequiredService<IPumiTextRecognizer>()
@@ -269,6 +295,59 @@ public sealed class PumiPythonAgentTests
         using var expired = Create(transport, 100);
         await Assert.ThrowsAsync<HttpRequestException>(() => expired.GetRequiredService<IPumiTextRecognizer>().RecognizeAsync("test"));
         Assert.Equal(1, transport.Calls);
+    }
+
+    [Fact]
+    public async Task RateLimitInTheSecondRound_KeepsTheComputedFiguresWithoutARetry()
+    {
+        // The Agent reports a Gemini 429 as MODEL_UNAVAILABLE.
+        var transport = new Transport((_, _) => Task.FromResult(Reply(502, """{"code":"MODEL_UNAVAILABLE"}""")));
+        using var provider = Create(transport);
+        var user = Guid.NewGuid();
+        var ledger = new PumiUseCasesTests.InMemoryLedgerFake();
+        ledger.AddSourceWallet(user, "Tiền mặt", 5_000_000, "cash");
+        var recognizer = new LocalHeuristicTextRecognizer();
+        var store = new PumiUseCasesTests.InMemoryDraftStore();
+        using var work = new InMemoryUnitOfWork();
+        var step = new FirstStepWorks(provider.GetRequiredService<IPumiAgentStep>());
+        var assistant = new PumiAssistantService(
+            work, store, new DraftService(store, recognizer, TimeProvider.System), recognizer, ledger,
+            new PumiUseCasesTests.InMemoryPlanningFake(), TimeProvider.System, agentLoop: new PumiAgentLoop(step, recognizer));
+        var result = await assistant.QueryAsync(user, Guid.NewGuid(), "Tôi còn bao nhiêu tiền?");
+        Assert.Contains("5.000.000 ₫", result.Message);
+        Assert.Equal(1, result.UsageToday);
+        Assert.Equal(1, transport.Calls);
+    }
+
+    private sealed class FirstStepWorks(IPumiAgentStep agent) : IPumiAgentStep
+    {
+        private bool _called;
+
+        public Task<PumiAgentStepResult> StepAsync(PumiAgentStepRequest request, TimeSpan limit, CancellationToken ct)
+        {
+            if (_called)
+            {
+                return agent.StepAsync(request, limit, ct);
+            }
+
+            _called = true;
+            return Task.FromResult(new PumiAgentStepResult(
+                [new PumiAgentCall("c0", "get_balances", JsonSerializer.SerializeToElement(new { }), null)], null));
+        }
+    }
+
+    [Fact]
+    public async Task NarrationHasItsOwnShorterDeadline()
+    {
+        var transport = new Transport((request, _) =>
+        {
+            var left = long.Parse(request.Headers.GetValues("X-Pumi-Deadline-Ms").Single()) -
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Assert.InRange(left, 1, 1500);
+            return Task.FromResult(Reply(200, """{"text":"ok"}"""));
+        });
+        using var provider = Create(transport);
+        Assert.Equal("ok", await provider.GetRequiredService<IPumiNarrator>().NarrateAsync("answer", "a", [], default));
     }
 
     [Theory]

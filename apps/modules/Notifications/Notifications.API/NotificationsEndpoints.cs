@@ -14,7 +14,7 @@ namespace Pumo.Notifications.Api;
 public static class NotificationsEndpoints
 {
     /// <summary>Maps authenticated notification inbox, read-state, email preference and delivery endpoints.</summary>
-    public static void MapNotificationsEndpoints(this IEndpointRouteBuilder app)
+    public static void MapNotificationsEndpoints(this IEndpointRouteBuilder app, bool forecastNotices = false)
     {
         var routes = app.MapGroup("/api/v1/notifications")
             .WithTags("Thông báo")
@@ -30,11 +30,21 @@ public static class NotificationsEndpoints
             return Results.NoContent();
         });
 
-        routes.MapGet("/preferences", (ClaimsPrincipal user, NotificationService service, CancellationToken ct) =>
-            service.PreferencesAsync(RequestOwner.GetId(user), ct));
+        // The notice worker is independent of the forecast cards in chat.
+        // Hide dormant preferences without deleting the user's saved choices.
+        bool Active(string kind) => forecastNotices ||
+            kind is not (NotificationKinds.ForecastOverspend or NotificationKinds.RunwayLow);
+
+        routes.MapGet("/preferences", async (ClaimsPrincipal user, NotificationService service, CancellationToken ct) =>
+        {
+            var preferences = await service.PreferencesAsync(RequestOwner.GetId(user), ct);
+            return preferences.Where(item => Active(item.Kind)).ToArray();
+        });
 
         routes.MapPut("/preferences/{kind}", async (ClaimsPrincipal user, string kind, EmailPreferenceRequest request, NotificationService service, CancellationToken ct) =>
         {
+            if (!Active(kind))
+                return Results.NotFound();
             var enabled = request.EmailEnabled ?? throw new ValidationException(
                 [new ValidationFailure("EmailEnabled", "Vui lòng chọn trạng thái nhận email (emailEnabled).")]);
             await service.SetPreferenceAsync(RequestOwner.GetId(user), kind, enabled, ct);

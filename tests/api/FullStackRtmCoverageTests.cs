@@ -84,6 +84,7 @@ public sealed class FullStackRtmCoverageTests : LedgerPlanningApiWorkflowTests
         Assert.Equal(100, Assert.Single(day1).TotalVnd);
         Assert.Equal(200, Assert.Single(day2).TotalVnd);
         Assert.All(both, row => Assert.False(row.IsExpense));
+        Assert.Equal(2, Assert.Single(both).EntryCount);
         Assert.Equal(300, both.Sum(row => row.TotalVnd));
         Assert.Equal(300, (await http.GetFromJsonAsync<WalletSummary[]>("/api/v1/ledger/source-wallets"))!.Single(w => w.Id == walletId).BalanceVnd);
         await using var check = services.CreateAsyncScope();

@@ -120,7 +120,7 @@ def test_parallel_requests_keep_separate_context(client, gemini):
 
 
 @pytest.mark.parametrize(
-    "case", [c for c in CASES["success"] if c["operation"] != "recognizeReceipt"]
+    "case", [c for c in CASES["success"] if c["operation"] in {"interpret", "recognizeText"}]
 )
 def test_parity(client, gemini, case):
     """Use client and gemini transport to compare each case to its v1 DTO.

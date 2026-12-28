@@ -226,7 +226,7 @@ public sealed class LedgerWorkflowTests : PostgresWorkflowTests
         Assert.Empty(await ledger.ListEntriesAsync(owner, 50, default, 0, false));
         Assert.Equal(7_000, Assert.Single(await walletService.ListWalletsAsync(owner, default)).BalanceVnd);
         var group = Assert.Single(await ledger.GetScopedReportAsync(owner, today, today.AddDays(1)));
-        Assert.Equal(new SpendingGroup(null, null, true, 3_000), group);
+        Assert.Equal(new SpendingGroup(null, null, true, 3_000, EntryCount: 1), group);
 
         var assigned = await ledger.ChangeManualAsync(owner, entry.Id, 3_000, now, purpose.Id, null, false);
         Assert.Equal(purpose.Id, assigned.PurposeWalletId);

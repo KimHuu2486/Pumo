@@ -1186,6 +1186,9 @@ public sealed class RecurringAndNotificationsTests
         public Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<GoalSummary>>([]);
 
+        public Task<IReadOnlyList<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
         public Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default) =>
             throw new NotImplementedException();
 

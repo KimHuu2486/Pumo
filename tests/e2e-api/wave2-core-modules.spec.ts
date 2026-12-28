@@ -509,7 +509,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     expect(recorded?.[0]?.amountVnd).toBe(60000);
   });
 
-  test('Round3: Pumi enforces exact partial wallet clarify, explicit prior-year budget block, and single typed payload truth on UI', /** Verifies end-to-end API and UI handling of partial wallet hints, explicit user budget period priority, and typed payload display overriding tampered text. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
+  test('Round3: Pumi enforces exact partial wallet clarify, explicit prior-year budget block, and typed payload truth on UI', /** Verifies end-to-end API and UI handling of partial wallet hints, explicit user budget period priority, and typed payload display replacing a contradicting sentence. @param args Playwright fixtures. @returns Promise settling after assertions. */ async ({
     page,
   }) => {
     await resetMockAndClock(page, 'seeded');
@@ -538,10 +538,11 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       page.getByRole('button', { name: 'Mở Phân bổ để kiểm tra' }),
     ).toHaveCount(0);
 
-    // 4) Even if response.message is tampered ("tiền vào 200.000 ₫, tiền ra 500.000 ₫" + wrong period), UI builds exclusively from typed backend payload
+    // 4) A sentence that agrees with the typed fields is shown as written. A contradicting one is replaced from the typed fields.
+    let message = '';
     await page.route(
       '**/api/v1/pumi/assistant/query',
-      /** Injects a deceptive response.message alongside authoritative typed answer fields to verify UI builds purely from typed payload. @param route Playwright route. @returns Promise settling after response fulfillment. */ async (
+      /** Injects the current sentence next to fixed typed answer fields. @param route Playwright route. @returns Promise settling after response fulfillment. */ async (
         route,
       ) => {
         if (route.request().method() === 'POST') {
@@ -550,8 +551,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
             contentType: 'application/json',
             body: JSON.stringify({
               kind: 'answer',
-              message:
-                'Kỳ 01/10/2026–05/10/2026: tiền vào 200.000 ₫, tiền ra 500.000 ₫.',
+              message,
               usageToday: 3,
               answer: {
                 scopeLabel: 'Tất cả ví',
@@ -574,12 +574,32 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       },
     );
 
-    await page
-      .getByLabel('Yêu cầu của bạn')
-      .fill('Tổng thu chi ngày 10/11/2026');
-    await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    const turn = page.locator('.pumi-turn').last();
+    /** Sends the same question with a new backend sentence. @param text Sentence returned by the backend. @returns Promise settling after the figures card is shown. */
+    const ask = async (text: string) => {
+      message = text;
+      const before = await page.locator('.pumi-turn').count();
+      await page
+        .getByLabel('Yêu cầu của bạn')
+        .fill('Tổng thu chi ngày 10/11/2026');
+      await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+      await expect(page.locator('.pumi-turn')).toHaveCount(before + 1);
+      await expect(turn.locator('dd')).toContainText([
+        'Tất cả ví',
+        '10/11/2026 – 10/11/2026',
+        '500.000 ₫',
+        '200.000 ₫',
+      ]);
+    };
+
+    await ask('Chào bạn, tổng thu là 500.000 ₫ và tổng chi là 200.000 ₫ nhé.');
+    await expect(turn.getByText(/^Chào bạn, tổng thu là/)).toBeVisible();
+
+    await ask(
+      'Kỳ 01/10/2026–05/10/2026: tiền vào 200.000 ₫, tiền ra 500.000 ₫.',
+    );
     await expect(
-      page.getByText(
+      turn.getByText(
         /10\/11\/2026–10\/11\/2026\): Tổng thu 500\.000 ₫, tổng chi 200\.000 ₫/,
       ),
     ).toBeVisible();

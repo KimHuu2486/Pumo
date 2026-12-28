@@ -11,6 +11,8 @@ public sealed class PumiAgentContractTests
 {
     private sealed record TextInput(string Text);
     private sealed record TextResult(long? AmountVnd, bool? IsExpense);
+    private sealed record NarrateInput(string Kind, string Text, string[] Names);
+    private sealed record NarrateResult(string Text);
     private sealed record ErrorResult(string Code);
 
     /// <summary>Reads a versioned document copied to the test output directory.</summary>
@@ -52,6 +54,15 @@ public sealed class PumiAgentContractTests
                 case "recognizeText":
                     RoundTrip<TextInput>(request);
                     RoundTrip<TextResult>(response);
+                    break;
+                case "agentStep":
+                    // The adapter test covers this shape, which has no matching public record.
+                    Assert.Equal(["messages", "style", "today", "tools"], request.EnumerateObject().Select(p => p.Name).Order());
+                    Assert.Equal(["text", "toolCalls"], response.EnumerateObject().Select(p => p.Name).Order());
+                    break;
+                case "narrate":
+                    RoundTrip<NarrateInput>(request);
+                    RoundTrip<NarrateResult>(response);
                     break;
                 case "recognizeReceipt":
                     var bytes = request.GetProperty("bytesBase64").GetBytesFromBase64();

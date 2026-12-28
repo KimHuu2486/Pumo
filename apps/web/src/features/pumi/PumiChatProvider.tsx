@@ -16,6 +16,10 @@ export function PumiChatProvider({
   children: ReactNode;
 }): JSX.Element {
   const [turns, setTurns] = useState<PumiTurn[]>([]);
+  const [conversationId, setConversationId] = useState<string>(
+    /** Start a new conversation for each session. @returns Conversation ID. */ () =>
+      crypto.randomUUID(),
+  );
   const [busy, setBusy] = useState(false);
   const [remoteUsage, setRemoteUsage] = useState<PumiRemoteUsage | null>(null);
   const [draftText, setDraftText] = useState('');
@@ -23,6 +27,8 @@ export function PumiChatProvider({
   return (
     <PumiChatContext.Provider
       value={{
+        conversationId,
+        setConversationId,
         turns,
         setTurns,
         busy,

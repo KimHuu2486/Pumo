@@ -69,6 +69,9 @@ internal sealed class EfPlanningStore(PlanningDbContext db) : IPlanningStore
             .Distinct()
             .ToListAsync(ct);
 
+    public Task<List<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct) =>
+        db.Periods.Where(x => x.StartOn <= today && x.EndOnExclusive > endsAfter).Select(x => x.UserId).Distinct().ToListAsync(ct);
+
     public Task<bool> HasOverlappingActivePeriodAsync(Guid userId, DateOnly today, DateOnly effectiveFrom, CancellationToken ct)
     {
         // BUG-19 (#118): besides the open period, a future manual period that already covers effectiveFrom

@@ -1,4 +1,4 @@
-// Purpose: Expose HTTP Minimal API endpoints for Pumi transaction draft recognition, cancellation and confirmation.
+// Purpose: Expose Pumi insights, assistant queries, usage and transaction draft endpoints.
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -21,6 +21,22 @@ public static class PumiEndpoints
 
         routes.MapGet("/drafts/{id:guid}", (ClaimsPrincipal principal, Guid id, PumiAssistantService assistant, CancellationToken ct) =>
             assistant.ReadDraftAsync(RequestOwner.GetId(principal), id, ct))
+            .RequireRateLimiting("authenticated-api");
+
+        routes.MapGet("/insights", (ClaimsPrincipal principal, PumiInsightService insights, CancellationToken ct) =>
+            insights.ReadAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
+
+        routes.MapGet("/streak", (ClaimsPrincipal principal, PumiStreakService streaks, CancellationToken ct) =>
+            streaks.ReadAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
+
+        routes.MapGet("/style", (ClaimsPrincipal principal, PumiStyleService styles, CancellationToken ct) =>
+            styles.ReadAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
+
+        routes.MapPut("/style", (ClaimsPrincipal principal, PumiStyle style, PumiStyleService styles, CancellationToken ct) =>
+            styles.SaveAsync(RequestOwner.GetId(principal), style, ct))
             .RequireRateLimiting("authenticated-api");
 
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
@@ -61,10 +77,17 @@ public static class PumiEndpoints
 
         recognition.MapPost("/assistant/query", async (
             ClaimsPrincipal principal,
-            RecognizeTextRequest request,
+            AssistantQueryRequest request,
             PumiAssistantService assistant,
             CancellationToken ct) =>
-            TypedResults.Ok(await assistant.QueryAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct)));
+            TypedResults.Ok(await assistant.QueryAsync(RequestOwner.GetId(principal), request.RequestId, request.Text, ct, request.ConversationId)));
+
+        routes.MapDelete("/conversations/{id:guid}", async (
+            ClaimsPrincipal principal, Guid id, PumiAssistantService assistant, CancellationToken ct) =>
+        {
+            await assistant.ForgetConversationAsync(RequestOwner.GetId(principal), id, ct);
+            return TypedResults.NoContent();
+        }).RequireRateLimiting("authenticated-api");
 
         recognition.MapPost("/assistant/compare", async (
             ClaimsPrincipal principal,
@@ -169,6 +192,7 @@ public static class PumiEndpoints
 
 internal sealed record ReceiptRequest(Guid RequestId, string MimeType, byte[] Image);
 internal sealed record RecognizeTextRequest(Guid RequestId, string Text);
+internal sealed record AssistantQueryRequest(Guid RequestId, string Text, Guid? ConversationId = null);
 internal sealed record CompareAssistantRequest(
     Guid RequestId,
     DateOnly FirstFrom,

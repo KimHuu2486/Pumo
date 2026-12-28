@@ -5,11 +5,13 @@ import { ApiError, apiMode } from '../../app/data/api-client';
 import type { LedgerState } from '../../app/models/index';
 import { Field } from '../../components/FormField';
 import type { PumiComparisonState } from './pumi-chat-context';
+import { PumiVisual } from './PumiVisual';
 import {
   comparePumi,
   formatCompareFromPayload,
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
+import { checkedMessage } from './pumi-message-check';
 
 /** Builds a stable cache key for a comparison range and wallet scope.
  * @param first First date range.
@@ -104,11 +106,14 @@ export function PumiComparison({
         onChange({
           requestId,
           executedKey: currentKey,
-          comparison: response.compare
-            ? formatCompareFromPayload(response.compare)
-            : response.message,
+          comparison:
+            checkedMessage(response) ||
+            (response.compare
+              ? formatCompareFromPayload(response.compare)
+              : ''),
           scopeLabel: response.compare?.scopeLabel ?? state.scopeLabel,
           compareFacts: response.compare ?? undefined,
+          visual: response.visual ?? undefined,
           error: '',
         });
       } catch (caught) {
@@ -311,6 +316,7 @@ export function PumiComparison({
             </button>
           </div>
           {comparison && <p>{comparison}</p>}
+          {state.visual && <PumiVisual visual={state.visual} ledger={ledger} />}
           {state.compareFacts && (
             <dl className="pumi-facts" aria-label="Dữ kiện so sánh">
               <dt>Phạm vi</dt>

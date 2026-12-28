@@ -1103,6 +1103,35 @@ export async function handlePumiRoutes(store, req, res, url) {
   const { pathname } = url;
   const method = req.method.toUpperCase();
 
+  if (method === 'GET' && pathname === '/api/v1/pumi/insights') {
+    requireAuth(store, req, 'User');
+    sendJson(res, 200, { items: [] });
+    return true;
+  }
+
+  if (method === 'GET' && pathname === '/api/v1/pumi/style') {
+    requireAuth(store, req, 'User');
+    sendJson(res, 200, {
+      enabled: false,
+      style: {
+        address: 'minh-ban',
+        length: 'medium',
+        emoji: false,
+        nudge: 'gentle',
+      },
+    });
+    return true;
+  }
+
+  if (
+    method === 'DELETE' &&
+    pathname.startsWith('/api/v1/pumi/conversations/')
+  ) {
+    requireAuth(store, req, 'User');
+    res.writeHead(204).end();
+    return true;
+  }
+
   if (method === 'GET' && pathname === '/api/v1/pumi/usage/today') {
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);

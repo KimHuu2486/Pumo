@@ -1,6 +1,9 @@
 /** Purpose: Define session-only Pumi conversation state shared between the Pumi page and floating chat panel. */
 import { createContext, type Dispatch, type SetStateAction } from 'react';
-import type { ApiPumiCompareDto } from '../../app/adapters/http/pumi-api';
+import type {
+  ApiPumiCompareDto,
+  ApiPumiVisualDto,
+} from '../../app/adapters/http/pumi-api';
 import type { PumiResult } from '../../app/domain/phase2-pumi';
 
 export interface PumiComparisonState {
@@ -11,6 +14,7 @@ export interface PumiComparisonState {
   scopeLabel?: string;
   comparison: string;
   compareFacts?: ApiPumiCompareDto;
+  visual?: ApiPumiVisualDto;
   executedKey?: string;
   error: string;
   requestId?: string;
@@ -27,6 +31,10 @@ export interface PumiTurn {
   operationId: string;
   fingerprint: string;
   kind: 'text' | 'receipt';
+  /** Budget amounts by purpose that the user typed into this answer's table. */
+  budgetEdits?: Record<string, number>;
+  /** Budget amounts by purpose after the last save from this answer. */
+  budgetSaved?: Record<string, number>;
 }
 
 export interface PumiRemoteUsage {
@@ -35,6 +43,8 @@ export interface PumiRemoteUsage {
 }
 
 export interface PumiChatState {
+  conversationId: string;
+  setConversationId: Dispatch<SetStateAction<string>>;
   turns: PumiTurn[];
   setTurns: Dispatch<SetStateAction<PumiTurn[]>>;
   busy: boolean;

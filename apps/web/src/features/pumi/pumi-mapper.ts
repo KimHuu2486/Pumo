@@ -11,6 +11,7 @@ import {
   type PumiResult,
 } from '../../app/domain/phase2-pumi';
 import type { LedgerState } from '../../app/models/index';
+import { checkedMessage } from './pumi-message-check';
 
 export const PUMI_DAILY_LIMIT = 15;
 
@@ -200,6 +201,8 @@ export function mapAssistantResponse(
     };
   }
 
+  const message = checkedMessage(response);
+
   if (response.kind === 'compare' && response.compare) {
     return {
       result: {
@@ -217,8 +220,9 @@ export function mapAssistantResponse(
         purposeId: response.compare.purposeWalletId ?? undefined,
         scopeLabel: response.compare.scopeLabel,
         compareFacts: response.compare,
+        visual: response.visual ?? undefined,
       },
-      comparisonMessage: formatCompareFromPayload(response.compare),
+      comparisonMessage: message || formatCompareFromPayload(response.compare),
     };
   }
 
@@ -234,9 +238,10 @@ export function mapAssistantResponse(
     return {
       result: {
         kind: 'answer',
-        message: formatSuggestionFromPayload(sug),
+        message: message || formatSuggestionFromPayload(sug),
         canAllocate,
         suggestionFacts: sug,
+        visual: response.visual ?? undefined,
         ...(canAllocate && sug.targetPurposeId && sug.suggestedAmountVnd
           ? {
               allocation: {
@@ -268,10 +273,12 @@ export function mapAssistantResponse(
   return {
     result: {
       kind: 'answer',
-      message: response.answer
-        ? formatAnswerFromPayload(response.answer)
-        : response.message,
+      message:
+        message ||
+        (response.answer ? formatAnswerFromPayload(response.answer) : ''),
       answerFacts: response.answer ?? undefined,
+      visual: response.visual ?? undefined,
+      plan: response.plan ?? undefined,
     },
   };
 }

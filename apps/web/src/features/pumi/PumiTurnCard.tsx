@@ -1,9 +1,13 @@
 /** Purpose: Render a single user-and-assistant Pumi conversation turn with draft, comparison, facts, and clarify actions. */
 import type { JSX } from 'react';
+import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { LedgerState } from '../../app/models/index';
 import pumiMascot from '../../assets/pumi-card.png';
 import { PumiComparison } from './PumiComparison';
 import { PumiFactsCard } from './PumiFactsCard';
+import { PumiBudgetEditor } from './PumiBudgetEditor';
+import { PumiVisual } from './PumiVisual';
+import { draftFromPlan, draftFromVisual } from './pumi-budget-draft';
 import type { PumiComparisonState, PumiTurn } from './pumi-chat-context';
 
 export type PumiDraftTarget = 'sourceId' | 'purposeId' | 'goalId';
@@ -91,6 +95,15 @@ export interface PumiTurnCardProps {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
+  onBudgetEdit?: (
+    turn: PumiTurn,
+    amounts: Record<string, number> | undefined,
+  ) => void;
+  onBudgetSave?: (
+    turn: PumiTurn,
+    commands: FinanceCommand[],
+    amounts: Record<string, number>,
+  ) => Promise<void>;
 }
 
 /** Renders both sides of a single Pumi conversation turn using state and handlers owned by PumiConversation.
@@ -113,7 +126,19 @@ export function PumiTurnCard({
   onUnauthorized,
   onOpenBudget,
   onOpenManual,
+  onBudgetEdit,
+  onBudgetSave,
 }: PumiTurnCardProps): JSX.Element {
+  const answer = turn.result?.kind === 'answer' ? turn.result : undefined;
+  const budgetVisual =
+    answer?.visual?.kind === 'budget' ? answer.visual : undefined;
+  const budgetDraft =
+    onBudgetEdit && onBudgetSave
+      ? answer?.plan
+        ? draftFromPlan(answer.plan)
+        : budgetVisual && draftFromVisual(budgetVisual, ledger)
+      : undefined;
+  const editing = Boolean(answer?.plan || turn.budgetEdits);
   return (
     <div className="pumi-turn">
       <div className="pumi-message pumi-message--user">
@@ -275,6 +300,7 @@ export function PumiTurnCard({
                         scopeLabel: turn.result.scopeLabel ?? '',
                         comparison: '',
                         compareFacts: turn.result.compareFacts,
+                        visual: turn.result.visual,
                         error: '',
                       }
                     }
@@ -287,7 +313,60 @@ export function PumiTurnCard({
                     }
                   />
                 )}
+                {turn.result.kind === 'answer' && turn.result.visual && (
+                  <PumiVisual
+                    visual={turn.result.visual}
+                    ledger={ledger}
+                    savedBudgets={turn.budgetSaved}
+                  >
+                    {!turn.result.answerFacts?.hasUnknownData && (
+                      <PumiFactsCard
+                        answerFacts={turn.result.answerFacts}
+                        suggestionFacts={turn.result.suggestionFacts}
+                      />
+                    )}
+                  </PumiVisual>
+                )}
+                {budgetDraft && editing && (
+                  <PumiBudgetEditor
+                    draft={budgetDraft}
+                    ledger={ledger}
+                    amounts={turn.budgetEdits ?? budgetDraft.amounts}
+                    saved={Boolean(turn.budgetSaved)}
+                    onChange={
+                      /** Keeps typed amounts with the conversation. @param amounts Amounts by purpose. @returns Nothing. */ (
+                        amounts,
+                      ) => onBudgetEdit?.(turn, amounts)
+                    }
+                    onSave={
+                      /** Saves what the user reviewed. @param commands Planning commands. @param amounts Amounts by purpose. @returns Completion. */ async (
+                        commands,
+                        amounts,
+                      ) => onBudgetSave?.(turn, commands, amounts)
+                    }
+                    onClose={
+                      budgetVisual
+                        ? /** Goes back to the chart without saving. @returns Nothing. */ () =>
+                            onBudgetEdit?.(turn, undefined)
+                        : undefined
+                    }
+                  />
+                )}
+                {budgetDraft && !editing && (
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={
+                      /** Opens the amounts for editing. @returns Nothing. */ () =>
+                        onBudgetEdit?.(turn, budgetDraft.amounts)
+                    }
+                  >
+                    Sửa ngân sách tại đây
+                  </button>
+                )}
                 {turn.result.kind === 'answer' &&
+                  (!turn.result.visual ||
+                    turn.result.answerFacts?.hasUnknownData) &&
                   (turn.result.answerFacts || turn.result.suggestionFacts) && (
                     <PumiFactsCard
                       answerFacts={turn.result.answerFacts}

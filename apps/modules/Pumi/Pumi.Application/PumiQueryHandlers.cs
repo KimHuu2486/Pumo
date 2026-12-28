@@ -12,10 +12,12 @@ internal sealed class PumiQueryHandlers(
     internal async Task<(PumiInteractionKind Kind, PumiAssistantResponse Response)> HandleBalanceAsync(
         Guid userId,
         string text,
+        DateOnly today,
         PumiAiIntentResult intent,
         WalletSummary[] activeSources,
         PurposeSummary[] activePurposes,
         GoalSummary[] activeGoals,
+        PumiForecastReader? forecastReader,
         CancellationToken ct)
     {
         var scoped = ResolveScopedFilters(
@@ -144,6 +146,21 @@ internal sealed class PumiQueryHandlers(
         }
 
         var hasPurposeFacts = facts.Any(fact => fact.WalletKind == "purpose");
+        IReadOnlyList<PumiPurposeForecast>? forecasts = null;
+        int? dailyDays = null;
+        if (forecastReader is not null && hasPurposeFacts && overview.OpenPeriod is { } period && overview.Budget is not null)
+        {
+            var targets = facts
+                .Where(f => f.WalletKind == "purpose" && f.AllocatedVnd.HasValue && f.SpentVnd.HasValue)
+                .Select(f => (f.WalletId, f.Name, f.AllocatedVnd!.Value, f.SpentVnd!.Value))
+                .ToArray();
+            forecasts = await forecastReader.ReadAsync(userId, period, today, targets, ct);
+            if (PumiEntityResolver.IsDailyAmountPhrase(PumiEntityResolver.Normalize(text)))
+            {
+                dailyDays = period.EndOnExclusive.DayNumber - today.DayNumber - 1;
+            }
+        }
+
         var payload = new PumiAnswerPayload(
             facts.Count == 1
                 ? facts[0].Name
@@ -159,7 +176,9 @@ internal sealed class PumiQueryHandlers(
             0,
             hasUnknown,
             unknownReason,
-            facts);
+            facts,
+            forecasts,
+            dailyDays >= 0 ? dailyDays : null);
 
         var message = PumiMessageFormatter.BuildBalanceAnswerMessage(payload);
         return (PumiInteractionKind.BalanceQuery, new PumiAssistantResponse("answer", message, 0, Answer: payload));

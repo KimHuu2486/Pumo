@@ -17,6 +17,9 @@ public sealed class PumiDbContext(
     /// <summary>Assistant interactions table.</summary>
     public DbSet<PumiInteraction> Interactions => Set<PumiInteraction>();
 
+    /// <summary>Wording choices, one row per user.</summary>
+    public DbSet<PumiPreference> Preferences => Set<PumiPreference>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -31,6 +34,14 @@ public sealed class PumiDbContext(
             .HasConversion(kind => PumiInteractionKindCodes.Format(kind), code => PumiInteractionKindCodes.Parse(code));
         interaction.HasIndex(x => new { x.UserId, x.RequestId }).IsUnique();
         interaction.HasIndex(x => new { x.UserId, x.BusinessDate });
+        interaction.HasIndex(x => new { x.UserId, x.ConversationId, x.CreatedAt });
+
+        var preference = modelBuilder.Entity<PumiPreference>().ToTable("preferences");
+        preference.HasKey(x => x.UserId);
+        preference.Property(x => x.UserId).ValueGeneratedNever();
+        preference.Property(x => x.Address).HasMaxLength(20);
+        preference.Property(x => x.Length).HasMaxLength(20);
+        preference.Property(x => x.Nudge).HasMaxLength(20);
     }
 }
 
@@ -64,6 +75,36 @@ internal sealed class EfDraftStore(PumiDbContext db) : IDraftStore
         return Task.CompletedTask;
     }
 
+    public async Task<IReadOnlyList<PumiInteraction>> ListConversationAsync(
+        Guid userId, Guid conversationId, DateTimeOffset since, int take, CancellationToken ct)
+    {
+        var turns = await db.Interactions.AsNoTracking()
+            .Where(x => x.UserId == userId && x.ConversationId == conversationId && x.CreatedAt >= since)
+            .OrderByDescending(x => x.CreatedAt)
+            .Take(take)
+            .ToListAsync(ct);
+        turns.Reverse();
+        return turns;
+    }
+
+    public Task ForgetConversationAsync(Guid userId, Guid conversationId, CancellationToken ct) =>
+        db.Interactions.Where(x => x.UserId == userId && x.ConversationId == conversationId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ConversationId, (Guid?)null), ct);
+
+    public Task<PumiStyle?> FindStyleAsync(Guid userId, CancellationToken ct) =>
+        db.Preferences.AsNoTracking().Where(x => x.UserId == userId)
+            .Select(x => new PumiStyle(x.Address, x.Length, x.Emoji, x.Nudge))
+            .SingleOrDefaultAsync(ct);
+
+    public Task SaveStyleAsync(Guid userId, PumiStyle style, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.preferences ("UserId", "Address", "Length", "Emoji", "Nudge")
+            VALUES ({userId}, {style.Address}, {style.Length}, {style.Emoji}, {style.Nudge})
+            ON CONFLICT ("UserId") DO UPDATE
+            SET "Address" = EXCLUDED."Address", "Length" = EXCLUDED."Length",
+                "Emoji" = EXCLUDED."Emoji", "Nudge" = EXCLUDED."Nudge"
+            """, ct);
+
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
@@ -80,12 +121,21 @@ public static class PumiModule
 {
     /// <summary>Choose the recognition adapter independently for each port at startup.</summary>
     public static IServiceCollection AddPumiModule(this IServiceCollection services, string? geminiKey = null,
-        string? model = null, PythonAgentOptions? agent = null)
+        string? model = null, PythonAgentOptions? agent = null, PumiFeatureOptions? features = null)
     {
         services.AddModuleDbContext<PumiDbContext>("pumi");
         services.AddScoped<IDraftStore, EfDraftStore>();
+        services.AddSingleton(features ?? new PumiFeatureOptions());
+        services.AddScoped<PumiInsightService>();
+        services.AddScoped<PumiStreakService>();
+        services.AddScoped<PumiStyleService>();
+        if (features?.ForecastNotices == true)
+        {
+            services.AddScoped<PumiForecastNotifier>();
+            services.AddHostedService<PumiForecastWorker>();
+        }
         agent ??= new PythonAgentOptions();
-        if (agent.Text || agent.Interpret || agent.Receipt)
+        if (agent.Text || agent.Interpret || agent.Receipt || agent.Narrate || agent.Loop)
         {
             agent.Register(services);
         }
@@ -132,7 +182,7 @@ public static class PumiModule
         {
             // Local chat also parses transactions. Enabling only drafts/text must not send chat to Python.
             services.AddScoped(sp => ActivatorUtilities.CreateInstance<PumiAssistantService>(
-                sp, new LocalHeuristicTextRecognizer()));
+                sp, new LocalHeuristicTextRecognizer(), sp.GetRequiredService<PumiFeatureOptions>()));
         }
         else
         {

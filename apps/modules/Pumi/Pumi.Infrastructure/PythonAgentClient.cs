@@ -1,4 +1,4 @@
-// Purpose: Adapt the three recognition ports to the stateless Pumi Agent v1 HTTP contract.
+// Purpose: Adapt the recognition narration and agent step ports to the stateless Pumi Agent v1 HTTP contract.
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -13,10 +13,14 @@ namespace Pumo.Pumi;
 
 /// <summary>Single-attempt internal client. Only explicit receipt refusals are business outcomes.</summary>
 internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions options)
-    : IPumiAssistantAi, IPumiTextRecognizer, IReceiptRecognizer
+    : IPumiAssistantAi, IPumiTextRecognizer, IReceiptRecognizer, IPumiNarrator, IPumiAgentStep
 {
+    private const int NarrateLimitMs = 1500;
     private const string ReceiptPath = "/internal/v1/recognize/receipt";
     private sealed record TextResult(long? AmountVnd, bool? IsExpense);
+    private sealed record NarrateResult(string Text);
+    private sealed record StepCall(string Id, string Name, JsonElement Arguments, string? Signature);
+    private sealed record StepResult(StepCall[] ToolCalls, string? Text);
     private sealed record Failure(string Code);
 
     // Optional constructor arguments on the application records are still required keys on the wire.
@@ -69,6 +73,24 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
         return result;
     }
 
+    /// <inheritdoc />
+    public async Task<string> NarrateAsync(string kind, string maskedText, IReadOnlyList<string> names, CancellationToken ct) =>
+        (await SendAsync<NarrateResult>(
+            "/internal/v1/narrate", JsonContent.Create(new { kind, text = maskedText, names }), ct, NarrateLimitMs)).Text;
+
+    /// <inheritdoc />
+    public async Task<PumiAgentStepResult> StepAsync(PumiAgentStepRequest request, TimeSpan limit, CancellationToken ct)
+    {
+        if (limit <= TimeSpan.Zero)
+            throw new HttpRequestException("Pumi Agent deadline exceeded.");
+        var result = await SendAsync<StepResult>(
+            "/internal/v1/agent/step", JsonContent.Create(request), ct, Math.Max(1, (int)limit.TotalMilliseconds));
+        if ((result.ToolCalls.Length == 0) == string.IsNullOrWhiteSpace(result.Text))
+            throw InvalidResponse();
+        return new PumiAgentStepResult(
+            [.. result.ToolCalls.Select(c => new PumiAgentCall(c.Id, c.Name, c.Arguments, c.Signature))], result.Text);
+    }
+
     private static void ValidateAmount(long? amount)
     {
         if (amount is <= 0 or > InputRules.MaxVnd)
@@ -77,7 +99,7 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
 
     private static HttpRequestException InvalidResponse() => new("Invalid Pumi Agent response.");
 
-    private async Task<T> SendAsync<T>(string path, HttpContent content, CancellationToken ct) where T : class
+    private async Task<T> SendAsync<T>(string path, HttpContent content, CancellationToken ct, int? limitMs = null) where T : class
     {
         using var message = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
         ct.ThrowIfCancellationRequested();
@@ -89,6 +111,8 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
         var started = incoming is null ? now : new DateTimeOffset(incoming.StartTimeUtc);
         var budgetMs = path == ReceiptPath ? options.ReceiptBudgetMs ?? options.BudgetMs : options.BudgetMs;
         var deadline = started.AddMilliseconds(budgetMs);
+        if (limitMs is { } limit && now.AddMilliseconds(limit) is var capped && capped < deadline)
+            deadline = capped;
         var remaining = deadline - now;
         if (remaining <= TimeSpan.Zero)
             throw new HttpRequestException("Pumi Agent deadline exceeded.");

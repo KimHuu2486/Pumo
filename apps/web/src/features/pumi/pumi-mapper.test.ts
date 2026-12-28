@@ -187,13 +187,13 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
     });
   });
 
-  it('maps answer responses with and without structured answerFacts', /** Verifies formatted payload text and raw message fallback for answer kind. @returns No value. */ () => {
+  it('maps answer responses with and without structured answerFacts', /** Verifies the server message is shown for answer kind. @returns No value. */ () => {
     const ledger = createLedger(createDemoFixture());
     const withFacts = mapAssistantResponse(
       ledger,
       {
         kind: 'answer',
-        message: 'fallback',
+        message: 'Câu của máy chủ',
         usageToday: 5,
         answer: {
           scopeLabel: 'Tháng 11/2026',
@@ -214,8 +214,23 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
     expect(withFacts.result.kind).toBe('answer');
     if (withFacts.result.kind === 'answer') {
       expect(withFacts.result.answerFacts?.scopeLabel).toBe('Tháng 11/2026');
-      expect(withFacts.result.message).toContain('Tháng 11/2026');
+      expect(withFacts.result.message).toBe('Câu của máy chủ');
     }
+
+    const blank = mapAssistantResponse(
+      ledger,
+      {
+        kind: 'answer',
+        message: ' ',
+        usageToday: 5,
+        answer:
+          withFacts.result.kind === 'answer'
+            ? withFacts.result.answerFacts
+            : undefined,
+      },
+      'Tổng thu chi tháng này',
+    );
+    expect(blank.result.message).toContain('Tháng 11/2026');
 
     const plain = mapAssistantResponse(
       ledger,
@@ -240,7 +255,7 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
       ledger,
       {
         kind: 'compare',
-        message: 'ignored',
+        message: 'Câu của máy chủ',
         usageToday: 6,
         compare: {
           firstFrom: '2026-11-01',
@@ -265,7 +280,7 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
       'So sánh chi 01-05/11 và 06-11/11',
     );
 
-    expect(mapped.comparisonMessage).toBeTruthy();
+    expect(mapped.comparisonMessage).toBe('Câu của máy chủ');
     expect(mapped.result).toMatchObject({
       kind: 'compare',
       first: { from: '2026-11-01', to: '2026-11-05' },
@@ -282,7 +297,7 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
       ledger,
       {
         kind: 'suggestion',
-        message: 'ignored',
+        message: 'Câu của máy chủ',
         usageToday: 7,
         suggestion: {
           periodId: 'period-1',
@@ -307,6 +322,7 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
     expect(applicable.result.kind).toBe('answer');
     if (applicable.result.kind === 'answer') {
       expect(applicable.result.canAllocate).toBe(true);
+      expect(applicable.result.message).toBe('Câu của máy chủ');
       expect(applicable.result.allocation).toEqual({
         purposeId: 'pur-to',
         amount: 500000,
@@ -319,7 +335,7 @@ describe('pumi-mapper', /** Groups unit tests for pure Pumi assistant mapping he
       ledger,
       {
         kind: 'suggestion',
-        message: 'ignored',
+        message: 'Câu của máy chủ',
         usageToday: 7,
         suggestion: {
           periodId: 'period-1',

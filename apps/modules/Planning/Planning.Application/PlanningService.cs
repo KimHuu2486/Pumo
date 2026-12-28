@@ -36,6 +36,10 @@ public sealed class PlanningService(IPlanningStore store, TimeProvider clock, IL
     public Task<List<Guid>> ListPlanOwnersAsync(DateOnly today, CancellationToken ct = default) =>
         store.ListPlanOwnersAsync(today, ct);
 
+    /// <summary>Lists users with a started budget period that ends after the given date.</summary>
+    public Task<List<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct = default) =>
+        store.ListPeriodOwnersAsync(today, endsAfter, ct);
+
     /// <summary>Validates a budget plan input against schema and date rules before persisting or checking targets.</summary>
     internal static void ValidatePlan(BudgetPlan? plan, DateOnly today)
     {

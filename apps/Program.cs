@@ -134,7 +134,15 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddPumiModule(
         builder.Configuration["Pumi:GeminiKey"],
         builder.Configuration["Pumi:GeminiModel"],
-        builder.Configuration.GetSection("Pumi:Agent").Get<PythonAgentOptions>());
+        builder.Configuration.GetSection("Pumi:Agent").Get<PythonAgentOptions>(),
+        new PumiFeatureOptions
+        {
+            Forecast = builder.Configuration.GetValue<bool>("Pumi:Forecast"),
+            ForecastNotices = builder.Configuration.GetValue<bool>("Pumi:ForecastNotices"),
+            Visuals = builder.Configuration.GetValue<bool>("Pumi:Visuals"),
+            Planning = builder.Configuration.GetValue<bool>("Pumi:Planning"),
+            Streak = builder.Configuration.GetValue<bool>("Pumi:Streak")
+        });
     builder.Services.AddSingleton<IOtpEmailSender, BrevoOtpEmailSender>();
     builder.Services.AddIdentityModule();
 
@@ -186,7 +194,7 @@ if (hasAuthAndDatabase)
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))
 {
     app.MapLocalIdentityEndpoints(app.Configuration["Identity:GoogleClientId"]);
-    app.MapNotificationsEndpoints();
+    app.MapNotificationsEndpoints(app.Configuration.GetValue<bool>("Pumi:ForecastNotices"));
     app.MapLedgerEndpoints();
     app.MapSePayEndpoints(
         xePayEnabled: xePayEnabled,

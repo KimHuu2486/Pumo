@@ -15,6 +15,7 @@ internal sealed class PumiBudgetSuggestionHandler(
         PumiAiIntentResult intent,
         WalletSummary[] activeSources,
         PurposeSummary[] activePurposes,
+        PumiForecastReader? forecastReader,
         CancellationToken ct)
     {
         if (activePurposes.Length == 0)
@@ -178,6 +179,9 @@ internal sealed class PumiBudgetSuggestionHandler(
             }
         }
 
+        var forecasts = forecastReader is null ? null : await forecastReader.ReadAsync(
+            userId, overview.OpenPeriod, today,
+            [(targetLine.PurposeId, targetLine.Name, targetLine.AllocatedVnd, targetLine.SpentVnd)], ct);
         var payload = new PumiSuggestionPayload(
             overview.OpenPeriod.Id,
             overview.OpenPeriod.StartOn,
@@ -193,7 +197,8 @@ internal sealed class PumiBudgetSuggestionHandler(
             targetLine.Name,
             suggestedAmount,
             basis,
-            lines);
+            lines,
+            forecasts);
 
         var message = PumiMessageFormatter.BuildSuggestionMessage(payload);
         return (

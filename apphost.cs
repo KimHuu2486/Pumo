@@ -55,6 +55,11 @@ foreach (var setting in new[]
     "Identity__GoogleClientId",
     "Pumi__GeminiKey",
     "Pumi__GeminiModel",
+    "Pumi__Forecast",
+    "Pumi__ForecastNotices",
+    "Pumi__Visuals",
+    "Pumi__Planning",
+    "Pumi__Streak",
     "SePay__ClientId",
     "SePay__ClientSecret",
     "SePay__PublicWebhookBaseUrl",
@@ -78,7 +83,7 @@ string? AgentSetting(string name) =>
     Environment.GetEnvironmentVariable($"Pumi__Agent__{name}") ?? apiSecrets[$"Pumi:Agent:{name}"];
 
 var useAgent = false;
-foreach (var operation in new[] { "Interpret", "Text", "Receipt" })
+foreach (var operation in new[] { "Interpret", "Text", "Receipt", "Narrate", "Loop" })
 {
     var configured = AgentSetting(operation);
     if (string.IsNullOrWhiteSpace(configured))

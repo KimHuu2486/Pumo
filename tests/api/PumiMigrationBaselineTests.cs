@@ -107,6 +107,66 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
     }
 
     [PostgresFact]
+    public async Task Conversation_IsOwnedForgettableAndReversibleInPostgres()
+    {
+        var (owner, other, conversation) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var now = DateTimeOffset.UtcNow;
+        await using var scope = services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IDraftStore>();
+        PumiInteraction Turn(Guid user, string text, int minutesAgo, Guid? id) => PumiInteraction.Create(
+            user, Guid.NewGuid(), PumiInteractionKind.Clarify, "f", text, "{}", new(2026, 11, 21), now.AddMinutes(-minutesAgo), id);
+        foreach (var turn in new[]
+        {
+            Turn(owner, "ba", 1, conversation), Turn(owner, "hai", 2, conversation), Turn(owner, "một", 3, conversation),
+            Turn(owner, "cũ", 60, conversation), Turn(owner, "khác", 1, Guid.NewGuid()), Turn(owner, "rời", 1, null),
+            Turn(other, "người khác", 1, conversation)
+        })
+        {
+            await store.AddInteractionAsync(turn, default);
+        }
+        await store.SaveChangesAsync(default);
+
+        Assert.Null(await store.FindStyleAsync(owner, default));
+        await store.SaveStyleAsync(owner, new(), default);
+        var style = new PumiStyle("to-cau", "short", true, "direct");
+        await store.SaveStyleAsync(owner, style, default);
+        Assert.Equal(style, await store.FindStyleAsync(owner, default));
+        Assert.Null(await store.FindStyleAsync(other, default));
+
+        async Task<string> Read(Guid user, int take = 20) => string.Join(' ',
+            (await store.ListConversationAsync(user, conversation, now.AddMinutes(-30), take, default)).Select(t => t.PromptText));
+        Assert.Equal("một hai ba", await Read(owner));
+        Assert.Equal("hai ba", await Read(owner, 2));
+        await store.ForgetConversationAsync(owner, conversation, default);
+        Assert.Equal("", await Read(owner));
+        Assert.Equal("người khác", await Read(other));
+
+        var db = scope.ServiceProvider.GetRequiredService<PumiDbContext>();
+        var migrator = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
+            .GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(db.Database);
+        const string rows = """
+            select coalesce(string_agg(concat_ws('|', "Id", "UserId", "RequestId", "PromptText", "ResponseJson", "CreatedAt"), ';' order by "Id"), '') as "Value"
+            from pumi.interactions
+            """;
+        var before = await db.Database.SqlQueryRaw<string>(rows).SingleAsync();
+        await migrator.MigrateAsync("InitialPumi");
+        Assert.Equal(before, await db.Database.SqlQueryRaw<string>(rows).SingleAsync());
+
+        // The previous release keeps writing after the rollback, and its rows survive the next upgrade.
+        await db.Database.ExecuteSqlRawAsync("""
+            create temp table copy as select * from pumi.interactions limit 1;
+            update copy set "Id" = gen_random_uuid(), "RequestId" = gen_random_uuid(), "PromptText" = 'bản cũ';
+            insert into pumi.interactions select * from copy;
+            drop table copy;
+            """);
+        await migrator.MigrateAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal(8, await db.Interactions.CountAsync(t => t.ConversationId == null));
+        Assert.Equal(1, await db.Interactions.CountAsync(t => t.PromptText == "bản cũ"));
+        Assert.Null(await store.FindStyleAsync(owner, default));
+    }
+
+    [PostgresFact]
     public async Task TextOnlyAgent_LeavesLocalChatAndDisabledReceiptUntouched()
     {
         var agent = new Model("""{"amountVnd":42000,"isExpense":true}""") { Agent = true };
@@ -217,6 +277,35 @@ public sealed class PumiMigrationBaselineTests : LedgerPlanningApiWorkflowTests
             Assert.True(JsonElement.DeepEquals(property.Value, persisted.GetProperty(property.Name)), property.Name);
         Assert.Equal(1, model.Calls);
         await AssertStateAsync(http, 1, 0, 0);
+    }
+
+    [PostgresFact]
+    public async Task ForecastEmailChoicesFollowTheNotificationWorkerAndPreserveSavedPreferences()
+    {
+        const string path = "/api/v1/notifications/preferences";
+        const string overspend = path + "/forecast-overspend";
+        await RegisterVerifiedUserAsync(Email, "Pumi Baseline", Password);
+        var wasEnabled = false;
+        foreach (var enabled in new[] { true, false, true })
+        {
+            await using var factory = CreateApiFactory(builder =>
+            {
+                builder.UseSetting("Pumi:ForecastNotices", enabled.ToString());
+                builder.UseSetting("Pumi:Forecast", (!enabled).ToString());
+            });
+            using var http = factory.CreateClient();
+            await LoginApiClientAsync(http, Email, Password);
+            var items = await http.GetFromJsonAsync<JsonElement[]>(path);
+            Assert.Equal(enabled ? 13 : 11, items!.Length);
+            foreach (var kind in new[] { "forecast-overspend", "runway-low" })
+                Assert.Equal(enabled, items.Any(item => item.GetProperty("kind").GetString() == kind));
+            if (enabled && wasEnabled)
+                Assert.True(items.Single(item => item.GetProperty("kind").GetString() == "forecast-overspend")
+                    .GetProperty("emailEnabled").GetBoolean());
+            using var saved = await http.PutAsJsonAsync(overspend, new { emailEnabled = enabled });
+            wasEnabled |= enabled;
+            Assert.Equal(enabled ? HttpStatusCode.NoContent : HttpStatusCode.NotFound, saved.StatusCode);
+        }
     }
 
     [PostgresFact]

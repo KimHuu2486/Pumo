@@ -61,7 +61,8 @@ public sealed record PlanningBudgetOverview(
     BudgetSummary? Budget,
     BudgetPlan? Plan,
     IReadOnlyList<GoalSummary> Goals,
-    IReadOnlyList<PeriodSummary>? Periods = null);
+    IReadOnlyList<PeriodSummary>? Periods = null,
+    BudgetPlan? LatestPlan = null);
 
 /// <summary>Read-only facade exposing Planning state to other bounded contexts.</summary>
 public interface IPlanningQueryFacade
@@ -69,6 +70,8 @@ public interface IPlanningQueryFacade
     Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default);
     Task<IReadOnlyList<GoalSummary>> ListGoalsAsync(Guid userId, CancellationToken ct = default);
     Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default);
+    /// <summary>Lists owners with a budget period that has started and ends after the given date.</summary>
+    Task<IReadOnlyList<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct = default);
 }
 
 /// <summary>

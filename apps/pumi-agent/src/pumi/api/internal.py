@@ -13,13 +13,19 @@ from starlette.requests import ClientDisconnect
 
 from pumi.graphs.recognition import Operation
 from pumi.providers.gemini import ProviderBusy, ProviderError
-from pumi.schemas import InterpretRequest, ReceiptRequest, TextRequest
+from pumi.schemas import InterpretRequest, NarrateRequest, ReceiptRequest, StepRequest, TextRequest
 from pumi.settings import Settings
 
 router = APIRouter(prefix="/internal/v1")
 TRACE = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 OPERATION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 MAX_RUNTIME_MS = 5000
+JSON_SCHEMAS = {
+    Operation.INTERPRET: InterpretRequest,
+    Operation.TEXT: TextRequest,
+    Operation.NARRATE: NarrateRequest,
+    Operation.STEP: StepRequest,
+}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 SIGNATURES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff"}
 ERROR_STATUS = {
@@ -114,9 +120,8 @@ async def run_recognition(request: Request, operation: Operation, deadline: int)
     else:
         if mime != "application/json":
             return {"error": "INVALID_REQUEST"}
-        schema = InterpretRequest if operation == Operation.INTERPRET else TextRequest
         try:
-            payload = schema.model_validate_json(await request.body())
+            payload = JSON_SCHEMAS[operation].model_validate_json(await request.body())
         except ValidationError:
             return {"error": "INVALID_REQUEST"}
 
@@ -178,6 +183,24 @@ async def interpret(request: Request) -> JSONResponse:
     Returns: The interpretation branch response.
     """
     return await dispatch(request, Operation.INTERPRET)
+
+
+@router.post("/narrate")
+async def narrate(request: Request) -> JSONResponse:
+    """Dispatch a request holding a masked answer to rephrase.
+
+    Returns: The narration branch response.
+    """
+    return await dispatch(request, Operation.NARRATE)
+
+
+@router.post("/agent/step")
+async def agent_step(request: Request) -> JSONResponse:
+    """Dispatch a request for one stateless agent step.
+
+    Returns: The agent step branch response.
+    """
+    return await dispatch(request, Operation.STEP)
 
 
 @router.post("/recognize/text")

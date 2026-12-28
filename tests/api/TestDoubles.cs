@@ -270,6 +270,8 @@ internal abstract class StubLedgerQueryFacadeBase : ILedgerQueryFacade
         Task.FromResult<IReadOnlyList<WalletSummary>>([]);
     public virtual Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid userId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
+    public virtual Task<IReadOnlyList<DailySpending>> GetDailySpendingAsync(Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default) =>
+        throw new NotImplementedException();
     public virtual Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
         Guid userId,
         DateOnly startOn,
