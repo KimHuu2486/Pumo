@@ -30,7 +30,8 @@ internal sealed class PumiToolbox(
     TimeProvider clock,
     PumiFactSheet facts,
     IPumiToolAudit? audit = null,
-    TimeSpan? timeout = null)
+    TimeSpan? timeout = null,
+    string? question = null)
 {
     internal const int MaxRows = 20;
     private const int TopRows = 5;
@@ -116,7 +117,16 @@ internal sealed class PumiToolbox(
                 try
                 {
                     var values = Read(definition, arguments, used);
-                    result = await ExecuteAsync(name, values, limit.Token).WaitAsync(limit.Token);
+                    var corrected = name == "get_cashflow" && CorrectCashflowSource(values);
+                    if (corrected)
+                    {
+                        used = [.. values.Keys];
+                    }
+
+                    // Shared EF contexts cannot be reused until cancellation has finished unwinding the query.
+                    result = await ExecuteAsync(name, values, limit.Token);
+                    limit.Token.ThrowIfCancellationRequested();
+                    result = result with { CorrectedSource = corrected };
                 }
                 catch (ToolArgumentException error)
                 {
@@ -126,8 +136,11 @@ internal sealed class PumiToolbox(
                 {
                     result = Refuse("refused", error.Message);
                 }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                catch (Exception error) when (error is OperationCanceledException ||
+                    (limit.IsCancellationRequested && error.GetBaseException() is IOException or System.Net.Sockets.SocketException))
                 {
+                    // EF/Npgsql can wrap cancelled reads in a transient exception.
+                    ct.ThrowIfCancellationRequested();
                     result = Refuse("timeout", "Chưa tra cứu kịp dữ liệu này.");
                 }
             }
@@ -143,6 +156,42 @@ internal sealed class PumiToolbox(
     }
 
     private sealed class ToolArgumentException(string message) : Exception(message);
+
+    private bool CorrectCashflowSource(Dictionary<string, string> values)
+    {
+        if (question is null)
+            return false;
+
+        var text = PumiEntityResolver.Normalize(question);
+        var hint = PumiEntityResolver.ExtractRequestedWalletName(text);
+        if (hint is null)
+            return false;
+
+        // Only an unambiguous, exact name in this turn can override the model or conversation history.
+        var sources = scope.Sources.Where(w => PumiEntityResolver.Normalize(w.Name) == hint).Take(2).ToArray();
+        if (sources.Length != 1)
+            return false;
+
+        var remainder = text.Replace(hint, " ", StringComparison.Ordinal);
+        if (scope.Sources.Any(w => w.Id != sources[0].Id &&
+            PumiEntityResolver.ContainsWholePhrase(remainder, PumiEntityResolver.Normalize(w.Name))))
+            return false;
+
+        if (!PumiEntityResolver.HasExplicitSourceKeyword(text) &&
+            scope.Purposes.Any(p => PumiEntityResolver.Normalize(p.Name) == hint))
+            return false;
+
+        var changed = !values.TryGetValue("source_wallet", out var source) || PumiEntityResolver.Normalize(source) != hint;
+        if (values.ContainsKey("purpose") && PumiEntityResolver.ExtractRequestedPurposeName(text) is null &&
+            !scope.Purposes.Any(p => PumiEntityResolver.ContainsWholePhrase(remainder, PumiEntityResolver.Normalize(p.Name))))
+        {
+            values.Remove("purpose");
+            changed = true;
+        }
+
+        values["source_wallet"] = sources[0].Name;
+        return changed;
+    }
 
     private static Dictionary<string, string> Read(PumiToolDefinition definition, JsonElement arguments, List<string> used)
     {

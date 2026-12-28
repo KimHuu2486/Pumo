@@ -52,7 +52,7 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
             .Concat(scope.Goals.Select(g => g.Name))
             .ToArray();
         var sheet = new PumiFactSheet(names);
-        var toolbox = new PumiToolbox(scope, ledger, planning, clock, sheet, audit);
+        var toolbox = new PumiToolbox(scope, ledger, planning, clock, sheet, audit, question: question);
         var history = PumiConversationContext.History(earlierTurns, names);
         var messages = new List<PumiAgentMessage> { new("user", question) };
         PumiToolResult? fresh = null;
@@ -125,6 +125,12 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
                     if (result.Outcome == PumiToolResult.Handover)
                     {
                         return new Turn(true);
+                    }
+
+                    // The model's original arguments describe a different scope. Use the verified card directly.
+                    if (result.CorrectedSource && result.Response is not null)
+                    {
+                        return Finish(null, result);
                     }
 
                     main = result.Response is null ? main : result;

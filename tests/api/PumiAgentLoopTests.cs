@@ -99,6 +99,55 @@ public sealed class PumiAgentLoopTests : IDisposable
             .RunAsync(name, Json(arguments), ct);
     }
 
+    [Theory]
+    [InlineData("Ví Pumi QA 2712 hôm nay đã thu và chi bao nhiêu?", "purpose", "Chi QA 2712")]
+    [InlineData("Tổng thu chi của ví nguồn PUMI QA 2712 hôm nay?", "source_wallet", "Tiền mặt")]
+    public async Task Cashflow_UsesExplicitSourceDespiteConflictingModelFilter(string question, string key, string value)
+    {
+        var qa = _ledger.AddSourceWallet(_user, "Pumi QA 2712", 0, "cash");
+        var other = _ledger.AddPurposeWallet(_user, "Chi QA 2712", true);
+        _ledger.SeedEntry(_user, qa, null, null, 1000, false, _clock.GetUtcNow(), null);
+        _ledger.SeedEntry(_user, qa, null, null, 1000, true, _clock.GetUtcNow(), null);
+        _ledger.SeedEntry(_user, _cash, other, null, 7500, true, _clock.GetUtcNow(), null);
+        var script = new Script(Call(("get_cashflow", $$"""{"from":"2026-11-20","to":"2026-11-20","{{key}}":"{{value}}"}""")),
+            Say("Không có giao dịch."));
+
+        var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), question);
+
+        Assert.Equal("Ví nguồn Pumi QA 2712", result.Answer!.ScopeLabel);
+        Assert.Equal(1000, result.Answer.TotalIncomeVnd);
+        Assert.Equal(1000, result.Answer.TotalExpenseVnd);
+        Assert.Contains("Pumi QA 2712", result.Message);
+        Assert.Single(script.Requests);
+        Assert.Equal(["from", "source_wallet", "to"], _audit.Records.Last().Arguments.Order());
+    }
+
+    [Theory]
+    [InlineData("Tổng thu chi ví Tiền mặt cho mục đích Ăn uống hôm nay?")]
+    [InlineData("Còn hôm nay?")]
+    public async Task Cashflow_PreservesCombinedFiltersAndFollowUp(string question)
+    {
+        var script = new Script(Call(("get_cashflow",
+            """{"from":"2026-11-20","to":"2026-11-20","source_wallet":"Tiền mặt","purpose":"Ăn uống"}""")),
+            Throw(new HttpRequestException()));
+        var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), question);
+        Assert.Contains("Ăn uống", result.Answer!.ScopeLabel);
+        Assert.Equal(200_000, result.Answer.TotalExpenseVnd);
+        Assert.Equal(2, script.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Cashflow_TwoNamedSourcesKeepSeparateToolCalls()
+    {
+        _ledger.AddSourceWallet(_user, "Thẻ", 0, "bank");
+        var script = new Script(Call(
+            ("get_cashflow", """{"from":"2026-11-20","to":"2026-11-20","source_wallet":"Thẻ"}"""),
+            ("get_cashflow", """{"from":"2026-11-20","to":"2026-11-20","source_wallet":"Tiền mặt"}""")),
+            Throw(new HttpRequestException()));
+        await Assistant(script).QueryAsync(_user, Guid.NewGuid(), "Ví Thẻ hôm nay so với ví Tiền mặt thế nào?");
+        Assert.Equal(2, _audit.Records.Count(r => r.Tool == "get_cashflow"));
+    }
+
     [Fact]
     public void Definitions_AreTheAllowlistedToolsWithoutAnOwnerArgument()
     {
@@ -202,6 +251,21 @@ public sealed class PumiAgentLoopTests : IDisposable
         Assert.Equal(["from", "to", "purpose"], _audit.Records[^1].Arguments);
         Assert.Equal("ok", _audit.Records[^1].Outcome);
         Assert.DoesNotContain("2026", JsonSerializer.Serialize(_audit.Records));
+    }
+
+    [Fact]
+    public async Task WrappedDatabaseCancellation_RequiresExpiredDeadlineAndRespectsCaller()
+    {
+        var ledger = new SlowLedger(_ledger).Facade;
+        var proxy = (Proxy)(object)ledger;
+        const string args = """{"from":"2026-11-01","to":"2026-11-20"}""";
+        proxy.WrapCancellation = true;
+        Assert.Equal("timeout", (await Run("get_cashflow", args, ledger, TimeSpan.FromMilliseconds(50))).Outcome);
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Run("get_cashflow", args, ledger, TimeSpan.FromSeconds(5), caller.Token));
+        proxy.FailImmediately = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run("get_cashflow", args, ledger));
     }
 
     [Fact]
@@ -698,14 +762,23 @@ public sealed class PumiAgentLoopTests : IDisposable
     public class Proxy : System.Reflection.DispatchProxy
     {
         internal ILedgerQueryFacade Inner { get; set; } = null!;
+        internal bool WrapCancellation { get; set; }
+        internal bool FailImmediately { get; set; }
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args) =>
             method!.Name == nameof(ILedgerQueryFacade.GetScopedReportAsync)
                 ? Wait((CancellationToken)args![^1]!)
                 : method.Invoke(Inner, args);
 
-        private static async Task<IReadOnlyList<SpendingGroup>> Wait(CancellationToken ct)
+        private async Task<IReadOnlyList<SpendingGroup>> Wait(CancellationToken ct)
         {
+            if (WrapCancellation)
+            {
+                if (!FailImmediately)
+                    await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw new InvalidOperationException("Transient failure", new IOException("Read cancelled",
+                    new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.OperationAborted)));
+            }
             await Task.Delay(TimeSpan.FromSeconds(10), ct);
             return [];
         }
