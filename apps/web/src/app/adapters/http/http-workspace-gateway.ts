@@ -570,7 +570,7 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
                 identities: currentIdentities,
                 challengeId: target.email,
                 message: password
-                  ? 'Kiểm tra email để lấy mã xác minh đăng ký.'
+                  ? 'Kiểm tra email để tiếp tục. Nếu email này đã có tài khoản, bạn sẽ nhận được hướng dẫn đăng nhập thay cho mã.'
                   : 'Nếu tài khoản tồn tại, bạn sẽ nhận được mã đặt lại mật khẩu qua email.',
               },
             };

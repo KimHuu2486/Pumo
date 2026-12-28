@@ -2,12 +2,48 @@
 import { expect, test } from '@playwright/test';
 import {
   DEFAULT_FIXED_NOW,
+  MOCK_API_BASE,
   readLatestOtp,
   resetMockAndClock,
   signInViaUi,
 } from './helpers';
 
 test.describe('Epic 1 — Registration via OTP', /** Groups registration specs. @returns No value. */ () => {
+  test('existing email receives the same registration prompt and a private warning', /** Checks the public form and mock delivery marker. @param fixtures Playwright page fixture. @returns Completion. */ async ({
+    page,
+  }) => {
+    await resetMockAndClock(page, 'seeded');
+    await page.goto('#/register');
+    await page.getByLabel('Email').fill('kimhuu@example.com');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('OtherPass!2026');
+    await page.getByLabel('Nhập lại mật khẩu').fill('OtherPass!2026');
+    await page.getByRole('button', { name: 'Gửi mã xác minh' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'Kiểm tra email để tiếp tục. Nếu email này đã có tài khoản, bạn sẽ nhận được hướng dẫn đăng nhập thay cho mã.',
+    );
+    await expect(
+      page.getByText(
+        'Mã xác minh có hiệu lực 5 phút. Bạn có tối đa 3 lần thử và có thể yêu cầu gửi lại sau 15 phút.',
+      ),
+    ).toBeVisible();
+    const state = await page.request.get(`${MOCK_API_BASE}/__mock/state`);
+    const challenge = (await state.json()).otpChallenges.at(-1);
+    expect(challenge).toMatchObject({
+      email: 'kimhuu@example.com',
+      warning: true,
+    });
+    expect(challenge.code).toBeUndefined();
+    await page.getByLabel('Mã xác minh').fill('123456');
+    await page.getByRole('button', { name: 'Xác minh', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Mã xác thực sai hoặc hết hạn.',
+    );
+    await page.getByRole('button', { name: 'Gửi lại mã' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Bạn vừa yêu cầu gửi email cho địa chỉ này. Hãy kiểm tra hộp thư hoặc thử lại sau 15 phút.',
+    );
+  });
+
   test('TC-001..TC-003: wrong OTP is rejected, resend issues a new code, correct code registers and allows sign-in', /** Verifies the registration OTP journey. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
     page,
   }) => {
@@ -21,7 +57,7 @@ test.describe('Epic 1 — Registration via OTP', /** Groups registration specs. 
     await page.getByLabel('Nhập lại mật khẩu').fill(password);
     await page.getByRole('button', { name: 'Gửi mã xác minh' }).click();
     await expect(page.getByRole('status')).toContainText(
-      'Kiểm tra email để lấy mã xác minh đăng ký.',
+      'Kiểm tra email để tiếp tục. Nếu email này đã có tài khoản, bạn sẽ nhận được hướng dẫn đăng nhập thay cho mã.',
     );
 
     // Wrong code (guaranteed different from the real one) is rejected.
@@ -30,8 +66,15 @@ test.describe('Epic 1 — Registration via OTP', /** Groups registration specs. 
     await page.getByLabel('Mã xác minh').fill(wrongCode);
     await page.getByRole('button', { name: 'Xác minh', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText(
-      'Mã xác thực không đúng.',
+      'Mã xác thực sai hoặc hết hạn.',
     );
+
+    const afterCooldown = new Date(Date.parse(DEFAULT_FIXED_NOW) + 16 * 60_000);
+    const clock = await page.request.post(`${MOCK_API_BASE}/__mock/clock`, {
+      data: { now: afterCooldown.toISOString() },
+    });
+    expect(clock.ok()).toBe(true);
+    await page.clock.setFixedTime(afterCooldown);
 
     // Resend replaces the previous code; wait for the 204 HTTP response because status text is already visible.
     const resendResponse = page.waitForResponse(
@@ -44,7 +87,7 @@ test.describe('Epic 1 — Registration via OTP', /** Groups registration specs. 
     await page.getByRole('button', { name: 'Gửi lại mã' }).click();
     expect((await resendResponse).status()).toBe(204);
     await expect(page.getByRole('status')).toContainText(
-      'Kiểm tra email để lấy mã xác minh đăng ký.',
+      'Kiểm tra email để tiếp tục. Nếu email này đã có tài khoản, bạn sẽ nhận được hướng dẫn đăng nhập thay cho mã.',
     );
     const secondCode = await readLatestOtp(email);
 

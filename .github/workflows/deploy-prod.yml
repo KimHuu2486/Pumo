@@ -212,6 +212,24 @@ jobs:
           VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
         run: pnpm --filter @pumo/web build
 
+      - name: Verify the Web CSP allows the API origin
+        env:
+          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+          from urllib.parse import urlsplit
+          url = urlsplit(os.environ["VITE_PUMO_API_BASE_URL"])
+          origin = f"{url.scheme}://{url.hostname}"
+          if url.port is not None and url.port != {"https": 443, "http": 80}.get(url.scheme):
+              origin += f":{url.port}"
+          with open("apps/web/dist/staticwebapp.config.json") as file:
+              csp = json.load(file)["globalHeaders"]["Content-Security-Policy"]
+          sources = re.search(r"(?:^|;)\s*connect-src\s+([^;]+)", csp)
+          if not sources or origin not in sources[1].split():
+              sys.exit(f"ERROR: API origin {origin} is missing from the built CSP connect-src")
+          PY
+
       - name: Verify zero sandbox leaks in production Web bundle
         run: |
           if grep -rnE "PumoDemo!2026|PumoMod!2026" apps/web/dist/; then

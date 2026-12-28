@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import {
   createSessionForAccount,
   requireAuth,
+  resolveDevice,
   revokeSessions,
 } from '../auth.mjs';
 import {
@@ -21,7 +22,12 @@ import { toAccountSummary } from '../state.mjs';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RATE_WINDOW_MS = 15 * 60 * 1000;
-const OTP_MAX_REQUESTS = 3;
+const RESET_MAX_REQUESTS = 3;
+const REGISTER_MAX_DAILY = 10;
+const REGISTER_DAY_MS = 24 * 60 * 60 * 1000;
+const REGISTER_LIMIT_MESSAGE =
+  'Bạn vừa yêu cầu gửi email cho địa chỉ này. Hãy kiểm tra hộp thư hoặc thử lại sau 15 phút.';
+const INVALID_OTP = 'Mã xác thực sai hoặc hết hạn.';
 const OTP_MAX_ATTEMPTS = 3;
 const MAX_FAILED_LOGINS = 5;
 const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
@@ -393,33 +399,83 @@ function findAccountByEmail(store, email) {
   return null;
 }
 
-/** Resets failed login counters and temporary lockout window on an account.
- * @param account Target account record.
+/** Resets failed login counters and temporary lockout window.
+ * @param failures Target account or known device.
  * @returns Nothing.
  */
-function clearLoginFailures(account) {
-  account.failedLoginAttempts = 0;
-  account.lockoutUntilMs = null;
+function clearLoginFailures(failures) {
+  failures.failedLoginAttempts = 0;
+  failures.lockoutUntilMs = null;
 }
 
-/** Enforces the OTP request limit across all purposes for an email.
+/** Hashes a registration key without retaining the raw IP or browser identifier.
+ * @param domain Client or device scope.
+ * @param email Normalized email address.
+ * @param value Optional identifier.
+ * @returns Scoped hash or null for an absent identifier.
+ */
+function registrationHash(domain, email, value) {
+  return value
+    ? crypto
+        .createHash('sha256')
+        .update(`pumo.register.${domain}.v1:${email}:${value}`)
+        .digest('hex')
+    : null;
+}
+
+/** Groups socket addresses by IPv4 address or the first 48 bits of IPv6.
+ * @param address Remote socket address.
+ * @returns Normalized client partition.
+ */
+function clientPartition(address) {
+  if (!address) return 'unknown';
+  if (address.startsWith('::ffff:') && address.includes('.'))
+    return address.slice(7);
+  if (!address.includes(':')) return address;
+  const [head, tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const parts = [
+    ...left,
+    ...Array(8 - left.length - right.length).fill('0'),
+    ...right,
+  ];
+  return `v6:${parts[0].padStart(4, '0')}${parts[1].padStart(4, '0')}${parts[2].padStart(4, '0')}`;
+}
+
+/** Checks stored challenges for the purpose-specific rolling limits.
  * @param store Mock API store.
  * @param email Normalized email address.
- * @returns Nothing.
+ * @param purpose Registration or recovery.
+ * @param clientKeyHash Nullable registration client partition hash.
+ * @returns Whether another delivery is allowed.
  */
-function enforceOtpRateLimit(store, email) {
-  const cutoff = store.nowMs() - OTP_RATE_WINDOW_MS;
-  let recentCount = 0;
+function canRequestOtp(store, email, purpose, clientKeyHash = null) {
+  const now = store.nowMs();
+  let count = 0;
   for (const challenge of store.otpChallenges) {
-    if (challenge.email === email && challenge.createdMs >= cutoff) {
-      recentCount += 1;
+    if (challenge.email !== email || challenge.purpose !== purpose) continue;
+    const age = now - challenge.createdMs;
+    if (purpose === 'reset') {
+      if (age < OTP_RATE_WINDOW_MS && ++count >= RESET_MAX_REQUESTS)
+        return false;
+    } else {
+      if (age < OTP_RATE_WINDOW_MS && challenge.clientKeyHash === clientKeyHash)
+        return false;
+      if (age < REGISTER_DAY_MS && ++count >= REGISTER_MAX_DAILY) return false;
     }
   }
-  if (recentCount >= OTP_MAX_REQUESTS) {
-    throw domainError(
-      'Bạn đã yêu cầu mã quá 3 lần trong 15 phút. Vui lòng thử lại sau.',
-    );
-  }
+  return true;
+}
+
+/** Consumes an OTP and clears any pending registration credentials.
+ * @param challenge Stored challenge.
+ * @returns Nothing.
+ */
+function consumeOtp(challenge) {
+  challenge.used = true;
+  delete challenge.name;
+  delete challenge.password;
 }
 
 /** Validates and normalizes a 6-digit ASCII OTP code.
@@ -438,9 +494,10 @@ function requireValidOtpCode(code) {
  * @param email Lowercase email string.
  * @param purpose Challenge purpose ('register' or 'reset').
  * @param code Submitted 6-digit OTP code.
+ * @param deviceHash Registration browser binding or null.
  * @returns Validated challenge object.
  */
-function verifyOtpChallenge(store, email, purpose, code) {
+function verifyOtpChallenge(store, email, purpose, code, deviceHash = null) {
   const normalizedCode = requireValidOtpCode(code);
   let latest = null;
   for (let i = store.otpChallenges.length - 1; i >= 0; i -= 1) {
@@ -448,6 +505,7 @@ function verifyOtpChallenge(store, email, purpose, code) {
     if (
       candidate.email === email &&
       candidate.purpose === purpose &&
+      candidate.deviceHash === deviceHash &&
       !candidate.used
     ) {
       latest = candidate;
@@ -455,16 +513,12 @@ function verifyOtpChallenge(store, email, purpose, code) {
     }
   }
   if (!latest || latest.expiresMs <= store.nowMs()) {
-    throw domainError('Mã xác thực không tồn tại hoặc đã hết hạn.');
-  }
-  if (latest.attempts >= OTP_MAX_ATTEMPTS) {
-    throw domainError(
-      'Mã xác thực đã vượt quá số lần nhập sai. Vui lòng yêu cầu mã mới.',
-    );
+    throw domainError(INVALID_OTP);
   }
   if (latest.code !== normalizedCode) {
     latest.attempts += 1;
-    throw domainError('Mã xác thực không đúng.');
+    if (latest.attempts >= OTP_MAX_ATTEMPTS) consumeOtp(latest);
+    throw domainError(INVALID_OTP);
   }
   latest.used = true;
   return latest;
@@ -561,7 +615,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const session = createSessionForAccount(
       store,
       account,
-      req,
+      resolveDevice(store, account, req),
       body.deviceLabel,
     );
     recordLoginActivity(store, account, true, req, body.deviceLabel);
@@ -582,23 +636,37 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const email = requireValidEmail(body.email);
     const password = requireValidPassword(body.password, 'password');
     const name = requireTrimmedText(body.name ?? '', 'name', 100, 'Họ tên');
-    if (findAccountByEmail(store, email)) {
-      throw domainError('Email này đã được đăng ký.');
+    const clientKeyHash = registrationHash(
+      'client',
+      email,
+      clientPartition(req.socket.remoteAddress),
+    );
+    const deviceHash = registrationHash(
+      'device',
+      email,
+      req.headers['x-pumo-device'],
+    );
+    if (!canRequestOtp(store, email, 'register', clientKeyHash)) {
+      throw domainError(REGISTER_LIMIT_MESSAGE);
     }
-    enforceOtpRateLimit(store, email);
+    const warning = Boolean(findAccountByEmail(store, email));
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const nowMs = store.nowMs();
     for (const challenge of store.otpChallenges) {
-      if (challenge.email === email) {
-        challenge.used = true;
+      if (
+        challenge.email === email &&
+        challenge.purpose === 'register' &&
+        challenge.deviceHash === deviceHash
+      ) {
+        consumeOtp(challenge);
       }
     }
     store.otpChallenges.push({
       email,
       purpose: 'register',
-      code,
-      name,
-      password,
+      clientKeyHash,
+      deviceHash,
+      ...(warning ? { warning: true } : { code, name, password }),
       createdMs: nowMs,
       expiresMs: nowMs + OTP_TTL_MS,
       attempts: 0,
@@ -614,9 +682,21 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
-    const challenge = verifyOtpChallenge(store, email, 'register', body.code);
+    const deviceHash = registrationHash(
+      'device',
+      email,
+      req.headers['x-pumo-device'],
+    );
+    const challenge = verifyOtpChallenge(
+      store,
+      email,
+      'register',
+      body.code,
+      deviceHash,
+    );
     if (findAccountByEmail(store, email)) {
-      throw domainError('Email này đã được đăng ký.');
+      consumeOtp(challenge);
+      throw domainError(INVALID_OTP);
     }
     const account = {
       id: crypto.randomUUID(),
@@ -626,6 +706,10 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       role: 'User',
       locked: false,
     };
+    for (const other of store.otpChallenges) {
+      if (other.email === email && other.purpose === 'register')
+        consumeOtp(other);
+    }
     store.accounts.set(account.id, account);
     store.bucket(account.id);
     sendJson(res, 200, toAccountSummary(account));
@@ -638,12 +722,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   ) {
     const body = await readJsonBody(req);
     const email = requireValidEmail(body.email);
-    try {
-      enforceOtpRateLimit(store, email);
-    } catch (error) {
-      if (!(error instanceof MockHttpError) || error.status !== 422) {
-        throw error;
-      }
+    if (!canRequestOtp(store, email, 'reset')) {
       sendNoContent(res);
       return true;
     }
@@ -655,13 +734,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const nowMs = store.nowMs();
     for (const challenge of store.otpChallenges) {
-      if (challenge.email === email) {
-        challenge.used = true;
+      if (challenge.email === email && challenge.purpose === 'reset') {
+        consumeOtp(challenge);
       }
     }
     store.otpChallenges.push({
       email,
       purpose: 'reset',
+      deviceHash: null,
       code,
       createdMs: nowMs,
       expiresMs: nowMs + OTP_TTL_MS,
@@ -682,11 +762,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const newPassword = requireValidPassword(body.newPassword, 'newPassword');
     const account = findAccountByEmail(store, email);
     if (!account || account.role !== 'User' || account.locked) {
-      throw domainError('Mã xác thực không tồn tại hoặc đã hết hạn.');
+      throw domainError(INVALID_OTP);
     }
     verifyOtpChallenge(store, email, 'reset', code);
     account.password = newPassword;
     clearLoginFailures(account);
+    for (const device of store.knownDevices.get(account.id)?.values() ?? []) {
+      clearLoginFailures(device);
+    }
     revokeSessions(store, account.id, null);
     recordUserActivity(
       store,
@@ -733,9 +816,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     }
 
     const nowMs = store.nowMs();
+    const device = resolveDevice(store, account, req);
+    const failures = device.failures ?? account;
 
     if (account.role === 'User') {
-      if ((account.lockoutUntilMs ?? 0) > nowMs) {
+      if ((failures.lockoutUntilMs ?? 0) > nowMs) {
         if (!account.password || account.password !== password) {
           recordLoginActivity(store, account, false, req, body.deviceLabel);
           throw new MockHttpError(401, '');
@@ -745,17 +830,17 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
         );
       }
 
-      if (account.lockoutUntilMs != null) {
-        clearLoginFailures(account);
+      if (failures.lockoutUntilMs != null) {
+        clearLoginFailures(failures);
       }
     }
 
     if (!account.password || account.password !== password) {
       if (account.role === 'User') {
-        account.failedLoginAttempts = (account.failedLoginAttempts ?? 0) + 1;
+        failures.failedLoginAttempts = (failures.failedLoginAttempts ?? 0) + 1;
 
-        if (account.failedLoginAttempts >= MAX_FAILED_LOGINS) {
-          account.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
+        if (failures.failedLoginAttempts >= MAX_FAILED_LOGINS) {
+          failures.lockoutUntilMs = nowMs + LOGIN_LOCKOUT_MS;
         }
         recordLoginActivity(store, account, false, req, body.deviceLabel);
       }
@@ -763,11 +848,11 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
       throw new MockHttpError(401, '');
     }
 
-    clearLoginFailures(account);
+    clearLoginFailures(failures);
     const session = createSessionForAccount(
       store,
       account,
-      req,
+      device,
       body.deviceLabel,
     );
     if (account.role === 'User') {

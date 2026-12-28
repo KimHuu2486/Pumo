@@ -81,11 +81,12 @@ public sealed class PumiAgentLoopTests : IDisposable
         return $"{{{{{fact.GetProperty("id").GetString()}}}}}";
     }
 
-    private PumiAssistantService Assistant(IPumiAgentStep? agent, bool forecast = true)
+    private PumiAssistantService Assistant(IPumiAgentStep? agent, bool forecast = true, IPumiAssistantAi? ai = null)
     {
         var recognizer = new LocalHeuristicTextRecognizer();
         return new PumiAssistantService(
             _unitOfWork, _store, new DraftService(_store, recognizer, _clock), recognizer, _ledger, _planning, _clock,
+            assistantAi: ai,
             features: new PumiFeatureOptions { Forecast = forecast && agent is not null },
             agentLoop: agent is null ? null : new PumiAgentLoop(agent, recognizer, _audit));
     }
@@ -454,6 +455,38 @@ public sealed class PumiAgentLoopTests : IDisposable
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), "Tôi còn bao nhiêu?");
         Assert.DoesNotContain("Bạn còn 999", result.Message);
         Assert.Contains("5.000.000 ₫", result.Message);
+    }
+
+    private sealed class UnexpectedClassifier : IPumiAssistantAi
+    {
+        public bool Called { get; private set; }
+
+        public Task<PumiAiIntentResult> InterpretAsync(PumiAiInterpretRequest request, CancellationToken ct)
+        {
+            Called = true;
+            return Task.FromResult(new PumiAiIntentResult("balance"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CashflowQuestion_NumericWalletNameIsNotADraftAmount(bool handover)
+    {
+        var qa = _ledger.AddSourceWallet(_user, "Pumi QA 2712", 0, "cash");
+        _ledger.AddPurposeWallet(_user, "Chi QA 2712", true);
+        _ledger.SeedEntry(_user, qa, null, null, 42000, true, _clock.GetUtcNow().AddDays(-1), null);
+        _ledger.SeedEntry(_user, qa, null, null, 1000, true, _clock.GetUtcNow(), null);
+        _ledger.SeedEntry(_user, qa, null, null, 1000, false, _clock.GetUtcNow(), null);
+        var agent = new Script(handover ? Call(("create_transaction_draft", "{}")) : Throw(new HttpRequestException()));
+        var classifier = new UnexpectedClassifier();
+        var result = await Assistant(agent, ai: classifier).QueryAsync(_user, Guid.NewGuid(),
+            "Ví Pumi QA 2712 hôm nay đã thu và chi bao nhiêu?");
+        Assert.False(classifier.Called);
+        Assert.Null(result.Draft);
+        Assert.Equal("Ví nguồn Pumi QA 2712", result.Answer!.ScopeLabel);
+        Assert.Equal(1000, result.Answer.TotalIncomeVnd);
+        Assert.Equal(1000, result.Answer.TotalExpenseVnd);
     }
 
     [Fact]

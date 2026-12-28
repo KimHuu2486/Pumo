@@ -25,16 +25,16 @@ public sealed class IdentityConcurrencyTests : PostgresWorkflowTests
         return [.. await Task.WhenAll(tasks)];
     }
 
-    /// <summary>Verifies 10 concurrent code requests for one email yield exactly 3 challenges and no unexpected errors.</summary>
+    /// <summary>Verifies 10 concurrent code requests for one email yield exactly one challenge and no unexpected errors.</summary>
     [PostgresFact]
-    public async Task ConcurrentOtpRequests_AllowExactlyThreePerWindow()
+    public async Task ConcurrentOtpRequests_AllowExactlyOnePerClientPerWindow()
     {
         var outcomes = await RunConcurrentlyAsync(v =>
             v.RequestCodeAsync("race-otp@example.com", "Race", Password, false, default));
 
         Assert.DoesNotContain(outcomes, o => o.Error is not null and not IdentityRuleException);
-        Assert.Equal(3, outcomes.Count(o => o.Result is not null));
-        Assert.Equal(Parallel - 3, outcomes.Count(o => o.Result is null));
+        Assert.Single(outcomes, o => o.Result is not null);
+        Assert.Equal(Parallel - 1, outcomes.Count(o => o.Result is null && o.Error is IdentityRuleException));
     }
 
     /// <summary>Verifies 10 concurrent confirmations with the same valid code create exactly one account.</summary>

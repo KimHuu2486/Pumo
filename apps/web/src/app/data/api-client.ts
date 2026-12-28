@@ -8,7 +8,7 @@ const UUID_HEX_PATTERN =
   /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 let memoryDeviceId = '';
 
-/** Resolves a stable per-browser/app UUID sent on sign-in requests so cross-origin and native builds recognize returning devices without third-party cookies.
+/** Resolves a stable per-browser/app UUID sent on sign-in and registration requests so cross-origin and native builds recognize returning devices without third-party cookies.
  * @returns Stable 32-hex or UUID string for `X-Pumo-Device`.
  */
 function getClientDeviceId(): string {
@@ -80,11 +80,17 @@ export async function api<T = void>(
   body?: unknown,
 ): Promise<T> {
   const loginEndpoint = isLoginEndpoint(path);
+  const registrationEndpoint =
+    /\/identity\/registration\/(request|confirm)$/.test(
+      path.split('?')[0] ?? path,
+    );
   const response = await fetch(resolveApiUrl(path), {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(loginEndpoint ? { 'X-Pumo-Device': getClientDeviceId() } : {}),
+      ...(loginEndpoint || registrationEndpoint
+        ? { 'X-Pumo-Device': getClientDeviceId() }
+        : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
