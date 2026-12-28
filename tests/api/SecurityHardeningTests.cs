@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors;
@@ -1098,8 +1099,17 @@ public sealed class SecurityHardeningTests
                 return await response.Content.ReadAsStringAsync();
             }
 
+            static string WithoutTraceId(string body)
+            {
+                if (body.Length == 0 || JsonNode.Parse(body) is not JsonObject obj)
+                    return body;
+
+                obj.Remove("traceId");
+                return obj.ToJsonString();
+            }
+
             var body = await PostAsync(fresh);
-            Assert.Equal(body, await PostAsync(existing));
+            Assert.Equal(WithoutTraceId(body), WithoutTraceId(await PostAsync(existing)));
             return body;
         }
 
