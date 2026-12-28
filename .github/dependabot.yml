@@ -3,8 +3,10 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
+      interval: daily
+      time: '07:00'
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 1
     groups:
       minor-and-patch:
         update-types:
@@ -18,8 +20,27 @@ updates:
   - package-ecosystem: nuget
     directory: /
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
+      interval: daily
+      time: '07:00'
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 1
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-major'
+
+  - package-ecosystem: uv
+    directory: /apps/pumi-agent
+    schedule:
+      interval: daily
+      time: '07:00'
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 1
     groups:
       minor-and-patch:
         update-types:
@@ -33,14 +54,20 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
+      interval: daily
+      time: '07:00'
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 1
 
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - /
+      - /apps/pumi-agent
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
+      interval: daily
+      time: '07:00'
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 1
     ignore:
       - dependency-name: '*'
         update-types:
