@@ -98,6 +98,20 @@ export function healSePayConnection(token: string): Promise<ApiSePayStatusDto> {
   return api<ApiSePayStatusDto>(`${SEPAY_BASE}/heal`, token, 'POST');
 }
 
+/** Rotates the webhook key while retaining the user's SePay connection.
+ * @param token Active bearer JWT token.
+ * @returns Connection status after rotation.
+ */
+export function rotateSePayWebhookSecret(
+  token: string,
+): Promise<ApiSePayStatusDto> {
+  return api<ApiSePayStatusDto>(
+    `${SEPAY_BASE}/webhook-secret/rotate`,
+    token,
+    'POST',
+  );
+}
+
 const SEPAY_PKCE_STORAGE_PREFIX = 'pumo.sepay.pkce.';
 
 /** Remembers the one-time PKCE verifier for a SePay OAuth state across redirects and deep links.

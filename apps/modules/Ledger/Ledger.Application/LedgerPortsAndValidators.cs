@@ -56,7 +56,7 @@ public interface ISePayOAuthClient
     async Task<BankMovementPage> ListMovementPageAsync(string accessToken, string accountNumber, CancellationToken ct) =>
         new(await ListMovementsAsync(accessToken, accountNumber, ct), IsTruncated: false);
 
-    Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct);
+    Task<string?> EnsureWebhookAsync(string accessToken, string webhookUrl, string webhookApiKey, CancellationToken ct, string? rotationIds = null);
     Task<bool> DeleteWebhookAsync(string accessToken, string webhookId, CancellationToken ct);
 }
 

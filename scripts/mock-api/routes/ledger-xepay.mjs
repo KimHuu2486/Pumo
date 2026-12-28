@@ -1538,6 +1538,11 @@ export async function handleLedgerAndXePayRoutes(
     return true;
   }
 
+  if (method === 'POST' && pathname === '/api/v1/sepay/webhook-secret/rotate') {
+    requireAuth(store, req, 'User');
+    throw new MockHttpError(409, 'Bạn chưa kết nối tài khoản SePay.');
+  }
+
   // --- XePay Management ---
   if (method === 'GET' && pathname === '/api/v1/xepay/accounts') {
     const auth = requireAuth(store, req, 'User');

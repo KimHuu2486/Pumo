@@ -1697,6 +1697,7 @@ public sealed class SecurityHardeningTests
             (HttpMethod.Get, "/api/v1/planning/goals", null),
             (HttpMethod.Get, "/api/v1/sepay/status", null),
             (HttpMethod.Post, "/api/v1/sepay/heal", new { }),
+            (HttpMethod.Post, "/api/v1/sepay/webhook-secret/rotate", null),
             (HttpMethod.Post, "/api/v1/sepay/oauth/start", new { redirectUri = "https://pumo.uk/sepay-callback.html" }),
             (HttpMethod.Post, "/api/v1/sepay/oauth/complete", new { code = "c", state = "s", redirectUri = "https://pumo.uk/sepay-callback.html", codeVerifier = "v" }),
             (HttpMethod.Delete, "/api/v1/sepay/connection", null),

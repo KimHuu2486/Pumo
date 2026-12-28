@@ -13,6 +13,7 @@ const apiMocks = vi.hoisted(
     disconnectSePayConnection: vi.fn(),
     fetchProviderBankAccounts: vi.fn(),
     fetchSePayStatus: vi.fn(),
+    rotateSePayWebhookSecret: vi.fn(),
     startSePayOAuth: vi.fn(),
   }),
 );
@@ -42,6 +43,7 @@ vi.mock(
       disconnectSePayConnection: apiMocks.disconnectSePayConnection,
       fetchProviderBankAccounts: apiMocks.fetchProviderBankAccounts,
       fetchSePayStatus: apiMocks.fetchSePayStatus,
+      rotateSePayWebhookSecret: apiMocks.rotateSePayWebhookSecret,
       startSePayOAuth: apiMocks.startSePayOAuth,
     };
   },
@@ -85,6 +87,77 @@ describe('useSePayOAuth', /** Groups unit tests for SePay OAuth hook and StrictM
       vi.restoreAllMocks();
     },
   );
+
+  it('rotates a registered webhook and clears success on a failed retry', /** Checks busy state, status and error handling. @returns Promise settling after both actions. */ async () => {
+    const initial = {
+      oAuthEnabled: true,
+      xePayEnabled: false,
+      connected: true,
+      connectedAt: '2026-11-23T10:00:00+07:00',
+      webhookRegistered: true,
+    };
+    apiMocks.fetchSePayStatus.mockResolvedValue(initial);
+    apiMocks.fetchProviderBankAccounts.mockResolvedValue([]);
+    const updated = { ...initial, xePayEnabled: true };
+    let finish!: (status: typeof updated) => void;
+    apiMocks.rotateSePayWebhookSecret.mockReturnValueOnce(
+      new Promise(
+        /** Holds the response until the busy state is visible. @param resolve Response resolver. @returns No value. */ (
+          resolve,
+        ) => {
+          finish = resolve;
+        },
+      ),
+    );
+    let latest!: ReturnType<typeof useSePayOAuth>;
+    /** Captures the latest hook state. @returns No visible content. */
+    function RotationHarness() {
+      latest = useSePayOAuth({
+        token: 'jwt-rotate',
+        sources: [],
+        refreshAfterWrite: apiMocks.refreshAfterWrite,
+      });
+      return null;
+    }
+    await act(
+      /** Loads the connected account. @returns Promise settling after mount. */ async () => {
+        root.render(createElement(RotationHarness));
+      },
+    );
+    let rotation!: Promise<void>;
+    await act(
+      /** Starts rotation. @returns Promise settling after rendering. */ async () => {
+        rotation = latest.rotateWebhookSecret();
+      },
+    );
+    expect(latest.rotating).toBe(true);
+    expect(latest.sePayBusy).toBe(true);
+    expect(apiMocks.rotateSePayWebhookSecret).toHaveBeenCalledWith(
+      'jwt-rotate',
+    );
+    await act(
+      /** Completes the pending rotation. @returns Promise settling after success. */ async () => {
+        finish(updated);
+        await rotation;
+      },
+    );
+    expect(latest.sePayStatus).toEqual(updated);
+    expect(latest.webhookRotated).toBe(true);
+    expect(latest.sePayBusy).toBe(false);
+    expect(latest.error).toBe('');
+
+    const message = 'Chưa đổi được khóa webhook SePay.';
+    apiMocks.rotateSePayWebhookSecret.mockRejectedValueOnce(
+      new ApiError(502, message),
+    );
+    await act(latest.rotateWebhookSecret);
+    expect(latest.error).toBe(message);
+    expect(latest.webhookRotated).toBe(false);
+    expect(latest.sePayBusy).toBe(false);
+    expect(latest.sePayStatus).toEqual(updated);
+    expect(apiMocks.disconnectSePayConnection).not.toHaveBeenCalled();
+    expect(apiMocks.fetchProviderBankAccounts).toHaveBeenCalledTimes(1);
+  });
 
   it('opens the SePay authorize URL and completes once on success', /** Verifies popup navigation to authorizeUrl, single token exchange and status/account refresh. @returns Promise settling after assertions. */ async () => {
     apiMocks.fetchSePayStatus.mockResolvedValue({
