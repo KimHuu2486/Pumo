@@ -97,6 +97,7 @@ export function RecoveryPage({
         </button>
       ) : challengeId ? (
         <OtpForm
+          purpose="reset"
           pending={pending}
           onVerify={
             /** Verify and commit a replacement password. @param code Entered OTP. @returns Completion. */ async (

@@ -995,6 +995,70 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
     },
   );
 
+  it('warns existing owners without revealing a code or spending recovery attempts', /** Verifies decoy registration and independent recovery. @returns Completion. */ async () => {
+    const gateway = createHttpWorkspaceGateway();
+    const guest = await gateway.load();
+    const email = 'kimhuu@example.com';
+    const result = await gateway.dispatchAccount(
+      { type: 'account.register', email, password: 'OtherPass!2026' },
+      guest,
+    );
+    expect(result.result.message).toBe(
+      'Kiểm tra email để tiếp tục. Nếu email này đã có tài khoản, bạn sẽ nhận được hướng dẫn đăng nhập thay cho mã.',
+    );
+    const warning = server.store.otpChallenges.at(-1);
+    expect(warning).toMatchObject({
+      email,
+      purpose: 'register',
+      warning: true,
+      used: false,
+    });
+    expect(warning).not.toHaveProperty('code');
+    expect(warning).not.toHaveProperty('password');
+    expect(warning).not.toHaveProperty('name');
+    const retry = await gateway.dispatchAccount(
+      { type: 'account.resendOtp', challengeId: email },
+      guest,
+    );
+    expect(retry.result.error).toBe(
+      'Bạn vừa yêu cầu gửi email cho địa chỉ này. Hãy kiểm tra hộp thư hoặc thử lại sau 15 phút.',
+    );
+    for (let i = 0; i < 4; i++) {
+      await gateway.dispatchAccount(
+        { type: 'account.requestRecovery', email },
+        guest,
+      );
+    }
+    expect(server.store.otpChallenges).toHaveLength(4);
+    expect(warning?.used).toBe(false);
+  });
+
+  it('rejects another browser without exhausting the registration code', /** Checks the mock browser binding over HTTP. @returns Completion. */ async () => {
+    const email = 'browser@example.com';
+    /** Posts a registration step with a chosen device ID. @param step Route suffix. @param device Device header. @param fields Registration payload. @returns HTTP response. */
+    const post = (
+      step: string,
+      device: string,
+      fields: Record<string, string>,
+    ) =>
+      nativeFetch(`${server.baseUrl}/api/v1/identity/registration/${step}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Pumo-Device': device,
+        },
+        body: JSON.stringify({ email, ...fields }),
+      });
+    const credentials = { name: 'Owner', password: 'OwnerPass!2026' };
+    expect((await post('request', 'owner', credentials)).status).toBe(204);
+    expect((await post('request', 'other', credentials)).status).toBe(422);
+    const code = server.store.otpChallenges.at(-1)!.code!;
+    for (let i = 0; i < 3; i++) {
+      expect((await post('confirm', 'other', { code })).status).toBe(422);
+    }
+    expect((await post('confirm', 'owner', { code })).status).toBe(200);
+  });
+
   it('completes Identity registration OTP, profile update, password change revocation and Mod lock/unlock with 403 guard', /** Verifies AC-02, AC-08, 401 session revocation and 403 cross-role rejection. @returns Promise settling after assertions. */ async () => {
     const gateway = createHttpWorkspaceGateway();
     const guest = await gateway.load();
@@ -1008,7 +1072,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       guest,
     );
     expect(reg.result.message).toBe(
-      'Kiểm tra email để lấy mã xác minh đăng ký.',
+      'Kiểm tra email để tiếp tục. Nếu email này đã có tài khoản, bạn sẽ nhận được hướng dẫn đăng nhập thay cho mã.',
     );
     const otp = server.store.otpChallenges.at(-1);
     expect(otp).toMatchObject({
@@ -1021,7 +1085,7 @@ describe('Frontend HTTP gateway <-> Local Node.js Mock HTTP Server integration',
       {
         type: 'account.verifyRegistration',
         challengeId: 'newuser@example.com',
-        code: otp!.code,
+        code: otp!.code!,
       },
       guest,
     );

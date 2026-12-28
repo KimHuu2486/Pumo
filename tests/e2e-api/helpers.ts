@@ -348,7 +348,7 @@ export async function readLatestOtp(
     otpChallenges?: {
       email: string;
       purpose: string;
-      code: string;
+      code?: string;
       used: boolean;
     }[];
   };
@@ -359,7 +359,7 @@ export async function readLatestOtp(
         c,
       ) => c.email === email && c.purpose === purpose && !c.used,
     );
-  if (!match) {
+  if (!match?.code) {
     throw new Error(`No active ${purpose} OTP for ${email}`);
   }
   return match.code;

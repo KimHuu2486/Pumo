@@ -7,6 +7,9 @@ public interface IOtpEmailSender
     /// <summary>Gets whether the underlying email transport is configured and ready to send OTP codes.</summary>
     bool IsConfigured { get; }
 
+    /// <summary>Warns an existing account owner about a registration attempt without sending a code.</summary>
+    Task SendRegistrationWarningAsync(string email, CancellationToken ct = default);
+
     /// <summary>Sends a verification code for account registration or password recovery.</summary>
     Task SendOtpAsync(VerificationCode issued, bool isPasswordReset, CancellationToken ct = default);
 }
