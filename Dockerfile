@@ -64,13 +64,13 @@ EXPOSE 8080
 ENTRYPOINT ["dotnet", "Pumo.Api.dll"]
 
 # Only the staging workflow selects this target. Production keeps the API-only default.
-FROM python:3.12-slim-trixie AS agent-deps
+FROM python:3.15-slim-trixie AS agent-deps
 WORKDIR /service
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv
 COPY apps/pumi-agent/pyproject.toml apps/pumi-agent/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
-FROM python:3.12-slim-trixie AS pumi-staging
+FROM python:3.15-slim-trixie AS pumi-staging
 RUN apt-get update && apt-get install -y --no-install-recommends libicu76 libgssapi-krb5-2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=api /usr/share/dotnet /usr/share/dotnet
