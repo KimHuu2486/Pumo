@@ -81,10 +81,44 @@ div.empty-notice p {
   margin: 0;
 }
 
-/* The Mod header keeps only the sign-out action on phones. */
+/* Keep the Mod mobile header compact so sign-out never clips past the right edge. */
 @media (max-width: 767px) {
   .header-controls .mod-user-chip {
     display: none;
+  }
+
+  .app-header {
+    gap: 8px;
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+
+  .app-header-start {
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .app-header .brand-logo {
+    width: 92px;
+    height: auto;
+  }
+
+  .app-header .mod-portal-pill {
+    padding: 2px 7px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .app-header .header-controls {
+    flex-shrink: 0;
+  }
+
+  .app-header .header-controls button.secondary {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+    white-space: nowrap;
   }
 }
 

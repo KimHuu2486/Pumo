@@ -1,4 +1,4 @@
-/** Purpose: Verify draggable floating Pumi launcher hide-by-drag, Settings restore, viewport resize clamping and route visibility rules. */
+/** Purpose: Verify draggable floating Pumi launcher hide-by-drag, Settings restore, desktop resize clamping, mobile suppression and route visibility rules. */
 import { expect, test } from '@playwright/test';
 import { login } from './prototype-helpers';
 
@@ -6,6 +6,10 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
   test('launcher hides by drag and returns from settings', /** Verifies dragging into the bottom-center dismiss zone hides the launcher with an undo toast and Settings restores it on the right edge. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) <= 900,
+      'Floating Pumi launcher is desktop-only; mobile uses bottom-nav Pumi tab.',
+    );
     await login(page, '/overview');
     const launcher = page.getByRole('button', {
       name: 'Mở chat với Pumi',
@@ -41,7 +45,7 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     expect(restored.x + restored.width / 2).toBeGreaterThan(viewport.width / 2);
   });
 
-  test('launcher stays within viewport after resize', /** Verifies shrinking the viewport clamps the launcher fully inside visible bounds. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+  test('launcher stays within viewport after resize', /** Verifies shrinking desktop viewport clamps the launcher, mobile width hides it and restoring desktop shows it again. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {
     await login(page, '/overview');
@@ -49,25 +53,43 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
       name: 'Mở chat với Pumi',
       exact: true,
     });
-    await expect(launcher).toBeVisible();
+    const isMobile = (page.viewportSize()?.width ?? 1280) <= 900;
+    if (isMobile) {
+      await expect(launcher).toHaveCount(0);
+      await page
+        .locator('.mobile-bottom-nav')
+        .getByRole('link', { name: 'Pumi' })
+        .click();
+      await expect(page).toHaveURL(/#\/pumi$/);
+      return;
+    }
 
-    await page.setViewportSize({ width: 390, height: 600 });
-    // A visible launcher can still be moving while the resize handler snaps it into place.
+    await expect(launcher).toBeVisible();
+    await page.setViewportSize({ width: 960, height: 600 });
     await expect(
-      /** Checks all four bounds after the viewport changes. @returns Completion once the launcher is fully inside the viewport. */ async () => {
+      /** Checks all four bounds after the desktop viewport changes. @returns Completion once the launcher is fully inside the viewport. */ async () => {
         const box = await launcher.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.x).toBeGreaterThanOrEqual(0);
-        expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(960);
         expect(box!.y).toBeGreaterThanOrEqual(0);
         expect(box!.y + box!.height).toBeLessThanOrEqual(600);
       },
     ).toPass({ timeout: 2000 });
+
+    await page.setViewportSize({ width: 390, height: 600 });
+    await expect(launcher).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(launcher).toBeVisible();
   });
 
   test('launcher opens for a synthetic zero-detail click', /** Exercises screen-reader activation without a pointer sequence. @param fixtures Playwright page fixture. @returns Completion after the panel opens. */ async ({
     page,
   }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) <= 900,
+      'Floating Pumi launcher is desktop-only; mobile uses bottom-nav Pumi tab.',
+    );
     await login(page, '/overview');
     await page
       .getByRole('button', { name: 'Mở chat với Pumi', exact: true })

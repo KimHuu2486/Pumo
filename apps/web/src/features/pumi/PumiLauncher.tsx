@@ -102,7 +102,11 @@ export function PumiLauncher({
     [],
   );
 
-  const shown = !hidden && pumiLauncher.visible && !isHiddenRoute(path);
+  const shown =
+    viewport.width > 900 &&
+    !hidden &&
+    pumiLauncher.visible &&
+    !isHiddenRoute(path);
   const steppedAside = useHideOnScroll(
     shown && !dragPos && !isMovedFromDefault(pumiLauncher),
     resolvedRef,

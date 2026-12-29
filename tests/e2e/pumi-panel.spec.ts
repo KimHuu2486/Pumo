@@ -3,9 +3,13 @@ import { expect, test, type Locator } from '@playwright/test';
 import { login } from './prototype-helpers';
 
 test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2E tests. @returns Nothing. */ () => {
-  test('launcher opens chat in place', /** Verifies tapping the floating launcher opens the Pumi dialog without navigating away from /overview. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+  test('launcher opens chat in place', /** Verifies tapping the floating launcher opens the Pumi dialog without navigating away from /overview on desktop. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) <= 900,
+      'Floating Pumi launcher is desktop-only; mobile uses bottom-nav Pumi tab.',
+    );
     await login(page, '/overview');
     await page
       .getByRole('button', { name: 'Mở chat với Pumi', exact: true })
@@ -19,6 +23,10 @@ test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2
   test('panel and page share one conversation', /** Verifies a turn sent in the floating panel appears inside /pumi after clicking Open Pumi page. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) <= 900,
+      'Floating Pumi launcher is desktop-only; mobile uses bottom-nav Pumi tab.',
+    );
     await login(page, '/overview');
     await page
       .getByRole('button', { name: 'Mở chat với Pumi', exact: true })
@@ -41,10 +49,35 @@ test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2
     );
   });
 
-  test('panel survives navigation', /** Verifies the desktop floating panel remains open with its messages when switching routes via the sidebar, and on mobile retains its conversation across routes. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
+  test('panel survives navigation', /** Verifies the desktop floating panel remains open with its messages when switching routes via the sidebar, and mobile keeps the conversation via the bottom-nav Pumi tab. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {
     const width = page.viewportSize()?.width ?? 1280;
+    if (width <= 900) {
+      await login(page, '/pumi');
+      await page
+        .getByLabel('Yêu cầu của bạn')
+        .fill('Ví Tiền mặt còn bao nhiêu?');
+      await page
+        .getByRole('button', { name: 'Gửi yêu cầu', exact: true })
+        .click();
+      await expect(page.locator('.pumi-message--assistant')).toHaveCount(1);
+      await page
+        .locator('.mobile-bottom-nav')
+        .getByRole('link', { name: 'Ví' })
+        .click();
+      await expect(page).toHaveURL(/#\/wallets\/sources$/);
+      await page
+        .locator('.mobile-bottom-nav')
+        .getByRole('link', { name: 'Pumi' })
+        .click();
+      await expect(page).toHaveURL(/#\/pumi$/);
+      await expect(page.locator('.pumi-thread')).toContainText(
+        'Ví Tiền mặt còn bao nhiêu?',
+      );
+      return;
+    }
+
     await login(page, '/overview');
     await page
       .getByRole('button', { name: 'Mở chat với Pumi', exact: true })
@@ -57,23 +90,6 @@ test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2
       .getByRole('button', { name: 'Gửi yêu cầu', exact: true })
       .click();
     await expect(dialog.locator('.pumi-message--assistant')).toHaveCount(1);
-
-    if (width <= 900) {
-      await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
-      await page
-        .locator('.mobile-bottom-nav')
-        .getByRole('link', { name: 'Ví' })
-        .click();
-      await expect(page).toHaveURL(/#\/wallets\/sources$/);
-      await page
-        .getByRole('button', { name: 'Mở chat với Pumi', exact: true })
-        .click();
-      await expect(dialog).toBeVisible();
-      await expect(dialog.locator('.pumi-message--user')).toContainText(
-        'Ví Tiền mặt còn bao nhiêu?',
-      );
-      return;
-    }
 
     await page
       .locator('.sidebar')
@@ -104,6 +120,10 @@ test.describe('Floating Pumi chat panel', /** Groups floating Pumi chat panel E2
   test('escape closes and returns focus', /** Verifies pressing Escape closes the floating panel and returns focus to the launcher button. @param fixtures Playwright page fixture. @returns Nothing. */ async ({
     page,
   }) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) <= 900,
+      'Floating Pumi launcher is desktop-only; mobile uses bottom-nav Pumi tab.',
+    );
     await login(page, '/overview');
     const launcher = page.getByRole('button', {
       name: 'Mở chat với Pumi',
@@ -159,11 +179,14 @@ async function cancelSampleDraft(scope: Locator): Promise<void> {
   expect(muted).toBe(true);
 }
 
-test('cancelled draft hides its actions', /** Cancels a sample receipt draft on the Pumi page and in the floating panel. @param fixtures Playwright page fixture. @returns Completion after both surfaces. */ async ({
+test('cancelled draft hides its actions', /** Cancels a sample receipt draft on the Pumi page and in the desktop floating panel. @param fixtures Playwright page fixture. @returns Completion after both surfaces. */ async ({
   page,
 }) => {
   await login(page, '/pumi');
   await cancelSampleDraft(page.locator('main'));
+  if ((page.viewportSize()?.width ?? 1280) <= 900) {
+    return;
+  }
   await page.goto('./#/overview');
   await page
     .getByRole('button', { name: 'Mở chat với Pumi', exact: true })

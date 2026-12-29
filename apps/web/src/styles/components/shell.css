@@ -282,6 +282,13 @@
   min-height: var(--control-h);
 }
 
+@media (max-width: 767px) {
+  .page-frame .page-own-actions button,
+  .page-frame .page-own-actions a {
+    white-space: nowrap;
+  }
+}
+
 /* Keep + Ghi giao dịch as the single solid global CTA; page-owned primary actions use a soft tonal fill on desktop headers. */
 .page-frame .page-own-actions button.primary,
 .page-frame .page-own-actions a.primary {

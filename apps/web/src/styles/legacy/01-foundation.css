@@ -1,7 +1,4 @@
 /* Purpose: Preserve the Version 2 visual roles with responsive document flow. Input: shared UI classes. Output: Inter typography, accessible controls and page layouts. */
-html {
-  scrollbar-gutter: stable;
-}
 :root {
   font-family: Inter, sans-serif;
   font-size: var(--text-size);
