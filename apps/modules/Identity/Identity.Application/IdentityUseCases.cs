@@ -46,7 +46,6 @@ public interface IIdentityStore
     Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct);
     Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct);
     Task<string?> FindEmailByIdAsync(Guid id, bool userRoleOnly, CancellationToken ct);
-    Task<bool> EmailExistsAsync(string email, CancellationToken ct);
     Task AddAccountAsync(Account account, CancellationToken ct);
 
     /// <summary>Counts all stored challenges for a purpose within the rolling window.</summary>

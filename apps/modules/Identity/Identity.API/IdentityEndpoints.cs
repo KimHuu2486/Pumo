@@ -16,6 +16,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Shared;
+using Pumo.Shared.Validation;
 
 namespace Pumo.Identity.Api;
 
@@ -201,19 +202,7 @@ public static class IdentityEndpoints
         string? googleClientId = null)
     {
         var routes = app.MapGroup("/api/v1/identity")
-            .WithTags("Tài khoản")
-            .AddEndpointFilter(async (context, next) =>
-            {
-                var request = context.HttpContext.Request;
-                var isAvatarRead = request.Path.StartsWithSegments("/api/v1/identity/profile/avatar") &&
-                                   (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method));
-                if (!isAvatarRead)
-                {
-                    context.HttpContext.Response.Headers.CacheControl = "no-store";
-                }
-
-                return await next(context);
-            });
+            .WithTags("Tài khoản");
         var otpRequests = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
             var otpSender = context.HttpContext.RequestServices.GetRequiredService<IOtpEmailSender>();
@@ -271,7 +260,8 @@ public static class IdentityEndpoints
             var deviceId = ReadDeviceId(context);
             var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
             var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId, deviceLabel);
-            if (!request.Moderator)
+            if (!request.Moderator && !string.IsNullOrWhiteSpace(request.Email) &&
+                InputRules.CurrentPassword.Validate(request.Password).IsValid)
             {
                 await ActivityLog.LoginAsync(context, request.Email, session is not null, deviceLabel);
             }
@@ -336,23 +326,26 @@ public static class IdentityEndpoints
             .RequireAuthorization()
             .RequireRateLimiting("authenticated-api");
 
-        routes.MapDelete("/sessions/{id:guid}", async (Guid id, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        routes.MapDelete("/sessions/{id:guid}", async (Guid id, ClaimsPrincipal user, SessionService sessions, HttpContext context, CancellationToken ct) =>
         {
-            var revoked = await sessions.RevokeAsync(RequestOwner.GetId(user), id, ct);
-            return revoked > 0 ? Results.NoContent() : Results.NotFound();
+            var userId = RequestOwner.GetId(user);
+            if (await sessions.RevokeAsync(userId, id, ct) == 0)
+                return Results.NotFound();
+
+            if (user.IsInRole(AccountRoleNames.User))
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
+            return Results.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("authenticated-api");
 
-        routes.MapDelete("/sessions", async (bool? keepCurrent, ClaimsPrincipal user, SessionService sessions, CancellationToken ct) =>
+        routes.MapDelete("/sessions", async (bool? keepCurrent, ClaimsPrincipal user, SessionService sessions, HttpContext context, CancellationToken ct) =>
         {
-            if (keepCurrent == true)
-            {
-                await sessions.RevokeOthersAsync(RequestOwner.GetId(user), RequestOwner.GetSessionId(user), ct);
-            }
-            else
-            {
-                await sessions.RevokeAsync(RequestOwner.GetId(user), null, ct);
-            }
+            var userId = RequestOwner.GetId(user);
+            var revoked = keepCurrent == true
+                ? await sessions.RevokeOthersAsync(userId, RequestOwner.GetSessionId(user), ct)
+                : await sessions.RevokeAsync(userId, null, ct);
+            if (revoked > 0 && user.IsInRole(AccountRoleNames.User))
+                await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
             return TypedResults.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("authenticated-api");
@@ -378,6 +371,7 @@ public static class IdentityEndpoints
             IFormFile file,
             ClaimsPrincipal user,
             AccountService accounts,
+            HttpContext context,
             CancellationToken ct) =>
         {
             if (file.Length > AccountAvatar.MaxBytes)
@@ -406,6 +400,8 @@ public static class IdentityEndpoints
             try
             {
                 var summary = await accounts.SetAvatarAsync(RequestOwner.GetId(user), buffer.ToArray(), ct);
+                if (user.IsInRole(AccountRoleNames.User))
+                    await ActivityLog.RecordAsync(context, RequestOwner.GetId(user), UserActivityEvents.ProfileUpdate, "profile");
                 return Results.Ok(summary);
             }
             catch (AvatarTooLargeException ex)
@@ -464,9 +460,12 @@ public static class IdentityEndpoints
         routes.MapDelete("/profile/avatar", async (
             ClaimsPrincipal user,
             AccountService accounts,
+            HttpContext context,
             CancellationToken ct) =>
         {
             await accounts.DeleteAvatarAsync(RequestOwner.GetId(user), ct);
+            if (user.IsInRole(AccountRoleNames.User))
+                await ActivityLog.RecordAsync(context, RequestOwner.GetId(user), UserActivityEvents.ProfileUpdate, "profile");
             return TypedResults.NoContent();
         }).RequireAuthorization()
           .RequireRateLimiting("avatar-write")

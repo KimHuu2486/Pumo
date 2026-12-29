@@ -156,9 +156,6 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
             .Select(x => (string?)x.Email)
             .SingleOrDefaultAsync(ct);
 
-    public Task<bool> EmailExistsAsync(string email, CancellationToken ct) =>
-        db.Accounts.AnyAsync(x => x.Email == email, ct);
-
     public Task AddAccountAsync(Account account, CancellationToken ct)
     {
         db.Accounts.Add(account);
