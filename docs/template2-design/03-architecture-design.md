@@ -59,14 +59,14 @@ Nhóm không tách microservice vì quy mô đồ án và thời gian cài đặ
 
 Bảng dưới cho biết trách nhiệm của từng module và Epic tương ứng.
 
-| Module        | Epic   | Trách nhiệm                                                                                                              |
-| ------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Identity      | Epic 1 | Đăng ký bằng OTP, đăng nhập email hoặc Google, phiên và danh sách thiết bị đăng nhập, hồ sơ, kiểm duyệt tài khoản.       |
-| Ledger        | Epic 2 | Ví nguồn, ví mục đích, giao dịch thu chi, chuyển tiền nội bộ, đồng bộ ngân hàng, báo cáo dòng tiền.                      |
-| Planning      | Epic 3 | Kỳ ngân sách, phân bổ hạn mức, kế hoạch tự động, mục tiêu tiết kiệm, cảnh báo ngưỡng.                                    |
-| Recurring     | Epic 4 | Lịch thu chi định kỳ, sinh kỳ đến hạn, xác nhận hoặc bỏ qua kỳ.                                                          |
-| Notifications | Epic 4 | Thông báo trong ứng dụng, cài đặt nhận email, hàng đợi gửi email.                                                        |
-| Pumi          | Epic 5 | Nhận diện câu nhập và ảnh hóa đơn thành bản nháp, xác nhận ghi sổ; hỏi đáp số dư/thu chi, so sánh kỳ và gợi ý ngân sách. |
+| Module        | Epic   | Trách nhiệm                                                                                                                                                                                                                                                                                                                   |
+| ------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity      | Epic 1 | Đăng ký bằng OTP, đăng nhập email hoặc Google, phiên và danh sách thiết bị đăng nhập, hồ sơ, kiểm duyệt tài khoản.                                                                                                                                                                                                            |
+| Ledger        | Epic 2 | Ví nguồn, ví mục đích, giao dịch thu chi, chuyển tiền nội bộ, đồng bộ ngân hàng, báo cáo dòng tiền.                                                                                                                                                                                                                           |
+| Planning      | Epic 3 | Kỳ ngân sách, phân bổ hạn mức, kế hoạch tự động, mục tiêu tiết kiệm, cảnh báo ngưỡng.                                                                                                                                                                                                                                         |
+| Recurring     | Epic 4 | Lịch thu chi định kỳ, sinh kỳ đến hạn, xác nhận hoặc bỏ qua kỳ.                                                                                                                                                                                                                                                               |
+| Notifications | Epic 4 | Thông báo trong ứng dụng, cài đặt nhận email, hàng đợi gửi email.                                                                                                                                                                                                                                                             |
+| Pumi          | Epic 5 | Nhận diện câu nhập và ảnh hóa đơn thành bản nháp, xác nhận ghi sổ; vòng lặp Agentic gồm 15 công cụ đọc (số dư, thu chi, so sánh kỳ, tìm giao dịch lẻ/chưa phân loại, lịch định kỳ sắp đến hạn, khả năng chi, phát hiện chi bất thường, dự báo, lập kế hoạch, streak, gợi ý ngân sách) kèm kiểm duyệt số liệu `PumiFactSheet`. |
 
 Trong mỗi module, request đi qua ba lớp giống mô hình phân lớp quen thuộc:
 
@@ -74,7 +74,7 @@ Trong mỗi module, request đi qua ba lớp giống mô hình phân lớp quen 
 2. Lớp dịch vụ (tầng `Application`): service, workflow và handler xử lý nghiệp vụ, kiểm tra quy định, phát sự kiện cho module khác.
 3. Lớp truy cập dữ liệu (tầng `Infrastructure`): repository cài đặt bằng EF Core, `DbContext` riêng của module và bộ chuyển đổi tới dịch vụ ngoài như SePay Open Banking (OAuth 2.0, mã hóa AES-256-GCM, tự đăng ký webhook theo toàn bộ hoặc từng tài khoản ngân hàng và đối chiếu cả tài khoản ảo `subAccount`), XePay (mô phỏng dev), Google OAuth, Gemini AI/OCR và Brevo Email API qua HTTPS cổng 443.
 
-Ngoài request của người dùng, server chạy các tác vụ nền: `ArchiveExpiryWorker` xóa ví đã lưu trữ quá 30 ngày, `BudgetPlanWorker` tạo kỳ ngân sách mới theo kế hoạch, `RecurringWorker` sinh kỳ định kỳ trước 7 ngày, `EmailDeliveryWorker` gửi email mỗi 10 giây và `UnclassifiedDigestWorker` nhắc giao dịch chưa phân loại mỗi ngày.
+Ngoài request của người dùng, server chạy các tác vụ nền: `ArchiveExpiryWorker` xóa ví đã lưu trữ quá 30 ngày, `BudgetPlanWorker` tạo kỳ ngân sách mới theo kế hoạch, `RecurringWorker` sinh kỳ định kỳ trước 7 ngày, `EmailDeliveryWorker` gửi email mỗi 10 giây, `UnclassifiedDigestWorker` nhắc giao dịch chưa phân loại mỗi ngày và `PumiForecastWorker` gửi thông báo dự báo ngân sách khi được bật.
 
 Các mẫu thiết kế chính được áp dụng ở tầng server:
 
@@ -104,15 +104,16 @@ Mỗi module quản lý bộ migration riêng bằng EF Core theo từng schema 
 
 ### Công nghệ sử dụng
 
-| Thành phần            | Công nghệ                                                                                                                                                                                       |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Giao diện             | React 19, TypeScript, Vite 8, Tailwind CSS 4; triển khai Web/PWA trên Cloudflare Pages; Capacitor 8 đóng gói Android, iOS.                                                                      |
-| API nghiệp vụ         | .NET 10, ASP.NET Core Minimal APIs, FluentValidation, OpenAPI & Scalar; đóng gói Docker triển khai trên Render.                                                                                 |
-| Truy cập dữ liệu      | Entity Framework Core với Npgsql; mỗi module một `DbContext` và bộ migration riêng theo schema.                                                                                                 |
-| Cơ sở dữ liệu         | PostgreSQL 18 (cục bộ & Supabase cloud), cơ sở dữ liệu `pumo` chia 6 schema (23 bảng) theo module.                                                                                              |
-| Xác thực & Bảo mật    | JWT Bearer (claim `sub`, `sid`), Google OAuth 2.0 (`Google.Apis.Auth`), mã hóa token ngân hàng bằng AES-256-GCM.                                                                                |
-| Dịch vụ bên ngoài     | SePay Open Banking (OAuth 2.0 đa người dùng & Webhook Apikey riêng); Brevo Transactional Email API (HTTPS 443); Google Gemini API (văn bản & OCR hóa đơn); XePay (giả lập dev qua HMAC-SHA256). |
-| Điều phối và kiểm thử | .NET Aspire điều phối cục bộ; xUnit cho kiểm thử tích hợp & kiểm thử kiến trúc (`ArchitectureFitnessTests`).                                                                                    |
+| Thành phần            | Công nghệ                                                                                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Giao diện             | React 19, TypeScript, Vite 8, Tailwind CSS 4; triển khai Web/PWA (Desktop & Mobile) trên Cloudflare Pages (`pumo.uk`, `staging.pumo.uk`).                                                                           |
+| API nghiệp vụ         | .NET 10, ASP.NET Core Minimal APIs, FluentValidation, OpenAPI & Scalar; đóng gói Docker triển khai Production trên Azure Container Apps Consumption (`api.pumo.uk`) và Staging trên Render (`api-staging.pumo.uk`). |
+| Dịch vụ Pumi Agent    | Python 3.12, FastAPI, LangGraph, Pydantic v2 (`apps/pumi-agent`); giao tiếp nội bộ qua hợp đồng HTTP v1 có phiên bản, xác thực `PUMI_SERVICE_TOKEN` và giới hạn deadline tuyệt đối.                                 |
+| Truy cập dữ liệu      | Entity Framework Core với Npgsql; mỗi module một `DbContext` và bộ migration riêng theo schema.                                                                                                                     |
+| Cơ sở dữ liệu         | PostgreSQL 18 (cục bộ & Supabase cloud), cơ sở dữ liệu `pumo` chia 6 schema (23 bảng) theo module.                                                                                                                  |
+| Xác thực & Bảo mật    | JWT Bearer (claim `sub`, `sid`), Google OAuth 2.0 (`Google.Apis.Auth`), mã hóa token ngân hàng bằng AES-256-GCM.                                                                                                    |
+| Dịch vụ bên ngoài     | SePay Open Banking (OAuth 2.0 đa người dùng & Webhook Apikey riêng); Brevo Transactional Email API (HTTPS 443); Google Gemini API (văn bản & OCR hóa đơn); XePay (giả lập dev qua HMAC-SHA256).                     |
+| Điều phối và kiểm thử | .NET Aspire điều phối cục bộ; xUnit cho kiểm thử tích hợp & kiểm thử kiến trúc (`ArchitectureFitnessTests`).                                                                                                        |
 
 ### Mô hình C4
 

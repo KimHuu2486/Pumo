@@ -79,3 +79,16 @@ Bật các cờ theo [bảng cờ staging](pumi-agent-staging.md) rồi khởi �
 3. **Biểu đồ:** hỏi cơ cấu chi hoặc so sánh hai kỳ, đối chiếu số trên biểu đồ với câu trả lời.
 4. **Streak:** kiểm tra khi hôm nay chưa có giao dịch, chuỗi ngày vẫn giữ. Ghi một khoản và kiểm tra số ngày tăng.
 5. **Hội thoại và cách trả lời:** hỏi tiếp một câu thiếu chủ ngữ, đổi cách xưng hô, rồi bắt đầu hội thoại mới và kiểm tra Pumi không dùng lại ngữ cảnh cũ.
+
+## Kiểm tra các công cụ Agentic mở rộng (tổng cộng 15 tools)
+
+Chi tiết đầy đủ về kiến trúc và tham số nằm tại [Hướng dẫn Pumi Agent](pumi-agent-guide.md).
+
+| Tình huống kiểm thử | Câu hỏi mẫu                                                                     | Công cụ kỳ vọng                             | Kết quả cần đối chiếu                                                                  |
+| ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Tìm giao dịch lẻ    | `Tháng này tôi chi ở Highlands bao nhiêu?`                                      | `search_transactions`                       | Chỉ trả các giao dịch khớp từ khóa ghi chú, ngày và số tiền khớp sổ cái.               |
+| Chưa phân loại      | `Có giao dịch ngân hàng nào chưa phân loại không?`                              | `search_transactions` (`unclassified_only`) | Khớp chính xác số lượng và danh sách trong hàng chờ phân loại.                         |
+| Lịch định kỳ        | `Tháng tới tôi sắp phải đóng những khoản định kỳ nào?`                          | `get_upcoming_recurring`                    | Liệt kê đủ khoản quá hạn và sắp đến hạn trong 30 ngày, tổng chi dự kiến chính xác.     |
+| Khả năng chi mua    | `Mình định mua món đồ giá 300k bằng ví Tiền mặt có lố ngân sách Ăn uống không?` | `check_affordability`                       | Tính đúng số dư ví sau mua, mức vượt/còn lại ngân sách và tiền bù sau lịch định kỳ.    |
+| Chi bất thường      | `Tháng này mình tiêu bất thường ở đâu?`                                         | `get_spending_anomalies`                    | Nêu các mục tăng ≥ 25% so với trung bình 3 tháng trước và nhắc giao dịch chưa gắn mục. |
+| Hỏi đáp chung       | `bạn làm được gì` / `Xin chào`                                                  | _(bỏ qua snapshot DB)_                      | Trả tiếng Việt tự nhiên bằng các dòng `- `, không hiện chip chọn ví hay số liệu thừa.  |
