@@ -7,7 +7,7 @@ Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module
 - **Trách nhiệm:** Đăng ký xác thực OTP email, đăng nhập mật khẩu hoặc Google OAuth 2.0, quản lý phiên và thiết bị đăng nhập, hồ sơ và ảnh đại diện, khóa tài khoản tạm thời theo từng trình duyệt đã biết, cùng Mod Portal (tra cứu tài khoản, nhật ký hoạt động, cảnh báo bất thường và lịch sử kiểm duyệt).
 - **Thực thể chính:** `accounts`, `sessions`, `verification_codes`, `known_devices`, `moderation_actions`, `activity_logs`, `mod_alerts`.
 - **Contracts:** `IIdentityDirectory` và các DTO tài khoản/phiên; phát email OTP qua `IOtpEmailSender` (`BrevoOtpEmailSender` HTML + plain-text từ `noreply@pumo.uk`).
-- **Bảo mật phiên:** Phiên trình duyệt dùng cookie `HttpOnly`, `Secure`, `SameSite=Strict` giới hạn đúng host API (`__Host-pumo...`); hỗ trợ Bearer JWT cho tích hợp API/kiểm thử. User hết hạn sau 30 ngày, Mod sau 1 ngày.
+- **Bảo mật phiên:** Phiên trình duyệt dùng cookie `HttpOnly`, `Secure`, `SameSite=Strict` giới hạn đúng host API (`__Host-pumo-user`, `__Host-pumo-mod`, `__Host-pumo-staging`, `__Host-pumo-staging-mod`); hỗ trợ Bearer JWT cho tích hợp API/kiểm thử. User hết hạn sau 30 ngày, Mod sau 1 ngày.
 - **API Endpoints:** `/api/v1/identity/*` (đăng ký, đăng nhập, `/google`, `/sessions`, `/profile`, `/profile/avatar`, `/password/reset/*`) và `/api/v1/mod/*` (chỉ role `Mod`: accounts, actions, activity, alerts).
 
 ## Ledger (`ledger` schema — Epic 2)
@@ -60,13 +60,13 @@ Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module
 
 - **Công nghệ:** React 19, TypeScript, Vite 8, Tailwind CSS 4, Vitest, Playwright (Web Desktop & Web Mobile PWA — bản ứng dụng Capacitor native đã được lưu trữ riêng ở nhánh `archive/mobile-capacitor`).
 - **Kiến trúc:** Chế độ kép (Sandbox chạy hoàn toàn cục bộ với dữ liệu mẫu; API Mode gọi backend qua adapter HTTP). Đồng bộ đa thiết bị qua `pollLiveLedger` (so sánh đầy đủ các trường ví/giao dịch, tự tải lại khi đổi tab sau thời gian nghỉ hoặc qua nửa đêm UTC+7).
-- **Triển khai:** Cloudflare Pages (`https://pumo.uk` cho production, `https://staging.pumo.uk` cho staging).
+- **Triển khai:** Production trên **Azure Static Web Apps** (`https://pumo.uk`, `https://mod.pumo.uk`); Staging trên **Cloudflare Pages** (`https://staging.pumo.uk`, `https://mod.staging.pumo.uk`).
 
 ## Dịch vụ Pumi Agent (`apps/pumi-agent`)
 
 - **Công nghệ:** Python 3.12, FastAPI, LangGraph, Pydantic v2, `httpx`, kiểm thử bằng `pytest`.
 - **Chức năng:** Cung cấp 5 endpoint nội bộ `/internal/v1/*` (`interpret`, `recognize/text`, `recognize/receipt`, `narrate`, `agent/step`) xác thực bằng Bearer `PUMI_SERVICE_TOKEN` và giới hạn deadline tuyệt đối `X-Pumi-Deadline-Ms`. Không giữ trạng thái, không kết nối CSDL, không có quyền ghi sổ.
-- **Triển khai:** Chạy colocated cùng tiến trình `.NET` trên loopback trong cùng container Render staging (`pumo-api-staging`, mục tiêu Docker `pumi-staging`), có thể tách dịch vụ riêng qua HTTPS/TLS bằng `staging.py`.
+- **Triển khai:** Chạy colocated cùng tiến trình `.NET` trên loopback trong cùng container (`target: pumi-staging`) trên cả Staging (Render `pumo-api-staging`) và Production (Azure Container Apps Consumption `pumo-api-my-std`, từ `v1.4.0`); có thể tách dịch vụ riêng qua HTTPS/TLS bằng `staging.py` hoặc tắt nhanh qua `PUMI_COLOCATED=false`.
 
 ## Tài liệu liên quan
 

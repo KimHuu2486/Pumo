@@ -2,8 +2,10 @@
 
 - [Project Proposal](template0-proposal/README.md).
 - [Requirements Analysis](template1-analysis/README.md).
-- [Software Design](template2-design/README.md) — đợt hiện tại.
+- [Software Design](template2-design/README.md).
 - [Software Testing](template3-testing/README.md).
+- [Hướng dẫn Pumi Agent](guides/pumi-agent-guide.md).
+- [Tham chiếu các module](guides/modules-reference.md).
 - [Handbook](guides/README.md).
 - [AI Usage](ai-logs/README.md).
 - [Traceability](traceability/README.md).
