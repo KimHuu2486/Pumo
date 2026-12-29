@@ -11,6 +11,13 @@
   grid-template-columns: minmax(0, 520px);
 }
 
+/* Four source wallets pair into a balanced 2x2 grid on desktop instead of leaving a 3+1 orphan card. */
+@media (min-width: 901px) {
+  .phase2-grid:has(> .phase2-wallet:nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .phase2-grid > * {
   min-width: 0;
 }

@@ -46,10 +46,11 @@
 }
 
 .money-hero-value .cur {
-  font-size: 0.42em;
-  font-weight: 600;
+  font-size: 0.4em;
+  font-weight: 500;
   letter-spacing: 0;
   color: var(--ink-3);
+  opacity: 0.85;
 }
 
 @media (min-width: 1000px) {
@@ -108,8 +109,10 @@
 
 .kpi-value .cur {
   margin-left: 0.12em;
-  font-size: 0.6em;
+  font-size: 0.56em;
+  font-weight: 500;
   color: var(--ink-3);
+  opacity: 0.85;
 }
 
 .kpi-link {

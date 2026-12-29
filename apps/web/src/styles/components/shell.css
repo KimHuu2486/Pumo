@@ -201,6 +201,17 @@
   max-width: none;
 }
 
+/* Reserve a fixed right gutter on desktop so the docked Pumi launcher never covers right-aligned card actions without shifting headers between routes. */
+@media (min-width: 1000px) {
+  .application.app-shell main.page-content {
+    padding-right: max(
+      92px,
+      var(--page-pad-x),
+      env(safe-area-inset-right, 0px)
+    );
+  }
+}
+
 /* Content hugs the sidebar and fills the rest up to 1600px; any extra width stays on the right (spec 13.2). */
 .page-frame {
   max-width: 1600px;
@@ -269,6 +280,20 @@
   gap: 8px;
   min-width: 0;
   min-height: var(--control-h);
+}
+
+/* Keep + Ghi giao dịch as the single solid global CTA; page-owned primary actions use a soft tonal fill on desktop headers. */
+.page-frame .page-own-actions button.primary,
+.page-frame .page-own-actions a.primary {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  border: 1px solid color-mix(in srgb, var(--brand) 26%, transparent);
+}
+
+.page-frame .page-own-actions button.primary:hover:not(:disabled),
+.page-frame .page-own-actions a.primary:hover {
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
 }
 
 .page-frame .page-shared-chrome {

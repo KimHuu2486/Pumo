@@ -152,7 +152,7 @@ export function CashflowChart({
   const compact = width < 460;
   const height = compact ? 236 : 254;
   const marginLeft = 36;
-  const marginRight = compact ? 68 : 88;
+  const marginRight = compact ? 80 : 104;
   const marginTop = 16;
   const marginBottom = 26;
   const innerWidth = Math.max(120, width - marginLeft - marginRight);
@@ -610,15 +610,21 @@ export function CashflowChart({
                 r={4.5}
                 fill="var(--chart-series-expense)"
               />
-              <text className="cashflow-end-t" x={lastX + 8} y={yIncomeEnd + 4}>
+              <text
+                className="cashflow-end-t cashflow-end-t--income"
+                x={lastX + 8}
+                y={yIncomeEnd + 4}
+              >
                 Thu {formatMillions(lastInterval.cumulativeIncome)}
+                {lastInterval.cumulativeIncome === 0 ? '' : ' tr'}
               </text>
               <text
-                className="cashflow-end-t"
+                className="cashflow-end-t cashflow-end-t--expense"
                 x={lastX + 8}
                 y={yExpenseEnd + 4}
               >
                 Chi {formatMillions(lastInterval.cumulativeExpense)}
+                {lastInterval.cumulativeExpense === 0 ? '' : ' tr'}
               </text>
             </>
           )}
