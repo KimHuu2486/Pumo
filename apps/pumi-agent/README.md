@@ -98,7 +98,7 @@ Gửi trực tiếp byte ảnh với `Content-Type` là `image/png` hoặc `imag
 
 ## Tối ưu OCR tùy chọn
 
-Trên API, đặt `Pumi__Agent__ReceiptBudgetMs=10000`. Trên Agent, đặt `PUMI_RECEIPT_TIMEOUT_MS=10000` và `PUMI_OPTIMIZE_RECEIPTS=true`. Khởi động lại cả hai tiến trình. Mỗi giới hạn OCR chấp nhận từ 1 đến 10.000 ms. Khi không cấu hình, API dùng `Pumi__Agent__BudgetMs` (4.500 ms mặc định), Agent áp trần 5.000 ms và gửi ảnh gốc. Chat và nháp văn bản luôn dùng ngân sách chung.
+Trên API, đặt `Pumi__Agent__ReceiptBudgetMs=10000` (cho OCR) và `Pumi__Agent__StepBudgetMs=9000` (cho `/internal/v1/agent/step`, mặc định `9000`). Trên Agent, đặt `PUMI_RECEIPT_TIMEOUT_MS=10000`, `PUMI_STEP_TIMEOUT_MS=9000` và `PUMI_OPTIMIZE_RECEIPTS=true`. Khởi động lại cả hai tiến trình. Mỗi giới hạn OCR hoặc bước Agent chấp nhận từ 1 đến 10.000 ms. Khi không cấu hình OCR, API dùng `Pumi__Agent__BudgetMs` (4.500 ms mặc định), Agent áp trần 5.000 ms và gửi ảnh gốc. Các endpoint `interpret`, `recognize/text` và `narrate` luôn dùng ngân sách chung.
 
 API tính deadline từ lúc nhận yêu cầu, bao gồm thời gian chờ, tải ảnh và xử lý. Agent dùng mốc sớm hơn giữa deadline API và trần riêng. Lưu nháp và trả kết quả có thể cộng thêm thời gian. Tăng thời hạn không giải quyết lỗi quota của nhà cung cấp.
 

@@ -5,7 +5,8 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 - **NFR-01 — Bảo mật (Security)**
   - Mật khẩu được lưu bằng hàm băm dành cho mật khẩu, có salt; không lưu hoặc hiển thị dưới dạng văn bản thường và không lưu dạng có thể khôi phục mật khẩu gốc.
   - Mọi thao tác đặt hoặc đổi mật khẩu áp dụng cùng một chính sách: mật khẩu có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt.
-  - Hệ thống sử dụng JWT và Google OAuth 2.0 để xác thực.
+  - Hệ thống sử dụng JWT và Google OAuth 2.0 để xác thực; phiên trình duyệt ưu tiên lưu bằng cookie `HttpOnly`, `Secure`, `SameSite=Strict` giới hạn đúng host API.
+  - Email mã xác thực OTP đăng ký và đặt lại mật khẩu hỗ trợ HTML kèm văn bản thuần, gửi qua Brevo HTTPS API từ tên miền đã xác thực DKIM và DMARC (`noreply@pumo.uk`).
   - Dữ liệu truyền giữa client và server được mã hóa bằng HTTPS/TLS.
   - Backend kiểm tra phiên đăng nhập và vai trò User hoặc Mod trước mỗi thao tác.
   - Người dùng chỉ được truy cập dữ liệu của tài khoản mình; Mod được xem nhật ký hoạt động của User nhưng không được xem hoặc sửa dữ liệu tài chính của người dùng.
@@ -26,7 +27,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
 
 - **NFR-02 — Hiệu năng (Performance)**
   - Với ít nhất 95% số yêu cầu, trang chính phải tải xong trong 3 giây, các API nghiệp vụ ghi giao dịch, xem lịch sử và xem ngân sách phải phản hồi trong 2 giây.
-  - Với ít nhất 95% yêu cầu hợp lệ, Pumi phải hiển thị bản nháp hoặc câu trả lời trong 5 giây, tính từ khi người dùng gửi yêu cầu nhận diện, hỏi đáp, phân tích hoặc gợi ý. Thời gian này gồm truyền dữ liệu và xử lý AI bên ngoài, không gồm lúc người dùng chụp ảnh, nhập liệu, sửa hoặc xác nhận nháp.
+  - Với ít nhất 95% yêu cầu hợp lệ, Pumi phải hiển thị bản nháp hoặc câu trả lời cơ bản trong 5 giây; các tác vụ chuyên sâu như nhận diện hóa đơn OCR được cấu hình ngân sách tối đa 10 giây và vòng lặp Agentic nhiều bước có ngân sách 8,5–9 giây. Thời gian này gồm truyền dữ liệu và xử lý AI bên ngoài, không gồm lúc người dùng chụp ảnh, nhập liệu, sửa hoặc xác nhận nháp.
   - Khi kiểm thử Pumi, ghi rõ số yêu cầu đồng thời, lượng dữ liệu, kích thước ảnh và điều kiện mạng. Yêu cầu lỗi hoặc hết thời gian chờ không được tính là đáp ứng mốc 5 giây.
 
 - **NFR-03 — Tính dễ sử dụng (Usability)**
@@ -60,7 +61,8 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Hệ thống sử dụng kiến trúc phân tầng và chia mô-đun theo nhóm chức năng.
   - Ứng dụng được đóng gói, cài đặt bằng Docker hoặc Docker Compose trên Linux Server hoặc môi trường Cloud.
   - Mã nguồn và tài liệu được quản lý bằng Git/GitHub.
-  - Backend dùng ASP.NET Core trên .NET 10 và truy cập PostgreSQL 18 qua EF Core/Npgsql. Module Pumi gọi trực tiếp Google Gemini API qua HTTP adapter ngay trong tiến trình .NET 10 (kèm bộ phân tích văn bản cục bộ dự phòng), không tách dịch vụ Python riêng.
+  - Backend nghiệp vụ chạy trên ASP.NET Core .NET 10, sử dụng EF Core/Npgsql với PostgreSQL 18. Module Pumi có thể ủy quyền nhận diện văn bản, hóa đơn và điều phối bước Agentic cho dịch vụ Python FastAPI + LangGraph (`apps/pumi-agent`) qua hợp đồng HTTP nội bộ có phiên bản. Pumo API quản lý truy cập, tính toán tài chính, hạn mức, nháp, kiểm duyệt con số và giao dịch. Bộ phân tích cục bộ tiếp tục hỗ trợ văn bản khi không cấu hình dịch vụ AI.
+  - Ứng dụng người dùng tập trung vào Web Desktop và Web Mobile (PWA) triển khai trên Cloudflare Pages; API production triển khai trên Azure Container Apps Consumption (`api.pumo.uk`) và môi trường staging chạy trên Render (`api-staging.pumo.uk`).
 
 - **NFR-07 — Hạn mức sử dụng (Usage limits)**
   - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.

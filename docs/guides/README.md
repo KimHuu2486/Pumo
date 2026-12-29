@@ -1,7 +1,9 @@
 # Handbook Pumo
 
 - [Kiến trúc và vận hành Pumo](architecture-guide.md)
+- [Tham chiếu chi tiết từng module](modules-reference.md)
 - [Hợp đồng dữ liệu frontend và backend](api-contract-guide.md)
+- [Hướng dẫn kiến trúc và vận hành Pumi Agent](pumi-agent-guide.md)
 - [Quyết định kiến trúc và hợp đồng nội bộ Pumi Agent v1](pumi-agent-contract.md)
 - [Khởi chạy và kiểm thử Pumi Agent độc lập](../../apps/pumi-agent/README.md)
 - [Tích hợp và kiểm thử Frontend API Mode](frontend-api-integration-guide.md)
