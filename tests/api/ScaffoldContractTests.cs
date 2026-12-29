@@ -185,6 +185,14 @@ public sealed class ScaffoldContractTests
             Assert.Equal("no-reply@pumo.vn", capturedBody!.RootElement.GetProperty("sender").GetProperty("email").GetString());
             Assert.Equal("user@example.com", capturedBody.RootElement.GetProperty("to")[0].GetProperty("email").GetString());
             Assert.Equal(deliveryId.ToString(), capturedBody.RootElement.GetProperty("headers").GetProperty("X-Pumo-Delivery-Id").GetString());
+            Assert.False(capturedBody.RootElement.TryGetProperty("htmlContent", out _));
+        }
+
+        await sender.SendWithHtmlAsync(deliveryId, "user@example.com", "Pumo", "012345", "<b>012345</b>", default);
+        using (capturedBody)
+        {
+            Assert.Equal("012345", capturedBody.RootElement.GetProperty("textContent").GetString());
+            Assert.Equal("<b>012345</b>", capturedBody.RootElement.GetProperty("htmlContent").GetString());
         }
     }
 

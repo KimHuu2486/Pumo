@@ -58,6 +58,8 @@ Aspire tự truyền `ConnectionStrings__Pumo`, `Identity__SigningKey`, `ASPNETC
 
 ### Cấu hình email Brevo HTTPS và cơ sở dữ liệu Cloud
 
+Email mã đăng ký và đặt lại mật khẩu có cả HTML và văn bản thuần. Trên staging, chỉ đặt `Notifications__Email__From=noreply@pumo.uk` sau khi xác thực tên miền và người gửi trong Brevo. Biến này cũng áp dụng cho thông báo.
+
 Email OTP và thông báo sử dụng **Brevo HTTPS Transactional Email API** (cổng 443, tương thích với mọi cloud host chặn cổng SMTP). Lưu cấu hình trên máy phát triển qua `user-secrets`:
 
 ```powershell

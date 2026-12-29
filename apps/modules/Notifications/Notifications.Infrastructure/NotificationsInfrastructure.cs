@@ -337,7 +337,18 @@ public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<Em
         Uri.TryCreate(options.Value.BaseUrl, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
-    public async Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct)
+    private static readonly System.Text.Json.JsonSerializerOptions MailJson = new(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct) =>
+        SendCoreAsync(deliveryId, recipient, subject, message, null, ct);
+
+    public Task SendWithHtmlAsync(Guid deliveryId, string recipient, string subject, string message, string html, CancellationToken ct) =>
+        SendCoreAsync(deliveryId, recipient, subject, message, html, ct);
+
+    private async Task SendCoreAsync(Guid deliveryId, string recipient, string subject, string message, string? html, CancellationToken ct)
     {
         if (!IsConfigured)
         {
@@ -357,11 +368,12 @@ public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<Em
                 to = new[] { new { email = recipient.Trim() } },
                 subject,
                 textContent = message,
+                htmlContent = html,
                 headers = new Dictionary<string, string>
                 {
                     ["X-Pumo-Delivery-Id"] = deliveryId.ToString()
                 }
-            })
+            }, options: MailJson)
         };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Add("api-key", config.ApiKey!.Trim());
