@@ -127,8 +127,8 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
                         return new Turn(true);
                     }
 
-                    // The model's original arguments describe a different scope. Use the verified card directly.
-                    if (result.CorrectedSource && result.Response is not null)
+                    // The model's original scope or metric was incomplete. Use the verified card directly.
+                    if (result.UseVerifiedAnswer && result.Response is not null)
                     {
                         return Finish(null, result);
                     }

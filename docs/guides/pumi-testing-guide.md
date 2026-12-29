@@ -66,7 +66,7 @@ Ghi lại use case, thiết bị, model Gemini, dữ liệu mẫu, kết quả t
 ## Kiểm tra phạm vi ví khi bật Loop
 
 1. Tạo ví nguồn thử và một mục đích có hậu tố giống nhau. Ghi một khoản thu và một khoản chi chưa phân loại vào ví thử. Giữ nguyên ngày khi so sánh.
-2. Hỏi tổng thu chi hôm nay với tên đầy đủ của ví nguồn. So sánh số liệu với sổ và kiểm tra `get_cashflow` dùng `source_wallet`. Nếu phải sửa bộ lọc của mô hình, .NET dùng câu trả lời và số liệu của công cụ.
+2. Hỏi tổng thu chi hôm nay với tên đầy đủ của ví nguồn. So sánh số liệu với sổ và kiểm tra `get_cashflow` dùng `source_wallet`. Lặp lại với câu “Ví Pumi QA 2712 hôm qua đã thu và chi bao nhiêu?” khi có mục đích “Chi QA 2712”. Nếu mô hình gọi `query_transactions` với tổng một chiều không phân nhóm, kiểm tra cả tổng thu và tổng chi của ví trong đúng ngày. Với câu hỏi đếm số lần chi, kiểm tra kết quả vẫn là số lần. Nhật ký công cụ chỉ ghi tên tham số.
 3. Thử lại với cả ví nguồn lẫn mục đích, câu hỏi tiếp nối và câu nhắc đến hai ví. Xác minh bộ lọc hợp lệ vẫn được giữ.
 4. Chạy `dotnet test tests/api/Pumo.Api.Tests.csproj --filter FullyQualifiedName~PumiAgentLoopTests` để kiểm tra cả trường hợp truy vấn bị hủy. Lỗi đọc do hết thời gian xử lý của công cụ phải trả trạng thái timeout. Lỗi kết nối khi còn thời gian vẫn phải được báo.
 

@@ -126,7 +126,7 @@ internal sealed partial class PumiIntentClassifier(
 
     // A numeric suffix in a wallet name must not become an amount on fallback or draft handover.
     [GeneratedRegex(@"\b(?:thu\s*(?:và|/)\s*chi|chi\s*(?:và|/)\s*thu)\s+(?:là\s+)?bao\s+nhiêu\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
-    private static partial Regex CombinedCashflowQuestion();
+    internal static partial Regex CombinedCashflowQuestion();
 
     [GeneratedRegex(@"còn\s*bao\s*nhiêu|số\s*dư|còn\s*lại\s*(?:bao\s*nhiêu|mấy)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex BalanceIntentPattern();

@@ -117,7 +117,7 @@ internal sealed class PumiToolbox(
                 try
                 {
                     var values = Read(definition, arguments, used);
-                    var corrected = name == "get_cashflow" && CorrectCashflowSource(values);
+                    var corrected = name is "get_cashflow" or "query_transactions" && CorrectCashflowSource(values);
                     if (corrected)
                     {
                         used = [.. values.Keys];
@@ -126,7 +126,8 @@ internal sealed class PumiToolbox(
                     // Shared EF contexts cannot be reused until cancellation has finished unwinding the query.
                     result = await ExecuteAsync(name, values, limit.Token);
                     limit.Token.ThrowIfCancellationRequested();
-                    result = result with { CorrectedSource = corrected };
+                    if (corrected)
+                        result = result with { UseVerifiedAnswer = true };
                 }
                 catch (ToolArgumentException error)
                 {
@@ -402,6 +403,15 @@ internal sealed class PumiToolbox(
     private async Task<PumiToolResult> QueryAsync(
         PumiNarrowQuery query, (DateOnly From, DateOnly To) range, WalletSummary? source, PurposeSummary? purpose, CancellationToken ct)
     {
+        // A one-direction total cannot answer a request for both income and expenses.
+        // Keep the validated date range and filters, and return the backend's complete card.
+        if (source is not null && query.Metric == "total" && query.GroupBy == "none" &&
+            question is not null && PumiIntentClassifier.CombinedCashflowQuestion().IsMatch(question))
+        {
+            var cashflow = await GetCashflowAsync(range, source, purpose, ct);
+            return cashflow with { UseVerifiedAnswer = true };
+        }
+
         // The card shows the totals of the same scope.
         var answer = await new PumiQueryHandlers(ledger, planning, clock).HandleCashflowAsync(
             scope.UserId, "", scope.Today,
