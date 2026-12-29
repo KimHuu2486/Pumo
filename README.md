@@ -25,40 +25,7 @@ Phần lớn app ghi chép chi tiêu dừng lại ở CRUD cộng trừ. Pumo t�
 
 ## Giao diện thực tế
 
-Ảnh chụp trực tiếp từ bản `origin/main` hiện tại (React 19, Vite 8, Tailwind CSS 4, chế độ Sandbox có dữ liệu mẫu tháng 11/2026).
-
-<table align="center">
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/ui-overview.png" alt="Pumo Tổng quan" width="100%" /><br />
-      <sub><strong>Tổng quan</strong> · Tài sản, phân bổ và thu chi cộng dồn trong kỳ</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/ui-wallets.png" alt="Pumo Ví và Giao dịch" width="100%" /><br />
-      <sub><strong>Ví &amp; Giao dịch</strong> · Ví nguồn, SePay OAuth 2.0 và đối soát</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/ui-planning.png" alt="Pumo Kế hoạch ngân sách" width="100%" /><br />
-      <sub><strong>Kế hoạch</strong> · Ngân sách theo ví mục đích và quỹ tiết kiệm</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/ui-pumi.png" alt="Trợ lý Pumi" width="100%" /><br />
-      <sub><strong>Trợ lý Pumi</strong> · Đề xuất giao dịch nháp, xác nhận mới ghi sổ</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/ui-recurring.png" alt="Pumo Lịch định kỳ" width="100%" /><br />
-      <sub><strong>Lịch định kỳ</strong> · Tính trước 7 ngày, xử lý từng kỳ hạn</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/ui-reports.png" alt="Pumo Báo cáo thu chi" width="100%" /><br />
-      <sub><strong>Báo cáo</strong> · Cơ cấu chi tiêu và so sánh giữa hai khoảng ngày</sub>
-    </td>
-  </tr>
-</table>
+![Pumo — Màn hình Tổng quan](docs/assets/ui-overview.png)
 
 ## Kiến trúc hệ thống
 
