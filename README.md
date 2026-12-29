@@ -6,6 +6,7 @@
     <code>.NET 10 Modular Monolith</code> · <code>React 19 PWA</code> · <code>Python 3.12 LangGraph</code> · <code>PostgreSQL 18</code>
   </p>
   <p>
+    <a href="https://about.pumo.uk">Landing Page</a> ·
     <a href="https://pumo.uk">Production</a> ·
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
     <a href="https://staging.pumo.uk">Staging</a> ·
@@ -149,7 +150,7 @@ dotnet run --project apps/Pumo.Api.csproj
 | Vòng lặp Agent (`8.5s`), tự sửa 1 lần & 15 tools allowlist                                  | [`PumiAgentLoop.cs`](apps/modules/Pumi/Pumi.Application/PumiAgentLoop.cs) · [`PumiToolbox.cs`](apps/modules/Pumi/Pumi.Application/PumiToolbox.cs)                     |
 | Python LangGraph, prompts & hợp đồng OpenAPI v1                                             | [`recognition.py`](apps/pumi-agent/src/pumi/graphs/recognition.py) · [`prompts.py`](apps/pumi-agent/src/pumi/prompts.py) · [`contracts/`](apps/pumi-agent/contracts/) |
 | Giao diện React 19, chat Pumi & SePay callback                                              | [`apps/web/src/features/pumi/`](apps/web/src/features/pumi/) · [`sepay-callback.html`](apps/web/public/sepay-callback.html)                                           |
-| Trang giới thiệu sản phẩm tĩnh (HTML + CSS thuần, sẵn sàng deploy `about.pumo.uk`)          | [`apps/landing/`](apps/landing/)                                                                                                                                      |
+| Trang giới thiệu sản phẩm tĩnh ([`about.pumo.uk`](https://about.pumo.uk), Cloudflare Pages) | [`apps/landing/`](apps/landing/)                                                                                                                                      |
 | Local Aspire orchestrator & Dockerfile gộp (`pumi-staging`)                                 | [`apphost.cs`](apphost.cs) · [`Dockerfile`](Dockerfile)                                                                                                               |
 | Workflows CI/CD, CodeQL, luật AI agents & tài liệu kỹ thuật                                 | [`.github/workflows/`](.github/workflows/) · [`AGENTS.md`](AGENTS.md) · [`docs/guides/`](docs/guides/README.md)                                                       |
 | Đề bài, 4 `.docx` template & 8 PDF khóa trước (lưu ngoài `main`)                            | [`archive/course-references`](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)                                                           |
