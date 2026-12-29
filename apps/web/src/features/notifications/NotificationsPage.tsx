@@ -172,7 +172,7 @@ export function NotificationsPage({
                 </span>
                 <div className="notice-copy">
                   <h2>
-                    {item.title}
+                    <span>{item.title}</span>
                     {item.read ? (
                       <span className="sr-only">Đã đọc</span>
                     ) : (

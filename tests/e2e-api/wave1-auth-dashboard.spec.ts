@@ -67,7 +67,9 @@ test.describe('Wave 1 — API Mode Auth & Dashboard', /** Groups Wave 1 browser 
     await resetMockAndClock(page, 'seeded');
     await signInViaUi(page, 'empty@example.com', 'PumoDemo!2026');
     await expect(page).toHaveURL(/#\/overview/);
-    await expect(page.getByText('Chưa có giao dịch nào.')).toBeVisible();
+    await expect(
+      page.getByText('Chưa có giao dịch trong khoảng ngày này.'),
+    ).toBeVisible();
 
     await setMockFaults({ revokeAllSessions: true });
     await page.reload();

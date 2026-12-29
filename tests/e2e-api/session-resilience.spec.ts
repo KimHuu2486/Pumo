@@ -44,7 +44,9 @@ test.describe('multi-tab session sync', /** Groups two-tab session tests that sh
     await secondTab.clock.install({ time: new Date(DEFAULT_FIXED_NOW) });
     await secondTab.goto('#/overview');
     await expect(secondTab).toHaveURL(/#\/overview/);
-    await expect(secondTab.getByText('Chưa có giao dịch nào.')).toHaveCount(0);
+    await expect(
+      secondTab.getByText('Chưa có giao dịch trong khoảng ngày này.'),
+    ).toHaveCount(0);
 
     await page.locator('.account-button').click();
     await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
@@ -62,7 +64,9 @@ test.describe('multi-tab session sync', /** Groups two-tab session tests that sh
     expect(newestToken).not.toBe('');
 
     // The old tab follows the new session instead of wiping it
-    await expect(secondTab.getByText('Chưa có giao dịch nào.')).toBeVisible();
+    await expect(
+      secondTab.getByText('Chưa có giao dịch trong khoảng ngày này.'),
+    ).toBeVisible();
     expect(
       await secondTab.evaluate(
         /** Reads the shared session token from the old tab. @returns Token string. */ () =>
@@ -74,7 +78,7 @@ test.describe('multi-tab session sync', /** Groups two-tab session tests that sh
 
 for (const [route, endpoint] of [
   ['account', '/api/v1/identity/sessions'],
-  ['notifications', '/api/v1/notifications/preferences'],
+  ['settings', '/api/v1/notifications/preferences'],
 ]) {
   test(`R2-WEB-08: a 401 in ${route} invalidates the active session`, /** Verifies page-specific 401 handling. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
     page,
