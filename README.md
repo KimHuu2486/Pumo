@@ -142,31 +142,7 @@ Vòng đời của khóa gắn trực tiếp với database transaction (`BEGIN 
 
 Một giao dịch ngân hàng không đồng nghĩa với một lần nhận webhook. Nhà cung cấp có thể gửi lặp, và nhiều request có thể đến gần như đồng thời. Chỉ kiểm tra _giao dịch đã tồn tại chưa_ trước khi ghi là chưa đủ nếu bước kiểm tra và bước ghi không nằm trong cùng phạm vi nguyên tử.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant SP as SePay
-    participant API as Pumo API
-    participant Lock as Advisory Lock
-    participant Dedup as Deduplicate
-    participant DB as PostgreSQL
-
-    SP->>API: Gửi webhook giao dịch
-    API->>DB: BEGIN
-    API->>Lock: Lấy khóa theo tài nguyên
-    Lock-->>API: Đã cấp khóa
-    API->>Dedup: Kiểm tra giao dịch trùng
-    alt Giao dịch đã tồn tại
-        Dedup-->>API: Đã xử lý
-        API->>DB: Kết thúc transaction
-    else Giao dịch mới
-        Dedup-->>API: Chưa xử lý
-        API->>DB: Ghi nhận và đối soát nguyên tử
-        API->>DB: COMMIT
-        Note over DB: Trạng thái Chờ phân loại
-    end
-    API-->>SP: Xác nhận xử lý
-```
+![Luồng xử lý SePay Webhook chống trùng lặp và đối soát nguyên tử](docs/assets/pumo-sepay-webhook.png)
 
 | Cơ chế                   | Trách nhiệm                                                                |
 | ------------------------ | -------------------------------------------------------------------------- |
@@ -180,38 +156,7 @@ Trạng thái **Chờ phân loại** tách biệt hai sự kiện nghiệp vụ:
 
 Pumi Agent được xem là thành phần **không có thẩm quyền quyết định trạng thái tài chính**. Quyền thực thi công cụ, đọc dữ liệu và kiểm chứng số liệu đều nằm ở backend C#.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as User
-    participant API as Pumo API
-    participant AI as Pumi Agent
-    participant T as Allowlisted Tools
-    participant V as Fact Verification
-
-    U->>API: Gửi yêu cầu
-    loop Tối đa 3 vòng trong 8,5 giây
-        API->>AI: Chuyển ngữ cảnh qua loopback
-        AI-->>API: Đề xuất gọi công cụ hoặc trả lời
-        opt Cần tra cứu dữ liệu
-            API->>T: Chạy công cụ trong 15 allowlist
-            T-->>API: Trả số liệu thật từ DB
-        end
-    end
-    API->>V: Đối chiếu con số với dữ liệu thật
-    opt Phát hiện sai lệch
-        API->>AI: Yêu cầu tự sửa đúng 1 lần
-        AI-->>API: Trả bản đã hiệu chỉnh
-        API->>V: Kiểm chứng lại
-    end
-    alt Cần thay đổi dữ liệu
-        API-->>U: Hiển thị Draft Card
-        U->>API: Bấm xác nhận
-        API->>API: Thực thi ghi sổ nguyên tử
-    else Chỉ tra cứu và tư vấn
-        API-->>U: Trả câu trả lời đã kiểm chứng
-    end
-```
+![Luồng xử lý Zero-Trust AI Agentic Loop với kiểm chứng số liệu và thẻ bản nháp](docs/assets/pumo-zero-trust-sequence.png)
 
 | Lớp kiểm soát          | Nguyên tắc                                                                |
 | ---------------------- | ------------------------------------------------------------------------- |
@@ -241,18 +186,7 @@ Pumo vận hành trên Azure Consumption với ngân sách tài nguyên **`0.25 
 
 ### 5.1. Mô hình quan hệ cốt lõi
 
-```mermaid
-erDiagram
-    Account ||--o{ SourceWallet : owns
-    Account ||--o{ PurposeWallet : manages
-    Account ||--o{ BudgetPeriod : defines
-    Account ||--o{ RecurringSchedule : schedules
-    Account ||--o{ SavingsGoal : sets
-    SourceWallet ||--o{ Transaction : records
-    PurposeWallet o|--o{ Transaction : classifies
-    BudgetPeriod o|--o{ Transaction : groups
-    RecurringSchedule o|--o{ Transaction : generates
-```
+![Mô hình dữ liệu cốt lõi và ranh giới hai loại ví của Pumo](docs/assets/pumo-data-model.png)
 
 _Sơ đồ lược bỏ khóa ngoại vật lý, bảng trung gian và thực thể phụ trợ để làm rõ quan hệ nghiệp vụ._
 
