@@ -1603,6 +1603,36 @@ public sealed class PumiUseCasesTests
         Assert.Equal(new DateOnly(2026, 11, 23), res.Answer.EndOnInclusive);
     }
 
+    [Fact]
+    public async Task Clarify_SanitizesAsciiReasonAndOmitsIrrelevantCandidates()
+    {
+        var h = new TestHarness();
+        h.Ledger.AddSourceWallet(UserA, "Tiền mặt", 1_000_000, "cash");
+        h.Ledger.AddPurposeWallet(UserA, "Ăn uống", true);
+
+        var fakeAi = new ContradictingAiStub
+        {
+            NextIntent = new PumiAiIntentResult("clarify", ClarifyReason: "User is asking about capabilities")
+        };
+        var assistant = new PumiAssistantService(
+            h.UnitOfWork, h.Drafts, h.DraftService, new LocalHeuristicTextRecognizer(), h.Ledger, h.Planning, h.Clock, fakeAi);
+
+        var english = await assistant.QueryAsync(UserA, Guid.NewGuid(), "bạn làm được gì", default);
+        Assert.Equal("clarify", english.Kind);
+        Assert.DoesNotContain("User is asking", english.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Pumi", english.Message, StringComparison.Ordinal);
+        Assert.Empty(english.Clarify!.CandidateWallets);
+        Assert.Empty(english.Clarify.CandidatePurposes);
+        Assert.Empty(english.Clarify.CandidateGoals);
+
+        const string vietnameseReason = "Bạn muốn mình hỗ trợ ghi giao dịch hay xem số dư?";
+        fakeAi.NextIntent = new PumiAiIntentResult("clarify", ClarifyReason: vietnameseReason);
+        var vietnamese = await assistant.QueryAsync(UserA, Guid.NewGuid(), "cần giúp đỡ", default);
+        Assert.Equal("clarify", vietnamese.Kind);
+        Assert.Equal(vietnameseReason, vietnamese.Message);
+        Assert.Empty(vietnamese.Clarify!.CandidateWallets);
+    }
+
     private sealed class CallbackReceiptRecognizer(
         Func<string, byte[], CancellationToken, Task<ReceiptRecognition>> callback) : IReceiptRecognizer
     {

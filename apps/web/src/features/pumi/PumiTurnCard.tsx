@@ -424,14 +424,20 @@ export function PumiTurnCard({
                         />
                       ),
                     )}
-                    {onOpenManual && (
-                      <button
-                        className="button-secondary"
-                        onClick={onOpenManual}
-                      >
-                        Nhập giao dịch thủ công
-                      </button>
-                    )}
+                    {onOpenManual &&
+                      (turn.kind === 'receipt' ||
+                        Boolean(
+                          turn.result.candidateWallets?.length ||
+                            turn.result.candidatePurposes?.length ||
+                            turn.result.candidateGoals?.length,
+                        )) && (
+                        <button
+                          className="button-secondary"
+                          onClick={onOpenManual}
+                        >
+                          Nhập giao dịch thủ công
+                        </button>
+                      )}
                   </>
                 )}
               </>

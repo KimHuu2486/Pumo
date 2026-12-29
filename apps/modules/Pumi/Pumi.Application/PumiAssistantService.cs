@@ -170,12 +170,13 @@ public sealed class PumiAssistantService(
                 _ => (
                     PumiInteractionKind.Clarify,
                     PumiMessageFormatter.BuildClarifyResponse(
-                        intent.ClarifyReason ??
-                        "Pumi chưa xác định rõ yêu cầu. Bạn có thể mô tả giao dịch thu/chi (kèm số tiền), hỏi số dư ví, thống kê thu chi, so sánh hai kỳ hoặc xin gợi ý ngân sách.",
+                        PumiMessageFormatter.SanitizeClarifyReason(
+                            intent.ClarifyReason,
+                            "Mình là Pumi — trợ lý tài chính của Pumo. Bạn có thể nhắn để ghi nhanh giao dịch thu/chi (kèm số tiền), quét hóa đơn, hỏi số dư ví, xem tổng thu chi, so sánh hai khoảng thời gian hoặc xin gợi ý ngân sách."),
                         missingFields: [],
-                        activeSources.Where(w => w.Provider is null).Select(PumiMessageFormatter.ToSourceOption).ToArray(),
-                        activePurposes.Select(PumiMessageFormatter.ToPurposeOption).ToArray(),
-                        activeGoals.Select(PumiMessageFormatter.ToGoalOption).ToArray()))
+                        [],
+                        [],
+                        []))
             };
 
             var narration = agentFailed ? null : await NarrateAsync(response, gateCt);

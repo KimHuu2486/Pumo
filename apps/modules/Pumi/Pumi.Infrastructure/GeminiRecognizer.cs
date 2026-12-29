@@ -93,7 +93,10 @@ internal sealed class GeminiRecognizer(HttpClient http, ILogger<GeminiRecognizer
                             "'budget' (budget allocation/adjustment suggestion), or 'clarify' (ambiguous/out-of-scope). " +
                             "If userText describes an internal transfer between two of the user's own wallets, return intent='clarify'. " +
                             "Extract only fields explicitly present in userText. Dates must be YYYY-MM-DD using today as reference. " +
-                            "Never invent amounts, wallets, or dates."
+                            "Never invent amounts, wallets, or dates. " +
+                            "When intent='clarify', write clarifyReason in natural Vietnamese directly addressing the user " +
+                            "(if they greet or ask what you can do, briefly explain what Pumi can help with in Vietnamese; " +
+                            "never write English meta-descriptions such as 'User is asking...')."
                     }
                 }
             },
