@@ -95,7 +95,7 @@ jobs:
       - name: Capture active Azure Container App image for rollback
         id: prev
         env:
-          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my' }}
+          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my-std' }}
           ACA_RG: ${{ vars.PROD_RESOURCE_GROUP || 'rg-pumo-prod' }}
         run: |
           PREV_IMAGE=$(az containerapp show \
@@ -106,9 +106,9 @@ jobs:
           echo "previous_image=${PREV_IMAGE}" >> "$GITHUB_OUTPUT"
           echo "Captured previous ACA image: ${PREV_IMAGE:-<none>}"
 
-      - name: Update Azure Container App (pumo-api-my)
+      - name: Update Azure Container App
         env:
-          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my' }}
+          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my-std' }}
           ACA_RG: ${{ vars.PROD_RESOURCE_GROUP || 'rg-pumo-prod' }}
           TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
         run: |
@@ -119,7 +119,7 @@ jobs:
 
       - name: Smoke check API readiness (/health/ready)
         env:
-          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://api.pumo.uk' }}
           TARGET_SHA: ${{ github.sha }}
         run: |
           READY_URL="${PROD_API_BASE_URL%/}/health/ready"
@@ -140,7 +140,7 @@ jobs:
       - name: Rollback Azure Container App on failed deployment or smoke check
         if: failure() && steps.prev.outputs.previous_image != ''
         env:
-          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my' }}
+          ACA_NAME: ${{ vars.PROD_CONTAINER_APP_NAME || 'pumo-api-my-std' }}
           ACA_RG: ${{ vars.PROD_RESOURCE_GROUP || 'rg-pumo-prod' }}
           PREV_IMAGE: ${{ steps.prev.outputs.previous_image }}
           TARGET_IMAGE: ${{ steps.meta.outputs.image }}:${{ github.sha }}
@@ -209,12 +209,12 @@ jobs:
         env:
           VITE_PUMO_API_MODE: 'true'
           VITE_BASE_PATH: '/'
-          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
+          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://api.pumo.uk' }}
         run: pnpm --filter @pumo/web build
 
       - name: Verify the Web CSP allows the API origin
         env:
-          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io' }}
+          VITE_PUMO_API_BASE_URL: ${{ vars.PROD_API_BASE_URL || 'https://api.pumo.uk' }}
         run: |
           python3 - <<'PY'
           import json, os, re, sys
