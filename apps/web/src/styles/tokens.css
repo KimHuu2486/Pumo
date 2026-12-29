@@ -48,7 +48,7 @@
 
   /* Chart Series Tokens (Spec 5.1) */
   --chart-series-income: #12884f;
-  --chart-series-expense: #3c4a42;
+  --chart-series-expense: #c2590a;
 
   /* Radius Scale (Spec 5.2) */
   --radius-chip: 6px;
@@ -194,7 +194,7 @@ html[data-theme='dark'] {
 
   /* Chart Series Tokens (Spec 5.1 Dark) */
   --chart-series-income: #1faa62;
-  --chart-series-expense: #c4d1c9;
+  --chart-series-expense: #f59e0b;
 
   --shadow-float: 0 14px 36px rgb(0 0 0 / 0.48), 0 2px 8px rgb(0 0 0 / 0.28);
   --shadow-modal: 0 24px 56px rgb(0 0 0 / 0.58), 0 4px 14px rgb(0 0 0 / 0.34);
