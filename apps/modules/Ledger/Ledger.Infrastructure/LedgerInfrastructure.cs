@@ -433,7 +433,8 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
         long? minAmountVnd,
         long? maxAmountVnd,
         int limit,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool? isClassified = null)
     {
         var query = db.Entries.AsNoTracking()
             .Where(x => x.UserId == userId && x.TransferId == null && x.OccurredAt >= fromUtc && x.OccurredAt < untilUtc);
@@ -443,6 +444,8 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
             query = query.Where(x => x.PurposeWalletId == purposeWalletId.Value);
         if (isExpense.HasValue)
             query = query.Where(x => x.IsExpense == isExpense.Value);
+        if (isClassified.HasValue)
+            query = query.Where(x => x.IsClassified == isClassified.Value);
         if (minAmountVnd.HasValue)
             query = query.Where(x => x.AmountVnd >= minAmountVnd.Value);
         if (maxAmountVnd.HasValue)

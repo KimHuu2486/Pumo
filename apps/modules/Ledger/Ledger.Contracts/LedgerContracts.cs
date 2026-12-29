@@ -134,7 +134,8 @@ public interface ILedgerQueryFacade
         long? minAmountVnd = null,
         long? maxAmountVnd = null,
         int limit = 20,
-        CancellationToken ct = default) => Task.FromResult<IReadOnlyList<EntrySummary>>([]);
+        CancellationToken ct = default,
+        bool? isClassified = null) => Task.FromResult<IReadOnlyList<EntrySummary>>([]);
 }
 
 /// <summary>Write facade exposing atomic Ledger entry mutations to cross-module application workflows.</summary>

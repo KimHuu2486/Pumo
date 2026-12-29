@@ -137,7 +137,8 @@ public interface ILedgerStore
         long? minAmountVnd,
         long? maxAmountVnd,
         int limit,
-        CancellationToken ct) => Task.FromResult<List<EntrySummary>>([]);
+        CancellationToken ct,
+        bool? isClassified = null) => Task.FromResult<List<EntrySummary>>([]);
     /// <summary>Aggregates non-transfer entries by Vietnam day, wallet and classification.</summary>
     Task<List<DailySpending>> AggregateDailyAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct);
 

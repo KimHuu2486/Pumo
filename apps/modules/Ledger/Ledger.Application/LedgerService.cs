@@ -114,14 +114,15 @@ public sealed class LedgerService(
         long? minAmountVnd = null,
         long? maxAmountVnd = null,
         int limit = 20,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool? isClassified = null)
     {
         ReportRangeValidator.ValidateAndThrow(new ReportRangeInput(startOn, endOnExclusive));
         var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
         var trimmed = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
         return await store.SearchEntriesAsync(
             userId, fromUtc, untilUtc, trimmed, sourceWalletId, purposeWalletId,
-            isExpense, minAmountVnd, maxAmountVnd, Math.Clamp(limit, 1, 20), ct);
+            isExpense, minAmountVnd, maxAmountVnd, Math.Clamp(limit, 1, 20), ct, isClassified);
     }
 
     /// <summary>Lists the user's ledger entries with bounded pagination.</summary>
