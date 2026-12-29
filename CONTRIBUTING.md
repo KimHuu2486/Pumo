@@ -32,4 +32,4 @@
 ## Sử dụng AI
 
 - Khai báo trung thực AI hỗ trợ phân tích, thiết kế, code, test và tài liệu trong AI Log cá nhân tại `docs/ai-logs/`.
-- Mỗi thành viên chịu trách nhiệm hiểu, giải thích, kiểm chứng và hiệu chỉnh sản phẩm của mình. Giữ nguyên nguồn trong `references/`. Không tự điền Git identity hoặc tỷ lệ đóng góp cho thành viên khác.
+- Mỗi thành viên chịu trách nhiệm hiểu, giải thích, kiểm chứng và hiệu chỉnh sản phẩm của mình. Giữ nguyên tài liệu nguồn trên nhánh `archive/course-references`. Không tự điền Git identity hoặc tỷ lệ đóng góp cho thành viên khác.
