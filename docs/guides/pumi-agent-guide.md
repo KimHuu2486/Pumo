@@ -72,6 +72,12 @@ Không công cụ nào nhận `user_id`/`owner_id` từ mô hình; danh tính ch
 | `Pumi__Planning`                                           | `false`  | Bật `plan_spending` đề xuất bảng ngân sách để người dùng tự lưu    |
 | `Pumi__Streak`                                             | `false`  | Bật `get_streak` theo dõi chuỗi ngày ghi chép                      |
 
+## Triển khai Staging và Production
+
+Cả **Staging** (Render `pumo-api-staging`, `https://api-staging.pumo.uk`) lẫn **Production** (Azure Container Apps Consumption `pumo-api-my-std`, `https://api.pumo.uk`, từ `v1.4.0`) đều dùng mục tiêu Docker `target: pumi-staging` (`pumi.combined`) chạy `.NET 10` và loopback Python Agent trong cùng một container (`0.5Gi` RAM), với đầy đủ 7 cờ Pumi bật (`Loop`, `Narrate`, `Forecast`, `ForecastNotices`, `Planning`, `Streak`, `Visuals`).
+
+Nếu cần quay về adapter `.NET` trực tiếp mà không đổi image, đặt `PUMI_COLOCATED=false` trên dịch vụ rồi khởi động lại.
+
 ## Tài liệu liên quan
 
 - [Hợp đồng nội bộ Pumi Agent v1](pumi-agent-contract.md)

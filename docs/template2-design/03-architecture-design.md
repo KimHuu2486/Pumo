@@ -2,7 +2,7 @@
 
 ## Sơ đồ kiến trúc
 
-Pumo gồm ứng dụng Web, API nghiệp vụ, các thư viện dùng chung và cơ sở dữ liệu PostgreSQL. Nhánh Web dùng chung mã React cho trình duyệt, PWA và ứng dụng di động đóng gói bằng Capacitor. Dưới nhánh API, mỗi module nghiệp vụ quản lý một schema cùng tên trong cơ sở dữ liệu `pumo`.
+Pumo gồm ứng dụng Web, API nghiệp vụ, dịch vụ Pumi Agent, các thư viện dùng chung và cơ sở dữ liệu PostgreSQL. Nhánh Web dùng chung mã React cho Web Desktop và Web Mobile (PWA). Dưới nhánh API, mỗi module nghiệp vụ quản lý một schema cùng tên trong cơ sở dữ liệu `pumo`.
 
 ![Cây phân rã Pumo theo chiều dọc từ hệ thống đến thành phần và schema](assets/vn-38-decomposition.png)
 
@@ -18,9 +18,9 @@ Pumo sử dụng mô hình Client-Server. Hệ thống gồm 3 tầng chính:
 - Tầng server: `Pumo.Api` xác thực yêu cầu, xử lý nghiệp vụ của 5 Epic và điều phối dịch vụ bên ngoài.
 - Tầng cơ sở dữ liệu: PostgreSQL lưu tài khoản, ví, giao dịch, ngân sách, lịch định kỳ, thông báo và bản nháp Pumi.
 
-Ứng dụng Web (React, Vite) và ứng dụng di động đóng gói bằng Capacitor là phía client. Cả hai gọi chung một API `Pumo.Api` qua HTTPS với tiền tố `/api/v1/*` và gửi kèm JWT. Phía server giữ toàn bộ quy định nghiệp vụ, kiểm tra quyền sở hữu dữ liệu theo người dùng và là nơi duy nhất đọc ghi PostgreSQL.
+Ứng dụng Web/PWA (React, Vite) là phía client, gọi API `Pumo.Api` qua HTTPS với tiền tố `/api/v1/*` sử dụng cookie phiên `HttpOnly` giới hạn đúng host (hoặc JWT Bearer cho client tích hợp và kiểm thử). Phía server giữ toàn bộ quy định nghiệp vụ, kiểm tra quyền sở hữu dữ liệu theo người dùng và là nơi duy nhất đọc ghi PostgreSQL.
 
-Nhóm chọn mô hình này vì số dư ví và lịch sử giao dịch phải nhất quán trên mọi thiết bị của cùng một người dùng. Khi quy định như "số dư ví nguồn không âm" hay "không sửa số tiền trên ví liên kết" nằm ở server, client không thể vượt qua dù gọi API trực tiếp. Client chỉ lo hiển thị và nhập liệu nên một mã React dùng được cho trình duyệt, PWA và di động.
+Nhóm chọn mô hình này vì số dư ví và lịch sử giao dịch phải nhất quán trên mọi thiết bị của cùng một người dùng. Khi quy định như "số dư ví nguồn không âm" hay "không sửa số tiền trên ví liên kết" nằm ở server, client không thể vượt qua dù gọi API trực tiếp. Client chỉ lo hiển thị và nhập liệu nên một mã React dùng được cho cả Web Desktop lẫn Web Mobile (PWA).
 
 Toàn bộ mã nằm trong một repository: `apps/web` cho giao diện, `apps/modules/*` và `apps/building-blocks/*` cho backend, `apps/xepay` cho ngân hàng mô phỏng phát triển, `Dockerfile` cho triển khai API trên cloud, `tests/` cho kiểm thử và `docs/` cho báo cáo. Phần TypeScript quản lý bằng pnpm workspace, phần .NET gom trong `Pumo.slnx`, còn `apphost.cs` (.NET Aspire) khởi động cùng lúc PostgreSQL, API, XePay và Web ở môi trường cục bộ.
 
@@ -28,7 +28,7 @@ Với nhóm bốn người, một repository giúp một thay đổi hợp đồ
 
 ### Tầng Client
 
-Tầng client cung cấp giao diện để người dùng và kiểm duyệt viên tương tác với Pumo. Một mã React (Vite, TypeScript) chạy trên trình duyệt, cài như PWA và đóng gói thành ứng dụng Android, iOS bằng Capacitor. Tầng client gồm các thành phần chính:
+Tầng client cung cấp giao diện để người dùng và kiểm duyệt viên tương tác với Pumo. Một mã React (Vite, TypeScript) chạy trên trình duyệt máy tính và cài như PWA trên di động. Tầng client gồm các thành phần chính:
 
 1. Giao diện theo tính năng: mỗi nhóm màn hình nằm trong `src/features`, gồm tài khoản và xác thực (kèm quản lý thiết bị đang đăng nhập), ví và giao dịch, ngân sách và thống kê, định kỳ và thông báo, trợ lý Pumi, Mod Portal. Trang nhận kết quả ủy quyền SePay OAuth (`sepay-callback.html` và `sepay-callback.js`) tách kịch bản ra tệp riêng để tuân thủ chặt chẽ CSP `script-src 'self'` và chuyển kết quả về tab chính qua `BroadcastChannel` kết hợp đối chiếu `localStorage`.
 2. WorkspaceProvider và WorkspaceGateway: lớp trung gian theo kiểu cổng và bộ chuyển đổi. `HttpWorkspaceGateway` gọi API thật, tự kiểm tra sức khỏe đăng ký webhook SePay khi khởi động phiên và gom dữ liệu từ các module Ledger, Planning, Recurring, Notifications thành một trạng thái chung cho giao diện; `LocalSandboxGateway` chạy dữ liệu mẫu ngay trên trình duyệt khi chưa bật server.
@@ -40,7 +40,7 @@ Tầng server là `Pumo.Api`, chạy .NET 10 với ASP.NET Core Minimal APIs. M�
 
 - Bảo mật truyền tải & giới hạn tần suất: `UseForwardedHeaders` (`ForwardLimit = 2`) đọc đúng IP/HTTPS thật qua mạng nội bộ container và dải IP Cloudflare chính thức (cho phép bổ sung hoặc thay thế qua `Security:KnownProxyNetworks` / `Security:ReplaceDefaultProxyNetworks`); middleware gắn bộ header phòng thủ OWASP (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` trên Production HTTPS, đồng bộ cùng `_headers` CSP trên Cloudflare Pages). `RateLimiter` xoay vòng bộ nhớ bucket mỗi phút (gom tiền tố IPv6 `/64`) gồm policy `"auth"` trên 7 endpoint xác thực và đổi mật khẩu (mặc định 10 lượt/phút trên Production) và policy `"pumi-ai"` theo người dùng/IP cho các endpoint AI/OCR của Pumi (mặc định 12 lượt/phút trên Production), trả về HTTP 429 `ProblemDetails`. Trên Production, khi bật SePay, hệ thống bắt buộc tách riêng `SePay:TokenEncryptionKey` khác `SePay:ClientSecret` (fail-fast khi khởi động).
 - Xử lý ngoại lệ: dữ liệu thân yêu cầu sai cú pháp JSON hoặc vượt giới hạn kích thước trả về HTTP 400/413 `ProblemDetails`; lỗi kiểm tra dữ liệu (gồm chặn ký tự điều khiển `NUL`) và vi phạm quy định nghiệp vụ trả về HTTP 422 kèm thông báo tiếng Việt; lỗi dịch vụ bên ngoài tạm thời không khả dụng hoặc quá thời gian (như Brevo Email, Google OAuth, SePay, Gemini) trả về HTTP 502/503; kết nối do client đóng sớm ghi nhận HTTP 499; các lỗi hệ thống khác trả về HTTP 500.
-- CORS: chỉ cho phép các nguồn hợp lệ được cấu hình qua `Cors:AllowedOrigins` (Azure Static Web Apps, Cloudflare Pages, ứng dụng di động Capacitor và môi trường dev cục bộ).
+- CORS: chỉ cho phép các nguồn hợp lệ được cấu hình qua `Cors:AllowedOrigins` (Azure Static Web Apps cho production, Cloudflare Pages cho staging và môi trường dev cục bộ).
 - Xác thực & quản lý phiên: `IdentityAuthentication` kiểm tra JWT và đối chiếu phiên trong bảng `identity.sessions` còn hiệu lực, đúng vai trò User hoặc Mod; hỗ trợ khóa tạm 15 phút sau 5 lần nhập sai mật khẩu đối với User (miễn trừ khóa DoS cho Mod), đếm riêng cho thiết bị đã biết để người lạ không làm khóa chủ tài khoản, kiểm tra mật khẩu constant-time chống dò tài khoản, nhận diện thiết bị cross-origin qua `X-Pumo-Device` băm theo từng tài khoản, ghi nhận nhãn thiết bị (`DeviceLabel`) cùng thời điểm đăng nhập và cung cấp các endpoint liệt kê, thu hồi từng thiết bị hoặc toàn bộ các thiết bị khác (`/api/v1/identity/sessions`).
 
 `Pumo.Api` chạy trong một tiến trình nhưng chia thành sáu module theo nghiệp vụ: Identity, Ledger, Planning, Recurring, Notifications và Pumi. Mỗi module có năm project theo thứ tự phụ thuộc từ ngoài vào trong:
@@ -104,16 +104,16 @@ Mỗi module quản lý bộ migration riêng bằng EF Core theo từng schema 
 
 ### Công nghệ sử dụng
 
-| Thành phần            | Công nghệ                                                                                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Giao diện             | React 19, TypeScript, Vite 8, Tailwind CSS 4; triển khai Web/PWA (Desktop & Mobile) trên Cloudflare Pages (`pumo.uk`, `staging.pumo.uk`).                                                                           |
-| API nghiệp vụ         | .NET 10, ASP.NET Core Minimal APIs, FluentValidation, OpenAPI & Scalar; đóng gói Docker triển khai Production trên Azure Container Apps Consumption (`api.pumo.uk`) và Staging trên Render (`api-staging.pumo.uk`). |
-| Dịch vụ Pumi Agent    | Python 3.12, FastAPI, LangGraph, Pydantic v2 (`apps/pumi-agent`); giao tiếp nội bộ qua hợp đồng HTTP v1 có phiên bản, xác thực `PUMI_SERVICE_TOKEN` và giới hạn deadline tuyệt đối.                                 |
-| Truy cập dữ liệu      | Entity Framework Core với Npgsql; mỗi module một `DbContext` và bộ migration riêng theo schema.                                                                                                                     |
-| Cơ sở dữ liệu         | PostgreSQL 18 (cục bộ & Supabase cloud), cơ sở dữ liệu `pumo` chia 6 schema (23 bảng) theo module.                                                                                                                  |
-| Xác thực & Bảo mật    | JWT Bearer (claim `sub`, `sid`), Google OAuth 2.0 (`Google.Apis.Auth`), mã hóa token ngân hàng bằng AES-256-GCM.                                                                                                    |
-| Dịch vụ bên ngoài     | SePay Open Banking (OAuth 2.0 đa người dùng & Webhook Apikey riêng); Brevo Transactional Email API (HTTPS 443); Google Gemini API (văn bản & OCR hóa đơn); XePay (giả lập dev qua HMAC-SHA256).                     |
-| Điều phối và kiểm thử | .NET Aspire điều phối cục bộ; xUnit cho kiểm thử tích hợp & kiểm thử kiến trúc (`ArchitectureFitnessTests`).                                                                                                        |
+| Thành phần            | Công nghệ                                                                                                                                                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Giao diện             | React 19, TypeScript, Vite 8, Tailwind CSS 4; Web/PWA (Desktop & Mobile). Production trên Azure Static Web Apps (`pumo.uk`, `mod.pumo.uk`); Staging trên Cloudflare Pages (`staging.pumo.uk`, `mod.staging.pumo.uk`).             |
+| API nghiệp vụ         | .NET 10, ASP.NET Core Minimal APIs, FluentValidation, OpenAPI & Scalar; đóng gói Docker chung loopback Pumi Agent. Production trên Azure Container Apps Consumption (`api.pumo.uk`); Staging trên Render (`api-staging.pumo.uk`). |
+| Dịch vụ Pumi Agent    | Python 3.12, FastAPI, LangGraph, Pydantic v2 (`apps/pumi-agent`); giao tiếp nội bộ qua hợp đồng HTTP v1 có phiên bản, xác thực `PUMI_SERVICE_TOKEN` và giới hạn deadline tuyệt đối.                                               |
+| Truy cập dữ liệu      | Entity Framework Core với Npgsql; mỗi module một `DbContext` và bộ migration riêng theo schema.                                                                                                                                   |
+| Cơ sở dữ liệu         | PostgreSQL 18 (cục bộ & Supabase cloud), cơ sở dữ liệu `pumo` chia 6 schema (23 bảng) theo module.                                                                                                                                |
+| Xác thực & Bảo mật    | JWT Bearer (claim `sub`, `sid`), Google OAuth 2.0 (`Google.Apis.Auth`), mã hóa token ngân hàng bằng AES-256-GCM.                                                                                                                  |
+| Dịch vụ bên ngoài     | SePay Open Banking (OAuth 2.0 đa người dùng & Webhook Apikey riêng); Brevo Transactional Email API (HTTPS 443); Google Gemini API (văn bản & OCR hóa đơn); XePay (giả lập dev qua HMAC-SHA256).                                   |
+| Điều phối và kiểm thử | .NET Aspire điều phối cục bộ; xUnit cho kiểm thử tích hợp & kiểm thử kiến trúc (`ArchitectureFitnessTests`).                                                                                                                      |
 
 ### Mô hình C4
 
@@ -125,7 +125,7 @@ Người dùng quản lý tài chính cá nhân và duyệt các giao dịch do 
 
 #### Các khối triển khai (Container)
 
-Web/PWA (triển khai trên Cloudflare Pages) và ứng dụng di động (Capacitor) gọi cùng một API `Pumo.Api` (đóng gói Docker `.NET 10` triển khai trên Render) qua HTTPS/JSON kèm JWT Bearer. API xử lý nghiệp vụ, mã hóa token ngân hàng bằng AES-256-GCM, chạy các tác vụ nền và đọc ghi PostgreSQL 18 (Supabase). API tích hợp Google OAuth 2.0 cho đăng nhập, Google Gemini API để nhận diện câu nhập và OCR ảnh hóa đơn, SePay Open Banking cho đồng bộ tài khoản ngân hàng đa người dùng và Brevo Transactional Email API qua HTTPS cổng 443 để gửi mã OTP và email thông báo (tránh bị chặn cổng SMTP 25/465/587 trên hạ tầng PaaS).
+Web/PWA (Production trên Azure Static Web Apps, Staging trên Cloudflare Pages) gọi `Pumo.Api` đóng gói Docker chung `.NET 10` và loopback Python Pumi Agent (Production trên Azure Container Apps Consumption tại `api.pumo.uk`, Staging trên Render tại `api-staging.pumo.uk`) qua HTTPS/JSON dùng cookie phiên `HttpOnly` giới hạn theo host hoặc JWT Bearer. API xử lý nghiệp vụ, mã hóa token ngân hàng bằng AES-256-GCM, chạy các tác vụ nền và đọc ghi PostgreSQL 18 (Supabase). API tích hợp Google OAuth 2.0 cho đăng nhập, Google Gemini API để nhận diện câu nhập và OCR ảnh hóa đơn, SePay Open Banking cho đồng bộ tài khoản ngân hàng đa người dùng và Brevo Transactional Email API qua HTTPS cổng 443 để gửi mã OTP và email thông báo từ `noreply@pumo.uk` (tránh bị chặn cổng SMTP 25/465/587 trên hạ tầng PaaS).
 
 ![C4 Container của Pumo với hai ứng dụng khách, API, PostgreSQL và các kết nối ngoài](assets/vn-38-c4-container.png)
 

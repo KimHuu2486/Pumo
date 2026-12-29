@@ -62,7 +62,7 @@ Các yêu cầu phi chức năng quy định mức độ bảo mật, hiệu nă
   - Ứng dụng được đóng gói, cài đặt bằng Docker hoặc Docker Compose trên Linux Server hoặc môi trường Cloud.
   - Mã nguồn và tài liệu được quản lý bằng Git/GitHub.
   - Backend nghiệp vụ chạy trên ASP.NET Core .NET 10, sử dụng EF Core/Npgsql với PostgreSQL 18. Module Pumi có thể ủy quyền nhận diện văn bản, hóa đơn và điều phối bước Agentic cho dịch vụ Python FastAPI + LangGraph (`apps/pumi-agent`) qua hợp đồng HTTP nội bộ có phiên bản. Pumo API quản lý truy cập, tính toán tài chính, hạn mức, nháp, kiểm duyệt con số và giao dịch. Bộ phân tích cục bộ tiếp tục hỗ trợ văn bản khi không cấu hình dịch vụ AI.
-  - Ứng dụng người dùng tập trung vào Web Desktop và Web Mobile (PWA) triển khai trên Cloudflare Pages; API production triển khai trên Azure Container Apps Consumption (`api.pumo.uk`) và môi trường staging chạy trên Render (`api-staging.pumo.uk`).
+  - Ứng dụng người dùng tập trung vào Web Desktop và Web Mobile (PWA). Production triển khai Web trên Azure Static Web Apps (`pumo.uk`, `mod.pumo.uk`) và API kèm loopback Pumi Agent trên Azure Container Apps Consumption (`api.pumo.uk`); môi trường staging triển khai Web trên Cloudflare Pages (`staging.pumo.uk`, `mod.staging.pumo.uk`) và API trên Render (`api-staging.pumo.uk`).
 
 - **NFR-07 — Hạn mức sử dụng (Usage limits)**
   - Mỗi người dùng có tối đa 20 ví nguồn, tính cả ví đang sử dụng và ví đang lưu trữ chờ xóa hẳn.
