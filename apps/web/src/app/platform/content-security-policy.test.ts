@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
 const stagingApi = 'https://pumo-api-staging.onrender.com';
-const productionApi =
+const productionApi = 'https://api.pumo.uk';
+const fallbackApi =
   'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io';
 
 /** Read a deployment file from the web public directory. @param name File name. @returns File contents. */
@@ -23,16 +24,18 @@ test('web policies restrict connections and images and differ only by API origin
     readPublicFile('staticwebapp.config.json'),
   ).globalHeaders['Content-Security-Policy'];
 
-  for (const [policy, api] of [
-    [staging, stagingApi],
-    [production, productionApi],
+  for (const [policy, origins] of [
+    [staging, [stagingApi]],
+    [production, [productionApi, fallbackApi]],
   ] as const) {
     expect(
       policy.match(/(?:^|;)\s*connect-src\s+([^;]+)/)?.[1]?.split(/\s+/),
-    ).toEqual(["'self'", api, 'https://accounts.google.com/gsi/']);
+    ).toEqual(["'self'", ...origins, 'https://accounts.google.com/gsi/']);
     expect(
       policy.match(/(?:^|;)\s*img-src\s+([^;]+)/)?.[1]?.split(/\s+/),
     ).toEqual(["'self'", 'data:', 'blob:']);
   }
-  expect(staging.replace(stagingApi, productionApi)).toBe(production);
+  expect(
+    staging.replace(stagingApi, [productionApi, fallbackApi].join(' ')),
+  ).toBe(production);
 });
