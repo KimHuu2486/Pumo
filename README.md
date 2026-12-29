@@ -1,22 +1,60 @@
-# Pumo · Trợ lý Pumi
+<div align="center">
+  <img src="apps/web/public/icons/icon-192.png" alt="Pumo logo" width="68" height="68" />
+  <h1>Pumo · Trợ lý tài chính Pumi</h1>
+  <p>
+    <strong>Nền tảng quản lý tài chính cá nhân đa người dùng kết hợp Agentic AI</strong><br />
+    .NET 10 Modular Monolith · React 19 / PWA · Python 3.12 FastAPI + LangGraph · PostgreSQL 18
+  </p>
+  <p>
+    <a href="https://pumo.uk">Production</a> ·
+    <a href="https://mod.pumo.uk">Mod Portal</a> ·
+    <a href="https://staging.pumo.uk">Staging</a> ·
+    <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
+    <a href="docs/guides/README.md">Tài liệu kỹ thuật</a>
+  </p>
+  <p>
+    <a href="https://github.com/KimHuu2486/Pumo/actions/workflows/ci.yml"><img src="https://github.com/KimHuu2486/Pumo/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/KimHuu2486/Pumo/actions/workflows/pumi-agent.yml"><img src="https://github.com/KimHuu2486/Pumo/actions/workflows/pumi-agent.yml/badge.svg" alt="Pumi Agent CI" /></a>
+    <a href="https://github.com/KimHuu2486/Pumo/actions/workflows/codeql.yml"><img src="https://github.com/KimHuu2486/Pumo/actions/workflows/codeql.yml/badge.svg" alt="CodeQL SAST" /></a>
+    <a href="https://github.com/KimHuu2486/Pumo/actions/workflows/docs-check.yml"><img src="https://github.com/KimHuu2486/Pumo/actions/workflows/docs-check.yml/badge.svg" alt="Docs Check" /></a>
+    <a href="https://github.com/KimHuu2486/Pumo/releases/latest"><img src="https://img.shields.io/github/v/release/KimHuu2486/Pumo?label=release&color=10b981" alt="Latest Release" /></a>
+  </p>
+  <p>
+    <sub>Đồ án Nhập môn Công nghệ Phần mềm · CNTN2024 · Nhóm 1 (<a href="project.config.json">project.config.json</a>)</sub>
+  </p>
+</div>
 
-Dự án Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 1. Định danh và danh sách thành viên được quản lý tại [project.config.json](project.config.json).
+---
 
-Hệ thống gồm **API `.NET 10` Modular Monolith** (6 module: `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`), **ứng dụng Web/PWA** (`apps/web` — React 19, TypeScript, Vite 8, Tailwind CSS 4) và **dịch vụ Pumi Agent** (`apps/pumi-agent` — Python 3.12, FastAPI, LangGraph) chia sẻ hợp đồng API nội bộ tại `apps/pumi-agent/contracts/`. Cả môi trường staging và production đều chạy bản API gộp loopback Python Agent (`target: pumi-staging`).
+## Tính năng cốt lõi
 
-| Đường dẫn                | Vai trò                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------- |
-| `AGENTS.md`              | Chuẩn làm việc chung cho mọi AI agent (Codex, Antigravity, Copilot, CodeRabbit) |
-| `apps/web/`              | Giao diện React/PWA (Web Desktop & Web Mobile)                                  |
-| `apps/Program.cs`        | Điểm khởi chạy và đăng ký API                                                   |
-| `apps/modules/`          | 6 module `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi` |
-| `apps/pumi-agent/`       | Dịch vụ Python FastAPI/LangGraph & hợp đồng API v1 (`contracts/`) của Pumi      |
-| `docs/`                  | Báo cáo, AI Log, handbook, kiến trúc, hướng dẫn Pumi và traceability            |
-| `scripts/`               | Công cụ kiểm tra, xuất báo cáo và đóng gói                                      |
-| `tests/`                 | Kiểm thử API .NET, Playwright E2E và fixture                                    |
-| `.github/`               | CI, deploy staging/prod, Issue và PR templates                                  |
-| `references/`            | Nguồn đối chiếu cần bảo toàn                                                    |
-| `build/`, `submissions/` | Output sinh ra, không phải nội dung nguồn                                       |
+| Nhóm tính năng             | Mô tả ngắn                                                                                                                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Quản lý tài chính**      | 6 module độc lập: `Identity` (JWT, OTP Brevo, Google OAuth, Mod Portal), `Ledger` (ví, giao dịch), `Planning` (ngân sách, mục tiêu), `Recurring` (lịch định kỳ & nhắc nhở), `Notifications` và `Pumi`.                |
+| **Trợ lý Agentic AI Pumi** | Vòng lặp `LangGraph` loopback trong cùng container với **15 tool đọc/đề xuất** (`PumiToolbox`), OCR hóa đơn qua Gemini Vision, diễn đạt tiếng Việt dựa trên số liệu thật (không tự ghi dữ liệu khi chưa có xác nhận). |
+| **Đồng bộ ngân hàng thật** | Kết nối SePay OAuth 2.0 đa người dùng, tự động đăng ký webhook biến động số dư riêng theo từng tài khoản (`/api/v1/sepay/webhook/{userId}`).                                                                          |
+| **Bảo mật & Quan sát**     | Cookie `HttpOnly` tách biệt User/Mod (`__Host-pumo-*`), rate-limiting per-IP, `CodeQL SAST` 3 ngôn ngữ (C#/TS/Python), Dependabot hàng ngày và **Better Stack OpenTelemetry**.                                        |
+
+## Kiến trúc hệ thống & Pumi Agentic AI
+
+Cả **Staging** và **Production** đều chạy image gộp (`target: pumi-staging`) gồm API `.NET 10` + dịch vụ loopback `Python 3.12 FastAPI/LangGraph` trong cùng container, chia sẻ hợp đồng OpenAPI v1 tại [`apps/pumi-agent/contracts/`](apps/pumi-agent/contracts/). Có thể tắt nhanh chế độ gộp bằng `PUMI_COLOCATED=false`.
+
+![Pumo System and Agentic AI Architecture Blueprint](docs/assets/pumo-architecture.png)
+
+- **Biên mạng `(U1)–(U4)`:** Cloudflare DNS & Email Routing (`noreply@pumo.uk`), Azure Static Web Apps (Prod) / Cloudflare Pages (Staging) phục vụ React 19 PWA.
+- **Vòng lặp Agentic AI `(P1)–(P4)`:** `.NET 10` xác thực quyền và thực thi 15 tool; Python Agent chỉ lập kế hoạch `tool_calls[]`, OCR hóa đơn và diễn đạt câu trả lời tiếng Việt qua Gemini 2.5.
+- **Dữ liệu & tích hợp `(B1)–(B3)`, `(E1)`:** PostgreSQL 18 (6 schema + advisory locks), SePay OAuth/Webhook, Google Identity và Brevo HTTPS Email API.
+- **Giám sát & vận hành `(O1)–(O2)`:** OpenTelemetry (OTLP) đẩy logs/traces về Better Stack Telemetry để DevOps/SRE theo dõi độ trễ, cảnh báo 5xx và sức khỏe hệ thống.
+
+## Quy trình Human + Autonomous AI & DevOps
+
+Mọi công cụ AI coding (Codex, Antigravity, Copilot, CodeRabbit) tuân thủ cùng một nguồn quy chuẩn duy nhất tại [`AGENTS.md`](AGENTS.md), làm việc trên Git Worktree cô lập và đi qua đầy đủ cổng kiểm thử tự động trước khi lên Production.
+
+![Pumo Human and Autonomous AI Engineering Workflow Blueprint](docs/assets/pumo-ai-workflow.png)
+
+- **Chuẩn hóa `(W1)–(W4)`:** Human Tech Lead chốt spec và luật trong `AGENTS.md`; AI Agent đọc chuẩn, tách nhánh bằng `git worktree` (không chạm `main`).
+- **Tự kiểm chứng & Bot Gate `(W5)–(W6)`:** Mỗi PR chạy song song `CI`, `Pumi Agent CI`, `CodeQL SAST` (C#/TS/Python), `Docs Check`, cộng `CodeRabbit` (review tiếng Việt, non-blocking) và `Dependabot`.
+- **Phát hành & phản hồi khép kín `(W7)–(W10)`:** Merge `main` tự deploy Staging; Production chỉ deploy khi con người duyệt tag `v*`. Cảnh báo từ Better Stack quay về DevOps/SRE → tạo Issue → giao lại cho Human + AI xử lý gốc rễ.
 
 ## Môi trường vận hành
 
@@ -25,7 +63,9 @@ Hệ thống gồm **API `.NET 10` Modular Monolith** (6 module: `Identity`, `Le
 | **Production** | `https://pumo.uk` · `https://mod.pumo.uk`                 | `https://api.pumo.uk`         | Azure Static Web Apps + Azure Container Apps Consumption |
 | **Staging**    | `https://staging.pumo.uk` · `https://mod.staging.pumo.uk` | `https://api-staging.pumo.uk` | Cloudflare Pages + Render                                |
 
-Cần .NET 10 SDK, Aspire CLI 17, Node.js 24, pnpm 12.14.0 và Docker đang chạy. Chạy các lệnh sau từ thư mục gốc.
+## Khởi chạy nhanh
+
+Yêu cầu: .NET 10 SDK, Aspire CLI 17, Node.js 24, pnpm 12.14.0 và Docker đang chạy.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -33,78 +73,68 @@ pnpm build
 pnpm dev
 ```
 
-Aspire khởi động PostgreSQL 18 (hoặc dùng PostgreSQL cloud nếu có `ConnectionStrings__Pumo`), API và web. Mở [giao diện sandbox](http://127.0.0.1:5173/Pumo/) hoặc [kiểm tra API](http://127.0.0.1:3001/health). Gửi email OTP và thông báo sử dụng **Brevo HTTPS API** (cổng 443) khi cấu hình `Notifications__Email__ApiKey` và `Notifications__Email__From`.
+Aspire (`apphost.cs`) tự khởi động PostgreSQL 18, API, web và tự cấp JWT/service token cục bộ — **không cần tạo file `.env`**. Mở giao diện tại `http://127.0.0.1:5173/Pumo/` hoặc kiểm tra API tại `http://127.0.0.1:3001/health`.
 
-Có thể chạy riêng từng thành phần từ thư mục gốc:
+Chạy riêng từng phần:
 
 ```bash
-# Frontend: chạy sandbox mà không cần API
+# Frontend sandbox (không cần API)
 pnpm --filter @pumo/web dev
 
-# Backend: chạy ASP.NET Core trong terminal khác
+# Backend ASP.NET Core
 dotnet run --project apps/Pumo.Api.csproj
 ```
 
-## Biến môi trường
+> [!TIP]
+> Để kết nối giao diện local với API thật qua Aspire, đặt `$env:VITE_PUMO_API_MODE = "true"` (PowerShell) hoặc `export VITE_PUMO_API_MODE=true` (bash) trước khi chạy `pnpm dev` (hoặc chạy `VITE_PUMO_API_MODE=true pnpm dev`).
 
-**Chạy local như bình thường chỉ cần `pnpm dev`.** Bạn không cần tạo file `.env`. [AppHost](apphost.cs) cấp chuỗi kết nối, khóa ký JWT, cấu hình migration và địa chỉ proxy cho các tiến trình con. `.env.example` ở gốc là file tham khảo. ASP.NET Core và AppHost đọc các biến dưới đây từ môi trường của tiến trình khi chạy.
+## Cấu trúc kho mã nguồn
+
+| Đường dẫn                | Vai trò                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `AGENTS.md`              | Quy chuẩn làm việc chung cho mọi AI agent (Codex, Antigravity, Copilot, CodeRabbit)        |
+| `.coderabbit.yaml`       | Cấu hình review PR tự động tiếng Việt (`profile: chill`, non-blocking)                     |
+| `apps/web/`              | Ứng dụng React 19 / Vite 8 / Tailwind CSS 4 (Desktop & Mobile PWA)                         |
+| `apps/Program.cs`        | Điểm khởi chạy, DI, middleware bảo mật và đăng ký endpoint API                             |
+| `apps/modules/`          | 6 module `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`            |
+| `apps/pumi-agent/`       | Dịch vụ Python FastAPI/LangGraph & hợp đồng OpenAPI v1 (`contracts/`) của Pumi             |
+| `docs/assets/`           | Sơ đồ kiến trúc Blueprint & workflow dùng trong tài liệu                                   |
+| `docs/guides/`           | 7 tài liệu kỹ thuật cốt lõi (kiến trúc, module, Pumi, contract, testing, nộp bài)          |
+| `scripts/`               | Công cụ kiểm tra tài liệu, mock API, xuất báo cáo và đóng gói bài nộp                      |
+| `tests/`                 | Kiểm thử API .NET, Playwright E2E, eval và fixture                                         |
+| `.github/`               | Workflows (`ci`, `pumi-agent`, `codeql`, `docs-check`, `deploy-*`), templates              |
+| `references/`            | Yêu cầu & template chính thức _(8 PDF khóa trước lưu ở nhánh `archive/course-references`)_ |
+| `build/`, `submissions/` | Output sinh ra khi xuất báo cáo, không phải nội dung nguồn                                 |
+
+<details>
+<summary><strong>Biến môi trường (Production / Staging / Tùy chọn)</strong></summary>
+
+`.env.example` ở gốc là file tham khảo. ASP.NET Core và AppHost đọc biến từ môi trường tiến trình khi chạy.
 
 ### Khi dùng Aspire
 
-| Biến có thể tự đặt trong shell | Mặc định | Khi nào cần đổi                                                                     |
-| ------------------------------ | -------- | ----------------------------------------------------------------------------------- |
-| `VITE_PUMO_API_MODE`           | `false`  | Đặt `true` khi kết nối API thật thay cho chế độ sandbox cục bộ.                     |
-| `PUMO_LAN`                     | `false`  | Đặt `true` khi cho thiết bị khác trong mạng LAN truy cập web hoặc API trên máy bạn. |
+| Biến trong shell     | Mặc định | Khi nào cần đổi                                                                     |
+| -------------------- | -------- | ----------------------------------------------------------------------------------- |
+| `VITE_PUMO_API_MODE` | `false`  | Đặt `true` khi kết nối API thật thay cho chế độ sandbox cục bộ.                     |
+| `PUMO_LAN`           | `false`  | Đặt `true` khi cho thiết bị khác trong mạng LAN truy cập web hoặc API trên máy bạn. |
 
-Ví dụ bật API mode bằng PowerShell rồi khởi động Aspire.
+### Tham khảo toàn bộ biến cấu hình
 
-```powershell
-$env:VITE_PUMO_API_MODE = 'true'
-pnpm dev
-```
+| Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                                                                         | API         | Chuỗi kết nối PostgreSQL 18 và khóa ký JWT. Khi chạy backend độc lập (`dotnet run`), **cần cấu hình cả hai** để đăng ký các route nghiệp vụ. |
+| `Pumi__Agent__Loop`, `Pumi__Agent__Narrate`, `Pumi__Forecast`, `Pumi__ForecastNotices`, `Pumi__Planning`, `Pumi__Streak`, `Pumi__Visuals` | API         | Các cờ tính năng Pumi (`true`/`false`), bật đầy đủ trên cả Staging và Production `v1.4.0`.                                                   |
+| `PUMI_COLOCATED`                                                                                                                          | Container   | Mặc định `true` trên ảnh `pumi-staging`; đặt `false` để tắt nhanh Python Agent loopback nếu cần sự cố.                                       |
+| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                                                                    | Agent / API | Khóa Gemini API và model (ví dụ `gemini-2.5-flash`) cho tool-calling và OCR hóa đơn.                                                         |
+| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Kết nối ngân hàng đa người dùng qua SePay OAuth 2.0 và webhook (`/api/v1/sepay/*`, tùy chọn `SePay__TokenEncryptionKey`).                    |
+| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).                                                                   |
+| `Identity__GoogleClientId`                                                                                                                | API         | OAuth 2.0 Web Client ID cho đăng nhập Google.                                                                                                |
+| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ các biến `VITE_` được đưa vào bundle client. Tuyệt đối giữ secret ở phía backend.                                                        |
 
-Aspire tự truyền `ConnectionStrings__Pumo`, `Identity__SigningKey`, `ASPNETCORE_ENVIRONMENT=Development`, `Database__MigrateOnStartup=true`, `HOST` và `PORT` cho API. Nó cũng truyền `PUMO_API_TARGET` cho Vite. Mỗi module có một migration khởi tạo trong `*.Infrastructure/Migrations`. AppHost dùng volume `pumo-main-postgres18` cho lịch sử migration của sườn.
+</details>
 
-### Cấu hình email Brevo HTTPS và cơ sở dữ liệu Cloud
-
-Email mã đăng ký và đặt lại mật khẩu có cả HTML và văn bản thuần, gửi từ `Pumo <noreply@pumo.uk>` đã xác thực DKIM và DMARC trên Brevo (đang hoạt động trên cả staging và production). Biến `Notifications__Email__From` cũng áp dụng cho email thông báo.
-
-Email OTP và thông báo sử dụng **Brevo HTTPS Transactional Email API** (cổng 443, tương thích với mọi cloud host chặn cổng SMTP). Lưu cấu hình trên máy phát triển qua `user-secrets`:
-
-```powershell
-dotnet user-secrets set "Notifications:Email:ApiKey" "xkeysib-<Brevo API Key>" --project apps/Pumo.Api.csproj
-dotnet user-secrets set "Notifications:Email:From" "no-reply@your-domain.example" --project apps/Pumo.Api.csproj
-```
-
-Khi dùng PostgreSQL cloud (ví dụ Supabase), có thể đặt `ConnectionStrings:Pumo` dạng key-value hoặc URI `postgresql://...` trong shell hoặc `user-secrets`; lúc đó [AppHost](apphost.cs) tự bỏ qua container PostgreSQL cục bộ.
-
-### Khi chạy từng thành phần riêng
-
-| Biến                                                                    | Thành phần đọc  | Khi nào cần đặt                                                                                                                                                              |
-| ----------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ConnectionStrings__Pumo`, `Identity__SigningKey`                       | API             | Đặt cả hai để đăng ký các route nghiệp vụ khi chạy API với PostgreSQL riêng (hỗ trợ cả chuỗi key-value và URI `postgresql://...`). `/health` chạy mặc định.                  |
-| `ASPNETCORE_ENVIRONMENT`, `Database__MigrateOnStartup`                  | API             | Đặt `Database__MigrateOnStartup=true` nếu muốn tự động áp dụng EF Core migration lúc khởi động.                                                                              |
-| `HOST`, `PORT`                                                          | API             | Đổi địa chỉ lắng nghe, mặc định `127.0.0.1:3001` (Dockerfile dùng `0.0.0.0:8080`).                                                                                           |
-| `Cors__AllowedOrigins`                                                  | API             | Thêm origin cho frontend gọi API trực tiếp (ví dụ domain Cloudflare Pages/Vercel). Tách các origin bằng dấu `,` hoặc `;`.                                                    |
-| `XePay__WebhookKey`, `XePay__BaseUrl`                                   | API             | Dùng khi tích hợp dịch vụ giả lập XePay trong Development.                                                                                                                   |
-| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl` | API             | Tùy chọn. Bật kết nối ngân hàng thật đa người dùng qua SePay OAuth 2.0 (`/api/v1/sepay/*`) và đăng ký webhook riêng cho từng user (có thể thêm `SePay__TokenEncryptionKey`). |
-| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`     | API             | Cấu hình gửi email qua Brevo HTTPS API (`https://api.brevo.com/v3/smtp/email`). Mọi tên trong nhóm đều có tiền tố `Notifications__Email__`.                                  |
-| `Identity__GoogleClientId`                                              | API             | Tùy chọn. OAuth 2.0 Web Client ID để bật đăng nhập bằng Google (`GET /api/v1/identity/google/config` và `POST /api/v1/identity/google`).                                     |
-| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                  | API             | Tùy chọn. Khóa Gemini API và tên model (ví dụ `gemini-2.5-flash`) để bật nhận diện văn bản bằng Gemini và OCR ảnh hóa đơn (`POST /api/v1/pumi/drafts/receipt`).              |
-| `VITE_PUMO_API_MODE`                                                    | Frontend        | Khi chạy Vite riêng, đặt trong shell hoặc `apps/web/.env.local`. Khi chạy Aspire, đặt trong shell vì tiến trình khởi chạy cấp biến này cho Vite.                             |
-| `VITE_PUMO_API_BASE_URL`                                                | Frontend        | Đặt trong shell hoặc `apps/web/.env.local` khi client cần gọi API trực tiếp (ví dụ Staging/Production hoặc thiết bị thật). Để trống khi dùng proxy Vite.                     |
-| `VITE_BASE_PATH`                                                        | Frontend        | Tùy chọn ghi đè `base` của Vite (mặc định `/Pumo/` cho GitHub Pages/local, đặt `/` khi deploy lên root domain như Cloudflare Pages/Vercel).                                  |
-| `PUMO_API_TARGET`                                                       | Vite dev server | Đặt trong shell khi Vite cần proxy tới địa chỉ khác mặc định `http://127.0.0.1:3001`. Aspire tự cấp khi chạy chung.                                                          |
-
-Các biến `VITE_` được đưa vào bundle phía client. Giữ khóa JWT, chuỗi kết nối có mật khẩu, khóa webhook, `SePay__ClientSecret` và `Notifications__Email__ApiKey` ở phía backend. `CI` thuộc cấu hình chạy test. Playwright dùng biến này để quyết định có tái sử dụng dev server đang chạy hay không.
-
-## Tích hợp từng module
-
-Các use case còn `TODO` trả HTTP `501 Not Implemented`. Trong Development, phản hồi có `detail` để nhóm biết hàm nào cần triển khai. Hai route `GET /api/v1/notifications/preferences` và `GET /api/v1/pumi/usage/today` cũng thuộc nhóm này.
-
-Khi hoàn thành use case mà worker phụ thuộc, thêm lại đăng ký `AddHostedService` tại tầng Infrastructure của module tương ứng. Với Identity, khôi phục bootstrap Moderator trong [điểm khởi động API](apps/Program.cs) sau khi use case ghi dữ liệu sẵn sàng. Dịch vụ `apps/xepay/` sẽ được đưa vào khi tích hợp Ledger/XePay.
-
-## Kiểm tra và xuất báo cáo
+<details>
+<summary><strong>Kiểm thử & xuất báo cáo môn học</strong></summary>
 
 ```bash
 pnpm lint
@@ -122,6 +152,14 @@ pnpm submission:check
 pnpm submission:zip
 ```
 
-Báo cáo HTML mặc định cần Pandoc; thêm `$PWD/.tools/pandoc/bin` vào PATH nếu dùng bản cục bộ. Cả bốn template dùng bìa lấy từ cấu hình, mục lục và số mục tự động; CSS/ảnh được nhúng để đọc offline và có bố cục in A4. Thứ tự file chính và file con lấy từ `index.md`; xem [hướng dẫn đóng góp](CONTRIBUTING.md). `pnpm submission:zip` in ba PDF từ HTML bằng Playwright/Chromium đã cài, thay lại thư mục `submissions/templateN/9/` và ZIP tương ứng; dùng `--draft` để thử. Luồng PDF trực tiếp qua Pandoc vẫn cần engine được chỉ định riêng. Kết quả báo cáo nằm trong `build/reports/templateN/`; xem [hướng dẫn đóng gói](docs/guides/submission-guide.md). Công cụ không tự cài dependency. Kiểm tra sẵn sàng nộp sẽ thất bại khi còn placeholder hoặc thiếu minh chứng; đó là trạng thái dự kiến của bản nháp.
+Báo cáo HTML mặc định cần Pandoc (thêm `$PWD/.tools/pandoc/bin` vào `PATH` nếu dùng bản cục bộ). `pnpm submission:zip` xuất PDF từ HTML bằng Playwright/Chromium và đóng gói vào `submissions/templateN/`; xem thêm [hướng dẫn đóng gói](docs/guides/submission-guide.md) và [quy ước đóng góp](CONTRIBUTING.md).
 
-Xem [hướng dẫn](docs/guides/README.md), [kiến trúc Pumi Agent](docs/guides/pumi-agent-guide.md), [tham chiếu 6 module](docs/guides/modules-reference.md) và [đóng góp](CONTRIBUTING.md). Nhóm tự viết nội dung học thuật, xác nhận đóng góp và khai báo AI trung thực; scaffold không chứng minh tính hoàn thành của báo cáo.
+</details>
+
+## Tài liệu liên quan
+
+- [AGENTS.md](AGENTS.md) — Chuẩn kỹ thuật & an toàn bắt buộc cho AI agents
+- [docs/guides/README.md](docs/guides/README.md) — Danh mục 7 hướng dẫn kỹ thuật cốt lõi
+- [docs/guides/architecture-guide.md](docs/guides/architecture-guide.md) — Kiến trúc tổng thể & triển khai
+- [docs/guides/pumi-agent-guide.md](docs/guides/pumi-agent-guide.md) — Thiết kế Pumi Agentic AI (15 tools)
+- [docs/guides/modules-reference.md](docs/guides/modules-reference.md) — Tham chiếu 6 module nghiệp vụ

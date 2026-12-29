@@ -9,7 +9,7 @@ import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { Field } from '../../components/FormField';
 import { PasswordInput } from '../../components/PasswordInput';
 import { BrandLogo } from '../../components/BrandLogo';
-import pumi from '../../assets/pumi-login.png';
+import pumi from '../../assets/pumi-card.png';
 interface LoginProps {
   dispatch: AccountDispatch;
   onAuthenticated?: () => void;
