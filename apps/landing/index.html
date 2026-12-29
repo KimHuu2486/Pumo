@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pumo — Biết tiền đi đâu. Chủ động ngày mai.</title>
+    <meta
+      name="description"
+      content="Chia tiền rõ từng mục đích, tự động cập nhật giao dịch ngân hàng và trò chuyện tài chính cùng trợ lý AI Pumi — gọn nhẹ, miễn phí, dùng ngay trên web và điện thoại."
+    />
+    <meta
+      property="og:title"
+      content="Pumo — Biết tiền đi đâu. Chủ động ngày mai."
+    />
+    <meta
+      property="og:description"
+      content="Chia tiền rõ từng mục đích, tự động cập nhật giao dịch ngân hàng và trò chuyện tài chính cùng trợ lý AI Pumi."
+    />
+    <meta property="og:image" content="assets/ui-overview.png" />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#006d49" />
+    <link rel="icon" href="assets/pumo-icon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="assets/inter-latin-vietnamese.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="motion.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Chuyển đến nội dung chính</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="Pumo trang chủ">
+          <img src="assets/pumo-icon.svg" alt="" width="30" height="30" />
+          <span class="brand-name">Pumo</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Điều hướng trang">
+          <a href="#phan-bo">Phân bổ</a>
+          <a href="#dong-bo">Ngân hàng</a>
+          <a href="#pumi">Trợ lý Pumi</a>
+          <a href="#bat-dau">Bắt đầu</a>
+        </nav>
+
+        <div class="header-actions">
+          <a class="header-link" href="https://pumo.uk/#/login">Đăng nhập</a>
+          <a class="btn btn-primary btn-sm" href="https://pumo.uk">
+            Bắt đầu miễn phí
+          </a>
+        </div>
+      </div>
+      <div class="scroll-progress" aria-hidden="true"></div>
+    </header>
+
+    <main id="main">
+      <!-- 1. Hero -->
+      <section class="hero" id="top">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <h1 class="hero-title">
+              <span class="line-mask">
+                <span class="line-inner">Biết tiền đi đâu.</span>
+              </span>
+              <span class="line-mask">
+                <span class="line-inner hero-title-accent"
+                  >Chủ động ngày mai.</span
+                >
+              </span>
+            </h1>
+            <p class="hero-subtitle hero-enter hero-enter--1">
+              Chia tiền rõ từng mục đích, tự động cập nhật giao dịch ngân hàng
+              và trò chuyện tài chính cùng trợ lý AI Pumi — gọn nhẹ, miễn phí,
+              dùng ngay trên web và điện thoại.
+            </p>
+            <div class="hero-cta hero-enter hero-enter--2">
+              <a class="btn btn-primary btn-lg" href="https://pumo.uk">
+                <span>Bắt đầu miễn phí</span>
+                <span class="btn-arrow" aria-hidden="true">↗</span>
+              </a>
+              <a class="btn btn-secondary btn-lg" href="#phan-bo">
+                Khám phá tính năng
+              </a>
+            </div>
+          </div>
+
+          <div class="hero-media">
+            <figure class="shot-frame" data-hero-frame>
+              <img
+                src="assets/ui-overview.png"
+                alt="Giao diện Tổng quan của Pumo hiển thị tổng tài sản, thanh phân bổ ngân sách và biểu đồ thu chi cộng dồn trong kỳ."
+                width="2880"
+                height="1800"
+              />
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Trust Strip -->
+      <section class="trust-strip" aria-label="Điểm nổi bật của Pumo">
+        <div class="container">
+          <div class="trust-grid" data-reveal="trust">
+            <div class="trust-item">
+              <strong class="trust-value">Chia tiền theo mục đích</strong>
+              <p class="trust-desc">
+                Tách riêng số dư ví với hạn mức chi tiêu và quỹ tiết kiệm, không
+                bao giờ tiêu lạm.
+              </p>
+            </div>
+            <div class="trust-item">
+              <strong class="trust-value">Ngân hàng tự cập nhật</strong>
+              <p class="trust-desc">
+                Kết nối an toàn qua SePay, giao dịch chuyển khoản tự về sổ mà
+                không cần lưu mật khẩu.
+              </p>
+            </div>
+            <div class="trust-item">
+              <strong class="trust-value">AI luôn hỏi trước khi ghi</strong>
+              <p class="trust-desc">
+                Nhắn câu tự nhiên để ghi chi tiêu hoặc hỏi số dư; bạn bấm duyệt
+                thì sổ mới đổi.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Envelope Budgeting -->
+      <section class="section" id="phan-bo">
+        <div class="container split-grid split-grid--media-left">
+          <div
+            class="envelope-demo"
+            data-reveal="envelope"
+            aria-label="Ví dụ chia tiền theo từng mục đích"
+          >
+            <div class="envelope-head">
+              <div>
+                <span class="envelope-caption">Tổng số dư hiện có</span>
+                <div class="envelope-total">
+                  <span data-count-to="3955000">3.955.000</span
+                  ><span class="cur">₫</span>
+                </div>
+              </div>
+              <span class="envelope-pill">52% đã có chỗ dành</span>
+            </div>
+
+            <div
+              class="alloc-bar"
+              role="img"
+              aria-label="Thanh phân bổ gồm 440 nghìn Ăn uống, 650 nghìn Nhà ở và Hóa đơn, 465 nghìn Đi lại và Học tập, 500 nghìn Quỹ dự phòng và 1,9 triệu chưa phân bổ"
+            >
+              <span
+                class="seg seg-food"
+                data-seg="food"
+                style="flex: 440"
+              ></span>
+              <span
+                class="seg seg-home"
+                data-seg="home"
+                style="flex: 650"
+              ></span>
+              <span
+                class="seg seg-move"
+                data-seg="move"
+                style="flex: 465"
+              ></span>
+              <span
+                class="seg seg-goal"
+                data-seg="goal"
+                style="flex: 500"
+              ></span>
+              <span
+                class="seg seg-free"
+                data-seg="free"
+                style="flex: 1900"
+              ></span>
+            </div>
+
+            <div class="alloc-legend">
+              <div class="legend-item" data-seg="food" tabindex="0">
+                <span class="dot dot-food"></span>
+                <div>
+                  <span class="legend-label">Ăn uống</span>
+                  <strong class="legend-amount">440.000 ₫</strong>
+                </div>
+              </div>
+              <div class="legend-item" data-seg="home" tabindex="0">
+                <span class="dot dot-home"></span>
+                <div>
+                  <span class="legend-label">Nhà ở &amp; Hóa đơn</span>
+                  <strong class="legend-amount">650.000 ₫</strong>
+                </div>
+              </div>
+              <div class="legend-item" data-seg="move" tabindex="0">
+                <span class="dot dot-move"></span>
+                <div>
+                  <span class="legend-label">Đi lại &amp; Học tập</span>
+                  <strong class="legend-amount">465.000 ₫</strong>
+                </div>
+              </div>
+              <div class="legend-item" data-seg="goal" tabindex="0">
+                <span class="dot dot-goal"></span>
+                <div>
+                  <span class="legend-label">Quỹ dự phòng</span>
+                  <strong class="legend-amount">500.000 ₫</strong>
+                </div>
+              </div>
+              <div class="legend-item" data-seg="free" tabindex="0">
+                <span class="dot dot-free"></span>
+                <div>
+                  <span class="legend-label">Chưa phân bổ</span>
+                  <strong class="legend-amount">1.900.000 ₫</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-copy" data-reveal="copy">
+            <h2>Mỗi đồng một nhiệm vụ</h2>
+            <p>
+              Nhìn vào một con số lớn trong tài khoản rất dễ tưởng mình còn dư
+              nhiều và tiêu nhầm tiền thuê nhà. Pumo giúp bạn chia sẵn tiền vào
+              từng mục đích ngay khi có thu nhập — mở app là biết hôm nay tiêu
+              thoải mái bao nhiêu.
+            </p>
+            <ul class="plain-list">
+              <li>
+                Biết ngay còn bao nhiêu tiền tự do chưa phân bổ trong tháng.
+              </li>
+              <li>Nhìn rõ nhịp độ chi tiêu so với số ngày còn lại của kỳ.</li>
+              <li>
+                Tạo quỹ tiết kiệm cho mục tiêu riêng mà không lẫn vào tiền tiêu
+                hằng ngày.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. SePay Sync -->
+      <section class="section section--tinted" id="dong-bo">
+        <div class="container split-grid split-grid--media-right">
+          <div class="section-copy" data-reveal="copy">
+            <h2>Giao dịch ngân hàng tự về sổ</h2>
+            <p>
+              Không còn cảnh tối về phải mở lịch sử ngân hàng ngồi nhập lại từng
+              ly cà phê. Kết nối an toàn qua SePay để mọi khoản thu chi tự động
+              cập nhật về đúng ví — bạn chỉ cần lướt qua và duyệt.
+            </p>
+            <ul class="plain-list">
+              <li>Không bao giờ hỏi mật khẩu hay mã OTP ngân hàng.</li>
+              <li>
+                Tách rõ giao dịch mới chờ phân loại để báo cáo luôn chính xác.
+              </li>
+              <li>Ngắt kết nối bất cứ lúc nào ngay trong phần Ví.</li>
+            </ul>
+          </div>
+
+          <div class="pipeline-wrap" data-reveal="pipeline">
+            <span class="pipeline-rail" aria-hidden="true">
+              <span class="pipeline-fill"></span>
+            </span>
+            <ol
+              class="sync-steps"
+              aria-label="Quy trình đồng bộ ngân hàng 3 bước"
+            >
+              <li class="sync-step">
+                <span class="step-num" aria-hidden="true">1</span>
+                <div class="step-body">
+                  <div class="step-head">
+                    <h3>Kết nối trong 30 giây</h3>
+                    <span class="step-check" aria-hidden="true">✓</span>
+                  </div>
+                  <p>
+                    Ủy quyền đọc biến động số dư qua SePay. Pumo không bao giờ
+                    hỏi mật khẩu hay mã OTP ngân hàng của bạn.
+                  </p>
+                </div>
+              </li>
+              <li class="sync-step">
+                <span class="step-num" aria-hidden="true">2</span>
+                <div class="step-body">
+                  <div class="step-head">
+                    <h3>Chuyển khoản là hiện ngay</h3>
+                    <span class="step-check" aria-hidden="true">✓</span>
+                  </div>
+                  <p>
+                    Tiền vào hay tiền ra tự động cập nhật về đúng ví, không còn
+                    cảnh cuối ngày ngồi nhớ lại từng khoản.
+                  </p>
+                </div>
+              </li>
+              <li class="sync-step">
+                <span class="step-num" aria-hidden="true">3</span>
+                <div class="step-body">
+                  <div class="step-head">
+                    <h3>Một chạm để phân loại</h3>
+                    <span class="step-check" aria-hidden="true">✓</span>
+                  </div>
+                  <p>
+                    Giao dịch mới nằm gọn ở mục Chờ phân loại để bạn gắn vào Ăn
+                    uống, Hóa đơn hay Lịch định kỳ.
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Pumi AI (Pure CSS interactive draft confirmation) -->
+      <section class="section" id="pumi">
+        <div class="container split-grid split-grid--media-left">
+          <div class="pumi-demo" data-reveal="pumi">
+            <input
+              type="checkbox"
+              id="pumi-draft-demo"
+              class="sr-only demo-toggle"
+              aria-label="Thử xác nhận giao dịch nháp của Pumi"
+            />
+
+            <div class="chat-bubble chat-bubble--user">
+              Hôm nay chi 50.000 tiền mặt ăn trưa
+            </div>
+
+            <div class="chat-row">
+              <img
+                class="chat-avatar"
+                src="assets/pumi-launcher.webp"
+                alt="Pumi"
+                width="36"
+                height="36"
+              />
+              <div class="chat-stack">
+                <p class="chat-note">
+                  Mình đã chuẩn bị bản nháp. Bạn kiểm tra rồi bấm xác nhận để
+                  ghi sổ nhé.
+                </p>
+
+                <div class="draft-card draft-card--pending">
+                  <div class="draft-top">
+                    <span class="draft-badge">Giao dịch nháp</span>
+                    <span class="draft-amount">−50.000 ₫</span>
+                  </div>
+                  <p class="draft-meta">Ăn uống · Ví Tiền mặt · Hôm nay</p>
+                  <div class="draft-actions">
+                    <label
+                      for="pumi-draft-demo"
+                      class="btn btn-primary btn-sm demo-btn"
+                    >
+                      Xác nhận ghi sổ
+                    </label>
+                    <span class="draft-hint">Nhấn để thử</span>
+                  </div>
+                </div>
+
+                <div
+                  class="draft-card draft-card--confirmed"
+                  aria-live="polite"
+                >
+                  <div class="draft-top">
+                    <span class="draft-badge draft-badge--done">
+                      <svg
+                        class="check-svg"
+                        viewBox="0 0 16 16"
+                        width="14"
+                        height="14"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 8.5L6.5 12L13 4.5" />
+                      </svg>
+                      Đã ghi sổ
+                    </span>
+                    <span class="draft-amount draft-amount--done"
+                      >−50.000 ₫</span
+                    >
+                  </div>
+                  <p class="draft-meta">
+                    Đã trừ vào Ví Tiền mặt · Ngân sách Ăn uống còn
+                    <strong>390.000 ₫</strong>.
+                  </p>
+                  <div class="draft-actions">
+                    <label
+                      for="pumi-draft-demo"
+                      class="btn btn-secondary btn-sm demo-btn"
+                    >
+                      Thử lại
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-copy" data-reveal="copy">
+            <h2>Gặp Pumi, trợ lý tài chính hiểu bạn</h2>
+            <p>
+              Nhắn như nói chuyện với bạn bè — "hôm nay ăn trưa 50k", "tháng này
+              còn dư bao nhiêu?" hay "cuối tuần đi chơi có vượt ngân sách
+              không?". Pumi trả lời ngay từ con số thật của bạn và luôn chờ bạn
+              bấm duyệt trước khi ghi sổ.
+            </p>
+            <ul class="plain-list">
+              <li>
+                Ghi chi tiêu nhanh bằng một câu nhắn hoặc chụp ảnh hóa đơn.
+              </li>
+              <li>Nhắc sớm khi một danh mục có dấu hiệu chi vượt hạn mức.</li>
+              <li>
+                Chỉ tạo bản nháp — không bao giờ tự ý sửa hay ghi sổ thay bạn.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Closing Showcase CTA -->
+      <section class="section cta-section" id="bat-dau">
+        <div class="container">
+          <div class="cta-banner" data-reveal="cta">
+            <h2>Sẵn sàng nhìn rõ bức tranh tài chính của bạn?</h2>
+            <p>
+              Tạo tài khoản miễn phí trong chưa đầy một phút — dùng mượt trên cả
+              máy tính lẫn điện thoại.
+            </p>
+            <ul class="cta-pills" aria-label="Cam kết sản phẩm">
+              <li>Miễn phí sử dụng</li>
+              <li>Web &amp; Điện thoại (PWA)</li>
+              <li>Không quảng cáo</li>
+            </ul>
+            <div class="cta-actions">
+              <a class="btn btn-inverted btn-lg" href="https://pumo.uk">
+                <span>Mở Pumo ngay</span>
+                <span class="btn-arrow" aria-hidden="true">↗</span>
+              </a>
+              <a
+                class="btn btn-ghost-light btn-lg"
+                href="https://staging.pumo.uk"
+              >
+                Thử bản trải nghiệm
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="assets/pumo-icon.svg" alt="" width="24" height="24" />
+          <span>Pumo</span>
+          <span class="footer-note">Quản lý tài chính cá nhân thông minh</span>
+        </div>
+
+        <nav class="footer-links" aria-label="Liên kết hệ thống">
+          <a href="https://pumo.uk">Mở ứng dụng</a>
+          <a href="https://staging.pumo.uk">Bản trải nghiệm</a>
+          <a
+            href="https://github.com/KimHuu2486/Pumo"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub
+          </a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
