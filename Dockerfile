@@ -63,7 +63,7 @@ EXPOSE 8080
 
 ENTRYPOINT ["dotnet", "Pumo.Api.dll"]
 
-# Only the staging workflow selects this target. Production keeps the API-only default.
+# Colocated API + loopback Pumi Agent target used by staging and production deployments.
 FROM python:3.12-slim-trixie AS agent-deps
 WORKDIR /service
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /usr/local/bin/uv
