@@ -34,4 +34,12 @@ public sealed record ScheduleSummary(
 public interface IRecurringQueryFacade
 {
     Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct = default);
+
+    /// <summary>Lists active recurring schedules owned by the user.</summary>
+    Task<IReadOnlyList<ScheduleSummary>> ListActiveSchedulesAsync(Guid userId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ScheduleSummary>>([]);
+
+    /// <summary>Lists pending recurring occurrences due on or before the supplied business date.</summary>
+    Task<IReadOnlyList<OccurrenceSummary>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<OccurrenceSummary>>([]);
 }

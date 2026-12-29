@@ -340,5 +340,15 @@
     "text": "Streak ghi chép của tôi được mấy ngày rồi?",
     "tools": ["get_streak"],
     "contains": ["1 ngày"]
+  },
+  {
+    "text": "Tháng này tôi có giao dịch chi nào từ 300k trở lên không?",
+    "tools": ["search_transactions"],
+    "contains": ["300.000 ₫"]
+  },
+  {
+    "text": "Tháng này tôi có khoản định kỳ nào sắp đến hạn không?",
+    "tools": ["get_upcoming_recurring"],
+    "contains": ["150.000 ₫"]
   }
 ]

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
 using Pumo.Planning;
+using Pumo.Recurring;
 using Pumo.Shared;
 
 namespace Pumo.Pumi;
@@ -21,7 +22,8 @@ public sealed class PumiAssistantService(
     IPumiAssistantAi? assistantAi = null,
     PumiFeatureOptions? features = null,
     IPumiNarrator? narrator = null,
-    PumiAgentLoop? agentLoop = null)
+    PumiAgentLoop? agentLoop = null,
+    IRecurringQueryFacade? recurringQueries = null)
 {
     // Saved next to the response so a replay shows the first wording. Never part of the public response.
     internal const string NarrationField = "narration";
@@ -105,7 +107,7 @@ public sealed class PumiAssistantService(
                         ? await draftStore.ListConversationAsync(
                             userId, id, clock.GetUtcNow() - PumiConversationContext.Lifetime, PumiConversationContext.MaxTurns, gateCt)
                         : [],
-                    text, ledgerQueries, planningQueries, clock, await draftStore.FindStyleAsync(userId, gateCt), gateCt);
+                    text, ledgerQueries, planningQueries, clock, await draftStore.FindStyleAsync(userId, gateCt), gateCt, recurringQueries);
                 if (turn.Response is not null)
                 {
                     var answered = await PumiVisuals.AttachAsync(turn.Response, _visuals, ledgerQueries, userId, today, gateCt);

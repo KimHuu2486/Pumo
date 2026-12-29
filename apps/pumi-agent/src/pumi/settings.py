@@ -15,6 +15,7 @@ class Settings(BaseModel):
     optimize_receipts: bool = False
     receipt_concurrency: int = Field(default=0, ge=0)
     receipt_timeout_ms: int = Field(default=5000, ge=1, le=10_000)
+    step_timeout_ms: int = Field(default=9000, ge=1, le=10_000)
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -28,6 +29,7 @@ class Settings(BaseModel):
             receipt_concurrency=int(os.getenv("PUMI_RECEIPT_CONCURRENCY", "0")),
             optimize_receipts=os.getenv("PUMI_OPTIMIZE_RECEIPTS", "false").lower() == "true",
             receipt_timeout_ms=int(os.getenv("PUMI_RECEIPT_TIMEOUT_MS", "5000")),
+            step_timeout_ms=int(os.getenv("PUMI_STEP_TIMEOUT_MS", "9000")),
             gemini_model=os.getenv("PUMI_GEMINI_MODEL", "").strip(),
         )
 

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Pumo.Ledger;
 using Pumo.Planning;
 using Pumo.Pumi;
+using Pumo.Recurring;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -53,7 +54,7 @@ public sealed class PumiAgentLoopTests : IDisposable
         {
             await Task.Yield();
             ct.ThrowIfCancellationRequested();
-            Assert.InRange(limit, TimeSpan.Zero, TimeSpan.FromSeconds(4));
+            Assert.InRange(limit, TimeSpan.Zero, TimeSpan.FromMilliseconds(8500));
             Requests.Add(JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web)
             {
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -81,14 +82,15 @@ public sealed class PumiAgentLoopTests : IDisposable
         return $"{{{{{fact.GetProperty("id").GetString()}}}}}";
     }
 
-    private PumiAssistantService Assistant(IPumiAgentStep? agent, bool forecast = true, IPumiAssistantAi? ai = null)
+    private PumiAssistantService Assistant(IPumiAgentStep? agent, bool forecast = true, IPumiAssistantAi? ai = null, IRecurringQueryFacade? recurring = null)
     {
         var recognizer = new LocalHeuristicTextRecognizer();
         return new PumiAssistantService(
             _unitOfWork, _store, new DraftService(_store, recognizer, _clock), recognizer, _ledger, _planning, _clock,
             assistantAi: ai,
             features: new PumiFeatureOptions { Forecast = forecast && agent is not null },
-            agentLoop: agent is null ? null : new PumiAgentLoop(agent, recognizer, _audit));
+            agentLoop: agent is null ? null : new PumiAgentLoop(agent, recognizer, _audit),
+            recurringQueries: recurring);
     }
 
     private async Task<PumiToolResult> Run(string name, string arguments, ILedgerQueryFacade? ledger = null, TimeSpan? timeout = null, CancellationToken ct = default)
@@ -200,7 +202,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     public void Definitions_AreTheAllowlistedToolsWithoutAnOwnerArgument()
     {
         Assert.Equal(
-            ["compare_periods", "create_transaction_draft", "get_balances", "get_budget_status", "get_cashflow", "get_forecast", "get_goals", "get_streak", "plan_spending", "query_transactions", "suggest_budget"],
+            ["compare_periods", "create_transaction_draft", "get_balances", "get_budget_status", "get_cashflow", "get_forecast", "get_goals", "get_streak", "get_upcoming_recurring", "plan_spending", "query_transactions", "search_transactions", "suggest_budget"],
             PumiToolbox.Definitions.Select(d => d.Name).Order());
         Assert.DoesNotContain(PumiToolbox.Definitions.SelectMany(d => d.Parameters), p =>
             p.Name.Contains("user", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("owner", StringComparison.OrdinalIgnoreCase) ||
@@ -357,7 +359,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     {
         var script = new Script(Call(("get_budget_status", """{"purpose":"Ăn uống"}""")));
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), Question);
-        Assert.Equal([9, 9, 9, 0], script.ToolCounts);
+        Assert.Equal([10, 10, 10, 0], script.ToolCounts);
         Assert.Equal(3, _audit.Records.Count(r => r is { Tool: "get_budget_status", Outcome: "ok" }));
         Assert.StartsWith("Ăn uống (Kỳ 01/11–30/11): thực cấp 1.000.000 ₫", result.Message);
     }
@@ -646,7 +648,7 @@ public sealed class PumiAgentLoopTests : IDisposable
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = await Assistant(slow, forecast: false).QueryAsync(_user, Guid.NewGuid(), prompt);
         Assert.Equal(expected, result.Message);
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(6));
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10.5));
         Assert.Equal(slowStep, slow.Calls);
         Assert.Equal(2, result.UsageToday);
     }
@@ -862,5 +864,81 @@ public sealed class PumiAgentLoopTests : IDisposable
             await Task.Delay(TimeSpan.FromSeconds(10), ct);
             return [];
         }
+    }
+
+    private sealed class InMemoryRecurringFake(
+        IReadOnlyList<ScheduleSummary> schedules,
+        IReadOnlyList<OccurrenceSummary> pending) : IRecurringQueryFacade
+    {
+        public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
+            Task.FromResult(false);
+
+        public Task<IReadOnlyList<ScheduleSummary>> ListActiveSchedulesAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ScheduleSummary>>(
+                schedules.Where(s => string.Equals(s.Status, "active", StringComparison.OrdinalIgnoreCase)).ToArray());
+
+        public Task<IReadOnlyList<OccurrenceSummary>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<OccurrenceSummary>>(
+                pending.Where(o => o.DueOn <= until).ToArray());
+    }
+
+    [Fact]
+    public async Task SearchTransactions_FiltersByKeywordAndGroundsFigures()
+    {
+        await _ledger.RecordManualEntryInTransactionAsync(new(_user, Guid.NewGuid(), _cash, _food, true, 85_000, _clock.GetUtcNow().AddDays(-1), "Highlands Coffee 24h"));
+        await _ledger.RecordManualEntryInTransactionAsync(new(_user, Guid.NewGuid(), _cash, _food, true, 45_000, _clock.GetUtcNow().AddDays(-1), "Grab đi làm"));
+        var script = new Script(
+            Call(("search_transactions", """{"from":"2026-11-01","to":"2026-11-20","keyword":"highlands"}""")),
+            Say("Có {{so_giao_dich_tim_thay}} giao dịch tổng {{tong_so_tien_tim_thay}}."));
+        var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), "Tháng này tôi uống Highlands hết bao nhiêu?");
+        Assert.Equal("answer", result.Kind);
+        Assert.Contains("85.000 ₫", result.Message, StringComparison.Ordinal);
+        Assert.Contains("Highlands Coffee", script.Requests[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("Grab đi làm", script.Requests[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpcomingRecurring_CombinesPendingAndActiveSchedules()
+    {
+        var internetId = Guid.NewGuid();
+        var pending = new[]
+        {
+            new OccurrenceSummary(Guid.NewGuid(), internetId, new(2026, 11, 18), true, 150_000, _food, null, null, false, _cash, "Tiền Internet")
+        };
+        var schedules = new[]
+        {
+            new ScheduleSummary(internetId, "Tiền Internet", 150_000, true, "monthly", new(2026, 10, 18), new(2026, 11, 18), _food, null, "active", 1, _cash),
+            new ScheduleSummary(Guid.NewGuid(), "Tiền nhà", 3_000_000, true, "monthly", new(2026, 11, 25), new(2026, 11, 25), _food, null, "active", 1, _cash),
+            new ScheduleSummary(Guid.NewGuid(), "Bảo hiểm năm", 2_000_000, true, "yearly", new(2027, 2, 1), new(2027, 2, 1), _food, null, "active", 1, _cash)
+        };
+        var fakeRecurring = new InMemoryRecurringFake(schedules, pending);
+        var script = new Script(
+            Call(("get_upcoming_recurring", """{"days":"30"}""")),
+            Say("Có {{so_khoan_dinh_ky}} khoản với tổng chi dự kiến {{tong_chi_dinh_ky_du_kien}}."));
+        var result = await Assistant(script, recurring: fakeRecurring)
+            .QueryAsync(_user, Guid.NewGuid(), "Tháng tới tôi sắp phải đóng những khoản định kỳ nào?");
+        Assert.Equal("answer", result.Kind);
+        Assert.Contains("3.150.000 ₫", result.Message, StringComparison.Ordinal);
+        Assert.Contains("Tiền Internet", script.Requests[1], StringComparison.Ordinal);
+        Assert.Contains("Tiền nhà", script.Requests[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("Bảo hiểm năm", script.Requests[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SmallTalk_SkipsBudgetSnapshotPrefetch()
+    {
+        var greeting = new Script(Say("Mình có thể giúp bạn theo dõi thu chi."));
+        var caps = await Assistant(greeting).QueryAsync(_user, Guid.NewGuid(), "bạn làm được gì?");
+        Assert.Equal("clarify", caps.Kind);
+        Assert.DoesNotContain(_audit.Records, r => r.Tool == "snapshot");
+        Assert.DoesNotContain(PumiConversationContext.SnapshotTitle, greeting.Requests[0], StringComparison.Ordinal);
+
+        var hello = new Script(Say("Chào bạn!"));
+        await Assistant(hello).QueryAsync(_user, Guid.NewGuid(), "Xin chào");
+        Assert.DoesNotContain(_audit.Records, r => r.Tool == "snapshot");
+
+        var finance = new Script(Say("Bạn còn {{an_uong_con_lai}}."));
+        await Assistant(finance).QueryAsync(_user, Guid.NewGuid(), "Giải trí sao rồi?");
+        Assert.Contains(_audit.Records, r => r.Tool == "snapshot");
     }
 }

@@ -13,5 +13,6 @@
     <ProjectReference Include="../../Ledger/Ledger.Contracts/Ledger.Contracts.csproj" />
     <ProjectReference Include="../../Notifications/Notifications.Contracts/Notifications.Contracts.csproj" />
     <ProjectReference Include="../../Planning/Planning.Contracts/Planning.Contracts.csproj" />
+    <ProjectReference Include="../../Recurring/Recurring.Contracts/Recurring.Contracts.csproj" />
   </ItemGroup>
 </Project>

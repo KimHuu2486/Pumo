@@ -221,6 +221,22 @@ public sealed class RecurringService(
     public Task<List<OccurrenceSummary>> ListAsync(Guid userId, CancellationToken ct = default) =>
         store.ListOccurrencesAsync(userId, ct);
 
+    /// <summary>Lists active recurring schedules owned by the user.</summary>
+    public async Task<IReadOnlyList<ScheduleSummary>> ListActiveSchedulesAsync(Guid userId, CancellationToken ct = default)
+    {
+        var schedules = await store.ListSchedulesAsync(userId, ct);
+        return schedules.Where(s => string.Equals(s.Status, "active", StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    /// <summary>Lists pending recurring occurrences due on or before the supplied business date.</summary>
+    public async Task<IReadOnlyList<OccurrenceSummary>> ListPendingOccurrencesDueUntilAsync(Guid userId, DateOnly until, CancellationToken ct = default)
+    {
+        var pending = await store.ListPendingOccurrencesDueUntilAsync(userId, until, ct);
+        return pending.ConvertAll(o => new OccurrenceSummary(
+            o.Id, o.ScheduleId, o.DueOn, o.IsExpense, o.ExpectedAmountVnd,
+            o.SuggestedPurposeId, o.RequiredGoalId, o.TransactionId, o.IsSkipped, o.ExpectedSourceId, o.Name));
+    }
+
     public Task SetStatusAsync(Guid userId, Guid id, string status, CancellationToken ct = default)
     {
         StatusValidator.ValidateAndThrow(status);

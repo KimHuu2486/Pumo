@@ -422,6 +422,47 @@ internal sealed class EfLedgerStore(LedgerDbContext db, TimeProvider clock, IUni
                 x.OccurredAt, x.Note, x.ProviderEventId, x.IsClassified, x.TransferId, x.GoalId))
             .ToListAsync(ct);
 
+    public Task<List<EntrySummary>> SearchEntriesAsync(
+        Guid userId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset untilUtc,
+        string? keyword,
+        Guid? sourceWalletId,
+        Guid? purposeWalletId,
+        bool? isExpense,
+        long? minAmountVnd,
+        long? maxAmountVnd,
+        int limit,
+        CancellationToken ct)
+    {
+        var query = db.Entries.AsNoTracking()
+            .Where(x => x.UserId == userId && x.TransferId == null && x.OccurredAt >= fromUtc && x.OccurredAt < untilUtc);
+        if (sourceWalletId.HasValue)
+            query = query.Where(x => x.SourceWalletId == sourceWalletId.Value);
+        if (purposeWalletId.HasValue)
+            query = query.Where(x => x.PurposeWalletId == purposeWalletId.Value);
+        if (isExpense.HasValue)
+            query = query.Where(x => x.IsExpense == isExpense.Value);
+        if (minAmountVnd.HasValue)
+            query = query.Where(x => x.AmountVnd >= minAmountVnd.Value);
+        if (maxAmountVnd.HasValue)
+            query = query.Where(x => x.AmountVnd <= maxAmountVnd.Value);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var lower = keyword.Trim().ToLowerInvariant();
+            query = query.Where(x => x.Note != null && x.Note.ToLower().Contains(lower));
+        }
+
+        return query
+            .OrderByDescending(x => x.OccurredAt)
+            .ThenByDescending(x => x.Id)
+            .Take(limit)
+            .Select(x => new EntrySummary(
+                x.Id, x.SourceWalletId, x.PurposeWalletId, x.AmountVnd, x.IsExpense,
+                x.OccurredAt, x.Note, x.ProviderEventId, x.IsClassified, x.TransferId, x.GoalId))
+            .ToListAsync(ct);
+    }
+
     public async Task<List<DailySpending>> AggregateDailyAsync(
         Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct)
     {

@@ -1125,6 +1125,44 @@ public sealed class PumiUseCasesTests
             return Task.FromResult(entry);
         }
         public Task<EntrySummary> AssignGoalInTransactionAsync(Guid userId, Guid entryId, Guid goalId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<EntrySummary>> SearchEntriesAsync(
+            Guid userId,
+            DateOnly startOn,
+            DateOnly endOnExclusive,
+            string? keyword = null,
+            Guid? sourceWalletId = null,
+            Guid? purposeWalletId = null,
+            bool? isExpense = null,
+            long? minAmountVnd = null,
+            long? maxAmountVnd = null,
+            int limit = 20,
+            CancellationToken ct = default)
+        {
+            var fromUtc = new DateTimeOffset(startOn.ToDateTime(TimeOnly.MinValue), Pumo.Shared.BusinessCalendar.Offset);
+            var untilUtc = new DateTimeOffset(endOnExclusive.ToDateTime(TimeOnly.MinValue), Pumo.Shared.BusinessCalendar.Offset);
+            var query = _entries
+                .Where(x => x.UserId == userId && x.Entry.TransferId is null &&
+                            x.Entry.OccurredAt >= fromUtc && x.Entry.OccurredAt < untilUtc)
+                .Select(x => x.Entry);
+            if (sourceWalletId.HasValue)
+                query = query.Where(e => e.SourceWalletId == sourceWalletId.Value);
+            if (purposeWalletId.HasValue)
+                query = query.Where(e => e.PurposeWalletId == purposeWalletId.Value);
+            if (isExpense.HasValue)
+                query = query.Where(e => e.IsExpense == isExpense.Value);
+            if (minAmountVnd.HasValue)
+                query = query.Where(e => e.AmountVnd >= minAmountVnd.Value);
+            if (maxAmountVnd.HasValue)
+                query = query.Where(e => e.AmountVnd <= maxAmountVnd.Value);
+            if (!string.IsNullOrWhiteSpace(keyword))
+                query = query.Where(e => e.Note?.Contains(keyword.Trim(), StringComparison.OrdinalIgnoreCase) == true);
+            IReadOnlyList<EntrySummary> result = query
+                .OrderByDescending(e => e.OccurredAt)
+                .ThenByDescending(e => e.Id)
+                .Take(Math.Clamp(limit, 1, 20))
+                .ToArray();
+            return Task.FromResult(result);
+        }
         public Task<EntrySummary> ClassifyInTransactionAsync(Guid userId, Guid entryId, Guid? purposeId, CancellationToken ct = default, string? note = null) => throw new NotImplementedException();
         public Task AdjustManualGoalExpenseInTransactionAsync(Guid userId, Guid entryId, Guid goalId, long amountVnd, bool remove, CancellationToken ct = default, Guid? sourceWalletId = null, DateTimeOffset? occurredAt = null, string? note = null) => throw new NotImplementedException();
     }

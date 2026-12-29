@@ -152,7 +152,13 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
     if deadline is None:
         return JSONResponse({"code": "INVALID_REQUEST"}, 400)
     now = time_ns() // 1_000_000
-    limit = settings.receipt_timeout_ms if operation == Operation.RECEIPT else MAX_RUNTIME_MS
+    limit = (
+        settings.receipt_timeout_ms
+        if operation == Operation.RECEIPT
+        else settings.step_timeout_ms
+        if operation == Operation.STEP
+        else MAX_RUNTIME_MS
+    )
     remaining = min(deadline - now, limit)
     if remaining <= 0:
         return JSONResponse({"code": "DEADLINE_EXCEEDED"}, 504)

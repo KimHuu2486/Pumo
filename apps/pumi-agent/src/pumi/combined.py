@@ -52,6 +52,7 @@ def main() -> int:
         "PUMI_GEMINI_MODEL": model,
         "PUMI_RECEIPT_CONCURRENCY": "4",
         "PUMI_RECEIPT_TIMEOUT_MS": "10000",
+        "PUMI_STEP_TIMEOUT_MS": "9000",
         "PUMI_OPTIMIZE_RECEIPTS": "true",
     }
     api.update(
@@ -61,6 +62,7 @@ def main() -> int:
         Pumi__Agent__Text="true",
         Pumi__Agent__Receipt="true",
         Pumi__Agent__ReceiptBudgetMs="10000",
+        Pumi__Agent__StepBudgetMs="9000",
         Pumi__ReceiptConcurrency="10",
         Pumi__WarmReceiptQueries="true",
         DOTNET_GCHeapHardLimit="b000000",

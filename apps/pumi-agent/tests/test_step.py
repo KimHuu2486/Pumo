@@ -179,3 +179,22 @@ def test_model_failure_is_not_retried(client, gemini, failure, status, code):
     assert response.status_code == status
     assert response.json() == {"code": code}
     gemini.assert_awaited_once()
+
+
+def test_prompt_documents_new_tools_and_step_timeout_setting(client, gemini, monkeypatch):
+    """Ensure prompt covers search/recurring tools via client and gemini, and monkeypatch reads PUMI_STEP_TIMEOUT_MS.
+
+    Returns: None.
+    """
+    from pumi.settings import Settings
+
+    monkeypatch.setenv("PUMI_STEP_TIMEOUT_MS", "9000")
+    assert Settings.from_environment().step_timeout_ms == 9000
+
+    gemini.return_value = reply({"text": "Mình giúp được:\n- Tra cứu số dư"})
+    response = client.post(PATH, json=ASK["request"], headers=headers())
+    assert response.status_code == 200
+    prompt = json.loads(gemini.await_args.args[0].content)["systemInstruction"]["parts"][0]["text"]
+    assert "search_transactions" in prompt
+    assert "get_upcoming_recurring" in prompt
+    assert "starting with '- '" in prompt

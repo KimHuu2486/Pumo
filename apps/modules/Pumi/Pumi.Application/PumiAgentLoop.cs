@@ -2,18 +2,20 @@
 using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Pumo.Ledger;
 using Pumo.Planning;
+using Pumo.Recurring;
 
 namespace Pumo.Pumi;
 
 /// <summary>Runs one bounded agent turn. The backend owns tools, limits, figures and verification.</summary>
-public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer localRecognizer, IPumiToolAudit? audit = null)
+public sealed partial class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer localRecognizer, IPumiToolAudit? audit = null)
 {
     internal const int MaxRounds = 3;
     internal const int MaxCallsPerRound = 4;
     private const int MaxArgumentLength = 2000;
-    private static readonly TimeSpan TurnLimit = TimeSpan.FromMilliseconds(4000);
+    private static readonly TimeSpan TurnLimit = TimeSpan.FromMilliseconds(8500);
     private static readonly JsonSerializerOptions ResultJson = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -44,7 +46,8 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
         IPlanningQueryFacade planning,
         TimeProvider clock,
         PumiStyle? style,
-        CancellationToken ct)
+        CancellationToken ct,
+        IRecurringQueryFacade? recurring = null)
     {
         var started = Stopwatch.GetTimestamp();
         var names = scope.Sources.Select(w => w.Name)
@@ -52,7 +55,7 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
             .Concat(scope.Goals.Select(g => g.Name))
             .ToArray();
         var sheet = new PumiFactSheet(names);
-        var toolbox = new PumiToolbox(scope, ledger, planning, clock, sheet, audit, question: question);
+        var toolbox = new PumiToolbox(scope, ledger, planning, clock, sheet, audit, question: question, recurring: recurring);
         var history = PumiConversationContext.History(earlierTurns, names);
         var messages = new List<PumiAgentMessage> { new("user", question) };
         PumiToolResult? fresh = null;
@@ -63,19 +66,23 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
         limit.CancelAfter(TurnLimit);
         try
         {
-            var snapshotStarted = Stopwatch.GetTimestamp();
-            var silent = new PumiToolbox(scope, ledger, planning, clock, sheet);
-            var noArguments = JsonSerializer.SerializeToElement(new { });
-            List<PumiToolResult> results = [await silent.RunAsync("get_budget_status", noArguments, limit.Token)];
-            if (scope.Forecast)
+            PumiAgentMessage? snapshot = null;
+            if (!IsSmallTalk(question))
             {
-                results.Add(await silent.RunAsync(PumiToolbox.ForecastTool, noArguments, limit.Token));
-            }
+                var snapshotStarted = Stopwatch.GetTimestamp();
+                var silent = new PumiToolbox(scope, ledger, planning, clock, sheet);
+                var noArguments = JsonSerializer.SerializeToElement(new { });
+                List<PumiToolResult> results = [await silent.RunAsync("get_budget_status", noArguments, limit.Token)];
+                if (scope.Forecast)
+                {
+                    results.Add(await silent.RunAsync(PumiToolbox.ForecastTool, noArguments, limit.Token));
+                }
 
-            fresh = results.LastOrDefault(r => r is { Response: not null, Rows: > 0 });
-            var snapshot = fresh is null ? null : PumiConversationContext.Snapshot(results.Where(r => r.Response is not null));
-            audit?.Record(new PumiToolAudit(
-                "snapshot", [], (long)Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds, fresh?.Rows ?? 0, results[^1].Outcome));
+                fresh = results.LastOrDefault(r => r is { Response: not null, Rows: > 0 });
+                snapshot = fresh is null ? null : PumiConversationContext.Snapshot(results.Where(r => r.Response is not null));
+                audit?.Record(new PumiToolAudit(
+                    "snapshot", [], (long)Stopwatch.GetElapsedTime(snapshotStarted).TotalMilliseconds, fresh?.Rows ?? 0, results[^1].Outcome));
+            }
 
             for (var round = 0; round <= MaxRounds; round++)
             {
@@ -175,4 +182,13 @@ public sealed class PumiAgentLoop(IPumiAgentStep agent, IPumiTextRecognizer loca
         ({ } text, _) => new Turn(false, Response: PumiMessageFormatter.BuildClarifyResponse(text, [], [], [], [])),
         _ => Turn.Failed
     };
+
+    private static bool IsSmallTalk(string question) =>
+        SmallTalkPattern().IsMatch(question.Trim());
+
+    [GeneratedRegex(
+        @"^(?:(?:xin\s+)?chào(?:\s+(?:pumi|cậu|bạn|em|ad|bot))?|hello|hi|hey|cảm\s+ơn(?:\s+(?:pumi|nhiều|bạn|cậu))?|thanks?(?:\s+you)?|(?:bạn|pumi|cậu|em)\s+(?:làm|giúp)\s+được\s+gì(?:\s+(?:cho\s+tôi|cho\s+mình|vậy|ạ|nhỉ))?|hướng\s+dẫn(?:\s+sử\s+dụng)?|help)[!.?\s]*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        250)]
+    private static partial Regex SmallTalkPattern();
 }
