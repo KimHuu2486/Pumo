@@ -259,6 +259,11 @@ export function mapAssistantResponse(
   }
 
   if (response.kind === 'clarify') {
+    const hasCandidates = Boolean(
+      response.clarify?.candidateWallets?.length ||
+      response.clarify?.candidatePurposes?.length ||
+      response.clarify?.candidateGoals?.length,
+    );
     return {
       result: {
         kind: 'clarify',
@@ -266,6 +271,9 @@ export function mapAssistantResponse(
         candidateWallets: response.clarify?.candidateWallets,
         candidatePurposes: response.clarify?.candidatePurposes,
         candidateGoals: response.clarify?.candidateGoals,
+        ...(!hasCandidates && response.clarify?.missingFields?.length
+          ? { missingFields: response.clarify.missingFields }
+          : {}),
       },
     };
   }

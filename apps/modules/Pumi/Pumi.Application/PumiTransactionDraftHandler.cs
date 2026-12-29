@@ -36,8 +36,9 @@ internal sealed class PumiTransactionDraftHandler(
             if (intent.IsExpense is null) clarifyMissing.Add("loại thu/chi");
             clarifyMissing.Add("số tiền");
             var clarify = PumiMessageFormatter.BuildClarifyResponse(
-                intent.ClarifyReason ??
-                $"Pumi chưa rõ {string.Join(" và ", clarifyMissing)} trong câu này. Bạn hãy bổ sung để tạo giao dịch nháp, hoặc nhập thủ công.",
+                PumiMessageFormatter.SanitizeClarifyReason(
+                    intent.ClarifyReason,
+                    $"Pumi chưa rõ {string.Join(" và ", clarifyMissing)} trong câu này. Bạn hãy bổ sung để tạo giao dịch nháp, hoặc nhập thủ công."),
                 clarifyMissing,
                 manualSources.Select(PumiMessageFormatter.ToManualSourceOption).ToArray(),
                 activePurposes.Select(PumiMessageFormatter.ToPurposeOption).ToArray(),

@@ -20,6 +20,11 @@ internal static class PumiMessageFormatter
 
     internal static PumiNamedOption ToGoalOption(GoalSummary g) =>
         new(g.Id, g.Name, "goal", g.SavedVnd);
+    internal static string SanitizeClarifyReason(string? reason, string fallback) =>
+        !string.IsNullOrWhiteSpace(reason) && reason.Any(c => c > 127)
+            ? reason.Trim()
+            : fallback;
+
     internal static PumiAssistantResponse BuildClarifyResponse(
         string reason,
         IReadOnlyList<string> missingFields,
