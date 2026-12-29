@@ -2,8 +2,8 @@
   <img src="apps/web/public/icons/pumo-icon.svg" alt="Pumo logo" width="84" height="84" />
   <h1>Pumo</h1>
   <p>
-    Ứng dụng quản lý tài chính cá nhân đa người dùng, đồng bộ biến động ngân hàng theo thời gian thực qua SePay và tích hợp trợ lý AI Pumi.<br />
-    Tách bạch ví nguồn và ví mục đích · Xác nhận trước khi ghi sổ · Hoạt động trên web và điện thoại (PWA)
+    Ứng dụng quản lý tài chính cá nhân tách bạch ví nguồn và ví mục đích, đồng bộ ngân hàng SePay thời gian thực và tích hợp trợ lý AI Pumi theo mô hình Zero Trust.<br />
+    <code>.NET 10 Modular Monolith</code> · <code>React 19 PWA</code> · <code>Python 3.12 LangGraph</code> · <code>PostgreSQL 18</code>
   </p>
   <p>
     <a href="https://about.pumo.uk">Landing Page</a> ·
@@ -22,90 +22,319 @@
   </p>
 </div>
 
-Thay vì gom mọi khoản thu chi vào một số dư duy nhất, Pumo tách rõ **tiền đang nằm ở đâu** (ví nguồn: tiền mặt, ngân hàng, ví điện tử) và **tiền được dành cho việc gì** (ví mục đích: ăn uống, nhà ở, hóa đơn, quỹ tiết kiệm). Nhờ vậy, người dùng luôn biết chính xác mình còn bao nhiêu tiền tự do chưa phân bổ, giao dịch ngân hàng tự động về sổ để đối soát, và trợ lý AI Pumi chỉ hỗ trợ tra cứu hay tạo bản nháp — mọi thay đổi số liệu đều chờ người dùng bấm xác nhận.
+## 1. Pumo là gì?
 
-![Pumo — Màn hình Tổng quan](docs/assets/ui-overview.png)
+**Pumo tách biệt hai câu hỏi tài chính: tiền đang ở đâu và tiền được dành cho việc gì.**
 
-## Cách Pumo hoạt động — chi tiết từng luồng
+Ví nguồn phản ánh nơi giữ tiền thực tế. Ví mục đích phản ánh cách bạn dự định sử dụng số tiền đó. Khi chi tiêu, Pumo trừ tiền đồng thời ở cả hai phía để bạn luôn biết mình còn bao nhiêu tiền thực và còn được chi bao nhiêu cho từng khoản.
 
-### 1. Tài khoản, xác thực & kiểm duyệt (User và Mod)
+Trên cùng mô hình đó, Pumo đồng bộ giao dịch ngân hàng theo thời gian thực qua SePay, theo dõi ngân sách theo kỳ, quản lý quỹ mục tiêu và nhắc các khoản định kỳ. Trợ lý AI **Pumi** tra cứu số liệu và đề xuất giao dịch, nhưng quyền xác nhận luôn thuộc về người dùng.
 
-- **Đăng ký & khôi phục mật khẩu:** người dùng đăng ký bằng email, nhận mã xác nhận OTP gửi từ `noreply@pumo.uk` qua Brevo HTTPS API, xác thực xong mới kích hoạt tài khoản. Quên mật khẩu cũng đi qua luồng OTP tương tự và thu hồi các phiên cũ sau khi đổi mật khẩu.
-- **Đăng nhập linh hoạt:** hỗ trợ email/mật khẩu hoặc đăng nhập Google. Hai cổng **Người dùng** (`pumo.uk`) và **Kiểm duyệt** (`mod.pumo.uk`) tách hoàn toàn phiên đăng nhập (cookie riêng biệt), nên mở song song hai cổng trên cùng trình duyệt không bao giờ lẫn quyền.
-- **Kiểm duyệt (Mod Portal):** theo dõi hoạt động tài khoản (đã ẩn thông tin nhạy cảm), gom nhóm các cảnh báo bất thường (đăng nhập sai liên tục, spam OTP, lỗi đồng bộ), và cho phép khóa/mở khóa tài khoản tức thì khi phát hiện rủi ro.
+![Tổng quan giao diện quản lý tài chính cá nhân Pumo](docs/assets/ui-overview.png)
 
-### 2. Mô hình 2 loại ví & vòng đời một đồng tiền
+## 2. Kiến trúc hệ thống
 
-Mọi con số trên Tổng quan, Kế hoạch và Báo cáo đều bám theo một luồng thống nhất:
+Pumo dùng **Modular Monolith trên .NET 10**. Sáu miền nghiệp vụ chạy trong cùng tiến trình nhưng mỗi miền sở hữu một schema PostgreSQL riêng. Các miền giao tiếp qua hợp đồng công khai (_Contracts_) và trao đổi sự kiện qua _In-Process Integration Event Bus_.
 
-1. **Tiền vào ví nguồn** (lương, thưởng, chuyển khoản) → làm tăng tổng tài sản thực và cộng vào **Tiền chưa phân bổ**.
-2. **Phân bổ sang ví mục đích hoặc quỹ mục tiêu** → tiền vẫn nằm ở ngân hàng/tiền mặt, nhưng phần đó đã được "gắn nhãn" nên không còn nằm trong Tiền chưa phân bổ.
-3. **Chi tiêu** → trừ đồng thời ở **ví nguồn** (nơi trả tiền) và **ví mục đích** (khoản chi thuộc ngân sách nào). Tổng tài sản thực giảm đúng bằng số tiền đã chi.
-4. **Chuyển tiền giữa hai ví nguồn** (ví dụ rút tiền mặt từ ATM) → ghi nhận thành cặp giao dịch ra/vào liên kết, không làm phồng thu nhập hay chi phí và giữ nguyên tổng tài sản.
-5. **Xử lý thiếu hụt phân bổ** → nếu tổng ngân sách chưa chi cộng quỹ mục tiêu lớn hơn tiền thực đang có (ví dụ do sửa/xóa khoản thu), Pumo hiện cảnh báo ngay để người dùng thu hồi bớt ngân sách dư hoặc rút từ mục tiêu về _Chưa phân bổ_.
+![Kiến trúc hệ thống Pumo](docs/assets/pumo-architecture.png)
 
-Toàn bộ thao tác cộng/trừ số dư, phân bổ ngân sách và nhận webhook đều được **tuần tự hóa theo từng người dùng và từng tài khoản ngân hàng**, đảm bảo bấm nhanh liên tiếp hoặc nhận thông báo ngân hàng song song vẫn không bao giờ lệch sổ.
+| Miền nghiệp vụ    | Phạm vi phụ trách                                             |
+| ----------------- | ------------------------------------------------------------- |
+| **Identity**      | Tài khoản, xác thực, phiên đăng nhập và phân quyền User/Mod   |
+| **Ledger**        | Ví nguồn, giao dịch, đồng bộ ngân hàng SePay và đối soát      |
+| **Planning**      | Phân bổ tiền, ngân sách theo kỳ và quỹ mục tiêu               |
+| **Recurring**     | Lịch giao dịch định kỳ và các kỳ chờ xử lý                    |
+| **Notifications** | Thông báo trong ứng dụng, email và tùy chọn nhận tin          |
+| **Pumi**          | Điều phối trợ lý AI, kiểm chứng số liệu và xử lý thẻ bản nháp |
 
-### 3. Đồng bộ ngân hàng thời gian thực (SePay & đối soát)
+### Hạ tầng và ranh giới thực thi
 
-1. **Liên kết an toàn:** người dùng bấm _Liên kết ngân hàng_, chuyển sang SePay để ủy quyền đọc giao dịch (OAuth 2.0) — Pumo không bao giờ hỏi hay lưu mật khẩu ngân hàng, và chặn hai tài khoản Pumo cùng gắn trùng một số tài khoản ngân hàng.
-2. **Nhận biến động tự động:** khi liên kết xong, hệ thống tự đăng ký địa chỉ nhận thông báo (webhook) riêng cho từng người dùng. Mỗi lần phát sinh chuyển khoản, biến động được đẩy về ngay lập tức.
-3. **Chống trùng & đưa vào hàng đợi:** các thông báo gửi lặp từ ngân hàng được lọc bỏ tự động. Giao dịch mới cập nhật số dư ví nguồn và nằm gọn ở mục **Chờ phân loại**.
-4. **Đối soát một chạm:** người dùng mở mục _Chờ phân loại_ để gán ví mục đích (hoặc khớp thẳng với một kỳ lịch định kỳ đang chờ). Khi muốn ngừng đồng bộ, người dùng có thể ngắt kết nối hoặc lưu trữ ví mà vẫn giữ nguyên toàn bộ lịch sử giao dịch cũ.
+- **Giao diện:** Ứng dụng chính là PWA xây dựng bằng React 19. Trang giới thiệu tĩnh được phân phối riêng qua Cloudflare Pages tại `about.pumo.uk`.
+- **Backend và AI:** Backend .NET 10 và AI Agent (Python 3.12, FastAPI, LangGraph) chạy chung trong một container **`0.25 vCPU / 0.5 GiB`**. Agent chỉ lắng nghe trên loopback `127.0.0.1:8000`. Công tắc kill-switch cho phép tắt riêng AI mà không làm gián đoạn backend.
+- **Dữ liệu và điều phối đồng thời:** PostgreSQL 18 vừa lưu dữ liệu nghiệp vụ, vừa điều phối các thao tác cạnh tranh bằng **9 PostgreSQL Advisory Locks** thay cho Redis.
+- **Quan sát hệ thống:** Dữ liệu telemetry được gửi về Better Stack qua giao thức OTLP.
 
-### 4. Kế hoạch ngân sách theo kỳ & quỹ mục tiêu
+## 3. Bảy luồng nghiệp vụ cốt lõi
 
-- **Chu kỳ ngân sách:** hỗ trợ chu kỳ theo tháng, theo tuần hoặc khoảng ngày tùy chọn. Người dùng thiết lập quy tắc cấp ngân sách đầu kỳ để không phải chia lại từ đầu mỗi tháng.
-- **Theo dõi nhịp độ chi tiêu:** mỗi dòng ngân sách hiển thị mức đã chi, phần còn lại và vạch mốc thời gian hiện tại trong kỳ, giúp nhận ra sớm khoản nào đang tiêu nhanh hơn tiến độ tháng.
-- **Lịch sử phân bổ rõ ràng:** mọi lần cấp đầu kỳ, bổ sung thêm hoặc thu hồi về _Chưa phân bổ_ đều được lưu lại thành dòng lịch sử theo thời gian để dễ truy vết.
-- **Quỹ mục tiêu tiết kiệm:** tạo mục tiêu riêng (mua sắm lớn, quỹ dự phòng), nạp/rút linh hoạt từ tiền chưa phân bổ, chặn nạp vượt quá số tiền thực đang có và hỗ trợ đóng mục tiêu khi hoàn thành.
+Mỗi luồng dưới đây trình bày theo cấu trúc: **Luồng chạy → Bài toán → Cơ chế kỹ thuật → Cam kết an toàn**.
 
-### 5. Giao dịch định kỳ & thông báo nhắc việc
+### 3.1. Tài khoản, xác thực và phân quyền User/Mod
 
-- **Lịch cố định & quét trước 7 ngày:** các khoản lặp lại như tiền nhà, internet, học phí được cấu hình chu kỳ và ngày đến hạn. Hệ thống tự quét trước **7 ngày** để sinh các kỳ sắp tới vào danh sách **Chờ xử lý** (và chống sinh trùng khi người dùng sửa ngày hoặc tạm dừng lịch).
-- **Xử lý linh hoạt:** trên mỗi kỳ hạn, người dùng có thể chọn **Xác nhận** (tạo giao dịch mới hoặc khớp với giao dịch ngân hàng vừa đồng bộ), **Bỏ qua** kỳ này, hoặc **Tạm dừng** cả lịch.
-- **Nhắc việc đa kênh:** chuông thông báo trong ứng dụng và email tự động (từ `noreply@pumo.uk`, có công tắc bật/tắt theo từng loại) gửi nhắc khi có khoản sắp đến hạn/quá hạn, danh mục sắp vượt hạn mức hoặc trạng thái thiếu hụt phân bổ.
+**Luồng:** `OTP email hoặc Google OAuth 2.0 → Xác thực → Cấp phiên User/Mod`  
+**Bài toán:** Tách quyền sử dụng ứng dụng khỏi quyền kiểm duyệt, đồng thời cho phép Mod xử lý tài khoản có dấu hiệu bất thường.  
+**Cơ chế kỹ thuật:** Pumo gửi OTP từ `noreply@pumo.uk` qua API HTTPS của Brevo hoặc xác thực qua Google OAuth 2.0. Mod Portal gom nhóm cảnh báo bất thường và cho phép khóa, mở khóa tài khoản tức thì.  
+**Cam kết an toàn:** User và Mod dùng cookie `HttpOnly` riêng biệt. Pumo thu hồi phiên khi đổi mật khẩu và ẩn thông tin nhận dạng cá nhân (PII) trong nhật ký kiểm duyệt.
 
-### 6. Trợ lý AI Pumi (từ câu nói tự nhiên đến xác nhận ghi sổ)
+### 3.2. Hai loại ví và vòng đời đồng tiền
 
-Người dùng có thể trò chuyện với Pumi ở cả trang riêng lẫn nút chat nhanh trên góc màn hình — bằng câu hỏi tự nhiên, chọn gợi ý nhanh hoặc chụp ảnh hóa đơn.
+**Luồng:** `Thu nhập vào Chưa phân bổ → Cấp tiền cho ngân sách hoặc mục tiêu → Chi từ ví nguồn và ngân sách`  
+**Bài toán:** Giữ số tiền đã phân bổ luôn cân đối với tài sản thực, kể cả khi người dùng chuyển tiền giữa các ví nguồn.  
+**Cơ chế kỹ thuật:** Khoản chi trừ đồng thời số dư ví nguồn và ngân sách tương ứng. Chuyển khoản nội bộ được ghi thành một cặp giao dịch đối ứng; hệ thống tự tính phần thiếu hụt phân bổ và hỗ trợ cân đối lại.  
+**Cam kết an toàn:** Chuyển khoản giữa các ví nguồn giữ nguyên tổng tài sản. Advisory Lock theo chủ sở hữu ngăn các thao tác đồng thời gây sai lệch số dư.
 
-![Bên trong 1 lượt Pumi: Zero-Trust Agentic Loop](docs/assets/pumo-agentic-loop.png)
+### 3.3. Đồng bộ ngân hàng thời gian thực và đối soát qua SePay
 
-Mỗi lượt hỏi đáp đi qua **4 bước an toàn**:
+**Luồng:** `Liên kết OAuth 2.0 → Nhận webhook riêng theo người dùng → Đưa giao dịch vào Chờ phân loại`  
+**Bài toán:** Ghi nhận biến động ngân hàng đúng người, đúng một lần, ngay cả khi webhook được gửi lại song song.  
+**Cơ chế kỹ thuật:** Pumo hỗ trợ OAuth 2.0 cho nhiều người dùng, lọc sự kiện trùng bằng cơ chế _idempotency_ và cập nhật dữ liệu nguyên tử trong một database transaction. Giao dịch mới đi vào hàng đợi **Chờ phân loại** để người dùng đối soát.  
+**Cam kết an toàn:** Pumo không lưu mật khẩu ngân hàng. Khóa liên kết ngăn hai người dùng cùng liên kết một tài khoản ngân hàng.
 
-1. **Gom ngữ cảnh đúng người dùng:** hệ thống xác thực phiên đăng nhập hiện tại và chuẩn bị ngữ cảnh tài chính của riêng tài khoản đó.
-2. **Tra cứu trong ranh giới hẹp:** dịch vụ AI chạy tách biệt, **không nối trực tiếp vào cơ sở dữ liệu**. Pumi chỉ được chọn trong **15 công cụ cho phép** (xem số dư, dòng tiền, tìm giao dịch, so sánh kỳ, phát hiện chi bất thường, dự báo, kiểm tra ngân sách/mục tiêu/định kỳ, tạo bản nháp) với giới hạn cứng **3 vòng gọi / 8,5 giây mỗi lượt**.
-3. **Đối chiếu lại con số thật:** trước khi hiển thị câu trả lời, backend so khớp các con số AI viết ra với dữ liệu thật vừa tra cứu. Nếu có sai lệch, bản nháp bị chặn lại để mô hình tự sửa đúng **1 lần** — con số sai không bao giờ lộ lên màn hình.
-4. **Chỉ đề xuất, không tự ý ghi sổ:** với yêu cầu ghi chi tiêu hay điều chỉnh ngân sách, Pumi chỉ tạo **Thẻ bản nháp**. Giao dịch chỉ thật sự được ghi vào sổ khi người dùng kiểm tra và bấm **Xác nhận**.
+### 3.4. Ngân sách theo kỳ và quỹ mục tiêu
 
-### 7. Báo cáo thu chi & so sánh kỳ
+**Luồng:** `Thiết lập chu kỳ → Cấp tiền đầu kỳ → Theo dõi nhịp chi và điều chỉnh phân bổ`  
+**Bài toán:** Biết tốc độ chi hiện tại có phù hợp với phần ngân sách còn lại, đồng thời dành tiền cho các mục tiêu dài hạn.  
+**Cơ chế kỹ thuật:** Ngân sách hỗ trợ kỳ tháng, tuần hoặc tùy chọn, với quy tắc cấp tiền đầu kỳ và vạch nhịp độ chi tiêu theo ngày. Mọi lần bổ sung hoặc thu hồi tiền đều được lưu vào lịch sử phân bổ.  
+**Cam kết an toàn:** Quỹ mục tiêu chặn khoản nạp vượt quá số dư thực.
 
-- **Biểu đồ thu và chi cộng dồn:** đường **Thu** (xanh ngọc) và đường **Chi** (cam đất) chạy theo ngày, đi kèm vạch tổng hạn mức ngân sách và vùng ngày tương lai trong kỳ. Có thể rê chuột hoặc dùng phím mũi tên để xem chi tiết từng ngày.
-- **Cơ cấu chi tiêu:** biểu đồ vòng tròn thể hiện tỷ trọng từng ví mục đích trên tổng chi.
-- **So sánh khoảng thời gian:** bật chế độ so sánh để đối chiếu tổng thu, tổng chi và chênh lệch giữa hai khoảng ngày tùy chọn.
+### 3.5. Giao dịch định kỳ và thông báo
 
-## Kiến trúc tổng thể & quy trình vận hành
+**Luồng:** `Quét trước 7 ngày → Sinh kỳ Chờ xử lý → Tạo giao dịch mới hoặc khớp giao dịch ngân hàng`  
+**Bài toán:** Nhắc đúng hạn mà không ghi nhận hai lần một khoản đã được ngân hàng đồng bộ.  
+**Cơ chế kỹ thuật:** Hệ thống tự quét lịch trước 7 ngày để tạo các kỳ **Chờ xử lý**. Người dùng chọn nhận thông báo trong ứng dụng hoặc qua email Brevo theo từng loại sự kiện.  
+**Cam kết an toàn:** Sửa hoặc tạm dừng lịch không làm sinh trùng kỳ. Khi xác nhận, người dùng chọn tạo giao dịch mới hoặc khớp thẳng với giao dịch ngân hàng đã có.
 
-Pumo được xây dựng theo hướng **một khối chia module rõ ràng** (6 phân hệ tách biệt dữ liệu) kết hợp với dịch vụ AI chạy nội bộ ngay trong cùng container. Cách bố trí này giữ ranh giới nghiệp vụ sạch sẽ mà vẫn tiết kiệm chi phí vận hành (chạy gọn trên `0.25 vCPU / 0.5 GiB`) và giảm độ trễ giữa ứng dụng chính với AI.
+### 3.6. Trợ lý AI Pumi theo mô hình Zero Trust
 
-![Sơ đồ kiến trúc hệ thống Pumo](docs/assets/pumo-architecture.png)
+**Luồng:** `Người dùng đặt yêu cầu → Pumi đề xuất công cụ → Backend thực thi, kiểm chứng và trả thẻ bản nháp`  
+**Bài toán:** Cho phép AI phân tích tài chính mà không trao quyền truy cập trực tiếp cơ sở dữ liệu hay tự quyết định ghi sổ.  
+**Cơ chế kỹ thuật:** Backend chỉ thực thi tối đa **15 công cụ allowlist** trong giới hạn **3 vòng / 8,5 giây**. Trước khi hiển thị, backend đối chiếu lại con số với dữ liệu thật và yêu cầu mô hình tự sửa tối đa 1 lần nếu lệch số.  
+**Cam kết an toàn:** Python Agent không có chuỗi kết nối cơ sở dữ liệu. Mọi thao tác ghi chỉ tạo **thẻ bản nháp**; dữ liệu chỉ thay đổi khi người dùng bấm xác nhận.
 
-Mọi thay đổi đều đi qua quy trình làm việc có kiểm soát giữa con người, công cụ AI hỗ trợ lập trình và các cổng kiểm tra tự động: tách nhánh riêng cho từng đầu việc, chạy kiểm thử tích hợp/giao diện/bảo mật/tài liệu trước khi gộp vào `main`. Staging và Landing Page tự động cập nhật khi merge `main`, còn Production chỉ triển khai khi con người duyệt phát hành phiên bản mới (`v*`). Lỗi vận hành và hiệu năng được gửi về **Better Stack Telemetry** để cảnh báo sớm.
+![Vòng lặp gọi công cụ, kiểm chứng số liệu và xác nhận bản nháp của Pumi](docs/assets/pumo-agentic-loop.png)
 
-![Quy trình làm việc Human + AI Agents & DevOps của Pumo](docs/assets/pumo-ai-workflow.png)
+### 3.7. Báo cáo thu chi và so sánh kỳ
 
-## Môi trường đang chạy & cách chạy thử local
+**Luồng:** `Chọn hai khoảng ngày → Tổng hợp thu chi theo ngày → So sánh nhịp chi và cơ cấu chi tiêu`  
+**Bài toán:** Xác định chi tiêu tăng từ thời điểm nào và mục đích nào chiếm tỷ trọng lớn nhất trong kỳ.  
+**Cơ chế kỹ thuật:** Pumo biểu diễn đường thu và chi cộng dồn theo ngày cùng vạch hạn mức, phân tích cơ cấu chi theo ví mục đích và cho phép so sánh hai khoảng ngày tùy chọn.  
+**Cam kết an toàn:** Mọi con số được tổng hợp chặt theo khoảng ngày đã chọn; vạch hạn mức đóng vai trò mốc tham chiếu độc lập với số dư thực.
 
-| Môi trường       | Địa chỉ                                              | Vai trò                                        |
-| ---------------- | ---------------------------------------------------- | ---------------------------------------------- |
-| **Landing Page** | [`https://about.pumo.uk`](https://about.pumo.uk)     | Trang giới thiệu sản phẩm tĩnh (Cloudflare)    |
-| **Production**   | [`https://pumo.uk`](https://pumo.uk)                 | Ứng dụng chính cho người dùng (Azure)          |
-| **Mod Portal**   | [`https://mod.pumo.uk`](https://mod.pumo.uk)         | Cổng kiểm duyệt và giám sát hoạt động          |
-| **Staging**      | [`https://staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ (Cloudflare/Render) |
-| **API (Prod)**   | `https://api.pumo.uk`                                | Backend kèm Pumi Agent chạy nội bộ             |
+## 4. Engineering Deep Dives
 
-Để chạy trên máy cá nhân (cần .NET 10 SDK, Aspire CLI 17, Node.js 24, pnpm 12.14.0 và Docker đang mở):
+Pumo xử lý hai yêu cầu có mức tin cậy rất khác nhau trong cùng hệ thống: **ghi sổ tài chính phải chính xác tuyệt đối, còn AI được phép sai nhưng không được tự ý ghi sổ.**
+
+### 4.1. Kiểm soát đồng thời bằng 9 PostgreSQL Advisory Locks
+
+**Bài toán:** Hai request đồng thời có thể cùng đọc một số dư hợp lệ, cùng vượt qua bước kiểm tra và cùng ghi. Nhiều replica cũng có thể cùng chạy worker hoặc migration lúc rolling deploy.
+
+Thay vì dựng thêm Redis chỉ để điều phối khóa phân tán, Pumo tận dụng **PostgreSQL Transaction-level Advisory Locks** ngay tại tầng dữ liệu.
+
+| Namespace          | Phạm vi bảo vệ              | Xung đột cần ngăn chặn                                     |
+| ------------------ | --------------------------- | ---------------------------------------------------------- |
+| `Owner`            | Dữ liệu của một chủ sở hữu  | Cập nhật số dư và phân bổ tiền đồng thời                   |
+| `Email`            | Địa chỉ email               | Đăng ký trùng email, spam OTP và xung đột đổi mật khẩu     |
+| `IdentityLookup`   | Tra cứu danh tính           | Nhân đôi tài khoản khi ánh xạ danh tính Google OAuth       |
+| `ProviderAccount`  | Tài khoản bên nhà cung cấp  | Hai người dùng cùng liên kết một tài khoản ngân hàng SePay |
+| `BankConnection`   | Kết nối ngân hàng           | Xung đột làm mới OAuth token và đăng ký webhook SePay      |
+| `Notification`     | Thông báo                   | Phát hành trùng thông báo hoặc ghi đè tùy chọn email       |
+| `ModAlert`         | Cảnh báo trên Mod Portal    | Phát sinh cảnh báo bảo mật trùng lặp (coalescing)          |
+| `WorkerLeader`     | Quyền thực thi tác vụ nền   | Nhiều replica cùng chạy một lượt quét định kỳ              |
+| `StartupMigration` | Migration khi khởi động app | Nhiều replica cùng thay đổi schema khi rolling deploy      |
+
+Vòng đời của khóa gắn trực tiếp với database transaction (`BEGIN → Lock → Read/Check/Write → COMMIT/ROLLBACK`), nên không cần quản lý TTL hay đồng bộ lease giữa Redis và PostgreSQL.
+
+> [!IMPORTANT]
+> Advisory lock là cơ chế phối hợp giữa các luồng xử lý, không thay thế database constraint hay transaction. Mọi đường ghi cạnh tranh trên cùng tài nguyên phải tuân thủ chung một quy ước khóa.
+
+**Đánh đổi:** PostgreSQL đảm nhiệm thêm vai trò điều phối, nên thao tác giữ khóa lâu sẽ làm tăng thời gian chờ của request cạnh tranh. Đổi lại, hệ thống giảm một thành phần hạ tầng và giữ cơ chế đồng bộ ngay tại nơi ghi dữ liệu.
+
+### 4.2. SePay Webhook — Idempotency & đối soát nguyên tử
+
+Một giao dịch ngân hàng không đồng nghĩa với một lần nhận webhook. Nhà cung cấp có thể gửi lặp, và nhiều request có thể đến gần như đồng thời. Chỉ kiểm tra _giao dịch đã tồn tại chưa_ trước khi ghi là chưa đủ nếu bước kiểm tra và bước ghi không nằm trong cùng phạm vi nguyên tử.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SP as SePay
+    participant API as Pumo API
+    participant Lock as Advisory Lock
+    participant Dedup as Deduplicate
+    participant DB as PostgreSQL
+
+    SP->>API: Gửi webhook giao dịch
+    API->>DB: BEGIN
+    API->>Lock: Lấy khóa theo tài nguyên
+    Lock-->>API: Đã cấp khóa
+    API->>Dedup: Kiểm tra giao dịch trùng
+    alt Giao dịch đã tồn tại
+        Dedup-->>API: Đã xử lý
+        API->>DB: Kết thúc transaction
+    else Giao dịch mới
+        Dedup-->>API: Chưa xử lý
+        API->>DB: Ghi nhận và đối soát nguyên tử
+        API->>DB: COMMIT
+        Note over DB: Trạng thái Chờ phân loại
+    end
+    API-->>SP: Xác nhận xử lý
+```
+
+| Cơ chế                   | Trách nhiệm                                                                |
+| ------------------------ | -------------------------------------------------------------------------- |
+| **Advisory Lock**        | Tuần tự hóa các luồng xử lý cạnh tranh trên cùng tài nguyên.               |
+| **Deduplication**        | Nhận diện giao dịch đã tiếp nhận, tránh ghi nhận lần thứ hai.              |
+| **Database Transaction** | Đảm bảo toàn bộ thay đổi đối soát cùng thành công hoặc cùng được hoàn tác. |
+
+Trạng thái **Chờ phân loại** tách biệt hai sự kiện nghiệp vụ: tiền đã dịch chuyển tại ngân hàng, nhưng người dùng chưa gán mục đích chi tiêu.
+
+### 4.3. Zero-Trust AI Agentic Loop
+
+Pumi Agent được xem là thành phần **không có thẩm quyền quyết định trạng thái tài chính**. Quyền thực thi công cụ, đọc dữ liệu và kiểm chứng số liệu đều nằm ở backend C#.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant API as Pumo API
+    participant AI as Pumi Agent
+    participant T as Allowlisted Tools
+    participant V as Fact Verification
+
+    U->>API: Gửi yêu cầu
+    loop Tối đa 3 vòng trong 8,5 giây
+        API->>AI: Chuyển ngữ cảnh qua loopback
+        AI-->>API: Đề xuất gọi công cụ hoặc trả lời
+        opt Cần tra cứu dữ liệu
+            API->>T: Chạy công cụ trong 15 allowlist
+            T-->>API: Trả số liệu thật từ DB
+        end
+    end
+    API->>V: Đối chiếu con số với dữ liệu thật
+    opt Phát hiện sai lệch
+        API->>AI: Yêu cầu tự sửa đúng 1 lần
+        AI-->>API: Trả bản đã hiệu chỉnh
+        API->>V: Kiểm chứng lại
+    end
+    alt Cần thay đổi dữ liệu
+        API-->>U: Hiển thị Draft Card
+        U->>API: Bấm xác nhận
+        API->>API: Thực thi ghi sổ nguyên tử
+    else Chỉ tra cứu và tư vấn
+        API-->>U: Trả câu trả lời đã kiểm chứng
+    end
+```
+
+| Lớp kiểm soát          | Nguyên tắc                                                                |
+| ---------------------- | ------------------------------------------------------------------------- |
+| **Loopback**           | Chỉ Pumo API gọi nội bộ tới Agent, client không tiếp xúc trực tiếp Agent. |
+| **Allowlisted Tools**  | Agent chỉ được đề xuất trong 15 công cụ cho phép.                         |
+| **Fact Verification**  | Backend đối chiếu con số AI sinh ra với dữ liệu nghiệp vụ vừa tra cứu.    |
+| **1× Self-Correction** | Cho phép tự sửa tối đa 1 lần khi lệch số, tránh vòng lặp không giới hạn.  |
+| **Draft Card**         | Mọi thao tác ghi chỉ biểu diễn thành bản nháp chờ kiểm tra.               |
+| **User Confirmation**  | Người dùng giữ quyền quyết định cuối cùng trước khi ghi sổ.               |
+
+### 4.4. Trade-offs kiến trúc trong Production
+
+Pumo vận hành trên Azure Consumption với ngân sách tài nguyên **`0.25 vCPU / 0.5 GiB`**.
+
+| Quyết định                              | Lợi ích                                                                  | Đánh đổi                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| **Modular Monolith** thay Microservices | Giữ ranh giới domain sạch mà không vận hành nhiều dịch vụ phân tán.      | Các module backend chia sẻ vòng đời triển khai và tài nguyên. |
+| **Pumi Agent qua loopback**             | Không mở thêm endpoint AI công khai, giảm độ trễ liên vùng.              | Agent và API cùng chịu giới hạn tài nguyên của container.     |
+| **Advisory Locks** thay Redis           | Giảm dịch vụ hạ tầng, gắn vòng đời khóa với transaction.                 | Database chịu thêm tải điều phối đồng thời.                   |
+| **AI kill-switch**                      | Tắt riêng AI khi sự cố hoặc quá tải mà không ảnh hưởng lõi ví/ngân sách. | Các tính năng hội thoại AI tạm ngưng khi bật công tắc.        |
+| **Scale-to-zero (`minReplicas: 0`)**    | Không tốn tài nguyên khi không có lưu lượng.                             | Request đầu tiên sau thời gian nghỉ chịu độ trễ cold start.   |
+
+> [!NOTE]
+> **Quan sát mà không phá vỡ scale-to-zero:** Uptime monitor chỉ ping các trang tĩnh (`pumo.uk`, `mod.pumo.uk`) để không đánh thức container vô ích. Lỗi backend thật đi qua **OTLP → Better Stack Telemetry**.
+
+## 5. Mô hình dữ liệu & tính nhất quán
+
+### 5.1. Mô hình quan hệ cốt lõi
+
+```mermaid
+erDiagram
+    Account ||--o{ SourceWallet : owns
+    Account ||--o{ PurposeWallet : manages
+    Account ||--o{ BudgetPeriod : defines
+    Account ||--o{ RecurringSchedule : schedules
+    Account ||--o{ SavingsGoal : sets
+    SourceWallet ||--o{ Transaction : records
+    PurposeWallet o|--o{ Transaction : classifies
+    BudgetPeriod o|--o{ Transaction : groups
+    RecurringSchedule o|--o{ Transaction : generates
+```
+
+_Sơ đồ lược bỏ khóa ngoại vật lý, bảng trung gian và thực thể phụ trợ để làm rõ quan hệ nghiệp vụ._
+
+| Thực thể            | Ý nghĩa nghiệp vụ                                    |
+| ------------------- | ---------------------------------------------------- |
+| `Account`           | Chủ sở hữu và phạm vi cô lập dữ liệu tài chính.      |
+| `SourceWallet`      | Ví nguồn, phản ánh nơi tiền thực sự được lưu giữ.    |
+| `PurposeWallet`     | Ví mục đích, phản ánh hạn mức chi tiêu theo nhu cầu. |
+| `BudgetPeriod`      | Kỳ ngân sách, xác định khung thời gian theo dõi.     |
+| `Transaction`       | Bản ghi biến động phục vụ ghi sổ và đối soát.        |
+| `RecurringSchedule` | Lịch phát sinh các kỳ giao dịch lặp lại.             |
+| `SavingsGoal`       | Quỹ mục tiêu tích lũy dành cho kế hoạch tiết kiệm.   |
+
+### 5.2. Bốn nguyên tắc bất biến
+
+1. **Ví nguồn ≠ Ví mục đích:** có 10.000.000 ₫ trong ngân hàng và phân bổ 3.000.000 ₫ cho ăn uống thì tổng tài sản vẫn là **10.000.000 ₫**. Phân bổ đổi mục đích sử dụng, không tạo thêm tiền.
+2. **Chuyển khoản nội bộ luôn cân bằng về 0:** chuyển 500.000 ₫ từ ngân hàng sang tiền mặt tạo cặp biến động `−500.000 ₫` / `+500.000 ₫`, không làm phồng thu nhập hay chi phí.
+3. **Mọi thao tác ghi sổ nằm trong một transaction:** thành công thì ghi toàn bộ, thất bại thì rollback toàn bộ — không tồn tại trạng thái trừ ví nguồn mà chưa cộng ví đích.
+4. **Phân bổ và mục tiêu luôn đối chiếu với số dư thực:** `Tiền còn lại chưa phân bổ = Tổng số dư thực − Tiền đã phân bổ − Tiền dành cho mục tiêu`.
+
+## 6. Công nghệ & cấu trúc repo
+
+### 6.1. Technology Stack
+
+| Công nghệ                                                                                                | Vai trò                                 | Lý do chọn                                                                   |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------- |
+| [.NET 10](https://dotnet.microsoft.com/)                                                                 | Backend API, nghiệp vụ & workers        | Phù hợp Modular Monolith, xử lý transaction và hiệu năng cao.                |
+| [Aspire](https://aspire.dev/)                                                                            | Điều phối môi trường local              | Dựng đồng bộ PostgreSQL, API, Vite và token nội bộ mà không cần file `.env`. |
+| [PostgreSQL 18](https://www.postgresql.org/)                                                             | Lưu trữ & điều phối đồng thời           | ACID transaction, cô lập schema theo module và Advisory Locks thay Redis.    |
+| [Python 3.12](https://www.python.org/) · FastAPI · LangGraph                                             | Runtime của Pumi Agent                  | Tận dụng hệ sinh thái AI, tách biệt suy luận ngôn ngữ khỏi dữ liệu ghi sổ.   |
+| React 19 · [Vite](https://vite.dev/) · [Node.js 24](https://nodejs.org/) · [pnpm](https://pnpm.io/)      | Giao diện PWA & workspace tooling       | Build nhanh, quản lý monorepo nhất quán với lockfile.                        |
+| [Docker](https://www.docker.com/)                                                                        | Đóng gói gộp API + Agent                | Một image thống nhất cho cả Staging và Production.                           |
+| Cloudflare Pages · Render · [Azure Container Apps](https://azure.microsoft.com/products/container-apps/) | Triển khai đa môi trường                | Tối ưu chi phí: Landing tĩnh, Staging miễn phí, Production scale-to-zero.    |
+| [OpenTelemetry](https://opentelemetry.io/) + [Better Stack](https://betterstack.com/)                    | Logs & cảnh báo sự cố                   | Thu thập telemetry qua OTLP mà không phải polling đánh thức container.       |
+| [GitHub Actions](https://github.com/features/actions) · CodeQL · CodeRabbit · Dependabot                 | CI/CD, bảo mật tĩnh & rà soát phụ thuộc | Tự động hóa cổng kiểm tra và phát hành lặp lại được.                         |
+
+### 6.2. Cấu trúc repository
+
+```text
+Pumo/
+├── apps/
+│   ├── modules/         # 6 miền nghiệp vụ backend (Identity, Ledger, Planning, Recurring, Notifications, Pumi)
+│   ├── building-blocks/ # Hạ tầng kỹ thuật dùng chung (Unit of Work, Advisory Locks, Event Bus, Worker Leader)
+│   ├── shared/          # Kiểu dữ liệu và quy ước dùng chung giữa các module
+│   ├── web/             # Ứng dụng web React 19 PWA
+│   ├── landing/         # Trang giới thiệu sản phẩm tĩnh (about.pumo.uk)
+│   └── pumi-agent/      # Dịch vụ AI Python LangGraph và hợp đồng OpenAPI v1
+├── docs/                # Hướng dẫn kỹ thuật, sơ đồ và tài liệu học phần
+├── scripts/             # Script hỗ trợ dev, mock API, kiểm tra tài liệu và đóng gói báo cáo
+├── tests/               # Bộ kiểm thử API, Playwright E2E, đánh giá LLM và tích hợp live
+├── AGENTS.md            # Luật làm việc chung cho các AI coding agents
+├── CONTRIBUTING.md      # Quy ước đóng góp
+└── README.md
+```
+
+### 6.3. Quy trình Human + AI + CI/CD
+
+![Quy trình phát triển Pumo với Human, AI và CI/CD](docs/assets/pumo-ai-workflow.png)
+
+| Workflow / Môi trường   | Trigger                                      | Hành vi                                                              |
+| ----------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| **`ci.yml`**            | Push / PR vào `main` (bỏ qua tài liệu thuần) | Cổng kiểm tra bắt buộc trước khi triển khai Production.              |
+| **Staging**             | Sau khi `ci.yml` pass trên `main`            | Tự động triển khai bản gộp lên Cloudflare Pages và Render.           |
+| **Landing**             | Push vào `main` chạm `apps/landing/**`       | Tự động deploy trang tĩnh lên `about.pumo.uk` qua wrangler.          |
+| **Production**          | Git tag `v*` do con người duyệt              | Chạy `verify` (`ci.yml`) rồi deploy lên Azure Static/Container Apps. |
+| **`build-reports.yml`** | Thủ công (`workflow_dispatch`)               | Xuất bản xem trước báo cáo học phần qua Pandoc.                      |
+
+## 7. Môi trường live & chạy local
+
+### 7.1. Live Environments
+
+| Môi trường     | Địa chỉ                                      | Mục đích                                |
+| -------------- | -------------------------------------------- | --------------------------------------- |
+| **Landing**    | [`about.pumo.uk`](https://about.pumo.uk)     | Giới thiệu sản phẩm cho người dùng      |
+| **Production** | [`pumo.uk`](https://pumo.uk)                 | Ứng dụng Pumo chính thức                |
+| **Mod Portal** | [`mod.pumo.uk`](https://mod.pumo.uk)         | Cổng quản trị và kiểm duyệt             |
+| **Staging**    | [`staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ của team Dev |
+| **API**        | `https://api.pumo.uk`                        | Backend API (kèm Pumi Agent nội bộ)     |
+
+### 7.2. Yêu cầu & khởi chạy local
+
+Cần **.NET 10 SDK**, **Aspire CLI 17**, **Node.js 24**, **pnpm 12.14.0** và **Docker** đang chạy:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -113,27 +342,24 @@ pnpm build
 pnpm dev
 ```
 
-Sau khi khởi động, mở `http://127.0.0.1:5173/Pumo/` (tài khoản mẫu sandbox: `kimhuu@example.com` / `PumoDemo!2026`). Muốn nối giao diện local trực tiếp với API thật qua Aspire, đặt `VITE_PUMO_API_MODE=true` trước khi chạy `pnpm dev`.
+Mở `http://127.0.0.1:5173/Pumo/` (tài khoản sandbox: `kimhuu@example.com` / `PumoDemo!2026`). Để nối giao diện local trực tiếp với API thật qua Aspire, đặt `$env:VITE_PUMO_API_MODE = "true"` (PowerShell) hoặc `export VITE_PUMO_API_MODE=true` (bash) trước khi chạy `pnpm dev`.
 
-<details>
-<summary><strong>Chi tiết kỹ thuật: cấu trúc thư mục &amp; tài liệu chuyên sâu</strong></summary>
+> [!WARNING]
+> Tài khoản sandbox chỉ dùng cho kiểm thử cục bộ. Không nhập dữ liệu tài chính thật hay thông tin ngân hàng cá nhân vào môi trường demo.
 
-| Thành phần                                   | Đường dẫn                                                                                                       |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Trang giới thiệu sản phẩm tĩnh (HTML/CSS/JS) | [`apps/landing/`](apps/landing/)                                                                                |
-| Ứng dụng web React 19 PWA & SePay callback   | [`apps/web/`](apps/web/) · [`sepay-callback.html`](apps/web/public/sepay-callback.html)                         |
-| Backend .NET 10 (6 module & khóa đồng thời)  | [`apps/Program.cs`](apps/Program.cs) · [`apps/modules/`](apps/modules/) · [`apps/Startup/`](apps/Startup/)      |
-| Dịch vụ AI Python LangGraph & hợp đồng API   | [`apps/pumi-agent/`](apps/pumi-agent/) · [`contracts/`](apps/pumi-agent/contracts/)                             |
-| Điều phối local (Aspire) & Dockerfile gộp    | [`apphost.cs`](apphost.cs) · [`Dockerfile`](Dockerfile)                                                         |
-| Quy trình CI/CD, luật AI & tài liệu kỹ thuật | [`.github/workflows/`](.github/workflows/) · [`AGENTS.md`](AGENTS.md) · [`docs/guides/`](docs/guides/README.md) |
-| Đề bài, mẫu báo cáo & tài liệu khóa trước    | [`archive/course-references`](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)     |
+## 8. Tài liệu chuyên sâu
 
-</details>
+| Tài liệu                                                                                          | Nội dung                                                       |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| [Developer Guides](docs/guides/README.md)                                                         | Hướng dẫn kiến trúc, module, hợp đồng API, Pumi Agent và test. |
+| [AGENTS.md](AGENTS.md)                                                                            | Ngữ cảnh dự án và quy ước bắt buộc cho AI coding agents.       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                                                | Quy trình tạo nhánh, mở PR và kiểm tra trước khi merge.        |
+| [Course References](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references) | Đề bài và tài liệu tham khảo môn học trên nhánh lưu trữ riêng. |
 
 <details>
 <summary><strong>Biến môi trường cấu hình</strong></summary>
 
-`.env.example` ở thư mục gốc là danh sách tham khảo. Khi chạy backend độc lập (`dotnet run --project apps/Pumo.Api.csproj`), cần cung cấp tối thiểu `ConnectionStrings__Pumo` và `Identity__SigningKey`.
+`.env.example` ở thư mục gốc là danh sách tham khảo. Khi chạy backend độc lập (`dotnet run --project apps/Pumo.Api.csproj`), cần cấu hình cả `ConnectionStrings__Pumo` và `Identity__SigningKey`.
 
 | Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                   |
 | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
@@ -144,29 +370,26 @@ Sau khi khởi động, mở `http://127.0.0.1:5173/Pumo/` (tài khoản mẫu s
 | `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Thông tin OAuth 2.0 và webhook đồng bộ ngân hàng SePay.                                   |
 | `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).                |
 | `Identity__GoogleClientId`                                                                                                                | API         | Client ID cho đăng nhập Google.                                                           |
-| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Cấu hình build cho trình duyệt (chỉ tiền tố `VITE_` được đưa vào bundle client).          |
+| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ biến có tiền tố `VITE_` được đưa vào bundle trình duyệt; không lưu secret tại đây.    |
 
 </details>
 
 <details>
 <summary><strong>Lệnh kiểm thử &amp; xuất báo cáo môn học</strong></summary>
 
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm test:api
-pnpm test:python
-pnpm test:e2e
-pnpm format:check
-pnpm docs:check
-pnpm report:build
-pnpm report:ai
-pnpm contributions
-pnpm submission:check
-pnpm submission:zip
-```
+| Lệnh                  | Phạm vi                                                                |
+| --------------------- | ---------------------------------------------------------------------- |
+| `pnpm lint`           | Kiểm tra ESLint toàn bộ TypeScript/JavaScript trong workspace.         |
+| `pnpm typecheck`      | Kiểm tra kiểu dữ liệu TypeScript cho ứng dụng web.                     |
+| `pnpm test`           | Unit & component tests frontend (Vitest + Mock API integration).       |
+| `pnpm test:api`       | Integration & unit tests backend .NET 10 với PostgreSQL 18 thật.       |
+| `pnpm test:python`    | Unit tests Python cho script tài liệu/báo cáo (xem thêm `pumi-agent`). |
+| `pnpm test:e2e`       | Kiểm thử giao diện Playwright end-to-end (Sandbox & API mode).         |
+| `pnpm format:check`   | Kiểm tra định dạng Prettier.                                           |
+| `pnpm docs:check`     | Kiểm tra JSDoc/docstring AST và liên kết Markdown qua Pandoc.          |
+| `pnpm report:build`   | Xuất bản xem trước báo cáo học phần từ Markdown.                       |
+| `pnpm submission:zip` | Xuất PDF qua Chromium và đóng gói hồ sơ nộp bài vào `submissions/`.    |
 
-Báo cáo HTML cần Pandoc (thêm `$PWD/.tools/pandoc/bin` vào `PATH` nếu dùng bản cục bộ). Xem thêm [hướng dẫn đóng gói](docs/guides/submission-guide.md) và [quy ước đóng góp](CONTRIBUTING.md).
+Xem thêm [hướng dẫn đóng gói](docs/guides/submission-guide.md).
 
 </details>
