@@ -1,8 +1,8 @@
-/** Purpose: Persist API session tokens across Standalone PWA and Web browser storage. */
+/** Purpose: Persist session markers or legacy bearer tokens across Standalone PWA and Web browser storage. */
 
 export const API_SESSION_KEY = 'pumo.api.token';
 
-/** Reads the shared cross-tab API JWT token without falling back to stale per-tab sessionStorage.
+/** Reads the shared cross-tab session marker or legacy bearer without falling back to stale per-tab sessionStorage.
  * @returns Result of type `Promise<string>`.
  */
 export async function readSharedSessionToken(): Promise<string> {
@@ -55,7 +55,7 @@ export async function clearSessionTokenIfMatches(
   }
 }
 
-/** Reads the persisted API JWT token from browser storage.
+/** Reads the persisted session marker or legacy bearer from browser storage.
  * @returns Result of type `Promise<string>`.
  */
 export async function readSessionToken(): Promise<string> {
@@ -73,7 +73,7 @@ export async function readSessionToken(): Promise<string> {
   }
 }
 
-/** Writes or clears the persisted API JWT token in browser storage.
+/** Writes or clears the persisted session marker or legacy bearer in browser storage.
  * @param token Session token for the authenticated request.
  * @returns Promise that settles when the operation finishes.
  */

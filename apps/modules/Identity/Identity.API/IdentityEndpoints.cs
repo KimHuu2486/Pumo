@@ -86,11 +86,17 @@ public static class IdentityAuthentication
             };
             options.Events = new JwtBearerEvents
             {
+                OnMessageReceived = context =>
+                {
+                    context.Token = BrowserSession.Read(context.Request);
+                    return Task.CompletedTask;
+                },
                 OnTokenValidated = context =>
                 {
                     if (!Guid.TryParse(context.Principal?.FindFirstValue("sub"), out _) ||
                         !Guid.TryParse(context.Principal?.FindFirstValue("sid"), out _) ||
-                        string.IsNullOrWhiteSpace(context.Principal?.FindFirstValue("role")))
+                        string.IsNullOrWhiteSpace(context.Principal?.FindFirstValue("role")) ||
+                        !BrowserSession.Matches(context.Request, context.Principal))
                     {
                         context.Fail("Malformed Pumo session claims.");
                     }
@@ -191,9 +197,13 @@ public static class IdentityEndpoints
             });
         }
 
-        return session is null
-            ? Results.Unauthorized()
-            : Results.Ok(new TokenResponse(IdentityAuthentication.Sign(session, key), session.ExpiresAt));
+        if (session is null)
+            return Results.Unauthorized();
+
+        var jwt = IdentityAuthentication.Sign(session, key);
+        return context.Request.Headers[BrowserSession.Header].ToString() == "login"
+            ? BrowserSession.Issue(context, jwt, session.Id, session.ExpiresAt)
+            : Results.Ok(new TokenResponse(jwt, session.ExpiresAt));
     }
 
     /// <summary>Maps local account registration, password recovery, login, Google OAuth, session and profile endpoints.</summary>
@@ -308,11 +318,16 @@ public static class IdentityEndpoints
             return FinishLogin(context, deviceId, session, key);
         }).RequireRateLimiting("auth").Produces<TokenResponse>().Produces(StatusCodes.Status401Unauthorized);
 
+        routes.MapPost("/session-cookie", (HttpContext context) => BrowserSession.Migrate(context))
+            .RequireAuthorization()
+            .RequireRateLimiting("authenticated-api");
+
         routes.MapPost("/logout", async (LogoutRequest request, ClaimsPrincipal user, SessionService sessions, HttpContext context, CancellationToken ct) =>
         {
             var userId = RequestOwner.GetId(user);
             var sessionId = RequestOwner.GetSessionId(user);
             await sessions.RevokeAsync(userId, request.AllDevices ? null : sessionId, ct);
+            BrowserSession.Clear(context);
             if (user.IsInRole(AccountRoleNames.User))
             {
                 await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
@@ -332,6 +347,8 @@ public static class IdentityEndpoints
             if (await sessions.RevokeAsync(userId, id, ct) == 0)
                 return Results.NotFound();
 
+            if (id == RequestOwner.GetSessionId(user))
+                BrowserSession.Clear(context);
             if (user.IsInRole(AccountRoleNames.User))
                 await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
             return Results.NoContent();
@@ -344,6 +361,8 @@ public static class IdentityEndpoints
             var revoked = keepCurrent == true
                 ? await sessions.RevokeOthersAsync(userId, RequestOwner.GetSessionId(user), ct)
                 : await sessions.RevokeAsync(userId, null, ct);
+            if (keepCurrent != true)
+                BrowserSession.Clear(context);
             if (revoked > 0 && user.IsInRole(AccountRoleNames.User))
                 await ActivityLog.RecordAsync(context, userId, UserActivityEvents.Logout, "authentication");
             return TypedResults.NoContent();
