@@ -6,7 +6,7 @@ import {
   markerExpiry,
 } from './browser-session';
 
-test('first-party sessions use only the matching API', /** Verifies exact origin pairs. */ () => {
+test('first-party sessions use only the matching API', /** Verifies exact origin pairs. @returns Nothing. */ () => {
   expect(usesBrowserSession('https://pumo.uk', 'https://api.pumo.uk')).toBe(
     true,
   );
@@ -27,7 +27,7 @@ test('first-party sessions use only the matching API', /** Verifies exact origin
   ).toBe(false);
 });
 
-test('cookie markers restore expiry without a readable JWT', /** Verifies transport settings. */ () => {
+test('cookie markers restore expiry without a readable JWT', /** Verifies transport settings. @returns Nothing. */ () => {
   const marker = 'cookie:0123456789abcdef0123456789abcdef:1800000000';
   expect(markerExpiry(marker)).toBe(new Date(1800000000000).toISOString());
   expect(sessionRequest(marker)).toEqual({
