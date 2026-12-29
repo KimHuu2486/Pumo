@@ -51,16 +51,16 @@ async function linkedPairs({ page }: { page: Page }): Promise<void> {
     .selectOption('income');
   await sync(page, 'Ngân hàng B');
   await page.goto('./#/wallets/pending');
-  await expect(page.locator('.phase2-wallet')).toHaveCount(2);
+  await expect(page.locator('.wallet-inbox-row')).toHaveCount(2);
   await page
-    .locator('.phase2-wallet')
+    .locator('.wallet-inbox-row')
     .first()
     .getByRole('button', { name: 'Phân loại ngay' })
     .click();
   await page.getByRole('button', { name: 'Để sau', exact: true }).click();
-  await expect(page.locator('.phase2-wallet')).toHaveCount(2);
+  await expect(page.locator('.wallet-inbox-row')).toHaveCount(2);
   await page
-    .locator('.phase2-wallet')
+    .locator('.wallet-inbox-row')
     .first()
     .getByRole('button', { name: 'Phân loại ngay' })
     .click();
@@ -227,7 +227,14 @@ async function goalEntry({ page }: { page: Page }): Promise<void> {
       exact: true,
     }),
   ).toHaveValue(`goal:${goal.id}`);
+  await expect(page.locator('.goal-spend-preview')).toHaveCount(0);
   await page.getByLabel('Số tiền', { exact: true }).fill('25000');
+  await expect(page.locator('.goal-spend-preview dd').first()).toContainText(
+    '75.000',
+  );
+  await expect(page.locator('.goal-spend-preview dd').last()).toContainText(
+    '25.000',
+  );
   await page
     .getByRole('button', { name: 'Lưu giao dịch', exact: true })
     .click();

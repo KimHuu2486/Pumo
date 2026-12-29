@@ -335,14 +335,14 @@
 }
 
 .pumi-bubble {
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-chip) var(--radius-card) var(--radius-card)
     var(--radius-card);
   background: var(--surface);
   color: var(--ink);
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   font-size: 14px;
   line-height: 20px;
@@ -351,6 +351,18 @@
 .pumi-bubble > p {
   margin: 0;
   white-space: pre-line;
+}
+
+.pumi-bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+}
+
+.pumi-bubble-actions > button {
+  width: auto;
 }
 
 .pumi-typing {
@@ -392,13 +404,22 @@
 }
 
 .pumi-draft {
-  margin-top: 12px;
+  margin-top: 2px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--paper);
   padding: 12px 14px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pumi-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .pumi-draft h2 {
@@ -415,9 +436,281 @@
   color: var(--ink-2);
 }
 
+.pumi-draft-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.pumi-draft-amount {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.pumi-draft-kind {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.pumi-draft-meta {
+  overflow-wrap: anywhere;
+}
+
+.pumi-fact-card,
+.pumi-suggestion-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.pumi-fact-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pumi-fact-kpis--triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pumi-fact-kpi {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.pumi-fact-kpi > span {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.pumi-fact-kpi > strong {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.pumi-fact-kpi > small {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.pumi-fact-kpi[data-tone='income'] > strong,
+.pumi-fact-kpi[data-tone='income'] > small {
+  color: var(--chart-series-income);
+}
+
+.pumi-fact-kpi[data-tone='expense'] > strong {
+  color: var(--chart-series-expense);
+}
+
+.pumi-fact-kpi[data-tone='over'] > strong,
+.pumi-fact-kpi[data-tone='over'] > small {
+  color: var(--neg);
+}
+
+.pumi-fact-wallets,
+.pumi-suggestion-lines,
+.pumi-fact-deltas {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pumi-fact-wallet-row,
+.pumi-suggestion-line {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.pumi-fact-wallet-head,
+.pumi-suggestion-line-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.pumi-fact-wallet-head > span:first-child {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.pumi-fact-wallet-head > strong {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.pumi-fact-status {
+  font-size: 12px;
+  color: var(--warn);
+}
+
+.pumi-suggestion-line-head > strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pumi-suggestion-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pumi-suggestion-pill[data-tone='warn'] {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.pumi-suggestion-pill[data-tone='over'] {
+  background: var(--danger-bg);
+  color: var(--neg);
+}
+
+.pumi-suggestion-bar {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.pumi-suggestion-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
+}
+
+.pumi-suggestion-line[data-tone='warn'] .pumi-suggestion-bar > i {
+  background: var(--warn);
+}
+
+.pumi-suggestion-line[data-tone='over'] .pumi-suggestion-bar > i {
+  background: var(--neg);
+}
+
+.pumi-suggestion-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.pumi-suggestion-meta > span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pumi-suggestion-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.pumi-suggestion-callout {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pumi-suggestion-callout[data-tone='muted'] {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.pumi-suggestion-callout strong {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.pumi-fact-deltas li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pumi-fact-deltas li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.pumi-fact-deltas span {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.pumi-fact-deltas strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.pumi-fact-deltas strong[data-tone='over'] {
+  color: var(--neg);
+}
+
+.pumi-fact-deltas strong[data-tone='income'] {
+  color: var(--chart-series-income);
+}
+
 .pumi-facts {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 16px;
   margin: 0;
   font-size: 13px;
@@ -433,10 +726,34 @@
   font-weight: 600;
   color: var(--ink);
   text-align: right;
+  white-space: nowrap;
 }
 
 .pumi-fact-wallet {
   display: contents;
+}
+
+@media (max-width: 480px) {
+  .pumi-fact-kpis,
+  .pumi-fact-kpis--triple,
+  .pumi-suggestion-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pumi-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .pumi-facts dt:not(:first-child) {
+    margin-top: 6px;
+  }
+
+  .pumi-facts dd {
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* ---------- Sticky bottom composer ---------- */
@@ -510,6 +827,7 @@
 .pumi-compare-form .dialog-actions {
   margin-top: 4px;
   flex-wrap: wrap;
+  justify-content: flex-start;
 }
 
 .pumi-compare-form {
@@ -814,7 +1132,10 @@
 
 /* A cancelled draft keeps its content as a muted record without actions (spec 13.4). */
 .pumi-draft--cancelled h2,
-.pumi-draft--cancelled p {
+.pumi-draft--cancelled p,
+.pumi-draft--cancelled strong,
+.pumi-draft--cancelled .pumi-draft-kind,
+.pumi-draft--cancelled .phase2-badge {
   color: var(--ink-3);
 }
 

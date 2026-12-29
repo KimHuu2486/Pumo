@@ -188,3 +188,22 @@ test('breakdown legend uses dots sorted by amount', /** Checks the expense legen
     ),
   );
 });
+test('wallet views describe the same total without losing purpose settings', /** Inspect source amounts and return to allocation. @param args Browser fixtures. @returns Completion. */ async ({
+  page,
+}) => {
+  await pinDemoClock(page);
+  await login(page);
+  const hero = page.locator('.overview-hero');
+  await hero.getByRole('button', { name: 'Ví nguồn', exact: true }).click();
+  const sources = hero.getByRole('list', {
+    name: 'Tổng tài sản theo ví nguồn',
+  });
+  await expect(sources.getByRole('listitem')).toHaveCount(3);
+  await expect(
+    sources.getByRole('listitem', { name: /Ngân hàng.*2\.820\.000/ }),
+  ).toBeVisible();
+  await expect(hero.locator('.money-hero-digits')).toHaveText('3.955.000');
+  await hero.getByRole('button', { name: 'Ví mục đích', exact: true }).click();
+  await expect(hero.locator('.alloc-seg')).toHaveCount(5);
+  await expect(hero.getByRole('button', { name: 'Tùy chỉnh' })).toBeVisible();
+});

@@ -51,11 +51,15 @@
 
 .plan-rows {
   display: grid;
+  container-type: inline-size;
 }
 
 .plan-row {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;
+  margin: 0;
+  align-content: center;
+  min-height: 0;
   grid-template-areas:
     'ic name right'
     'ic body right';
@@ -89,7 +93,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  align-self: start;
+  align-self: center;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--c, var(--brand)) 14%, var(--surface));
   color: var(--c, var(--brand));
@@ -155,6 +159,7 @@
 .plan-row-sub {
   color: var(--ink-3);
   font-size: 12px;
+  line-height: 16px;
 }
 
 .plan-row-actions {
@@ -251,7 +256,32 @@
   }
 }
 
-@media (max-width: 600px) {
+@container (min-width: 640px) {
+  .plan-row {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(134px, auto) auto;
+    grid-template-areas: 'ic name right actions' 'ic body right actions';
+    column-gap: 20px;
+  }
+  .plan-row-right {
+    display: contents;
+  }
+  .plan-row-remaining {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+    align-self: end;
+  }
+  .plan-row-sub {
+    grid-column: 3;
+    grid-row: 2;
+    text-align: right;
+    align-self: end;
+  }
+  .plan-row-actions {
+    grid-area: actions;
+  }
+}
+@container (max-width: 639px) {
   .plan-row {
     grid-template-columns: 36px minmax(0, 1fr);
     grid-template-areas:
@@ -267,34 +297,357 @@
 
   .plan-row-right {
     justify-items: start;
-    grid-auto-flow: column;
-    justify-content: space-between;
+    grid-template-columns: auto 1fr auto;
+    gap: 4px 6px;
     align-items: center;
     width: 100%;
     text-align: left;
   }
 }
-
-/* Goal figures use a balanced 2x2 grid on >= 640px and stack cleanly on narrow phones. */
-.page-frame .goal-card .info-rows {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-@media (min-width: 640px) {
-  .page-frame .goal-card .info-rows {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 28px;
+@media (max-width: 600px) {
+  .plan-panel-head .budget-period-select {
+    display: contents;
   }
-
-  .page-frame .goal-card .info-rows > div:nth-last-child(-n + 2) {
-    border-bottom: 0;
+  .plan-panel-head .budget-period-select select {
+    width: 100%;
   }
 }
 
-.page-frame .goal-card .info-rows > div {
-  grid-template-columns: minmax(0, 1fr) auto;
+@container (max-width: 359px) {
+  .plan-row-right {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .plan-row-actions {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .plan-row-sub {
+    grid-column: 1;
+  }
 }
-
-.page-frame .goal-card .info-rows dd {
-  white-space: nowrap;
+/* Savings goals share the progress calculation and ring used by Planning. */
+.savings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+.savings-grid .goal-card {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: clamp(18px, 2vw, 28px);
+  gap: 20px;
+  border-radius: 18px;
+}
+.goal-card .wallet-card-identity {
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.goal-card .wallet-icon-pill {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.goal-card .goal-card-heading h2 {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+  line-height: 24px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.goal-card .goal-state,
+.goal-figures dt,
+.goal-balance span {
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 20px;
+}
+.goal-summary {
+  display: grid;
+  gap: 18px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.goal-balance {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.goal-balance .progress-ring {
+  width: 104px;
+  height: 104px;
+  flex: none;
+}
+.goal-balance .progress-ring text {
+  font-size: 20px;
+}
+.goal-balance strong {
+  display: block;
+  font-size: clamp(24px, 7cqi, 36px);
+  letter-spacing: -0.045em;
+  font-weight: 660;
+  line-height: 1.2;
+  margin: 3px 0;
+}
+.goal-figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 18px 0 0;
+  border-top: 1px solid var(--line);
+}
+.goal-figures dd {
+  font-size: clamp(13px, 3.6cqi, 18px);
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 4px 0 0;
+  letter-spacing: -0.02em;
+}
+.savings-grid .goal-card .phase2-actions {
+  margin: auto 0 0;
+  gap: 10px;
+  justify-content: flex-start;
+}
+@container (min-width:800px) {
+  .goal-summary {
+    grid-template-columns: minmax(0, 44fr) minmax(0, 53fr);
+    gap: 3%;
+  }
+  .goal-card .goal-balance {
+    border-right: 1px solid var(--line);
+    padding-right: 18px;
+  }
+  .goal-card .goal-balance .progress-ring {
+    width: 120px;
+    height: 120px;
+  }
+  .goal-card .goal-figures {
+    align-items: baseline;
+    gap: 16px;
+    border: 0;
+    padding: 0;
+  }
+  .goal-card .goal-figures dd {
+    font-size: clamp(16px, 2cqi, 23px);
+  }
+  .goal-card .goal-actions-primary {
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+}
+@container (max-width:380px) {
+  .goal-balance {
+    gap: 12px;
+  }
+  .goal-balance .progress-ring {
+    width: 78px;
+    height: 78px;
+  }
+  .goal-figures {
+    grid-auto-flow: row;
+    gap: 8px;
+    padding-top: 14px;
+  }
+  .goal-figures > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .goal-figures dd {
+    margin: 0;
+    font-size: 15px;
+    text-align: right;
+  }
+  .goal-actions-primary > :is(a, button) {
+    padding-inline: 10px;
+    flex: 1 1 auto;
+    font-size: 13px;
+  }
+}
+.allocation-form {
+  font-variant-numeric: tabular-nums;
+}
+.allocation-recipient {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+  margin-bottom: 18px;
+}
+.allocation-available {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.allocation-available strong {
+  display: block;
+  font-size: 28px;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  color: var(--ink);
+  font-weight: 650;
+  margin-top: 4px;
+}
+.allocation-wallets {
+  border: 0;
+  padding: 0;
+  margin: 0 0 18px;
+  min-width: 0;
+}
+.allocation-wallets legend {
+  line-height: 20px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink-2);
+  margin: 0 0 8px;
+  padding: 0;
+}
+.allocation-wallets > div {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  max-height: 222px;
+  overflow: auto;
+  padding: 3px;
+  margin: -3px;
+}
+.allocation-wallets label {
+  cursor: pointer;
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  min-width: 0;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.allocation-wallets label:has(:checked) {
+  background: var(--brand-soft);
+  border-color: var(--brand-text);
+}
+.allocation-wallets label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.allocation-wallets label:hover {
+  border-color: var(--brand-text);
+}
+.allocation-wallets label > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.allocation-wallets label > .icon {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  color: var(--brand-text);
+}
+.allocation-wallets strong {
+  margin-top: 3px;
+  font-size: 14px;
+  font-weight: 620;
+}
+.allocation-wallets small {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 450;
+  color: var(--ink-2);
+}
+.allocation-impact p {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 6px 0 14px;
+}
+.allocation-impact dl {
+  display: grid;
+  gap: 10px;
+  background: var(--paper);
+  margin: 0;
+  border-radius: 12px;
+  padding: 16px;
+}
+.allocation-impact dl > div,
+.allocation-impact dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.allocation-impact dd {
+  margin: 0;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  justify-content: flex-end;
+}
+.allocation-impact dd strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.allocation-impact dd .icon {
+  width: 15px;
+  height: 15px;
+}
+.allocation-impact dd .icon + strong {
+  color: var(--brand-text);
+}
+.allocation-impact dd .icon + strong.is-negative {
+  color: var(--neg);
+}
+@media (max-width: 640px) {
+  .allocation-available {
+    margin-bottom: 16px;
+  }
+  .allocation-wallets label {
+    grid-template-columns: 32px 1fr 20px;
+    align-items: center;
+    gap: 0 8px;
+    padding: 9px 10px;
+  }
+  .allocation-wallets > div {
+    grid-template-columns: 1fr;
+    max-height: 210px;
+    gap: 6px;
+  }
+  .allocation-wallets label > span {
+    grid-row: 1/3;
+  }
+  .allocation-wallets label strong {
+    margin: 0;
+  }
+  .allocation-wallets label small {
+    grid-column: 2;
+  }
+  .allocation-wallets label > .icon {
+    top: calc(50% - 9px);
+  }
+  .allocation-impact dl {
+    padding: 12px;
+    font-size: 13px;
+  }
+  .allocation-impact dl > div {
+    gap: 4px;
+  }
+  .allocation-impact dd {
+    margin-left: auto;
+    gap: 5px;
+  }
 }

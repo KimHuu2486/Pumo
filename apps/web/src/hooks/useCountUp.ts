@@ -50,7 +50,10 @@ export function useCountUp(
        * @returns Nothing.
        */
       function step(now: number): void {
-        const progress = Math.min(1, (now - startTime) / durationMs);
+        const progress = Math.max(
+          0,
+          Math.min(1, (now - startTime) / durationMs),
+        );
         const eased = 1 - Math.pow(1 - progress, 3);
         const next = Math.round(startValue + (value - startValue) * eased);
         currentRef.current = next;

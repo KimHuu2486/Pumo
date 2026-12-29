@@ -28,12 +28,29 @@ function isOutsideAppShellPath(path: string): boolean {
 /** Determine whether navigating between two hash paths should skip document.startViewTransition.
  * @param previousPath Previously active hash pathname.
  * @param nextPath Newly navigated hash pathname.
- * @returns True when the transition is outside AppShell or stays inside the same tabbed workspace group.
+ * @param query Destination parameters that may immediately open a native dialog.
+ * @returns True for direct modal links, public screens and switches within one workspace.
  */
 export function shouldSkipViewTransition(
   previousPath: string,
   nextPath: string,
+  query?: URLSearchParams,
 ): boolean {
+  // A page snapshot paints above the native dialog while the two animations overlap.
+  if (
+    previousPath === '/notifications' ||
+    ((nextPath === '/recurring' || nextPath === '/recurring/history') &&
+      query?.get('occurrenceId')) ||
+    (nextPath === '/budgets' &&
+      (query?.get('action') === 'allocate' ||
+        query?.get('action') === 'transfer')) ||
+    ((nextPath === '/wallets/manage' || nextPath === '/wallets/pending') &&
+      query?.get('transactionId')) ||
+    (nextPath === '/wallets/manage' &&
+      query?.get('action') === 'expense' &&
+      query.get('goalId'))
+  )
+    return true;
   return (
     isOutsideAppShellPath(nextPath) || isSameRouteGroup(previousPath, nextPath)
   );
@@ -60,6 +77,7 @@ function pathFromEventUrl(rawUrl: string, fallbackPath: string): string {
  * @returns Listener cleanup callback.
  */
 function subscribe(listener: () => void): () => void {
+  let activeTransition: ViewTransition | undefined;
   let currentPath = parseHash(window.location.hash).path;
 
   /** Handles hashchange notifications with graceful View Transition fallback.
@@ -68,13 +86,16 @@ function subscribe(listener: () => void): () => void {
    */
   function handleHashChange(event: HashChangeEvent): void {
     const previousPath = pathFromEventUrl(event.oldURL, currentPath);
-    const nextPath = parseHash(window.location.hash).path;
+    const { path: nextPath, query } = parseHash(window.location.hash);
     currentPath = nextPath;
+    activeTransition?.skipTransition?.();
+    activeTransition = undefined;
     const inAppShell = Boolean(document.querySelector('.app-shell'));
     if (
       consumeSuppressViewTransition() ||
       !inAppShell ||
-      shouldSkipViewTransition(previousPath, nextPath)
+      document.querySelector('dialog[open]') ||
+      shouldSkipViewTransition(previousPath, nextPath, query)
     ) {
       listener();
       return;
@@ -95,6 +116,7 @@ function subscribe(listener: () => void): () => void {
             flushSync(listener);
           },
         );
+        activeTransition = transition;
         void transition?.ready?.catch(
           /** Swallows AbortError when a newer navigation supersedes an active view transition. @returns Nothing. */ () =>
             undefined,

@@ -8,21 +8,24 @@ import { Icon } from '../../components/Button';
 
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
-/** Reads the streak again whenever the ledger gains or loses a transaction.
- * @param props Session token and a value that changes with the ledger.
+/** Reads the streak again whenever the ledger gains or loses a transaction, or shows a local sandbox snapshot.
+ * @param props Session token, ledger revision, and optional precomputed sandbox streak.
  * @returns One line with the last seven days, or nothing when the feature is off or unavailable.
  */
 export function PumiStreak({
   token,
   revision,
+  localStreak,
 }: {
   token: string;
   revision: number;
+  localStreak?: ApiPumiStreakDto;
 }): JSX.Element | null {
   const [streak, setStreak] = useState<ApiPumiStreakDto>();
 
   useEffect(
-    /** Fetches independently of chat and discards superseded reads. @returns Request cleanup. */ () => {
+    /** Fetches independently of chat when in API mode and discards superseded reads. @returns Request cleanup. */ () => {
+      if (localStreak) return;
       let current = true;
       fetchPumiStreak(token).then(
         /** Keeps a usable reply. @param value Server reply. @returns Nothing. */ (
@@ -41,31 +44,32 @@ export function PumiStreak({
         current = false;
       };
     },
-    [token, revision],
+    [token, revision, localStreak],
   );
 
-  if (!streak) return null;
+  const active = localStreak ?? streak;
+  if (!active?.enabled || !Array.isArray(active.week)) return null;
   return (
     <section
       className="pumi-streak"
       aria-label="Streak ghi chép"
-      data-active={streak.days > 0 || undefined}
+      data-active={active.days > 0 || undefined}
     >
       <Icon name="flame" />
       <p>
         <strong>
-          {streak.days > 0 ? `Streak ${streak.days} ngày` : 'Chưa có streak'}
+          {active.days > 0 ? `Streak ${active.days} ngày` : 'Chưa có streak'}
         </strong>
         <span>
-          {streak.loggedToday
-            ? `Hôm nay đã ghi chép. Dài nhất ${streak.bestDays} ngày.`
-            : streak.days > 0
+          {active.loggedToday
+            ? `Hôm nay đã ghi chép. Dài nhất ${active.bestDays} ngày.`
+            : active.days > 0
               ? 'Ghi một khoản hôm nay để giữ streak.'
               : 'Ghi một khoản hôm nay để bắt đầu.'}
         </span>
       </p>
       <ol>
-        {streak.week.map(
+        {active.week.map(
           /** Marks one day. @param day Date and whether it has a transaction. @returns Dot with its weekday. */ (
             day,
           ) => (

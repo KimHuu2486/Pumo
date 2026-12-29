@@ -124,6 +124,13 @@ export function ReportsPage({
     },
     [hitEntryCap, activeGroups, state, localReport],
   );
+  const share =
+    report.income > 0
+      ? new Intl.NumberFormat('vi-VN', {
+          style: 'percent',
+          maximumFractionDigits: 1,
+        }).format(report.expense / report.income)
+      : null;
   const close = useCallback(
     /** Runs the callback for the current operation. @returns No value. */ () =>
       setRangeOpen(false),
@@ -221,6 +228,20 @@ export function ReportsPage({
               linkLabel="Xem giao dịch chi"
             />
           </FigureRow>
+          {share && (
+            <div className="report-ratio">
+              <div>
+                <span
+                  style={{
+                    width: `${Math.min(100, (100 * report.expense) / report.income)}%`,
+                  }}
+                />
+              </div>
+              <p>
+                Đã chi <strong>{share}</strong> thu nhập
+              </p>
+            </div>
+          )}
         </section>
       )}
 
@@ -251,6 +272,13 @@ export function ReportsPage({
         </p>
       )}
 
+      {!loadingServer && (
+        <div className="report-charts">
+          <CashflowChart report={report} variant="range" />
+          <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
+        </div>
+      )}
+
       {phase2 && (
         <ReportComparison
           state={state}
@@ -262,13 +290,6 @@ export function ReportsPage({
               : undefined
           }
         />
-      )}
-
-      {!loadingServer && (
-        <div className="report-charts">
-          <CashflowChart report={report} variant="range" />
-          <ExpenseBreakdown report={report} onSelect={selectBreakdown} />
-        </div>
       )}
 
       {rangeOpen && (

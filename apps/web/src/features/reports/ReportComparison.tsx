@@ -14,10 +14,15 @@ import {
   validateRange,
   getLatestReportDate,
 } from '../../app/domain/prototype-selectors';
-import { addCalendarDays, MIN_REPORT_DATE } from '../../app/domain/dates';
+import {
+  addCalendarDays,
+  formatDate,
+  MIN_REPORT_DATE,
+} from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { WorkspaceContext, errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
+import { Icon } from '../../components/Button';
 
 export interface ReportTotals {
   income: number;
@@ -196,12 +201,17 @@ export function ReportComparison({
     : null;
   return (
     <details className="phase2-comparison card phase2-card">
-      <summary>So sánh khoảng thời gian</summary>
-      <form className="phase2-form" onSubmit={compare}>
-        <div className="phase2-fields">
-          <Field label="Từ ngày đối chiếu" id="compare-from">
+      <summary>
+        <Icon name="swap" />
+        <span>So sánh khoảng thời gian</span>
+        <Icon name="down" />
+      </summary>
+      <form className="comparison-form" onSubmit={compare}>
+        <div className="comparison-inputs">
+          <Field label="Từ ngày" id="compare-from">
             <input
               id="compare-from"
+              aria-label="Từ ngày đối chiếu"
               type="date"
               name="from"
               min={MIN_REPORT_DATE}
@@ -210,9 +220,10 @@ export function ReportComparison({
               onChange={change}
             />
           </Field>
-          <Field label="Đến ngày đối chiếu" id="compare-to">
+          <Field label="Đến ngày" id="compare-to">
             <input
               id="compare-to"
+              aria-label="Đến ngày đối chiếu"
               type="date"
               name="to"
               min={MIN_REPORT_DATE}
@@ -222,11 +233,13 @@ export function ReportComparison({
             />
           </Field>
         </div>
-        <div className="phase2-actions">
+        <div className="comparison-actions">
           <button className="primary">So sánh</button>
-          <button className="secondary" type="button" onClick={clear}>
-            Bỏ so sánh
-          </button>
+          {(range || error) && (
+            <button className="text-button" type="button" onClick={clear}>
+              Bỏ so sánh
+            </button>
+          )}
         </div>
       </form>
       {error && (
@@ -240,21 +253,43 @@ export function ReportComparison({
         </p>
       )}
       {previous && range && (
-        <div role="status" className="phase2-summary">
-          <p>
-            Kỳ hiện tại {from} – {to}: Thu {formatMoney(current.income)}, Chi{' '}
-            {formatMoney(current.expense)}
-          </p>
-          <p>
-            Đối chiếu {range.from} – {range.to}: Thu{' '}
-            {formatMoney(previous.income)}, Chi {formatMoney(previous.expense)}
-          </p>
-          <p>
-            Chênh lệch chi: {formatMoney(current.expense - previous.expense)}
-            {previous.expense > 0
-              ? ` (${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(((current.expense - previous.expense) / previous.expense) * 100)}%)`
-              : ', kỳ gốc bằng 0 nên không tính tỷ lệ'}
-          </p>
+        <div role="status" className="phase2-summary comparison-results">
+          <div>
+            <strong>Kỳ hiện tại</strong>{' '}
+            <small>
+              {formatDate(from)} – {formatDate(to)}
+            </small>
+            <span>
+              Thu <b>{formatMoney(current.income)}</b>
+            </span>
+            <span>
+              Chi <b>{formatMoney(current.expense)}</b>
+            </span>
+          </div>
+          <div>
+            <strong>Đối chiếu</strong>{' '}
+            <small>
+              {formatDate(range.from)} – {formatDate(range.to)}
+            </small>
+            <span>
+              Thu <b>{formatMoney(previous.income)}</b>
+            </span>
+            <span>
+              Chi <b>{formatMoney(previous.expense)}</b>
+            </span>
+          </div>
+          <div className="comparison-delta">
+            <strong>Chênh lệch chi</strong>
+            <b>
+              {current.expense > previous.expense ? '+' : ''}
+              {formatMoney(current.expense - previous.expense)}
+            </b>
+            <small>
+              {previous.expense > 0
+                ? `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(((current.expense - previous.expense) / previous.expense) * 100)}%`
+                : 'Kỳ đối chiếu chưa có khoản chi'}
+            </small>
+          </div>
         </div>
       )}
     </details>

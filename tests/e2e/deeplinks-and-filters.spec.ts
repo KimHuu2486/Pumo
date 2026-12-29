@@ -66,9 +66,7 @@ async function calendarPresets({ page }: { page: Page }): Promise<void> {
   await page.getByRole('button', { name: 'Hủy', exact: true }).click();
 
   await page.goto('./#/recurring');
-  await page
-    .getByLabel('Trạng thái hạn:', { exact: true })
-    .selectOption('upcoming');
+  await page.getByRole('button', { name: '7 ngày tới', exact: true }).click();
   await expect(page.locator('.recurring-row').first()).toBeVisible();
 }
 test(

@@ -141,17 +141,17 @@ describe('NotificationsPage', /** Groups component tests verifying Sandbox and A
     ).filter(
       /** Selects "Mở chi tiết" navigation buttons. @param btn Button element. @returns Match flag. */ (
         btn,
-      ) => btn.textContent?.trim() === 'Mở chi tiết',
+      ) => btn.getAttribute('aria-label') === 'Mở chi tiết',
     );
     expect(detailButtons).toHaveLength(4);
 
-    act(
-      /** Clicks each detail button in rendered order. @returns No value. */ () => {
-        for (const button of detailButtons) {
+    for (const button of detailButtons) {
+      await act(
+        /** Waits for the read mutation and the controls to re-enable before the next click. @returns Completion. */ async () => {
           button.click();
-        }
-      },
-    );
+        },
+      );
+    }
 
     // Sandbox renders [...ledger.notifications].reverse(), so order is: api-period, purpose-near, shortfall, allocation-missing
     expect(navigated).toEqual([

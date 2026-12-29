@@ -42,6 +42,7 @@ function renderCard(turn: PumiTurn): string {
       onUsageUpdate={vi.fn()}
       onUnauthorized={vi.fn()}
       onOpenManual={vi.fn()}
+      onOpenBudget={vi.fn()}
     />,
   );
 }
@@ -95,5 +96,21 @@ describe('PumiTurnCard clarify actions', /** Groups clarify action assertions. @
       }),
     );
     expect(html).toContain('Nhập giao dịch thủ công');
+  });
+
+  it('wraps the allocation CTA inside pumi-bubble-actions so it stays compact', /** Ensures allocation action button is scoped inside pumi-bubble-actions. @returns No value. */ () => {
+    const html = renderCard(
+      makeClarifyTurn({
+        text: 'Gợi ý ngân sách Ăn uống',
+        result: {
+          kind: 'answer',
+          message: 'Có thể bổ sung.',
+          canAllocate: true,
+          allocation: { purposeId: 'purpose-food', amount: 200000 },
+        },
+      }),
+    );
+    expect(html).toContain('pumi-bubble-actions');
+    expect(html).toContain('Mở Phân bổ để kiểm tra');
   });
 });

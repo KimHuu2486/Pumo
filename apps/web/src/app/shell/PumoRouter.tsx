@@ -450,6 +450,7 @@ function GuardedRouteView({
     routeKey: string;
     dialog: 'expense' | 'allocation' | 'reset' | 'logout' | null;
     allocationTargetId?: string;
+    fixedAllocationTarget?: boolean;
   } | null>(null);
   const [routeNotice, setRouteNotice] = useState<{
     routeKey: string;
@@ -477,6 +478,7 @@ function GuardedRouteView({
         routeKey,
         dialog: next,
         allocationTargetId: targetId ?? query.get('purposeId') ?? undefined,
+        fixedAllocationTarget: Boolean(targetId),
       });
     },
     [query, routeKey],
@@ -610,7 +612,7 @@ function GuardedRouteView({
    */
   function openAllocation(purposeId?: string): void {
     setNotice('');
-    setDialog('allocation', purposeId ?? query.get('purposeId') ?? undefined);
+    setDialog('allocation', purposeId);
   }
 
   /** Opens logout.
@@ -952,7 +954,7 @@ function GuardedRouteView({
       />
     );
   } else if (path === '/settings') {
-    page = <SettingsPage />;
+    page = <SettingsPage accountId={account.id} />;
   } else if (path.startsWith('/recurring')) {
     page = (
       <RecurringPage
@@ -1045,6 +1047,10 @@ function GuardedRouteView({
         <AllocationDialog
           state={ledger}
           purposeId={allocationTargetId}
+          fixedTarget={
+            routeDialog?.routeKey === routeKey &&
+            routeDialog.fixedAllocationTarget
+          }
           initialAmount={
             query.get('action') === 'allocate'
               ? (query.get('amount') ?? '')

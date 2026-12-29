@@ -320,7 +320,26 @@ export function AppShell({
           ) => (
             <div className="account-popover-content">
               <div className="account-popover-header">
-                <Avatar account={account} size={44} />
+                {phase2 ? (
+                  <button
+                    type="button"
+                    className="avatar-trigger"
+                    aria-label="Đổi ảnh đại diện"
+                    title="Đổi ảnh đại diện"
+                    aria-haspopup="dialog"
+                    onClick={
+                      /** Open the photo editor from the account avatar. @returns Nothing. */ () => {
+                        closeMenu();
+                        setAvatarDialogOpen(true);
+                      }
+                    }
+                  >
+                    <Avatar account={account} size={44} />
+                    <Icon name="camera" />
+                  </button>
+                ) : (
+                  <Avatar account={account} size={44} />
+                )}
                 <div>
                   <strong>{state.profile.name}</strong>
                   <p className="caption">{state.profile.email}</p>
@@ -337,7 +356,7 @@ export function AppShell({
                         aria-current={recurringActive ? 'page' : undefined}
                         onClick={closeMenu}
                       >
-                        Lịch định kỳ
+                        <Icon name="calendar" /> Lịch định kỳ
                       </a>
                     )}
                     <a
@@ -346,36 +365,10 @@ export function AppShell({
                       aria-current={path === '/reports' ? 'page' : undefined}
                       onClick={closeMenu}
                     >
-                      Báo cáo
+                      <Icon name="bars" /> Báo cáo
                     </a>
-                    {phase2 && (
-                      <a
-                        className={`popover-action-item${path === '/notifications' ? ' is-current' : ''}`}
-                        href="#/notifications"
-                        aria-current={
-                          path === '/notifications' ? 'page' : undefined
-                        }
-                        onClick={closeMenu}
-                      >
-                        Thông báo
-                      </a>
-                    )}
                     <hr className="popover-divider" />
                   </>
-                )}
-                {phase2 && (
-                  <button
-                    type="button"
-                    className="popover-action-item"
-                    onClick={
-                      /** Open the avatar dialog from the account menu. @returns No value. */ () => {
-                        closeMenu();
-                        setAvatarDialogOpen(true);
-                      }
-                    }
-                  >
-                    Đổi ảnh đại diện
-                  </button>
                 )}
                 {phase2 && (
                   <a
@@ -384,7 +377,7 @@ export function AppShell({
                     aria-current={path === '/account' ? 'page' : undefined}
                     onClick={closeMenu}
                   >
-                    Hồ sơ & bảo mật
+                    <Icon name="shield" /> Hồ sơ & bảo mật
                   </a>
                 )}
                 <a
@@ -393,7 +386,7 @@ export function AppShell({
                   aria-current={path === '/settings' ? 'page' : undefined}
                   onClick={closeMenu}
                 >
-                  Cài đặt
+                  <Icon name="sliders" /> Cài đặt
                 </a>
                 <InstallAppButton onAfterTrigger={closeMenu} />
                 {testTools && (
@@ -407,7 +400,7 @@ export function AppShell({
                       }
                     }
                   >
-                    Đặt lại dữ liệu mẫu
+                    <Icon name="undo" /> Đặt lại dữ liệu mẫu
                   </button>
                 )}
                 <button
@@ -420,7 +413,7 @@ export function AppShell({
                     }
                   }
                 >
-                  Đăng xuất
+                  <Icon name="signOut" /> Đăng xuất
                 </button>
               </div>
             </div>
@@ -589,7 +582,7 @@ export function AppShell({
               onClick={onExpense}
             >
               <span className="mobile-bottom-fab-circle" aria-hidden="true">
-                +
+                <Icon name="plus" />
               </span>
               <span>Ghi sổ</span>
             </button>

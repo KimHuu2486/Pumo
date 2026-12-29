@@ -41,13 +41,6 @@
   flex-shrink: 0;
 }
 
-.email-pref-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 4px 16px;
-  margin-top: 8px;
-}
-
 .stale-banner {
   display: flex;
   align-items: center;

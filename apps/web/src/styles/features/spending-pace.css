@@ -1,0 +1,413 @@
+/* Purpose: Keep the two budget views aligned and show only the forecast beyond today. */
+.pace {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.pace-head,
+.pace-foot,
+.pace-sim label,
+.pace-sim > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pace-head {
+  min-height: 38px;
+}
+.pace-try,
+.pace-sim button,
+.pace-daily {
+  color: var(--brand-text);
+  font-weight: 590;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.pace-try {
+  padding: 8px 6px;
+}
+.pace-try:hover,
+.pace-try[aria-expanded='true'] {
+  background: var(--brand-soft);
+}
+.pace-try .icon,
+.pace-daily .icon {
+  width: 15px;
+  height: 15px;
+}
+.pace-value {
+  font-size: clamp(22px, 10cqi, 37px);
+  font-weight: 660;
+  letter-spacing: -0.05em;
+  line-height: 1.16;
+  margin: 13px 0 5px;
+}
+.pace-money {
+  white-space: nowrap;
+}
+.pace .cur {
+  color: inherit;
+  opacity: 0.86;
+}
+.pace-insight {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 0;
+  line-height: 20px;
+}
+.pace-insight strong {
+  color: var(--pos);
+  font-weight: 610;
+}
+.pace-insight .is-fast {
+  color: var(--pace-warning);
+}
+.pace-key,
+.pace-ref,
+.pace-key span,
+.pace-ref span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pace-key,
+.pace-ref {
+  gap: 14px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.pace-ref {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 11px;
+}
+.pace-key span:before,
+.pace-ref span:before {
+  content: '';
+  display: block;
+}
+.pace-key span:before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--pace-line);
+}
+.pace-key span + span:before {
+  background: var(--pace-guide);
+}
+.pace-ref span:before {
+  width: 18px;
+  border-top: 2px dotted var(--pace-guide);
+}
+.pace-ref span + span:before {
+  border-top: 2px dashed var(--projection);
+}
+.pace-plot {
+  --projection: var(--pace-line);
+  position: relative;
+  isolation: isolate;
+  min-height: 144px;
+  flex: 1;
+  margin: 21px 9px 36px 6px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  outline-offset: 6px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.pace-run {
+  background: linear-gradient(to top, var(--line) 1px, transparent 1px) bottom /
+    100% 33.33333% repeat-y;
+}
+.pace-run.is-early {
+  --projection: var(--pace-warning);
+}
+.pace-initial {
+  position: absolute;
+  bottom: calc(100% - 10px);
+}
+.pace-spent {
+  margin-right: 52px;
+}
+.pace-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pace-plot path {
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pace-rule {
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--line);
+  z-index: -1;
+}
+.pace-rule span {
+  position: absolute;
+  left: calc(100% + 12px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.pace-date {
+  position: absolute;
+  white-space: nowrap;
+  top: calc(100% + 9px);
+  transform: translateX(-50%);
+}
+.pace-date.start {
+  left: 0;
+  transform: translateX(-10%);
+}
+.pace-date.finish {
+  left: 100%;
+  transform: translateX(-85%);
+}
+.pace-date.current {
+  color: var(--brand-text);
+  font-weight: 660;
+}
+.pace-date.expiry {
+  color: var(--pace-warning);
+  font-weight: 640;
+}
+.pace-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--pace-line);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pace-line) 16%, transparent);
+}
+.pace-dot.projected {
+  background: var(--projection);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--projection) 15%, transparent);
+}
+.pace-dot.planned {
+  background: var(--pace-guide);
+  box-shadow: none;
+}
+.pace-hair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--pace-guide);
+  z-index: -1;
+}
+.pace-tip {
+  position: absolute;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  padding: 8px 12px;
+  display: grid;
+  gap: 2px;
+  pointer-events: none;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  width: max-content;
+  max-width: 100%;
+}
+.pace-tip strong {
+  font-size: 14px;
+}
+.pace-foot {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+  min-height: 61px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.pace-foot small {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-weight: 460;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pace-foot strong {
+  display: block;
+  margin-top: 3px;
+  font-weight: 610;
+  font-size: 17px;
+  letter-spacing: -0.025em;
+}
+.pace-foot > :last-child:not(.pace-sim) {
+  text-align: right;
+}
+.pace-daily {
+  display: grid;
+  gap: 0;
+  justify-items: end;
+  padding: 0;
+}
+.pace-daily:hover small,
+.pace-sim button:hover {
+  text-decoration: underline;
+}
+.pace-sim {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+.pace-sim label {
+  flex-wrap: wrap;
+}
+.pace-sim strong {
+  margin: 0;
+  font-size: 15px;
+}
+.pace-sim input[type='range'] {
+  width: 100%;
+  min-height: 22px;
+  height: 22px;
+  accent-color: var(--pace-line);
+  cursor: pointer;
+  background: none;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.pace:has(.pace-sim) .pace-plot {
+  min-height: 110px;
+}
+.pace .pace-data {
+  margin: 6px 0 0;
+  font-size: 12px;
+  min-width: 0;
+}
+.pace .pace-data summary {
+  padding: 0;
+  color: var(--ink-2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pace-plot {
+    animation: pace-appear 180ms var(--ease-out);
+  }
+  @keyframes pace-appear {
+    from {
+      opacity: 0.25;
+      transform: translateY(3px);
+    }
+  }
+}
+@container (max-width:510px) {
+  .pace-head .overview-switch button {
+    padding: 6px 9px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .pace-head .overview-switch .icon,
+  .pace-try .icon {
+    width: 14px;
+    height: 14px;
+  }
+  .pace-try {
+    padding: 7px 3px;
+    font-size: 11px;
+  }
+  .pace-key,
+  .pace-ref {
+    gap: 10px;
+    font-size: 10px;
+  }
+  .pace-key span,
+  .pace-ref span {
+    gap: 4px;
+  }
+  .pace-key span:before {
+    width: 7px;
+    height: 7px;
+  }
+  .pace-ref span:before {
+    width: 14px;
+  }
+  .pace-value {
+    font-size: min(10cqi, 32px);
+    margin: 9px 0 4px;
+  }
+  .pace-insight {
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .pace-plot {
+    min-height: 112px;
+    margin: 19px 7px 31px 4px;
+    font-size: 10px;
+  }
+  .pace:has(.pace-sim) .pace-plot {
+    min-height: 76px;
+  }
+  .pace-date.minor,
+  .pace-daily .icon {
+    display: none;
+  }
+  .pace-spent {
+    margin-right: 43px;
+  }
+  .pace-rule span {
+    left: calc(100% + 9px);
+  }
+  .pace-foot {
+    padding-top: 11px;
+    min-height: 56px;
+    gap: 5px;
+  }
+  .pace-daily {
+    min-height: 0;
+  }
+  .pace-foot small {
+    font-size: clamp(10px, 3.25cqi, 12px);
+  }
+  .pace-foot strong {
+    font-size: clamp(11px, 4cqi, 15px);
+  }
+  .pace-sim,
+  .pace-sim button {
+    font-size: 11px;
+  }
+}
+@container (max-width:315px) {
+  .pace-head .overview-switch .icon {
+    display: none;
+  }
+  .pace-head .overview-switch button {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .pace-insight {
+    font-size: 11px;
+  }
+  .pace-key,
+  .pace-ref {
+    gap: 6px;
+  }
+  .pace-key span {
+    font-size: 9px;
+  }
+  .pace-try {
+    gap: 3px;
+  }
+}

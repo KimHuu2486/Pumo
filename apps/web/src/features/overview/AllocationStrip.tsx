@@ -22,8 +22,11 @@ interface AllocationStripProps {
   accountId: string;
   data: ReturnType<typeof getAllocationSegments>;
   onAllocate?: () => void;
+  sources: { id: string; label: string; color: string; value: number }[];
   intro: boolean;
 }
+
+type StripSegment = Omit<VisibleAllocationSegment, 'id'> & { id: string };
 
 /** Return browser localStorage safely or null in restricted environments.
  * @returns Storage reference or null.
@@ -62,7 +65,7 @@ function AnimatedMoney({
  * @returns Non-negative weight value.
  */
 function segmentWeight(
-  seg: VisibleAllocationSegment,
+  seg: StripSegment,
   metric: 'remaining' | 'limit',
 ): number {
   if (metric === 'limit' && seg.limit !== undefined) return seg.limit;
@@ -76,9 +79,12 @@ function segmentWeight(
 export function AllocationStrip({
   accountId,
   data,
+  sources,
   onAllocate,
   intro,
 }: AllocationStripProps): JSX.Element {
+  const [sourceView, setSourceView] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const theme = useActiveTheme();
   const isMobile = usePageChrome()?.isMobile ?? false;
   const [hotId, setHotId] = useState<string | null>(null);
@@ -119,10 +125,12 @@ export function AllocationStrip({
     [],
   );
 
-  const metric = config.metric;
+  const metric = sourceView ? 'remaining' : config.metric;
   const applied = applyAllocationConfig(data.segments, config);
 
-  const visibleSegments: VisibleAllocationSegment[] = applied.visible.filter(
+  const visibleSegments: StripSegment[] = (
+    sourceView ? sources : applied.visible
+  ).filter(
     /** Keep segments with positive proportional width in the active metric. @param seg Allocation segment. @returns True when rendered on the strip. */ (
       seg,
     ) => segmentWeight(seg, metric) > 0,
@@ -130,8 +138,10 @@ export function AllocationStrip({
 
   let reservedWeight = 0;
   let unallocatedWeight = 0;
+  const tracks: string[] = [];
   for (const seg of visibleSegments) {
     const w = segmentWeight(seg, metric);
+    tracks.push(`minmax(6px, ${w}fr)`);
     if (seg.id === 'unallocated') {
       unallocatedWeight += w;
     } else {
@@ -152,7 +162,7 @@ export function AllocationStrip({
       .join('|'),
   );
   /** Resolve the painted color of a segment. @param seg Segment. @returns Displayed hex, or empty for hatched and neutral segments. */
-  const paintedColor = (seg: VisibleAllocationSegment): string =>
+  const paintedColor = (seg: StripSegment): string =>
     seg.id !== 'unallocated' && seg.color ? displayColor(seg.color, theme) : '';
   const textured = textureFlags(visibleSegments.map(paintedColor));
   const hiddenLabels = visibleSegments.filter(
@@ -170,9 +180,12 @@ export function AllocationStrip({
   const isSkewedBrackets =
     reservedWeight > 0 &&
     unallocatedWeight > 0 &&
-    (reservedRatio < 0.28 || reservedRatio > 0.72);
-  const reservedLabel =
-    !isSkewedBrackets && reservedRatio < 0.38
+    (reservedRatio < 0.28 ||
+      reservedRatio > 0.72 ||
+      visibleSegments.at(-1)?.id !== 'unallocated');
+  const reservedLabel = sourceView
+    ? 'Số dư các ví nguồn'
+    : !isSkewedBrackets && reservedRatio < 0.38
       ? metric === 'limit'
         ? 'Hạn mức & mục tiêu'
         : 'Đang dành'
@@ -197,6 +210,7 @@ export function AllocationStrip({
         : undefined));
 
   const isEmptyLedger =
+    !sourceView &&
     data.shortfall === 0 &&
     data.segments.every(
       /** Check that a segment carries no money under the chosen metric. @param seg Segment. @returns True when empty. */ (
@@ -217,38 +231,89 @@ export function AllocationStrip({
 
   return (
     <div
-      className="alloc"
+      className={`alloc${expanded ? ' expanded' : ''}${sourceView ? ' source-view' : ''}`}
+      style={{ '--alloc-tracks': tracks.join(' ') || 'none' } as CSSProperties}
       data-hot={hotId ?? undefined}
       onPointerLeave={
         /** Clear active segment highlight on pointer exit. @returns Nothing. */ () =>
           setHotId(null)
       }
     >
+      <div className="alloc-tools">
+        <div
+          className="overview-switch"
+          role="group"
+          aria-label="Góc nhìn tài sản"
+        >
+          <button
+            type="button"
+            aria-pressed={!sourceView}
+            onClick={
+              /** Inspect purposes without changing source balances. @returns Nothing. */ () =>
+                setSourceView(false)
+            }
+          >
+            <Icon name="target" />
+            Ví mục đích
+          </button>
+          <button
+            type="button"
+            aria-pressed={sourceView}
+            onClick={
+              /** Inspect the wallets holding the same assets. @returns Nothing. */ () =>
+                setSourceView(true)
+            }
+          >
+            <Icon name="wallet" />
+            Ví nguồn
+          </button>
+        </div>
+        {sourceView ? (
+          <a className="subtle-link" href="#/wallets/sources">
+            Quản lý ví
+          </a>
+        ) : (
+          <button
+            ref={configTriggerRef}
+            type="button"
+            className="alloc-tune"
+            aria-expanded={configOpen}
+            onClick={
+              /** Toggle allocation strip configurator. @returns Nothing. */ () =>
+                setConfigOpen(
+                  /** Flip open state. @param open Previous flag. @returns Next flag. */ (
+                    open,
+                  ) => !open,
+                )
+            }
+          >
+            <Icon name="sliders" />
+            <span>Tùy chỉnh</span>
+          </button>
+        )}
+      </div>
       {hasAny && (
         <div
           className={`alloc-brackets${isSkewedBrackets ? ' alloc-brackets--split' : ''}`}
           aria-hidden="true"
         >
           {reservedWeight > 0 && (
-            <div
-              className="alloc-bracket"
-              style={
-                isSkewedBrackets ? undefined : { flexGrow: reservedWeight }
-              }
-            >
-              <span>{reservedLabel}</span>
+            <div className="alloc-bracket">
+              <span className="alloc-wide-label">{reservedLabel}</span>
+              <span className="alloc-short-label">
+                {sourceView
+                  ? 'Số dư ví nguồn'
+                  : metric === 'limit'
+                    ? 'Hạn mức & mục tiêu'
+                    : 'Đang dành'}
+              </span>
               <strong>
                 <AnimatedMoney value={reservedWeight} intro={intro} />
               </strong>
             </div>
           )}
           {unallocatedWeight > 0 && (
-            <div
-              className="alloc-bracket"
-              style={
-                isSkewedBrackets ? undefined : { flexGrow: unallocatedWeight }
-              }
-            >
+            <div className="alloc-bracket">
               <span>Chưa phân bổ</span>
               <strong>
                 <AnimatedMoney value={unallocatedWeight} intro={intro} />
@@ -262,14 +327,17 @@ export function AllocationStrip({
         ref={stripRef}
         className={`alloc-strip${intro ? ' is-reveal' : ''}`}
         role="list"
-        aria-label="Tổng tài sản chia theo nơi tiền đang được dành"
+        aria-label={
+          sourceView
+            ? 'Tổng tài sản theo ví nguồn'
+            : 'Tổng tài sản chia theo nơi tiền đang được dành'
+        }
       >
         {visibleSegments.map(
           /** Render one proportional allocation bar segment. @param seg Segment data. @param position Index in the strip. @returns Interactive listitem element. */ (
             seg,
             position,
           ) => {
-            const weight = segmentWeight(seg, metric);
             const isFree = seg.id === 'unallocated';
             const isOtherReserved = seg.id === 'other-reserved';
             const isMergedOther = seg.id === 'other';
@@ -300,7 +368,6 @@ export function AllocationStrip({
                 aria-label={ariaLabel}
                 style={
                   {
-                    flexGrow: weight,
                     '--c': segColor,
                   } as CSSProperties
                 }
@@ -473,19 +540,54 @@ export function AllocationStrip({
         </ul>
       )}
 
+      {sourceView &&
+        sources.some(
+          /** Detect nonpositive balances outside the strip. @param source Source wallet. @returns Whether listed separately. */ (
+            source,
+          ) => source.value <= 0,
+        ) && (
+          <div className="source-zero">
+            {sources.map(
+              /** Preserve zero or negative amounts without drawing negative widths. @param source Source wallet. @returns Wallet amount if not in the strip. */ (
+                source,
+              ) =>
+                source.value <= 0 ? (
+                  <span key={source.id}>
+                    {source.label} {formatAmountNumber(source.value)} ₫
+                  </span>
+                ) : null,
+            )}
+          </div>
+        )}
       <div className="alloc-foot">
+        {hasAny && (
+          <button
+            type="button"
+            className="alloc-expand subtle-link"
+            aria-expanded={expanded}
+            onClick={
+              /** Toggle the compact phone legend. @returns Nothing. */ () =>
+                setExpanded(!expanded)
+            }
+          >
+            {expanded ? 'Thu gọn' : 'Xem chi tiết'}
+            <Icon name={expanded ? 'up' : 'down'} />
+          </button>
+        )}
         <div className="alloc-foot-status">
           {data.shortfall > 0 ? (
             <p className="alloc-foot-shortfall" role="status">
               Thiếu {formatAmountNumber(data.shortfall)} ₫ để bảo đảm phần đang
               dành.
             </p>
+          ) : sourceView ? (
+            <p>{sources.length} ví nguồn được tính vào tổng tài sản.</p>
           ) : hasAny ? (
             <p>{reservedPct}% số tiền đã có chỗ dành.</p>
           ) : (
             <p>Mọi mục đang được ẩn.</p>
           )}
-          {applied.hiddenCount > 0 && (
+          {!sourceView && applied.hiddenCount > 0 && (
             <button
               type="button"
               className="chip alloc-hidden-chip"
@@ -500,31 +602,24 @@ export function AllocationStrip({
         </div>
 
         <div className="alloc-foot-actions">
-          <button
-            ref={configTriggerRef}
-            type="button"
-            className="secondary compact-button"
-            aria-expanded={configOpen}
-            onClick={
-              /** Toggle allocation strip configurator. @returns Nothing. */ () =>
-                setConfigOpen(
-                  /** Flip open state. @param open Previous flag. @returns Next flag. */ (
-                    open,
-                  ) => !open,
-                )
-            }
-          >
-            <Icon name="sliders" />
-            <span>Tùy chỉnh</span>
-          </button>
-          {onAllocate && (
-            <button
-              type="button"
+          {sourceView ? (
+            <a
               className="secondary compact-button"
-              onClick={onAllocate}
+              href="#/wallets/transactions"
             >
-              Phân bổ tiền chưa dùng
-            </button>
+              Lịch sử giao dịch
+            </a>
+          ) : (
+            onAllocate && (
+              <button
+                type="button"
+                className="secondary compact-button"
+                onClick={onAllocate}
+              >
+                <Icon name="swap" />
+                Phân bổ tiền chưa dùng
+              </button>
+            )
           )}
         </div>
       </div>

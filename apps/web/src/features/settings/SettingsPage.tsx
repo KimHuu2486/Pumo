@@ -1,37 +1,72 @@
-/** Purpose: Provide device-local appearance, reduced-motion controls and quick navigation to notification preferences. */
-import { useId } from 'react';
+/** Purpose: Present device appearance, Pumi and email preferences together. */
 import type { JSX } from 'react';
 import {
+  DEFAULT_PUMI_LAUNCHER,
   useUiPreferences,
-  type ThemePreference,
 } from '../../app/platform/ui-preferences';
+import { EmailPreferences } from './EmailPreferences';
+import pumi from '../../assets/pumi-card.png';
 import { PageHeader } from '../../components/FeatureUI';
+import { usePageChrome } from '../../components/page-chrome-context';
 
-const THEME_OPTIONS: ReadonlyArray<{
-  value: ThemePreference;
+/** Render a labelled preference switch with an optional system hint.
+ * @param props Visible label, system hint, saved state and change handler.
+ * @returns A single settings row.
+ */
+function PreferenceSwitch({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
   label: string;
-}> = [
-  {
-    value: 'system',
-    label: 'Theo hệ thống',
-  },
-  {
-    value: 'light',
-    label: 'Sáng',
-  },
-  {
-    value: 'dark',
-    label: 'Tối',
-  },
-];
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      className="settings-row"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      onClick={
+        /** Toggle the stored preference. @returns Nothing. */ () =>
+          onChange(!checked)
+      }
+    >
+      <span className="settings-row-copy">
+        {label}
+        {hint && <span className="caption">{hint}</span>}
+      </span>
+      <span
+        className={`settings-switch${checked ? ' is-on' : ''}`}
+        aria-hidden="true"
+      >
+        <span className="settings-switch-thumb" />
+      </span>
+    </button>
+  );
+}
 
-/** Renders the device-local Settings workspace for theme, reduced motion and notification shortcuts.
+const themes = [
+  { value: 'system', label: 'Hệ thống' },
+  { value: 'light', label: 'Sáng' },
+  { value: 'dark', label: 'Tối' },
+] as const;
+
+/** Renders the Settings workspace.
+ * @param props Signed-in account identity for sandbox email preferences.
  * @returns Settings page surface.
  */
-export function SettingsPage(): JSX.Element {
+export function SettingsPage({
+  accountId,
+}: {
+  accountId: string;
+}): JSX.Element {
   const {
     theme,
-    resolvedTheme,
     reducedMotion,
     systemReducedMotion,
     pumiLauncher,
@@ -39,169 +74,124 @@ export function SettingsPage(): JSX.Element {
     setReducedMotion,
     setPumiLauncher,
   } = useUiPreferences();
-  const themeGroupId = useId();
-  const motionSwitchId = useId();
-  const launcherSwitchId = useId();
-
-  const resolvedLabel = resolvedTheme === 'dark' ? 'Tối' : 'Sáng';
+  const mobile = usePageChrome()?.isMobile;
+  const moved =
+    pumiLauncher.side !== DEFAULT_PUMI_LAUNCHER.side ||
+    pumiLauncher.y !== DEFAULT_PUMI_LAUNCHER.y;
 
   return (
     <section className="phase2-page settings-page">
       <PageHeader title="Cài đặt" />
-
-      <div className="phase2-card settings-card">
-        <div className="settings-section-head">
-          <h2 id={themeGroupId}>Giao diện</h2>
-          {theme === 'system' && (
-            <p className="caption">Đang áp dụng: {resolvedLabel}</p>
+      <div className="settings-layout">
+        <div className="settings-device">
+          <section className="settings-card">
+            <h2 id="appearance-heading">Giao diện</h2>
+            <div
+              className="theme-choices"
+              role="radiogroup"
+              aria-labelledby="appearance-heading"
+            >
+              {themes.map(
+                /** Show the theme preview with its radio control. @param option Theme option. @returns Selectable preview. */
+                (option) => (
+                  <label key={option.value}>
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name="theme"
+                      value={option.value}
+                      checked={theme === option.value}
+                      onChange={
+                        /** Set the appearance preference. @returns Nothing. */ () =>
+                          setTheme(option.value)
+                      }
+                    />
+                    <span
+                      className="theme-preview"
+                      data-palette={option.value}
+                      aria-hidden="true"
+                    >
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>{option.label}</span>
+                  </label>
+                ),
+              )}
+            </div>
+            <PreferenceSwitch
+              label="Giảm chuyển động"
+              checked={reducedMotion}
+              hint={
+                systemReducedMotion && !reducedMotion
+                  ? 'Đang bật theo hệ thống'
+                  : undefined
+              }
+              onChange={setReducedMotion}
+            />
+          </section>
+          {!mobile && (
+            <section className="settings-card pumi-settings">
+              <div className="pumi-setting-heading">
+                <img src={pumi} width="42" height="50" alt="" />
+                <PreferenceSwitch
+                  label="Nút Pumi nổi"
+                  checked={pumiLauncher.visible}
+                  onChange={
+                    /** Toggle desktop launcher. @param visible Next state. @returns Nothing. */ (
+                      visible,
+                    ) => setPumiLauncher({ visible })
+                  }
+                />
+              </div>
+              {pumiLauncher.visible && (
+                <>
+                  <div className="launcher-position">
+                    <span id="position-label">Vị trí</span>
+                    <div
+                      className="position-choices"
+                      role="radiogroup"
+                      aria-labelledby="position-label"
+                    >
+                      {(['left', 'right'] as const).map(
+                        /** Set a docking edge. @param side Docking edge. @returns A side radio. */
+                        (side) => (
+                          <label key={side}>
+                            <input
+                              className="sr-only"
+                              type="radio"
+                              name="side"
+                              checked={pumiLauncher.side === side}
+                              onChange={
+                                /** Move the launcher to the selected edge. @returns Nothing. */ () =>
+                                  setPumiLauncher({ side })
+                              }
+                            />
+                            <span>{side === 'left' ? 'Trái' : 'Phải'}</span>
+                          </label>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                  {moved && (
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      onClick={
+                        /** Restore the initial position. @returns Nothing. */ () =>
+                          setPumiLauncher(DEFAULT_PUMI_LAUNCHER)
+                      }
+                    >
+                      Đặt lại vị trí
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
           )}
         </div>
-
-        <fieldset
-          className="theme-segmented"
-          aria-labelledby={themeGroupId}
-          role="radiogroup"
-        >
-          <legend className="sr-only">Chọn giao diện hiển thị</legend>
-          {THEME_OPTIONS.map(
-            /** Renders one theme choice inside the radio group. @param option Theme option metadata. @returns Theme radio card. */ (
-              option,
-            ) => {
-              const selected = theme === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={`theme-option${selected ? ' is-selected' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="pumo-theme-preference"
-                    value={option.value}
-                    checked={selected}
-                    onChange={
-                      /** Applies the chosen theme immediately. @returns No value. */ () =>
-                        setTheme(option.value)
-                    }
-                  />
-                  <span className="theme-option-title">{option.label}</span>
-                </label>
-              );
-            },
-          )}
-        </fieldset>
-      </div>
-
-      <div className="phase2-card settings-card">
-        <div className="settings-row settings-row--toggle">
-          <div className="settings-row-copy">
-            <h2 id={motionSwitchId}>Giảm chuyển động</h2>
-
-            {systemReducedMotion && !reducedMotion && (
-              <p className="caption settings-system-note">
-                Thiết bị đang bật chế độ giảm chuyển động của hệ điều hành.
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={reducedMotion}
-            aria-labelledby={motionSwitchId}
-            className={`settings-switch${reducedMotion ? ' is-on' : ''}`}
-            onClick={
-              /** Toggles the device-local reduced-motion override. @returns No value. */ () =>
-                setReducedMotion(!reducedMotion)
-            }
-          >
-            <span className="settings-switch-thumb" aria-hidden="true" />
-            <span className="sr-only">
-              {reducedMotion ? 'Đang bật' : 'Đang tắt'}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <div className="phase2-card settings-card">
-        <div className="settings-row settings-row--toggle">
-          <div className="settings-row-copy">
-            <h2 id={launcherSwitchId}>Nút Pumi nổi</h2>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={pumiLauncher.visible}
-            aria-labelledby={launcherSwitchId}
-            className={`settings-switch${pumiLauncher.visible ? ' is-on' : ''}`}
-            onClick={
-              /** Toggle floating Pumi launcher visibility. @returns Nothing. */ () =>
-                setPumiLauncher({ visible: !pumiLauncher.visible })
-            }
-          >
-            <span className="settings-switch-thumb" aria-hidden="true" />
-            <span className="sr-only">
-              {pumiLauncher.visible ? 'Đang hiện' : 'Đang ẩn'}
-            </span>
-          </button>
-        </div>
-        <div className="settings-launcher-controls">
-          <div
-            className="settings-side-group"
-            role="group"
-            aria-label="Vị trí nút Pumi nổi"
-          >
-            <button
-              type="button"
-              className={
-                pumiLauncher.side === 'left'
-                  ? 'primary compact-button'
-                  : 'secondary compact-button'
-              }
-              aria-pressed={pumiLauncher.side === 'left'}
-              onClick={
-                /** Dock launcher on the left edge. @returns Nothing. */ () =>
-                  setPumiLauncher({ side: 'left' })
-              }
-            >
-              Trái
-            </button>
-            <button
-              type="button"
-              className={
-                pumiLauncher.side === 'right'
-                  ? 'primary compact-button'
-                  : 'secondary compact-button'
-              }
-              aria-pressed={pumiLauncher.side === 'right'}
-              onClick={
-                /** Dock launcher on the right edge. @returns Nothing. */ () =>
-                  setPumiLauncher({ side: 'right' })
-              }
-            >
-              Phải
-            </button>
-          </div>
-          <button
-            type="button"
-            className="secondary compact-button"
-            onClick={
-              /** Restore default launcher visibility and bottom-right position. @returns Nothing. */ () =>
-                setPumiLauncher({ visible: true, side: 'right', y: 1 })
-            }
-          >
-            Đặt lại vị trí
-          </button>
-        </div>
-      </div>
-
-      <div className="phase2-card settings-card">
-        <div className="settings-row">
-          <div className="settings-row-copy">
-            <h2>Thông báo</h2>
-          </div>
-          <a className="secondary" href="#/notifications">
-            Mở thông báo
-          </a>
-        </div>
+        <EmailPreferences key={accountId} accountId={accountId} />
       </div>
     </section>
   );

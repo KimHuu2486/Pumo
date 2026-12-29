@@ -856,14 +856,24 @@ export function TransactionFormCore({
               </strong>
             </div>
           </div>
-          {selectedGoal && ledgerSummary && (
-            <div className="expense-preview" aria-live="polite">
-              <p>
-                {selectedGoal.name}: đang dành {formatMoney(selectedGoal.held)}{' '}
-                → {formatMoney(Math.max(selectedGoal.held - amount, 0))}; đã
-                dùng {formatMoney(selectedGoal.used)} →{' '}
-                {formatMoney(selectedGoal.used + amount)}.
-              </p>
+          {selectedGoal && ledgerSummary && amount > 0 && (
+            <div
+              className="expense-preview goal-spend-preview"
+              aria-live="polite"
+            >
+              <strong>{selectedGoal.name}</strong>
+              <dl>
+                <div>
+                  <dt>Còn trong quỹ</dt>
+                  <dd>
+                    {formatMoney(Math.max(selectedGoal.held - amount, 0))}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Tổng đã chi</dt>
+                  <dd>{formatMoney(selectedGoal.used + amount)}</dd>
+                </div>
+              </dl>
               {extraGoalSpend > 0 && (
                 <p className="warning">
                   Vượt tiền đang dành {formatMoney(extraGoalSpend)}; phần vượt

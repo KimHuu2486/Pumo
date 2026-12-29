@@ -216,7 +216,7 @@ export function PlanningWorkspace({
                           }
                         }
                       >
-                        Thiết lập kế hoạch tự động
+                        <Icon name="repeat" /> Kế hoạch tự động
                       </button>
                       <button
                         type="button"
@@ -228,7 +228,7 @@ export function PlanningWorkspace({
                           }
                         }
                       >
-                        Điều chuyển giữa mục đích
+                        <Icon name="swap" /> Chuyển ngân sách
                       </button>
                       <button
                         type="button"
@@ -240,7 +240,7 @@ export function PlanningWorkspace({
                           }
                         }
                       >
-                        Thu hồi về chưa phân bổ
+                        <Icon name="undo" /> Thu hồi ngân sách
                       </button>
                       <hr className="popover-divider" />
                       <button
@@ -253,7 +253,7 @@ export function PlanningWorkspace({
                           }
                         }
                       >
-                        Kiểm tra & xử lý kỳ đến hạn
+                        <Icon name="calendar" /> Xử lý kỳ đến hạn
                       </button>
                     </div>
                   )
@@ -364,6 +364,7 @@ export function PlanningWorkspace({
 
       {section === 'history' && (
         <PlanningHistoryTab
+          activeTheme={activeTheme}
           ledger={ledger}
           periodId={periodId}
           purposeId={purposeId}

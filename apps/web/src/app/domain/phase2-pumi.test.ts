@@ -46,7 +46,7 @@ describe('Pumi preparation', /** Pumi preparation. @returns Callback outcome or 
 });
 
 import { applyFinance } from './phase2-finance';
-import { queryPumi, comparePumi } from './phase2-pumi';
+import { getLedgerPumiStreak, queryPumi, comparePumi } from './phase2-pumi';
 /** Register current-state query checks. @returns No value. */
 describe('Pumi current finance', /** Pumi current finance. @returns Callback outcome or nothing. */ () => {
   /** Results follow committed finance rather than a fixed sample answer. @returns No value. */
@@ -95,6 +95,92 @@ describe('Pumi current finance', /** Pumi current finance. @returns Callback out
           { from: '2026-11-01', to: '2026-11-11' },
         ),
     ).toThrow();
+  });
+  it('returns structured facts for sandbox balance and budget suggestion queries', /** Verifies structured answer and suggestion payloads in sandbox mode. @returns No value. */ () => {
+    const ledger = createLedger(createDemoFixture());
+    const balance = queryPumi(ledger, 'Ví Tiền mặt còn bao nhiêu?');
+    expect(balance.kind).toBe('answer');
+    if (balance.kind === 'answer') {
+      expect(balance.answerFacts?.wallets[0]).toMatchObject({
+        name: 'Tiền mặt',
+        walletKind: 'source',
+        balanceVnd: 920000,
+      });
+    }
+    const suggestion = queryPumi(ledger, 'Gợi ý ngân sách Ăn uống');
+    expect(suggestion.kind).toBe('answer');
+    if (suggestion.kind === 'answer') {
+      expect(suggestion.canAllocate).toBe(true);
+      expect(suggestion.suggestionFacts).toMatchObject({
+        availableUnallocatedVnd: 1900000,
+        suggestedAmountVnd: 200000,
+        targetPurposeName: 'Ăn uống',
+      });
+      expect(suggestion.suggestionFacts?.lines).toHaveLength(1);
+    }
+  });
+});
+
+describe('getLedgerPumiStreak', /** Groups sandbox streak calculation tests. @returns No value. */ () => {
+  it('computes the demo streak and 7-day strip ending today', /** Verifies demo ledger streak matches expected 2026-11-11 state. @returns No value. */ () => {
+    const ledger = createLedger(createDemoFixture());
+    const streak = getLedgerPumiStreak(ledger, '2026-11-11');
+    expect(streak.enabled).toBe(true);
+    expect(streak.loggedToday).toBe(true);
+    expect(streak.days).toBeGreaterThan(0);
+    expect(streak.bestDays).toBeGreaterThanOrEqual(streak.days);
+    expect(streak.week).toHaveLength(7);
+    expect(streak.week[6]).toEqual({ date: '2026-11-11', logged: true });
+  });
+
+  it('ignores internal transfers, keeps yesterday streak today, and resets after a 2-day gap', /** Verifies backend parity for internal transfers and missed-day handling. @returns No value. */ () => {
+    const base = createLedger(createDemoFixture());
+    const sample = base.transactions[0]!;
+    const ledger = {
+      ...base,
+      transactions: [
+        {
+          ...sample,
+          id: 't-1',
+          occurredAt: '2026-11-08T10:00:00+07:00',
+          internal: false,
+        },
+        {
+          ...sample,
+          id: 't-2',
+          occurredAt: '2026-11-09T10:00:00+07:00',
+          internal: false,
+        },
+        {
+          ...sample,
+          id: 't-3',
+          occurredAt: '2026-11-10T10:00:00+07:00',
+          internal: false,
+        },
+        {
+          ...sample,
+          id: 't-int',
+          occurredAt: '2026-11-11T10:00:00+07:00',
+          internal: true,
+        },
+      ],
+    };
+    const todayOpen = getLedgerPumiStreak(ledger, '2026-11-11');
+    expect(todayOpen).toMatchObject({
+      enabled: true,
+      days: 3,
+      bestDays: 3,
+      loggedToday: false,
+    });
+    expect(todayOpen.week[6]).toEqual({ date: '2026-11-11', logged: false });
+
+    const broken = getLedgerPumiStreak(ledger, '2026-11-12');
+    expect(broken).toMatchObject({
+      enabled: true,
+      days: 0,
+      bestDays: 3,
+      loggedToday: false,
+    });
   });
 });
 

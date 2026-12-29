@@ -4,7 +4,10 @@ import { addCalendarDays, getScenarioDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState, Occurrence, Schedule } from '../../app/models/index';
+import { RecurringIcon } from '../../components/RecurringIcon';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
 import { ActionPopover } from '../../components/ActionPopover';
+import { Icon } from '../../components/Button';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Modal } from '../../components/Modal';
 import { OccurrenceDialog } from './OccurrenceDialog';
@@ -90,6 +93,14 @@ export function RecurringPage({
     (item) => item.status !== 'deleted',
   );
 
+  const theme = useActiveTheme();
+  const purposes = new Map(
+    ledger.purposes.map(
+      /** Index wallet appearances for the current list. @param wallet Purpose wallet. @returns Lookup entry. */ (
+        wallet,
+      ) => [wallet.id, wallet],
+    ),
+  );
   const today = getScenarioDate();
   const upcomingCutoff = addCalendarDays(today, 7);
   const sourceNames = new Map(
@@ -125,7 +136,7 @@ export function RecurringPage({
     );
 
   return (
-    <section className="phase2-page">
+    <section className="phase2-page recurring-page">
       <PageHeader
         title="Lịch định kỳ"
         actions={
@@ -181,36 +192,53 @@ export function RecurringPage({
       )}
 
       {tab === 'pending' && (
-        <div className="phase2-toolbar">
-          <label htmlFor="occurrence-filter" className="muted">
-            Trạng thái hạn:
-          </label>
-          <select
-            id="occurrence-filter"
-            value={filter}
-            onChange={
-              /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
-                event,
-              ) => setFilter(event.target.value)
-            }
-          >
-            <option value="all">Tất cả kỳ chờ xử lý</option>
-            <option value="overdue">Quá hạn</option>
-            <option value="today">Đến hạn hôm nay</option>
-            <option value="upcoming">Trong 7 ngày tới</option>
-          </select>
+        <div
+          className="recurring-filters"
+          role="group"
+          aria-label="Trạng thái hạn"
+        >
+          {(
+            [
+              ['all', 'Tất cả'],
+              ['overdue', 'Quá hạn'],
+              ['today', 'Hôm nay'],
+              ['upcoming', '7 ngày tới'],
+            ] as const
+          ).map(
+            /** Offer each due window directly. @param option Filter value and caption. @returns Filter button. */ ([
+              value,
+              label,
+            ]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={
+                  /** Select this due window. @returns Nothing. */ () =>
+                    setFilter(value)
+                }
+              >
+                {label}
+              </button>
+            ),
+          )}
         </div>
       )}
 
-      <div className="phase2-list recurring-list">
+      <div className="ledger-list recurring-list">
         {tab === 'schedules'
           ? activeSchedules.map(
               /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
                 item,
               ) => (
-                <article className="phase2-card recurring-row" key={item.id}>
-                  <div>
-                    <div className="recurring-title-row">
+                <article className="recurring-row ledger-row" key={item.id}>
+                  <RecurringIcon
+                    item={item}
+                    purposes={purposes}
+                    theme={theme}
+                  />
+                  <div className="ledger-copy">
+                    <div className="ledger-title">
                       <h2>{item.name}</h2>
                       <span
                         className={`phase2-badge ${item.status === 'active' ? '' : 'phase2-badge--closed'}`}
@@ -218,7 +246,7 @@ export function RecurringPage({
                         {item.status === 'active' ? 'Đang lặp' : 'Tạm dừng'}
                       </span>
                     </div>
-                    <p className="recurring-row-meta">
+                    <p className="ledger-meta">
                       <span>
                         {item.kind === 'expense' ? 'Khoản chi' : 'Khoản thu'}
                       </span>
@@ -229,8 +257,9 @@ export function RecurringPage({
                     </p>
                   </div>
                   <strong
-                    className={`recurring-amount${item.kind === 'income' ? ' money-positive' : ''}`}
+                    className={`ledger-amount${item.kind === 'income' ? ' money-positive' : ''}`}
                   >
+                    {item.kind === 'income' ? '+' : '−'}
                     {formatMoney(item.amount)}
                   </strong>
                   <div className="phase2-actions">
@@ -266,6 +295,11 @@ export function RecurringPage({
                                 }
                               }
                             >
+                              <Icon
+                                name={
+                                  item.status === 'active' ? 'pause' : 'play'
+                                }
+                              />
                               {item.status === 'active'
                                 ? 'Tạm dừng lặp'
                                 : 'Tiếp tục lặp'}
@@ -281,7 +315,7 @@ export function RecurringPage({
                                 }
                               }
                             >
-                              Xóa lịch định kỳ
+                              <Icon name="trash" /> Xóa lịch định kỳ
                             </button>
                           </div>
                         )
@@ -295,9 +329,15 @@ export function RecurringPage({
               /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
                 item,
               ) => (
-                <article className="phase2-card recurring-row" key={item.id}>
-                  <div>
-                    <div className="recurring-title-row">
+                <article className="recurring-row ledger-row" key={item.id}>
+                  <RecurringIcon
+                    item={item}
+                    purposes={purposes}
+                    theme={theme}
+                  />
+                  <div className="ledger-copy">
+                    <div className="ledger-title">
+                      <h2>{item.name}</h2>
                       <span
                         className={`phase2-badge phase2-badge--${item.status !== 'pending' ? 'closed' : item.dueDate < today ? 'overdue' : item.dueDate === today ? 'today' : 'upcoming'}`}
                       >
@@ -311,9 +351,8 @@ export function RecurringPage({
                                 ? 'Hôm nay'
                                 : 'Sắp đến hạn'}
                       </span>
-                      <h2>{item.name}</h2>
                     </div>
-                    <p className="recurring-row-meta">
+                    <p className="ledger-meta">
                       <span>
                         Hạn: {item.dueDate.split('-').reverse().join('/')}
                       </span>
@@ -324,18 +363,15 @@ export function RecurringPage({
                     </p>
                   </div>
                   <strong
-                    className={`recurring-amount${item.kind === 'income' ? ' money-positive' : ''}`}
+                    className={`ledger-amount${item.kind === 'income' ? ' money-positive' : ''}`}
                   >
+                    {item.kind === 'income' ? '+' : '−'}
                     {formatMoney(item.amount)}
                   </strong>
                   <div className="phase2-actions">
                     <button
                       type="button"
-                      className={
-                        item.status === 'pending'
-                          ? 'primary compact-button'
-                          : 'secondary compact-button'
-                      }
+                      className="secondary compact-button"
                       onClick={
                         /** Handles activation of this control. @returns No value. */ () =>
                           setSelected(item)

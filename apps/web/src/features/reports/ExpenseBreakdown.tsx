@@ -1,5 +1,5 @@
 /** Purpose: Render proportional expense segments and drill-down links. Input: live report. Output: accessible composition chart. */
-import type { JSX, MouseEvent } from 'react';
+import { useState, type JSX, type MouseEvent } from 'react';
 import { formatMoney } from '../../app/domain/money';
 import { needsTexture, textureFlags } from '../../app/domain/palette';
 import { getReport } from '../../app/domain/prototype-selectors';
@@ -32,6 +32,7 @@ export function ExpenseBreakdown({
   report,
   onSelect,
 }: CompositionProps): JSX.Element {
+  const [highlight, setHighlight] = useState<number | null>(null);
   const circumference = 2 * Math.PI * 82;
   const parts = [...report.breakdown].sort(
     /** List the largest expense first. @param a First purpose. @param b Second purpose. @returns Sort order. */ (
@@ -39,6 +40,7 @@ export function ExpenseBreakdown({
       b,
     ) => b.amount - a.amount,
   );
+  const active = parts[highlight ?? 0] ?? parts[0];
   const textured = textureFlags(
     parts.map(
       /** Read one arc color. @param part Purpose total. @returns Color. */ (
@@ -71,7 +73,7 @@ export function ExpenseBreakdown({
   return (
     <section className="card composition-card">
       <h2>Cơ cấu chi</h2>
-      <p className="caption">Theo mục đích</p>
+
       {report.expense === 0 ? (
         <div className="empty-state">
           Chưa có khoản chi trong khoảng ngày này
@@ -115,13 +117,18 @@ export function ExpenseBreakdown({
                   cy: 110,
                   r: 82,
                   fill: 'none',
-                  strokeWidth: 34,
+                  strokeWidth: 24,
                   strokeDasharray: `${share * circumference} ${circumference}`,
                   strokeDashoffset: -start * circumference,
                   transform: 'rotate(-90 120 110)',
                 };
                 return (
-                  <g key={part.purposeId}>
+                  <g
+                    key={part.purposeId}
+                    opacity={
+                      highlight === null || highlight === index ? 1 : 0.35
+                    }
+                  >
                     <circle {...arc} stroke={part.color} />
                     {textured[index] && (
                       <circle
@@ -133,6 +140,19 @@ export function ExpenseBreakdown({
                   </g>
                 );
               },
+            )}
+            {active && (
+              <g className="donut-center" textAnchor="middle">
+                <text x="120" y="110">
+                  {new Intl.NumberFormat('vi-VN', {
+                    maximumFractionDigits: 1,
+                  }).format((active.amount / report.expense) * 100)}
+                  %
+                </text>
+                <text x="120" y="132">
+                  {highlight === null ? 'Lớn nhất' : 'Tỷ trọng'}
+                </text>
+              </g>
             )}
           </svg>
           <div className="composition-legend">
@@ -151,6 +171,22 @@ export function ExpenseBreakdown({
                     key={sliceKey}
                     data-slice-kind={slice.kind}
                     data-slice-id={slice.id}
+                    onPointerEnter={
+                      /** Emphasize the corresponding arc. @returns Nothing. */ () =>
+                        setHighlight(index)
+                    }
+                    onPointerLeave={
+                      /** Restore the largest share. @returns Nothing. */ () =>
+                        setHighlight(null)
+                    }
+                    onFocus={
+                      /** Preview the focused category. @returns Nothing. */ () =>
+                        setHighlight(index)
+                    }
+                    onBlur={
+                      /** Clear the keyboard preview. @returns Nothing. */ () =>
+                        setHighlight(null)
+                    }
                     onClick={drill}
                   >
                     <span

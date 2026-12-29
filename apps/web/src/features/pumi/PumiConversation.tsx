@@ -26,6 +26,7 @@ import type { LedgerState } from '../../app/models/index';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import {
+  getLedgerPumiStreak,
   prepareReceiptDraft,
   prepareTextDraft,
   type PumiDraftInput,
@@ -646,9 +647,11 @@ export function PumiConversation({
       {apiMode && (
         <PumiInsightStrip token={token} lastConfirmedId={lastConfirmedId} />
       )}
-      {apiMode && (
-        <PumiStreak token={token} revision={ledger.transactions.length} />
-      )}
+      <PumiStreak
+        token={token}
+        revision={ledger.transactions.length}
+        localStreak={apiMode ? undefined : getLedgerPumiStreak(ledger, today)}
+      />
       <div
         className={`pumi-thread${variant === 'panel' ? ' pumi-thread--panel' : ''}`}
         ref={thread}

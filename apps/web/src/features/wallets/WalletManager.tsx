@@ -802,7 +802,7 @@ export function WalletManager({
                 : dialogTitle(currentDialog!)
           }
           onClose={close}
-          wide={!review && currentDialog?.kind === 'link'}
+          wide={apiMode && !review && currentDialog?.kind === 'link'}
         >
           <div hidden={Boolean(review)}>
             {currentDialog?.kind === 'source' && (

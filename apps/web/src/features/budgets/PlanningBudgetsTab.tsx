@@ -236,7 +236,7 @@ export function PlanningBudgetsTab({
                                         }
                                       }
                                     >
-                                      Điều chuyển sang mục đích khác
+                                      <Icon name="swap" /> Chuyển ngân sách
                                     </button>
                                     <button
                                       type="button"
@@ -248,7 +248,7 @@ export function PlanningBudgetsTab({
                                         }
                                       }
                                     >
-                                      Thu hồi về chưa phân bổ
+                                      <Icon name="undo" /> Thu hồi ngân sách
                                     </button>
                                   </div>
                                 )

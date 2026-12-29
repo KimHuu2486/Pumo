@@ -6,6 +6,7 @@ import { apiMode } from '../../app/data/api-client';
 import { formatMoney } from '../../app/domain/money';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import { useWorkspace } from '../../app/use-workspace';
+import { Icon } from '../../components/Button';
 import { Field } from '../../components/FormField';
 import { useSePayOAuth } from './hooks/useSePayOAuth';
 import { mapProviderAccount, parseInitialLinkBalance } from './wallet-helpers';
@@ -223,10 +224,6 @@ export function LinkForm({
         </div>
       )}
 
-      {!apiMode && (
-        <p className="caption">Mô phỏng cục bộ, dùng tài khoản mẫu.</p>
-      )}
-
       {apiMode && provider === 'sepay' && (
         <div className="link-simulator-box">
           {loading && !sePayStatus ? (
@@ -343,17 +340,7 @@ export function LinkForm({
       )}
 
       {!showSePayConnect && (
-        <div className="phase2-fields">
-          <Field label="Tên hiển thị ví" id="link-name">
-            <input
-              id="link-name"
-              name="name"
-              maxLength={apiMode ? 100 : 80}
-              value={name}
-              onChange={change}
-              placeholder={account?.name}
-            />
-          </Field>
+        <div className="bank-link-fields">
           <Field
             label={
               apiMode && provider === 'sepay'
@@ -379,6 +366,17 @@ export function LinkForm({
               )}
               {accounts.map(accountOption)}
             </select>
+            {!apiMode && <span className="caption">Mô phỏng cục bộ, không kết nối ngân hàng thật.</span>}
+          </Field>
+          <Field label="Tên hiển thị ví" id="link-name">
+            <input
+              id="link-name"
+              name="name"
+              maxLength={apiMode ? 100 : 80}
+              value={name}
+              onChange={change}
+              placeholder={account?.name}
+            />
           </Field>
           {needsInitialBalance && (
             <Field label="Số dư ban đầu (VND)" id="link-initial-balance">
@@ -428,28 +426,23 @@ export function LinkForm({
         </div>
       )}
       {account && (
-        <p className="expense-preview">
-          {account.hasAuthoritativeBalance ? (
-            <>
-              Số dư đồng bộ ban đầu:{' '}
-              <strong>{formatMoney(account.balance)}</strong>.{' '}
-            </>
-          ) : (
-            <>
-              Tài khoản này chưa đồng bộ số dư từ ngân hàng. Số dư khởi tạo:{' '}
-              <strong>
-                {effectiveBalance !== null
-                  ? formatMoney(effectiveBalance)
-                  : 'Chưa hợp lệ'}
-              </strong>{' '}
-              (chỉ nhập một lần lúc liên kết; các giao dịch mới sẽ tự cộng/trừ
-              vào số dư này).{' '}
-            </>
+        <section className="bank-link-summary" aria-label="Ví sau khi liên kết">
+          <div className="bank-link-target">
+            <span><Icon name="wallet" /></span>
+            <div>
+              <small>{wallet ? 'Ví hiện tại' : 'Ví nguồn mới'}</small>
+              <strong>{name.trim() || account.name}</strong>
+            </div>
+          </div>
+          <div className="bank-link-balance" aria-live="polite">
+            <small>{account.hasAuthoritativeBalance ? 'Số dư đồng bộ ban đầu' : 'Số dư khởi tạo'}</small>
+            <strong>{effectiveBalance !== null ? formatMoney(effectiveBalance) : 'Chưa hợp lệ'}</strong>
+          </div>
+          {needsInitialBalance && (
+            <p>Ngân hàng chưa đồng bộ số dư. Bạn chỉ nhập một lần khi liên kết. Các giao dịch mới sẽ cập nhật số dư này.</p>
           )}
-          {wallet
-            ? `Thay số dư ${formatMoney(getLedgerSourceBalance(ledger, wallet.id))} của ví hiện tại; lịch sử thủ công cũ vẫn giữ nhưng chỉ đọc.`
-            : 'Tạo ví nguồn liên kết mới.'}
-        </p>
+          {wallet && <p>Số dư mới sẽ thay thế <strong>{formatMoney(getLedgerSourceBalance(ledger, wallet.id))}</strong> của ví {wallet.name}. Lịch sử ghi thủ công vẫn được giữ ở chế độ chỉ đọc.</p>}
+        </section>
       )}
       {error && (
         <p role="alert" className="error-banner">

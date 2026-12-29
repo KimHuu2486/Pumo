@@ -448,7 +448,7 @@ export function ClassificationForm({
                 className="secondary compact-button"
                 onClick={onCreateManualSource}
               >
-                + Tạo ví nguồn thủ công (MoMo, Tiền mặt…)
+                + Tạo ví nguồn thủ công
               </button>
             </div>
           )}

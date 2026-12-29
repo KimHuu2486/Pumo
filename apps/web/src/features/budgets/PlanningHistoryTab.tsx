@@ -3,7 +3,10 @@ import type { JSX } from 'react';
 import { formatDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import type { LedgerState } from '../../app/models/index';
-import { Field } from '../../components/FormField';
+import { Icon } from '../../components/Button';
+import { displayColor } from '../../app/domain/palette';
+import { getWalletIconName } from '../../app/domain/wallet-appearance';
+import type { ActiveTheme } from '../../hooks/useActiveTheme';
 import {
   isExpensePurpose,
   resolveTargetName,
@@ -20,6 +23,7 @@ const ALLOCATION_KIND_LABELS: Record<string, string> = {
 };
 
 interface PlanningHistoryTabProps {
+  activeTheme: ActiveTheme;
   ledger: LedgerState;
   periodId: string;
   purposeId: string;
@@ -30,6 +34,7 @@ interface PlanningHistoryTabProps {
 
 /** Render filterable allocation history records for the selected budget period and target. @param props Ledger state, active filters, target lookup map and filter handlers. @returns Allocation history markup. */
 export function PlanningHistoryTab({
+  activeTheme,
   ledger,
   periodId,
   purposeId,
@@ -54,10 +59,12 @@ export function PlanningHistoryTab({
 
   return (
     <>
-      <div className="card filter-bar-card">
-        <Field label="Kỳ ngân sách" id="allocation-period">
+      <div className="history-filters">
+        <label>
+          <Icon name="calendar" />
           <select
             id="allocation-period"
+            aria-label="Kỳ ngân sách"
             value={periodId}
             onChange={
               /** Update selected period filter. @param event Select change event. @returns No value. */ (
@@ -75,10 +82,12 @@ export function PlanningHistoryTab({
               ),
             )}
           </select>
-        </Field>
-        <Field label="Mục đích hoặc mục tiêu" id="allocation-purpose">
+        </label>
+        <label>
+          <Icon name="layers" />
           <select
             id="allocation-purpose"
+            aria-label="Mục đích hoặc mục tiêu"
             value={purposeId}
             onChange={
               /** Update selected target filter. @param event Select change event. @returns No value. */ (
@@ -106,10 +115,10 @@ export function PlanningHistoryTab({
               ),
             )}
           </select>
-        </Field>
+        </label>
       </div>
 
-      <div className="phase2-list">
+      <div className="ledger-list allocation-history">
         {matching.map(
           /** Render one allocation disclosure card. @param row Allocation record. @returns Disclosure element. */ (
             row,
@@ -121,43 +130,74 @@ export function PlanningHistoryTab({
               true,
             );
             const period = periodMap.get(row.periodId);
+            const purpose = row.purposeId
+              ? targetLookup.purposes.get(row.purposeId)
+              : undefined;
+            const target = row.goalId
+              ? targetLookup.goals.get(row.goalId)
+              : purpose?.status !== 'deleted'
+                ? purpose
+                : undefined;
             const kindLabel = ALLOCATION_KIND_LABELS[row.kind] ?? row.kind;
 
             return (
-              <details
-                className="card phase2-card history-disclosure"
-                key={row.id}
-              >
+              <details className="allocation-record" key={row.id}>
                 <summary>
-                  <span className="history-summary-title">
-                    <strong>{name}</strong>
-                    <span className="phase2-badge">{kindLabel}</span>
+                  <span
+                    className="ledger-icon"
+                    style={{
+                      color: target
+                        ? displayColor(target.color, activeTheme)
+                        : 'var(--ink-3)',
+                    }}
+                  >
+                    <Icon
+                      name={target ? getWalletIconName(target) : 'archive'}
+                    />
                   </span>
-                  <strong className="history-summary-amount">
+                  <span className="record-title">
+                    <strong>{name}</strong>
+                    <small>{kindLabel}</small>
+                  </span>
+                  <strong className="record-amount">
                     {formatMoney(row.amount)}
                   </strong>
+                  <Icon name="down" />
                 </summary>
-                <div className="history-disclosure-body">
-                  <p>
-                    Kỳ áp dụng:{' '}
-                    {period
-                      ? `${formatDate(period.start)} – ${formatDate(period.end)}`
-                      : 'Kỳ trước'}
-                  </p>
+                <dl className="record-details">
+                  <div>
+                    <dt>Kỳ áp dụng</dt>
+                    <dd>
+                      {period
+                        ? `${formatDate(period.start)} – ${formatDate(period.end)}`
+                        : 'Kỳ trước'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Ghi nhận</dt>
+                    <dd>
+                      {new Date(row.createdAt).toLocaleString('vi-VN', {
+                        timeZone: 'Asia/Ho_Chi_Minh',
+                      })}
+                    </dd>
+                  </div>
                   {row.planned !== undefined && (
-                    <p>
-                      Dự kiến: {formatMoney(row.planned)}, thực cấp:{' '}
-                      {formatMoney(row.actual ?? 0)}, còn thiếu:{' '}
-                      {formatMoney(row.missing ?? 0)}
-                    </p>
+                    <>
+                      <div>
+                        <dt>Dự kiến</dt>
+                        <dd>{formatMoney(row.planned)}</dd>
+                      </div>
+                      <div>
+                        <dt>Thực cấp</dt>
+                        <dd>{formatMoney(row.actual ?? 0)}</dd>
+                      </div>
+                      <div>
+                        <dt>Còn thiếu</dt>
+                        <dd>{formatMoney(row.missing ?? 0)}</dd>
+                      </div>
+                    </>
                   )}
-                  <p className="caption">
-                    Thời điểm ghi nhận:{' '}
-                    {new Date(row.createdAt).toLocaleString('vi-VN', {
-                      timeZone: 'Asia/Ho_Chi_Minh',
-                    })}
-                  </p>
-                </div>
+                </dl>
               </details>
             );
           },

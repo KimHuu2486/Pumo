@@ -23,6 +23,9 @@ const ICON_PATHS: Record<string, ReactNode> = {
     </>
   ),
   bars: <path d="M5 20v-7M10 20V6M15 20v-9M20 20V4" />,
+  wifi: (
+    <path d="M2 8a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01" />
+  ),
   flame: (
     <path d="M12 3c.5 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2 1-3.5 2.2-4.8.3 1.4 1 2.3 1.8 2.8C10.3 9.5 10.5 6 12 3Z" />
   ),
@@ -112,6 +115,14 @@ const ICON_PATHS: Record<string, ReactNode> = {
   ),
   plus: <path d="M12 5v14M5 12h14" />,
   swap: <path d="M5 8h14l-3.5-3.5M19 16H5l3.5 3.5" />,
+  undo: <path d="m8 5-5 5 5 5M3 10h11a6 6 0 0 1 0 12" />,
+  pencil: <path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4" />,
+  pause: <path d="M8 5v14m8-14v14" />,
+  play: <path d="M6 4v16l13-8z" />,
+  archive: <path d="M3 4h18v4H3zM5 8v12h14V8m-9 5h4" />,
+  signOut: <path d="M10 4H4v16h6m-1-8h12m-4-4 4 4-4 4" />,
+  download: <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />,
+  trash: <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7" />,
   image: (
     <>
       <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
@@ -166,6 +177,13 @@ const ICON_PATHS: Record<string, ReactNode> = {
     </>
   ),
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  moon: <path d="M20.9 14.1A9.1 9.1 0 0 1 9.9 3.1a9.1 9.1 0 1 0 11 11Z" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
+    </>
+  ),
 };
 
 /** Render one inline currentColor SVG icon by registered icon name.

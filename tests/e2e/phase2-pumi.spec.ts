@@ -13,6 +13,8 @@ async function ask(page: Page, text: string): Promise<void> {
 async function queries({ page }: { page: Page }): Promise<void> {
   await pinDemoClock(page);
   await login(page, '/pumi');
+  await expect(page.locator('.pumi-streak')).toBeVisible();
+  await expect(page.locator('.pumi-streak')).toContainText('Streak');
   const before = await readOwnerLedger(page);
   await ask(page, 'Ví Tiền mặt còn bao nhiêu?');
   await expect(page.locator('.pumi-answer').last()).toContainText('920.000');
@@ -23,6 +25,16 @@ async function queries({ page }: { page: Page }): Promise<void> {
   await page.getByRole('button', { name: 'So sánh', exact: true }).click();
   await expect(page.locator('.pumi-answer').last()).toContainText('75.000');
   await ask(page, 'Gợi ý ngân sách Ăn uống');
+  await expect(
+    page.locator('.pumi-answer').last().locator('.pumi-suggestion-card'),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator('.pumi-answer')
+      .last()
+      .locator('.pumi-bubble-actions')
+      .getByRole('button', { name: 'Mở Phân bổ để kiểm tra', exact: true }),
+  ).toBeVisible();
   const saved = await readOwnerLedger(page);
   expect(saved.transactions).toEqual(before.transactions);
   expect(saved.allocations).toEqual(before.allocations);

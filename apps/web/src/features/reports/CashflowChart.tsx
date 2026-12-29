@@ -4,7 +4,9 @@ import type { CSSProperties, JSX, KeyboardEvent, PointerEvent } from 'react';
 import { addCalendarDays } from '../../app/domain/dates';
 import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { getReport } from '../../app/domain/prototype-selectors';
-import { niceMoneyTicks } from './chart-scale';
+import { Icon } from '../../components/Button';
+import { IntervalBars } from './IntervalBars';
+import { niceMoneyTicks, tickLabel } from './chart-scale';
 import { createMonotonePath } from './monotone-path';
 
 type Report = ReturnType<typeof getReport>;
@@ -23,10 +25,6 @@ export interface TrendProps {
   intro?: boolean;
 }
 
-const millionFormatter = new Intl.NumberFormat('vi-VN', {
-  maximumFractionDigits: 2,
-});
-
 /** Format a YYYY-MM-DD date as DD/MM or DD/MM/YYYY without timezone drift.
  * @param date ISO date string.
  * @param year Whether to append the four-digit year.
@@ -34,15 +32,6 @@ const millionFormatter = new Intl.NumberFormat('vi-VN', {
  */
 function chartDate(date: string, year = false): string {
   return `${date.slice(8, 10)}/${date.slice(5, 7)}${year ? `/${date.slice(0, 4)}` : ''}`;
-}
-
-/** Format a VND amount in millions for compact Y-axis ticks and direct endpoint labels.
- * @param value Whole VND amount.
- * @returns Localized million string (e.g. "2,45" or "0").
- */
-function formatMillions(value: number): string {
-  if (value === 0) return '0';
-  return millionFormatter.format(value / 1_000_000);
 }
 
 /** Compute whole UTC calendar days between two YYYY-MM-DD dates.
@@ -116,6 +105,8 @@ export function CashflowChart({
   );
 
   const isPeriod = variant === 'period' && Boolean(period);
+  const [cumulative, setCumulative] = useState(false);
+  const showBars = !isPeriod && !cumulative;
   const [tableOpen, setTableOpen] = useState(false);
   const today = isPeriod ? period?.today : undefined;
   const intervals = useMemo(
@@ -151,8 +142,8 @@ export function CashflowChart({
   const width = Math.max(Math.round(stageWidth), 280);
   const compact = width < 460;
   const height = compact ? 236 : 254;
-  const marginLeft = 36;
-  const marginRight = compact ? 80 : 104;
+  const marginLeft = isPeriod ? 36 : 18;
+  const marginRight = isPeriod ? (compact ? 80 : 104) : 64;
   const marginTop = 16;
   const marginBottom = 26;
   const innerWidth = Math.max(120, width - marginLeft - marginRight);
@@ -419,289 +410,328 @@ export function CashflowChart({
 
   return (
     <section className="cashflow-panel" aria-labelledby={`${id}-heading`}>
-      <div className="cashflow-head">
-        <div>
-          <h2 id={`${id}-heading`}>{heading}</h2>
-          <p className="cashflow-unit">Đơn vị: triệu đồng</p>
+      {!isPeriod && (
+        <div className="report-flow-head">
+          <h2 id={`${id}-heading`}>Dòng tiền</h2>
+          <div
+            className="overview-switch"
+            role="group"
+            aria-label="Cách xem dòng tiền"
+          >
+            <button
+              type="button"
+              aria-pressed={showBars}
+              onClick={
+                /** Show individual interval values. @returns Nothing. */ () =>
+                  setCumulative(false)
+              }
+            >
+              {grouped ? 'Theo kỳ' : 'Theo ngày'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={!showBars}
+              onClick={
+                /** Inspect running totals. @returns Nothing. */ () =>
+                  setCumulative(true)
+              }
+            >
+              Cộng dồn
+            </button>
+          </div>
         </div>
-        <div className="cashflow-legend" aria-hidden="true">
-          <span>
-            <i
-              className="cashflow-sw"
-              style={{ '--c': 'var(--chart-series-income)' } as CSSProperties}
-            />
-            Thu
-          </span>
-          <span>
-            <i
-              className="cashflow-sw"
-              style={{ '--c': 'var(--chart-series-expense)' } as CSSProperties}
-            />
-            Chi
-          </span>
-          {showLimit && (
+      )}
+      {showBars && (
+        <IntervalBars
+          key={`${intervals[0]?.from}:${intervals.at(-1)?.to}`}
+          intervals={intervals}
+        />
+      )}
+      <div hidden={showBars}>
+        <div className="cashflow-head">
+          {isPeriod && <h2 id={`${id}-heading`}>{heading}</h2>}
+          <div className="cashflow-legend" aria-hidden="true">
             <span>
-              <i className="cashflow-sw-dash" />
-              Tổng hạn mức
+              <i
+                className="cashflow-sw"
+                style={{ '--c': 'var(--chart-series-income)' } as CSSProperties}
+              />
+              Thu
             </span>
-          )}
+            <span>
+              <i
+                className="cashflow-sw"
+                style={
+                  { '--c': 'var(--chart-series-expense)' } as CSSProperties
+                }
+              />
+              Chi
+            </span>
+            {showLimit && (
+              <span>
+                <i className="cashflow-sw-dash" />
+                Tổng hạn mức
+              </span>
+            )}
+          </div>
         </div>
-      </div>
 
-      <div
-        ref={stageRef}
-        className="cashflow-stage"
-        tabIndex={lastIndex >= 0 ? 0 : -1}
-        role="slider"
-        aria-label="Biểu đồ thu và chi cộng dồn. Dùng phím mũi tên để xem từng ngày."
-        aria-orientation="horizontal"
-        aria-valuemin={1}
-        aria-valuemax={Math.max(1, intervals.length)}
-        aria-valuenow={activeIndex + 1}
-        aria-valuetext={selectedSummary}
-        aria-disabled={lastIndex < 0}
-        onPointerMove={selectPointer}
-        onPointerDown={handlePointerDown}
-        onPointerLeave={handlePointerLeave}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        onKeyDown={handleKeyDown}
-      >
-        <svg
-          ref={svgRef}
-          className="cashflow-svg"
-          viewBox={`0 0 ${width} ${height}`}
-          aria-hidden="true"
+        <div
+          ref={stageRef}
+          className="cashflow-stage"
+          tabIndex={lastIndex >= 0 ? 0 : -1}
+          role="slider"
+          aria-label="Biểu đồ thu và chi cộng dồn. Dùng phím mũi tên để xem từng ngày."
+          aria-orientation="horizontal"
+          aria-valuemin={1}
+          aria-valuemax={Math.max(1, intervals.length)}
+          aria-valuenow={activeIndex + 1}
+          aria-valuetext={selectedSummary}
+          aria-disabled={lastIndex < 0}
+          onPointerMove={selectPointer}
+          onPointerDown={handlePointerDown}
+          onPointerLeave={handlePointerLeave}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
         >
-          {isPeriod && todayX !== null && futureWidth > 0 && (
-            <rect
-              className="cashflow-future"
-              x={todayX}
-              y={marginTop}
-              width={futureWidth}
-              height={innerHeight}
-            />
-          )}
+          <svg
+            ref={svgRef}
+            className="cashflow-svg"
+            viewBox={`0 0 ${width} ${height}`}
+            aria-hidden="true"
+          >
+            {isPeriod && todayX !== null && futureWidth > 0 && (
+              <rect
+                className="cashflow-future"
+                x={todayX}
+                y={marginTop}
+                width={futureWidth}
+                height={innerHeight}
+              />
+            )}
 
-          {yTicks.map(
-            /** Render one horizontal gridline and million-VND Y tick label. @param tick Tick value in VND. @returns SVG gridline group. */ (
-              tick,
-            ) => (
-              <g key={tick}>
+            {yTicks.map(
+              /** Render one horizontal gridline and compact VND axis label. @param tick Tick value in VND. @returns SVG gridline group. */ (
+                tick,
+              ) => (
+                <g key={tick}>
+                  <line
+                    className="cashflow-grid-line"
+                    x1={marginLeft}
+                    x2={marginLeft + innerWidth}
+                    y1={yAt(tick)}
+                    y2={yAt(tick)}
+                  />
+                  <text
+                    className="cashflow-axis-t"
+                    x={isPeriod ? marginLeft - 8 : marginLeft + innerWidth + 10}
+                    y={yAt(tick) + 4}
+                    textAnchor={isPeriod ? 'end' : 'start'}
+                  >
+                    {tickLabel(tick)}
+                  </text>
+                </g>
+              ),
+            )}
+
+            {xTicks.map(
+              /** Render one X-axis calendar date tick label. @param tick Tick coordinate and label. @returns SVG text element. */ (
+                tick,
+              ) => (
+                <text
+                  key={tick.key}
+                  className="cashflow-axis-t"
+                  x={tick.x}
+                  y={height - 6}
+                  textAnchor="middle"
+                >
+                  {tick.label}
+                </text>
+              ),
+            )}
+
+            {showLimit && limitY !== null && period && (
+              <>
                 <line
-                  className="cashflow-grid-line"
+                  className="cashflow-limit"
                   x1={marginLeft}
                   x2={marginLeft + innerWidth}
-                  y1={yAt(tick)}
-                  y2={yAt(tick)}
+                  y1={limitY}
+                  y2={limitY}
+                />
+                <text
+                  className="cashflow-end-s"
+                  x={marginLeft + innerWidth + 8}
+                  y={limitY + 4}
+                >
+                  Hạn mức {tickLabel(period.limitTotal)}
+                </text>
+              </>
+            )}
+
+            {isPeriod && todayX !== null && (
+              <>
+                <line
+                  className="cashflow-today-line"
+                  x1={todayX}
+                  x2={todayX}
+                  y1={marginTop}
+                  y2={marginTop + innerHeight}
                 />
                 <text
                   className="cashflow-axis-t"
-                  x={marginLeft - 8}
-                  y={yAt(tick) + 4}
-                  textAnchor="end"
+                  x={
+                    todayX + 54 <= marginLeft + innerWidth
+                      ? todayX + 6
+                      : todayX - 6
+                  }
+                  y={marginTop + 12}
+                  textAnchor={
+                    todayX + 54 <= marginLeft + innerWidth ? 'start' : 'end'
+                  }
                 >
-                  {formatMillions(tick)}
+                  Hôm nay
                 </text>
-              </g>
-            ),
-          )}
+              </>
+            )}
 
-          {xTicks.map(
-            /** Render one X-axis calendar date tick label. @param tick Tick coordinate and label. @returns SVG text element. */ (
-              tick,
-            ) => (
-              <text
-                key={tick.key}
-                className="cashflow-axis-t"
-                x={tick.x}
-                y={height - 6}
-                textAnchor="middle"
-              >
-                {tick.label}
-              </text>
-            ),
-          )}
-
-          {showLimit && limitY !== null && period && (
-            <>
-              <line
-                className="cashflow-limit"
-                x1={marginLeft}
-                x2={marginLeft + innerWidth}
-                y1={limitY}
-                y2={limitY}
-              />
-              <text
-                className="cashflow-end-s"
-                x={marginLeft + innerWidth + 8}
-                y={limitY + 4}
-              >
-                Hạn mức {formatMillions(period.limitTotal)}
-              </text>
-            </>
-          )}
-
-          {isPeriod && todayX !== null && (
-            <>
-              <line
-                className="cashflow-today-line"
-                x1={todayX}
-                x2={todayX}
-                y1={marginTop}
-                y2={marginTop + innerHeight}
-              />
-              <text
-                className="cashflow-axis-t"
-                x={
-                  todayX + 54 <= marginLeft + innerWidth
-                    ? todayX + 6
-                    : todayX - 6
-                }
-                y={marginTop + 12}
-                textAnchor={
-                  todayX + 54 <= marginLeft + innerWidth ? 'start' : 'end'
-                }
-              >
-                Hôm nay
-              </text>
-            </>
-          )}
-
-          {incomeAreaPath && (
-            <path
-              className={`cashflow-area${intro ? ' is-draw' : ''}`}
-              d={incomeAreaPath}
-              fill="var(--chart-series-income)"
-            />
-          )}
-
-          {incomePath && (
-            <path
-              className={`cashflow-ln${intro ? ' is-draw' : ''}`}
-              pathLength={intro ? 1 : undefined}
-              d={incomePath}
-              stroke="var(--chart-series-income)"
-            />
-          )}
-
-          {expensePath && (
-            <path
-              className={`cashflow-ln${intro ? ' is-draw' : ''}`}
-              pathLength={intro ? 1 : undefined}
-              d={expensePath}
-              stroke="var(--chart-series-expense)"
-            />
-          )}
-
-          {lastInterval && (
-            <>
-              <circle
-                className="cashflow-mk"
-                cx={lastX}
-                cy={yAt(lastInterval.cumulativeIncome)}
-                r={4.5}
+            {incomeAreaPath && (
+              <path
+                className={`cashflow-area${intro ? ' is-draw' : ''}`}
+                d={incomeAreaPath}
                 fill="var(--chart-series-income)"
               />
-              <circle
-                className="cashflow-mk"
-                cx={lastX}
-                cy={yAt(lastInterval.cumulativeExpense)}
-                r={4.5}
-                fill="var(--chart-series-expense)"
+            )}
+
+            {incomePath && (
+              <path
+                className={`cashflow-ln${intro ? ' is-draw' : ''}`}
+                pathLength={intro ? 1 : undefined}
+                d={incomePath}
+                stroke="var(--chart-series-income)"
               />
-              <text
-                className="cashflow-end-t cashflow-end-t--income"
-                x={lastX + 8}
-                y={yIncomeEnd + 4}
-              >
-                Thu {formatMillions(lastInterval.cumulativeIncome)}
-                {lastInterval.cumulativeIncome === 0 ? '' : ' tr'}
-              </text>
-              <text
-                className="cashflow-end-t cashflow-end-t--expense"
-                x={lastX + 8}
-                y={yExpenseEnd + 4}
-              >
-                Chi {formatMillions(lastInterval.cumulativeExpense)}
-                {lastInterval.cumulativeExpense === 0 ? '' : ' tr'}
-              </text>
-            </>
-          )}
+            )}
+
+            {expensePath && (
+              <path
+                className={`cashflow-ln${intro ? ' is-draw' : ''}`}
+                pathLength={intro ? 1 : undefined}
+                d={expensePath}
+                stroke="var(--chart-series-expense)"
+              />
+            )}
+
+            {lastInterval && (
+              <>
+                <circle
+                  className="cashflow-mk"
+                  cx={lastX}
+                  cy={yAt(lastInterval.cumulativeIncome)}
+                  r={4.5}
+                  fill="var(--chart-series-income)"
+                />
+                <circle
+                  className="cashflow-mk"
+                  cx={lastX}
+                  cy={yAt(lastInterval.cumulativeExpense)}
+                  r={4.5}
+                  fill="var(--chart-series-expense)"
+                />
+                {isPeriod && (
+                  <>
+                    <text
+                      className="cashflow-end-t cashflow-end-t--income"
+                      x={lastX + 8}
+                      y={yIncomeEnd + 4}
+                    >
+                      Thu {tickLabel(lastInterval.cumulativeIncome)}
+                    </text>
+                    <text
+                      className="cashflow-end-t cashflow-end-t--expense"
+                      x={lastX + 8}
+                      y={yExpenseEnd + 4}
+                    >
+                      Chi {tickLabel(lastInterval.cumulativeExpense)}
+                    </text>
+                  </>
+                )}
+              </>
+            )}
+
+            {isInspecting && activeInterval && (
+              <g>
+                <line
+                  className="cashflow-xh"
+                  x1={activeX}
+                  x2={activeX}
+                  y1={marginTop}
+                  y2={marginTop + innerHeight}
+                />
+                <circle
+                  className="cashflow-mk"
+                  cx={activeX}
+                  cy={yAt(activeInterval.cumulativeIncome)}
+                  r={5}
+                  fill="var(--chart-series-income)"
+                />
+                <circle
+                  className="cashflow-mk"
+                  cx={activeX}
+                  cy={yAt(activeInterval.cumulativeExpense)}
+                  r={5}
+                  fill="var(--chart-series-expense)"
+                />
+              </g>
+            )}
+          </svg>
 
           {isInspecting && activeInterval && (
-            <g>
-              <line
-                className="cashflow-xh"
-                x1={activeX}
-                x2={activeX}
-                y1={marginTop}
-                y2={marginTop + innerHeight}
-              />
-              <circle
-                className="cashflow-mk"
-                cx={activeX}
-                cy={yAt(activeInterval.cumulativeIncome)}
-                r={5}
-                fill="var(--chart-series-income)"
-              />
-              <circle
-                className="cashflow-mk"
-                cx={activeX}
-                cy={yAt(activeInterval.cumulativeExpense)}
-                r={5}
-                fill="var(--chart-series-expense)"
-              />
-            </g>
+            <div
+              className="cashflow-tip"
+              role="presentation"
+              style={{ left: tipLeft, top: tipTop }}
+            >
+              <strong>{selectedDate}</strong>
+              <div className="cashflow-tip-row">
+                <span>
+                  <i
+                    className="cashflow-tip-dot"
+                    style={
+                      { '--c': 'var(--chart-series-income)' } as CSSProperties
+                    }
+                  />
+                  {grouped ? 'Thu trong kỳ' : 'Thu ngày'}
+                </span>
+                <span>{formatAmountNumber(activeInterval.income)}</span>
+              </div>
+              <div className="cashflow-tip-row">
+                <span>
+                  <i
+                    className="cashflow-tip-dot"
+                    style={
+                      { '--c': 'var(--chart-series-expense)' } as CSSProperties
+                    }
+                  />
+                  {grouped ? 'Chi trong kỳ' : 'Chi ngày'}
+                </span>
+                <span>{formatAmountNumber(activeInterval.expense)}</span>
+              </div>
+              <div className="cashflow-tip-row cashflow-tip-row--cum">
+                <span>Cộng dồn</span>
+                <span>
+                  {formatAmountNumber(activeInterval.cumulativeIncome)} /{' '}
+                  {formatAmountNumber(activeInterval.cumulativeExpense)}
+                </span>
+              </div>
+            </div>
           )}
-        </svg>
+        </div>
 
-        {isInspecting && activeInterval && (
-          <div
-            className="cashflow-tip"
-            role="presentation"
-            style={{ left: tipLeft, top: tipTop }}
-          >
-            <strong>{selectedDate}</strong>
-            <div className="cashflow-tip-row">
-              <span>
-                <i
-                  className="cashflow-tip-dot"
-                  style={
-                    { '--c': 'var(--chart-series-income)' } as CSSProperties
-                  }
-                />
-                {grouped ? 'Thu trong kỳ' : 'Thu ngày'}
-              </span>
-              <span>{formatAmountNumber(activeInterval.income)}</span>
-            </div>
-            <div className="cashflow-tip-row">
-              <span>
-                <i
-                  className="cashflow-tip-dot"
-                  style={
-                    { '--c': 'var(--chart-series-expense)' } as CSSProperties
-                  }
-                />
-                {grouped ? 'Chi trong kỳ' : 'Chi ngày'}
-              </span>
-              <span>{formatAmountNumber(activeInterval.expense)}</span>
-            </div>
-            <div className="cashflow-tip-row cashflow-tip-row--cum">
-              <span>Cộng dồn</span>
-              <span>
-                {formatAmountNumber(activeInterval.cumulativeIncome)} /{' '}
-                {formatAmountNumber(activeInterval.cumulativeExpense)}
-              </span>
-            </div>
-          </div>
-        )}
+        <span className="sr-only" aria-live="polite" aria-atomic="true">
+          {isInspecting ? selectedSummary : ''}
+        </span>
       </div>
-
-      <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {isInspecting ? selectedSummary : ''}
-      </span>
-
       <details
         className="cashflow-data"
         onToggle={
@@ -709,16 +739,19 @@ export function CashflowChart({
           (event) => setTableOpen(event.currentTarget.open)
         }
       >
-        <summary>Xem bảng số liệu</summary>
+        <summary>
+          <Icon name="bars" />
+          Xem bảng số liệu
+          <Icon name="down" />
+        </summary>
         <div className="cashflow-table-scroll">
           <table>
             <thead>
               <tr>
                 <th>{grouped ? 'Khoảng thời gian' : 'Ngày'}</th>
-                <th>{grouped ? 'Thu trong kỳ' : 'Thu trong ngày'}</th>
-                <th>{grouped ? 'Chi trong kỳ' : 'Chi trong ngày'}</th>
-                <th>Thu cộng dồn</th>
-                <th>Chi cộng dồn</th>
+                <th>{showBars ? 'Thu' : 'Thu cộng dồn'}</th>
+                <th>{showBars ? 'Chi' : 'Chi cộng dồn'}</th>
+                <th>Chênh lệch</th>
               </tr>
             </thead>
             {tableOpen && (
@@ -726,15 +759,39 @@ export function CashflowChart({
                 {intervals.map(
                   /** Render exact daily and cumulative figures for accessible inspection. @param interval Daily totals. @returns Table row. */ (
                     interval,
-                  ) => (
-                    <tr key={interval.from}>
-                      <td>{interval.label}</td>
-                      <td>{formatMoney(interval.income)}</td>
-                      <td>{formatMoney(interval.expense)}</td>
-                      <td>{formatMoney(interval.cumulativeIncome)}</td>
-                      <td>{formatMoney(interval.cumulativeExpense)}</td>
-                    </tr>
-                  ),
+                  ) => {
+                    const income = showBars
+                      ? interval.income
+                      : interval.cumulativeIncome;
+                    const expense = showBars
+                      ? interval.expense
+                      : interval.cumulativeExpense;
+                    const net = income - expense;
+                    return (
+                      <tr key={interval.from}>
+                        <th scope="row">
+                          <a
+                            href={`#/wallets/transactions?from=${interval.from}&to=${interval.to}`}
+                          >
+                            {interval.label}
+                          </a>
+                        </th>
+                        <td data-label={showBars ? 'Thu' : 'Thu cộng dồn'}>
+                          {income ? formatMoney(income) : '—'}
+                        </td>
+                        <td data-label={showBars ? 'Chi' : 'Chi cộng dồn'}>
+                          {expense ? formatMoney(expense) : '—'}
+                        </td>
+                        <td
+                          data-label="Chênh lệch"
+                          className={net > 0 ? 'flow-surplus' : ''}
+                        >
+                          {net > 0 ? '+' : ''}
+                          {formatMoney(net)}
+                        </td>
+                      </tr>
+                    );
+                  },
                 )}
               </tbody>
             )}
