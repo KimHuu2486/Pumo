@@ -44,6 +44,7 @@ export type PumiResult =
       candidateWallets?: PumiNamedChoice[];
       candidatePurposes?: PumiNamedChoice[];
       candidateGoals?: PumiNamedChoice[];
+      missingFields?: string[];
     }
   | {
       kind: 'answer';

@@ -1,4 +1,4 @@
-/** Purpose: Verify PumiTurnCard only renders the manual entry button when clarification is tied to candidates or a receipt. */
+/** Purpose: Verify PumiTurnCard only renders the manual entry button when clarification is tied to candidates, missing fields, or a receipt. */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { createDemoFixture } from '../../app/data/demo-fixture';
@@ -46,7 +46,7 @@ function renderCard(turn: PumiTurn): string {
   );
 }
 
-describe('PumiTurnCard clarify actions', () => {
+describe('PumiTurnCard clarify actions', /** Groups clarify action assertions. @returns No value. */ () => {
   it('hides wallet chips and manual entry for conversational clarify replies', /** Ensures general clarify replies stay clean. @returns No value. */ () => {
     const html = renderCard(makeClarifyTurn());
     expect(html).toContain('Mình là Pumi');
@@ -66,6 +66,20 @@ describe('PumiTurnCard clarify actions', () => {
       }),
     );
     expect(html).toContain('Chọn ví: Tiền mặt');
+    expect(html).toContain('Nhập giao dịch thủ công');
+  });
+
+  it('shows manual entry when clarify reports missing fields without candidates', /** Ensures missing-field clarifications keep manual fallback. @returns No value. */ () => {
+    const html = renderCard(
+      makeClarifyTurn({
+        text: 'mua một cái gì đó',
+        result: {
+          kind: 'clarify',
+          message: 'Pumi chưa rõ số tiền trong câu này.',
+          missingFields: ['số tiền'],
+        },
+      }),
+    );
     expect(html).toContain('Nhập giao dịch thủ công');
   });
 

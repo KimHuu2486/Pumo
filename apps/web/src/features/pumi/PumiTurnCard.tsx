@@ -427,6 +427,7 @@ export function PumiTurnCard({
                     {onOpenManual &&
                       (turn.kind === 'receipt' ||
                         Boolean(
+                          turn.result.missingFields?.length ||
                           turn.result.candidateWallets?.length ||
                           turn.result.candidatePurposes?.length ||
                           turn.result.candidateGoals?.length,
