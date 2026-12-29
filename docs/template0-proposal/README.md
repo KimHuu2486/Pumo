@@ -11,7 +11,7 @@
 | Kiến trúc, phần cứng             | Chỉ giữ vai trò backend/AI đã nêu trong Word; phần thiết kế và cấu hình còn TODO. |
 | Kế hoạch, nhân sự, lịch, chi phí | Dàn ý theo DOCX chính thức; Word chưa có nội dung để điền.                        |
 
-Nguồn ưu tiên: [Requirement](../../references/Requirement.txt), [DOCX Template 0](../../references/Template0-ProjectProposal.docx), rồi [Word proposal](<../../references/[NMCNPM - CNTN2024 - Nhóm 1] Bản Propose Dự Án_ Ví Nhỏ.docx>). Giữ nguyên tài liệu gốc; dùng Pumo, Pumi và Nhóm 9 trong bản nháp. Các phần còn thiếu được ghi TODO, không suy ra quyết định từ scaffold.
+Nguồn ưu tiên: [Requirement](https://github.com/KimHuu2486/Pumo/blob/archive/course-references/references/Requirement.txt), [DOCX Template 0](https://github.com/KimHuu2486/Pumo/blob/archive/course-references/references/Template0-ProjectProposal.docx), rồi [Word proposal](https://github.com/KimHuu2486/Pumo/blob/archive/course-references/references/%5BNMCNPM%20-%20CNTN2024%20-%20Nh%C3%B3m%201%5D%20B%E1%BA%A3n%20Propose%20D%E1%BB%B1%20%C3%81n_%20V%C3%AD%20Nh%E1%BB%8F.docx). Giữ nguyên tài liệu gốc; dùng Pumo, Pumi và Nhóm 9 trong bản nháp. Các phần còn thiếu được ghi TODO, không suy ra quyết định từ scaffold.
 
 Khi cộng tác:
 

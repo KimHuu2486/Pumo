@@ -23,7 +23,7 @@ Tài liệu này là **nguồn quy tắc duy nhất (Single Source of Truth)** c
 - Không sửa trực tiếp trên `main` và không force-push `main`; luôn làm việc trên branch/worktree riêng và mở PR.
 - Không sửa các EF Core migration đã merge vào `main`; mọi thay đổi schema phải tạo migration mới.
 - Không deploy Production (tạo tag `v*`, chạy `deploy-prod.yml`) hoặc đổi biến môi trường/hạ tầng Production khi chưa có xác nhận rõ ràng từ người dùng.
-- Không sửa/xóa tài liệu nguồn trong `references/` và không khai giả kết quả kiểm thử hay AI Log.
+- Không sửa/xóa tài liệu nguồn trên nhánh `archive/course-references` và không khai giả kết quả kiểm thử hay AI Log.
 
 ## Cổng kiểm chứng bắt buộc theo phạm vi sửa
 

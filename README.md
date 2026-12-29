@@ -90,21 +90,21 @@ dotnet run --project apps/Pumo.Api.csproj
 
 ## Cấu trúc kho mã nguồn
 
-| Đường dẫn                | Vai trò                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------ |
-| `AGENTS.md`              | Quy chuẩn làm việc chung cho mọi AI agent (Codex, Antigravity, Copilot, CodeRabbit)        |
-| `.coderabbit.yaml`       | Cấu hình review PR tự động tiếng Việt (`profile: chill`, non-blocking)                     |
-| `apps/web/`              | Ứng dụng React 19 / Vite 8 / Tailwind CSS 4 (Desktop & Mobile PWA)                         |
-| `apps/Program.cs`        | Điểm khởi chạy, DI, middleware bảo mật và đăng ký endpoint API                             |
-| `apps/modules/`          | 6 module `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`            |
-| `apps/pumi-agent/`       | Dịch vụ Python FastAPI/LangGraph & hợp đồng OpenAPI v1 (`contracts/`) của Pumi             |
-| `docs/assets/`           | Sơ đồ kiến trúc Blueprint & workflow dùng trong tài liệu                                   |
-| `docs/guides/`           | 7 tài liệu kỹ thuật cốt lõi (kiến trúc, module, Pumi, contract, testing, nộp bài)          |
-| `scripts/`               | Công cụ kiểm tra tài liệu, mock API, xuất báo cáo và đóng gói bài nộp                      |
-| `tests/`                 | Kiểm thử API .NET, Playwright E2E, eval và fixture                                         |
-| `.github/`               | Workflows (`ci`, `pumi-agent`, `codeql`, `docs-check`, `deploy-*`), templates              |
-| `references/`            | Yêu cầu & template chính thức _(8 PDF khóa trước lưu ở nhánh `archive/course-references`)_ |
-| `build/`, `submissions/` | Output sinh ra khi xuất báo cáo, không phải nội dung nguồn                                 |
+| Đường dẫn                                                                                                   | Vai trò                                                                             |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `AGENTS.md`                                                                                                 | Quy chuẩn làm việc chung cho mọi AI agent (Codex, Antigravity, Copilot, CodeRabbit) |
+| `.coderabbit.yaml`                                                                                          | Cấu hình review PR tự động tiếng Việt (`profile: chill`, non-blocking)              |
+| `apps/web/`                                                                                                 | Ứng dụng React 19 / Vite 8 / Tailwind CSS 4 (Desktop & Mobile PWA)                  |
+| `apps/Program.cs`                                                                                           | Điểm khởi chạy, DI, middleware bảo mật và đăng ký endpoint API                      |
+| `apps/modules/`                                                                                             | 6 module `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`     |
+| `apps/pumi-agent/`                                                                                          | Dịch vụ Python FastAPI/LangGraph & hợp đồng OpenAPI v1 (`contracts/`) của Pumi      |
+| `docs/assets/`                                                                                              | Sơ đồ kiến trúc Blueprint & workflow dùng trong tài liệu                            |
+| `docs/guides/`                                                                                              | 7 tài liệu kỹ thuật cốt lõi (kiến trúc, module, Pumi, contract, testing, nộp bài)   |
+| `scripts/`                                                                                                  | Công cụ kiểm tra tài liệu, mock API, xuất báo cáo và đóng gói bài nộp               |
+| `tests/`                                                                                                    | Kiểm thử API .NET, Playwright E2E, eval và fixture                                  |
+| `.github/`                                                                                                  | Workflows (`ci`, `pumi-agent`, `codeql`, `docs-check`, `deploy-*`), templates       |
+| [`archive/course-references`](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references) | Nhánh lưu trữ toàn bộ đề bài, template gốc & 8 PDF khóa trước (giữ `main` gọn nhẹ)  |
+| `build/`, `submissions/`                                                                                    | Output sinh ra khi xuất báo cáo, không phải nội dung nguồn                          |
 
 <details>
 <summary><strong>Biến môi trường (Production / Staging / Tùy chọn)</strong></summary>
