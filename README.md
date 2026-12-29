@@ -86,7 +86,7 @@ dotnet run --project apps/Pumo.Api.csproj
 ```
 
 > [!TIP]
-> Để kết nối giao diện local với API thật qua Aspire, đặt `$env:VITE_PUMO_API_MODE = "true"` (PowerShell) hoặc `VITE_PUMO_API_MODE=true` (bash) trước khi chạy `pnpm dev`.
+> Để kết nối giao diện local với API thật qua Aspire, đặt `$env:VITE_PUMO_API_MODE = "true"` (PowerShell) hoặc `export VITE_PUMO_API_MODE=true` (bash) trước khi chạy `pnpm dev` (hoặc chạy `VITE_PUMO_API_MODE=true pnpm dev`).
 
 ## Cấu trúc kho mã nguồn
 
@@ -120,16 +120,16 @@ dotnet run --project apps/Pumo.Api.csproj
 
 ### Tham khảo toàn bộ biến cấu hình
 
-| Biến                                                                        | Thành phần  | Vai trò                                                                                                                   |
-| --------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `ConnectionStrings__Pumo`                                                   | API         | Chuỗi kết nối PostgreSQL 18 (thường là cloud DB trên Staging/Production).                                                 |
-| `Pumi__Agent__Loop`, `Narrate`, `Forecast`, `Planning`, `Streak`, `Visuals` | API         | Cờ tính năng Pumi Agent (`true`/`false`), bật đầy đủ trên cả Staging và Production `v1.4.0`.                              |
-| `PUMI_COLOCATED`                                                            | Container   | Mặc định `true` trên ảnh `pumi-staging`; đặt `false` để tắt nhanh Python Agent loopback nếu cần sự cố.                    |
-| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                      | Agent / API | Khóa Gemini API và model (ví dụ `gemini-2.5-flash`) cho tool-calling và OCR hóa đơn.                                      |
-| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`     | API         | Kết nối ngân hàng đa người dùng qua SePay OAuth 2.0 và webhook (`/api/v1/sepay/*`, tùy chọn `SePay__TokenEncryptionKey`). |
-| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`         | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).                                                |
-| `Identity__GoogleClientId`                                                  | API         | OAuth 2.0 Web Client ID cho đăng nhập Google.                                                                             |
-| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`            | Frontend    | Chỉ các biến `VITE_` được đưa vào bundle client. Tuyệt đối giữ secret ở phía backend.                                     |
+| Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                                                                         | API         | Chuỗi kết nối PostgreSQL 18 và khóa ký JWT. Khi chạy backend độc lập (`dotnet run`), **cần cấu hình cả hai** để đăng ký các route nghiệp vụ. |
+| `Pumi__Agent__Loop`, `Pumi__Agent__Narrate`, `Pumi__Forecast`, `Pumi__ForecastNotices`, `Pumi__Planning`, `Pumi__Streak`, `Pumi__Visuals` | API         | Các cờ tính năng Pumi (`true`/`false`), bật đầy đủ trên cả Staging và Production `v1.4.0`.                                                   |
+| `PUMI_COLOCATED`                                                                                                                          | Container   | Mặc định `true` trên ảnh `pumi-staging`; đặt `false` để tắt nhanh Python Agent loopback nếu cần sự cố.                                       |
+| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                                                                    | Agent / API | Khóa Gemini API và model (ví dụ `gemini-2.5-flash`) cho tool-calling và OCR hóa đơn.                                                         |
+| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Kết nối ngân hàng đa người dùng qua SePay OAuth 2.0 và webhook (`/api/v1/sepay/*`, tùy chọn `SePay__TokenEncryptionKey`).                    |
+| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).                                                                   |
+| `Identity__GoogleClientId`                                                                                                                | API         | OAuth 2.0 Web Client ID cho đăng nhập Google.                                                                                                |
+| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ các biến `VITE_` được đưa vào bundle client. Tuyệt đối giữ secret ở phía backend.                                                        |
 
 </details>
 
