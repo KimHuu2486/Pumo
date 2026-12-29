@@ -428,8 +428,8 @@ export function PumiTurnCard({
                       (turn.kind === 'receipt' ||
                         Boolean(
                           turn.result.candidateWallets?.length ||
-                            turn.result.candidatePurposes?.length ||
-                            turn.result.candidateGoals?.length,
+                          turn.result.candidatePurposes?.length ||
+                          turn.result.candidateGoals?.length,
                         )) && (
                         <button
                           className="button-secondary"
