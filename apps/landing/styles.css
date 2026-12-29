@@ -676,22 +676,27 @@ html.has-motion [data-reveal='envelope'].is-visible .seg-free {
 }
 
 .seg-food {
+  flex: 440;
   background: var(--cat-food);
 }
 
 .seg-home {
+  flex: 650;
   background: var(--cat-home);
 }
 
 .seg-move {
+  flex: 465;
   background: var(--cat-move);
 }
 
 .seg-goal {
+  flex: 500;
   background: var(--cat-goal);
 }
 
 .seg-free {
+  flex: 1900;
   background: repeating-linear-gradient(
     -45deg,
     var(--hatch-a),
