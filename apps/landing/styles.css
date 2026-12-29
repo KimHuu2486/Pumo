@@ -1114,76 +1114,115 @@ html.has-motion [data-reveal='pumi'].is-visible .draft-card--pending {
   color: var(--ink-3);
 }
 
-/* 06. Architecture */
-.arch-frame {
-  display: block;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: var(--paper);
+/* 06. Closing Showcase CTA Banner */
+.cta-section {
+  padding: 40px 0 96px;
+}
+
+.cta-banner {
+  position: relative;
   overflow: hidden;
-  transition:
-    border-color 180ms var(--ease-out),
-    transform 720ms var(--ease-expo),
-    opacity 720ms var(--ease-expo);
+  padding: 64px 36px;
+  border-radius: 24px;
+  background:
+    radial-gradient(
+      900px 360px at 50% 0%,
+      rgb(102 217 161 / 0.22),
+      transparent 70%
+    ),
+    linear-gradient(155deg, #00583b 0%, #006d49 58%, #004e34 100%);
+  color: #ffffff;
+  text-align: center;
+  box-shadow: 0 24px 60px rgb(0 88 59 / 0.22);
 }
 
-.arch-frame:hover {
-  border-color: var(--brand);
+.cta-banner h2 {
+  margin: 0 auto;
+  max-width: 18ch;
+  font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  color: #ffffff;
+  text-wrap: balance;
 }
 
-html.has-motion [data-reveal='arch'] .arch-frame {
+.cta-banner p {
+  margin: 16px auto 0;
+  max-width: 48ch;
+  font-size: 16px;
+  line-height: 1.6;
+  color: rgb(255 255 255 / 0.86);
+}
+
+.cta-pills {
+  margin: 26px auto 32px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.cta-pills li {
+  height: 32px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  font-size: 13px;
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.btn-inverted {
+  background: #ffffff;
+  color: var(--brand-hover);
+}
+
+.btn-inverted:hover {
+  background: #f4faf7;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.16);
+}
+
+.btn-inverted:hover .btn-arrow {
+  transform: translate(3px, -3px);
+}
+
+.btn-ghost-light {
+  background: transparent;
+  color: #ffffff;
+  border-color: rgb(255 255 255 / 0.38);
+}
+
+.btn-ghost-light:hover {
+  background: rgb(255 255 255 / 0.12);
+  border-color: rgb(255 255 255 / 0.65);
+  transform: translateY(-2px);
+}
+
+html.has-motion [data-reveal='cta'] {
   opacity: 0;
-  transform: scale(0.96);
-}
-
-html.has-motion [data-reveal='arch'].is-visible .arch-frame {
-  opacity: 1;
-  transform: scale(1);
-}
-
-html.has-motion [data-reveal='arch'] .stack-list > div {
-  opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(20px) scale(0.98);
   transition:
-    opacity 460ms var(--ease-expo),
-    transform 460ms var(--ease-expo);
+    opacity 720ms var(--ease-expo),
+    transform 720ms var(--ease-expo);
 }
 
-html.has-motion [data-reveal='arch'].is-visible .stack-list > div {
+html.has-motion [data-reveal='cta'].is-visible {
   opacity: 1;
-  transform: translateY(0);
-}
-
-html.has-motion [data-reveal='arch'].is-visible .stack-list > div:nth-child(2) {
-  transition-delay: 70ms;
-}
-
-html.has-motion [data-reveal='arch'].is-visible .stack-list > div:nth-child(3) {
-  transition-delay: 140ms;
-}
-
-html.has-motion [data-reveal='arch'].is-visible .stack-list > div:nth-child(4) {
-  transition-delay: 210ms;
-}
-
-.stack-list {
-  margin: 24px 0 28px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 20px;
-}
-
-.stack-list dt {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-3);
-}
-
-.stack-list dd {
-  margin: 2px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+  transform: translateY(0) scale(1);
 }
 
 /* Footer */

@@ -6,7 +6,7 @@
     <title>Pumo — Biết tiền đi đâu. Chủ động ngày mai.</title>
     <meta
       name="description"
-      content="Quản lý tài chính cá nhân tách bạch ví nguồn và ví mục đích, đồng bộ ngân hàng SePay OAuth 2.0 real-time và trợ lý AI Pumi luôn chờ bạn duyệt trước khi ghi sổ."
+      content="Chia tiền rõ từng mục đích, tự động cập nhật giao dịch ngân hàng và trò chuyện tài chính cùng trợ lý AI Pumi — gọn nhẹ, miễn phí, dùng ngay trên web và điện thoại."
     />
     <meta
       property="og:title"
@@ -14,7 +14,7 @@
     />
     <meta
       property="og:description"
-      content="Tách bạch ví nguồn và ví mục đích, đồng bộ SePay real-time và trợ lý Agentic AI Pumi không tự ý ghi sổ."
+      content="Chia tiền rõ từng mục đích, tự động cập nhật giao dịch ngân hàng và trò chuyện tài chính cùng trợ lý AI Pumi."
     />
     <meta property="og:image" content="assets/ui-overview.png" />
     <meta property="og:type" content="website" />
@@ -42,22 +42,15 @@
 
         <nav class="header-nav" aria-label="Điều hướng trang">
           <a href="#phan-bo">Phân bổ</a>
-          <a href="#dong-bo">Đồng bộ SePay</a>
+          <a href="#dong-bo">Ngân hàng</a>
           <a href="#pumi">Trợ lý Pumi</a>
-          <a href="#kien-truc">Kiến trúc</a>
+          <a href="#bat-dau">Bắt đầu</a>
         </nav>
 
         <div class="header-actions">
-          <a
-            class="header-link"
-            href="https://github.com/KimHuu2486/Pumo"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub
-          </a>
+          <a class="header-link" href="https://pumo.uk/#/login">Đăng nhập</a>
           <a class="btn btn-primary btn-sm" href="https://pumo.uk">
-            Mở ứng dụng
+            Bắt đầu miễn phí
           </a>
         </div>
       </div>
@@ -80,19 +73,17 @@
               </span>
             </h1>
             <p class="hero-subtitle hero-enter hero-enter--1">
-              Phân bổ từng đồng vào đúng mục đích, tự động đồng bộ biến động
-              ngân hàng qua SePay và hỏi đáp tài chính cùng trợ lý AI Pumi.
+              Chia tiền rõ từng mục đích, tự động cập nhật giao dịch ngân hàng
+              và trò chuyện tài chính cùng trợ lý AI Pumi — gọn nhẹ, miễn phí,
+              dùng ngay trên web và điện thoại.
             </p>
             <div class="hero-cta hero-enter hero-enter--2">
               <a class="btn btn-primary btn-lg" href="https://pumo.uk">
-                <span>Mở Pumo</span>
+                <span>Bắt đầu miễn phí</span>
                 <span class="btn-arrow" aria-hidden="true">↗</span>
               </a>
-              <a
-                class="btn btn-secondary btn-lg"
-                href="https://staging.pumo.uk"
-              >
-                Thử bản Staging
+              <a class="btn btn-secondary btn-lg" href="#phan-bo">
+                Khám phá tính năng
               </a>
             </div>
           </div>
@@ -111,28 +102,28 @@
       </section>
 
       <!-- 2. Trust Strip -->
-      <section class="trust-strip" aria-label="Thông số sản phẩm thật">
+      <section class="trust-strip" aria-label="Điểm nổi bật của Pumo">
         <div class="container">
           <div class="trust-grid" data-reveal="trust">
             <div class="trust-item">
-              <strong class="trust-value">2 loại ví tách biệt</strong>
+              <strong class="trust-value">Chia tiền theo mục đích</strong>
               <p class="trust-desc">
-                Ví nguồn giữ tiền thật; ví mục đích giữ ngân sách và quỹ tiết
-                kiệm.
+                Tách riêng số dư ví với hạn mức chi tiêu và quỹ tiết kiệm, không
+                bao giờ tiêu lạm.
               </p>
             </div>
             <div class="trust-item">
-              <strong class="trust-value">SePay OAuth 2.0</strong>
+              <strong class="trust-value">Ngân hàng tự cập nhật</strong>
               <p class="trust-desc">
-                Nhận biến động số dư qua webhook thời gian thực, không lưu mật
-                khẩu ngân hàng.
+                Kết nối an toàn qua SePay, giao dịch chuyển khoản tự về sổ mà
+                không cần lưu mật khẩu.
               </p>
             </div>
             <div class="trust-item">
-              <strong class="trust-value">15 công cụ AI · 8.5s</strong>
+              <strong class="trust-value">AI luôn hỏi trước khi ghi</strong>
               <p class="trust-desc">
-                Pumi đọc qua API có xác thực và luôn chờ bạn duyệt trước khi ghi
-                sổ.
+                Nhắn câu tự nhiên để ghi chi tiêu hoặc hỏi số dư; bạn bấm duyệt
+                thì sổ mới đổi.
               </p>
             </div>
           </div>
@@ -145,11 +136,11 @@
           <div
             class="envelope-demo"
             data-reveal="envelope"
-            aria-label="Ví dụ phân bổ ví nguồn sang ví mục đích"
+            aria-label="Ví dụ chia tiền theo từng mục đích"
           >
             <div class="envelope-head">
               <div>
-                <span class="envelope-caption">Tổng tài sản ví nguồn</span>
+                <span class="envelope-caption">Tổng số dư hiện có</span>
                 <div class="envelope-total">
                   <span data-count-to="3955000">3.955.000</span
                   ><span class="cur">₫</span>
@@ -232,20 +223,19 @@
           <div class="section-copy" data-reveal="copy">
             <h2>Mỗi đồng một nhiệm vụ</h2>
             <p>
-              Phần lớn app chi tiêu cộng dồn tất cả vào một con số duy nhất nên
-              rất dễ tiêu nhầm tiền thuê nhà. Pumo tách bạch ví nguồn và ví mục
-              đích theo mô hình phong bì: tiền thật nằm ở ngân hàng hoặc tiền
-              mặt, còn hạn mức chi tiêu và quỹ tiết kiệm luôn rõ ràng từng
-              khoản.
+              Nhìn vào một con số lớn trong tài khoản rất dễ tưởng mình còn dư
+              nhiều và tiêu nhầm tiền thuê nhà. Pumo giúp bạn chia sẵn tiền vào
+              từng mục đích ngay khi có thu nhập — mở app là biết hôm nay tiêu
+              thoải mái bao nhiêu.
             </p>
             <ul class="plain-list">
-              <li>Biết ngay phần tiền chưa phân bổ còn bao nhiêu mỗi kỳ.</li>
               <li>
-                Theo dõi tốc độ chi tiêu so với số ngày còn lại trong tháng.
+                Biết ngay còn bao nhiêu tiền tự do chưa phân bổ trong tháng.
               </li>
+              <li>Nhìn rõ nhịp độ chi tiêu so với số ngày còn lại của kỳ.</li>
               <li>
-                Khoá đồng thời bằng 9 PostgreSQL Advisory Locks để không bao giờ
-                lệch sổ.
+                Tạo quỹ tiết kiệm cho mục tiêu riêng mà không lẫn vào tiền tiêu
+                hằng ngày.
               </li>
             </ul>
           </div>
@@ -256,20 +246,18 @@
       <section class="section section--tinted" id="dong-bo">
         <div class="container split-grid split-grid--media-right">
           <div class="section-copy" data-reveal="copy">
-            <h2>Ngân hàng tự đồng bộ</h2>
+            <h2>Giao dịch ngân hàng tự về sổ</h2>
             <p>
-              Giảm tối đa thao tác gõ tay sau mỗi lần chuyển khoản. Pumo kết nối
-              trực tiếp với SePay qua OAuth 2.0, nhận biến động số dư tự động và
-              giữ lại bước xác nhận phân loại để báo cáo của bạn luôn sạch.
+              Không còn cảnh tối về phải mở lịch sử ngân hàng ngồi nhập lại từng
+              ly cà phê. Kết nối an toàn qua SePay để mọi khoản thu chi tự động
+              cập nhật về đúng ví — bạn chỉ cần lướt qua và duyệt.
             </p>
             <ul class="plain-list">
-              <li>Chống trùng webhook tự động khi ngân hàng gửi lặp.</li>
+              <li>Không bao giờ hỏi mật khẩu hay mã OTP ngân hàng.</li>
               <li>
-                Tách rõ giao dịch đã khớp và giao dịch đang chờ phân loại.
+                Tách rõ giao dịch mới chờ phân loại để báo cáo luôn chính xác.
               </li>
-              <li>
-                Ngắt kết nối hoặc xoá liên kết bất cứ lúc nào ngay trong Ví.
-              </li>
+              <li>Ngắt kết nối bất cứ lúc nào ngay trong phần Ví.</li>
             </ul>
           </div>
 
@@ -285,12 +273,12 @@
                 <span class="step-num" aria-hidden="true">1</span>
                 <div class="step-body">
                   <div class="step-head">
-                    <h3>Liên kết OAuth 2.0</h3>
+                    <h3>Kết nối trong 30 giây</h3>
                     <span class="step-check" aria-hidden="true">✓</span>
                   </div>
                   <p>
-                    Ủy quyền đọc giao dịch từ SePay trong vài giây. Pumo không
-                    bao giờ yêu cầu hay lưu mật khẩu ngân hàng của bạn.
+                    Ủy quyền đọc biến động số dư qua SePay. Pumo không bao giờ
+                    hỏi mật khẩu hay mã OTP ngân hàng của bạn.
                   </p>
                 </div>
               </li>
@@ -298,12 +286,12 @@
                 <span class="step-num" aria-hidden="true">2</span>
                 <div class="step-body">
                   <div class="step-head">
-                    <h3>Webhook thời gian thực</h3>
+                    <h3>Chuyển khoản là hiện ngay</h3>
                     <span class="step-check" aria-hidden="true">✓</span>
                   </div>
                   <p>
-                    Mỗi khi tài khoản phát sinh giao dịch, SePay đẩy biến động
-                    về API .NET 10 để cập nhật số dư tức thì.
+                    Tiền vào hay tiền ra tự động cập nhật về đúng ví, không còn
+                    cảnh cuối ngày ngồi nhớ lại từng khoản.
                   </p>
                 </div>
               </li>
@@ -311,12 +299,12 @@
                 <span class="step-num" aria-hidden="true">3</span>
                 <div class="step-body">
                   <div class="step-head">
-                    <h3>Đối soát &amp; phân loại</h3>
+                    <h3>Một chạm để phân loại</h3>
                     <span class="step-check" aria-hidden="true">✓</span>
                   </div>
                   <p>
-                    Giao dịch mới nằm gọn ở mục Chờ phân loại để bạn gán ví mục
-                    đích hoặc khớp với lịch định kỳ chỉ bằng một chạm.
+                    Giao dịch mới nằm gọn ở mục Chờ phân loại để bạn gắn vào Ăn
+                    uống, Hóa đơn hay Lịch định kỳ.
                   </p>
                 </div>
               </li>
@@ -410,81 +398,50 @@
           </div>
 
           <div class="section-copy" data-reveal="copy">
-            <h2>Gặp Pumi, trợ lý không tự ý ghi sổ</h2>
+            <h2>Gặp Pumi, trợ lý tài chính hiểu bạn</h2>
             <p>
-              Pumi chạy trên vòng lặp Agentic gồm 15 công cụ allowlist với giới
-              hạn cứng 8.5 giây mỗi lượt. Bạn có thể hỏi tình hình chi tiêu,
-              nhận cảnh báo bất thường hoặc tạo giao dịch nháp từ câu nói tự
-              nhiên — nhưng quyền ghi sổ luôn nằm trong tay bạn.
+              Nhắn như nói chuyện với bạn bè — "hôm nay ăn trưa 50k", "tháng này
+              còn dư bao nhiêu?" hay "cuối tuần đi chơi có vượt ngân sách
+              không?". Pumi trả lời ngay từ con số thật của bạn và luôn chờ bạn
+              bấm duyệt trước khi ghi sổ.
             </p>
             <ul class="plain-list">
-              <li>Không bao giờ kết nối trực tiếp vào PostgreSQL.</li>
               <li>
-                Mọi phép tính tiền đều do backend C# kiểm soát và xác thực.
+                Ghi chi tiêu nhanh bằng một câu nhắn hoặc chụp ảnh hóa đơn.
               </li>
+              <li>Nhắc sớm khi một danh mục có dấu hiệu chi vượt hạn mức.</li>
               <li>
-                Hỗ trợ bản nháp giao dịch và gợi ý phân bổ ngân sách an toàn.
+                Chỉ tạo bản nháp — không bao giờ tự ý sửa hay ghi sổ thay bạn.
               </li>
             </ul>
           </div>
         </div>
       </section>
 
-      <!-- 6. Architecture & Closing CTA -->
-      <section class="section section--tinted" id="kien-truc">
-        <div class="container split-grid split-grid--even" data-reveal="arch">
-          <a
-            class="arch-frame"
-            href="https://github.com/KimHuu2486/Pumo/blob/main/docs/assets/pumo-architecture.png"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Mở sơ đồ kiến trúc hệ thống Pumo kích thước đầy đủ trên GitHub"
-          >
-            <img
-              src="assets/pumo-architecture.png"
-              alt="Sơ đồ kiến trúc hệ thống Pumo: React 19 PWA, .NET 10 Modular Monolith, Python LangGraph AI Agent chạy loopback và PostgreSQL 18."
-            />
-          </a>
-
-          <div class="section-copy">
-            <h2>Kiến trúc minh bạch, sẵn sàng kiểm chứng</h2>
+      <!-- 6. Closing Showcase CTA -->
+      <section class="section cta-section" id="bat-dau">
+        <div class="container">
+          <div class="cta-banner" data-reveal="cta">
+            <h2>Sẵn sàng nhìn rõ bức tranh tài chính của bạn?</h2>
             <p>
-              Toàn bộ mã nguồn, hợp đồng API, quy trình kiểm thử và sơ đồ vận
-              hành đều công khai trên GitHub. Staging và Production dùng chung
-              một container image tối ưu để chạy ổn định với chi phí tối thiểu.
+              Tạo tài khoản miễn phí trong chưa đầy một phút — dùng mượt trên cả
+              máy tính lẫn điện thoại.
             </p>
-
-            <dl class="stack-list">
-              <div>
-                <dt>Backend</dt>
-                <dd>.NET 10 Modular Monolith (6 bounded contexts)</dd>
-              </div>
-              <div>
-                <dt>Frontend</dt>
-                <dd>React 19 PWA · Vite 8 · TypeScript</dd>
-              </div>
-              <div>
-                <dt>AI Agent</dt>
-                <dd>Python 3.12 · FastAPI · LangGraph (loopback)</dd>
-              </div>
-              <div>
-                <dt>Dữ liệu &amp; Vận hành</dt>
-                <dd>PostgreSQL 18 · 9 Advisory Locks · Better Stack</dd>
-              </div>
-            </dl>
-
-            <div class="hero-cta">
-              <a class="btn btn-primary btn-lg" href="https://pumo.uk">
-                <span>Bắt đầu dùng Pumo</span>
+            <ul class="cta-pills" aria-label="Cam kết sản phẩm">
+              <li>Miễn phí sử dụng</li>
+              <li>Web &amp; Điện thoại (PWA)</li>
+              <li>Không quảng cáo</li>
+            </ul>
+            <div class="cta-actions">
+              <a class="btn btn-inverted btn-lg" href="https://pumo.uk">
+                <span>Mở Pumo ngay</span>
                 <span class="btn-arrow" aria-hidden="true">↗</span>
               </a>
               <a
-                class="btn btn-secondary btn-lg"
-                href="https://github.com/KimHuu2486/Pumo"
-                target="_blank"
-                rel="noopener noreferrer"
+                class="btn btn-ghost-light btn-lg"
+                href="https://staging.pumo.uk"
               >
-                Xem mã nguồn trên GitHub
+                Thử bản trải nghiệm
               </a>
             </div>
           </div>
@@ -497,13 +454,12 @@
         <div class="footer-brand">
           <img src="assets/pumo-icon.svg" alt="" width="24" height="24" />
           <span>Pumo</span>
-          <span class="footer-note">Đồ án NMCNPM · Mã nguồn mở</span>
+          <span class="footer-note">Quản lý tài chính cá nhân thông minh</span>
         </div>
 
         <nav class="footer-links" aria-label="Liên kết hệ thống">
-          <a href="https://pumo.uk">Production</a>
-          <a href="https://staging.pumo.uk">Staging</a>
-          <a href="https://mod.pumo.uk">Mod Portal</a>
+          <a href="https://pumo.uk">Mở ứng dụng</a>
+          <a href="https://staging.pumo.uk">Bản trải nghiệm</a>
           <a
             href="https://github.com/KimHuu2486/Pumo"
             target="_blank"
