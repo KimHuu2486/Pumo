@@ -52,6 +52,9 @@ const PAIRS: ReadonlyArray<[string, string]> = [
   ['--brand-text', '--surface'],
   ['#ffffff', '--brand'],
   ['--neg', '--danger-bg'],
+  ['--pace-warning', '--surface'],
+  ['--pos', '--surface'],
+  ['--ink-2', '--surface-2'],
 ];
 
 describe('design token contrast', /** Groups WCAG contrast checks per theme. @returns Nothing. */ () => {

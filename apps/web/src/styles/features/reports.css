@@ -1,0 +1,395 @@
+/* Purpose: Align income, spending, report inspection, and category breakdown across viewport sizes. */
+.reports-page .report-summary {
+  padding: clamp(18px, 2vw, 28px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+}
+.report-ratio {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-top: 18px;
+}
+.report-ratio > div {
+  flex: 1;
+  overflow: hidden;
+  background: var(--brand-soft);
+  border-radius: 8px;
+}
+.report-ratio span {
+  display: block;
+  height: 8px;
+  background: var(--brand);
+  border-radius: 8px;
+}
+.report-ratio p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.report-ratio strong {
+  color: var(--ink);
+}
+.reports-page .report-charts {
+  margin-bottom: var(--gap-section);
+}
+.page-frame .reports-page .report-charts {
+  align-items: start;
+}
+.reports-page :is(.cashflow-panel, .composition-card) {
+  container-type: inline-size;
+  padding: clamp(16px, 1.7vw, 26px);
+  border-radius: var(--radius-dialog);
+  min-width: 0;
+}
+.reports-page :is(.report-flow-head, .composition-card) h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.report-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.interval-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 8px 0 32px;
+  overscroll-behavior-inline: contain;
+}
+.interval-plot {
+  position: relative;
+  display: flex;
+  height: 192px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0 1px,
+    transparent 1px 25%
+  );
+  border-bottom: 1px solid var(--line);
+}
+.interval-plot button {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  height: 100%;
+}
+.interval-plot button:focus-visible {
+  outline-offset: -2px;
+}
+.interval-plot button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.flow-in {
+  background: var(--chart-series-income);
+}
+.flow-out {
+  background: var(--chart-series-expense);
+}
+.interval-plot i {
+  display: block;
+  position: absolute;
+  width: min(26px, 56%);
+  min-height: 2px;
+  opacity: 0.78;
+  transition: opacity 0.16s;
+}
+.interval-plot button[aria-pressed='true'] i {
+  opacity: 1;
+}
+.interval-plot .flow-in {
+  border-radius: 5px 5px 0 0;
+}
+.interval-plot .flow-out {
+  border-radius: 0 0 5px 5px;
+}
+.interval-axis {
+  height: 1px;
+  background: var(--line-strong);
+  position: absolute;
+  width: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.interval-plot small {
+  position: absolute;
+  top: calc(100% + 9px);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.interval-plot button:first-of-type small {
+  left: 0;
+}
+.interval-plot button:last-of-type small {
+  right: 0;
+}
+.interval-plot button[aria-pressed='true'] small {
+  font-weight: 650;
+  color: var(--brand-text);
+}
+.interval-readout {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  padding: 14px 16px;
+  background: var(--paper);
+  border-radius: 12px;
+  gap: 10px;
+  align-items: start;
+}
+.interval-readout > * {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 15px;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.interval-readout a {
+  color: var(--brand-text);
+}
+.interval-readout a:hover strong {
+  text-decoration: underline;
+}
+.interval-readout span,
+.interval-readout strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.interval-readout span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.interval-readout span i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.interval-readout strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.interval-readout .icon {
+  width: 16px;
+  height: 16px;
+}
+.reports-page .cashflow-data {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.cashflow-data summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  list-style: none;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 4px 0;
+}
+.cashflow-data summary::-webkit-details-marker {
+  display: none;
+}
+.cashflow-data summary .icon:last-child {
+  margin-left: auto;
+}
+.cashflow-data[open] summary .icon:last-child {
+  transform: rotate(180deg);
+}
+.cashflow-table-scroll {
+  max-height: 460px;
+  overflow: auto;
+}
+.cashflow-data table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+.cashflow-data thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.cashflow-data thead th:first-child {
+  border-radius: 10px 0 0 10px;
+}
+.cashflow-data thead th:last-child {
+  border-radius: 0 10px 10px 0;
+}
+.cashflow-data :is(th, td) {
+  padding: 12px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.cashflow-data tbody th a {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.cashflow-data tbody th a:hover {
+  color: var(--brand-text);
+  text-decoration: underline;
+}
+.cashflow-data tbody tr:is(:hover, :focus-within) {
+  background: var(--paper);
+}
+.cashflow-data td:last-child {
+  font-weight: 600;
+}
+.flow-surplus {
+  color: var(--pos);
+}
+.composition-card .donut-svg {
+  height: 202px;
+  margin: 14px auto;
+}
+.donut-center text {
+  fill: var(--ink);
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.donut-center text + text {
+  fill: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.donut-svg g {
+  transition: opacity 0.15s;
+}
+.reports-page .composition-legend {
+  gap: 0;
+}
+.reports-page .composition-legend button {
+  font-size: 14px;
+  padding: 12px 0;
+  gap: 10px;
+  border-radius: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.reports-page .composition-legend button + button {
+  border-top: 1px solid var(--line);
+}
+.reports-page .composition-legend button:hover {
+  color: var(--brand-text);
+  background: transparent;
+}
+.reports-page .composition-legend button > span:nth-child(2) {
+  min-width: min(108px, 50%);
+  overflow-wrap: anywhere;
+}
+.reports-page .composition-legend button strong {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:520px) {
+  .interval-plot {
+    height: 160px;
+  }
+  .interval-readout {
+    padding: 12px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .interval-readout a {
+    grid-column: 1/-1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .interval-readout strong {
+    font-size: 14px;
+  }
+  .interval-readout span {
+    font-size: 12px;
+  }
+  .cashflow-data thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .cashflow-data table,
+  .cashflow-data tbody {
+    display: block;
+  }
+  .cashflow-data tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+  }
+  .cashflow-data tbody :is(td, th) {
+    border: none;
+    display: block;
+    padding: 0;
+    text-align: left;
+    font-size: 14px;
+  }
+  .cashflow-data td:last-child {
+    grid-row: 1;
+    grid-column: 2;
+    text-align: right;
+  }
+  .cashflow-data tbody td:nth-child(3) {
+    text-align: right;
+  }
+  .cashflow-data td:not(:last-child)::before {
+    display: block;
+    content: attr(data-label);
+    color: var(--ink-3);
+    font-size: 12px;
+  }
+  .report-flow-head .overview-switch button {
+    padding: 7px 10px;
+  }
+}
+@media (max-width: 600px) {
+  .report-ratio {
+    display: grid;
+    gap: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .reports-page .figure-row-kpis:not([data-layout='list']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .reports-page .figure-row-kpis[data-layout='list'] > .kpi-figure {
+    row-gap: 2px;
+  }
+}
+@media (min-width: 1280px) {
+  .reports-page
+    .report-charts:not(:has(.cashflow-data[open]))
+    .composition-card {
+    align-self: stretch;
+  }
+}

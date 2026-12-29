@@ -218,13 +218,16 @@ it('shows a recoverable wallet type and balance with a labelled restore input', 
       },
     );
     const [recoverable, expired] =
-      container.querySelectorAll('.wallet-card-clean');
-    expect(recoverable?.textContent).toContain('Tiền mặt, Ghi thủ công');
-    expect(
-      recoverable?.querySelector('.wallet-card-balance')?.textContent,
-    ).toBe(formatMoney(123_456));
+      container.querySelectorAll('.wallet-inbox-row');
+    expect(recoverable?.querySelector('.phase2-badge')?.textContent).toBe(
+      'Tiền mặt',
+    );
+    expect(recoverable?.textContent).toContain('Ghi thủ công');
+    expect(recoverable?.querySelector('.ledger-amount')?.textContent).toBe(
+      formatMoney(123_456),
+    );
     expect(expired?.textContent).toContain('Ví đã xóa');
-    expect(expired?.querySelector('.wallet-card-balance')).toBeNull();
+    expect(expired?.querySelector('.ledger-amount')).toBeNull();
     act(
       /** Opens the restore review. @returns No value. */ () =>
         recoverable?.querySelector('button')?.click(),

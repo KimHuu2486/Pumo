@@ -25,9 +25,7 @@ test('TC-066–TC-068 lưu kế hoạch 0đ, ưu tiên và mở kỳ thiếu ngu
   await page.goto('#/budgets');
   await page.reload();
   await page.getByRole('button', { name: 'Thao tác kỳ', exact: true }).click();
-  await page
-    .getByRole('button', { name: 'Thiết lập kế hoạch tự động' })
-    .click();
+  await page.getByRole('button', { name: 'Kế hoạch tự động' }).click();
   await page.getByLabel('Ngày bắt đầu áp dụng').fill('2026-11-23');
   await page.getByLabel('Chu kỳ', { exact: true }).selectOption('week');
   await page
@@ -128,9 +126,7 @@ test('TC-069–TC-071 cấp thêm, điều chuyển và thu hồi hạn mức', 
   await page
     .getByRole('button', { name: 'Tùy chọn ngân sách Ăn uống' })
     .click();
-  await page
-    .getByRole('button', { name: 'Điều chuyển sang mục đích khác' })
-    .click();
+  await page.getByRole('button', { name: 'Chuyển ngân sách' }).click();
   await page.getByLabel('Từ mục đích', { exact: true }).selectOption(food.id);
   await page.getByLabel('Sang mục đích nhận').selectOption(travel.id);
   await page.getByLabel('Số tiền', { exact: true }).fill('150000');
@@ -147,7 +143,7 @@ test('TC-069–TC-071 cấp thêm, điều chuyển và thu hồi hạn mức', 
   });
   await page.getByRole('button', { name: 'Tùy chọn ngân sách Đi lại' }).click();
   await page
-    .getByRole('button', { name: 'Thu hồi về chưa phân bổ', exact: true })
+    .getByRole('button', { name: 'Thu hồi ngân sách', exact: true })
     .click();
   await page.getByLabel('Số tiền', { exact: true }).fill('50000');
   await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
@@ -265,7 +261,7 @@ test('TC-078–TC-082 nạp/rút, chi mục tiêu Luật 1–2–4–5, CHG-08 v
   await page
     .getByRole('button', { name: 'Tùy chọn mục tiêu Tai nghe' })
     .click();
-  await page.getByRole('button', { name: 'Sửa tên / mốc mục tiêu' }).click();
+  await page.getByRole('button', { name: 'Sửa mục tiêu' }).click();
   await page.getByLabel('Tên mục tiêu').fill('Tai nghe mới');
   await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -7,7 +7,8 @@ import { getWalletIconName } from '../../app/domain/wallet-appearance';
 import type { LedgerState } from '../../app/models/index';
 import { ActionPopover } from '../../components/ActionPopover';
 import { Icon } from '../../components/Button';
-import { Actions, Card, InfoRows } from '../../components/FeatureUI';
+import { Actions, Card } from '../../components/FeatureUI';
+import { ProgressRing } from '../../components/ProgressRing';
 import type { ActiveTheme } from '../../hooks/useActiveTheme';
 import type { PlanningMode } from './planning-helpers';
 
@@ -15,13 +16,15 @@ interface PlanningGoalsTabProps {
   ledger: LedgerState;
   activeTheme: ActiveTheme;
   onOpenMode: (mode: PlanningMode, id?: string) => void;
+  onSpendFromGoal?: (goalId: string) => void;
 }
 
-/** Render the savings goals grid, optional legacy reserve banner and empty CTA. @param props Ledger state, active theme and modal trigger callback. @returns Goals tab markup. */
+/** Render the savings goals grid, optional legacy reserve banner and empty CTA. @param props Ledger state, active theme and modal trigger callbacks. @returns Goals tab markup. */
 export function PlanningGoalsTab({
   ledger,
   activeTheme,
   onOpenMode,
+  onSpendFromGoal,
 }: PlanningGoalsTabProps): JSX.Element {
   const visibleGoals = ledger.goals.filter(isVisibleGoal);
   return (
@@ -46,35 +49,29 @@ export function PlanningGoalsTab({
           </button>
         </Card>
       )}
-      <div className="phase2-grid">
+      <div className="savings-grid">
         {visibleGoals.map(
           /** Render one savings goal card. @param goal Savings goal. @returns Goal card article. */ (
             goal,
           ) => {
             const missing = Math.max(goal.target - goal.held - goal.used, 0);
-            const pct = goal.target
-              ? Math.min(
-                  100,
-                  Math.round(((goal.held + goal.used) / goal.target) * 100),
-                )
-              : 0;
+            const color = displayColor(goal.color, activeTheme);
             return (
               <article className="phase2-card goal-card" key={goal.id}>
                 <div className="goal-card-heading">
                   <div className="wallet-card-identity">
-                    <span
-                      className="wallet-icon-pill"
-                      style={{ color: goal.color }}
-                    >
+                    <span className="wallet-icon-pill" style={{ color }}>
                       <Icon name={getWalletIconName(goal)} />
                     </span>
                     <div>
                       <h2>{goal.name}</h2>
                       <span
-                        className={`phase2-badge ${goal.status === 'active' ? '' : 'phase2-badge--closed'}`}
+                        className={
+                          goal.status === 'active' ? 'sr-only' : 'goal-state'
+                        }
                       >
                         {goal.status === 'active'
-                          ? `Đang tích lũy ${pct}%`
+                          ? 'Đang tích lũy'
                           : goal.status === 'completed'
                             ? 'Đã hoàn thành'
                             : 'Đã hủy'}
@@ -98,7 +95,7 @@ export function PlanningGoalsTab({
                                 }
                               }
                             >
-                              Sửa tên / mốc mục tiêu
+                              <Icon name="pencil" /> Sửa mục tiêu
                             </button>
                             <button
                               type="button"
@@ -110,7 +107,7 @@ export function PlanningGoalsTab({
                                 }
                               }
                             >
-                              Thu hồi tiền về chưa phân bổ
+                              <Icon name="undo" /> Rút về chưa phân bổ
                             </button>
                             <button
                               type="button"
@@ -122,7 +119,7 @@ export function PlanningGoalsTab({
                                 }
                               }
                             >
-                              Đánh dấu hoàn thành
+                              <Icon name="check" /> Đánh dấu hoàn thành
                             </button>
                             <hr className="popover-divider" />
                             <button
@@ -135,7 +132,7 @@ export function PlanningGoalsTab({
                                 }
                               }
                             >
-                              Hủy mục tiêu
+                              <Icon name="x" /> Hủy mục tiêu
                             </button>
                           </div>
                         )
@@ -144,30 +141,37 @@ export function PlanningGoalsTab({
                   )}
                 </div>
 
-                <div
-                  className="progress"
-                  role="progressbar"
-                  aria-label={`Tiến độ ${goal.name}`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={pct}
-                >
-                  <i
-                    style={{
-                      width: `${pct}%`,
-                      background: displayColor(goal.color, activeTheme),
-                    }}
-                  />
+                <div className="goal-summary">
+                  <div className="goal-balance">
+                    <ProgressRing
+                      value={goal.held + goal.used}
+                      max={goal.target}
+                      color={color}
+                      label={`Tiến độ ${goal.name}`}
+                    />
+                    <div>
+                      <span>{goal.used ? 'Đã tích lũy' : 'Đang dành'}</span>
+                      <strong>{formatMoney(goal.held + goal.used)}</strong>
+                      <span>Mục tiêu {formatMoney(goal.target)}</span>
+                    </div>
+                  </div>
+                  <dl className="goal-figures">
+                    {goal.used > 0 && (
+                      <div>
+                        <dt>Đang dành</dt>
+                        <dd>{formatMoney(goal.held)}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Đã chi</dt>
+                      <dd>{formatMoney(goal.used)}</dd>
+                    </div>
+                    <div>
+                      <dt>Còn thiếu</dt>
+                      <dd>{formatMoney(missing)}</dd>
+                    </div>
+                  </dl>
                 </div>
-
-                <InfoRows
-                  items={[
-                    { label: 'Mốc mục tiêu', value: formatMoney(goal.target) },
-                    { label: 'Đang dành', value: formatMoney(goal.held) },
-                    { label: 'Đã chi', value: formatMoney(goal.used) },
-                    { label: 'Còn thiếu', value: formatMoney(missing) },
-                  ]}
-                />
 
                 {goal.status === 'active' && (
                   <Actions className="goal-actions-primary">
@@ -181,12 +185,25 @@ export function PlanningGoalsTab({
                     >
                       + Bổ sung tiền
                     </button>
-                    <a
-                      className="secondary"
-                      href={`#/wallets/manage?action=expense&goalId=${goal.id}`}
-                    >
-                      Chi từ mục tiêu
-                    </a>
+                    {onSpendFromGoal ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={
+                          /** Open goal expense dialog in place without switching routes. @returns No value. */ () =>
+                            onSpendFromGoal(goal.id)
+                        }
+                      >
+                        Chi từ mục tiêu
+                      </button>
+                    ) : (
+                      <a
+                        className="secondary"
+                        href={`#/wallets/manage?action=expense&goalId=${goal.id}`}
+                      >
+                        Chi từ mục tiêu
+                      </a>
+                    )}
                   </Actions>
                 )}
                 {goal.status === 'cancelled' && (

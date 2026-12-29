@@ -1,7 +1,8 @@
 /** Purpose: Render source, purpose, archived and pending wallet card grids with explicit props and callbacks. */
 import type { CSSProperties, JSX, RefObject } from 'react';
 import { apiMode } from '../../app/data/api-client';
-import { getScenarioDate } from '../../app/domain/dates';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
+import { formatDate, getScenarioDate } from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
@@ -77,6 +78,7 @@ export function WalletCardGrid({
   onConfirmSePayBalance,
   onUnlinkSource,
 }: WalletCardGridProps): JSX.Element {
+  const activeTheme = useActiveTheme();
   /** Handles source card for the current view.
    * @param source Source wallet.
    * @returns Rendered interface.
@@ -84,11 +86,7 @@ export function WalletCardGrid({
   function sourceCard(source: LedgerSource): JSX.Element {
     const balance = getLedgerSourceBalance(ledger, source.id);
     const isFocused = source.id === focusedSourceId;
-    const activeTheme =
-      typeof document !== 'undefined' &&
-      document.documentElement.dataset.theme === 'dark'
-        ? 'dark'
-        : 'light';
+
     const walletColor = displayColor(source.color, activeTheme);
     const txCount = ledger.transactions.filter(
       /** Count transactions belonging to this source wallet. @param tx Transaction row. @returns Match flag. */ (
@@ -104,6 +102,7 @@ export function WalletCardGrid({
             getScenarioDate(),
           )
         : [];
+    const change = (sparkValues.at(-1) ?? 0) - (sparkValues[0] ?? 0);
     return (
       <article
         ref={isFocused ? focusedSourceRef : undefined}
@@ -163,7 +162,7 @@ export function WalletCardGrid({
                       }
                     }
                   >
-                    Lưu trữ / Xóa ví
+                    <Icon name="archive" /> Lưu trữ / Xóa ví
                   </button>
                 </div>
               )
@@ -171,18 +170,31 @@ export function WalletCardGrid({
           </ActionPopover>
         </div>
 
-        <p className="wallet-card-balance">{formatMoney(balance)}</p>
-
-        {txCount > 0 ? (
-          <Sparkline
-            values={sparkValues}
-            color={walletColor}
-            label={`Biến động số dư ${source.name}`}
-          />
-        ) : (
-          <p className="wallet-empty-note">Chưa có giao dịch</p>
-        )}
-
+        <div className="source-balance">
+          <div>
+            <p className="wallet-card-balance">{formatMoney(balance)}</p>
+            {txCount === 0 ? (
+              <p className="wallet-empty-note">Chưa có giao dịch</p>
+            ) : (
+              sparkValues.length > 1 && (
+                <p className="wallet-delta">
+                  <span>
+                    {change > 0 ? '+' : ''}
+                    {formatMoney(change)}
+                  </span>{' '}
+                  so với {formatDate(ledger.period.start).slice(0, 5)}
+                </p>
+              )
+            )}
+          </div>
+          {sparkValues.length > 1 && (
+            <Sparkline
+              values={sparkValues}
+              color={walletColor}
+              label={`Biến động số dư ${source.name}`}
+            />
+          )}
+        </div>
         {source.balanceConfirmedAt && (
           <p className="caption">
             Xác nhận gần nhất:{' '}
@@ -303,11 +315,7 @@ export function WalletCardGrid({
         tx,
       ) => tx.purposeId === purpose.id,
     ).length;
-    const activeTheme =
-      typeof document !== 'undefined' &&
-      document.documentElement.dataset.theme === 'dark'
-        ? 'dark'
-        : 'light';
+
     const purposeColor = displayColor(purpose.color, activeTheme);
     return (
       <article
@@ -376,6 +384,7 @@ export function WalletCardGrid({
                       }
                     }
                   >
+                    <Icon name={purpose.active ? 'pause' : 'play'} />
                     {purpose.active ? 'Tạm ngưng sử dụng' : 'Kích hoạt lại'}
                   </button>
                   {!apiMode && (
@@ -391,7 +400,7 @@ export function WalletCardGrid({
                           }
                         }
                       >
-                        Lưu trữ / Xóa ví
+                        <Icon name="archive" /> Lưu trữ / Xóa ví
                       </button>
                     </>
                   )}
@@ -437,42 +446,61 @@ export function WalletCardGrid({
    */
   function archivedCard(wallet: Wallet): JSX.Element {
     const days = getWalletRestoreDaysRemaining(ledger, wallet);
+    const typeLabel =
+      'sourceType' in wallet
+        ? sourceTypeLabel(wallet.sourceType)
+        : wallet.kind === 'expense'
+          ? 'Mục đích chi'
+          : 'Mục đích thu';
     const recoverable = wallet.status === 'archived' && days > 0;
     return (
-      <article className="card phase2-wallet wallet-card-clean" key={wallet.id}>
-        <h2>
-          {wallet.status === 'deleted' || !recoverable
-            ? 'Ví đã xóa'
-            : wallet.name}
-        </h2>
-        {recoverable &&
-          ('sourceType' in wallet ? (
-            <>
-              <p className="caption">
-                {sourceTypeLabel(wallet.sourceType)}, {sourceModeLabel(wallet)}
-              </p>
-              <p className="wallet-card-balance">
-                {formatMoney(getLedgerSourceBalance(ledger, wallet.id))}
-              </p>
-            </>
-          ) : wallet.kind === 'expense' ? (
-            <p className="caption">
-              Mục đích chi, còn lại kỳ này{' '}
-              {formatMoney(getLedgerBudget(ledger, wallet.id).remaining)}
-            </p>
-          ) : (
-            <p className="caption">Mục đích thu</p>
-          ))}
-        <p className="muted">
-          {recoverable
-            ? `Còn ${days} ngày để khôi phục`
-            : 'Đã hết hạn khôi phục. Lịch sử giao dịch vẫn được giữ.'}
-        </p>
+      <article className="ledger-row wallet-inbox-row" key={wallet.id}>
+        <span
+          className="ledger-icon"
+          style={{
+            color: recoverable
+              ? displayColor(wallet.color, activeTheme)
+              : 'var(--ink-3)',
+          }}
+        >
+          <Icon name={recoverable ? walletIcon(wallet.icon) : 'archive'} />
+        </span>
+        <div className="ledger-copy">
+          <div className="ledger-title">
+            <h2>{recoverable ? wallet.name : 'Ví đã xóa'}</h2>
+            {recoverable && typeLabel !== wallet.name && (
+              <span className="phase2-badge">{typeLabel}</span>
+            )}
+          </div>
+          <p className="ledger-meta">
+            {recoverable && 'sourceType' in wallet && (
+              <span>{sourceModeLabel(wallet)}</span>
+            )}
+            <span>
+              {recoverable
+                ? `Còn ${days} ngày để khôi phục`
+                : 'Đã hết hạn khôi phục. Lịch sử giao dịch vẫn được giữ.'}
+            </span>
+          </p>
+        </div>
         {recoverable && (
-          <div className="wallet-card-footer">
+          <div className="ledger-amount">
+            {'sourceType' in wallet
+              ? formatMoney(getLedgerSourceBalance(ledger, wallet.id))
+              : wallet.kind === 'expense' && (
+                  <>
+                    {' '}
+                    <small>Còn lại kỳ này</small>
+                    {formatMoney(getLedgerBudget(ledger, wallet.id).remaining)}
+                  </>
+                )}
+          </div>
+        )}
+        {recoverable && (
+          <div className="phase2-actions">
             <button
               type="button"
-              className="secondary"
+              className="secondary compact-button"
               onClick={
                 /** Handles activation of this control. @returns No value. */ () =>
                   onTriggerLifecycle(wallet.id, 'restore')
@@ -499,38 +527,45 @@ export function WalletCardGrid({
       (item) => item.id === transaction.sourceId,
     );
     return (
-      <article
-        className="card phase2-wallet wallet-card-clean"
-        key={transaction.id}
-      >
-        <div className="wallet-card-top">
-          <div>
-            <span className="phase2-badge phase2-badge--today">
-              {transaction.type === 'income'
-                ? 'Khoản thu đồng bộ'
-                : 'Khoản chi đồng bộ'}
-            </span>
+      <article className="ledger-row wallet-inbox-row" key={transaction.id}>
+        <span
+          className="ledger-icon"
+          style={{
+            color:
+              transaction.type === 'income'
+                ? 'var(--pos)'
+                : 'var(--chart-series-expense)',
+          }}
+        >
+          <Icon name={transaction.type === 'income' ? 'income' : 'expense'} />
+        </span>
+        <div className="ledger-copy">
+          <div className="ledger-title">
             <h2>{transaction.note || 'Biến động đồng bộ'}</h2>
           </div>
-          <strong className={`transaction-money ${transaction.type}`}>
-            {transaction.type === 'income' ? '+' : '−'}
-            {formatMoney(transaction.amount)}
-          </strong>
-        </div>
-        <p className="caption">
-          {source?.name ?? 'Ví liên kết'}, {transaction.occurredAt.slice(0, 10)}
-        </p>
-        {source?.status === 'archived' && (
-          <p className="muted">
-            Ví nguồn đang lưu trữ — vào tab{' '}
-            <a href="#/wallets/archived">Lưu trữ</a> và bấm Khôi phục ví để phân
-            loại.
+          <p className="ledger-meta">
+            <span>{source?.name ?? 'Ví liên kết'}</span>
+            <span>{formatDate(transaction.occurredAt.slice(0, 10))}</span>
           </p>
-        )}
-        <div className="wallet-card-footer">
+          {source?.status === 'archived' && (
+            <p className="ledger-meta">
+              Ví nguồn đang lưu trữ.{' '}
+              <a className="subtle-link" href="#/wallets/archived">
+                Khôi phục ví để phân loại
+              </a>
+            </p>
+          )}
+        </div>
+        <strong
+          className={`ledger-amount${transaction.type === 'income' ? ' money-positive' : ''}`}
+        >
+          {transaction.type === 'income' ? '+' : '−'}
+          {formatMoney(transaction.amount)}
+        </strong>
+        <div className="phase2-actions">
           <button
             type="button"
-            className="primary"
+            className="secondary compact-button"
             disabled={source?.status !== 'active'}
             onClick={
               /** Handles activation of this control. @returns No value. */ () =>
@@ -546,7 +581,11 @@ export function WalletCardGrid({
 
   return (
     <div
-      className={`phase2-grid${section === 'pending' ? ' pending-grid' : ''}`}
+      className={
+        section === 'pending' || section === 'archived'
+          ? 'ledger-list wallet-inbox'
+          : 'phase2-grid'
+      }
     >
       {section === 'sources' &&
         (sources.length ? (
@@ -594,10 +633,7 @@ export function WalletCardGrid({
         (waiting.length ? (
           waiting.map(pendingCard)
         ) : (
-          <div className="phase2-empty">
-            Không có giao dịch chờ phân loại. Mọi biến động đồng bộ đã được xử
-            lý!
-          </div>
+          <div className="phase2-empty">Không có giao dịch chờ phân loại.</div>
         ))}
     </div>
   );

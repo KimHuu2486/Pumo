@@ -1,8 +1,12 @@
 /** Purpose: Render additive budget allocation for any active expense purpose with live before/after preview. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { formatDate } from '../../app/domain/dates';
+import { displayColor } from '../../app/domain/palette';
+import { getWalletIconName } from '../../app/domain/wallet-appearance';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
+import { Icon } from '../../components/Button';
 import { formatMoney, parseMoney } from '../../app/domain/money';
 import { getBudget, getSummary } from '../../app/domain/prototype-selectors';
 import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
@@ -14,6 +18,7 @@ import { Modal } from '../../components/Modal';
 interface FormProps {
   state: PrototypeState;
   purposeId?: string;
+  fixedTarget?: boolean;
   initialAmount?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
@@ -31,17 +36,19 @@ function previewAmount(value: string): number {
   }
 }
 
-/** Render an additive budget allocation dialog with selectable purpose wallet and impact table.
+/** Render an additive budget allocation dialog with selectable purpose wallet and live balances.
  * @returns Rendered interface.
  */
 export function AllocationDialog({
   state,
   purposeId,
+  fixedTarget = false,
   initialAmount = '',
   onClose,
   onSuccess,
 }: FormProps): JSX.Element {
   const { recordQuickAllocation: allocate } = useWorkspace();
+  const theme = useActiveTheme();
   const expensePurposes = state.purposes.filter(
     /** Filters entries for this view.
      * @param item Current item in the collection.
@@ -57,7 +64,9 @@ export function AllocationDialog({
         ) => item.id === purposeId,
       )
       ? purposeId
-      : (expensePurposes[0]?.id ?? 'purpose-food'),
+      : fixedTarget
+        ? ''
+        : (expensePurposes[0]?.id ?? ''),
   );
   const [amountText, setAmountText] = useState(initialAmount);
   const [error, setError] = useState('');
@@ -69,6 +78,14 @@ export function AllocationDialog({
   );
   const [revision] = useState(state.revision);
   const pendingRef = useRef(false);
+  const amountRef = useRef<HTMLInputElement>(null);
+  useEffect(
+    /** Focus the amount after the native dialog has entered the top layer. @returns Nothing. */
+    () => {
+      if (fixedTarget) amountRef.current?.focus({ preventScroll: true });
+    },
+    [fixedTarget],
+  );
 
   const budget = getBudget(state, selectedPurposeId);
   const purpose = state.purposes.find(
@@ -85,7 +102,7 @@ export function AllocationDialog({
    * @returns Computed text.
    */
   function validate(): string {
-    if (!selectedPurposeId) {
+    if (!selectedPurposeId || !purpose?.active || purpose.kind !== 'expense') {
       return 'Vui lòng chọn ví mục đích';
     }
     try {
@@ -119,7 +136,7 @@ export function AllocationDialog({
    * @param event Event dispatched by the current control.
    * @returns No value.
    */
-  function changePurpose(event: ChangeEvent<HTMLSelectElement>): void {
+  function changePurpose(event: ChangeEvent<HTMLInputElement>): void {
     setSelectedPurposeId(event.target.value);
     setError('');
     setFailure('');
@@ -190,85 +207,117 @@ export function AllocationDialog({
   }
 
   return (
-    <Modal title="Phân bổ ngân sách" onClose={cancel} wide>
-      <form noValidate onSubmit={submit}>
-        <p className="dialog-lead dialog-facts">
-          <span>Chưa phân bổ: {formatMoney(summary.unallocated)}</span>
+    <Modal title="Phân bổ ngân sách" onClose={cancel} wide={!fixedTarget}>
+      <form className="allocation-form" noValidate onSubmit={submit}>
+        {fixedTarget && purpose && (
+          <div className="allocation-recipient">
+            <span
+              className="wallet-icon-pill"
+              style={{ color: displayColor(purpose.color, theme) }}
+            >
+              <Icon name={getWalletIconName(purpose)} />
+            </span>
+            <strong>{purpose.name}</strong>
+          </div>
+        )}
+        <div className="allocation-available">
+          <div>
+            Chưa phân bổ<strong>{formatMoney(summary.unallocated)}</strong>
+          </div>
           <span>
             Kỳ {formatDate(state.period.start)} – {formatDate(state.period.end)}
           </span>
-        </p>
-        <div className="form-grid">
-          <Field label="Ví mục đích nhận" id="allocation-purpose">
-            <select
-              id="allocation-purpose"
-              value={selectedPurposeId}
-              onChange={changePurpose}
-            >
+        </div>
+        {!fixedTarget && (
+          <fieldset className="allocation-wallets" id="allocation-purpose">
+            <legend>Ví mục đích nhận</legend>
+            <div>
               {expensePurposes.map(
-                /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+                /** Show a selectable wallet with its current balance. @param item Expense wallet. @returns Radio tile. */ (
                   item,
                 ) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} (còn{' '}
-                    {formatMoney(getBudget(state, item.id).remaining)})
-                  </option>
+                  <label key={item.id}>
+                    <input
+                      type="radio"
+                      name="purpose"
+                      className="sr-only"
+                      value={item.id}
+                      checked={selectedPurposeId === item.id}
+                      onChange={changePurpose}
+                    />
+                    <span style={{ color: displayColor(item.color, theme) }}>
+                      <Icon name={getWalletIconName(item)} />
+                    </span>
+                    <strong>{item.name}</strong>
+                    <small>
+                      Còn {formatMoney(getBudget(state, item.id).remaining)}
+                    </small>
+                    {selectedPurposeId === item.id && <Icon name="check" />}
+                  </label>
                 ),
               )}
-            </select>
-          </Field>
-          <Field label="Số tiền bổ sung" id="allocation-amount" error={error}>
-            <div className="money-input">
-              <input
-                id="allocation-amount"
-                name="amount"
-                autoFocus
-                value={amountText}
-                onChange={changeAmount}
-                onBlur={blur}
-                inputMode="numeric"
-                placeholder="0"
-                aria-invalid={!!error}
-                aria-describedby={error ? 'allocation-amount-error' : undefined}
-              />
-              <span>₫</span>
             </div>
-          </Field>
-        </div>
-
-        <div className="allocation-preview" aria-live="polite">
-          <h3>Ảnh hưởng sau phân bổ</h3>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Khoản mục</th>
-                <th scope="col">Trước</th>
-                <th scope="col">Sau</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Hạn mức {purpose?.name}</td>
-                <td>{formatMoney(budget.limit)}</td>
-                <td>{formatMoney(budget.limit + amount)}</td>
-              </tr>
-              <tr>
-                <td>Đã dùng</td>
-                <td>{formatMoney(budget.spent)}</td>
-                <td>{formatMoney(budget.spent)}</td>
-              </tr>
-              <tr>
-                <td>Còn lại</td>
-                <td>{formatMoney(budget.remaining)}</td>
-                <td>{formatMoney(afterRemaining)}</td>
-              </tr>
-              <tr>
-                <td>Tiền chưa phân bổ</td>
-                <td>{formatMoney(summary.unallocated)}</td>
-                <td>{formatMoney(summary.unallocated - unallocatedDelta)}</td>
-              </tr>
-            </tbody>
-          </table>
+          </fieldset>
+        )}
+        <Field label="Số tiền bổ sung" id="allocation-amount" error={error}>
+          <div className="money-input--hero">
+            <input
+              id="allocation-amount"
+              ref={amountRef}
+              name="amount"
+              autoFocus
+              value={amountText}
+              onChange={changeAmount}
+              onBlur={blur}
+              inputMode="numeric"
+              placeholder="0"
+              aria-invalid={!!error}
+              aria-describedby={error ? 'allocation-amount-error' : undefined}
+            />
+            <span>₫</span>
+          </div>
+        </Field>
+        <div className="allocation-impact" aria-live="polite">
+          <p>
+            Đã chi {formatMoney(budget.spent)} trên hạn mức{' '}
+            {formatMoney(budget.limit)}
+          </p>
+          <dl>
+            <div>
+              <dt>{amount ? 'Hạn mức mới' : 'Hạn mức'}</dt>
+              <dd>{formatMoney(budget.limit + amount)}</dd>
+            </div>
+            <div>
+              <dt>Còn lại</dt>
+              <dd>
+                {unallocatedDelta !== 0 && (
+                  <>
+                    {formatMoney(budget.remaining)} <Icon name="arrow" />
+                  </>
+                )}{' '}
+                <strong>{formatMoney(afterRemaining)}</strong>
+              </dd>
+            </div>
+            <div>
+              <dt>Chưa phân bổ</dt>
+              <dd>
+                {unallocatedDelta !== 0 && (
+                  <>
+                    {formatMoney(summary.unallocated)} <Icon name="arrow" />
+                  </>
+                )}{' '}
+                <strong
+                  className={
+                    summary.unallocated < unallocatedDelta
+                      ? 'is-negative'
+                      : undefined
+                  }
+                >
+                  {formatMoney(summary.unallocated - unallocatedDelta)}
+                </strong>
+              </dd>
+            </div>
+          </dl>
           {apiMode &&
             (summary.shortfall > 0 || amount > summary.unallocated) && (
               <p className="warning">

@@ -47,7 +47,7 @@ async function measure(
   if (isDesktop) {
     await expect(page.locator('.header-quick-add')).toBeVisible();
     await expect(
-      page.locator('[data-page-header] .header-round'),
+      page.locator('[data-page-header] .page-shared-chrome .header-round'),
     ).toBeVisible();
   }
   await page.evaluate(
@@ -70,7 +70,9 @@ async function measure(
     ? await page.locator('.header-quick-add').boundingBox()
     : null;
   const bell = isDesktop
-    ? await page.locator('[data-page-header] .header-round').boundingBox()
+    ? await page
+        .locator('[data-page-header] .page-shared-chrome .header-round')
+        .boundingBox()
     : null;
   const tabsLoc = page.locator('[data-page-tabs]');
   const tabs = (await tabsLoc.count()) > 0 ? await tabsLoc.boundingBox() : null;
@@ -468,7 +470,16 @@ test.describe('phone chrome', /** Runs phone navigation checks with real phone e
           const circle = document
             .querySelector('.mobile-bottom-fab-circle')!
             .getBoundingClientRect();
+          const glyph = document
+            .querySelector('.mobile-bottom-fab-circle [data-icon="plus"] path')!
+            .getBoundingClientRect();
           return {
+            glyphOffset: Math.max(
+              Math.abs(glyph.x + glyph.width / 2 - circle.x - circle.width / 2),
+              Math.abs(
+                glyph.y + glyph.height / 2 - circle.y - circle.height / 2,
+              ),
+            ),
             columns,
             offset: Math.abs(
               circle.left + circle.width / 2 - window.innerWidth / 2,
@@ -479,6 +490,7 @@ test.describe('phone chrome', /** Runs phone navigation checks with real phone e
           };
         },
       );
+      expect(geometry.glyphOffset).toBeLessThanOrEqual(0.5);
       expect(geometry.columns).toHaveLength(5);
       expect(
         Math.max(...geometry.columns) - Math.min(...geometry.columns),
@@ -490,4 +502,26 @@ test.describe('phone chrome', /** Runs phone navigation checks with real phone e
       expect(geometry.overflow).toBeLessThanOrEqual(0);
     }
   });
+});
+test('pace views keep the same height and fit the available width', /** Check both phone and desktop when changing modes. @param args Browser fixtures. @returns Completion. */ async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await pinDemoClock(page);
+  await login(page);
+  const panel = page.getByRole('region', { name: 'Nhịp chi tiêu' });
+  const initial = await panel.boundingBox();
+  await panel.getByRole('button', { name: 'Đã chi', exact: true }).click();
+  await expect(panel.locator('.pace-spent')).toBeVisible();
+  expect(
+    Math.abs((await panel.boundingBox())!.height - initial!.height),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await panel.evaluate(
+      /** Check overflow of monetary labels. @param element Panel. @returns Excess pixels. */ (
+        element,
+      ) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
+  await expect(page.getByText(/Mốc hôm nay/)).toHaveCount(0);
 });

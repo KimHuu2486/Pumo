@@ -75,6 +75,50 @@ function routeGroupingAndTransitions(): void {
   expect(shouldSkipViewTransition('/overview', '/login')).toBe(true);
   expect(shouldSkipViewTransition('/overview', '/mod/users')).toBe(true);
   expect(shouldSkipViewTransition('/overview', '/wallets/sources')).toBe(false);
+  expect(
+    shouldSkipViewTransition(
+      '/notifications',
+      '/recurring',
+      new URLSearchParams({ occurrenceId: '1' }),
+    ),
+  ).toBe(true);
+  expect(shouldSkipViewTransition('/notifications', '/wallets/pending')).toBe(
+    true,
+  );
+  expect(
+    shouldSkipViewTransition(
+      '/overview',
+      '/recurring',
+      new URLSearchParams({ occurrenceId: '1' }),
+    ),
+  ).toBe(true);
+  expect(shouldSkipViewTransition('/overview', '/recurring')).toBe(false);
+  expect(
+    shouldSkipViewTransition(
+      '/pumi',
+      '/budgets',
+      new URLSearchParams({ action: 'allocate' }),
+    ),
+  ).toBe(true);
+  const transaction = new URLSearchParams({ transactionId: 'tx-1' });
+  expect(
+    shouldSkipViewTransition(
+      '/goals',
+      '/wallets/manage',
+      new URLSearchParams({ action: 'expense', goalId: 'g-1' }),
+    ),
+  ).toBe(true);
+  for (const path of ['/wallets/manage', '/wallets/pending']) {
+    expect(shouldSkipViewTransition('/overview', path, transaction)).toBe(true);
+    expect(shouldSkipViewTransition('/overview', path)).toBe(false);
+  }
+  expect(
+    shouldSkipViewTransition(
+      '/overview',
+      '/wallets/manage',
+      new URLSearchParams({ sourceId: 'source-1' }),
+    ),
+  ).toBe(false);
   expect(shouldSkipViewTransition('/wallets/sources', '/budgets')).toBe(false);
   expect(shouldSkipViewTransition('/budgets', '/reports')).toBe(false);
 }

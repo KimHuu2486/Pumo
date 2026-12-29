@@ -115,18 +115,27 @@ export function getLedgerBudget(
     status,
   };
 }
+/** Check whether a source contributes to assets, including any reconciliation hold.
+ * @param source Ledger source wallet.
+ * @returns Whether its balance belongs in the asset breakdown.
+ */
+export function countsTowardsAssets(
+  source: LedgerState['sources'][number],
+): boolean {
+  return (
+    source.active &&
+    source.status === 'active' &&
+    (!source.excludeBalanceUntil ||
+      Date.parse(source.excludeBalanceUntil) <= Date.parse(businessNow()))
+  );
+}
 /** Derive finance totals without hidden per-screen copies. @param state Ledger. @returns Assets, reservations, available money and deficit. */
 export function getLedgerSummary(state: LedgerState) {
   let assets = 0;
   let budgetRemaining = 0;
   let goalHeld = state.legacyReservedGoalAmount;
   for (const source of state.sources)
-    if (
-      source.active &&
-      source.status === 'active' &&
-      (!source.excludeBalanceUntil ||
-        Date.parse(source.excludeBalanceUntil) <= Date.parse(businessNow()))
-    )
+    if (countsTowardsAssets(source))
       assets += getLedgerSourceBalance(state, source.id);
   for (const purpose of state.purposes)
     if (purpose.kind === 'expense')

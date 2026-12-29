@@ -18,6 +18,8 @@ export interface PumiChatPanelProps {
   dispatchFinance: (command: FinanceCommand) => Promise<void>;
   dispatchRecurring: (command: RecurringCommand) => Promise<void>;
   prefill?: string;
+  initialMode?: 'text' | 'receipt' | 'capture';
+  modeRequestSeq?: number;
   focusTarget?: 'input' | 'send';
   onOpenBudget?: (suggestion: {
     purposeId: string;
@@ -43,6 +45,8 @@ export function PumiChatPanel({
   dispatchFinance,
   dispatchRecurring,
   prefill,
+  initialMode = 'text',
+  modeRequestSeq,
   focusTarget = 'input',
   onOpenBudget,
   onOpenManual,
@@ -163,6 +167,8 @@ export function PumiChatPanel({
         ledger={ledger}
         dispatchFinance={dispatchFinance}
         dispatchRecurring={dispatchRecurring}
+        initialMode={initialMode}
+        modeRequestSeq={modeRequestSeq}
         prefill={prefill}
         onOpenBudget={onOpenBudget}
         onOpenManual={onOpenManual}

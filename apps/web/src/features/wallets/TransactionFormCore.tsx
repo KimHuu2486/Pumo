@@ -271,7 +271,7 @@ export function TransactionFormCore({
       ? getBudget(state, targetPurposeId)
       : null;
   const selectedGoal =
-    !isDialog && activeKind === 'expense' && targetGoalId && ledger
+    activeKind === 'expense' && targetGoalId && ledger
       ? ledger.goals.find(
           /** Match selected savings goal. @param g Savings goal. @returns Match flag. */ (
             g,
@@ -843,39 +843,43 @@ export function TransactionFormCore({
           )}
         </div>
       ) : (
-        <>
-          <div className="expense-preview expense-preview--inline transaction-balance-preview">
-            <div>
-              <span>Số dư hiện tại</span>
-              <strong>{formatMoney(balance)}</strong>
-            </div>
-            <div>
-              <span>Số dư dự kiến</span>
-              <strong>
-                {draft.kind === '' ? '—' : formatMoney(nextBalance)}
-              </strong>
-            </div>
+        <div className="expense-preview expense-preview--inline transaction-balance-preview">
+          <div>
+            <span>Số dư hiện tại</span>
+            <strong>{formatMoney(balance)}</strong>
           </div>
-          {selectedGoal && ledgerSummary && (
-            <div className="expense-preview" aria-live="polite">
-              <p>
-                {selectedGoal.name}: đang dành {formatMoney(selectedGoal.held)}{' '}
-                → {formatMoney(Math.max(selectedGoal.held - amount, 0))}; đã
-                dùng {formatMoney(selectedGoal.used)} →{' '}
-                {formatMoney(selectedGoal.used + amount)}.
-              </p>
-              {extraGoalSpend > 0 && (
-                <p className="warning">
-                  Vượt tiền đang dành {formatMoney(extraGoalSpend)}; phần vượt
-                  lấy từ tiền chưa phân bổ.{' '}
-                  {extraGoalSpend > ledgerSummary.unallocated
-                    ? `Sau ghi sẽ thiếu bảo đảm ${formatMoney(ledgerSummary.shortfall + extraGoalSpend - ledgerSummary.unallocated)}; cần kiểm tra lại kế hoạch.`
-                    : `Chưa phân bổ dự kiến còn ${formatMoney(ledgerSummary.unallocated - extraGoalSpend)}.`}
-                </p>
-              )}
+          <div>
+            <span>Số dư dự kiến</span>
+            <strong>
+              {draft.kind === '' ? '—' : formatMoney(nextBalance)}
+            </strong>
+          </div>
+        </div>
+      )}
+
+      {selectedGoal && ledgerSummary && amount > 0 && (
+        <div className="expense-preview goal-spend-preview" aria-live="polite">
+          <strong>{selectedGoal.name}</strong>
+          <dl>
+            <div>
+              <dt>Còn trong quỹ</dt>
+              <dd>{formatMoney(Math.max(selectedGoal.held - amount, 0))}</dd>
             </div>
+            <div>
+              <dt>Tổng đã chi</dt>
+              <dd>{formatMoney(selectedGoal.used + amount)}</dd>
+            </div>
+          </dl>
+          {extraGoalSpend > 0 && (
+            <p className="warning">
+              Vượt tiền đang dành {formatMoney(extraGoalSpend)}; phần vượt lấy
+              từ tiền chưa phân bổ.{' '}
+              {extraGoalSpend > ledgerSummary.unallocated
+                ? `Sau ghi sẽ thiếu bảo đảm ${formatMoney(ledgerSummary.shortfall + extraGoalSpend - ledgerSummary.unallocated)}; cần kiểm tra lại kế hoạch.`
+                : `Chưa phân bổ dự kiến còn ${formatMoney(ledgerSummary.unallocated - extraGoalSpend)}.`}
+            </p>
           )}
-        </>
+        </div>
       )}
 
       <TransactionFormFooter

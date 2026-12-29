@@ -31,8 +31,13 @@ async function pngBuffer(
 /** Open the avatar dialog from the account menu. @param page Signed-in browser page. @returns Dialog locator. */
 async function openFromMenu(page: Page) {
   await page.locator('.account-button').click();
-  await page
+  const menu = page.locator('.account-popover');
+  await expect(menu.getByText('Đổi ảnh đại diện', { exact: true })).toHaveCount(
+    0,
+  );
+  await menu
     .getByRole('button', { name: 'Đổi ảnh đại diện', exact: true })
+    .locator('.avatar')
     .click();
   const dialog = page.getByRole('dialog', { name: 'Ảnh đại diện' });
   await expect(dialog).toBeVisible();

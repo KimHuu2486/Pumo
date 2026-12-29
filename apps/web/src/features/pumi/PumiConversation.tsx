@@ -26,6 +26,7 @@ import type { LedgerState } from '../../app/models/index';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import {
+  getLedgerPumiStreak,
   prepareReceiptDraft,
   prepareTextDraft,
   type PumiDraftInput,
@@ -61,6 +62,7 @@ export interface PumiConversationProps {
   dispatchFinance: (command: FinanceCommand) => Promise<void>;
   dispatchRecurring: (command: RecurringCommand) => Promise<void>;
   initialMode?: 'text' | 'receipt' | 'capture';
+  modeRequestSeq?: number;
   prefill?: string;
   onOpenBudget?: (suggestion: {
     purposeId: string;
@@ -82,6 +84,7 @@ export function PumiConversation({
   dispatchFinance,
   dispatchRecurring,
   initialMode = 'text',
+  modeRequestSeq,
   prefill,
   onOpenBudget,
   onOpenManual,
@@ -107,6 +110,14 @@ export function PumiConversation({
   const [uploadPromptVisible, setUploadPromptVisible] = useState(
     initialMode === 'receipt',
   );
+  const [prevModeRequestSeq, setPrevModeRequestSeq] = useState(modeRequestSeq);
+  if (modeRequestSeq !== prevModeRequestSeq) {
+    setPrevModeRequestSeq(modeRequestSeq);
+    if (modeRequestSeq && modeRequestSeq > 0) {
+      setMode(initialMode);
+      setUploadPromptVisible(initialMode === 'receipt');
+    }
+  }
   const [pendingCameraStream, setPendingCameraStream] = useState<
     Promise<MediaStream> | undefined
   >(undefined);
@@ -646,9 +657,11 @@ export function PumiConversation({
       {apiMode && (
         <PumiInsightStrip token={token} lastConfirmedId={lastConfirmedId} />
       )}
-      {apiMode && (
-        <PumiStreak token={token} revision={ledger.transactions.length} />
-      )}
+      <PumiStreak
+        token={token}
+        revision={ledger.transactions.length}
+        localStreak={apiMode ? undefined : getLedgerPumiStreak(ledger, today)}
+      />
       <div
         className={`pumi-thread${variant === 'panel' ? ' pumi-thread--panel' : ''}`}
         ref={thread}

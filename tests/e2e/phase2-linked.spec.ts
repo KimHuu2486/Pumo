@@ -51,16 +51,16 @@ async function linkedPairs({ page }: { page: Page }): Promise<void> {
     .selectOption('income');
   await sync(page, 'Ngân hàng B');
   await page.goto('./#/wallets/pending');
-  await expect(page.locator('.phase2-wallet')).toHaveCount(2);
+  await expect(page.locator('.wallet-inbox-row')).toHaveCount(2);
   await page
-    .locator('.phase2-wallet')
+    .locator('.wallet-inbox-row')
     .first()
     .getByRole('button', { name: 'Phân loại ngay' })
     .click();
   await page.getByRole('button', { name: 'Để sau', exact: true }).click();
-  await expect(page.locator('.phase2-wallet')).toHaveCount(2);
+  await expect(page.locator('.wallet-inbox-row')).toHaveCount(2);
   await page
-    .locator('.phase2-wallet')
+    .locator('.wallet-inbox-row')
     .first()
     .getByRole('button', { name: 'Phân loại ngay' })
     .click();
@@ -220,18 +220,26 @@ async function goalEntry({ page }: { page: Page }): Promise<void> {
   const before = await readOwnerLedger(page);
   const goal = before.goals.at(-1)!;
   await card
-    .getByRole('link', { name: 'Chi từ mục tiêu', exact: true })
+    .getByRole('button', { name: 'Chi từ mục tiêu', exact: true })
     .click();
+  await expect(page).toHaveURL(/#\/goals/);
   await expect(
-    page.getByLabel('Mục đích hoặc mục tiêu (tùy chọn)', {
+    page.getByLabel('Mục đích chi (tùy chọn)', {
       exact: true,
     }),
   ).toHaveValue(`goal:${goal.id}`);
+  await expect(page.locator('.goal-spend-preview')).toHaveCount(0);
   await page.getByLabel('Số tiền', { exact: true }).fill('25000');
+  await expect(page.locator('.goal-spend-preview dd').first()).toContainText(
+    '75.000',
+  );
+  await expect(page.locator('.goal-spend-preview dd').last()).toContainText(
+    '25.000',
+  );
   await page
-    .getByRole('button', { name: 'Lưu giao dịch', exact: true })
+    .getByRole('button', { name: 'Lưu khoản chi', exact: true })
     .click();
-  await confirmPreview(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const after = await readOwnerLedger(page);
   expect(after.goals.at(-1)).toMatchObject({ held: 75000, used: 25000 });
   expect(after.transactions.at(-1)).toMatchObject({

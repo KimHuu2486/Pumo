@@ -757,6 +757,24 @@ export function WalletManager({
           state={ledger}
           query={query ?? new URLSearchParams()}
           onDeleteTransfer={previewTransferDeletion}
+          onEditTransaction={
+            /** Open transaction editor directly from History without switching tabs. @param tx Transaction to edit. @returns No value. */ (
+              tx,
+            ) => {
+              setError('');
+              setNotice('');
+              setDialog({ kind: 'transaction', transaction: tx });
+            }
+          }
+          onClassifyTransaction={
+            /** Open classification dialog directly from History without switching tabs. @param tx Pending transaction. @returns No value. */ (
+              tx,
+            ) => {
+              setError('');
+              setNotice('');
+              setDialog({ kind: 'classify', transaction: tx });
+            }
+          }
         />
       ) : (
         <WalletCardGrid
@@ -802,7 +820,7 @@ export function WalletManager({
                 : dialogTitle(currentDialog!)
           }
           onClose={close}
-          wide={!review && currentDialog?.kind === 'link'}
+          wide={apiMode && !review && currentDialog?.kind === 'link'}
         >
           <div hidden={Boolean(review)}>
             {currentDialog?.kind === 'source' && (
@@ -896,13 +914,22 @@ export function WalletManager({
                     ledger,
                     selectedTransaction,
                   ) && (
-                    <a
+                    <button
+                      type="button"
                       className="primary"
-                      href="#/wallets/pending"
-                      onClick={close}
+                      onClick={
+                        /** Open classification dialog in place without switching tabs. @returns No value. */ () => {
+                          setError('');
+                          setNotice('');
+                          setDialog({
+                            kind: 'classify',
+                            transaction: selectedTransaction,
+                          });
+                        }
+                      }
                     >
-                      Mở hàng chờ phân loại
-                    </a>
+                      Phân loại giao dịch
+                    </button>
                   )}
                 </div>
               ))}

@@ -171,21 +171,61 @@ button.wallet-icon-pill:active {
   color: var(--ink);
 }
 
+.phase2-wallet:has(.source-balance) {
+  container-type: inline-size;
+}
+.source-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 68px;
+}
+.source-balance > div {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.source-balance .wallet-card-balance {
+  font-size: clamp(23px, 6.2cqi, 32px);
+  line-height: 1.22;
+  letter-spacing: -0.035em;
+}
 .wallet-sparkline {
   display: block;
-  width: 100%;
-  height: 44px;
-  overflow: visible;
+  width: clamp(100px, 39%, 210px);
+  height: auto;
+  aspect-ratio: 196 / 68;
 }
-
+.wallet-delta,
 .wallet-empty-note {
-  margin: 0;
-  padding: 12px 0;
+  margin: 5px 0 0;
   color: var(--ink-3);
   font-size: 13px;
-  line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
-
+.wallet-delta span {
+  color: var(--ink-2);
+  font-weight: 550;
+}
+.wallet-inbox .ledger-amount {
+  font-weight: 600;
+}
+.wallet-inbox .ledger-amount small {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-weight: 450;
+}
+@container (max-width:310px) {
+  .wallet-delta,
+  .wallet-empty-note {
+    font-size: 12px;
+  }
+  .wallet-sparkline {
+    width: 35%;
+  }
+}
 .wallet-card-footer {
   display: flex;
   flex-wrap: wrap;
@@ -531,4 +571,78 @@ button.wallet-icon-pill:active {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.bank-link-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.bank-link-fields .field {
+  margin: 0;
+  min-width: 0;
+}
+.bank-link-fields .caption {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.bank-link-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px;
+  gap: 12px 20px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.bank-link-target {
+  flex: 1 1 150px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.bank-link-target > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  background: var(--surface);
+  color: var(--brand);
+  border-radius: var(--radius-control);
+}
+.bank-link-summary small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.bank-link-balance {
+  text-align: right;
+}
+.bank-link-balance strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
+}
+.bank-link-summary p {
+  flex-basis: 100%;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+@media (max-width: 500px) {
+  .bank-link-balance {
+    flex-basis: 100%;
+    text-align: left;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
 }

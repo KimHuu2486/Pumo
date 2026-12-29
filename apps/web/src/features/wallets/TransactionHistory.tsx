@@ -34,6 +34,8 @@ interface HistoryProps {
   state: PrototypeState;
   query: URLSearchParams;
   onDeleteTransfer?: (transferId: string) => void;
+  onEditTransaction?: (transaction: LedgerTransaction) => void;
+  onClassifyTransaction?: (transaction: LedgerTransaction) => void;
 }
 
 const TYPE_OPTIONS = [
@@ -50,6 +52,8 @@ export function TransactionHistory({
   state,
   query,
   onDeleteTransfer,
+  onEditTransaction,
+  onClassifyTransaction,
 }: HistoryProps): JSX.Element {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailId, setDetailId] = useState('');
@@ -432,6 +436,26 @@ export function TransactionHistory({
           onClose={closeDetail}
           onDeleteTransfer={
             onDeleteTransfer ? previewTransferDeletion : undefined
+          }
+          onEdit={
+            onEditTransaction
+              ? /** Close details and open the in-place transaction editor. @param tx Transaction to edit. @returns No value. */ (
+                  tx,
+                ) => {
+                  setDetailId('');
+                  onEditTransaction(tx);
+                }
+              : undefined
+          }
+          onClassify={
+            onClassifyTransaction
+              ? /** Close details and open the in-place classification dialog. @param tx Pending transaction. @returns No value. */ (
+                  tx,
+                ) => {
+                  setDetailId('');
+                  onClassifyTransaction(tx);
+                }
+              : undefined
           }
         />
       )}

@@ -78,6 +78,23 @@
   flex-wrap: wrap;
 }
 
+.popover-action-item {
+  gap: 10px;
+  min-height: 42px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.popover-action-item .icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--ink-2);
+}
+.popover-action-item:hover .icon,
+.popover-action-danger .icon {
+  color: inherit;
+}
+
 .budget-bar {
   position: relative;
   height: 8px;
@@ -222,22 +239,6 @@
 .pumo-toast-close .icon {
   width: 15px;
   height: 15px;
-}
-
-.settings-launcher-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.settings-side-group {
-  display: inline-flex;
-  gap: 8px;
 }
 
 @media (max-width: 900px) {
@@ -633,6 +634,77 @@ select {
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 16px 16px;
+}
+
+/* Keep native keyboard, type-ahead and form semantics in the top-layer picker. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select:not([multiple], [size]),
+  select:not([multiple], [size])::picker(select) {
+    appearance: base-select;
+  }
+  select:not([multiple], [size]) {
+    cursor: pointer;
+    align-items: center;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  select::picker-icon {
+    display: none;
+  }
+  select:open {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
+    outline: none;
+  }
+  select::picker(select) {
+    margin-block: 6px;
+    max-height: min(340px, 46dvh);
+    max-width: calc(100vw - 24px);
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-float);
+    overscroll-behavior: contain;
+  }
+  select:not([multiple], [size]) option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: max(var(--control-h), 40px);
+    padding: 9px 12px;
+    border-radius: 9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font: inherit;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--brand-text);
+    font-weight: 650;
+  }
+  select option:checked {
+    color: var(--brand-text);
+    background: var(--brand-soft);
+    font-weight: 600;
+  }
+  select option:not(:checked):is(:hover, :focus-visible) {
+    background: var(--surface-2);
+  }
+  select option:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  select option:disabled {
+    color: var(--ink-3);
+    cursor: not-allowed;
+  }
 }
 
 /* File inputs outside hidden/sr-only pickers render as clean pill-button + filename controls. */

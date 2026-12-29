@@ -1,23 +1,28 @@
-/** Purpose: Present persisted notification facts, email preferences and mark-read actions. */
-import { useContext, useEffect, useState, type JSX } from 'react';
-import {
-  fetchNotificationPreferences,
-  updateNotificationPreference,
-} from '../../app/adapters/http/notifications-api';
+/** Purpose: Present persisted notifications and mark-read actions. */
+import { useContext, useState, type JSX } from 'react';
+
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { RecurringCommand } from '../../app/domain/phase2-recurring';
 import type { LedgerState } from '../../app/models/index';
 import { WorkspaceContext } from '../../app/workspace-context';
+import { Icon } from '../../components/Button';
+import { formatDate, getScenarioDate } from '../../app/domain/dates';
 import { PageHeader } from '../../components/FeatureUI';
-import { SvgIcon } from '../../components/icons';
 
+const noticeIcons = {
+  budget: 'bars',
+  due: 'calendar',
+  'sync-error': 'bank',
+  security: 'shield',
+  unclassified: 'layers',
+} as const;
 interface Props {
   ledger: LedgerState;
   dispatch: (command: RecurringCommand) => Promise<void>;
   onNavigate?: (route: string) => void;
 }
 
-/** Render notification feed and email settings without side-effecting financial balances.
+/** Render notification feed without side-effecting financial balances.
  * @returns Rendered interface.
  */
 export function NotificationsPage({
@@ -25,103 +30,35 @@ export function NotificationsPage({
   dispatch,
   onNavigate,
 }: Props): JSX.Element {
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const workspace = useContext(WorkspaceContext);
   const token = workspace?.token ?? '';
   const clearSession = workspace?.clearSession;
-  const [preferences, setPreferences] = useState<
-    { kind: string; emailEnabled: boolean }[]
-  >([]);
-  const [saving, setSaving] = useState('');
-
-  useEffect(
-    /** Synchronizes this view with external state. @returns Cleanup callback when needed. */ () => {
-      if (!apiMode || !token) return;
-      let active = true;
-      void fetchNotificationPreferences(token)
-        .then(
-          /** Handles the resolved result. @param items Items to process in order. @returns Value for the next step. */ (
-            items,
-          ) => {
-            if (active) setPreferences(items);
-          },
-        )
-        .catch(
-          /** Handles a rejected asynchronous operation. @param failure Error raised by the operation. @returns Recovery result, if any. */ (
-            failure: unknown,
-          ) => {
-            if (failure instanceof ApiError && failure.status === 401) {
-              void clearSession?.(token);
-            } else if (active) {
-              setError(
-                failure instanceof Error
-                  ? failure.message
-                  : 'Chưa tải được cài đặt email.',
-              );
-            }
-          },
-        );
-      return /** Runs the callback for the current operation. @returns No value. */ () => {
-        active = false;
-      };
-    },
-    [token, clearSession],
-  );
-
-  /** Sets email.
-   * @param kind Kind of operation or record.
-   * @param enabled Enabled used by this operation.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function setEmail(kind: string, enabled: boolean): Promise<void> {
-    setSaving(kind);
-    setError('');
-    try {
-      await updateNotificationPreference(token, kind, enabled);
-      setPreferences(
-        /** Runs the callback for the current operation. @param items Items to process in order. @returns Result of the operation. */ (
-          items,
-        ) =>
-          items.map(
-            /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
-              item,
-            ) =>
-              item.kind === kind ? { ...item, emailEnabled: enabled } : item,
-          ),
-      );
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession?.(token);
-        return;
-      }
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : 'Chưa lưu được cài đặt email.',
-      );
-    } finally {
-      setSaving('');
-    }
-  }
-
   /** Handles run for the current view.
    * @param command Requested operation.
    * @returns Promise that settles when the operation finishes.
    */
-  async function run(command: RecurringCommand): Promise<void> {
+  async function run(command: RecurringCommand): Promise<boolean> {
+    setSaving(true);
     setError('');
     try {
       await dispatch(command);
+      return true;
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         await clearSession?.(token);
-        return;
+        return false;
       }
       setError(
         caught instanceof Error
           ? caught.message
           : 'Chưa lưu được trạng thái đọc',
       );
+      return false;
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -131,148 +68,181 @@ export function NotificationsPage({
     ) => !item.read,
   ).length;
 
+  const notices = apiMode
+    ? ledger.notifications
+    : [...ledger.notifications].reverse();
+  const visible = onlyUnread
+    ? notices.filter(
+        /** Keep unread notifications only. @param item Feed entry. @returns Visibility. */ (
+          item,
+        ) => !item.read,
+      )
+    : notices;
+  const today = getScenarioDate();
   return (
-    <section className="phase2-page">
-      <PageHeader
-        title="Thông báo"
-        actions={
-          unreadCount > 0 ? (
-            <>
-              <span className="phase2-badge">{unreadCount} chưa đọc</span>
-              <button
-                type="button"
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    void run({ type: 'markAllNotificationsRead' })
-                }
-              >
-                Đánh dấu tất cả đã đọc
-              </button>
-            </>
-          ) : undefined
-        }
-      />
-
+    <section className="phase2-page notice-page">
+      <PageHeader title="Thông báo" />
       {error && (
         <p role="alert" className="error-banner">
           {error}
         </p>
       )}
-
-      {apiMode && (
-        <details className="phase2-card history-disclosure">
-          <summary>
-            <strong>Cài đặt nhận thêm thông báo qua Email</strong>
-            <SvgIcon name="down" className="disclosure-chevron" />
-          </summary>
-          <div className="history-disclosure-body">
-            <p className="caption">Nhận thêm qua email</p>
-            <div className="email-pref-grid">
-              {preferences.map(
-                /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
-                  item,
-                ) => (
-                  <label className="phase2-email-preference" key={item.kind}>
-                    <input
-                      type="checkbox"
-                      checked={item.emailEnabled}
-                      disabled={!!saving}
-                      onChange={
-                        /** Updates the form using the new field value. @param event Event dispatched by the current control. @returns No value. */ (
-                          event,
-                        ) => {
-                          void setEmail(item.kind, event.target.checked);
-                        }
-                      }
-                    />
-                    <span>{notificationLabels[item.kind] ?? item.kind}</span>
-                  </label>
-                ),
-              )}
-            </div>
-          </div>
-        </details>
+      <div className="notice-tools">
+        <div
+          className="overview-switch"
+          role="group"
+          aria-label="Lọc thông báo"
+        >
+          <button
+            type="button"
+            aria-pressed={!onlyUnread}
+            onClick={
+              /** Show the entire inbox. @returns Nothing. */ () =>
+                setOnlyUnread(false)
+            }
+          >
+            Tất cả
+          </button>
+          <button
+            type="button"
+            aria-pressed={onlyUnread}
+            onClick={
+              /** Show unread entries. @returns Nothing. */ () =>
+                setOnlyUnread(true)
+            }
+          >
+            Chưa đọc{unreadCount > 0 && <span>{unreadCount}</span>}
+          </button>
+        </div>
+        <div className="notice-commands">
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              className="notice-command"
+              disabled={saving}
+              aria-label="Đánh dấu tất cả đã đọc"
+              title="Đánh dấu tất cả đã đọc"
+              onClick={
+                /** Mark the complete feed as read. @returns Nothing. */ () =>
+                  void run({ type: 'markAllNotificationsRead' })
+              }
+            >
+              <Icon name="check" />
+              <span>Đánh dấu đã đọc</span>
+            </button>
+          )}
+          <a
+            className="notice-command"
+            aria-label="Cài đặt thông báo qua email"
+            title="Cài đặt thông báo qua email"
+            href="#/settings"
+          >
+            <Icon name="sliders" />
+            <span>Cài đặt email</span>
+          </a>
+        </div>
+      </div>
+      {!visible.length && (
+        <div className="phase2-empty" role="status">
+          {onlyUnread
+            ? 'Không còn thông báo chưa đọc.'
+            : 'Hộp thư thông báo của bạn đang trống.'}
+        </div>
       )}
-
-      <div className="phase2-list">
-        {ledger.notifications.length === 0 && (
-          <div className="phase2-empty">
-            Hộp thư thông báo của bạn đang trống.
-          </div>
-        )}
-        {(apiMode
-          ? ledger.notifications
-          : [...ledger.notifications].reverse()
-        ).map(
-          /** Transforms one element for the caller. @param item Current item in the collection. @returns Transformed element. */ (
+      <div className="notice-feed">
+        {visible.map(
+          /** Render one entry in the existing feed order. @param item Persisted notice. @param index Position in the filter. @returns Accessible notification row. */ (
             item,
+            index,
           ) => (
             <article
-              className={`phase2-card notification-row ${item.read ? '' : 'is-unread'}`}
+              className={`notification-row ${item.read ? '' : 'is-unread'}`}
               key={item.id}
             >
-              <div className="notification-body">
-                <div className="notification-meta">
-                  <span
-                    className={`phase2-badge ${item.read ? 'phase2-badge--closed' : ''}`}
-                  >
-                    {item.read ? 'Đã đọc' : 'Mới'}
-                  </span>
-                  {!item.conditionActive && (
-                    <span className="phase2-badge phase2-badge--closed">
-                      Đã xử lý
-                    </span>
-                  )}
-                  <small className="caption">
-                    {item.createdOn.split('-').reverse().join('/')}
-                  </small>
+              {visible[index - 1]?.createdOn !== item.createdOn && (
+                <time className="notice-date" dateTime={item.createdOn}>
+                  {today === item.createdOn
+                    ? 'Hôm nay'
+                    : formatDate(item.createdOn)}
+                </time>
+              )}
+              <div className="notice-line">
+                <span className={`ledger-icon notice-${item.type}`}>
+                  <Icon name={noticeIcons[item.type]} />
+                </span>
+                <div className="notice-copy">
+                  <h2>
+                    <span>{item.title}</span>
+                    {item.read ? (
+                      <span className="sr-only">Đã đọc</span>
+                    ) : (
+                      <span className="notice-new">Mới</span>
+                    )}
+                    {!item.conditionActive && (
+                      <span className="phase2-badge">Đã xử lý</span>
+                    )}
+                  </h2>
+                  <p>{item.message}</p>
                 </div>
-                <h2>{item.title}</h2>
-                <p className="muted">{item.message}</p>
-              </div>
-              <div className="notification-actions">
-                {onNavigate && (
-                  <button
-                    type="button"
-                    className="secondary compact-button"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () =>
-                        onNavigate(
-                          item.type === 'due'
-                            ? `/recurring?occurrenceId=${encodeURIComponent(item.referenceId ?? '')}`
-                            : item.type === 'security'
-                              ? '/account'
-                              : item.type === 'unclassified'
-                                ? '/wallets/pending'
-                                : item.type === 'budget'
-                                  ? item.targetType === 'budget-period' ||
-                                    (!item.targetType &&
-                                      item.referenceId === ledger.period.id)
-                                    ? '/budgets'
-                                    : `/budgets?purposeId=${encodeURIComponent(item.referenceId ?? '')}`
-                                  : `/wallets/manage?sourceId=${encodeURIComponent(item.referenceId ?? '')}`,
-                        )
-                    }
-                  >
-                    Mở chi tiết
-                  </button>
-                )}
-                {!item.read && (
-                  <button
-                    type="button"
-                    className="subtle-button"
-                    onClick={
-                      /** Handles activation of this control. @returns No value. */ () =>
-                        void run({
-                          type: 'markNotificationRead',
-                          notificationId: item.id,
-                        })
-                    }
-                  >
-                    Đã đọc
-                  </button>
-                )}
+                <div className="notification-actions">
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      className="notice-open"
+                      disabled={saving}
+                      aria-label="Mở chi tiết"
+                      onClick={
+                        /** Persist the read state before opening a target that can modify the ledger. @returns Completion. */ async () => {
+                          const origin = window.location.hash;
+                          if (
+                            !item.read &&
+                            !(await run({
+                              type: 'markNotificationRead',
+                              notificationId: item.id,
+                            }))
+                          )
+                            return;
+                          if (window.location.hash !== origin) return;
+                          onNavigate(
+                            item.type === 'due'
+                              ? `/recurring?occurrenceId=${encodeURIComponent(item.referenceId ?? '')}`
+                              : item.type === 'security'
+                                ? '/account'
+                                : item.type === 'unclassified'
+                                  ? '/wallets/pending'
+                                  : item.type === 'budget'
+                                    ? item.targetType === 'budget-period' ||
+                                      (!item.targetType &&
+                                        item.referenceId === ledger.period.id)
+                                      ? '/budgets'
+                                      : `/budgets?purposeId=${encodeURIComponent(item.referenceId ?? '')}`
+                                    : `/wallets/manage?sourceId=${encodeURIComponent(item.referenceId ?? '')}`,
+                          );
+                        }
+                      }
+                    >
+                      <Icon name="down" />
+                    </button>
+                  )}
+                  {!item.read && (
+                    <button
+                      type="button"
+                      className="notice-mark"
+                      disabled={saving}
+                      aria-label="Đã đọc"
+                      title="Đánh dấu đã đọc"
+                      onClick={
+                        /** Handles activation of this control. @returns No value. */ () =>
+                          void run({
+                            type: 'markNotificationRead',
+                            notificationId: item.id,
+                          })
+                      }
+                    >
+                      <Icon name="check" />
+                    </button>
+                  )}
+                </div>
               </div>
             </article>
           ),
@@ -281,19 +251,3 @@ export function NotificationsPage({
     </section>
   );
 }
-
-const notificationLabels: Record<string, string> = {
-  upcoming: 'Lịch sắp đến hạn',
-  due: 'Lịch đến hạn hôm nay',
-  overdue: 'Lịch quá hạn',
-  'budget-near': 'Ngân sách từ 80% đến dưới 100%',
-  'budget-exceeded': 'Ngân sách đạt 100% hoặc vượt',
-  'forecast-overspend': 'Dự báo có khả năng vượt ngân sách',
-  'runway-low': 'Dự báo tiền trong ví mục đích hết sớm',
-  'allocation-shortfall': 'Phân bổ đầu kỳ thiếu tiền',
-  'funds-shortfall': 'Số dư không bảo đảm tiền đã dành',
-  'sync-error': 'Đồng bộ ngân hàng cần xử lý',
-  unclassified: 'Tổng hợp giao dịch chờ phân loại mỗi ngày',
-  'password-changed': 'Đổi hoặc đặt lại mật khẩu',
-  'new-device': 'Đăng nhập từ trình duyệt mới',
-};

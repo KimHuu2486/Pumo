@@ -1,6 +1,9 @@
 /** Purpose: Show saved transaction details and expose deletion for an eligible manual transfer pair. */
 import type { JSX } from 'react';
-import type { FinancialSnapshot as PrototypeState } from '../../app/models/index';
+import type {
+  LedgerTransaction,
+  FinancialSnapshot as PrototypeState,
+} from '../../app/models/index';
 import { formatMoney } from '../../app/domain/money';
 import {
   DELETED_GOAL_LABEL,
@@ -20,6 +23,8 @@ interface DetailProps {
   transaction: PrototypeState['transactions'][number];
   onClose: () => void;
   onDeleteTransfer?: ((transferId: string) => void) | undefined;
+  onEdit?: ((transaction: LedgerTransaction) => void) | undefined;
+  onClassify?: ((transaction: LedgerTransaction) => void) | undefined;
 }
 /** Render the saved record and applicable actions. @param props Snapshot, transaction and action callbacks. @returns Transaction details dialog. */
 export function TransactionDetails({
@@ -27,6 +32,8 @@ export function TransactionDetails({
   transaction,
   onClose,
   onDeleteTransfer,
+  onEdit,
+  onClassify,
 }: DetailProps): JSX.Element {
   const source = state.sources.find(
     /** Match source identity. @param item Source. @returns Whether matched. */ (
@@ -148,19 +155,43 @@ export function TransactionDetails({
         </p>
       )}
       <div className="dialog-actions">
-        {mutable && (
-          <a
-            className="secondary"
-            href={`#/wallets/manage?transactionId=${transaction.id}`}
-          >
-            Sửa hoặc xóa
-          </a>
-        )}
-        {isActionablePendingTransaction(state, transaction) && (
-          <a className="secondary" href="#/wallets/pending">
-            Phân loại giao dịch
-          </a>
-        )}
+        {mutable &&
+          (onEdit ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Open transaction editor in place without switching routes. @returns No value. */ () =>
+                  onEdit(transaction as LedgerTransaction)
+              }
+            >
+              Sửa hoặc xóa
+            </button>
+          ) : (
+            <a
+              className="secondary"
+              href={`#/wallets/manage?transactionId=${transaction.id}`}
+            >
+              Sửa hoặc xóa
+            </a>
+          ))}
+        {isActionablePendingTransaction(state, transaction) &&
+          (onClassify ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={
+                /** Open classification dialog in place without switching routes. @returns No value. */ () =>
+                  onClassify(transaction as LedgerTransaction)
+              }
+            >
+              Phân loại giao dịch
+            </button>
+          ) : (
+            <a className="secondary" href="#/wallets/pending">
+              Phân loại giao dịch
+            </a>
+          ))}
         {deletableTransferId && onDeleteTransfer && (
           <button
             type="button"

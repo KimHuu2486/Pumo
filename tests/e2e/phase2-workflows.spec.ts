@@ -114,8 +114,8 @@ async function goals({ page }: { page: Page }): Promise<void> {
   await expect(
     page
       .getByRole('progressbar', { name: 'Tiến độ Quỹ dự phòng', exact: true })
-      .locator('i'),
-  ).toHaveCSS('background-color', 'rgb(0, 88, 59)');
+      .locator('.progress-ring-fg'),
+  ).toHaveCSS('stroke', 'rgb(0, 88, 59)');
   await page
     .getByRole('button', { name: '+ Tạo mục tiêu', exact: true })
     .click();

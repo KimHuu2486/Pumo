@@ -1,17 +1,77 @@
 /* Purpose: Style the redesigned Overview page, hero metrics, proportional allocation strip, budget panel, recent transactions and Pumi card. */
 
-.overview-page {
-  display: grid;
-  gap: var(--gap-section);
+.page-frame .overview-page {
+  gap: 16px;
+}
+.overview-page [data-page-header] {
+  margin-bottom: 8px;
+}
+.overview-page .header-round.overview-theme {
+  background: var(--surface-2);
+  color: var(--brand-text);
+}
+.overview-page .header-round.overview-theme:hover {
+  background: var(--brand-soft);
+}
+.overview-theme .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.overview-page dialog.dialog:has(.overview-ranges) {
+  width: min(480px, calc(100vw - 32px));
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+}
+.overview-page .dialog:has(.overview-ranges) .dialog-heading {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding: 22px 24px 0;
+}
+.overview-page .dialog:has(.overview-ranges) h2 {
+  font-size: 20px;
+}
+.overview-page dialog.dialog:has(.overview-ranges) .dialog-body {
+  padding: 16px 24px;
+}
+.overview-ranges .dialog-lead {
+  margin-bottom: 4px;
+}
+.overview-ranges button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 54px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 450;
+}
+.overview-ranges [data-icon='down'] {
+  transform: rotate(-90deg);
+}
+.overview-ranges .overview-custom-range {
+  min-height: 44px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.overview-ranges button:enabled:is(:hover, :focus-visible) {
+  color: var(--brand-text);
 }
 
 .overview-hero {
-  margin-bottom: 8px;
+  margin-bottom: 1px;
   min-width: 0;
 }
 
 .overview-hero-top {
-  margin-bottom: var(--gap-section);
+  margin-bottom: 16px;
 }
 
 .cur {
@@ -34,18 +94,28 @@
   gap: 10px;
 }
 
-.alloc-brackets,
+/* Use identical tracks so the brackets include the gaps between reserved wallets. */
+.alloc-brackets:not(.alloc-brackets--split),
 .alloc-strip {
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--alloc-tracks);
   gap: 3px;
+  transition: grid-template-columns 700ms var(--ease-out);
+}
+.alloc-bracket:only-child {
+  grid-column: 1 / -1;
+}
+.alloc-bracket:first-child:not(:only-child) {
+  grid-column: 1 / -2;
 }
 
 .alloc-labels {
   position: relative;
-  min-height: 46px;
+  min-height: 42px;
 }
 
 .alloc-brackets--split {
+  display: flex;
   justify-content: space-between;
   gap: 16px;
   border-bottom: 1px solid var(--line-strong);
@@ -64,7 +134,6 @@
 }
 
 .alloc-bracket {
-  flex-basis: 0;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -74,7 +143,6 @@
   padding: 0 2px 8px;
   border-bottom: 1px solid var(--line-strong);
   position: relative;
-  transition: flex-grow 700ms var(--ease-out);
 }
 
 .alloc-bracket::before,
@@ -128,12 +196,10 @@
 }
 
 .alloc-seg {
-  flex-basis: 0;
   min-width: 6px;
   border-radius: var(--radius-chip);
   background: var(--c);
   transition:
-    flex-grow 700ms var(--ease-out),
     opacity 200ms var(--ease-out),
     transform 200ms var(--ease-out);
   cursor: default;
@@ -398,10 +464,10 @@
 }
 
 .overview-budget-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
   min-width: 0;
 }
 
@@ -422,10 +488,11 @@
 }
 
 .overview-budget-top > span {
-  color: var(--ink-3);
-  font-size: 13px;
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .overview-budget-note {
@@ -468,8 +535,14 @@
   grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
+  width: calc(100% + 16px);
   padding: 9px 8px;
   margin: 0 -8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
   border-radius: var(--radius-control);
   text-decoration: none;
   color: var(--ink);
@@ -563,7 +636,7 @@
 
 .overview-todo-list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
   padding: 10px 0;
@@ -583,21 +656,27 @@
   font-weight: 550;
   color: var(--ink);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.overview-todo-list .ledger-icon {
+  width: 36px;
+  height: 36px;
+  grid-column: 1;
+  grid-row: 1 / span 3;
 }
 
 .overview-todo-list small {
-  grid-column: 1;
+  grid-column: 2;
+  overflow-wrap: anywhere;
   color: var(--ink-3);
   font-size: 12px;
   line-height: 16px;
 }
 
 .overview-todo-amount {
-  grid-row: 1 / span 2;
-  grid-column: 2;
+  grid-row: 1 / span 3;
+  grid-column: 3;
   text-align: right;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -610,6 +689,7 @@
 }
 
 .overview-todo-chip {
+  grid-column: 2;
   justify-self: start;
 }
 
@@ -647,6 +727,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   font-size: 13px;
 }
 
@@ -715,7 +800,6 @@
 }
 
 @media (max-width: 900px) {
-  .alloc-brackets,
   .alloc-labels,
   .alloc-overflow-list {
     display: none;
@@ -725,7 +809,7 @@
     height: 40px;
   }
 
-  .alloc-list {
+  .alloc.expanded .alloc-list {
     display: grid;
     gap: 2px;
   }
@@ -1039,4 +1123,337 @@
 .alloc-empty p {
   margin: 0;
   color: var(--ink-2);
+}
+/* The wallet selector and the chart use the same compact switch. */
+.overview-switch,
+.alloc-tools,
+.alloc-tune,
+.overview-switch button,
+.alloc-expand {
+  display: flex;
+  align-items: center;
+}
+.overview-switch {
+  border-radius: 11px;
+  padding: 3px;
+  gap: 1px;
+  background: var(--surface-2);
+  width: fit-content;
+  flex: none;
+}
+.overview-switch button,
+.alloc-tune,
+.alloc-expand {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink-2);
+  padding: 7px 13px;
+  border-radius: 8px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 18px;
+  transition:
+    color 0.18s,
+    background-color 0.18s,
+    box-shadow 0.18s;
+}
+.overview-switch button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--brand-text);
+  box-shadow: 0 1px 4px rgb(8 46 27 / 0.1);
+  font-weight: 640;
+}
+.overview-switch button:hover,
+.alloc-tune:hover {
+  color: var(--brand-text);
+}
+.overview-switch .icon,
+.alloc-tools .icon,
+.alloc-foot .icon {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.alloc-tools {
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+.alloc-tune {
+  padding-inline: 4px;
+}
+.alloc-expand,
+.overview-short-date,
+.alloc-short-label {
+  display: none;
+}
+.alloc-foot p {
+  font-size: 13px;
+}
+.source-zero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.alloc-bracket strong .cur {
+  font-size: 0.72em;
+}
+.alloc-lab > span {
+  font-size: 13px;
+}
+.alloc-lab strong {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.alloc-parts-tip {
+  position: absolute;
+  top: 55%;
+  right: 0;
+  z-index: 3;
+  pointer-events: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.overview-hero .money-hero-value {
+  letter-spacing: -0.052em;
+  font-weight: 675;
+  --hero-size: clamp(42px, 4.2vw, 65px);
+}
+.overview-hero .money-hero-value .cur {
+  font-size: 0.53em;
+}
+.overview-hero .kpi-value:has(.kpi-sign--pos) :is(.kpi-digits, .cur) {
+  color: var(--pos);
+}
+.overview-panel {
+  border-radius: 18px;
+  padding: 20px 24px;
+}
+.overview-panel-head h2,
+.overview-pumi-head h2,
+.pace h2 {
+  font-size: 17px;
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+  font-weight: 650;
+}
+.overview-budget-top .overview-tx-icon,
+.overview-budget-top .budget-ratio {
+  grid-row: 1 / span 2;
+}
+.overview-budget-top .budget-ratio {
+  grid-column: 3;
+  font-weight: 630;
+}
+.overview-budget-name {
+  grid-column: 2;
+  grid-row: 1;
+  overflow-wrap: anywhere;
+}
+.overview-budget-name .chip {
+  font-size: 11px;
+}
+.overview-budget-list {
+  gap: 23px;
+}
+.overview-budget-row {
+  gap: 10px;
+}
+.overview-panel-head .subtle-link {
+  flex: none;
+}
+@media (min-width: 1100px) {
+  .page-frame .overview-page .overview-grid {
+    grid-template-columns: minmax(0, 1.68fr) minmax(340px, 1fr);
+    gap: 18px;
+  }
+  .overview-hero .figure-row-kpis {
+    gap: 12px clamp(25px, 3.4vw, 62px);
+  }
+  .overview-hero .kpi-value,
+  .overview-hero .kpi-digits {
+    font-size: clamp(18px, 1.5vw, 23px);
+    letter-spacing: -0.035em;
+  }
+}
+@media (min-width: 901px) and (max-width: 1099px) {
+  .page-frame .overview-page .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .page-frame .overview-page {
+    gap: 12px;
+    position: relative;
+  }
+  .overview-hero-top {
+    row-gap: 9px;
+  }
+  .overview-hero .figure-row-kpis {
+    row-gap: 0;
+  }
+  .alloc .alloc-bracket .alloc-wide-label {
+    display: none;
+  }
+  .alloc .alloc-bracket .alloc-short-label {
+    display: block;
+    line-height: 16px;
+  }
+  .alloc-bracket strong {
+    line-height: 16px;
+  }
+  .overview-switch button,
+  .alloc-tune,
+  .alloc-expand,
+  .pace-try {
+    min-height: 35px;
+  }
+  .alloc-foot-actions .compact-button {
+    min-height: 36px;
+  }
+  .alloc-tools {
+    margin-bottom: 2px;
+  }
+  .overview-page [data-page-header] {
+    margin-bottom: 0;
+  }
+  .overview-page .page-actions-mobile {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+  }
+  .overview-page .page-actions-mobile .overview-theme {
+    width: 44px;
+  }
+  .overview-page .range-pill-button {
+    min-height: 44px;
+    font-size: 12px;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .overview-short-date {
+    display: inline;
+  }
+  .overview-full-date,
+  .overview-page .range-pill-button > .icon:first-child {
+    display: none;
+  }
+  .overview-hero-top {
+    margin-bottom: 10px;
+  }
+  .overview-hero .money-hero-value {
+    --hero-size: clamp(36px, 11vw, 48px);
+  }
+  .alloc {
+    gap: 6px;
+  }
+  .alloc-expand {
+    display: inline-flex;
+    color: var(--brand-text);
+    padding-inline: 0;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .alloc-tools .overview-switch button {
+    padding: 6px 9px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .alloc-tune,
+  .alloc-tools .subtle-link {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .alloc-brackets {
+    justify-content: space-between;
+  }
+  .alloc-bracket,
+  .alloc-brackets--split .alloc-bracket {
+    flex: 1 1 0;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 2px 5px;
+    overflow: visible;
+  }
+  .alloc-brackets--split {
+    padding-bottom: 0;
+  }
+  .alloc-bracket:last-child:not(:only-child) {
+    align-items: flex-end;
+  }
+  .alloc-bracket > span {
+    font-size: 11px;
+    white-space: normal;
+  }
+  .alloc-bracket strong span {
+    font-size: 13px;
+    color: var(--ink);
+  }
+  .alloc-list li {
+    grid-template-columns: 12px minmax(0, 1fr) minmax(0, auto);
+  }
+  .alloc-list strong,
+  .alloc-list span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .alloc-foot {
+    gap: 4px 8px;
+  }
+  .alloc-foot-status:has(.alloc-foot-shortfall, .alloc-hidden-chip) {
+    order: 3;
+    width: 100%;
+  }
+  .alloc-foot-status:not(:has(.alloc-foot-shortfall, .alloc-hidden-chip)) {
+    display: none;
+  }
+  .alloc-foot-actions .compact-button {
+    font-size: 12px;
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  .overview-panel {
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .overview-panel-head h2,
+  .overview-pumi-head h2,
+  .pace h2 {
+    font-size: 16px;
+  }
+  .overview-grid {
+    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 365px) {
+  .alloc-tools .icon,
+  .alloc-foot-actions .icon {
+    display: none;
+  }
+  .alloc-tools .overview-switch button {
+    padding-inline: 7px;
+  }
+  .overview-page .range-pill-button {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  .overview-page .range-pill-button > .icon {
+    display: none;
+  }
+  .overview-panel {
+    padding: 13px;
+  }
 }

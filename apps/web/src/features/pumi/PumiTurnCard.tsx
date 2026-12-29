@@ -1,6 +1,7 @@
 /** Purpose: Render a single user-and-assistant Pumi conversation turn with draft, comparison, facts, and clarify actions. */
 import type { JSX } from 'react';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
+import { formatDate } from '../../app/domain/dates';
 import type { LedgerState } from '../../app/models/index';
 import pumiMascot from '../../assets/pumi-card.png';
 import { PumiComparison } from './PumiComparison';
@@ -165,17 +166,19 @@ export function PumiTurnCard({
           ) : turn.status === 'failed' ? (
             <>
               <p role="alert">{turn.error}</p>
-              <button
-                className="button-secondary"
-                disabled={busy}
-                onClick={
-                  /** Retry the same usage identity. @returns Nothing. */ () => {
-                    onRetry(turn);
+              <div className="pumi-bubble-actions">
+                <button
+                  className="button-secondary"
+                  disabled={busy}
+                  onClick={
+                    /** Retry the same usage identity. @returns Nothing. */ () => {
+                      onRetry(turn);
+                    }
                   }
-                }
-              >
-                Thử lại yêu cầu
-              </button>
+                >
+                  Thử lại yêu cầu
+                </button>
+              </div>
             </>
           ) : (
             turn.result && (
@@ -185,15 +188,39 @@ export function PumiTurnCard({
                   <div
                     className={`pumi-draft${turn.status === 'cancelled' ? ' pumi-draft--cancelled' : ''}`}
                   >
-                    <h2>Giao dịch nháp</h2>
-                    <p>
-                      {!turn.result.draft.type
-                        ? 'Chưa xác định loại Thu/Chi, '
-                        : ''}
-                      {turn.result.draft.amount > 0
-                        ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
-                        : 'Chưa xác định số tiền'}
-                      , {turn.result.draft.note}, {turn.result.draft.date}
+                    <div className="pumi-draft-head">
+                      <h2>Giao dịch nháp</h2>
+                      <p role="status">
+                        {turn.status === 'cancelled' ? (
+                          <span className="phase2-badge phase2-badge--closed">
+                            Đã hủy
+                          </span>
+                        ) : turn.status === 'saved' ? (
+                          'Đã ghi giao dịch'
+                        ) : isExpired ? (
+                          'Hết hạn (quá 24 giờ)'
+                        ) : (
+                          'Chưa ghi vào sổ'
+                        )}
+                      </p>
+                    </div>
+                    <div className="pumi-draft-summary">
+                      <strong className="pumi-draft-amount">
+                        {turn.result.draft.amount > 0
+                          ? `${turn.result.draft.amount.toLocaleString('vi-VN')} ₫`
+                          : 'Chưa xác định số tiền'}
+                      </strong>
+                      <span className="pumi-draft-kind">
+                        {turn.result.draft.type === 'recordExpense'
+                          ? 'Khoản chi'
+                          : turn.result.draft.type === 'recordIncome'
+                            ? 'Khoản thu'
+                            : 'Chưa xác định loại Thu/Chi'}
+                      </span>
+                    </div>
+                    <p className="pumi-draft-meta">
+                      {turn.result.draft.note} ·{' '}
+                      {formatDate(turn.result.draft.date)}
                     </p>
                     {turn.status !== 'cancelled' &&
                       (
@@ -241,46 +268,31 @@ export function PumiTurnCard({
                         ),
                       )}
                     {turn.error && <p role="alert">{turn.error}</p>}
-                    {turn.status === 'cancelled' ? (
-                      <p role="status">
-                        <span className="phase2-badge phase2-badge--closed">
-                          Đã hủy
-                        </span>
-                      </p>
-                    ) : (
-                      <>
-                        <p role="status">
-                          {turn.status === 'saved'
-                            ? 'Đã ghi giao dịch'
-                            : isExpired
-                              ? 'Nháp hóa đơn đã hết hạn (quá 24 giờ)'
-                              : 'Chưa ghi vào sổ'}
-                        </p>
-                        <div className="phase2-actions">
-                          <button
-                            className="button-primary"
-                            disabled={
-                              turn.status !== 'ready' || busy || isExpired
-                            }
-                            onClick={
-                              /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
-                                onEditDraft(turn.id)
-                            }
-                          >
-                            Kiểm tra và xác nhận
-                          </button>
-                          <button
-                            className="button-secondary"
-                            disabled={turn.status !== 'ready' || busy}
-                            onClick={
-                              /** Discard only this draft. @returns Nothing. */ () =>
-                                onCancelDraft(turn)
-                            }
-                          >
-                            Hủy nháp
-                          </button>
-                        </div>
-                      </>
+                    {turn.status !== 'cancelled' && (
+                      <div className="phase2-actions">
+                        <button
+                          className="button-primary"
+                          disabled={
+                            turn.status !== 'ready' || busy || isExpired
+                          }
+                          onClick={
+                            /** Require shared validation and explicit confirmation. @returns Nothing. */ () =>
+                              onEditDraft(turn.id)
+                          }
+                        >
+                          Kiểm tra và xác nhận
+                        </button>
+                        <button
+                          className="button-secondary"
+                          disabled={turn.status !== 'ready' || busy}
+                          onClick={
+                            /** Discard only this draft. @returns Nothing. */ () =>
+                              onCancelDraft(turn)
+                          }
+                        >
+                          Hủy nháp
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}
@@ -353,16 +365,18 @@ export function PumiTurnCard({
                   />
                 )}
                 {budgetDraft && !editing && (
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    onClick={
-                      /** Opens the amounts for editing. @returns Nothing. */ () =>
-                        onBudgetEdit?.(turn, budgetDraft.amounts)
-                    }
-                  >
-                    Sửa ngân sách tại đây
-                  </button>
+                  <div className="pumi-bubble-actions">
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      onClick={
+                        /** Opens the amounts for editing. @returns Nothing. */ () =>
+                          onBudgetEdit?.(turn, budgetDraft.amounts)
+                      }
+                    >
+                      Sửa ngân sách tại đây
+                    </button>
+                  </div>
                 )}
                 {turn.result.kind === 'answer' &&
                   (!turn.result.visual ||
@@ -377,20 +391,22 @@ export function PumiTurnCard({
                   turn.result.canAllocate &&
                   turn.result.allocation &&
                   onOpenBudget && (
-                    <button
-                      className="button-primary"
-                      onClick={
-                        /** Open existing editable allocation flow. @returns Nothing. */ () => {
-                          if (
-                            turn.result?.kind === 'answer' &&
-                            turn.result.allocation
-                          )
-                            onOpenBudget(turn.result.allocation);
+                    <div className="pumi-bubble-actions">
+                      <button
+                        className="button-primary"
+                        onClick={
+                          /** Open existing editable allocation flow. @returns Nothing. */ () => {
+                            if (
+                              turn.result?.kind === 'answer' &&
+                              turn.result.allocation
+                            )
+                              onOpenBudget(turn.result.allocation);
+                          }
                         }
-                      }
-                    >
-                      Mở Phân bổ để kiểm tra
-                    </button>
+                      >
+                        Mở Phân bổ để kiểm tra
+                      </button>
+                    </div>
                   )}
                 {turn.result.kind === 'clarify' && (
                   <>
@@ -432,12 +448,14 @@ export function PumiTurnCard({
                           turn.result.candidatePurposes?.length ||
                           turn.result.candidateGoals?.length,
                         )) && (
-                        <button
-                          className="button-secondary"
-                          onClick={onOpenManual}
-                        >
-                          Nhập giao dịch thủ công
-                        </button>
+                        <div className="pumi-bubble-actions">
+                          <button
+                            className="button-secondary"
+                            onClick={onOpenManual}
+                          >
+                            Nhập giao dịch thủ công
+                          </button>
+                        </div>
                       )}
                   </>
                 )}

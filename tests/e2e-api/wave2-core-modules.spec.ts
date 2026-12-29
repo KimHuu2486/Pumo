@@ -388,7 +388,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     });
     await expect(openBudgetButton).toBeVisible();
     await openBudgetButton.click();
-    await expect(page).toHaveURL(/#\/budgets\?/);
+    await expect(page).toHaveURL(/#\/pumi/);
     await expect(page.getByRole('dialog')).toBeVisible();
 
     // Shared 15/15 daily quota enforcement via seeded pumi-limit scenario
@@ -532,7 +532,9 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       .fill('Gợi ý ngân sách tháng 11/2025 cho Ăn uống');
     await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await expect(
-      page.getByText(/2025-11-01.*2025-11-30/).first(),
+      page
+        .getByText(/01\/11\/2025.*30\/11\/2025|2025-11-01.*2025-11-30/)
+        .first(),
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Mở Phân bổ để kiểm tra' }),
@@ -587,6 +589,8 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       await expect(turn.locator('dd')).toContainText([
         'Tất cả ví',
         '10/11/2026 – 10/11/2026',
+      ]);
+      await expect(turn.locator('.pumi-fact-kpi strong')).toContainText([
         '500.000 ₫',
         '200.000 ₫',
       ]);
@@ -681,7 +685,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     );
 
     const marketCard = page
-      .locator('article.phase2-card')
+      .locator('article.recurring-row')
       .filter({ hasText: 'Đi siêu thị định kỳ' });
     await marketCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
     const dialog = page.getByRole('dialog');
@@ -734,7 +738,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     await page.reload();
 
     const goalCard = page
-      .locator('article.phase2-card')
+      .locator('article.recurring-row')
       .filter({ hasText: 'Góp quỹ dự phòng' });
     await goalCard.getByRole('button', { name: 'Xử lý kỳ' }).click();
     const goalDialog = page.getByRole('dialog');

@@ -269,8 +269,10 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
     await page.reload();
 
     // TC-090: Filter by Quá hạn / Đến hạn hôm nay / Trong 7 ngày tới
-    const filterSelect = page.getByLabel('Trạng thái hạn:');
-    await filterSelect.selectOption('overdue');
+    const dueFilters = page.getByRole('group', { name: 'Trạng thái hạn' });
+    await dueFilters
+      .getByRole('button', { name: 'Quá hạn', exact: true })
+      .click();
     await expect(
       page
         .locator('article.recurring-row')
@@ -282,7 +284,9 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
         .filter({ hasText: 'Đóng quỹ dự phòng tháng' }),
     ).toHaveCount(0);
 
-    await filterSelect.selectOption('today');
+    await dueFilters
+      .getByRole('button', { name: 'Hôm nay', exact: true })
+      .click();
     await expect(
       page
         .locator('article.recurring-row')
@@ -294,7 +298,9 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
         .filter({ hasText: 'Phí gửi xe tháng' }),
     ).toHaveCount(0);
 
-    await filterSelect.selectOption('upcoming');
+    await dueFilters
+      .getByRole('button', { name: '7 ngày tới', exact: true })
+      .click();
     await expect(
       page
         .locator('article.recurring-row')
@@ -331,7 +337,9 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
     await expect(dialog).toHaveCount(0);
 
     // TC-093 & TC-101: Confirm "Phí gửi xe tháng" using existing manual expense ("Bữa trưa văn phòng" 120.000 ₫), then edit manual tx to 140.000 ₫ and verify history reflects 140.000 ₫
-    await filterSelect.selectOption('all');
+    await dueFilters
+      .getByRole('button', { name: 'Tất cả', exact: true })
+      .click();
     const parkingCard = page
       .locator('article.recurring-row')
       .filter({ hasText: 'Phí gửi xe tháng' });
@@ -781,47 +789,24 @@ test.describe('Epic 4 — API Mode Recurring Schedules, Occurrences & Notificati
       }
     ).sourceWallets;
 
-    // TC-104: Verify all 13 email preference toggles render and persist across reload
+    // TC-104: Verify all 13 categories in Settings and persist changes via the API.
     await page
-      .locator('summary')
-      .filter({ hasText: 'Cài đặt nhận thêm thông báo qua Email' })
+      .getByRole('link', { name: 'Cài đặt thông báo qua email' })
       .click();
-    const prefCheckboxes = page.locator(
-      '.phase2-email-preference input[type="checkbox"]',
-    );
-    await expect(prefCheckboxes).toHaveCount(13);
-
-    const duePref = page
-      .locator('label.phase2-email-preference')
-      .filter({ hasText: 'Lịch đến hạn hôm nay' })
-      .locator('input[type="checkbox"]');
-    const overduePref = page
-      .locator('label.phase2-email-preference')
-      .filter({ hasText: 'Lịch quá hạn' })
-      .locator('input[type="checkbox"]');
+    const panel = page.getByRole('region', { name: 'Thông báo qua email' });
+    await expect(panel.getByRole('checkbox')).toHaveCount(13);
+    const duePref = panel.getByRole('checkbox', {
+      name: 'Lịch đến hạn hôm nay',
+    });
+    const overduePref = panel.getByRole('checkbox', { name: 'Lịch quá hạn' });
     await duePref.click();
     await expect(duePref).toBeChecked();
     await overduePref.click();
     await expect(overduePref).toBeChecked();
-
     await page.reload();
-    await page
-      .locator('summary')
-      .filter({ hasText: 'Cài đặt nhận thêm thông báo qua Email' })
-      .click();
-    await expect(
-      page
-        .locator('label.phase2-email-preference')
-        .filter({ hasText: 'Lịch đến hạn hôm nay' })
-        .locator('input[type="checkbox"]'),
-    ).toBeChecked();
-    await expect(
-      page
-        .locator('label.phase2-email-preference')
-        .filter({ hasText: 'Lịch quá hạn' })
-        .locator('input[type="checkbox"]'),
-    ).toBeChecked();
-
+    await expect(duePref).toBeChecked();
+    await expect(overduePref).toBeChecked();
+    await panel.getByRole('link', { name: 'Hộp thư thông báo' }).click();
     // TC-103: Mark single notification read, then mark all notifications read -> balances remain untouched
     const firstUnread = page
       .locator('article.notification-row.is-unread')

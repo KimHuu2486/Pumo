@@ -131,7 +131,7 @@ describe('AllocationDialog', /** Groups budget allocation preview regression tes
     );
 
     const rows = Array.from(
-      container.querySelectorAll('.allocation-preview tbody tr'),
+      container.querySelectorAll('.allocation-impact dl > div'),
     );
     const remainingRow = rows.find(
       /** Matches the remaining budget row. @param row Table row element. @returns Match flag. */ (
@@ -141,7 +141,7 @@ describe('AllocationDialog', /** Groups budget allocation preview regression tes
     const unallocatedRow = rows.find(
       /** Matches the unallocated balance row. @param row Table row element. @returns Match flag. */ (
         row,
-      ) => row.textContent?.includes('Tiền chưa phân bổ'),
+      ) => row.textContent?.includes('Chưa phân bổ'),
     );
 
     expect(remainingRow?.textContent).toContain(formatMoney(2_750_000));

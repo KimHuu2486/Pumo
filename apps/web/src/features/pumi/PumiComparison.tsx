@@ -2,11 +2,13 @@
 import { useId, useState, type JSX } from 'react';
 import { comparePumiAssistant } from '../../app/adapters/http/pumi-api';
 import { ApiError, apiMode } from '../../app/data/api-client';
+import { formatDate } from '../../app/domain/dates';
 import type { LedgerState } from '../../app/models/index';
 import { Field } from '../../components/FormField';
 import type { PumiComparisonState } from './pumi-chat-context';
 import { PumiVisual } from './PumiVisual';
 import {
+  buildLocalCompareFacts,
   comparePumi,
   formatCompareFromPayload,
   type PumiResult,
@@ -135,6 +137,13 @@ export function PumiComparison({
     }
 
     try {
+      const facts = buildLocalCompareFacts(
+        ledger,
+        first,
+        second,
+        comparisonPurpose || undefined,
+        comparisonSource || undefined,
+      );
       onChange({
         executedKey: currentKey,
         comparison: comparePumi(
@@ -144,6 +153,8 @@ export function PumiComparison({
           comparisonPurpose || undefined,
           comparisonSource || undefined,
         ),
+        compareFacts: facts,
+        scopeLabel: facts.scopeLabel,
         error: '',
       });
     } catch (caught) {
@@ -318,48 +329,97 @@ export function PumiComparison({
           {comparison && <p>{comparison}</p>}
           {state.visual && <PumiVisual visual={state.visual} ledger={ledger} />}
           {state.compareFacts && (
-            <dl className="pumi-facts" aria-label="Dữ kiện so sánh">
-              <dt>Phạm vi</dt>
-              <dd>{state.compareFacts.scopeLabel}</dd>
-              <dt>
-                Kỳ đầu ({state.compareFacts.firstFrom} →{' '}
-                {state.compareFacts.firstTo})
-              </dt>
-              <dd>
-                {state.compareFacts.firstExpenseVnd.toLocaleString('vi-VN')} ₫
-              </dd>
-              <dt>
-                Kỳ sau ({state.compareFacts.secondFrom} →{' '}
-                {state.compareFacts.secondTo})
-              </dt>
-              <dd>
-                {state.compareFacts.secondExpenseVnd.toLocaleString('vi-VN')} ₫
-              </dd>
-              <dt>Chênh lệch</dt>
-              <dd>
-                {state.compareFacts.differenceVnd > 0
-                  ? `Tăng +${state.compareFacts.differenceVnd.toLocaleString('vi-VN')} ₫`
-                  : state.compareFacts.differenceVnd < 0
-                    ? `Giảm ${state.compareFacts.differenceVnd.toLocaleString('vi-VN')} ₫`
-                    : 'Không đổi 0 ₫'}
-                {!state.compareFacts.baseIsZero &&
-                state.compareFacts.changePercent !== null &&
-                state.compareFacts.changePercent !== undefined
-                  ? ` (${state.compareFacts.changePercent > 0 ? '+' : ''}${state.compareFacts.changePercent.toFixed(1)}%)`
-                  : state.compareFacts.baseIsZero
-                    ? ' (Kỳ gốc bằng 0, không tính %)'
-                    : ''}
-              </dd>
-              {state.compareFacts.hasIncompleteData && (
-                <>
-                  <dt>Trạng thái dữ liệu</dt>
-                  <dd>
-                    {state.compareFacts.incompleteReason ??
-                      'Chưa đầy đủ (ví đang chờ đối soát)'}
-                  </dd>
-                </>
+            <section className="pumi-fact-card" aria-label="Dữ kiện so sánh">
+              <div className="pumi-fact-kpis pumi-fact-kpis--triple">
+                <div className="pumi-fact-kpi">
+                  <span>
+                    Kỳ đầu (
+                    {formatDate(state.compareFacts.firstFrom).slice(0, 5)} –{' '}
+                    {formatDate(state.compareFacts.firstTo).slice(0, 5)})
+                  </span>
+                  <strong>
+                    {state.compareFacts.firstExpenseVnd.toLocaleString('vi-VN')}{' '}
+                    ₫
+                  </strong>
+                </div>
+                <div className="pumi-fact-kpi">
+                  <span>
+                    Kỳ sau (
+                    {formatDate(state.compareFacts.secondFrom).slice(0, 5)} –{' '}
+                    {formatDate(state.compareFacts.secondTo).slice(0, 5)})
+                  </span>
+                  <strong>
+                    {state.compareFacts.secondExpenseVnd.toLocaleString(
+                      'vi-VN',
+                    )}{' '}
+                    ₫
+                  </strong>
+                </div>
+                <div
+                  className="pumi-fact-kpi"
+                  data-tone={
+                    state.compareFacts.differenceVnd > 0
+                      ? 'over'
+                      : state.compareFacts.differenceVnd < 0
+                        ? 'income'
+                        : 'muted'
+                  }
+                >
+                  <span>Chênh lệch</span>
+                  <strong>
+                    {state.compareFacts.differenceVnd > 0 ? '+' : ''}
+                    {state.compareFacts.differenceVnd.toLocaleString('vi-VN')} ₫
+                  </strong>
+                  <small>
+                    {!state.compareFacts.baseIsZero &&
+                    state.compareFacts.changePercent !== null &&
+                    state.compareFacts.changePercent !== undefined
+                      ? `${state.compareFacts.changePercent > 0 ? '+' : ''}${state.compareFacts.changePercent.toFixed(1)}%`
+                      : state.compareFacts.baseIsZero
+                        ? 'Kỳ gốc bằng 0'
+                        : 'Không đổi'}
+                  </small>
+                </div>
+              </div>
+              {state.compareFacts.contributions.length > 0 && (
+                <ul className="pumi-fact-deltas">
+                  {state.compareFacts.contributions.slice(0, 3).map(
+                    /** Renders one category delta row. @param item Contribution DTO. @returns List item. */ (
+                      item,
+                    ) => (
+                      <li key={item.groupKey}>
+                        <span>{item.name}</span>
+                        <strong
+                          data-tone={
+                            item.deltaVnd > 0
+                              ? 'over'
+                              : item.deltaVnd < 0
+                                ? 'income'
+                                : undefined
+                          }
+                        >
+                          {item.deltaVnd > 0 ? '+' : ''}
+                          {item.deltaVnd.toLocaleString('vi-VN')} ₫
+                        </strong>
+                      </li>
+                    ),
+                  )}
+                </ul>
               )}
-            </dl>
+              <dl className="pumi-facts">
+                <dt>Phạm vi</dt>
+                <dd>{state.compareFacts.scopeLabel}</dd>
+                {state.compareFacts.hasIncompleteData && (
+                  <>
+                    <dt>Trạng thái dữ liệu</dt>
+                    <dd>
+                      {state.compareFacts.incompleteReason ??
+                        'Chưa đầy đủ (ví đang chờ đối soát)'}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </section>
           )}
         </>
       )}

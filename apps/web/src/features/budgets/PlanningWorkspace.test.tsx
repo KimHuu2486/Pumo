@@ -82,7 +82,7 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     const setup = [...host.querySelectorAll('button')].find(
       /** Finds plan configuration. @param button Candidate button. @returns Whether its label matches. */ (
         button,
-      ) => button.textContent?.includes('Thiết lập kế hoạch tự động'),
+      ) => button.textContent?.includes('Kế hoạch tự động'),
     )!;
     act(
       /** Opens plan configuration. @returns No value. */ () => setup.click(),
@@ -542,7 +542,7 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
     const edit = [...host.querySelectorAll('button')].find(
       /** Finds the appearance editing action inside the goal popover. @param button Rendered button. @returns Match flag. */ (
         button,
-      ) => button.textContent?.trim() === 'Sửa tên / mốc mục tiêu',
+      ) => button.textContent?.trim() === 'Sửa mục tiêu',
     )!;
     expect(edit).toBeTruthy();
     await act(
@@ -581,7 +581,7 @@ describe('PlanningWorkspace plan editing', /** Groups R2-WEB-03 and R2-WEB-09 (#
   });
 
   it.each([
-    ['Thu hồi tiền về chưa phân bổ', '400.000 ₫'],
+    ['Rút về chưa phân bổ', '400.000 ₫'],
     ['+ Bổ sung tiền', '600.000 ₫'],
   ])(
     'shows the selected goal savings in %s',

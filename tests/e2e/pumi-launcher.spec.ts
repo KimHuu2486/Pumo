@@ -43,6 +43,49 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     await expect(launcher).toBeVisible();
     const restored = (await launcher.boundingBox())!;
     expect(restored.x + restored.width / 2).toBeGreaterThan(viewport.width / 2);
+    const position = page.getByRole('radiogroup', { name: 'Vị trí' });
+    await position.getByText('Trái').click();
+    await expect(position.getByRole('radio', { name: 'Trái' })).toBeChecked();
+    await page.getByRole('button', { name: 'Đặt lại vị trí' }).click();
+    await expect(position.getByRole('radio', { name: 'Phải' })).toBeChecked();
+    await toggle.click();
+    await expect(position).toHaveCount(0);
+  });
+
+  test('compact settings retain device preferences and navigation', /** Verify the compact controls and the mobile menu. @param args Browser fixtures. @returns Completion. */ async ({
+    page,
+  }) => {
+    await login(page, '/settings');
+    const card = page.locator('.settings-layout');
+    const theme = card.getByRole('radiogroup', { name: 'Giao diện' });
+    await theme.getByText('Tối').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await theme.getByText('Sáng').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await theme.getByText('Hệ thống').click();
+    await expect(card.getByRole('checkbox')).toHaveCount(13);
+    const due = card.getByRole('checkbox', { name: 'Lịch đến hạn hôm nay' });
+    await due.check();
+    const motion = card.getByRole('switch', { name: 'Giảm chuyển động' });
+    await motion.click();
+    await expect(motion).toHaveAttribute('aria-checked', 'true');
+    await page.reload();
+    await expect(motion).toHaveAttribute('aria-checked', 'true');
+    await expect(theme.getByRole('radio', { name: 'Hệ thống' })).toBeChecked();
+    await expect(due).toBeChecked();
+    await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    if (page.viewportSize()!.width <= 900) {
+      await expect(card.getByText('Nút Pumi nổi')).toHaveCount(0);
+      await expect(
+        page.locator('.mobile-top-bar a[href="#/notifications"]'),
+      ).toBeVisible();
+    }
+    await card.getByRole('link', { name: 'Hộp thư thông báo' }).click();
+    await expect(page).toHaveURL(/#\/notifications$/);
+    await page
+      .getByRole('link', { name: 'Cài đặt thông báo qua email' })
+      .click();
+    await expect(due).toBeChecked();
   });
 
   test('launcher stays within viewport after resize', /** Verifies shrinking desktop viewport clamps the launcher, mobile width hides it and restoring desktop shows it again. @param fixtures Playwright page fixture. @returns Nothing. */ async ({

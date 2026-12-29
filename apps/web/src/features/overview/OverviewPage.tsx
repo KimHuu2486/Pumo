@@ -7,13 +7,17 @@ import {
   paceAmount,
 } from '../../app/domain/budget-pace';
 import {
+  addCalendarDays,
   formatDate,
   getLatestReportDate,
   getScenarioDate,
+  MIN_REPORT_DATE,
 } from '../../app/domain/dates';
 import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import {
+  countsTowardsAssets,
+  filterLedgerTransactions,
   getAllocationSegments,
   isActionablePendingTransaction,
   type AllocationSegment,
@@ -22,6 +26,7 @@ import {
   getBudget,
   getDefaultReportRange,
   getReport,
+  getSourceBalance,
   getSummary,
   validateRange,
 } from '../../app/domain/prototype-selectors';
@@ -37,14 +42,17 @@ import type {
   FinancialSnapshot as PrototypeState,
 } from '../../app/models/index';
 import { shouldPlayIntro } from '../../app/platform/intro-once';
+import { setThemePreference } from '../../app/platform/ui-preferences';
 import pumi from '../../assets/pumi-card.png';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
+import { Modal } from '../../components/Modal';
 import { useCountUp } from '../../hooks/useCountUp';
-import { CashflowChart } from '../reports/CashflowChart';
-import { chartVariantFor } from '../reports/chart-scale';
+import { RecurringIcon } from '../../components/RecurringIcon';
+import { SpendingPace } from './SpendingPace';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
 import { ReportRangeDialog } from '../reports/ReportRangeDialog';
 import { useServerReport } from '../reports/use-server-report';
 import { usePumiPanel } from '../pumi/pumi-panel-context';
@@ -59,6 +67,7 @@ interface OverviewProps {
   state: PrototypeState;
   onExpense: () => void;
   onAllocate: () => void;
+  onOpenTransaction?: (transactionId: string) => void;
 }
 
 /** Check whether the overview intro key has not yet been recorded in sessionStorage.
@@ -181,6 +190,7 @@ export function OverviewPage({
   state,
   onExpense,
   onAllocate,
+  onOpenTransaction,
   phase2 = false,
   query,
 }: OverviewProps): JSX.Element {
@@ -198,22 +208,27 @@ export function OverviewPage({
   const summary = getSummary(state);
   const allocationData = buildAllocationData(state);
   const defaults = getDefaultReportRange(state);
-  let from = query?.get('from') ?? defaults.from;
-  let to = query?.get('to') ?? defaults.to;
+  const requested = {
+    from: query?.get('from') ?? defaults.from,
+    to: query?.get('to') ?? defaults.to,
+  };
   let rangeError = '';
   try {
-    validateRange(from, to, getLatestReportDate(state));
+    validateRange(requested.from, requested.to, getLatestReportDate(state));
   } catch {
-    from = defaults.from;
-    to = defaults.to;
     rangeError = 'Khoảng ngày không hợp lệ. Đang hiển thị kỳ mặc định.';
   }
+  const { from, to } = rangeError ? defaults : requested;
   const report = useMemo(
     /** Calculates daily chart data for the selected range. @returns Report snapshot. */
     () => getReport(state, { from, to }),
     [state, from, to],
   );
-  const { activeGroups } = useServerReport(state, from, to);
+  const { activeGroups, hitEntryCap, loadingServer } = useServerReport(
+    state,
+    from,
+    to,
+  );
   let income = report.income;
   let expense = report.expense;
   if (activeGroups) {
@@ -224,7 +239,7 @@ export function OverviewPage({
       else income += group.totalVnd;
     }
   }
-  const [rangeOpen, setRangeOpen] = useState(false);
+  const [rangeOpen, setRangeOpen] = useState<'quick' | 'custom' | null>(null);
 
   const animatedAssets = useCountUp(summary.assets, {
     from: intro ? 0 : undefined,
@@ -245,7 +260,7 @@ export function OverviewPage({
 
   const closeRange = useCallback(
     /** Close the date range dialog. @returns Nothing. */ () =>
-      setRangeOpen(false),
+      setRangeOpen(null),
     [],
   );
 
@@ -256,21 +271,12 @@ export function OverviewPage({
    */
   function applyRange(start: string, end: string): void {
     navigate('/overview', new URLSearchParams({ from: start, to: end }));
-    setRangeOpen(false);
+    setRangeOpen(null);
   }
 
   const recentTransactions: LedgerTransaction[] =
     phase2 && 'goals' in state
-      ? [...state.transactions]
-          .sort(
-            /** Order newest transactions first with stable sequence tie-break. @param left First transaction. @param right Second transaction. @returns Comparator value. */ (
-              left,
-              right,
-            ) =>
-              right.occurredAt.localeCompare(left.occurredAt) ||
-              right.sequence - left.sequence,
-          )
-          .slice(0, 6)
+      ? filterLedgerTransactions(state, { from, to }).slice(0, 6)
       : [];
 
   const recentIds = recentTransactions.map(
@@ -319,11 +325,11 @@ export function OverviewPage({
           .slice(0, 4)
       : [];
 
-  const activeTheme =
-    typeof document !== 'undefined' &&
-    document.documentElement.dataset.theme === 'dark'
-      ? 'dark'
-      : 'light';
+  const activeTheme = useActiveTheme();
+  const dark = activeTheme === 'dark';
+  const themeLabel = dark
+    ? 'Chuyển sang giao diện sáng'
+    : 'Chuyển sang giao diện tối';
 
   const activeBudgets = state.purposes.filter(
     /** Keep active expense purpose wallets for the budget summary panel. @param purpose Purpose wallet. @returns True when active expense purpose. */ (
@@ -341,6 +347,25 @@ export function OverviewPage({
     periodMonth,
   );
   const today = getScenarioDate();
+  const monthly =
+    state.period.start.endsWith('-01') &&
+    state.period.end.slice(0, 7) === state.period.start.slice(0, 7) &&
+    addCalendarDays(state.period.end, 1).endsWith('-01');
+  const weekStart = addCalendarDays(today, -6);
+  const presets = [
+    {
+      ...defaults,
+      label: monthly
+        ? 'Tháng ' + periodMonth + ', ' + defaults.from.slice(0, 4)
+        : 'Kỳ ngân sách hiện tại',
+    },
+    { from: weekStart, to: today, label: '7 ngày gần nhất' },
+    { from: today, to: today, label: 'Hôm nay' },
+  ];
+  const selected = presets.findIndex(
+    /** Keep one check mark even when two ranges coincide. @param preset Inclusive dates. @returns Whether this is the current range. */
+    (preset) => preset.from === from && preset.to === to,
+  );
   const paceRatio = getPaceRatio(state.period, today);
   const pumiPanel = usePumiPanel();
   const quickPrompt = 'Hôm nay chi 50.000 tiền mặt ăn trưa';
@@ -348,7 +373,17 @@ export function OverviewPage({
   for (const purpose of activeBudgets) {
     totalBudgetLimit += getBudget(state, purpose.id).limit;
   }
-  const chartVariant = chartVariantFor({ from, to }, state.period, today);
+  const sourceSegments = [];
+  for (const source of state.sources) {
+    if (!('status' in source ? countsTowardsAssets(source) : source.active))
+      continue;
+    sourceSegments.push({
+      id: source.id,
+      label: source.name,
+      color: 'color' in source ? source.color : '#12884f',
+      value: getSourceBalance(state, source.id),
+    });
+  }
 
   const sourceNames = new Map(
     state.sources.map(
@@ -370,21 +405,44 @@ export function OverviewPage({
       <PageHeader
         title="Tổng quan"
         actions={
-          <button
-            type="button"
-            className="secondary range-pill-button"
-            onClick={
-              /** Open date range dialog. @returns Nothing. */ () =>
-                setRangeOpen(true)
-            }
-            aria-label="Chọn khoảng ngày tổng quan"
-          >
-            <Icon name="calendar" />
-            <span>
-              {formatDate(from)} – {formatDate(to)}
-            </span>
-            <Icon name="down" />
-          </button>
+          <>
+            <button
+              type="button"
+              className="secondary range-pill-button"
+              onClick={
+                /** Open date range dialog. @returns Nothing. */ () =>
+                  setRangeOpen('quick')
+              }
+              aria-label="Chọn khoảng ngày tổng quan"
+            >
+              <Icon name="calendar" />
+              <span>
+                <span className="overview-full-date">
+                  {formatDate(from)} – {formatDate(to)}
+                </span>
+                <span className="overview-short-date">
+                  {selected !== -1 && (selected !== 0 || monthly)
+                    ? presets[selected]?.label
+                    : formatDate(from).slice(0, 5) +
+                      ' – ' +
+                      formatDate(to).slice(0, 5)}
+                </span>
+              </span>
+              <Icon name="down" />
+            </button>
+            <button
+              type="button"
+              className="header-round overview-theme"
+              aria-label={themeLabel}
+              title={themeLabel}
+              onClick={
+                /** Apply the opposite theme through the shared device preferences. @returns Nothing. */ () =>
+                  setThemePreference(dark ? 'light' : 'dark')
+              }
+            >
+              <Icon name={dark ? 'sun' : 'moon'} />
+            </button>
+          </>
         }
       />
 
@@ -411,26 +469,27 @@ export function OverviewPage({
         <AllocationStrip
           accountId={accountId ?? (state.profile.email || 'default')}
           data={allocationData}
+          sources={sourceSegments}
           onAllocate={onAllocate}
           intro={intro}
         />
       </section>
 
       <div className="overview-grid">
-        <CashflowChart
+        <SpendingPace
+          key={from + '_' + to}
           report={report}
-          variant={chartVariant}
-          period={{
-            start: state.period.start,
-            end: state.period.end,
-            today,
-            limitTotal: totalBudgetLimit,
-          }}
-          intro={intro}
+          period={state.period}
+          today={today}
+          expense={expense}
+          limit={totalBudgetLimit}
+          shortfall={summary.shortfall}
+          incomplete={hitEntryCap}
+          loading={loadingServer}
         />
 
         <section
-          className="overview-panel"
+          className="overview-panel overview-budgets"
           aria-labelledby="overview-budgets-heading"
         >
           <div className="overview-panel-head">
@@ -460,6 +519,12 @@ export function OverviewPage({
                   return (
                     <div className="overview-budget-row" key={purpose.id}>
                       <div className="overview-budget-top">
+                        <i
+                          className="overview-tx-icon"
+                          style={{ '--c': color } as CSSProperties}
+                        >
+                          <Icon name={getWalletIconName(purpose)} />
+                        </i>
                         <div className="overview-budget-name">
                           <strong>{purpose.name}</strong>
                           {chip && (
@@ -474,6 +539,12 @@ export function OverviewPage({
                           {formatMoney(budget.spent)} /{' '}
                           {formatMoney(budget.limit)}
                         </span>
+                        <strong className="budget-ratio">
+                          {budget.limit > 0
+                            ? Math.round((budget.spent / budget.limit) * 100) +
+                              '%'
+                            : '—'}
+                        </strong>
                       </div>
                       <BudgetBar
                         label={`Đã dùng ${purpose.name}`}
@@ -568,37 +639,71 @@ export function OverviewPage({
                             const signedAmount = `${tx.type === 'income' ? '+' : '−'}${formatMoney(tx.amount)}`;
                             return (
                               <li key={tx.id}>
-                                <a
-                                  className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                  aria-label={
-                                    tx.internal
-                                      ? [label, subLabel, signedAmount]
-                                          .filter(Boolean)
-                                          .join(', ')
-                                      : undefined
-                                  }
-                                  href={
-                                    isActionablePendingTransaction(state, tx)
-                                      ? `#/wallets/pending?transactionId=${tx.id}`
-                                      : `#/wallets/manage?transactionId=${tx.id}`
-                                  }
-                                >
-                                  <span
-                                    className="overview-tx-icon"
-                                    style={{ '--c': color } as CSSProperties}
+                                {onOpenTransaction ? (
+                                  <button
+                                    type="button"
+                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
+                                    aria-label={
+                                      tx.internal
+                                        ? [label, subLabel, signedAmount]
+                                            .filter(Boolean)
+                                            .join(', ')
+                                        : undefined
+                                    }
+                                    onClick={
+                                      /** Open transaction modal in place without leaving Overview. @returns No value. */ () =>
+                                        onOpenTransaction(tx.id)
+                                    }
                                   >
-                                    <Icon name={iconName} />
-                                  </span>
-                                  <span className="overview-tx-meta">
-                                    <strong>{label}</strong>
-                                    {subLabel && <small>{subLabel}</small>}
-                                  </span>
-                                  <strong
-                                    className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                    <span
+                                      className="overview-tx-icon"
+                                      style={{ '--c': color } as CSSProperties}
+                                    >
+                                      <Icon name={iconName} />
+                                    </span>
+                                    <span className="overview-tx-meta">
+                                      <strong>{label}</strong>
+                                      {subLabel && <small>{subLabel}</small>}
+                                    </span>
+                                    <strong
+                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                    >
+                                      {signedAmount}
+                                    </strong>
+                                  </button>
+                                ) : (
+                                  <a
+                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
+                                    aria-label={
+                                      tx.internal
+                                        ? [label, subLabel, signedAmount]
+                                            .filter(Boolean)
+                                            .join(', ')
+                                        : undefined
+                                    }
+                                    href={
+                                      isActionablePendingTransaction(state, tx)
+                                        ? `#/wallets/pending?transactionId=${tx.id}`
+                                        : `#/wallets/manage?transactionId=${tx.id}`
+                                    }
                                   >
-                                    {signedAmount}
-                                  </strong>
-                                </a>
+                                    <span
+                                      className="overview-tx-icon"
+                                      style={{ '--c': color } as CSSProperties}
+                                    >
+                                      <Icon name={iconName} />
+                                    </span>
+                                    <span className="overview-tx-meta">
+                                      <strong>{label}</strong>
+                                      {subLabel && <small>{subLabel}</small>}
+                                    </span>
+                                    <strong
+                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                    >
+                                      {signedAmount}
+                                    </strong>
+                                  </a>
+                                )}
                               </li>
                             );
                           },
@@ -610,9 +715,11 @@ export function OverviewPage({
               </div>
             ) : (
               <div className="panel-empty">
-                <p className="muted">Chưa có giao dịch nào.</p>
+                <p className="muted">
+                  Chưa có giao dịch trong khoảng ngày này.
+                </p>
                 <button type="button" className="secondary" onClick={onExpense}>
-                  Ghi giao dịch đầu tiên
+                  Ghi giao dịch
                 </button>
               </div>
             )}
@@ -636,9 +743,15 @@ export function OverviewPage({
                       item,
                     ) => {
                       const overdue = item.dueDate < today;
+                      const upcoming = item.dueDate > today;
                       const sourceLabel = sourceNames.get(item.sourceId) ?? '';
                       return (
                         <li key={item.id}>
+                          <RecurringIcon
+                            item={item}
+                            purposes={purposeMap}
+                            theme={activeTheme}
+                          />
                           <strong>{item.name}</strong>
                           <span
                             className={`overview-todo-amount${item.kind === 'income' ? ' income' : ''}`}
@@ -651,9 +764,13 @@ export function OverviewPage({
                             {sourceLabel ? `, ${sourceLabel}` : ''}
                           </small>
                           <span
-                            className={`chip overview-todo-chip ${overdue ? 'chip-bad' : 'chip-warn'}`}
+                            className={`chip overview-todo-chip ${overdue ? 'chip-bad' : upcoming ? '' : 'chip-warn'}`}
                           >
-                            {overdue ? 'Quá hạn' : 'Đến hạn'}
+                            {overdue
+                              ? 'Quá hạn'
+                              : upcoming
+                                ? 'Sắp tới'
+                                : 'Đến hạn'}
                           </span>
                         </li>
                       );
@@ -673,13 +790,25 @@ export function OverviewPage({
               <div className="overview-pumi-head">
                 <h2 id="overview-pumi-heading">Trợ lý Pumi</h2>
                 {phase2 && (
-                  <a
+                  <button
+                    type="button"
                     className="subtle-link overview-pumi-scan"
-                    href="#/pumi?action=receipt"
+                    onClick={
+                      /** Open floating Pumi panel in receipt mode over Overview, or fall back to /pumi route. @returns Nothing. */ () => {
+                        if (pumiPanel) {
+                          pumiPanel.open(undefined, 'receipt');
+                        } else {
+                          navigate(
+                            '/pumi',
+                            new URLSearchParams({ action: 'receipt' }),
+                          );
+                        }
+                      }
+                    }
                   >
                     <Icon name="camera" />
                     <span>Quét hóa đơn</span>
-                  </a>
+                  </button>
                 )}
               </div>
               {phase2 ? (
@@ -712,7 +841,57 @@ export function OverviewPage({
         </div>
       )}
 
-      {rangeOpen && (
+      {rangeOpen === 'quick' && (
+        <Modal
+          title={
+            monthly &&
+            from.slice(0, 7) === defaults.from.slice(0, 7) &&
+            to.slice(0, 7) === from.slice(0, 7)
+              ? 'Dòng tiền tháng ' + periodMonth
+              : 'Dòng tiền'
+          }
+          onClose={closeRange}
+        >
+          <div className="overview-ranges">
+            <p className="dialog-lead">
+              Lọc thu, chi và giao dịch gần đây. Ngân sách vẫn tính theo cả{' '}
+              {monthly ? 'tháng' : 'kỳ'}.
+            </p>
+            {presets.map(
+              /** Apply a calendar shortcut. @param preset Label and inclusive dates. @param index Position. @returns Choice row. */
+              (preset, index) => (
+                <button
+                  type="button"
+                  key={preset.label}
+                  aria-pressed={index === selected}
+                  disabled={
+                    preset.from < MIN_REPORT_DATE || preset.from > preset.to
+                  }
+                  onClick={
+                    /** Apply the selected range. @returns Nothing. */ () =>
+                      applyRange(preset.from, preset.to)
+                  }
+                >
+                  {preset.label}
+                  <Icon name={index === selected ? 'check' : 'down'} />
+                </button>
+              ),
+            )}
+            <button
+              type="button"
+              className="overview-custom-range"
+              onClick={
+                /** Open the validated date fields. @returns Nothing. */ () =>
+                  setRangeOpen('custom')
+              }
+            >
+              Chọn khoảng ngày khác
+              <Icon name={selected === -1 ? 'check' : 'calendar'} />
+            </button>
+          </div>
+        </Modal>
+      )}
+      {rangeOpen === 'custom' && (
         <ReportRangeDialog
           from={from}
           to={to}

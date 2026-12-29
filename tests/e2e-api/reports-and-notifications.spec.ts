@@ -33,7 +33,7 @@ test('TC-086: comparing two periods shows both totals and the expense difference
 
   const summary = page.getByRole('status').filter({ hasText: 'Đối chiếu' });
   await expect(summary).toContainText('Kỳ hiện tại');
-  await expect(summary).toContainText('2026-10-01 – 2026-10-31');
+  await expect(summary).toContainText('01/10/2026 – 31/10/2026');
   await expect(summary).toContainText('Chênh lệch chi');
 });
 

@@ -2,6 +2,7 @@
 import type {
   ApiPumiAnswerDto,
   ApiPumiCompareDto,
+  ApiPumiStreakDto,
   ApiPumiSuggestionDto,
   ApiPumiPlanDto,
   ApiPumiVisualDto,
@@ -193,6 +194,54 @@ export function prepareReceiptDraft(
     },
   };
 }
+/** Compute the sandbox logging streak matching PumiStreakService (excludes internal transfers; today never breaks yesterday's run).
+ * @param ledger Current owner ledger snapshot.
+ * @param today Business date in YYYY-MM-DD format.
+ * @returns Streak summary covering the last 366 days and a 7-day strip ending on today.
+ */
+export function getLedgerPumiStreak(
+  ledger: LedgerState,
+  today: string = getScenarioDate(),
+): ApiPumiStreakDto {
+  const earliest = addCalendarDays(today, -365);
+  const logged = new Set<string>();
+  for (const tx of ledger.transactions) {
+    if (tx.internal) continue;
+    const day = tx.occurredAt.slice(0, 10);
+    if (day >= earliest && day <= today) logged.add(day);
+  }
+  /** Counts consecutive logged days walking forward or backward from a starting date.
+   * @param day Starting calendar date in YYYY-MM-DD format.
+   * @param step Direction in whole days (+1 or -1).
+   * @returns Number of consecutive logged days.
+   */
+  const runFrom = (day: string, step: 1 | -1): number => {
+    let count = 0;
+    while (logged.has(addCalendarDays(day, count * step))) count += 1;
+    return count;
+  };
+  let bestDays = 0;
+  for (const start of logged) {
+    if (!logged.has(addCalendarDays(start, -1))) {
+      bestDays = Math.max(bestDays, runFrom(start, 1));
+    }
+  }
+  const loggedToday = logged.has(today);
+  const days = runFrom(loggedToday ? today : addCalendarDays(today, -1), -1);
+  const week = Array.from(
+    { length: 7 },
+    /** Builds one day entry for the trailing 7-day strip.
+     * @param _unused Unused array element.
+     * @param index Zero-based index from oldest day to today.
+     * @returns Date and logged flag.
+     */
+    (_unused, index) => {
+      const date = addCalendarDays(today, index - 6);
+      return { date, logged: logged.has(date) };
+    },
+  );
+  return { enabled: true, days, bestDays, loggedToday, week };
+}
 /** Answer a supported current-state question without storing totals. @param ledger Current owner ledger. @param text Exact sample question. @returns Query result or clarification. */
 export function queryPumi(ledger: LedgerState, text: string): PumiResult {
   const input = normalize(text).replace(/\?$/, '');
@@ -208,9 +257,37 @@ export function queryPumi(ledger: LedgerState, text: string): PumiResult {
         message:
           'Ví Tiền mặt chưa xác định duy nhất. Vui lòng chọn ví cần tra cứu.',
       };
+    const source = sources[0]!;
+    const balanceVnd = getLedgerSourceBalance(ledger, source.id);
     return {
       kind: 'answer',
-      message: `Ví Tiền mặt hiện có ${money(getLedgerSourceBalance(ledger, sources[0]!.id))}.`,
+      message: 'Số dư hiện tại của ví Tiền mặt.',
+      answerFacts: {
+        scopeLabel: 'Ví Tiền mặt',
+        asOf: null,
+        startOn: null,
+        endOnInclusive: null,
+        totalIncomeVnd: null,
+        totalExpenseVnd: null,
+        unclassifiedExpenseVnd: 0,
+        goalExpenseVnd: 0,
+        hasUnknownData: false,
+        unknownReason: null,
+        wallets: [
+          {
+            walletId: source.id,
+            name: source.name,
+            walletKind: 'source',
+            balanceVnd,
+            remainingVnd: null,
+            allocatedVnd: null,
+            spentVnd: null,
+            asOf: null,
+            isUnknown: false,
+            statusNote: null,
+          },
+        ],
+      },
     };
   }
   if (input === 'tổng thu chi từ 01/11 đến 11/11') {
@@ -218,9 +295,49 @@ export function queryPumi(ledger: LedgerState, text: string): PumiResult {
       from: '2026-11-01',
       to: '2026-11-11',
     });
+    const unclassifiedExpenseVnd = report.breakdown
+      .filter(
+        /** Match unclassified expense group. @param item Breakdown row. @returns Match flag. */ (
+          item,
+        ) => !item.goalId && item.purposeId === 'pending',
+      )
+      .reduce(
+        /** Sum unclassified amounts. @param sum Running sum. @param item Breakdown row. @returns Updated sum. */ (
+          sum,
+          item,
+        ) => sum + item.amount,
+        0,
+      );
+    const goalExpenseVnd = report.breakdown
+      .filter(
+        /** Match goal expense group. @param item Breakdown row. @returns Match flag. */ (
+          item,
+        ) => Boolean(item.goalId),
+      )
+      .reduce(
+        /** Sum goal expense amounts. @param sum Running sum. @param item Breakdown row. @returns Updated sum. */ (
+          sum,
+          item,
+        ) => sum + item.amount,
+        0,
+      );
     return {
       kind: 'answer',
-      message: `01/11–11/11: Tổng thu ${money(report.income)}, tổng chi ${money(report.expense)}. Chuyển nội bộ đã loại trừ; chi chưa phân loại và chi mục tiêu được tính.`,
+      message:
+        'Tổng hợp thu chi từ 01/11 đến 11/11. Đã loại chuyển nội bộ; gồm chi chưa phân loại và chi mục tiêu.',
+      answerFacts: {
+        scopeLabel: 'Tất cả ví',
+        asOf: null,
+        startOn: '2026-11-01',
+        endOnInclusive: '2026-11-11',
+        totalIncomeVnd: report.income,
+        totalExpenseVnd: report.expense,
+        unclassifiedExpenseVnd,
+        goalExpenseVnd,
+        hasUnknownData: false,
+        unknownReason: null,
+        wallets: [],
+      },
     };
   }
   if (
@@ -247,17 +364,56 @@ export function queryPumi(ledger: LedgerState, text: string): PumiResult {
         kind: 'clarify',
         message: 'Chưa có mục đích Ăn uống phù hợp để gợi ý.',
       };
-    const budget = getLedgerBudget(ledger, purposes[0]!.id),
+    const purpose = purposes[0]!;
+    const budget = getLedgerBudget(ledger, purpose.id),
       summary = getLedgerSummary(ledger);
     const canAllocate =
       summary.unallocated >= 200000 && summary.shortfall === 0;
+    const basis =
+      budget.limit === 0
+        ? 'Chưa được cấp ngân sách kỳ này.'
+        : canAllocate
+          ? 'Dựa trên hạn mức thực cấp, mức đã chi kỳ hiện tại và phần tiền chưa phân bổ.'
+          : 'Tiền chưa phân bổ hiện không đủ để bổ sung 200.000 ₫.';
     return {
       kind: 'answer',
       canAllocate,
       ...(canAllocate
-        ? { allocation: { purposeId: purposes[0]!.id, amount: 200000 } }
+        ? { allocation: { purposeId: purpose.id, amount: 200000 } }
         : {}),
-      message: `Ăn uống: thực cấp ${money(budget.limit)}, đã chi ${money(budget.spent)}, còn ${money(budget.remaining)}. Chưa phân bổ ${money(summary.unallocated)}.${budget.limit === 0 ? ' Chưa được cấp ngân sách.' : ''} ${canAllocate ? 'Có thể xem xét bổ sung 200.000 ₫ từ tiền chưa phân bổ; kiểm tra lại tại Phân bổ trước khi lưu.' : 'Nguồn chưa đủ để đề xuất bổ sung 200.000 ₫; không tự cấp tiền.'}`,
+      message: canAllocate
+        ? 'Có thể xem xét bổ sung 200.000 ₫ cho Ăn uống từ tiền chưa phân bổ. Kiểm tra lại tại Phân bổ trước khi lưu.'
+        : 'Nguồn chưa phân bổ chưa đủ để đề xuất bổ sung 200.000 ₫ cho Ăn uống; không tự cấp tiền.',
+      suggestionFacts: {
+        periodId: ledger.period.id,
+        periodStart: ledger.period.start,
+        periodEnd: ledger.period.end,
+        confirmedBalanceVnd: summary.assets,
+        availableUnallocatedVnd: summary.unallocated,
+        shortfallVnd: summary.shortfall,
+        canApply: canAllocate,
+        actionKind: canAllocate ? 'allocate' : null,
+        fromPurposeId: null,
+        fromPurposeName: null,
+        targetPurposeId: purpose.id,
+        targetPurposeName: purpose.name,
+        suggestedAmountVnd: canAllocate ? 200000 : null,
+        basis,
+        lines: [
+          {
+            purposeId: purpose.id,
+            name: purpose.name,
+            allocatedVnd: budget.limit,
+            spentVnd: budget.spent,
+            remainingVnd: budget.remaining,
+            utilizationPercent:
+              budget.limit > 0
+                ? Math.round((budget.spent / budget.limit) * 100)
+                : null,
+            priority: null,
+          },
+        ],
+      },
     };
   }
   return {
@@ -266,14 +422,21 @@ export function queryPumi(ledger: LedgerState, text: string): PumiResult {
       'Câu này chưa nằm trong mẫu hỗ trợ. Hãy chọn câu mẫu hoặc nhập giao dịch thủ công; Pumi chưa xác định được yêu cầu.',
   };
 }
-/** Compare two editable inclusive ranges using the same report selectors. @param ledger Current ledger. @param first First range. @param second Second range. @param purposeId Optional expense category. @param sourceId Optional source wallet filter. @returns Monetary difference; no percentage when base is zero. */
-export function comparePumi(
+/** Validate comparison inputs and return structured comparison facts from local selectors.
+ * @param ledger Current owner ledger.
+ * @param first First inclusive date range.
+ * @param second Second inclusive date range.
+ * @param purposeId Optional expense category filter.
+ * @param sourceId Optional source wallet filter.
+ * @returns Structured comparison DTO matching backend compare shape.
+ */
+export function buildLocalCompareFacts(
   ledger: LedgerState,
   first: { from: string; to: string },
   second: { from: string; to: string },
   purposeId?: string,
   sourceId?: string,
-): string {
+): ApiPumiCompareDto {
   const maxDate = getScenarioDate();
   for (const range of [first, second])
     if (
@@ -284,53 +447,145 @@ export function comparePumi(
       range.from < MIN_REPORT_DATE
     )
       throw new Error('Khoảng ngày không hợp lệ hoặc vượt ngày kịch bản');
-  if (
-    sourceId &&
-    !ledger.sources.some(
-      /** Validate the selected source wallet. @param item Owner source wallet. @returns Match flag. */ (
-        item,
-      ) => item.id === sourceId && item.status !== 'deleted',
-    )
-  )
+  const source = sourceId
+    ? ledger.sources.find(
+        /** Validate the selected source wallet. @param item Owner source wallet. @returns Match flag. */ (
+          item,
+        ) => item.id === sourceId && item.status !== 'deleted',
+      )
+    : undefined;
+  if (sourceId && !source)
     throw new Error('Ví nguồn không tồn tại trong sổ hiện tại');
-  if (
-    purposeId &&
-    !ledger.purposes.some(
-      /** Validate the selected expense category. @param item Owner purpose. @returns Match flag. */ (
-        item,
-      ) => item.id === purposeId && item.kind === 'expense',
-    )
-  )
+  const purpose = purposeId
+    ? ledger.purposes.find(
+        /** Validate the selected expense category. @param item Owner purpose. @returns Match flag. */ (
+          item,
+        ) => item.id === purposeId && item.kind === 'expense',
+      )
+    : undefined;
+  if (purposeId && !purpose)
     throw new Error('Mục đích không tồn tại trong sổ hiện tại');
   const previous = getLedgerReport(ledger, { ...first, purposeId, sourceId });
   const current = getLedgerReport(ledger, { ...second, purposeId, sourceId });
-  const a = previous.expense,
-    b = current.expense,
-    difference = b - a;
-  const groups = new Map<string, { name: string; delta: number }>();
-  for (const group of previous.breakdown)
-    groups.set(group.goalId ?? group.purposeId, {
+  const firstExpenseVnd = previous.expense;
+  const secondExpenseVnd = current.expense;
+  const differenceVnd = secondExpenseVnd - firstExpenseVnd;
+  const baseIsZero = firstExpenseVnd === 0;
+  const groups = new Map<
+    string,
+    {
+      groupKey: string;
+      name: string;
+      firstPeriodVnd: number;
+      secondPeriodVnd: number;
+      deltaVnd: number;
+    }
+  >();
+  for (const group of previous.breakdown) {
+    const key = group.goalId ?? group.purposeId;
+    groups.set(key, {
+      groupKey: key,
       name: group.name,
-      delta: -group.amount,
+      firstPeriodVnd: group.amount,
+      secondPeriodVnd: 0,
+      deltaVnd: -group.amount,
     });
+  }
   for (const group of current.breakdown) {
     const key = group.goalId ?? group.purposeId;
-    const entry = groups.get(key) ?? { name: group.name, delta: 0 };
-    entry.delta += group.amount;
+    const entry = groups.get(key) ?? {
+      groupKey: key,
+      name: group.name,
+      firstPeriodVnd: 0,
+      secondPeriodVnd: 0,
+      deltaVnd: 0,
+    };
+    entry.secondPeriodVnd += group.amount;
+    entry.deltaVnd += group.amount;
     groups.set(key, entry);
   }
-  const contributions = [...groups.values()]
-    .sort(
-      /** Rank actual contributions by absolute change. @param left First group. @param right Second group. @returns Sort order. */ (
-        left,
-        right,
-      ) => Math.abs(right.delta) - Math.abs(left.delta),
-    )
+  const contributions = [...groups.values()].sort(
+    /** Rank actual contributions by absolute change. @param left First group. @param right Second group. @returns Sort order. */ (
+      left,
+      right,
+    ) => Math.abs(right.deltaVnd) - Math.abs(left.deltaVnd),
+  );
+  /** Sum breakdown amounts matching a predicate across both ranges.
+   * @param predicate Row matcher.
+   * @returns Combined amount.
+   */
+  const sumGroups = (
+    predicate: (item: (typeof previous.breakdown)[number]) => boolean,
+  ): number =>
+    [...previous.breakdown, ...current.breakdown]
+      .filter(predicate)
+      .reduce(
+        /** Accumulate amounts. @param sum Running sum. @param item Breakdown row. @returns Updated sum. */ (
+          sum,
+          item,
+        ) => sum + item.amount,
+        0,
+      );
+  const scopeLabel =
+    source && purpose
+      ? `${source.name} · ${purpose.status === 'deleted' ? 'Ví đã xóa' : purpose.name}`
+      : source
+        ? source.name
+        : purpose
+          ? purpose.status === 'deleted'
+            ? 'Ví đã xóa'
+            : purpose.name
+          : 'Tất cả ví';
+  return {
+    firstFrom: first.from,
+    firstTo: first.to,
+    secondFrom: second.from,
+    secondTo: second.to,
+    scopeLabel,
+    sourceWalletId: sourceId ?? null,
+    purposeWalletId: purposeId ?? null,
+    firstExpenseVnd,
+    secondExpenseVnd,
+    differenceVnd,
+    changePercent: baseIsZero ? null : (differenceVnd / firstExpenseVnd) * 100,
+    baseIsZero,
+    unclassifiedExpenseVnd: sumGroups(
+      /** Match unclassified expense group. @param item Breakdown row. @returns Match flag. */ (
+        item,
+      ) => !item.goalId && item.purposeId === 'pending',
+    ),
+    goalExpenseVnd: sumGroups(
+      /** Match goal expense group. @param item Breakdown row. @returns Match flag. */ (
+        item,
+      ) => Boolean(item.goalId),
+    ),
+    hasIncompleteData: false,
+    incompleteReason: null,
+    contributions,
+  };
+}
+/** Compare two editable inclusive ranges using the same report selectors. @param ledger Current ledger. @param first First range. @param second Second range. @param purposeId Optional expense category. @param sourceId Optional source wallet filter. @returns Monetary difference; no percentage when base is zero. */
+export function comparePumi(
+  ledger: LedgerState,
+  first: { from: string; to: string },
+  second: { from: string; to: string },
+  purposeId?: string,
+  sourceId?: string,
+): string {
+  const facts = buildLocalCompareFacts(
+    ledger,
+    first,
+    second,
+    purposeId,
+    sourceId,
+  );
+  const contributions = facts.contributions
     .slice(0, 3)
     .map(
       /** Explain one original group delta. @param group Group contribution. @returns Readable difference. */ (
         group,
-      ) => `${group.name}: ${group.delta > 0 ? '+' : ''}${money(group.delta)}`,
+      ) =>
+        `${group.name}: ${group.deltaVnd > 0 ? '+' : ''}${money(group.deltaVnd)}`,
     )
     .join('; ');
   const scopeDesc =
@@ -341,7 +596,7 @@ export function comparePumi(
         : purposeId
           ? 'mục đích đã chọn'
           : 'toàn bộ ví';
-  return `Kỳ đầu ${money(a)}; kỳ sau ${money(b)}; chênh lệch ${money(difference)}.${a === 0 ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${((difference / a) * 100).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${scopeDesc}; đã loại chuyển nội bộ.`;
+  return `Kỳ đầu ${money(facts.firstExpenseVnd)}; kỳ sau ${money(facts.secondExpenseVnd)}; chênh lệch ${money(facts.differenceVnd)}.${facts.baseIsZero ? ' Kỳ gốc bằng 0, không tính tỷ lệ.' : ` Biến động ${(facts.changePercent ?? 0).toFixed(1)}%.`} ${contributions ? `Đóng góp theo nhóm: ${contributions}.` : 'Chưa có khoản chi trong hai khoảng, chưa đủ dữ liệu nhận định xu hướng.'} Cùng phạm vi ${scopeDesc}; đã loại chuyển nội bộ.`;
 }
 
 /** Formats YYYY-MM-DD into Vietnamese dd/MM/yyyy date notation.

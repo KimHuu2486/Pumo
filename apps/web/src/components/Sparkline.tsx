@@ -1,5 +1,6 @@
 /** Purpose: Render an accessible compact SVG balance sparkline with an end-point indicator dot. */
-import type { JSX } from 'react';
+import { useId, type JSX } from 'react';
+import { createMonotonePath } from '../features/reports/monotone-path';
 
 interface SparklineProps {
   values: number[];
@@ -16,59 +17,68 @@ export function Sparkline({
   color,
   label,
 }: SparklineProps): JSX.Element {
-  const width = 240;
-  const height = 44;
-  const padY = 5;
-  const points = values.length > 0 ? values : [0];
-  let min = points[0]!;
-  let max = points[0]!;
-  for (const v of points) {
-    if (v < min) min = v;
-    if (v > max) max = v;
-  }
-  const span = max - min;
-  const coords = points.map(
-    /** Map series item to SVG x/y point. @param v Balance value. @param i Index. @returns SVG coordinate pair. */ (
-      v,
-      i,
-    ) => {
-      const x =
-        points.length === 1 ? width : (i / (points.length - 1)) * (width - 6);
-      const y =
-        span === 0
+  const gradient = useId();
+  const width = 196,
+    height = 68,
+    padding = 8;
+  const valuesToDraw = values.length ? values : [0];
+  const low = Math.min(...valuesToDraw),
+    high = Math.max(...valuesToDraw);
+  const points = valuesToDraw.map(
+    /** Preserve the end-of-day balances at evenly spaced dates. @param value Day-end balance. @param index Day offset. @returns Sparkline point. */ (
+      value,
+      index,
+    ) => ({
+      x:
+        valuesToDraw.length === 1
+          ? width / 2
+          : padding +
+            (index * (width - 2 * padding)) / (valuesToDraw.length - 1),
+      y:
+        high === low
           ? height / 2
-          : height - padY - ((v - min) / span) * (height - padY * 2);
-      return [x, y] as const;
-    },
+          : padding +
+            ((high - value) / (high - low)) * (height - 2 * padding - 6),
+    }),
   );
-  const path = coords
-    .map(
-      /** Serialize one coordinate pair into an SVG path command. @param pt Coordinate pair. @param i Point index. @returns Path segment. */ (
-        pt,
-        i,
-      ) => `${i === 0 ? 'M' : 'L'}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`,
-    )
-    .join(' ');
-  const end = coords[coords.length - 1] ?? [width - 6, height / 2];
-
+  const path = createMonotonePath(points);
+  const end = points.at(-1)!;
   return (
     <svg
       className="wallet-sparkline"
       viewBox={`0 0 ${width} ${height}`}
       role="img"
       aria-label={label}
-      preserveAspectRatio="none"
+      shapeRendering="geometricPrecision"
     >
+      <defs>
+        <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor={color} stopOpacity="0.2" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path
+        d={`${path} L${end.x},${height} L${padding},${height} Z`}
+        fill={`url(#${gradient})`}
+      />
       <path
         d={path}
         fill="none"
         stroke={color}
-        strokeWidth={1.8}
+        strokeWidth={2.25}
         strokeLinecap="round"
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
       />
-      <circle cx={end[0]} cy={end[1]} r={3.5} fill={color} />
+      <circle cx={end.x} cy={end.y} r="7" fill={color} opacity=".18" />
+      <circle
+        cx={end.x}
+        cy={end.y}
+        r="3.8"
+        fill={color}
+        stroke="var(--surface)"
+        strokeWidth="1.4"
+      />
     </svg>
   );
 }

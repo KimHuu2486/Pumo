@@ -1,4 +1,5 @@
 /** Purpose: Select cashflow chart display mode and compute round VND Y-axis ticks. */
+import { formatAmountNumber } from '../../app/domain/money';
 
 /** Choose between full-period chart (with today and budget limit) and arbitrary date-range mode.
  * @param range Active inclusive report date range.
@@ -40,4 +41,21 @@ export function niceMoneyTicks(max: number): number[] {
     ticks.push(Math.round(i * step));
   }
   return ticks;
+}
+
+/** Make a short axis label without losing precision in the inspector.
+ * @param value VND tick.
+ * @returns Compact localized label.
+ */
+export function tickLabel(value: number): string {
+  for (const [scale, suffix] of [
+    [1e12, 'N tỷ'],
+    [1e9, 'tỷ'],
+    [1e6, 'tr'],
+    [1e3, 'k'],
+  ] as const) {
+    if (value >= scale)
+      return (value / scale).toLocaleString('vi-VN') + ' ' + suffix;
+  }
+  return formatAmountNumber(value);
 }

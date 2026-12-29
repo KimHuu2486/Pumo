@@ -1,0 +1,346 @@
+/* Purpose: Give device preferences and email delivery controls a shared responsive layout. */
+.settings-layout,
+.settings-device {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+@media (min-width: 901px) {
+  .settings-layout {
+    grid-template-columns: minmax(320px, 1fr) minmax(0, 2fr);
+  }
+}
+.settings-card {
+  min-width: 0;
+  padding: clamp(18px, 1.8vw, 28px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.settings-card h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 26px;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+}
+.settings-row,
+.launcher-position,
+.pumi-setting-heading,
+.email-heading,
+.email-heading a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settings-card .settings-row {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 550;
+}
+.settings-row-copy .caption {
+  display: block;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+.settings-row:hover .settings-row-copy {
+  color: var(--brand-text);
+}
+.settings-card .settings-switch {
+  width: 42px;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px;
+}
+.settings-card .settings-switch-thumb {
+  width: 18px;
+  height: 18px;
+  background: #fff;
+}
+.settings-card .settings-switch.is-on .settings-switch-thumb {
+  transform: translateX(18px);
+}
+.settings-card .settings-switch.is-on {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.theme-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0 10px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.theme-choices label,
+.position-choices label {
+  display: grid;
+  position: relative;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: center;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 520;
+  color: var(--ink-2);
+}
+.theme-choices label:has(:checked) {
+  color: var(--brand-text);
+  font-weight: 650;
+}
+.theme-preview {
+  --preview-paper: #f3f6f4;
+  --preview-surface: #fff;
+  --preview-ink: #536a5f;
+  position: relative;
+  display: block;
+  height: clamp(58px, 5vw, 82px);
+  overflow: hidden;
+  background: var(--preview-paper);
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  transition: box-shadow 160ms var(--ease-out);
+}
+.theme-preview[data-palette='dark'] {
+  --preview-paper: #101713;
+  --preview-surface: #23302a;
+  --preview-ink: #c8e0d3;
+}
+.theme-preview[data-palette='system'] {
+  --preview-paper: linear-gradient(90deg, #f3f6f4 50%, #101713 50%);
+  --preview-surface: linear-gradient(90deg, #fff 50%, #23302a 50%);
+  --preview-ink: linear-gradient(90deg, #536a5f 50%, #c8e0d3 50%);
+}
+.theme-preview i {
+  position: absolute;
+  display: block;
+  inset-inline: 12%;
+  border-radius: 4px;
+}
+.theme-preview i:first-child {
+  top: 18%;
+  height: 8%;
+  background: var(--preview-ink);
+}
+.theme-preview i:nth-child(2) {
+  top: 38%;
+  height: 23%;
+  background: linear-gradient(
+    90deg,
+    #e4803a 20%,
+    transparent 20% 23%,
+    #378bda 23% 54%,
+    transparent 54% 57%,
+    #d25287 57% 74%,
+    transparent 74% 77%,
+    #168564 77%
+  );
+}
+.theme-preview i:last-child {
+  top: 72%;
+  height: 15%;
+  background: var(--preview-surface);
+}
+.theme-choices input:checked + .theme-preview {
+  border-color: var(--brand-text);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--brand-text);
+}
+.theme-choices label:hover .theme-preview {
+  border-color: var(--brand-text);
+}
+.settings-card input[type='radio']:focus-visible + span {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 5px;
+}
+.settings-device .settings-card:first-child {
+  padding-bottom: 14px;
+}
+.pumi-setting-heading img {
+  width: 38px;
+  height: 46px;
+  object-fit: contain;
+}
+.pumi-setting-heading .settings-row {
+  font-size: 17px;
+  font-weight: 630;
+  letter-spacing: -0.025em;
+}
+.launcher-position {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+  font-size: 14px;
+}
+.position-choices {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.position-choices span {
+  min-width: 64px;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+.position-choices input:checked + span {
+  background: var(--surface);
+  box-shadow: 0 1px 3px #0001;
+  color: var(--brand-text);
+  font-weight: 650;
+}
+.pumi-settings .subtle-button {
+  display: block;
+  margin: 10px 0 0 auto;
+  font-size: 13px;
+}
+.email-settings {
+  container-type: inline-size;
+}
+.email-heading a {
+  gap: 5px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.email-heading a .icon {
+  width: 15px;
+  height: 15px;
+}
+.settings-caption {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 21px;
+}
+.email-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px 32px;
+}
+.email-groups:not(:empty) {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.email-groups fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.email-groups legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 630;
+  color: var(--ink);
+}
+.email-groups legend .icon {
+  color: var(--brand-text);
+  width: 18px;
+  height: 18px;
+}
+.email-groups .email-choice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 44px;
+  margin: 0;
+  padding: 7px 0;
+  text-align: left;
+  color: var(--ink);
+  font-weight: 420;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.email-choice:hover span {
+  color: var(--brand-text);
+}
+.email-choice input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink-3);
+  background: var(--surface);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out);
+}
+.email-choice input[type='checkbox']:checked {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.email-choice input:checked::after {
+  content: '';
+  width: 6px;
+  height: 10px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.email-choice[aria-busy='true'] {
+  opacity: 0.6;
+}
+.email-settings-link {
+  align-self: flex-start;
+  margin: 0 0 16px;
+}
+@container (min-width:500px) {
+  .email-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .settings-layout {
+    gap: 14px;
+  }
+  .settings-card {
+    padding: 16px;
+  }
+  .settings-card h2 {
+    font-size: 17px;
+  }
+  .email-heading {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .email-heading a {
+    font-size: 12px;
+  }
+  .email-choice input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+  .theme-choices {
+    margin-top: 16px;
+  }
+}
+@media (forced-colors: active) {
+  .email-choice input[type='checkbox'] {
+    appearance: auto;
+  }
+}

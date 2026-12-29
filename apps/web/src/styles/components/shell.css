@@ -550,12 +550,16 @@
     border-radius: var(--radius-card);
     background: var(--brand);
     color: #ffffff;
-    font-size: 22px;
-    font-weight: 500;
     box-shadow: var(--shadow-float);
     transition: transform 120ms var(--ease-out);
   }
 
+  .application.app-shell .mobile-bottom-fab-circle .icon {
+    display: block;
+    width: 24px;
+    height: 24px;
+    stroke-width: 2.7;
+  }
   .application.app-shell .mobile-bottom-fab:active .mobile-bottom-fab-circle {
     transform: scale(0.94);
   }

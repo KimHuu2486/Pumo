@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { isStandalonePwa } from '../app/platform/runtime';
+import { Icon } from './Button';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -132,7 +133,7 @@ export function InstallAppButton({
             void handleInstallClick()
         }
       >
-        Cài ứng dụng Pumo
+        <Icon name="download" /> Cài ứng dụng Pumo
       </button>
       {statusMessage && (
         <p className="caption" role="status">

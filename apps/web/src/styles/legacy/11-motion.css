@@ -8,8 +8,7 @@
 .icon-button:active:not(:disabled),
 .header-round:active,
 .account-button:active,
-.popover-more-button:active,
-.theme-option:active {
+.popover-more-button:active {
   transform: scale(0.98);
 }
 
