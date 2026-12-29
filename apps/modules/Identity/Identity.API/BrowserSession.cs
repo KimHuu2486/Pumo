@@ -17,6 +17,7 @@ internal static class BrowserSession
             ("api.pumo.uk", "https://pumo.uk") => "__Host-pumo-user",
             ("api.pumo.uk", "https://mod.pumo.uk") => "__Host-pumo-mod",
             ("api-staging.pumo.uk", "https://staging.pumo.uk") => "__Host-pumo-staging",
+            ("api-staging.pumo.uk", "https://mod.staging.pumo.uk") => "__Host-pumo-staging-mod",
             _ => null
         };
 

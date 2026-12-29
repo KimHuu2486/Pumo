@@ -20,7 +20,16 @@ test('first-party sessions use only the matching API', /** Verifies exact origin
     ),
   ).toBe(true);
   expect(
+    usesBrowserSession(
+      'https://mod.staging.pumo.uk',
+      'https://api-staging.pumo.uk',
+    ),
+  ).toBe(true);
+  expect(
     usesBrowserSession('https://staging.pumo.uk', 'https://api.pumo.uk'),
+  ).toBe(false);
+  expect(
+    usesBrowserSession('https://mod.staging.pumo.uk', 'https://api.pumo.uk'),
   ).toBe(false);
   expect(
     usesBrowserSession('https://pumo.uk.example.com', 'https://api.pumo.uk'),

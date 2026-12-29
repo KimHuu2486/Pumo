@@ -11,7 +11,8 @@ export function usesBrowserSession(origin: string, api: string): boolean {
     (api === 'https://api.pumo.uk' &&
       (origin === 'https://pumo.uk' || origin === 'https://mod.pumo.uk')) ||
     (api === 'https://api-staging.pumo.uk' &&
-      origin === 'https://staging.pumo.uk')
+      (origin === 'https://staging.pumo.uk' ||
+        origin === 'https://mod.staging.pumo.uk'))
   );
 }
 
