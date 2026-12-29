@@ -33,8 +33,9 @@ export function buildApiSuggestions(today: string): string[] {
     `${String(from).padStart(2, '0')}–${String(to).padStart(2, '0')}/${month}`;
   return [
     'Hôm nay chi 50.000 tiền mặt ăn trưa',
-    'Ví Tiền mặt còn bao nhiêu?',
     'Tổng thu chi tháng này',
+    'Tháng này mình tiêu bất thường ở đâu?',
+    'Tháng tới có khoản định kỳ nào sắp đến hạn?',
     ...(half > 0
       ? [`So sánh chi ${range(1, half)} và ${range(half + 1, half * 2)}`]
       : []),

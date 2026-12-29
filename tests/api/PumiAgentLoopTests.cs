@@ -202,7 +202,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     public void Definitions_AreTheAllowlistedToolsWithoutAnOwnerArgument()
     {
         Assert.Equal(
-            ["compare_periods", "create_transaction_draft", "get_balances", "get_budget_status", "get_cashflow", "get_forecast", "get_goals", "get_streak", "get_upcoming_recurring", "plan_spending", "query_transactions", "search_transactions", "suggest_budget"],
+            ["check_affordability", "compare_periods", "create_transaction_draft", "get_balances", "get_budget_status", "get_cashflow", "get_forecast", "get_goals", "get_spending_anomalies", "get_streak", "get_upcoming_recurring", "plan_spending", "query_transactions", "search_transactions", "suggest_budget"],
             PumiToolbox.Definitions.Select(d => d.Name).Order());
         Assert.DoesNotContain(PumiToolbox.Definitions.SelectMany(d => d.Parameters), p =>
             p.Name.Contains("user", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("owner", StringComparison.OrdinalIgnoreCase) ||
@@ -359,7 +359,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     {
         var script = new Script(Call(("get_budget_status", """{"purpose":"Ăn uống"}""")));
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), Question);
-        Assert.Equal([10, 10, 10, 0], script.ToolCounts);
+        Assert.Equal([12, 12, 12, 0], script.ToolCounts);
         Assert.Equal(3, _audit.Records.Count(r => r is { Tool: "get_budget_status", Outcome: "ok" }));
         Assert.StartsWith("Ăn uống (Kỳ 01/11–30/11): thực cấp 1.000.000 ₫", result.Message);
     }
@@ -940,5 +940,47 @@ public sealed class PumiAgentLoopTests : IDisposable
         var finance = new Script(Say("Bạn còn {{an_uong_con_lai}}."));
         await Assistant(finance).QueryAsync(_user, Guid.NewGuid(), "Giải trí sao rồi?");
         Assert.Contains(_audit.Records, r => r.Tool == "snapshot");
+    }
+
+    [Fact]
+    public async Task CheckAffordability_AccountsForBudgetAndUpcomingRecurring()
+    {
+        var internetId = Guid.NewGuid();
+        var recurring = new InMemoryRecurringFake(
+            [new ScheduleSummary(internetId, "Tiền Internet", 150_000, true, "monthly", new(2026, 10, 25), new(2026, 11, 25), _food, null, "active", 1, _cash)],
+            []);
+        var script = new Script(
+            Call(("check_affordability", """{"amount":"300000","purpose":"Ăn uống","source_wallet":"Tiền mặt"}""")),
+            Say("Mua {{so_tien_du_kien_mua}} thì Ăn uống vượt {{an_uong_vuot_ngan_sach_sau_khi_mua}}."));
+        var result = await Assistant(script, recurring: recurring)
+            .QueryAsync(_user, Guid.NewGuid(), "Mua đồ ăn 300k bằng Tiền mặt có lố ngân sách Ăn uống không?");
+        Assert.Equal("answer", result.Kind);
+        Assert.Contains("300.000 ₫", result.Message, StringComparison.Ordinal);
+        Assert.Contains("100.000 ₫", result.Message, StringComparison.Ordinal);
+        Assert.Contains("150.000 ₫", script.Requests[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SpendingAnomalies_DetectsSpikesAgainstPriorMonths()
+    {
+        _ledger.SeedEntry(_user, _cash, _food, null, 400_000, true, new DateTimeOffset(2026, 10, 10, 5, 0, 0, TimeSpan.Zero), null);
+        var script = new Script(
+            Call(("get_spending_anomalies", "{}")),
+            Say("Ăn uống tăng {{an_uong_tang}}."));
+        var result = await Assistant(script)
+            .QueryAsync(_user, Guid.NewGuid(), "Tháng này mình tiêu bất thường ở đâu?");
+        Assert.Equal("answer", result.Kind);
+        Assert.Contains("400.000 ₫", result.Message, StringComparison.Ordinal);
+        Assert.Contains("100.0%", script.Requests[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchTransactions_FiltersUnclassifiedEntries()
+    {
+        var toolResult = await Run("search_transactions", """{"from":"2026-11-01","to":"2026-11-20","unclassified_only":"true"}""");
+        Assert.Equal(PumiToolResult.Ok, toolResult.Outcome);
+        Assert.Equal(0, toolResult.Rows);
+        var invalid = await Run("search_transactions", """{"from":"2026-11-01","to":"2026-11-20","unclassified_only":"yes"}""");
+        Assert.Equal("invalid_arguments", invalid.Outcome);
     }
 }

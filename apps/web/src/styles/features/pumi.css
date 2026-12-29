@@ -350,6 +350,7 @@
 
 .pumi-bubble > p {
   margin: 0;
+  white-space: pre-line;
 }
 
 .pumi-typing {

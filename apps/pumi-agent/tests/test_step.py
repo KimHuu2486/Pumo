@@ -197,4 +197,7 @@ def test_prompt_documents_new_tools_and_step_timeout_setting(client, gemini, mon
     prompt = json.loads(gemini.await_args.args[0].content)["systemInstruction"]["parts"][0]["text"]
     assert "search_transactions" in prompt
     assert "get_upcoming_recurring" in prompt
+    assert "check_affordability" in prompt
+    assert "get_spending_anomalies" in prompt
+    assert "unclassified_only='true'" in prompt
     assert "starting with '- '" in prompt

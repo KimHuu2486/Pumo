@@ -350,5 +350,15 @@
     "text": "Tháng này tôi có khoản định kỳ nào sắp đến hạn không?",
     "tools": ["get_upcoming_recurring"],
     "contains": ["150.000 ₫"]
+  },
+  {
+    "text": "Mình định mua món đồ giá 300k bằng ví Tiền mặt có đủ tiền và có ảnh hưởng lịch định kỳ không?",
+    "tools": ["check_affordability"],
+    "contains": ["300.000 ₫"]
+  },
+  {
+    "text": "Tháng này có mục chi tiêu nào tăng bất thường so với tháng trước không?",
+    "tools": ["get_spending_anomalies"],
+    "contains": ["₫"]
   }
 ]

@@ -1136,7 +1136,8 @@ public sealed class PumiUseCasesTests
             long? minAmountVnd = null,
             long? maxAmountVnd = null,
             int limit = 20,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            bool? isClassified = null)
         {
             var fromUtc = new DateTimeOffset(startOn.ToDateTime(TimeOnly.MinValue), Pumo.Shared.BusinessCalendar.Offset);
             var untilUtc = new DateTimeOffset(endOnExclusive.ToDateTime(TimeOnly.MinValue), Pumo.Shared.BusinessCalendar.Offset);
@@ -1150,6 +1151,8 @@ public sealed class PumiUseCasesTests
                 query = query.Where(e => e.PurposeWalletId == purposeWalletId.Value);
             if (isExpense.HasValue)
                 query = query.Where(e => e.IsExpense == isExpense.Value);
+            if (isClassified.HasValue)
+                query = query.Where(e => e.IsClassified == isClassified.Value);
             if (minAmountVnd.HasValue)
                 query = query.Where(e => e.AmountVnd >= minAmountVnd.Value);
             if (maxAmountVnd.HasValue)
