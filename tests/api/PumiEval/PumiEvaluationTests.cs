@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.Planning;
 using Pumo.Pumi;
+using Pumo.Recurring;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -168,6 +169,18 @@ public sealed class PumiEvaluationTests
         var recognizer = new LocalHeuristicTextRecognizer();
         return (user, new PumiAssistantService(
             new InMemoryUnitOfWork(), store, new DraftService(store, recognizer, clock), recognizer, ledger, planning, clock,
-            features: new PumiFeatureOptions { Planning = true, Streak = true, Forecast = true }, agentLoop: new PumiAgentLoop(step, recognizer, audit)));
+            features: new PumiFeatureOptions { Planning = true, Streak = true, Forecast = true },
+            agentLoop: new PumiAgentLoop(step, recognizer, audit),
+            recurringQueries: new EvalRecurringStub()));
+    }
+
+    private sealed class EvalRecurringStub : IRecurringQueryFacade
+    {
+        public Task<bool> HasLinkedOccurrenceAsync(Guid userId, Guid transactionId, CancellationToken ct = default) =>
+            Task.FromResult(false);
+
+        public Task<IReadOnlyList<ScheduleSummary>> ListActiveSchedulesAsync(Guid userId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ScheduleSummary>>(
+                [new ScheduleSummary(Guid.NewGuid(), "Tiền Internet", 150_000, true, "monthly", new(2026, 10, 25), new(2026, 11, 25), null, null, "active", 1, null)]);
     }
 }

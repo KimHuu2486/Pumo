@@ -102,6 +102,28 @@ public sealed class LedgerService(
         return await store.AggregateDailyAsync(userId, fromUtc, untilUtc, ct);
     }
 
+    /// <summary>Searches non-transfer entries by business date range and optional filters.</summary>
+    public async Task<IReadOnlyList<EntrySummary>> SearchEntriesAsync(
+        Guid userId,
+        DateOnly startOn,
+        DateOnly endOnExclusive,
+        string? keyword = null,
+        Guid? sourceWalletId = null,
+        Guid? purposeWalletId = null,
+        bool? isExpense = null,
+        long? minAmountVnd = null,
+        long? maxAmountVnd = null,
+        int limit = 20,
+        CancellationToken ct = default)
+    {
+        ReportRangeValidator.ValidateAndThrow(new ReportRangeInput(startOn, endOnExclusive));
+        var (fromUtc, untilUtc) = ToUtcWindow(startOn, endOnExclusive);
+        var trimmed = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
+        return await store.SearchEntriesAsync(
+            userId, fromUtc, untilUtc, trimmed, sourceWalletId, purposeWalletId,
+            isExpense, minAmountVnd, maxAmountVnd, Math.Clamp(limit, 1, 20), ct);
+    }
+
     /// <summary>Lists the user's ledger entries with bounded pagination.</summary>
     public Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, CancellationToken ct = default, int offset = 0, bool? isClassified = null) =>
         store.ListEntriesAsync(userId, Math.Clamp(limit, 1, 200), Math.Max(0, offset), ct, isClassified);

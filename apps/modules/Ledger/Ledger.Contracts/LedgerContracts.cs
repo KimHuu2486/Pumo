@@ -122,6 +122,19 @@ public interface ILedgerQueryFacade
     /// <summary>Returns daily totals for business dates, never single entries.</summary>
     Task<IReadOnlyList<DailySpending>> GetDailySpendingAsync(
         Guid userId, DateOnly startOn, DateOnly endOnExclusive, CancellationToken ct = default);
+    /// <summary>Searches non-transfer entries by business date range and optional filters.</summary>
+    Task<IReadOnlyList<EntrySummary>> SearchEntriesAsync(
+        Guid userId,
+        DateOnly startOn,
+        DateOnly endOnExclusive,
+        string? keyword = null,
+        Guid? sourceWalletId = null,
+        Guid? purposeWalletId = null,
+        bool? isExpense = null,
+        long? minAmountVnd = null,
+        long? maxAmountVnd = null,
+        int limit = 20,
+        CancellationToken ct = default) => Task.FromResult<IReadOnlyList<EntrySummary>>([]);
 }
 
 /// <summary>Write facade exposing atomic Ledger entry mutations to cross-module application workflows.</summary>

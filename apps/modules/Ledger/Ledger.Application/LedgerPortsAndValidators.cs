@@ -125,6 +125,19 @@ public interface ILedgerStore
     Task<bool> ManualTransferCounterpartExistsAsync(Guid userId, Guid transferId, Guid excludeEntryId, Guid manualWalletId, CancellationToken ct);
     Task<int> CountManualEntriesCreatedInRangeAsync(Guid userId, DateTimeOffset dayStartUtc, DateTimeOffset dayEndUtc, CancellationToken ct);
     Task<List<EntrySummary>> ListEntriesAsync(Guid userId, int limit, int offset, CancellationToken ct, bool? isClassified = null);
+    /// <summary>Searches non-transfer entries in a UTC window with optional note, wallet, direction and amount filters.</summary>
+    Task<List<EntrySummary>> SearchEntriesAsync(
+        Guid userId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset untilUtc,
+        string? keyword,
+        Guid? sourceWalletId,
+        Guid? purposeWalletId,
+        bool? isExpense,
+        long? minAmountVnd,
+        long? maxAmountVnd,
+        int limit,
+        CancellationToken ct) => Task.FromResult<List<EntrySummary>>([]);
     /// <summary>Aggregates non-transfer entries by Vietnam day, wallet and classification.</summary>
     Task<List<DailySpending>> AggregateDailyAsync(Guid userId, DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken ct);
 

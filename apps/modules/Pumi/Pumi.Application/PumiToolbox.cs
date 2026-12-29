@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Text.Json;
 using Pumo.Ledger;
 using Pumo.Planning;
+using Pumo.Recurring;
+using Pumo.Shared;
 
 namespace Pumo.Pumi;
 
@@ -31,7 +33,8 @@ internal sealed class PumiToolbox(
     PumiFactSheet facts,
     IPumiToolAudit? audit = null,
     TimeSpan? timeout = null,
-    string? question = null)
+    string? question = null,
+    IRecurringQueryFacade? recurring = null)
 {
     internal const int MaxRows = 20;
     private const int TopRows = 5;
@@ -40,6 +43,8 @@ internal sealed class PumiToolbox(
     private const long MaxAmountVnd = 1_000_000_000_000_000;
     private const string PlanTool = "plan_spending";
     private const string StreakTool = "get_streak";
+    private const string SearchTool = "search_transactions";
+    private const string RecurringTool = "get_upcoming_recurring";
     internal const string ForecastTool = "get_forecast";
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMilliseconds(1000);
     private static readonly PumiAiIntentResult NoIntent = new("tool");
@@ -92,13 +97,27 @@ internal sealed class PumiToolbox(
             new("based_on", "string", $"Một trong: {string.Join(", ", PlanBases)}. history dựa vào chi tiêu các kỳ trước, saved dựa vào kế hoạch đã lưu. Mặc định history.")
         ]),
         new(StreakTool, "Chuỗi ngày ghi chép liên tục (streak): hiện tại, dài nhất và hôm nay đã ghi chưa.", []),
+        new(SearchTool,
+            "Tìm các giao dịch cụ thể theo từ khóa trong ghi chú/tên cửa hàng, khoảng ngày, ví nguồn, mục đích, loại thu/chi hoặc khoảng số tiền.",
+        [
+            new("from", "date", "Ngày đầu", true), new("to", "date", "Ngày cuối, không sau hôm nay", true),
+            new("keyword", "string", "Từ khóa trong ghi chú hoặc tên cửa hàng."),
+            new("direction", "string", $"Một trong: {string.Join(", ", PumiNarrowQuery.Directions)}."),
+            new("min_amount", "string", "Số tiền tối thiểu, chỉ gồm chữ số, đơn vị đồng."),
+            new("max_amount", "string", "Số tiền tối đa, chỉ gồm chữ số, đơn vị đồng."),
+            Source, Purpose
+        ]),
+        new(RecurringTool, "Xem các khoản thu/chi định kỳ đang quá hạn hoặc sắp đến hạn.",
+        [
+            new("days", "string", "Số ngày tới cần kiểm tra (1 đến 90, mặc định 30).")
+        ]),
         new("create_transaction_draft", "Dùng khi người dùng muốn ghi một khoản thu hoặc chi. Pumo tạo nháp để họ xác nhận.", [])
     ];
 
     /// <summary>The allowlist without features that are switched off.</summary>
     internal IReadOnlyList<PumiToolDefinition> Available { get; } =
         [.. Definitions.Where(d => (scope.Planning || d.Name != PlanTool) && (scope.Streak || d.Name != StreakTool) &&
-            (scope.Forecast || d.Name != ForecastTool))];
+            (scope.Forecast || d.Name != ForecastTool) && (recurring is not null || d.Name != RecurringTool))];
 
     /// <summary>Runs one call. Invalid calls, timeouts and business refusals become results the model can read.</summary>
     internal async Task<PumiToolResult> RunAsync(string name, JsonElement arguments, CancellationToken ct)
@@ -259,6 +278,8 @@ internal sealed class PumiToolbox(
             Range(values, "from", "to"), FindSource(values, scope.Sources), FindPurpose(values, scope.Purposes), ct),
         PlanTool => PlanAsync(values, ct),
         StreakTool => GetStreakAsync(ct),
+        SearchTool => SearchTransactionsAsync(values, ct),
+        RecurringTool => GetUpcomingRecurringAsync(values, ct),
         "suggest_budget" => SuggestAsync(FindPurpose(values, scope.ActivePurposes)!, ct),
         _ => Task.FromResult(new PumiToolResult(PumiToolResult.Handover, [], [], 0))
     };
@@ -793,6 +814,153 @@ internal sealed class PumiToolbox(
         output.Note(today);
         return output.Done(1, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse(
             "answer", $"Chuỗi ghi chép hiện tại {streak.Days} ngày, dài nhất trong một năm qua {streak.BestDays} ngày. {today}", 0)));
+    }
+
+    private async Task<PumiToolResult> SearchTransactionsAsync(Dictionary<string, string> values, CancellationToken ct)
+    {
+        var range = Range(values, "from", "to");
+        var keyword = values.TryGetValue("keyword", out var rawKeyword) ? rawKeyword : null;
+        bool? isExpense = values.TryGetValue("direction", out var rawDir)
+            ? Choice(values, "direction", PumiNarrowQuery.Directions) == "expense"
+            : null;
+        long? minAmount = values.TryGetValue("min_amount", out var rawMin) ? PositiveAmount(rawMin, "min_amount") : null;
+        long? maxAmount = values.TryGetValue("max_amount", out var rawMax) ? PositiveAmount(rawMax, "max_amount") : null;
+        if (minAmount.HasValue && maxAmount.HasValue && minAmount.Value > maxAmount.Value)
+        {
+            throw new ToolArgumentException("min_amount không được lớn hơn max_amount.");
+        }
+
+        var source = FindSource(values, scope.Sources);
+        var purpose = FindPurpose(values, scope.Purposes);
+        var entries = await ledger.SearchEntriesAsync(
+            scope.UserId, range.From, range.To.AddDays(1), keyword, source?.Id, purpose?.Id,
+            isExpense, minAmount, maxAmount, MaxRows, ct);
+
+        var output = new Output(facts);
+        if (entries.Count == 0)
+        {
+            output.Note("Không tìm thấy giao dịch phù hợp trong khoảng thời gian đã chọn.");
+            return output.Done(0, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse(
+                "answer", "Không tìm thấy giao dịch phù hợp trong khoảng thời gian đã chọn.", 0)));
+        }
+
+        output.Text("Số giao dịch tìm thấy", entries.Count.ToString(CultureInfo.InvariantCulture));
+        output.Money("Tổng số tiền tìm thấy", entries.Sum(e => e.AmountVnd));
+        var shown = entries.Take(10).ToArray();
+        var lines = new List<string>(shown.Length);
+        foreach (var entry in shown)
+        {
+            var day = DateOnly.FromDateTime(entry.OccurredAt.ToOffset(BusinessCalendar.Offset).DateTime);
+            var dayText = day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            var amountText = PumiMessageFormatter.FormatVnd(entry.AmountVnd);
+            var dirLabel = entry.IsExpense ? "Chi" : "Thu";
+            var sourceName = scope.Sources.FirstOrDefault(w => w.Id == entry.SourceWalletId)?.Name;
+            var purposeName = entry.PurposeWalletId is { } pid ? scope.Purposes.FirstOrDefault(p => p.Id == pid)?.Name : null;
+            var cleanNote = CleanSnippet(entry.Note, 60);
+            output.Day($"Ngày giao dịch {cleanNote ?? dirLabel}", day);
+            output.Money($"{dirLabel} {cleanNote ?? purposeName ?? sourceName ?? "giao dịch"}", entry.AmountVnd);
+            var context = purposeName ?? sourceName;
+            var labelSuffix = context is null ? "" : $" ({context})";
+            lines.Add($"- {dayText}: {dirLabel} {amountText}{(cleanNote is null ? "" : $" — {cleanNote}")}{labelSuffix}");
+            output.Note($"{dayText} | {dirLabel}{(cleanNote is null ? "" : $" {cleanNote}")} | {amountText}{labelSuffix}");
+        }
+
+        if (entries.Count > shown.Length)
+        {
+            output.Note($"Còn {entries.Count - shown.Length} giao dịch khác chưa hiển thị.");
+        }
+
+        var message = $"Tìm thấy {entries.Count} giao dịch (tổng {PumiMessageFormatter.FormatVnd(entries.Sum(e => e.AmountVnd))}):\n{string.Join('\n', lines)}";
+        return output.Done(entries.Count, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse("answer", message, 0)));
+    }
+
+    private async Task<PumiToolResult> GetUpcomingRecurringAsync(Dictionary<string, string> values, CancellationToken ct)
+    {
+        if (recurring is null)
+        {
+            return Refuse("unknown_tool", "Công cụ này chưa được bật.");
+        }
+
+        var days = 30;
+        if (values.TryGetValue("days", out var rawDays) &&
+            (!int.TryParse(rawDays, NumberStyles.None, CultureInfo.InvariantCulture, out days) || days is < 1 or > 90))
+        {
+            throw new ToolArgumentException("days phải từ 1 đến 90.");
+        }
+
+        var until = scope.Today.AddDays(days);
+        var pending = await recurring.ListPendingOccurrencesDueUntilAsync(scope.UserId, until, ct);
+        var active = await recurring.ListActiveSchedulesAsync(scope.UserId, ct);
+        var seen = pending.Select(p => (p.ScheduleId, p.DueOn)).ToHashSet();
+        var items = pending
+            .Select(p => (p.Name, p.DueOn, p.ExpectedAmountVnd, p.IsExpense))
+            .Concat(active
+                .Where(s => s.NextDueOn <= until && !seen.Contains((s.Id, s.NextDueOn)))
+                .Select(s => (s.Name, DueOn: s.NextDueOn, s.ExpectedAmountVnd, s.IsExpense)))
+            .OrderBy(i => i.DueOn)
+            .ThenBy(i => i.Name, StringComparer.Ordinal)
+            .ToArray();
+
+        var output = new Output(facts);
+        if (items.Length == 0)
+        {
+            var empty = $"Không có khoản định kỳ nào quá hạn hoặc đến hạn trong {days} ngày tới.";
+            output.Note(empty);
+            return output.Done(0, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse("answer", empty, 0)));
+        }
+
+        var expenseTotal = items.Where(i => i.IsExpense).Sum(i => i.ExpectedAmountVnd);
+        var incomeTotal = items.Where(i => !i.IsExpense).Sum(i => i.ExpectedAmountVnd);
+        output.Text("Số khoản định kỳ", items.Length.ToString(CultureInfo.InvariantCulture));
+        if (expenseTotal > 0)
+            output.Money("Tổng chi định kỳ dự kiến", expenseTotal);
+        if (incomeTotal > 0)
+            output.Money("Tổng thu định kỳ dự kiến", incomeTotal);
+
+        var shown = items.Take(10).ToArray();
+        var lines = new List<string>(shown.Length);
+        foreach (var item in shown)
+        {
+            var cleanName = CleanSnippet(item.Name, 60) ?? "Khoản định kỳ";
+            var dayText = item.DueOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            var status = item.DueOn < scope.Today ? "quá hạn" : item.DueOn == scope.Today ? "đến hạn hôm nay" : "sắp đến hạn";
+            var dirLabel = item.IsExpense ? "chi" : "thu";
+            output.Money($"{cleanName}, {dirLabel} định kỳ", item.ExpectedAmountVnd);
+            output.Day($"{cleanName}, hạn", item.DueOn);
+            var amountText = PumiMessageFormatter.FormatVnd(item.ExpectedAmountVnd);
+            lines.Add($"- {dayText} ({status}): {cleanName} — {amountText}");
+            output.Note($"{dayText} ({status}) | {cleanName} | {amountText}");
+        }
+
+        if (items.Length > shown.Length)
+        {
+            output.Note($"Còn {items.Length - shown.Length} khoản định kỳ khác chưa hiển thị.");
+        }
+
+        var summary = expenseTotal > 0
+            ? $"Có {items.Length} khoản định kỳ (tổng chi dự kiến {PumiMessageFormatter.FormatVnd(expenseTotal)}):"
+            : $"Có {items.Length} khoản định kỳ:";
+        return output.Done(items.Length, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse("answer", $"{summary}\n{string.Join('\n', lines)}", 0)));
+    }
+
+    private static long PositiveAmount(string text, string name)
+    {
+        var amount = Amount(text, name);
+        return amount > 0 ? amount : throw new ToolArgumentException($"Số tiền trong {name} phải lớn hơn 0.");
+    }
+
+    private static string? CleanSnippet(string? raw, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var chars = raw
+            .ReplaceLineEndings(" ")
+            .Where(c => !char.IsControl(c) && c is not ('{' or '}' or '[' or ']' or '<' or '>' or '`' or '*' or '#'))
+            .ToArray();
+        var clean = string.Join(' ', new string(chars).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (clean.Length == 0)
+            return null;
+        return clean.Length <= maxLength ? clean : clean[..maxLength].TrimEnd() + "…";
     }
 
     private static void NoteTruncation(Output output, int total, string label = "ví")

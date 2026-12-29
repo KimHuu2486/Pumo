@@ -17,6 +17,7 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
 {
     private const int NarrateLimitMs = 1500;
     private const string ReceiptPath = "/internal/v1/recognize/receipt";
+    private const string StepPath = "/internal/v1/agent/step";
     private sealed record TextResult(long? AmountVnd, bool? IsExpense);
     private sealed record NarrateResult(string Text);
     private sealed record StepCall(string Id, string Name, JsonElement Arguments, string? Signature);
@@ -84,7 +85,7 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
         if (limit <= TimeSpan.Zero)
             throw new HttpRequestException("Pumi Agent deadline exceeded.");
         var result = await SendAsync<StepResult>(
-            "/internal/v1/agent/step", JsonContent.Create(request), ct, Math.Max(1, (int)limit.TotalMilliseconds));
+            StepPath, JsonContent.Create(request), ct, Math.Max(1, (int)limit.TotalMilliseconds));
         if ((result.ToolCalls.Length == 0) == string.IsNullOrWhiteSpace(result.Text))
             throw InvalidResponse();
         return new PumiAgentStepResult(
@@ -109,7 +110,9 @@ internal sealed class PythonAgentClient(HttpClient http, PythonAgentOptions opti
             incoming = incoming.Parent;
         var now = DateTimeOffset.UtcNow;
         var started = incoming is null ? now : new DateTimeOffset(incoming.StartTimeUtc);
-        var budgetMs = path == ReceiptPath ? options.ReceiptBudgetMs ?? options.BudgetMs : options.BudgetMs;
+        var budgetMs = path == ReceiptPath ? options.ReceiptBudgetMs ?? options.BudgetMs
+            : path == StepPath ? options.StepBudgetMs ?? 9000
+            : options.BudgetMs;
         var deadline = started.AddMilliseconds(budgetMs);
         if (limitMs is { } limit && now.AddMilliseconds(limit) is var capped && capped < deadline)
             deadline = capped;
