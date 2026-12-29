@@ -20,4 +20,4 @@ Use the affected subset of the following checks. Read the corresponding workflow
 - At the root, use `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm format:check`. For browser flows use `pnpm test:e2e` and `pnpm test:e2e:api`.
 - Run `dotnet test tests/api/Pumo.Api.Tests.csproj` with PUMO_TEST_POSTGRES pointing at an isolated test database. Report any skipped integration tests.
 - In `apps/pumi-agent`, run `uv sync --locked`, `uv run --frozen ruff check .` and `uv run --frozen pytest -q`. Distinguish offline Gemini fixtures from a live provider test.
-- Follow [the PR guide](../docs/guides/pull-request-guide.md) and [code style](../docs/guides/code-style.md). For documentation run `pnpm docs:check`. Record only verified work in AI logs.
+- Follow [CONTRIBUTING.md](../CONTRIBUTING.md). For documentation run `pnpm docs:check`. Record only verified work in AI logs.

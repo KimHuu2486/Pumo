@@ -22,6 +22,24 @@ Hệ thống kiểm thử tự động hiện hành chia thành 4 tầng chính 
 
 Dependencies, trình duyệt Playwright và dịch vụ cần thiết phải có trước; chỉ cài khi được cho phép. Ghi lệnh, môi trường, dữ liệu, actual result và bằng chứng sau khi chạy. Chưa chạy thì giữ trạng thái chưa thực hiện, không điền PASS/FAILED.
 
-Để kiểm thử thủ công U501–U506 với Gemini, PostgreSQL cục bộ và camera Android, xem [hướng dẫn kiểm thử Pumi](pumi-testing-guide.md).
+## Kiểm thử Pumi (U501–U506)
+
+Chạy trực tiếp từ `main` với Aspire (`VITE_PUMO_API_MODE=true`, `Pumi__GeminiKey`, `Pumi__GeminiModel`) hoặc chạy riêng các bộ kiểm thử tự động:
+
+```bash
+# Kiểm thử unit/loop phía .NET 10
+dotnet test tests/api/Pumo.Api.Tests.csproj --filter "FullyQualifiedName~PumiAgentLoopTests"
+
+# Kiểm thử hợp đồng nội bộ v1
+python -B -m unittest discover -s apps/pumi-agent/contracts -v
+
+# Kiểm thử Python Agent (ruff + pytest)
+cd apps/pumi-agent && uv run --frozen ruff check . && uv run --frozen pytest -q
+
+# Kiểm thử Pumi live (cần biến môi trường Pumo/Gemini test)
+pnpm playwright test --config playwright.pumi-live.config.ts
+```
+
+Dữ liệu mẫu 12 tháng cho tài khoản kiểm thử cục bộ nằm ở [sample-data.sql](../../scripts/pumi-test/sample-data.sql) (chỉ chạy trên DB dev cục bộ, tuyệt đối không chạy trên staging hoặc production). Chi tiết kiến trúc 15 công cụ nằm tại [Hướng dẫn Pumi Agent](pumi-agent-guide.md).
 
 Dùng [mẫu test case](../template3-testing/test-cases/test-case.template.md). Template 3 yêu cầu đặc tả ít nhất 5 chức năng, mỗi chức năng ít nhất 5 cases theo DOCX. Liên kết Requirement ID, Use Case và test trong [RTM](../traceability/requirements-traceability-matrix.md).
