@@ -10,7 +10,7 @@
 
 - In .NET, derive ownership from the authenticated principal. Check role and account isolation, including device-specific lockout, registration OTP and recovery. Preserve migration history. Test upgrades from the previous schema.
 - For Ledger, preserve VND totals and transaction idempotency. Test concurrent reconnect, partial upstream failure across bank accounts, retries and cancellation for SePay. Never print credentials, webhook keys, OTPs, raw receipts or personal financial records. Use test doubles for external providers.
-- Keep Pumi amounts and wallet scope grounded in .NET ledger data. Verify the exact source wallet, purpose and date range, including numeric names. Exercise both the agent and local fallback. A question must not become a transaction. Preserve explicit confirmation and duplicate protection for writes. Check changes to `contracts/pumi-agent/v1` against both Python and .NET callers.
+- Keep Pumi amounts and wallet scope grounded in .NET ledger data. Verify the exact source wallet, purpose and date range, including numeric names. Exercise both the agent and local fallback. A question must not become a transaction. Preserve explicit confirmation and duplicate protection for writes. Check changes to `apps/pumi-agent/contracts/v1` against both Python and .NET callers.
 - Check sandbox and API-mode behavior separately. Match CSP connect-src to the API origin for each environment. Preserve Google login, camera and receipt previews. Keep sandbox fixtures out of the deployed bundle.
 
 ## Verification

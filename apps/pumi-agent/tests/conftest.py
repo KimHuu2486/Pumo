@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from pumi.main import create_app
 
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts/pumi-agent/v1"
+CONTRACT = Path(__file__).resolve().parents[1] / "contracts/v1"
 SPEC = json.loads((CONTRACT / "openapi.json").read_text(encoding="utf-8"))
 CASES = json.loads((CONTRACT / "fixtures.json").read_text(encoding="utf-8"))
 PATHS = list(SPEC["paths"])

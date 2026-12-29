@@ -10,9 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 ROOT = Path(__file__).parent / "v1"
 SPEC = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
 CASES = json.loads((ROOT / "fixtures.json").read_text(encoding="utf-8"))
-OPERATIONS = {
-    path["post"]["operationId"]: path["post"] for path in SPEC["paths"].values()
-}
+OPERATIONS = {path["post"]["operationId"]: path["post"] for path in SPEC["paths"].values()}
 
 
 def resolve(node):
@@ -57,9 +55,7 @@ class PumiAgentContract(unittest.TestCase):
             },
         )
         self.assertEqual(SPEC["security"], [{"serviceBearer": []}])
-        self.assertEqual(
-            SPEC["components"]["securitySchemes"]["serviceBearer"]["scheme"], "bearer"
-        )
+        self.assertEqual(SPEC["components"]["securitySchemes"]["serviceBearer"]["scheme"], "bearer")
         for name, operation in OPERATIONS.items():
             self.assertNotIn("security", operation)
             self.assertTrue(operation["requestBody"]["required"])
@@ -68,9 +64,7 @@ class PumiAgentContract(unittest.TestCase):
                 {h["name"] for h in headers if h["required"] and h["in"] == "header"},
                 {"traceparent", "X-Pumi-Operation-Id", "X-Pumi-Deadline-Ms"},
             )
-            self.assertEqual(
-                "422" in operation["responses"], name == "recognizeReceipt"
-            )
+            self.assertEqual("422" in operation["responses"], name == "recognizeReceipt")
 
     def test_examples(self):
         """Validate all requests and normalized results, including binary media samples.
