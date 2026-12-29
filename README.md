@@ -6,6 +6,7 @@ Hệ thống gồm **API `.NET 10` Modular Monolith** (6 module: `Identity`, `Le
 
 | Đường dẫn                | Vai trò                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------- |
+| `AGENTS.md`              | Chuẩn làm việc chung cho mọi AI agent (Codex, Antigravity, Copilot, CodeRabbit) |
 | `apps/web/`              | Giao diện React/PWA (Web Desktop & Web Mobile)                                  |
 | `apps/Program.cs`        | Điểm khởi chạy và đăng ký API                                                   |
 | `apps/modules/`          | 6 module `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi` |
