@@ -4,7 +4,7 @@ Báo cáo gốc ở `docs/`; output ở `build/reports/templateN/`; bộ nộp �
 
 ## Chuẩn bị công cụ
 
-Template 0–2 dùng chung HTML offline và WeasyPrint **70.0** để xuất PDF khổ **Letter**, theo [mẫu trình bày](../../references/9-Template0.pdf). Máy cần Pandoc, Fontconfig, Times New Roman và Arial thật (Regular, Bold, Italic, Bold Italic). Font được cài cho tài khoản người dùng; không đưa các file font vào repository. Nguồn font là [Microsoft Core Fonts](https://corefonts.sourceforge.net/), đi kèm [EULA](https://corefonts.sourceforge.net/eula.htm).
+Template 0–2 dùng chung HTML offline và WeasyPrint **70.0** để xuất PDF khổ **Letter**, theo [mẫu trình bày (nhánh archive/course-references)](https://github.com/KimHuu2486/Pumo/blob/archive/course-references/references/9-Template0.pdf). Máy cần Pandoc, Fontconfig, Times New Roman và Arial thật (Regular, Bold, Italic, Bold Italic). Font được cài cho tài khoản người dùng; không đưa các file font vào repository. Nguồn font là [Microsoft Core Fonts](https://corefonts.sourceforge.net/), đi kèm [EULA](https://corefonts.sourceforge.net/eula.htm).
 
 Môi trường PDF nằm riêng dưới `.tools/`, không tự cài khi build. Nếu cần thiết lập lại sau khi được phép cài phụ thuộc:
 

@@ -324,7 +324,7 @@ Pumo/
 
 Chạy `pnpm install --frozen-lockfile` rồi `pnpm dev` tại thư mục gốc. Mở [web sandbox](http://127.0.0.1:5173/Pumo/) hoặc [Scalar](http://127.0.0.1:3001/scalar/v1). Các cổng và biến ghi đè được mô tả trong [README gốc](../../README.md).
 
-Để gửi email OTP/thông báo thật qua **Brevo HTTPS API** (cổng 443), đặt `Notifications__Email__ApiKey` và `Notifications__Email__From` trong shell hoặc user-secrets của `apps/Pumo.Api.csproj`. Khi cấu hình `ConnectionStrings__Pumo` trỏ tới PostgreSQL cloud qua transaction pooler (cổng `6543` / `pgbouncer=true`), cần đặt thêm `ConnectionStrings__PumoDirect` trỏ tới cổng PostgreSQL trực tiếp (`5432` hoặc session pooler) nếu bật `Database__MigrateOnStartup=true` hoặc chạy các `LeaderPeriodicWorker` ngoài Development để giữ khóa phiên và chạy EF Core migration an toàn. Xem chi tiết trong [hướng dẫn cấu hình Brevo và DB Cloud](../../README.md#cấu-hình-email-brevo-https-và-cơ-sở-dữ-liệu-cloud).
+Để gửi email OTP/thông báo thật qua **Brevo HTTPS API** (cổng 443), đặt `Notifications__Email__ApiKey` và `Notifications__Email__From` trong shell hoặc user-secrets của `apps/Pumo.Api.csproj`. Khi cấu hình `ConnectionStrings__Pumo` trỏ tới PostgreSQL cloud qua transaction pooler (cổng `6543` / `pgbouncer=true`), cần đặt thêm `ConnectionStrings__PumoDirect` trỏ tới cổng PostgreSQL trực tiếp (`5432` hoặc session pooler) nếu bật `Database__MigrateOnStartup=true` hoặc chạy các `LeaderPeriodicWorker` ngoài Development để giữ khóa phiên và chạy EF Core migration an toàn. Xem chi tiết trong [mục Biến môi trường ở README](../../README.md).
 
 ### Lệnh Build & Kiểm thử
 
