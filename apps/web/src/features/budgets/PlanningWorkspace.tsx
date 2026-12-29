@@ -33,6 +33,7 @@ interface PlanningProps {
   initialAmount?: string;
   onTransferHandoffClose?: () => void;
   onQuickAllocate?: (purposeId?: string) => void;
+  onSpendFromGoal?: (goalId: string) => void;
 }
 
 interface ActiveModal {
@@ -55,6 +56,7 @@ export function PlanningWorkspace({
   initialFromPurposeId,
   initialAmount,
   onQuickAllocate,
+  onSpendFromGoal,
   onTransferHandoffClose,
 }: PlanningProps): JSX.Element {
   const activeTheme = useActiveTheme();
@@ -359,6 +361,7 @@ export function PlanningWorkspace({
           ledger={ledger}
           activeTheme={activeTheme}
           onOpenMode={openMode}
+          onSpendFromGoal={onSpendFromGoal}
         />
       )}
 

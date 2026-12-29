@@ -123,10 +123,14 @@ export function AppShell({
   const [panelState, setPanelState] = useState<{
     open: boolean;
     prefill?: string;
+    initialMode: 'text' | 'receipt' | 'capture';
+    modeRequestSeq: number;
     focusTarget: 'input' | 'send';
     origin: { x: number; y: number };
   }>({
     open: false,
+    initialMode: 'text',
+    modeRequestSeq: 0,
     focusTarget: 'input',
     origin: { x: 1380, y: 840 },
   });
@@ -138,20 +142,27 @@ export function AppShell({
   );
 
   const openPumiPanel = useCallback(
-    /** Open the floating Pumi chat panel with optional prefilled text and origin coordinates. @param prefill Optional prompt prefill. @param origin Optional trigger point. @returns Nothing. */ (
+    /** Open the floating Pumi chat panel with optional prefilled text, mode, and origin coordinates. @param prefill Optional prompt prefill. @param initialMode Optional composer mode. @param origin Optional trigger point. @returns Nothing. */ (
       prefill?: string,
+      initialMode: 'text' | 'receipt' | 'capture' = 'text',
       origin?: { x: number; y: number },
     ) => {
       const fallbackOrigin =
         typeof window !== 'undefined'
           ? { x: window.innerWidth - 52, y: window.innerHeight - 52 }
           : { x: 1380, y: 840 };
-      setPanelState({
-        open: true,
-        prefill,
-        focusTarget: prefill ? 'send' : 'input',
-        origin: origin ?? fallbackOrigin,
-      });
+      setPanelState(
+        /** Update panel state and bump modeRequestSeq so repeated receipt triggers apply reliably. @param prev Previous panel state. @returns Next panel state. */ (
+          prev,
+        ) => ({
+          open: true,
+          prefill,
+          initialMode,
+          modeRequestSeq: prev.modeRequestSeq + 1,
+          focusTarget: prefill ? 'send' : 'input',
+          origin: origin ?? fallbackOrigin,
+        }),
+      );
     },
     [],
   );
@@ -176,9 +187,10 @@ export function AppShell({
 
   const panelContextValue = useMemo(
     /** Provide Pumi panel open/close controller to nested pages. @returns Panel context object. */ () => ({
-      open: /** Open panel optionally prefilled with text. @param prefill Prompt text. @returns Nothing. */ (
+      open: /** Open panel optionally prefilled with text and initial mode. @param prefill Prompt text. @param initialMode Composer mode. @returns Nothing. */ (
         prefill?: string,
-      ) => openPumiPanel(prefill),
+        initialMode?: 'text' | 'receipt' | 'capture',
+      ) => openPumiPanel(prefill, initialMode),
       close: closePumiPanel,
       isOpen: isPanelVisible,
     }),
@@ -623,7 +635,7 @@ export function AppShell({
               onOpen={
                 /** Open the floating Pumi chat panel anchored to the launcher. @param origin Launcher center coordinates. @returns Nothing. */ (
                   origin,
-                ) => openPumiPanel(undefined, origin)
+                ) => openPumiPanel(undefined, 'text', origin)
               }
               onDismissed={
                 /** Show undo toast after dragging launcher into dismiss zone. @returns Nothing. */ () =>
@@ -645,16 +657,20 @@ export function AppShell({
                 dispatchFinance={dispatchFinance}
                 dispatchRecurring={dispatchRecurring}
                 prefill={panelState.prefill}
+                initialMode={panelState.initialMode}
+                modeRequestSeq={panelState.modeRequestSeq}
                 focusTarget={panelState.focusTarget}
                 onOpenBudget={
-                  /** Close panel and forward budget suggestion. @param suggestion Allocation suggestion. @returns Nothing. */ (
+                  /** Open budget suggestion modal in place (closing only the full-screen mobile Pumi dialog to avoid stacked native modals). @param suggestion Allocation suggestion. @returns Nothing. */ (
                     suggestion,
                   ) => {
-                    setPanelState(
-                      /** Hide panel on budget jump. @param prev Previous panel state. @returns Closed panel state. */ (
-                        prev,
-                      ) => ({ ...prev, open: false }),
-                    );
+                    if (isMobile) {
+                      setPanelState(
+                        /** Hide full-screen mobile panel before opening native dialog. @param prev Previous panel state. @returns Closed panel state. */ (
+                          prev,
+                        ) => ({ ...prev, open: false }),
+                      );
+                    }
                     onOpenBudgetSuggestion?.(suggestion);
                   }
                 }

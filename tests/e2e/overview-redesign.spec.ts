@@ -138,7 +138,7 @@ async function watchPageTransitions(
     },
   );
 }
-test('recent transaction opens above wallets without a page snapshot', /** Exercise the direct transaction link with animations enabled. @param args Browser fixtures. @returns Completion. */ async ({
+test('recent transaction opens above overview without a page snapshot', /** Exercise the in-place transaction modal with animations enabled. @param args Browser fixtures. @returns Completion. */ async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -146,10 +146,10 @@ test('recent transaction opens above wallets without a page snapshot', /** Exerc
   await login(page, '/overview');
   await watchPageTransitions(page);
   await page
-    .locator('.overview-tx-list a')
+    .locator('.overview-tx-list button')
     .filter({ hasText: 'Tiền nước' })
     .click();
-  await expect(page).toHaveURL(/#\/wallets\/manage\?transactionId=.+/);
+  await expect(page).toHaveURL(/#\/overview/);
   const dialog = page.getByRole('dialog', {
     name: 'Chi tiết & chỉnh sửa giao dịch',
   });
@@ -161,6 +161,7 @@ test('recent transaction opens above wallets without a page snapshot', /** Exerc
   );
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/overview/);
 });
 
 test('forecast is reversible and never writes to the ledger', /** Verify inspection, simulation and resuming the same scenario. @param args Browser fixtures. @returns Completion. */ async ({

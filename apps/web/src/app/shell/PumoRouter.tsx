@@ -14,11 +14,17 @@ import { AppShell } from '../../components/AppShell';
 import { Modal } from '../../components/Modal';
 import { Phase2LoginPage } from '../../features/auth/Phase2LoginPage';
 import { AllocationDialog } from '../../features/budgets/AllocationDialog';
+import {
+  buildTargetLookup,
+  type PlanningTransferPrefill,
+} from '../../features/budgets/planning-helpers';
+import { PlanningActionModal } from '../../features/budgets/PlanningActionModal';
 import { ModLoginPage } from '../../features/mod/ModLoginPage';
 import { OverviewPage } from '../../features/overview/OverviewPage';
 import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
 import { ReportsPage } from '../../features/reports/ReportsPage';
 import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
+import { TransactionQuickModal } from '../../features/wallets/TransactionQuickModal';
 import { apiMode } from '../data/api-client';
 import { resolveDemoTools } from '../platform/demo-tools';
 import type { TestScenario } from '../data/phase2-test-fixtures';
@@ -27,6 +33,7 @@ import {
   selectModWorkspace,
 } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
+import { getLedgerSummary } from '../domain/phase2-selectors';
 import {
   getLastProgrammaticNavigateAt,
   getRouteGroup,
@@ -448,10 +455,22 @@ function GuardedRouteView({
 
   const [routeDialog, setRouteDialog] = useState<{
     routeKey: string;
-    dialog: 'expense' | 'allocation' | 'reset' | 'logout' | null;
+    dialog:
+      | 'expense'
+      | 'allocation'
+      | 'transfer'
+      | 'transaction'
+      | 'reset'
+      | 'logout'
+      | null;
+    expenseGoalId?: string;
     allocationTargetId?: string;
     fixedAllocationTarget?: boolean;
+    allocationAmount?: string;
+    transferPrefill?: PlanningTransferPrefill;
+    transactionId?: string;
   } | null>(null);
+  const [transferPending, setTransferPending] = useState(false);
   const [routeNotice, setRouteNotice] = useState<{
     routeKey: string;
     text: string;
@@ -467,11 +486,25 @@ function GuardedRouteView({
     routeDialog?.routeKey === routeKey
       ? routeDialog.allocationTargetId
       : (query.get('purposeId') ?? undefined);
+  const allocationInitialAmount =
+    routeDialog?.routeKey === routeKey &&
+    routeDialog.allocationAmount !== undefined
+      ? routeDialog.allocationAmount
+      : query.get('action') === 'allocate'
+        ? (query.get('amount') ?? '')
+        : '';
   const notice = routeNotice.routeKey === routeKey ? routeNotice.text : '';
 
   const setDialog = useCallback(
     /** Sets the active workspace dialog scoped to the current routeKey. @param next Dialog identifier or null. @param targetId Optional purpose wallet ID for allocation dialog. @returns Nothing. */ (
-      next: 'expense' | 'allocation' | 'reset' | 'logout' | null,
+      next:
+        | 'expense'
+        | 'allocation'
+        | 'transfer'
+        | 'transaction'
+        | 'reset'
+        | 'logout'
+        | null,
       targetId?: string,
     ): void => {
       setRouteDialog({
@@ -598,12 +631,30 @@ function GuardedRouteView({
     [setDialog, dialog, query, clearBudgetAction],
   );
 
-  /** Opens expense.
+  /** Opens expense dialog optionally pre-selecting a savings goal.
+   * @param goalId Optional savings goal ID.
    * @returns No value.
    */
-  function openExpense(): void {
+  function openExpense(goalId?: string): void {
     setNotice('');
-    setDialog('expense');
+    setRouteDialog({
+      routeKey,
+      dialog: 'expense',
+      expenseGoalId: goalId,
+    });
+  }
+
+  /** Opens an in-place transaction detail, editor, or classification modal.
+   * @param transactionId Target ledger transaction ID.
+   * @returns No value.
+   */
+  function openTransaction(transactionId: string): void {
+    setNotice('');
+    setRouteDialog({
+      routeKey,
+      dialog: 'transaction',
+      transactionId,
+    });
   }
 
   /** Opens allocation.
@@ -686,7 +737,7 @@ function GuardedRouteView({
     }
   }
 
-  /** Handles open budget suggestion.
+  /** Opens the suggested allocation or transfer dialog in place without switching routes.
    * @param suggestion Suggested value to review.
    * @returns No value.
    */
@@ -696,15 +747,26 @@ function GuardedRouteView({
     actionKind?: 'allocate' | 'transfer';
     fromPurposeId?: string;
   }): void {
-    const params = new URLSearchParams({
-      action: suggestion.actionKind ?? 'allocate',
-      purposeId: suggestion.purposeId,
-      amount: String(suggestion.amount),
-    });
-    if (suggestion.fromPurposeId) {
-      params.set('fromPurposeId', suggestion.fromPurposeId);
+    setNotice('');
+    if ((suggestion.actionKind ?? 'allocate') === 'transfer') {
+      setRouteDialog({
+        routeKey,
+        dialog: 'transfer',
+        transferPrefill: {
+          amount: String(suggestion.amount),
+          target: suggestion.purposeId,
+          source: suggestion.fromPurposeId ?? '',
+        },
+      });
+      return;
     }
-    navigate('/budgets', params);
+    setRouteDialog({
+      routeKey,
+      dialog: 'allocation',
+      allocationTargetId: suggestion.purposeId,
+      fixedAllocationTarget: false,
+      allocationAmount: String(suggestion.amount),
+    });
   }
 
   if (path === '/mod/login') {
@@ -881,11 +943,15 @@ function GuardedRouteView({
       <OverviewPage
         accountId={account.id}
         state={ledger}
-        onExpense={openExpense}
+        onExpense={
+          /** Opens quick expense dialog. @returns No value. */ () =>
+            openExpense()
+        }
         onAllocate={
           /** Handles the allocate interaction. @returns No value. */ () =>
             openAllocation()
         }
+        onOpenTransaction={openTransaction}
         phase2
         query={query}
       />
@@ -932,6 +998,7 @@ function GuardedRouteView({
         initialFromPurposeId={query.get('fromPurposeId') ?? undefined}
         initialAmount={query.get('amount') ?? undefined}
         onQuickAllocate={openAllocation}
+        onSpendFromGoal={openExpense}
         onTransferHandoffClose={clearBudgetAction}
       />
     );
@@ -1039,10 +1106,26 @@ function GuardedRouteView({
       {dialog === 'expense' && (
         <ExpenseDialog
           state={ledger}
+          initialGoalId={
+            routeDialog?.routeKey === routeKey
+              ? routeDialog.expenseGoalId
+              : undefined
+          }
           onClose={closeDialog}
           onSuccess={handleDialogSuccess}
         />
       )}
+      {dialog === 'transaction' &&
+        routeDialog?.routeKey === routeKey &&
+        routeDialog.transactionId && (
+          <TransactionQuickModal
+            ledger={ledger}
+            transactionId={routeDialog.transactionId}
+            dispatch={executeFinance}
+            onClose={closeDialog}
+            onSuccess={handleDialogSuccess}
+          />
+        )}
       {dialog === 'allocation' && (
         <AllocationDialog
           state={ledger}
@@ -1051,15 +1134,31 @@ function GuardedRouteView({
             routeDialog?.routeKey === routeKey &&
             routeDialog.fixedAllocationTarget
           }
-          initialAmount={
-            query.get('action') === 'allocate'
-              ? (query.get('amount') ?? '')
-              : ''
-          }
+          initialAmount={allocationInitialAmount}
           onClose={closeDialog}
           onSuccess={handleDialogSuccess}
         />
       )}
+      {dialog === 'transfer' &&
+        routeDialog?.routeKey === routeKey &&
+        routeDialog.transferPrefill && (
+          <PlanningActionModal
+            mode="transfer"
+            selectedId=""
+            transferPrefill={routeDialog.transferPrefill}
+            ledger={ledger}
+            summary={getLedgerSummary(ledger)}
+            targetLookup={buildTargetLookup(ledger)}
+            dispatch={executeFinance}
+            onPendingChange={setTransferPending}
+            onClose={
+              /** Closes transfer modal when no save is in flight. @returns No value. */ () => {
+                if (!transferPending) closeDialog();
+              }
+            }
+            onSuccess={handleDialogSuccess}
+          />
+        )}
       {dialog === 'reset' && (
         <ResetSandboxDialog
           onClose={closeDialog}

@@ -578,8 +578,14 @@ button.wallet-icon-pill:active {
   min-width: 0;
 }
 
-.bank-link-fields .field { margin: 0; min-width: 0; }
-.bank-link-fields .caption { color: var(--ink-2); font-weight: 400; }
+.bank-link-fields .field {
+  margin: 0;
+  min-width: 0;
+}
+.bank-link-fields .caption {
+  color: var(--ink-2);
+  font-weight: 400;
+}
 
 .bank-link-summary {
   display: flex;
@@ -609,11 +615,34 @@ button.wallet-icon-pill:active {
   color: var(--brand);
   border-radius: var(--radius-control);
 }
-.bank-link-summary small {display: block; color: var(--ink-2); font-size: 12px; margin-bottom: 3px;}
-.bank-link-balance { text-align: right; }
-.bank-link-balance strong {font-size: 18px; font-variant-numeric: tabular-nums; color: var(--brand);}
-.bank-link-summary p { flex-basis: 100%; margin: 0; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
-@media(max-width: 500px) {
-  .bank-link-balance { flex-basis: 100%; text-align: left; border-top: 1px solid var(--line); padding-top: 12px; }
+.bank-link-summary small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+  margin-bottom: 3px;
 }
-
+.bank-link-balance {
+  text-align: right;
+}
+.bank-link-balance strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
+}
+.bank-link-summary p {
+  flex-basis: 100%;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+@media (max-width: 500px) {
+  .bank-link-balance {
+    flex-basis: 100%;
+    text-align: left;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+}

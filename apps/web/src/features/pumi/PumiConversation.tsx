@@ -62,6 +62,7 @@ export interface PumiConversationProps {
   dispatchFinance: (command: FinanceCommand) => Promise<void>;
   dispatchRecurring: (command: RecurringCommand) => Promise<void>;
   initialMode?: 'text' | 'receipt' | 'capture';
+  modeRequestSeq?: number;
   prefill?: string;
   onOpenBudget?: (suggestion: {
     purposeId: string;
@@ -83,6 +84,7 @@ export function PumiConversation({
   dispatchFinance,
   dispatchRecurring,
   initialMode = 'text',
+  modeRequestSeq,
   prefill,
   onOpenBudget,
   onOpenManual,
@@ -108,6 +110,14 @@ export function PumiConversation({
   const [uploadPromptVisible, setUploadPromptVisible] = useState(
     initialMode === 'receipt',
   );
+  const [prevModeRequestSeq, setPrevModeRequestSeq] = useState(modeRequestSeq);
+  if (modeRequestSeq !== prevModeRequestSeq) {
+    setPrevModeRequestSeq(modeRequestSeq);
+    if (modeRequestSeq && modeRequestSeq > 0) {
+      setMode(initialMode);
+      setUploadPromptVisible(initialMode === 'receipt');
+    }
+  }
   const [pendingCameraStream, setPendingCameraStream] = useState<
     Promise<MediaStream> | undefined
   >(undefined);

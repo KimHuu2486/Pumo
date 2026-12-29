@@ -535,8 +535,14 @@
   grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
+  width: calc(100% + 16px);
   padding: 9px 8px;
   margin: 0 -8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
   border-radius: var(--radius-control);
   text-decoration: none;
   color: var(--ink);
@@ -721,6 +727,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   font-size: 13px;
 }
 
@@ -1257,15 +1268,6 @@
 }
 .overview-budget-row {
   gap: 10px;
-}
-.overview-budgets {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-}
-.overview-budgets .overview-budget-list {
-  flex: 1;
-  align-content: space-evenly;
 }
 .overview-panel-head .subtle-link {
   flex: none;

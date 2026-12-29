@@ -67,6 +67,7 @@ interface OverviewProps {
   state: PrototypeState;
   onExpense: () => void;
   onAllocate: () => void;
+  onOpenTransaction?: (transactionId: string) => void;
 }
 
 /** Check whether the overview intro key has not yet been recorded in sessionStorage.
@@ -189,6 +190,7 @@ export function OverviewPage({
   state,
   onExpense,
   onAllocate,
+  onOpenTransaction,
   phase2 = false,
   query,
 }: OverviewProps): JSX.Element {
@@ -637,37 +639,71 @@ export function OverviewPage({
                             const signedAmount = `${tx.type === 'income' ? '+' : '−'}${formatMoney(tx.amount)}`;
                             return (
                               <li key={tx.id}>
-                                <a
-                                  className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
-                                  aria-label={
-                                    tx.internal
-                                      ? [label, subLabel, signedAmount]
-                                          .filter(Boolean)
-                                          .join(', ')
-                                      : undefined
-                                  }
-                                  href={
-                                    isActionablePendingTransaction(state, tx)
-                                      ? `#/wallets/pending?transactionId=${tx.id}`
-                                      : `#/wallets/manage?transactionId=${tx.id}`
-                                  }
-                                >
-                                  <span
-                                    className="overview-tx-icon"
-                                    style={{ '--c': color } as CSSProperties}
+                                {onOpenTransaction ? (
+                                  <button
+                                    type="button"
+                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
+                                    aria-label={
+                                      tx.internal
+                                        ? [label, subLabel, signedAmount]
+                                            .filter(Boolean)
+                                            .join(', ')
+                                        : undefined
+                                    }
+                                    onClick={
+                                      /** Open transaction modal in place without leaving Overview. @returns No value. */ () =>
+                                        onOpenTransaction(tx.id)
+                                    }
                                   >
-                                    <Icon name={iconName} />
-                                  </span>
-                                  <span className="overview-tx-meta">
-                                    <strong>{label}</strong>
-                                    {subLabel && <small>{subLabel}</small>}
-                                  </span>
-                                  <strong
-                                    className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                    <span
+                                      className="overview-tx-icon"
+                                      style={{ '--c': color } as CSSProperties}
+                                    >
+                                      <Icon name={iconName} />
+                                    </span>
+                                    <span className="overview-tx-meta">
+                                      <strong>{label}</strong>
+                                      {subLabel && <small>{subLabel}</small>}
+                                    </span>
+                                    <strong
+                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                    >
+                                      {signedAmount}
+                                    </strong>
+                                  </button>
+                                ) : (
+                                  <a
+                                    className={`recent-tx-row${newIds.has(tx.id) ? ' is-new' : ''}`}
+                                    aria-label={
+                                      tx.internal
+                                        ? [label, subLabel, signedAmount]
+                                            .filter(Boolean)
+                                            .join(', ')
+                                        : undefined
+                                    }
+                                    href={
+                                      isActionablePendingTransaction(state, tx)
+                                        ? `#/wallets/pending?transactionId=${tx.id}`
+                                        : `#/wallets/manage?transactionId=${tx.id}`
+                                    }
                                   >
-                                    {signedAmount}
-                                  </strong>
-                                </a>
+                                    <span
+                                      className="overview-tx-icon"
+                                      style={{ '--c': color } as CSSProperties}
+                                    >
+                                      <Icon name={iconName} />
+                                    </span>
+                                    <span className="overview-tx-meta">
+                                      <strong>{label}</strong>
+                                      {subLabel && <small>{subLabel}</small>}
+                                    </span>
+                                    <strong
+                                      className={`overview-tx-amount${tx.type === 'income' && !tx.internal ? ' income' : ''}`}
+                                    >
+                                      {signedAmount}
+                                    </strong>
+                                  </a>
+                                )}
                               </li>
                             );
                           },
@@ -754,13 +790,25 @@ export function OverviewPage({
               <div className="overview-pumi-head">
                 <h2 id="overview-pumi-heading">Trợ lý Pumi</h2>
                 {phase2 && (
-                  <a
+                  <button
+                    type="button"
                     className="subtle-link overview-pumi-scan"
-                    href="#/pumi?action=receipt"
+                    onClick={
+                      /** Open floating Pumi panel in receipt mode over Overview, or fall back to /pumi route. @returns Nothing. */ () => {
+                        if (pumiPanel) {
+                          pumiPanel.open(undefined, 'receipt');
+                        } else {
+                          navigate(
+                            '/pumi',
+                            new URLSearchParams({ action: 'receipt' }),
+                          );
+                        }
+                      }
+                    }
                   >
                     <Icon name="camera" />
                     <span>Quét hóa đơn</span>
-                  </a>
+                  </button>
                 )}
               </div>
               {phase2 ? (

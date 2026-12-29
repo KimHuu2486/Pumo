@@ -41,20 +41,21 @@ async function queries({ page }: { page: Page }): Promise<void> {
   await page
     .getByRole('button', { name: 'Mở Phân bổ để kiểm tra', exact: true })
     .click();
-  await expect(
-    page.getByRole('heading', { name: 'Kế hoạch', exact: true }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/#\/pumi/);
+  await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByLabel('Số tiền bổ sung', { exact: true })).toHaveValue(
     '200000',
   );
   expect((await readOwnerLedger(page)).allocations).toEqual(before.allocations);
-  const allocationHash = new URL(page.url()).hash;
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Hủy', exact: true })
     .click();
-  await expect(page).not.toHaveURL(/action=allocate/);
-  await page.goto(allocationHash);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/pumi/);
+  await page.goto(
+    './#/budgets?action=allocate&purposeId=purpose-food&amount=200000',
+  );
   await expect(page.getByLabel('Số tiền bổ sung', { exact: true })).toHaveValue(
     '200000',
   );

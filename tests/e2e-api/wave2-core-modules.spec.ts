@@ -388,7 +388,7 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
     });
     await expect(openBudgetButton).toBeVisible();
     await openBudgetButton.click();
-    await expect(page).toHaveURL(/#\/budgets\?/);
+    await expect(page).toHaveURL(/#\/pumi/);
     await expect(page.getByRole('dialog')).toBeVisible();
 
     // Shared 15/15 daily quota enforcement via seeded pumi-limit scenario
@@ -532,7 +532,9 @@ test.describe('Wave 2 — API Mode Core Modules & Edge Cases', /** Groups Wave 2
       .fill('Gợi ý ngân sách tháng 11/2025 cho Ăn uống');
     await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
     await expect(
-      page.getByText(/2025-11-01.*2025-11-30/).first(),
+      page
+        .getByText(/01\/11\/2025.*30\/11\/2025|2025-11-01.*2025-11-30/)
+        .first(),
     ).toBeVisible();
     await expect(
       page.getByRole('button', { name: 'Mở Phân bổ để kiểm tra' }),

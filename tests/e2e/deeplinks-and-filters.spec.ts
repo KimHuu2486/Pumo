@@ -7,15 +7,21 @@ import {
   pinDemoClock,
 } from './prototype-helpers';
 
-/** Verify Overview receipt CTA opens Pumi directly in receipt upload mode. @param context Browser fixture. @returns Verified receipt deep-link. */
+/** Verify Overview receipt CTA opens floating Pumi in receipt upload mode without leaving Overview, and direct URL deep-link still works. @param context Browser fixture. @returns Verified receipt shortcut and deep-link. */
 async function receiptDeepLink({ page }: { page: Page }): Promise<void> {
   await login(page, '/overview');
-  await page.getByRole('link', { name: 'Quét hóa đơn' }).click();
+  await page.getByRole('button', { name: 'Quét hóa đơn' }).click();
+  await expect(page).toHaveURL(/#\/overview/);
+  const panel = page.getByRole('dialog', { name: 'Pumi', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByLabel('Chọn ảnh hóa đơn')).toBeAttached();
+  await expect(
+    panel.getByRole('button', { name: 'Chọn ảnh', exact: true }),
+  ).toBeVisible();
+
+  await page.goto('./#/pumi?action=receipt');
   await expect(page).toHaveURL(/#\/pumi\?action=receipt$/);
   await expect(page.getByLabel('Chọn ảnh hóa đơn')).toBeAttached();
-  await expect(
-    page.getByRole('button', { name: 'Chọn ảnh', exact: true }),
-  ).toBeVisible();
 }
 test(
   'Overview receipt shortcut opens Pumi in receipt upload mode',
@@ -133,15 +139,16 @@ async function reportBreakdownDrilldownAndLegacyFilter({
   await pinDemoClock(page);
   await login(page, '/goals');
 
-  // 1. Record a goal-funded expense for Quỹ dự phòng (goal-reserve)
+  // 1. Record a goal-funded expense for Quỹ dự phòng (goal-reserve) in place on /goals
   await cardByHeading(page, 'Quỹ dự phòng')
-    .getByRole('link', { name: 'Chi từ mục tiêu', exact: true })
+    .getByRole('button', { name: 'Chi từ mục tiêu', exact: true })
     .click();
+  await expect(page).toHaveURL(/#\/goals/);
   await page.getByLabel('Số tiền', { exact: true }).fill('25000');
   await page
-    .getByRole('button', { name: 'Lưu giao dịch', exact: true })
+    .getByRole('button', { name: 'Lưu khoản chi', exact: true })
     .click();
-  await confirmPreview(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // 2. Link bank-a and sync to produce an unclassified (pending) expense
   await page.goto('./#/wallets/sources');

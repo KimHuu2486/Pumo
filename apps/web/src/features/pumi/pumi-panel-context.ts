@@ -2,7 +2,10 @@
 import { createContext, useContext } from 'react';
 
 export interface PumiPanelContextValue {
-  open: (prefill?: string) => void;
+  open: (
+    prefill?: string,
+    initialMode?: 'text' | 'receipt' | 'capture',
+  ) => void;
   close: () => void;
   isOpen: boolean;
 }

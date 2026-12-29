@@ -366,7 +366,11 @@ export function LinkForm({
               )}
               {accounts.map(accountOption)}
             </select>
-            {!apiMode && <span className="caption">Mô phỏng cục bộ, không kết nối ngân hàng thật.</span>}
+            {!apiMode && (
+              <span className="caption">
+                Mô phỏng cục bộ, không kết nối ngân hàng thật.
+              </span>
+            )}
           </Field>
           <Field label="Tên hiển thị ví" id="link-name">
             <input
@@ -428,20 +432,42 @@ export function LinkForm({
       {account && (
         <section className="bank-link-summary" aria-label="Ví sau khi liên kết">
           <div className="bank-link-target">
-            <span><Icon name="wallet" /></span>
+            <span>
+              <Icon name="wallet" />
+            </span>
             <div>
               <small>{wallet ? 'Ví hiện tại' : 'Ví nguồn mới'}</small>
               <strong>{name.trim() || account.name}</strong>
             </div>
           </div>
           <div className="bank-link-balance" aria-live="polite">
-            <small>{account.hasAuthoritativeBalance ? 'Số dư đồng bộ ban đầu' : 'Số dư khởi tạo'}</small>
-            <strong>{effectiveBalance !== null ? formatMoney(effectiveBalance) : 'Chưa hợp lệ'}</strong>
+            <small>
+              {account.hasAuthoritativeBalance
+                ? 'Số dư đồng bộ ban đầu'
+                : 'Số dư khởi tạo'}
+            </small>
+            <strong>
+              {effectiveBalance !== null
+                ? formatMoney(effectiveBalance)
+                : 'Chưa hợp lệ'}
+            </strong>
           </div>
           {needsInitialBalance && (
-            <p>Ngân hàng chưa đồng bộ số dư. Bạn chỉ nhập một lần khi liên kết. Các giao dịch mới sẽ cập nhật số dư này.</p>
+            <p>
+              Ngân hàng chưa đồng bộ số dư. Bạn chỉ nhập một lần khi liên kết.
+              Các giao dịch mới sẽ cập nhật số dư này.
+            </p>
           )}
-          {wallet && <p>Số dư mới sẽ thay thế <strong>{formatMoney(getLedgerSourceBalance(ledger, wallet.id))}</strong> của ví {wallet.name}. Lịch sử ghi thủ công vẫn được giữ ở chế độ chỉ đọc.</p>}
+          {wallet && (
+            <p>
+              Số dư mới sẽ thay thế{' '}
+              <strong>
+                {formatMoney(getLedgerSourceBalance(ledger, wallet.id))}
+              </strong>{' '}
+              của ví {wallet.name}. Lịch sử ghi thủ công vẫn được giữ ở chế độ
+              chỉ đọc.
+            </p>
+          )}
         </section>
       )}
       {error && (

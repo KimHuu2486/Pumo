@@ -16,13 +16,15 @@ interface PlanningGoalsTabProps {
   ledger: LedgerState;
   activeTheme: ActiveTheme;
   onOpenMode: (mode: PlanningMode, id?: string) => void;
+  onSpendFromGoal?: (goalId: string) => void;
 }
 
-/** Render the savings goals grid, optional legacy reserve banner and empty CTA. @param props Ledger state, active theme and modal trigger callback. @returns Goals tab markup. */
+/** Render the savings goals grid, optional legacy reserve banner and empty CTA. @param props Ledger state, active theme and modal trigger callbacks. @returns Goals tab markup. */
 export function PlanningGoalsTab({
   ledger,
   activeTheme,
   onOpenMode,
+  onSpendFromGoal,
 }: PlanningGoalsTabProps): JSX.Element {
   const visibleGoals = ledger.goals.filter(isVisibleGoal);
   return (
@@ -183,12 +185,25 @@ export function PlanningGoalsTab({
                     >
                       + Bổ sung tiền
                     </button>
-                    <a
-                      className="secondary"
-                      href={`#/wallets/manage?action=expense&goalId=${goal.id}`}
-                    >
-                      Chi từ mục tiêu
-                    </a>
+                    {onSpendFromGoal ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={
+                          /** Open goal expense dialog in place without switching routes. @returns No value. */ () =>
+                            onSpendFromGoal(goal.id)
+                        }
+                      >
+                        Chi từ mục tiêu
+                      </button>
+                    ) : (
+                      <a
+                        className="secondary"
+                        href={`#/wallets/manage?action=expense&goalId=${goal.id}`}
+                      >
+                        Chi từ mục tiêu
+                      </a>
+                    )}
                   </Actions>
                 )}
                 {goal.status === 'cancelled' && (
