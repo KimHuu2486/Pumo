@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - 'apps/pumi-agent/**'
-      - 'contracts/pumi-agent/**'
       - 'apps/Pumo.Api.csproj'
       - 'apps/modules/Pumi/**'
       - 'apps/Program.cs'
@@ -22,7 +21,6 @@ on:
     branches: [main]
     paths:
       - 'apps/pumi-agent/**'
-      - 'contracts/pumi-agent/**'
       - 'apps/Pumo.Api.csproj'
       - 'apps/modules/Pumi/**'
       - 'apps/Program.cs'

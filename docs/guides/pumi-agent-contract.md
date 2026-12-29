@@ -1,6 +1,6 @@
 # Pumi Agent v1 · Quyết định kiến trúc và hợp đồng nội bộ
 
-**Trạng thái đề xuất ở PR 02.** [PR 01](pumi-pr01-baseline.md) là mốc hành vi. [Kế hoạch tách dịch vụ](pumi-python-migration-plan.md) quy định thứ tự triển khai. PR này cung cấp [OpenAPI 3.1](../../contracts/pumi-agent/v1/openapi.json) và [dữ liệu mẫu](../../contracts/pumi-agent/v1/fixtures.json) để hai bên triển khai độc lập. Chưa có server Python hoặc lưu lượng thật qua các đường dẫn dưới đây.
+**Trạng thái đề xuất ở PR 02.** [PR 01](pumi-pr01-baseline.md) là mốc hành vi. [Kế hoạch tách dịch vụ](pumi-python-migration-plan.md) quy định thứ tự triển khai. PR này cung cấp [OpenAPI 3.1](../../apps/pumi-agent/contracts/v1/openapi.json) và [dữ liệu mẫu](../../apps/pumi-agent/contracts/v1/fixtures.json) để hai bên triển khai độc lập. Chưa có server Python hoặc lưu lượng thật qua các đường dẫn dưới đây.
 
 ## Quyết định
 
@@ -77,11 +77,11 @@ Không tự retry POST hoặc đổi provider sau khi gửi dữ liệu. Nếu m
 Chạy tại gốc repo với Python có jsonschema 4.26.0. Kiểm thử hợp đồng không cần Gemini, Docker hay database.
 
 ```powershell
-python -B -m unittest discover -s contracts/pumi-agent -v
+python -B -m unittest discover -s apps/pumi-agent/contracts -v
 dotnet test tests/api/Pumo.Api.Tests.csproj --filter "FullyQualifiedName~PumiAgentContractTests"
-uvx openapi-spec-validator contracts/pumi-agent/v1/openapi.json
+uvx openapi-spec-validator apps/pumi-agent/contracts/v1/openapi.json
 ```
 
-- [Python](../../contracts/pumi-agent/test_contract.py) kiểm tra schema của từng thao tác, mẫu hợp lệ, ngày, giới hạn tiền, dữ liệu riêng tư ngoài schema và trường hợp 422 không đúng cấu trúc.
+- [Python](../../apps/pumi-agent/contracts/test_contract.py) kiểm tra schema của từng thao tác, mẫu hợp lệ, ngày, giới hạn tiền, dữ liệu riêng tư ngoài schema và trường hợp 422 không đúng cấu trúc.
 - [C#](../../tests/api/PumiAgentContractTests.cs) đọc lại cùng tệp JSON qua các DTO hiện hành và kiểm tra giới hạn tiền với InputRules.MaxVnd. Đây là kiểm tra tương thích dữ liệu, chưa kiểm tra hành vi HTTP của server tương lai.
 - PR 03–05 cần dùng lại fixture cho HTTP FastAPI, kiểm tra xác thực, deadline, giới hạn byte ảnh, ngày sai, null và mã lỗi. PR 06 cần kiểm tra ánh xạ mã lỗi qua adapter thật. PR 08 chạy lại ma trận PR 01 với PostgreSQL và cả hai provider.

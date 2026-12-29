@@ -2,15 +2,14 @@
 
 Dự án Nhập môn Công nghệ Phần mềm, CNTN2024, Nhóm 1. Định danh và danh sách thành viên được quản lý tại [project.config.json](project.config.json).
 
-Hệ thống gồm **API `.NET 10` Modular Monolith** (6 module: `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`), **ứng dụng Web/PWA** (`apps/web` — React 19, TypeScript, Vite 8, Tailwind CSS 4) và **dịch vụ Pumi Agent** (`apps/pumi-agent` — Python 3.12, FastAPI, LangGraph) chia sẻ hợp đồng API nội bộ tại `contracts/pumi-agent/`. Cả môi trường staging và production đều chạy bản API gộp loopback Python Agent (`target: pumi-staging`).
+Hệ thống gồm **API `.NET 10` Modular Monolith** (6 module: `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`), **ứng dụng Web/PWA** (`apps/web` — React 19, TypeScript, Vite 8, Tailwind CSS 4) và **dịch vụ Pumi Agent** (`apps/pumi-agent` — Python 3.12, FastAPI, LangGraph) chia sẻ hợp đồng API nội bộ tại `apps/pumi-agent/contracts/`. Cả môi trường staging và production đều chạy bản API gộp loopback Python Agent (`target: pumi-staging`).
 
 | Đường dẫn                | Vai trò                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------- |
 | `apps/web/`              | Giao diện React/PWA (Web Desktop & Web Mobile)                                  |
 | `apps/Program.cs`        | Điểm khởi chạy và đăng ký API                                                   |
 | `apps/modules/`          | 6 module `Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi` |
-| `apps/pumi-agent/`       | Dịch vụ Python FastAPI/LangGraph chạy nội bộ cho Trợ lý Pumi                    |
-| `contracts/pumi-agent/`  | Hợp đồng OpenAPI 3.1, fixtures & test dùng chung giữa .NET và Python            |
+| `apps/pumi-agent/`       | Dịch vụ Python FastAPI/LangGraph & hợp đồng API v1 (`contracts/`) của Pumi      |
 | `docs/`                  | Báo cáo, AI Log, handbook, kiến trúc, hướng dẫn Pumi và traceability            |
 | `scripts/`               | Công cụ kiểm tra, xuất báo cáo và đóng gói                                      |
 | `tests/`                 | Kiểm thử API .NET, Playwright E2E và fixture                                    |

@@ -86,7 +86,7 @@ Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu c
 - `recognize/text` chỉ nhận text, trả amountVnd và isExpense. Giữ null khi chưa biết số tiền hoặc chiều giao dịch. Giá trị false là khoản thu.
 - Khi Gemini trả 429, Agent giữ mã 502 MODEL_UNAVAILABLE và gửi thêm `Retry-After` theo giây. Mỗi tiến trình dùng chung thời gian chờ cho các thao tác dùng cùng model và khóa. Ưu tiên `Retry-After` dạng số giây rồi đến `google.rpc.RetryInfo`, làm tròn lên, giới hạn 1–60 giây và mặc định 5 giây nếu không đọc được. Đây là thời điểm có thể thử lại, không đảm bảo Gemini đã cấp lại hạn mức. Lỗi kỹ thuật không tiêu lượt Pumi. Yêu cầu đã gửi đến Gemini có thể vẫn hoàn tất. Yêu cầu mới hoặc đang chờ suất OCR không gọi Gemini trong khoảng này. Không giữ ảnh trong hàng đợi để tự gửi lại.
 - Tối đa một lần gọi Gemini cho mỗi yêu cầu hợp lệ còn thời gian. Không tự thử lại POST. Lỗi đầu vào trả 400 INVALID_REQUEST trước khi gọi. Lỗi kết nối hoặc HTTP không thành công trả 502 MODEL_UNAVAILABLE. Phản hồi model sai cấu trúc trả 502 INVALID_MODEL_OUTPUT. Lỗi thời hạn trả 504 DEADLINE_EXCEEDED. Kết nối đầu vào bị ngắt trong khi chờ sẽ hủy tác vụ gọi model.
-- [Bộ mẫu v1](../../contracts/pumi-agent/v1/fixtures.json) mô tả dữ liệu trên đường truyền. [Các ca văn bản](tests/test_text.py) dùng transport giả lập, kiểm tra prompt, số lần gọi, trường tiền, giới hạn UTF-16, ngày và cách xử lý lỗi. Chất lượng nhận diện với Gemini thật và độ trễ NFR-02 cần đánh giá riêng ở PR 09.
+- [Bộ mẫu v1](contracts/v1/fixtures.json) mô tả dữ liệu trên đường truyền. [Các ca văn bản](tests/test_text.py) dùng transport giả lập, kiểm tra prompt, số lần gọi, trường tiền, giới hạn UTF-16, ngày và cách xử lý lỗi. Chất lượng nhận diện với Gemini thật và độ trễ NFR-02 cần đánh giá riêng ở PR 09.
 
 ## Nhận diện hóa đơn
 
@@ -128,7 +128,7 @@ docker build -t pumi-agent:local .
 docker run --rm -p 127.0.0.1:8000:8000 pumi-agent:local
 ```
 
-Chạy kiểm thử trong checkout đầy đủ để đọc được [mẫu v1](../../contracts/pumi-agent/v1/fixtures.json).
+Chạy kiểm thử trong checkout đầy đủ để đọc được [mẫu v1](contracts/v1/fixtures.json).
 
 ```powershell
 uv run --frozen ruff check .

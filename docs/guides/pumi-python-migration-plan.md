@@ -61,7 +61,7 @@ Nguồn đối chiếu gồm [GeminiRecognizer](../../apps/modules/Pumi/Pumi.Inf
 | `IPumiTextRecognizer.RecognizeAsync`       | `/internal/v1/recognize/text`    | JSON gồm text. Trả amountVnd và isExpense có thể null. .NET vẫn phân tích ngày và ghi chú của đường này                                                        |
 | `IReceiptRecognizer.RecognizeReceiptAsync` | `/internal/v1/recognize/receipt` | Body nhị phân PNG/JPEG với Content-Type tương ứng. Trả số tiền, chiều thu chi, ngày, merchant hoặc lý do từ chối. API web vẫn nhận JSON cũ                     |
 
-Dùng `contracts/pumi-agent/v1/` trong monorepo cho OpenAPI, ví dụ request/response và fixture lỗi đã ẩn danh. Gửi trace ID, mã thao tác và thời hạn còn lại qua header. `requestId` nghiệp vụ do .NET quản lý. Quy ước JSON camelCase, ngày ISO, VND nguyên, phân biệt null với 0 và false. Kiểm tra biên `InputRules.MaxVnd`, ghi chú 200, gợi ý tên 120, lý do 300 ký tự. Giữ hành vi các dạng ngày đầu vào của model, cả ngày không hợp lệ. Không để Pydantic tự đổi chuỗi sai định dạng thành số tiền hợp lệ.
+Dùng `apps/pumi-agent/contracts/v1/` trong monorepo cho OpenAPI, ví dụ request/response và fixture lỗi đã ẩn danh. Gửi trace ID, mã thao tác và thời hạn còn lại qua header. `requestId` nghiệp vụ do .NET quản lý. Quy ước JSON camelCase, ngày ISO, VND nguyên, phân biệt null với 0 và false. Kiểm tra biên `InputRules.MaxVnd`, ghi chú 200, gợi ý tên 120, lý do 300 ký tự. Giữ hành vi các dạng ngày đầu vào của model, cả ngày không hợp lệ. Không để Pydantic tự đổi chuỗi sai định dạng thành số tiền hợp lệ.
 
 Ví dụ kết quả `interpret` cho “Chi 50k ăn trưa” dùng làm fixture, không phải response trả về trình duyệt.
 
@@ -127,7 +127,7 @@ Mọi đường dẫn trong bảng có tiền tố `/api/v1/pumi`. Chạy cùng 
 | PR                                    | Phụ thuộc | Ngày | Việc cần làm và bằng chứng nghiệm thu                                                                                                                                                                                          |
 | ------------------------------------- | --------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 01 · Baseline                         | —         |  1–2 | Chốt SHA, lưu kết quả mục 5, bổ sung fixture thiếu ở tests/api, chụp hợp đồng công khai và dữ liệu trước/sau cho ma trận. Chạy PostgreSQL thật, không chấp nhận skip                                                           |
-| 02 · Hợp đồng và quyết định kiến trúc | 01        |    1 | Thêm contracts/pumi-agent/v1, bảng mã lỗi, ví dụ, tài liệu kiến trúc và đề xuất sửa NFR. Đọc được cùng fixture bằng C# và Python                                                                                               |
+| 02 · Hợp đồng và quyết định kiến trúc | 01        |    1 | Thêm apps/pumi-agent/contracts/v1, bảng mã lỗi, ví dụ, tài liệu kiến trúc và đề xuất sửa NFR. Đọc được cùng fixture bằng C# và Python                                                                                          |
 | 03 · Server                           | 02        |  1–2 | Tạo apps/pumi-agent, pyproject.toml, uv.lock, FastAPI, cấu hình, xác thực nội bộ, /health/live và /health/ready. Test thiếu cấu hình, từ chối client không hợp lệ. Health không gọi Gemini                                     |
 | 04 · Đồ thị văn bản                   | 03        |  2–3 | Tách prompts, providers/gemini.py, graph và schema interpret, text. Chạy fixture tiếng Việt và trường hợp lỗi. Đếm đúng một lần gọi model mỗi thao tác nhận diện hợp lệ                                                        |
 | 05 · OCR                              | 04        |  1–2 | Thêm nhánh receipt, chặn quá kích thước khi đọc stream, kiểm tra MIME và chữ ký lần hai. Đối chiếu ảnh tổng hợp hợp lệ, ảnh mờ, đa hóa đơn, số tiền không hợp lệ và thiếu ngày                                                 |
@@ -151,7 +151,7 @@ apps/pumi-agent/
     schemas/       # DTO Pydantic
   tests/           # unit, contract, integration
   evals/           # câu hỏi và ảnh tổng hợp có đáp án
-contracts/pumi-agent/v1/
+apps/pumi-agent/contracts/v1/
 apps/modules/Pumi/Pumi.Infrastructure/
   PythonAgentClient.cs, PumiAgentOptions.cs
 ```
