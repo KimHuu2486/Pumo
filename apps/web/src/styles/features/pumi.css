@@ -10,7 +10,7 @@
   min-height: calc(var(--pumi-viewport-height, 100dvh) - 112px);
 }
 
-@media (min-width: 768px) and (max-width: 1279px) {
+@media (min-width: 901px) and (max-width: 1279px) {
   .pumi-page.pumi-chat {
     height: calc(
       var(--pumi-viewport-height, 100dvh) - var(--header-height) - 40px
@@ -18,7 +18,7 @@
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 900px) {
   .pumi-page.pumi-chat {
     height: calc(
       var(--pumi-viewport-height, 100dvh) - 148px -
