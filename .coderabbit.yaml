@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: 'vi-VN'
+reviews:
+  profile: 'chill'
+  request_changes_workflow: false
+  high_level_summary: true
+  collapse_walkthrough: true
+  path_filters:
+    - '!docs/ai-logs/**'
+    - '!docs/template*/**'
+    - '!submissions/**'
+    - '!references/**'
+    - '!pnpm-lock.yaml'
+    - '!apps/pumi-agent/uv.lock'
+  auto_review:
+    enabled: true
+    drafts: false

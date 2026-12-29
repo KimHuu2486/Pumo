@@ -76,7 +76,7 @@ Invoke-WebRequest http://127.0.0.1:8000/health/ready -SkipHttpErrorCheck
 | POST /internal/v1/agent/step        | Chọn công cụ đọc hoặc trả lời bằng lời                                                                                                |
 | POST /internal/v1/narrate           | Diễn đạt lại câu mẫu đã che số                                                                                                        |
 
-Các POST này dùng [hợp đồng nội bộ v1](../../docs/guides/pumi-agent-contract.md). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Agent dùng thời gian còn lại và áp trần 5 giây mặc định. OCR có thể cấu hình trần riêng. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
+Các POST này dùng [hợp đồng nội bộ v1](contracts/v1/openapi.json). Server xác thực trước khi xử lý dữ liệu, kiểm tra một giá trị cho mỗi header bắt buộc và chọn nhánh theo đường dẫn. Token thiếu hoặc sai trả 401. Metadata thiếu hoặc sai trả 400. Deadline hết hạn trả 504. Agent dùng thời gian còn lại và áp trần 5 giây mặc định. OCR có thể cấu hình trần riêng. Đây là trần nội bộ, chưa phải phép đo hiệu năng đầu cuối.
 
 Graph và HTTP client dùng chung trong vòng đời ứng dụng. Từng yêu cầu có ngữ cảnh riêng, tắt tracing LangSmith trong lúc xử lý và không lưu checkpoint. Máy chủ không ghi sổ, không tự tính quota và không gọi ngược .NET.
 
@@ -147,6 +147,6 @@ python -B scripts/pumi-test/check_deployment.py
 
 1. Sau khi merge, chọn **Pumi Agent checks → Run workflow** trên `main` và bật `publish_image` nếu cần đẩy image `ghcr.io/<owner>/pumi-agent:<commit-sha>`. Chạy PR hoặc push thông thường chỉ kiểm tra. Workflow không thay đổi lưu lượng API.
 2. Chạy image trên mạng riêng, lắng nghe cổng 8000 trong container. Chỉ cho phép API và health probe truy cập, dùng TLS nội bộ giữa các máy. Cho phép Agent gọi Gemini qua HTTPS. Không cấp kết nối PostgreSQL, khóa đăng nhập hoặc biến môi trường của web cho Agent.
-3. Cấp ba biến của Agent qua kho bí mật. Kiểm tra liveness và readiness với các cờ API đang tắt. Cấu hình URL và token phía API, thử từng cờ trên staging theo [kế hoạch](../../docs/guides/pumi-python-migration-plan.md). Giữ provider .NET sẵn sàng để quay lại.
+3. Cấp ba biến của Agent qua kho bí mật. Kiểm tra liveness và readiness với các cờ API đang tắt. Cấu hình URL và token phía API, thử từng cờ trên staging theo [hướng dẫn Pumi Agent](../../docs/guides/pumi-agent-guide.md). Giữ provider .NET sẵn sàng để quay lại.
 
-Xem [hướng dẫn staging](../../docs/guides/pumi-agent-staging.md) để cấu hình TLS, deploy riêng và diễn tập rollback.
+Xem [hướng dẫn Pumi Agent](../../docs/guides/pumi-agent-guide.md) để cấu hình TLS, deploy riêng và diễn tập rollback.

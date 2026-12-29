@@ -78,10 +78,14 @@ Cả **Staging** (Render `pumo-api-staging`, `https://api-staging.pumo.uk`) lẫ
 
 Nếu cần quay về adapter `.NET` trực tiếp mà không đổi image, đặt `PUMI_COLOCATED=false` trên dịch vụ rồi khởi động lại.
 
+### Dữ liệu và khôi phục
+
+1. Trước khi nâng cấp schema hoặc chạy image mới, sao lưu PostgreSQL; khi bật `Database__MigrateOnStartup`, API tự áp dụng migration ngay cả khi tắt các cờ Pumi.
+2. Trong schema `pumi`, bảng `interactions` có `ConversationId` để nối ngữ cảnh hội thoại và bảng `preferences` lưu tùy chọn cách trả lời. Khi cần quay lại image cũ, ưu tiên giữ nguyên các cột/bảng bổ sung để không mất dữ liệu.
+
 ## Tài liệu liên quan
 
-- [Hợp đồng nội bộ Pumi Agent v1](pumi-agent-contract.md)
-- [Triển khai Pumi Agent trên staging](pumi-agent-staging.md)
-- [Hướng dẫn kiểm thử Pumi](pumi-testing-guide.md)
+- [Hợp đồng OpenAPI v1](../../apps/pumi-agent/contracts/v1/openapi.json)
+- [Hướng dẫn kiểm thử (bao gồm Pumi U501–U506)](testing-guide.md)
 - [Khởi chạy và kiểm thử `apps/pumi-agent`](../../apps/pumi-agent/README.md)
 - [Tham chiếu các module toàn hệ thống](modules-reference.md)

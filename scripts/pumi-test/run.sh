@@ -13,7 +13,7 @@ die() {
 }
 
 for command in git tar node dotnet docker curl openssl; do
-  command -v "$command" >/dev/null || die "Thiếu $command. Xem docs/guides/pumi-testing-guide.md."
+  command -v "$command" >/dev/null || die "Thiếu $command. Xem docs/guides/testing-guide.md."
 done
 
 # Check loopback ports before launching any process or test container.
