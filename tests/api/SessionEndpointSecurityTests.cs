@@ -2,6 +2,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pumo.Identity;
 using Xunit;
 
 namespace Pumo.Api.Tests;
@@ -15,7 +18,7 @@ public sealed class SessionEndpointSecurityTests : LedgerPlanningApiWorkflowTest
     [PostgresFact]
     public async Task SessionRevocation_BlocksIdor_KeepCurrentSparesCaller_AndLogoutAllRevokesEverything()
     {
-        await RegisterVerifiedUserAsync("sess-a@example.com", "A", Password);
+        var ownerId = await RegisterVerifiedUserAsync("sess-a@example.com", "A", Password);
         await RegisterVerifiedUserAsync("sess-b@example.com", "B", Password);
         await using var factory = CreateApiFactory();
         using var a1 = factory.CreateClient();
@@ -51,6 +54,29 @@ public sealed class SessionEndpointSecurityTests : LedgerPlanningApiWorkflowTest
         using var a3Dead = await a3.GetAsync("/api/v1/identity/sessions");
         Assert.Equal(HttpStatusCode.Unauthorized, a1Dead.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, a3Dead.StatusCode);
+
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(2, await db.UserActivities.CountAsync(x => x.AccountId == ownerId && x.Event == UserActivityEvents.Logout));
+    }
+
+    /// <summary>Malformed credentials must not count towards moderator alerts.</summary>
+    [PostgresFact]
+    public async Task InvalidPasswordLengthDoesNotRecordLoginFailure()
+    {
+        const string email = "invalid-length@example.com";
+        var ownerId = await RegisterVerifiedUserAsync(email, "Test", Password);
+        await using var factory = CreateApiFactory();
+        using var client = factory.CreateClient();
+        foreach (var password in new[] { "", new string('x', 257) })
+        {
+            using var result = await client.PostAsJsonAsync("/api/v1/identity/login", new { email, password });
+            Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await db.UserActivities.AnyAsync(x => x.AccountId == ownerId && x.Event == UserActivityEvents.LoginFailure));
     }
 
     /// <summary>Verifies changing the password revokes the User's other sessions.</summary>

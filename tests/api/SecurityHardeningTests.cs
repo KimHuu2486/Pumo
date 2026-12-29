@@ -94,9 +94,6 @@ public sealed class SecurityHardeningTests
         public Task<string?> FindEmailByIdAsync(Guid id, bool userRoleOnly, CancellationToken ct) =>
             Task.FromResult(Accounts.SingleOrDefault(x => x.Id == id && (!userRoleOnly || x.Role == AccountRole.User))?.Email);
 
-        public Task<bool> EmailExistsAsync(string email, CancellationToken ct) =>
-            Task.FromResult(Accounts.Any(x => x.Email == email));
-
         public Task AddAccountAsync(Account account, CancellationToken ct)
         {
             Accounts.Add(account);

@@ -199,6 +199,9 @@ public sealed class AvatarWorkflowTests : PostgresWorkflowTests
         using (var deleteResponse = await client.DeleteAsync("/api/v1/identity/profile/avatar"))
         {
             Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+            await using var activityScope = services.CreateAsyncScope();
+            var db = activityScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Equal(2, await db.UserActivities.CountAsync(x => x.AccountId == user.Id && x.Event == UserActivityEvents.ProfileUpdate));
         }
 
         using (var afterDelete = await client.GetAsync("/api/v1/identity/profile/avatar"))

@@ -800,7 +800,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const email = requireValidEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
     const moderator = Boolean(body.moderator);
-    if (!password) {
+    if (!password || password.length > 256) {
       throw new MockHttpError(401, '');
     }
     const account = findAccountByEmail(store, email);
@@ -926,6 +926,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     if (count === 0) {
       throw new MockHttpError(404, '');
     }
+    recordUserActivity(
+      store,
+      auth.account,
+      'logout',
+      'authentication',
+      req,
+      auth.session?.deviceLabel,
+    );
     sendNoContent(res);
     return true;
   }
@@ -933,6 +941,7 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
   if (method === 'DELETE' && pathname === '/api/v1/identity/sessions') {
     const auth = requireAuth(store, req);
     const keepCurrent = url.searchParams.get('keepCurrent') === 'true';
+    let revoked = 0;
     if (keepCurrent) {
       const revokedAt = store.nowIso();
       for (const session of store.sessions.values()) {
@@ -942,11 +951,21 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
           session.id !== auth.sessionId
         ) {
           session.revokedAt = revokedAt;
+          revoked++;
         }
       }
     } else {
-      revokeSessions(store, auth.userId, null);
+      revoked = revokeSessions(store, auth.userId, null);
     }
+    if (revoked > 0)
+      recordUserActivity(
+        store,
+        auth.account,
+        'logout',
+        'authentication',
+        req,
+        auth.session?.deviceLabel,
+      );
     sendNoContent(res);
     return true;
   }
@@ -996,6 +1015,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const updatedAt = store.nowIso();
     store.avatars.set(auth.userId, { contentType, bytes, updatedAt });
     auth.account.avatarUpdatedAt = updatedAt;
+    recordUserActivity(
+      store,
+      auth.account,
+      'profile-update',
+      'profile',
+      req,
+      auth.session?.deviceLabel,
+    );
     sendJson(res, 200, toAccountSummary(auth.account));
     return true;
   }
@@ -1049,6 +1076,14 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     const auth = requireAuth(store, req);
     store.avatars.delete(auth.userId);
     auth.account.avatarUpdatedAt = null;
+    recordUserActivity(
+      store,
+      auth.account,
+      'profile-update',
+      'profile',
+      req,
+      auth.session?.deviceLabel,
+    );
     sendNoContent(res);
     return true;
   }
