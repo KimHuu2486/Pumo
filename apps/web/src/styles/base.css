@@ -8,8 +8,8 @@
 }
 
 html {
-  scrollbar-gutter: stable;
-  overflow-y: scroll;
+  scrollbar-gutter: auto;
+  overflow-y: auto;
   background: var(--paper);
   color: var(--ink);
   font-family:
@@ -21,6 +21,13 @@ html {
   line-height: 20px;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+}
+
+@media (min-width: 901px) {
+  html {
+    scrollbar-gutter: stable;
+    overflow-y: scroll;
+  }
 }
 
 body {
