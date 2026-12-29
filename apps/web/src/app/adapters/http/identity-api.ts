@@ -7,6 +7,7 @@ import type {
   ModAction,
 } from '../../models/index';
 import { detectDeviceLabel } from '../../platform/device-label';
+import { sessionRequest } from '../../platform/browser-session';
 import { resolveApiUrl } from '../../platform/runtime';
 
 const IDENTITY_BASE = '/api/v1/identity';
@@ -254,7 +255,7 @@ export async function uploadAvatar(
     resolveApiUrl(`${IDENTITY_BASE}/profile/avatar`),
     {
       method: 'PUT',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      ...sessionRequest(token),
       body: form,
     },
   );
@@ -292,7 +293,7 @@ export async function fetchAvatarBlob(token: string): Promise<Blob | null> {
     resolveApiUrl(`${IDENTITY_BASE}/profile/avatar`),
     {
       method: 'GET',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      ...sessionRequest(token),
     },
   );
   if (response.status === 404) {

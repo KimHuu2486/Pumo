@@ -1,5 +1,6 @@
 /** Purpose: Implement IWorkspaceGateway against the authenticated Pumo .NET Modular Monolith REST API. */
 import {
+  api,
   ApiError,
   businessDate,
   businessTimestamp,
@@ -64,6 +65,11 @@ import {
   writeSessionToken,
 } from '../../platform/session-storage';
 
+import {
+  browserSessionEnabled,
+  markerExpiry,
+} from '../../platform/browser-session';
+
 interface PendingOtpChallenge {
   email: string;
   password?: string;
@@ -77,6 +83,7 @@ const POST_WRITE_REFRESH_MESSAGE =
  * @returns ISO expiration string or undefined if not decodable.
  */
 function readJwtExpiresAt(token: string): string | undefined {
+  if (token.startsWith('cookie:')) return markerExpiry(token);
   const parts = token.split('.');
   if (parts.length !== 3 || !parts[1]) {
     return undefined;
@@ -347,7 +354,26 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
      * @returns Result of type `Promise<WorkspaceSnapshot>`.
      */
     async load(): Promise<WorkspaceSnapshot> {
-      return hydrateSession(await readSessionToken());
+      const token = await readSessionToken();
+      if (!token || !browserSessionEnabled() || markerExpiry(token))
+        return hydrateSession(token);
+      try {
+        const session = await api<{ accessToken: string }>(
+          '/api/v1/identity/session-cookie',
+          token,
+          'POST',
+        );
+        if (!markerExpiry(session.accessToken))
+          throw new Error('Không thể chuyển phiên đăng nhập.');
+        if ((await readSharedSessionToken()) !== token)
+          return hydrateSession(await readSharedSessionToken());
+        await writeSessionToken(session.accessToken);
+        return hydrateSession(session.accessToken);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        await clearSessionTokenIfMatches(token);
+        return emptySignedOutSnapshot();
+      }
     },
 
     /** Clears the persisted session token only if it matches the rejected token; reloads when another tab signed in with a newer token.
@@ -507,6 +533,9 @@ export function createHttpWorkspaceGateway(): IWorkspaceGateway {
                     command.password,
                     command.portal === 'mod',
                   );
+            if (browserSessionEnabled() && !markerExpiry(login.accessToken)) {
+              throw new Error('Máy chủ chưa hỗ trợ phiên đăng nhập bảo mật.');
+            }
             await writeSessionToken(login.accessToken);
             currentToken = login.accessToken;
             let snapshot: WorkspaceSnapshot;

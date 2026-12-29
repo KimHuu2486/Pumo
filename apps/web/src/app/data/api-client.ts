@@ -1,4 +1,5 @@
 /** Purpose: Read and write Pumo data over HTTP across Web and Mobile Web PWA. */
+import { sessionRequest } from '../platform/browser-session';
 import { resolveApiUrl } from '../platform/runtime';
 
 export const apiMode = import.meta.env.VITE_PUMO_API_MODE === 'true';
@@ -84,10 +85,19 @@ export async function api<T = void>(
     /\/identity\/registration\/(request|confirm)$/.test(
       path.split('?')[0] ?? path,
     );
+  const auth = sessionRequest(
+    token,
+    loginEndpoint
+      ? 'login'
+      : path === '/api/v1/identity/session-cookie'
+        ? 'migrate'
+        : undefined,
+  );
   const response = await fetch(resolveApiUrl(path), {
+    ...auth,
     method,
     headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...auth.headers,
       ...(loginEndpoint || registrationEndpoint
         ? { 'X-Pumo-Device': getClientDeviceId() }
         : {}),
@@ -159,7 +169,7 @@ export class ApiError extends Error {
 /** Raised when POST /identity/login succeeded and stored a token, but loading profile/workspace data failed. */
 export class PostLoginHydrateError extends Error {
   /** Records the saved session token and detail message for post-login recovery.
-   * @param token Valid JWT access token issued by login.
+   * @param token Browser session marker or legacy bearer issued by login.
    * @param message Vietnamese recovery message.
    * @param cause Underlying error from the read request.
    */

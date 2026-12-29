@@ -3,7 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
-const stagingApi = 'https://pumo-api-staging.onrender.com';
+const stagingApi = 'https://api-staging.pumo.uk';
+const stagingFallback = 'https://pumo-api-staging.onrender.com';
 const productionApi = 'https://api.pumo.uk';
 const fallbackApi =
   'https://pumo-api-my.happysand-b5c70123.malaysiawest.azurecontainerapps.io';
@@ -25,7 +26,7 @@ test('web policies restrict connections and images and differ only by API origin
   ).globalHeaders['Content-Security-Policy'];
 
   for (const [policy, origins] of [
-    [staging, [stagingApi]],
+    [staging, [stagingApi, stagingFallback]],
     [production, [productionApi, fallbackApi]],
   ] as const) {
     expect(
@@ -36,6 +37,9 @@ test('web policies restrict connections and images and differ only by API origin
     ).toEqual(["'self'", 'data:', 'blob:']);
   }
   expect(
-    staging.replace(stagingApi, [productionApi, fallbackApi].join(' ')),
+    staging.replace(
+      [stagingApi, stagingFallback].join(' '),
+      [productionApi, fallbackApi].join(' '),
+    ),
   ).toBe(production);
 });
