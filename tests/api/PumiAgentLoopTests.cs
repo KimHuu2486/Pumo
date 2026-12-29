@@ -124,12 +124,59 @@ public sealed class PumiAgentLoopTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Tổng thu chi ví Tiền mặt cho mục đích Ăn uống hôm nay?")]
-    [InlineData("Còn hôm nay?")]
-    public async Task Cashflow_PreservesCombinedFiltersAndFollowUp(string question)
+    [InlineData("expense", "Chi QA 2712")]
+    [InlineData("income", "Chi QA 2712")]
+    public async Task NarrowQuery_CombinedCashflowUsesBothTotalsForYesterday(string direction, string purpose)
     {
-        var script = new Script(Call(("get_cashflow",
-            """{"from":"2026-11-20","to":"2026-11-20","source_wallet":"Tiền mặt","purpose":"Ăn uống"}""")),
+        var qa = _ledger.AddSourceWallet(_user, "Pumi QA 2712", 0, "cash");
+        _ledger.AddPurposeWallet(_user, purpose, true);
+        var yesterday = _clock.GetUtcNow().AddDays(-1);
+        _ledger.SeedEntry(_user, qa, null, null, 3000, false, yesterday, null);
+        _ledger.SeedEntry(_user, qa, null, null, 1000, true, yesterday, null);
+        _ledger.SeedEntry(_user, qa, null, null, 9000, true, _clock.GetUtcNow(), null);
+        var script = new Script(Call(("query_transactions",
+            $$"""{"from":"2026-11-19","to":"2026-11-19","metric":"total","group_by":"none","direction":"{{direction}}","purpose":"{{purpose}}"}""")),
+            Say("Không có giao dịch."));
+
+        var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(),
+            "Ví Pumi QA 2712 hôm qua đã thu và chi bao nhiêu?");
+
+        Assert.Equal("Ví nguồn Pumi QA 2712", result.Answer!.ScopeLabel);
+        Assert.Equal(3000, result.Answer.TotalIncomeVnd);
+        Assert.Equal(1000, result.Answer.TotalExpenseVnd);
+        Assert.Contains("3.000", result.Message);
+        Assert.Contains("1.000", result.Message);
+        Assert.Single(script.Requests);
+        Assert.Contains("source_wallet", _audit.Records.Last().Arguments);
+        Assert.DoesNotContain("purpose", _audit.Records.Last().Arguments);
+    }
+
+    [Fact]
+    public async Task NarrowQuery_CorrectsSourceAndPreservesCount()
+    {
+        var script = new Script(Call(("query_transactions",
+            """{"from":"2026-11-19","to":"2026-11-20","metric":"count","group_by":"none","purpose":"Quỹ 2027"}""")),
+            Say("Không có giao dịch."));
+
+        var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(),
+            "Ví Tiền mặt trong 2 ngày đã chi bao nhiêu lần?");
+
+        Assert.Equal("Ví nguồn Tiền mặt", result.Answer!.ScopeLabel);
+        Assert.Contains("2 lần", result.Message);
+        Assert.Single(script.Requests);
+    }
+
+    [Theory]
+    [InlineData("Tổng thu chi ví Tiền mặt cho mục đích Ăn uống hôm nay?", "get_cashflow")]
+    [InlineData("Còn hôm nay?", "get_cashflow")]
+    [InlineData("Tổng chi ví Tiền mặt cho mục đích Ăn uống hôm nay?", "query_transactions")]
+    [InlineData("Còn hôm nay?", "query_transactions")]
+    public async Task Cashflow_PreservesCombinedFiltersAndFollowUp(string question, string tool)
+    {
+        var args = tool == "get_cashflow"
+            ? """{"from":"2026-11-20","to":"2026-11-20","source_wallet":"Tiền mặt","purpose":"Ăn uống"}"""
+            : """{"from":"2026-11-20","to":"2026-11-20","source_wallet":"Tiền mặt","purpose":"Ăn uống","metric":"total","group_by":"none"}""";
+        var script = new Script(Call((tool, args)),
             Throw(new HttpRequestException()));
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), question);
         Assert.Contains("Ăn uống", result.Answer!.ScopeLabel);

@@ -63,5 +63,5 @@ internal sealed record PumiToolResult(
 {
     internal const string Ok = "ok";
     internal const string Handover = "handover";
-    internal bool CorrectedSource { get; init; }
+    internal bool UseVerifiedAnswer { get; init; }
 }
