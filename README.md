@@ -118,7 +118,7 @@ Mỗi lượt chat bị khóa cứng bởi [`PumiAgentLoop.cs`](apps/modules/Pum
 
 ## Quy trình Human + AI Agents & DevOps
 
-Codex, Antigravity, Copilot và CodeRabbit đều tuân theo cùng một luật gốc tại [`AGENTS.md`](AGENTS.md). Mọi task code đều tách `git worktree` riêng từ `origin/main` và đi qua 7 workflows trước khi chạm tới Production.
+Codex, Antigravity, Copilot và CodeRabbit đều tuân theo cùng một luật gốc tại [`AGENTS.md`](AGENTS.md). Mọi task code đều tách `git worktree` riêng từ `origin/main`. Production chỉ được triển khai sau khi `ci.yml` (Application checks) pass ở job `verify`; các workflow còn lại chạy theo sự kiện hoặc theo đường dẫn thay đổi, và `build-reports.yml` chỉ chạy thủ công.
 
 ![Pumo Human and Autonomous AI Engineering Workflow Blueprint](docs/assets/pumo-ai-workflow.png)
 
