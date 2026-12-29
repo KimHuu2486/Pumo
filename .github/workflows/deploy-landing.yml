@@ -20,6 +20,7 @@ permissions:
 jobs:
   landing-pages:
     name: Deploy apps/landing to Cloudflare Pages
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
