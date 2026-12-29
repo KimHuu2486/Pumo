@@ -9,6 +9,9 @@ public interface IEmailSender
 {
     bool IsConfigured { get; }
     Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct);
+
+    Task SendWithHtmlAsync(Guid deliveryId, string recipient, string subject, string message, string html, CancellationToken ct) =>
+        SendAsync(deliveryId, recipient, subject, message, ct);
 }
 
 /// <summary>Configuration options for outbound Brevo HTTPS transactional email delivery.</summary>
