@@ -96,11 +96,17 @@ public sealed class PumoExceptionHandler(
             }
             default:
             {
+                var safeMethod = httpContext.Request.Method
+                    .Replace("\r", string.Empty, StringComparison.Ordinal)
+                    .Replace("\n", string.Empty, StringComparison.Ordinal);
+                var safePath = (httpContext.Request.Path.Value ?? string.Empty)
+                    .Replace("\r", string.Empty, StringComparison.Ordinal)
+                    .Replace("\n", string.Empty, StringComparison.Ordinal);
                 logger.LogError(
                     exception,
                     "Unhandled exception on {Method} {Path}.",
-                    httpContext.Request.Method,
-                    httpContext.Request.Path);
+                    safeMethod,
+                    safePath);
                 await Results.Problem(
                     title: "Lỗi hệ thống",
                     detail: environment.IsDevelopment()

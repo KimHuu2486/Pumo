@@ -13,17 +13,14 @@ export async function readSharedSessionToken(): Promise<string> {
   }
 }
 
-/** Updates only the current tab's sessionStorage mirror without mutating shared localStorage.
- * @param token Session token to store or empty string to clear.
+/** Clears any stale per-tab sessionStorage copy so shared localStorage stays authoritative.
+ * @param token Ignored; retained for caller compatibility.
  * @returns No value.
  */
 export function syncTabSessionToken(token: string): void {
+  void token;
   try {
-    if (token) {
-      sessionStorage.setItem(API_SESSION_KEY, token);
-    } else {
-      sessionStorage.removeItem(API_SESSION_KEY);
-    }
+    sessionStorage.removeItem(API_SESSION_KEY);
   } catch {
     // Ignore storage quota or privacy-mode errors.
   }
@@ -60,14 +57,11 @@ export async function clearSessionTokenIfMatches(
  */
 export async function readSessionToken(): Promise<string> {
   try {
-    const persisted =
+    return (
       localStorage.getItem(API_SESSION_KEY) ??
       sessionStorage.getItem(API_SESSION_KEY) ??
-      '';
-    if (persisted && !localStorage.getItem(API_SESSION_KEY)) {
-      localStorage.setItem(API_SESSION_KEY, persisted);
-    }
-    return persisted;
+      ''
+    );
   } catch {
     return sessionStorage.getItem(API_SESSION_KEY) ?? '';
   }
@@ -81,7 +75,7 @@ export async function writeSessionToken(token: string): Promise<void> {
   try {
     if (token) {
       localStorage.setItem(API_SESSION_KEY, token);
-      sessionStorage.setItem(API_SESSION_KEY, token);
+      sessionStorage.removeItem(API_SESSION_KEY);
     } else {
       localStorage.removeItem(API_SESSION_KEY);
       sessionStorage.removeItem(API_SESSION_KEY);

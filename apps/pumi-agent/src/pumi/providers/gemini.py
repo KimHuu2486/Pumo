@@ -43,6 +43,14 @@ MAX_ANSWER = 4000
 class ProviderError(Exception):
     """A sanitized v1 recognition error suitable for transport."""
 
+    def __init__(self, code: str):
+        """Store the fixed v1 error code separately from exception formatting.
+
+        Returns: None.
+        """
+        super().__init__(code)
+        self.code = code
+
 
 class ProviderBusy(ProviderError):
     """Tell the caller when to retry without exposing the provider response."""

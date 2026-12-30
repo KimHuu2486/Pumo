@@ -50,8 +50,11 @@ public static class SePayEndpoints
             {
                 var logger = context.HttpContext.RequestServices
                     .GetService(typeof(ILoggerFactory)) as ILoggerFactory;
+                var safePath = (context.HttpContext.Request.Path.Value ?? string.Empty)
+                    .Replace("\r", string.Empty, StringComparison.Ordinal)
+                    .Replace("\n", string.Empty, StringComparison.Ordinal);
                 logger?.CreateLogger("Pumo.Ledger.SePay")
-                    .LogWarning(error, "SePay upstream HTTP failure on {Path}: {Message}", context.HttpContext.Request.Path, error.Message);
+                    .LogWarning(error, "SePay upstream HTTP failure on {Path}: {Message}", safePath, error.Message);
                 return Results.Problem("SePay chưa phản hồi.", statusCode: StatusCodes.Status502BadGateway);
             }
         });

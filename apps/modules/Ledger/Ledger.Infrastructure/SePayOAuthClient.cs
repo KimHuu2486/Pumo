@@ -396,8 +396,7 @@ public sealed class SePayOAuthClient(
             if (!postResp.IsSuccessStatusCode)
             {
                 logger?.LogWarning(
-                    "SePay POST /webhooks (bank_account_id={BankAccountId}) returned HTTP {StatusCode}{Excerpt}",
-                    bankAccountId,
+                    "SePay POST /webhooks returned HTTP {StatusCode}{Excerpt}",
                     (int)postResp.StatusCode,
                     await HttpResponseErrorReader.ReadExcerptAsync(postResp, ct));
                 continue;

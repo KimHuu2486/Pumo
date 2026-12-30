@@ -28,13 +28,15 @@ JSON_SCHEMAS = {
 }
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 SIGNATURES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff"}
-ERROR_STATUS = {
-    "INVALID_REQUEST": 400,
-    "IMAGE_TOO_LARGE": 413,
-    "INVALID_IMAGE": 415,
-    "MULTIPLE_RECEIPTS": 422,
-    "UNREADABLE_RECEIPT": 422,
-    "DEADLINE_EXCEEDED": 504,
+ERROR_RESPONSES: dict[str, tuple[str, int]] = {
+    "INVALID_REQUEST": ("INVALID_REQUEST", 400),
+    "IMAGE_TOO_LARGE": ("IMAGE_TOO_LARGE", 413),
+    "INVALID_IMAGE": ("INVALID_IMAGE", 415),
+    "MULTIPLE_RECEIPTS": ("MULTIPLE_RECEIPTS", 422),
+    "UNREADABLE_RECEIPT": ("UNREADABLE_RECEIPT", 422),
+    "DEADLINE_EXCEEDED": ("DEADLINE_EXCEEDED", 504),
+    "INVALID_MODEL_OUTPUT": ("INVALID_MODEL_OUTPUT", 502),
+    "MODEL_UNAVAILABLE": ("MODEL_UNAVAILABLE", 502),
 }
 
 
@@ -172,14 +174,18 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
     except (TimeoutError, ClientDisconnect):
         return JSONResponse({"code": "DEADLINE_EXCEEDED"}, 504)
     except ProviderBusy as busy:
-        return JSONResponse({"code": str(busy)}, 502, headers={"Retry-After": str(busy.seconds)})
+        retry_after = max(1, int(busy.seconds))
+        return JSONResponse(
+            {"code": "MODEL_UNAVAILABLE"},
+            502,
+            headers={"Retry-After": str(retry_after)},
+        )
     except ProviderError as error:
-        result = {"error": str(error)}
+        result = {"error": error.code}
     if "result" in result:
         return JSONResponse(result["result"].model_dump(mode="json"))
-    code = result["error"]
-    status = ERROR_STATUS.get(code, 502)
-    return JSONResponse({"code": code}, status)
+    safe_code, status = ERROR_RESPONSES.get(result["error"], ("MODEL_UNAVAILABLE", 502))
+    return JSONResponse({"code": safe_code}, status)
 
 
 @router.post("/interpret")
