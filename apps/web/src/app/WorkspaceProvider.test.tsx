@@ -81,59 +81,65 @@ async function mountPollingWorkspace() {
   return { loaded, container, load, pollLiveLedger };
 }
 
-it('coalesces focus and visibility changes and limits forced refreshes to once per minute', /** Verifies the cooldown also applies after a transient failure. @returns Promise settling after assertions. */ async () => {
-  const { loaded, container, pollLiveLedger } = await mountPollingWorkspace();
-  pollLiveLedger.mockRejectedValueOnce(new Error('offline'));
-  await act(
-    /** Returns to a visible tab. @returns Promise settling after both events. */ async () => {
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('focus'));
-    },
-  );
-  expect(pollLiveLedger).toHaveBeenCalledExactlyOnceWith(
-    'active',
-    loaded,
-    true,
-  );
-  expect(container.textContent).toBe(loaded.ledger.profile.name);
+it(
+  'coalesces focus and visibility changes and limits forced refreshes to once per minute',
+  /** Verifies the cooldown also applies after a transient failure. @returns Promise settling after assertions. */ async () => {
+    const { loaded, container, pollLiveLedger } = await mountPollingWorkspace();
+    pollLiveLedger.mockRejectedValueOnce(new Error('offline'));
+    await act(
+      /** Returns to a visible tab. @returns Promise settling after both events. */ async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+      },
+    );
+    expect(pollLiveLedger).toHaveBeenCalledExactlyOnceWith(
+      'active',
+      loaded,
+      true,
+    );
+    expect(container.textContent).toBe(loaded.ledger.profile.name);
 
-  vi.setSystemTime(Date.now() + 59_999);
-  await act(
-    /** Refocuses during the cooldown. @returns Promise settling after the light poll. */ async () => {
-      window.dispatchEvent(new Event('focus'));
-    },
-  );
-  expect(pollLiveLedger).toHaveBeenLastCalledWith('active', loaded, false);
+    vi.setSystemTime(Date.now() + 59_999);
+    await act(
+      /** Refocuses during the cooldown. @returns Promise settling after the light poll. */ async () => {
+        window.dispatchEvent(new Event('focus'));
+      },
+    );
+    expect(pollLiveLedger).toHaveBeenLastCalledWith('active', loaded, false);
 
-  vi.setSystemTime(Date.now() + 1);
-  pollLiveLedger.mockRejectedValueOnce(new ApiError(401, 'Expired'));
-  await act(
-    /** Refocuses at the cooldown boundary with an expired session. @returns Promise settling after session cleanup. */ async () => {
-      window.dispatchEvent(new Event('focus'));
-    },
-  );
-  expect(pollLiveLedger).toHaveBeenLastCalledWith('active', loaded, true);
-  expect(container.textContent).toBe('');
-});
+    vi.setSystemTime(Date.now() + 1);
+    pollLiveLedger.mockRejectedValueOnce(new ApiError(401, 'Expired'));
+    await act(
+      /** Refocuses at the cooldown boundary with an expired session. @returns Promise settling after session cleanup. */ async () => {
+        window.dispatchEvent(new Event('focus'));
+      },
+    );
+    expect(pollLiveLedger).toHaveBeenLastCalledWith('active', loaded, true);
+    expect(container.textContent).toBe('');
+  },
+);
 
-it('keeps a focus refresh requested during an interval poll', /** Verifies a busy poll cannot swallow a return to the tab. @returns Promise settling after both polls. */ async () => {
-  const { loaded, pollLiveLedger } = await mountPollingWorkspace();
-  pollLiveLedger.mockImplementationOnce(
-    /** Refocuses while the light poll is in flight. @returns Unchanged ledger result. */ async () => {
-      window.dispatchEvent(new Event('focus'));
-      return null;
-    },
-  );
-  await act(
-    /** Starts the interval poll. @returns Promise settling after timer dispatch. */ async () => {
-      await vi.advanceTimersByTimeAsync(8_000);
-    },
-  );
-  expect(pollLiveLedger.mock.calls).toEqual([
-    ['active', loaded, false],
-    ['active', loaded, true],
-  ]);
-});
+it(
+  'keeps a focus refresh requested during an interval poll',
+  /** Verifies a busy poll cannot swallow a return to the tab. @returns Promise settling after both polls. */ async () => {
+    const { loaded, pollLiveLedger } = await mountPollingWorkspace();
+    pollLiveLedger.mockImplementationOnce(
+      /** Refocuses while the light poll is in flight. @returns Unchanged ledger result. */ async () => {
+        window.dispatchEvent(new Event('focus'));
+        return null;
+      },
+    );
+    await act(
+      /** Starts the interval poll. @returns Promise settling after timer dispatch. */ async () => {
+        await vi.advanceTimersByTimeAsync(8_000);
+      },
+    );
+    expect(pollLiveLedger.mock.calls).toEqual([
+      ['active', loaded, false],
+      ['active', loaded, true],
+    ]);
+  },
+);
 
 it.each(['interval', 'focus'])(
   'ignores a pre-write %s poll result before the post-write reload resolves',

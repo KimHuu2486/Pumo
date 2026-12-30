@@ -67,39 +67,48 @@ afterEach(
   },
 );
 
-it('shrinks a photo once for all retries and releases the bitmap', /** Checks encoding and identity. @returns Completion. */ async () => {
-  const { close, decode, drawImage } = codecs();
-  const file = photo();
-  const output = await prepareReceiptUpload(file);
-  expect(output.size).toBe(5);
-  expect(await prepareReceiptUpload(file)).toBe(output);
-  expect(decode).toHaveBeenCalledTimes(1);
-  expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1920, 1728);
-  expect(close).toHaveBeenCalledOnce();
-});
+it(
+  'shrinks a photo once for all retries and releases the bitmap',
+  /** Checks encoding and identity. @returns Completion. */ async () => {
+    const { close, decode, drawImage } = codecs();
+    const file = photo();
+    const output = await prepareReceiptUpload(file);
+    expect(output.size).toBe(5);
+    expect(await prepareReceiptUpload(file)).toBe(output);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1920, 1728);
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
 
-it('skips PNG, small, narrow, malformed and oversized images before decoding', /** Checks pixel budget and fallbacks. @returns Completion. */ async () => {
-  const { decode } = codecs();
-  for (const file of [
-    photo(600, 3300),
-    photo(1600, 1500),
-    photo(8000, 6000),
-    new Blob([photo()], { type: 'image/png' }),
-    new Blob([new Uint8Array(300000)], { type: 'image/jpeg' }),
-    new Blob(['small'], { type: 'image/jpeg' }),
-  ]) {
-    expect(await prepareReceiptUpload(file)).toBe(file);
-  }
-  expect(decode).not.toHaveBeenCalled();
-});
+it(
+  'skips PNG, small, narrow, malformed and oversized images before decoding',
+  /** Checks pixel budget and fallbacks. @returns Completion. */ async () => {
+    const { decode } = codecs();
+    for (const file of [
+      photo(600, 3300),
+      photo(1600, 1500),
+      photo(8000, 6000),
+      new Blob([photo()], { type: 'image/png' }),
+      new Blob([new Uint8Array(300000)], { type: 'image/jpeg' }),
+      new Blob(['small'], { type: 'image/jpeg' }),
+    ]) {
+      expect(await prepareReceiptUpload(file)).toBe(file);
+    }
+    expect(decode).not.toHaveBeenCalled();
+  },
+);
 
-it('keeps original bytes on unsupported codecs, larger output or failed encoding', /** Checks failures and resource release. @returns Completion. */ async () => {
-  const { encode, close } = codecs();
-  encode
-    .mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }))
-    .mockResolvedValueOnce(photo())
-    .mockRejectedValueOnce(new Error('codec'));
-  for (const file of [photo(), photo(), photo()])
-    expect(await prepareReceiptUpload(file)).toBe(file);
-  expect(close).toHaveBeenCalledTimes(3);
-});
+it(
+  'keeps original bytes on unsupported codecs, larger output or failed encoding',
+  /** Checks failures and resource release. @returns Completion. */ async () => {
+    const { encode, close } = codecs();
+    encode
+      .mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }))
+      .mockResolvedValueOnce(photo())
+      .mockRejectedValueOnce(new Error('codec'));
+    for (const file of [photo(), photo(), photo()])
+      expect(await prepareReceiptUpload(file)).toBe(file);
+    expect(close).toHaveBeenCalledTimes(3);
+  },
+);

@@ -94,23 +94,29 @@ async function mountAndRemove(): Promise<() => void> {
     ) as unknown as void;
 }
 
-it('clears the avatar cache after the photo is removed', /** Verifies the old blob URL is released. @returns Completion. */ async () => {
-  vi.mocked(deleteAvatar).mockResolvedValueOnce(undefined);
-  vi.mocked(clearAvatarCache).mockClear();
-  const unmount = await mountAndRemove();
-  expect(deleteAvatar).toHaveBeenCalledWith('jwt');
-  expect(clearAvatarCache).toHaveBeenCalledTimes(1);
-  unmount();
-});
+it(
+  'clears the avatar cache after the photo is removed',
+  /** Verifies the old blob URL is released. @returns Completion. */ async () => {
+    vi.mocked(deleteAvatar).mockResolvedValueOnce(undefined);
+    vi.mocked(clearAvatarCache).mockClear();
+    const unmount = await mountAndRemove();
+    expect(deleteAvatar).toHaveBeenCalledWith('jwt');
+    expect(clearAvatarCache).toHaveBeenCalledTimes(1);
+    unmount();
+  },
+);
 
-it('releases pending after a 401 so the dialog buttons are usable again', /** Verifies the early-return branch still resets pending. @returns Completion. */ async () => {
-  vi.mocked(deleteAvatar).mockRejectedValueOnce(new ApiError(401, 'expired'));
-  clearSession.mockClear();
-  const unmount = await mountAndRemove();
-  expect(clearSession).toHaveBeenCalledTimes(1);
-  const pick = document.querySelector<HTMLButtonElement>(
-    '.avatar-pickers button',
-  )!;
-  expect(pick.disabled).toBe(false);
-  unmount();
-});
+it(
+  'releases pending after a 401 so the dialog buttons are usable again',
+  /** Verifies the early-return branch still resets pending. @returns Completion. */ async () => {
+    vi.mocked(deleteAvatar).mockRejectedValueOnce(new ApiError(401, 'expired'));
+    clearSession.mockClear();
+    const unmount = await mountAndRemove();
+    expect(clearSession).toHaveBeenCalledTimes(1);
+    const pick = document.querySelector<HTMLButtonElement>(
+      '.avatar-pickers button',
+    )!;
+    expect(pick.disabled).toBe(false);
+    unmount();
+  },
+);

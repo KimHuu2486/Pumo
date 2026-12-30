@@ -100,63 +100,69 @@ function check(response: object, message: string): string {
   } as unknown as ApiPumiAssistantResponseDto);
 }
 
-describe('checkedMessage', /** Groups sentence checks. @returns No value. */ () => {
-  it.each([
-    [cashflow, 'Chào bạn, tổng thu là 500.000 ₫ và tổng chi là 200.000 ₫ nhé.'],
-    [
-      cashflow,
-      'Tất cả ví (10/11/2026–10/11/2026): Tổng thu 500.000 ₫, tổng chi 200.000 ₫ (đã loại chuyển nội bộ).',
-    ],
-    [cashflow, 'Ăn uống có tổng chi 150.000 ₫, nhiều nhất trong ngày.'],
-    [cashflow, 'Bạn còn 5.000.000 ₫ trong ví Tiền mặt.'],
-    [cashflow, 'Không phát sinh giao dịch trong phạm vi đã chọn.'],
-    [
-      budget,
-      'Ăn uống (Kỳ 01/11–30/11): thực cấp 1.000.000 ₫, đã chi 800.000 ₫, còn lại 200.000 ₫.',
-    ],
-    [budget, 'Ăn uống đã chi 90.000 ₫ hôm nay.'],
-    [
-      compare,
-      'Phạm vi: Tất cả ví, đã loại chuyển nội bộ. Kỳ đầu (01/10/2026–05/10/2026) chi 400.000 ₫; kỳ sau (01/11/2026–05/11/2026) chi 600.000 ₫; chênh lệch +200.000 ₫. Biến động 50.0%.',
-    ],
-    [compare, 'Kỳ sau bạn chi nhiều hơn 200.000 ₫, tăng 50.0%.'],
-    [suggestion, 'Gợi ý điều chỉnh 500.000 ₫ từ tiền chưa phân bổ.'],
-  ])(
-    'shows a sentence that agrees with the figures (%#)',
-    /** Verifies a safe sentence is kept. @param response Typed response. @param message Sentence. @returns No value. */ (
-      response,
-      message,
-    ) => {
-      expect(check(response, message)).toBe(message);
-    },
-  );
+describe(
+  'checkedMessage',
+  /** Groups sentence checks. @returns No value. */ () => {
+    it.each([
+      [
+        cashflow,
+        'Chào bạn, tổng thu là 500.000 ₫ và tổng chi là 200.000 ₫ nhé.',
+      ],
+      [
+        cashflow,
+        'Tất cả ví (10/11/2026–10/11/2026): Tổng thu 500.000 ₫, tổng chi 200.000 ₫ (đã loại chuyển nội bộ).',
+      ],
+      [cashflow, 'Ăn uống có tổng chi 150.000 ₫, nhiều nhất trong ngày.'],
+      [cashflow, 'Bạn còn 5.000.000 ₫ trong ví Tiền mặt.'],
+      [cashflow, 'Không phát sinh giao dịch trong phạm vi đã chọn.'],
+      [
+        budget,
+        'Ăn uống (Kỳ 01/11–30/11): thực cấp 1.000.000 ₫, đã chi 800.000 ₫, còn lại 200.000 ₫.',
+      ],
+      [budget, 'Ăn uống đã chi 90.000 ₫ hôm nay.'],
+      [
+        compare,
+        'Phạm vi: Tất cả ví, đã loại chuyển nội bộ. Kỳ đầu (01/10/2026–05/10/2026) chi 400.000 ₫; kỳ sau (01/11/2026–05/11/2026) chi 600.000 ₫; chênh lệch +200.000 ₫. Biến động 50.0%.',
+      ],
+      [compare, 'Kỳ sau bạn chi nhiều hơn 200.000 ₫, tăng 50.0%.'],
+      [suggestion, 'Gợi ý điều chỉnh 500.000 ₫ từ tiền chưa phân bổ.'],
+    ])(
+      'shows a sentence that agrees with the figures (%#)',
+      /** Verifies a safe sentence is kept. @param response Typed response. @param message Sentence. @returns No value. */ (
+        response,
+        message,
+      ) => {
+        expect(check(response, message)).toBe(message);
+      },
+    );
 
-  it.each([
-    [cashflow, ' '],
-    [cashflow, 'Tổng thu 200.000 ₫, tổng chi 500.000 ₫.'],
-    [cashflow, 'Tiền vào là 200.000 ₫.'],
-    [cashflow, 'Tổng chi 500.000 ₫.'],
-    [
-      cashflow,
-      'Kỳ 01/10/2026–05/10/2026: tổng thu 500.000 ₫, tổng chi 200.000 ₫.',
-    ],
-    [budget, 'Ăn uống đã chi 200.000 ₫, còn lại 800.000 ₫.'],
-    [budget, 'Ăn uống còn 1.000.000 ₫.'],
-    [
-      compare,
-      'Kỳ đầu (01/10/2026–05/10/2026) chi 600.000 ₫; kỳ sau (01/11/2026–05/11/2026) chi 400.000 ₫.',
-    ],
-    [compare, 'Chênh lệch -200.000 ₫.'],
-    [compare, 'Kỳ này giảm 200.000 ₫.'],
-    [compare, 'Từ 01/09/2026 đến 05/09/2026 bạn chi nhiều.'],
-    [suggestion, 'Gợi ý điều chỉnh 50.000 ₫ từ tiền chưa phân bổ.'],
-  ])(
-    'drops a blank or contradicting sentence (%#)',
-    /** Verifies the typed fallback is requested. @param response Typed response. @param message Sentence. @returns No value. */ (
-      response,
-      message,
-    ) => {
-      expect(check(response, message)).toBe('');
-    },
-  );
-});
+    it.each([
+      [cashflow, ' '],
+      [cashflow, 'Tổng thu 200.000 ₫, tổng chi 500.000 ₫.'],
+      [cashflow, 'Tiền vào là 200.000 ₫.'],
+      [cashflow, 'Tổng chi 500.000 ₫.'],
+      [
+        cashflow,
+        'Kỳ 01/10/2026–05/10/2026: tổng thu 500.000 ₫, tổng chi 200.000 ₫.',
+      ],
+      [budget, 'Ăn uống đã chi 200.000 ₫, còn lại 800.000 ₫.'],
+      [budget, 'Ăn uống còn 1.000.000 ₫.'],
+      [
+        compare,
+        'Kỳ đầu (01/10/2026–05/10/2026) chi 600.000 ₫; kỳ sau (01/11/2026–05/11/2026) chi 400.000 ₫.',
+      ],
+      [compare, 'Chênh lệch -200.000 ₫.'],
+      [compare, 'Kỳ này giảm 200.000 ₫.'],
+      [compare, 'Từ 01/09/2026 đến 05/09/2026 bạn chi nhiều.'],
+      [suggestion, 'Gợi ý điều chỉnh 50.000 ₫ từ tiền chưa phân bổ.'],
+    ])(
+      'drops a blank or contradicting sentence (%#)',
+      /** Verifies the typed fallback is requested. @param response Typed response. @param message Sentence. @returns No value. */ (
+        response,
+        message,
+      ) => {
+        expect(check(response, message)).toBe('');
+      },
+    );
+  },
+);

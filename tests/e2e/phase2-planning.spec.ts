@@ -350,61 +350,71 @@ test(
   occurrenceRankingAndClassificationChoices,
 );
 
-test('goal and allocation previews retain exact amounts without saving on cancel', /** Check the progress ring and purpose choice in the live dialog. @param args Browser fixtures. @returns Completion. */ async ({
-  page,
-}) => {
-  await pinDemoClock(page);
-  await login(page, '/goals');
-  await expect(
-    page.getByRole('progressbar', { name: 'Tiến độ Quỹ dự phòng' }),
-  ).toHaveAttribute('aria-valuenow', '50');
-  const before = await readOwnerLedger(page);
-  await page.goto('./#/budgets');
-  await page
-    .getByRole('button', { name: '+ Phân bổ ngân sách', exact: true })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
-  await dialog.getByText('Nhà ở & Hóa đơn', { exact: true }).click();
-  await expect(
-    dialog.getByRole('radio', { name: /Nhà ở & Hóa đơn/ }),
-  ).toBeChecked();
-  await dialog.getByLabel('Số tiền bổ sung').fill('150000');
-  await expect(dialog.locator('.allocation-impact')).toContainText('800.000');
-  await expect(dialog.locator('.allocation-impact')).toContainText('1.750.000');
-  await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  expect((await readOwnerLedger(page)).allocations).toEqual(before.allocations);
-});
+test(
+  'goal and allocation previews retain exact amounts without saving on cancel',
+  /** Check the progress ring and purpose choice in the live dialog. @param args Browser fixtures. @returns Completion. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/goals');
+    await expect(
+      page.getByRole('progressbar', { name: 'Tiến độ Quỹ dự phòng' }),
+    ).toHaveAttribute('aria-valuenow', '50');
+    const before = await readOwnerLedger(page);
+    await page.goto('./#/budgets');
+    await page
+      .getByRole('button', { name: '+ Phân bổ ngân sách', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
+    await dialog.getByText('Nhà ở & Hóa đơn', { exact: true }).click();
+    await expect(
+      dialog.getByRole('radio', { name: /Nhà ở & Hóa đơn/ }),
+    ).toBeChecked();
+    await dialog.getByLabel('Số tiền bổ sung').fill('150000');
+    await expect(dialog.locator('.allocation-impact')).toContainText('800.000');
+    await expect(dialog.locator('.allocation-impact')).toContainText(
+      '1.750.000',
+    );
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect((await readOwnerLedger(page)).allocations).toEqual(
+      before.allocations,
+    );
+  },
+);
 
-test('row allocation targets only that wallet and records a filterable entry', /** Fund one wallet and inspect the resulting history entry. @param args Browser fixtures. @returns Completion. */ async ({
-  page,
-}) => {
-  await pinDemoClock(page);
-  await login(page, '/budgets');
-  await page
-    .locator('.budget-row')
-    .filter({ hasText: 'Nhà ở & Hóa đơn' })
-    .getByRole('button', { name: '+ Phân bổ', exact: true })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
-  await expect(
-    dialog.getByText('Nhà ở & Hóa đơn', { exact: true }),
-  ).toBeVisible();
-  await expect(dialog.getByRole('radio')).toHaveCount(0);
-  await expect(dialog.getByLabel('Số tiền bổ sung')).toBeFocused();
-  await expect(dialog).not.toContainText('Ăn uống');
-  await dialog.getByLabel('Số tiền bổ sung').fill('150000');
-  await dialog.getByRole('button', { name: 'Xác nhận phân bổ' }).click();
-  await expect(dialog).toBeHidden();
-  await page.goto('./#/budgets/history');
-  await page
-    .locator('#allocation-purpose')
-    .selectOption({ label: 'Nhà ở & Hóa đơn' });
-  await expect(page.locator('.allocation-record')).toHaveCount(2);
-  const entry = page
-    .locator('.allocation-record')
-    .filter({ hasText: '150.000' });
-  await entry.locator('summary').click();
-  await expect(entry.locator('dd').first()).toContainText('01/11/2026');
-  await expect(entry).toContainText('Bổ sung');
-});
+test(
+  'row allocation targets only that wallet and records a filterable entry',
+  /** Fund one wallet and inspect the resulting history entry. @param args Browser fixtures. @returns Completion. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/budgets');
+    await page
+      .locator('.budget-row')
+      .filter({ hasText: 'Nhà ở & Hóa đơn' })
+      .getByRole('button', { name: '+ Phân bổ', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Phân bổ ngân sách' });
+    await expect(
+      dialog.getByText('Nhà ở & Hóa đơn', { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveCount(0);
+    await expect(dialog.getByLabel('Số tiền bổ sung')).toBeFocused();
+    await expect(dialog).not.toContainText('Ăn uống');
+    await dialog.getByLabel('Số tiền bổ sung').fill('150000');
+    await dialog.getByRole('button', { name: 'Xác nhận phân bổ' }).click();
+    await expect(dialog).toBeHidden();
+    await page.goto('./#/budgets/history');
+    await page
+      .locator('#allocation-purpose')
+      .selectOption({ label: 'Nhà ở & Hóa đơn' });
+    await expect(page.locator('.allocation-record')).toHaveCount(2);
+    const entry = page
+      .locator('.allocation-record')
+      .filter({ hasText: '150.000' });
+    await entry.locator('summary').click();
+    await expect(entry.locator('dd').first()).toContainText('01/11/2026');
+    await expect(entry).toContainText('Bổ sung');
+  },
+);

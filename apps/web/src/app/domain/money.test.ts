@@ -28,15 +28,20 @@ function verifyMoney() {
 }
 it('enforces complete integer syntax and the maximum amount', verifyMoney);
 
-it('accepts API-mode boundary amounts up to 1_000_000_000_000_000 VND (10^15) and rejects 1_000_000_000_000_001 VND', /** Verifies 10^15 VND API ceiling (with and without dot separators) while preserving the 999,999,999 VND Sandbox ceiling. @returns No value. */ () => {
-  expect(parseMoney('1.000.000.000.000.000', true)).toBe(1_000_000_000_000_000);
-  expect(parseMoney('1000000000000000', true)).toBe(1_000_000_000_000_000);
-  expect(
-    /** Rejects API amount above 10^15 VND. @returns Parsed amount if unexpectedly valid. */ () =>
-      parseMoney('1.000.000.000.000.001', true),
-  ).toThrow();
-  expect(
-    /** Rejects Sandbox amount above 999,999,999 VND. @returns Parsed amount if unexpectedly valid. */ () =>
-      parseMoney('1.000.000.000', false),
-  ).toThrow();
-});
+it(
+  'accepts API-mode boundary amounts up to 1_000_000_000_000_000 VND (10^15) and rejects 1_000_000_000_000_001 VND',
+  /** Verifies 10^15 VND API ceiling (with and without dot separators) while preserving the 999,999,999 VND Sandbox ceiling. @returns No value. */ () => {
+    expect(parseMoney('1.000.000.000.000.000', true)).toBe(
+      1_000_000_000_000_000,
+    );
+    expect(parseMoney('1000000000000000', true)).toBe(1_000_000_000_000_000);
+    expect(
+      /** Rejects API amount above 10^15 VND. @returns Parsed amount if unexpectedly valid. */ () =>
+        parseMoney('1.000.000.000.000.001', true),
+    ).toThrow();
+    expect(
+      /** Rejects Sandbox amount above 999,999,999 VND. @returns Parsed amount if unexpectedly valid. */ () =>
+        parseMoney('1.000.000.000', false),
+    ).toThrow();
+  },
+);

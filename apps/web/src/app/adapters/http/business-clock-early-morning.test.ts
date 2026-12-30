@@ -54,62 +54,81 @@ function stubEmptyBackend(): void {
   );
 }
 
-describe('business date helpers at 01:30 UTC+7 (UTC date is the previous day)', /** Groups early-morning boundary tests. @returns No value. */ () => {
-  afterEach(
-    /** Restores real timers and globals after each case. @returns No value. */ () => {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    },
-  );
-
-  it('businessNow and getScenarioDate report the Vietnamese date, never the previous UTC day', /** Verifies the shared clock helpers. @returns No value. */ () => {
-    setClock(EARLY_MORNING_UTC);
-    expect(new Date().toISOString().slice(0, 10)).toBe('2026-11-23');
-    expect(businessNow()).toBe('2026-11-24T01:30:00.000+07:00');
-    expect(getScenarioDate()).toBe('2026-11-24');
-  });
-
-  it('resolveOccurredAt stamps today with the current local time and past days at noon', /** Verifies the default transaction timestamp. @returns No value. */ () => {
-    setClock(EARLY_MORNING_UTC);
-    expect(resolveOccurredAt('2026-11-24')).toBe('2026-11-24T01:30:00+07:00');
-    expect(resolveOccurredAt('2026-11-23')).toBe('2026-11-23T12:00:00+07:00');
-    expect(resolveOccurredAt('2026-11-24', '08:15')).toBe(
-      '2026-11-24T08:15:00+07:00',
+describe(
+  'business date helpers at 01:30 UTC+7 (UTC date is the previous day)',
+  /** Groups early-morning boundary tests. @returns No value. */ () => {
+    afterEach(
+      /** Restores real timers and globals after each case. @returns No value. */ () => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      },
     );
-  });
 
-  it('getDefaultReportRange ends on the Vietnamese date inside the open period', /** Verifies the default report window. @returns No value. */ () => {
-    const state = {
-      period: { start: '2026-11-01', end: '2026-11-30' },
-    } as unknown as PrototypeState;
+    it(
+      'businessNow and getScenarioDate report the Vietnamese date, never the previous UTC day',
+      /** Verifies the shared clock helpers. @returns No value. */ () => {
+        setClock(EARLY_MORNING_UTC);
+        expect(new Date().toISOString().slice(0, 10)).toBe('2026-11-23');
+        expect(businessNow()).toBe('2026-11-24T01:30:00.000+07:00');
+        expect(getScenarioDate()).toBe('2026-11-24');
+      },
+    );
 
-    setClock(EARLY_MORNING_UTC);
-    expect(getDefaultReportRange(state)).toEqual({
-      from: '2026-11-01',
-      to: '2026-11-24',
-    });
+    it(
+      'resolveOccurredAt stamps today with the current local time and past days at noon',
+      /** Verifies the default transaction timestamp. @returns No value. */ () => {
+        setClock(EARLY_MORNING_UTC);
+        expect(resolveOccurredAt('2026-11-24')).toBe(
+          '2026-11-24T01:30:00+07:00',
+        );
+        expect(resolveOccurredAt('2026-11-23')).toBe(
+          '2026-11-23T12:00:00+07:00',
+        );
+        expect(resolveOccurredAt('2026-11-24', '08:15')).toBe(
+          '2026-11-24T08:15:00+07:00',
+        );
+      },
+    );
 
-    setClock(MONTH_ROLLOVER_UTC);
-    expect(getScenarioDate()).toBe('2026-12-01');
-    expect(getDefaultReportRange(state)).toEqual({
-      from: '2026-11-01',
-      to: '2026-11-30',
-    });
-  });
+    it(
+      'getDefaultReportRange ends on the Vietnamese date inside the open period',
+      /** Verifies the default report window. @returns No value. */ () => {
+        const state = {
+          period: { start: '2026-11-01', end: '2026-11-30' },
+        } as unknown as PrototypeState;
 
-  it('loadAssembledLedger anchors the ledger and its period on the Vietnamese date', /** Verifies the assembled snapshot clock. @returns No value. */ async () => {
-    stubEmptyBackend();
+        setClock(EARLY_MORNING_UTC);
+        expect(getDefaultReportRange(state)).toEqual({
+          from: '2026-11-01',
+          to: '2026-11-24',
+        });
 
-    setClock(EARLY_MORNING_UTC);
-    const sameMonth = await loadAssembledLedger('token', ACCOUNT);
-    expect(sameMonth.demoNow.slice(0, 10)).toBe('2026-11-24');
-    expect(sameMonth.period.start).toBe('2026-11-01');
-    expect(sameMonth.period.end).toBe('2026-11-30');
+        setClock(MONTH_ROLLOVER_UTC);
+        expect(getScenarioDate()).toBe('2026-12-01');
+        expect(getDefaultReportRange(state)).toEqual({
+          from: '2026-11-01',
+          to: '2026-11-30',
+        });
+      },
+    );
 
-    setClock(MONTH_ROLLOVER_UTC);
-    const nextMonth = await loadAssembledLedger('token', ACCOUNT);
-    expect(nextMonth.demoNow.slice(0, 10)).toBe('2026-12-01');
-    expect(nextMonth.period.start).toBe('2026-12-01');
-    expect(nextMonth.period.end).toBe('2026-12-31');
-  });
-});
+    it(
+      'loadAssembledLedger anchors the ledger and its period on the Vietnamese date',
+      /** Verifies the assembled snapshot clock. @returns No value. */ async () => {
+        stubEmptyBackend();
+
+        setClock(EARLY_MORNING_UTC);
+        const sameMonth = await loadAssembledLedger('token', ACCOUNT);
+        expect(sameMonth.demoNow.slice(0, 10)).toBe('2026-11-24');
+        expect(sameMonth.period.start).toBe('2026-11-01');
+        expect(sameMonth.period.end).toBe('2026-11-30');
+
+        setClock(MONTH_ROLLOVER_UTC);
+        const nextMonth = await loadAssembledLedger('token', ACCOUNT);
+        expect(nextMonth.demoNow.slice(0, 10)).toBe('2026-12-01');
+        expect(nextMonth.period.start).toBe('2026-12-01');
+        expect(nextMonth.period.end).toBe('2026-12-31');
+      },
+    );
+  },
+);

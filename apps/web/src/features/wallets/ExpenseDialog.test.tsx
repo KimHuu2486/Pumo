@@ -38,147 +38,162 @@ function buildWorkspaceValue(): WorkspaceContextValue {
   } as unknown as WorkspaceContextValue;
 }
 
-describe('ExpenseDialog default date at 01:30 UTC+7', /** Groups early-morning default date tests. @returns No value. */ () => {
-  let container: HTMLDivElement;
-  let root: Root;
+describe(
+  'ExpenseDialog default date at 01:30 UTC+7',
+  /** Groups early-morning default date tests. @returns No value. */ () => {
+    let container: HTMLDivElement;
+    let root: Root;
 
-  beforeEach(
-    /** Creates an isolated DOM mount container before each test. @returns No value. */ () => {
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
-    },
-  );
+    beforeEach(
+      /** Creates an isolated DOM mount container before each test. @returns No value. */ () => {
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+      },
+    );
 
-  afterEach(
-    /** Unmounts the dialog and restores real timers. @returns No value. */ () => {
-      act(
-        /** Unmounts the rendered dialog tree. @returns No value. */ () => {
-          root.unmount();
+    afterEach(
+      /** Unmounts the dialog and restores real timers. @returns No value. */ () => {
+        act(
+          /** Unmounts the rendered dialog tree. @returns No value. */ () => {
+            root.unmount();
+          },
+        );
+        container.remove();
+        vi.useRealTimers();
+      },
+    );
+
+    /** Renders the dialog at an exact instant and reads its date input.
+     * @param instant Exact instant with a Z suffix.
+     * @returns The date input of the open dialog.
+     */
+    async function renderDateInput(instant: string): Promise<HTMLInputElement> {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(instant));
+      await act(
+        /** Renders the dialog on the capped ledger fixture. @returns Promise settling after render. */ async () => {
+          root.render(
+            <WorkspaceContext value={buildWorkspaceValue()}>
+              <ExpenseDialog
+                state={createPhase2Ledger()}
+                onClose={
+                  /** Ignores close requests. @returns No value. */ () =>
+                    undefined
+                }
+                onSuccess={
+                  /** Ignores success notices. @returns No value. */ () =>
+                    undefined
+                }
+              />
+            </WorkspaceContext>,
+          );
+          await Promise.resolve();
         },
       );
-      container.remove();
-      vi.useRealTimers();
-    },
-  );
+      const input =
+        document.body.querySelector<HTMLInputElement>('input[name="date"]');
+      expect(input).not.toBeNull();
+      return input!;
+    }
 
-  /** Renders the dialog at an exact instant and reads its date input.
-   * @param instant Exact instant with a Z suffix.
-   * @returns The date input of the open dialog.
-   */
-  async function renderDateInput(instant: string): Promise<HTMLInputElement> {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(instant));
-    await act(
-      /** Renders the dialog on the capped ledger fixture. @returns Promise settling after render. */ async () => {
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue()}>
-            <ExpenseDialog
-              state={createPhase2Ledger()}
-              onClose={
-                /** Ignores close requests. @returns No value. */ () =>
-                  undefined
-              }
-              onSuccess={
-                /** Ignores success notices. @returns No value. */ () =>
-                  undefined
-              }
-            />
-          </WorkspaceContext>,
+    it(
+      'selects the disabled source placeholder when no wallet is available',
+      /** Verifies the empty manual-source select in the quick transaction dialog. @returns No value. */ () => {
+        const ledger = createPhase2Ledger();
+        ledger.sources = [];
+        ledger.transactions = [];
+        act(
+          /** Renders the quick transaction dialog. @returns No value. */ () =>
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue()}>
+                <ExpenseDialog
+                  state={ledger}
+                  onClose={vi.fn()}
+                  onSuccess={vi.fn()}
+                />
+              </WorkspaceContext>,
+            ),
         );
-        await Promise.resolve();
+        const select = document.querySelector<HTMLSelectElement>('#sourceId')!;
+        expect(select.options).toHaveLength(1);
+        expect(select.options[0]!.textContent).toBe(
+          'Chưa có ví nguồn, hãy tạo ví trước',
+        );
+        expect(select.options[0]!.disabled).toBe(true);
+        expect(select.options[0]!.selected).toBe(true);
       },
     );
-    const input =
-      document.body.querySelector<HTMLInputElement>('input[name="date"]');
-    expect(input).not.toBeNull();
-    return input!;
-  }
 
-  it('selects the disabled source placeholder when no wallet is available', /** Verifies the empty manual-source select in the quick transaction dialog. @returns No value. */ () => {
-    const ledger = createPhase2Ledger();
-    ledger.sources = [];
-    ledger.transactions = [];
-    act(
-      /** Renders the quick transaction dialog. @returns No value. */ () =>
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue()}>
-            <ExpenseDialog
-              state={ledger}
-              onClose={vi.fn()}
-              onSuccess={vi.fn()}
-            />
-          </WorkspaceContext>,
-        ),
-    );
-    const select = document.querySelector<HTMLSelectElement>('#sourceId')!;
-    expect(select.options).toHaveLength(1);
-    expect(select.options[0]!.textContent).toBe(
-      'Chưa có ví nguồn, hãy tạo ví trước',
-    );
-    expect(select.options[0]!.disabled).toBe(true);
-    expect(select.options[0]!.selected).toBe(true);
-  });
-
-  it('saves an expense when no purpose is chosen', /** Verifies the purpose is optional in the quick dialog. @returns Promise settling after assertions. */ async () => {
-    const ledger = createPhase2Ledger();
-    const recordQuickExpense = vi.fn().mockResolvedValue(ledger);
-    const onSuccess = vi.fn();
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(EARLY_MORNING_UTC));
-    await act(
-      /** Renders the quick transaction dialog. @returns Promise settling after render. */ async () =>
-        root.render(
-          <WorkspaceContext
-            value={{ ...buildWorkspaceValue(), recordQuickExpense }}
-          >
-            <ExpenseDialog
-              state={ledger}
-              onClose={vi.fn()}
-              onSuccess={onSuccess}
-            />
-          </WorkspaceContext>,
-        ),
-    );
-    const target = document.querySelector<HTMLSelectElement>('#target')!;
-    expect(target.value).toBe('');
-    expect(target.options[0]!.textContent).toBe('Không chọn mục đích');
-    const amount = document.querySelector<HTMLInputElement>('#amount')!;
-    await act(
-      /** Enters an amount. @returns Promise settling after the update. */ async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )!.set!.call(amount, '1000');
-        amount.dispatchEvent(new Event('input', { bubbles: true }));
+    it(
+      'saves an expense when no purpose is chosen',
+      /** Verifies the purpose is optional in the quick dialog. @returns Promise settling after assertions. */ async () => {
+        const ledger = createPhase2Ledger();
+        const recordQuickExpense = vi.fn().mockResolvedValue(ledger);
+        const onSuccess = vi.fn();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(EARLY_MORNING_UTC));
+        await act(
+          /** Renders the quick transaction dialog. @returns Promise settling after render. */ async () =>
+            root.render(
+              <WorkspaceContext
+                value={{ ...buildWorkspaceValue(), recordQuickExpense }}
+              >
+                <ExpenseDialog
+                  state={ledger}
+                  onClose={vi.fn()}
+                  onSuccess={onSuccess}
+                />
+              </WorkspaceContext>,
+            ),
+        );
+        const target = document.querySelector<HTMLSelectElement>('#target')!;
+        expect(target.value).toBe('');
+        expect(target.options[0]!.textContent).toBe('Không chọn mục đích');
+        const amount = document.querySelector<HTMLInputElement>('#amount')!;
+        await act(
+          /** Enters an amount. @returns Promise settling after the update. */ async () => {
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              'value',
+            )!.set!.call(amount, '1000');
+            amount.dispatchEvent(new Event('input', { bubbles: true }));
+          },
+        );
+        await act(
+          /** Submits the form. @returns Promise settling after the save. */ async () => {
+            amount
+              .closest('form')!
+              .dispatchEvent(
+                new Event('submit', { bubbles: true, cancelable: true }),
+              );
+          },
+        );
+        expect(recordQuickExpense).toHaveBeenCalledWith(
+          expect.objectContaining({ amount: 1000, purposeId: '' }),
+        );
+        expect(onSuccess).toHaveBeenCalledOnce();
       },
     );
-    await act(
-      /** Submits the form. @returns Promise settling after the save. */ async () => {
-        amount
-          .closest('form')!
-          .dispatchEvent(
-            new Event('submit', { bubbles: true, cancelable: true }),
-          );
+
+    it(
+      'pre-fills the Vietnamese date and caps the picker at it, not at the previous UTC day',
+      /** Verifies the default value and the latest selectable date. @returns Promise settling after assertions. */ async () => {
+        const input = await renderDateInput(EARLY_MORNING_UTC);
+
+        expect(input.value).toBe('2026-11-24');
+        expect(input.max).toBe('2026-11-24');
       },
     );
-    expect(recordQuickExpense).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 1000, purposeId: '' }),
+
+    it(
+      'pre-fills the first day of the next month when 01:30 UTC+7 crosses a month boundary',
+      /** Verifies the month rollover default. @returns Promise settling after assertions. */ async () => {
+        const input = await renderDateInput(MONTH_ROLLOVER_UTC);
+
+        expect(input.value).toBe('2026-12-01');
+        expect(input.max).toBe('2026-12-01');
+      },
     );
-    expect(onSuccess).toHaveBeenCalledOnce();
-  });
-
-  it('pre-fills the Vietnamese date and caps the picker at it, not at the previous UTC day', /** Verifies the default value and the latest selectable date. @returns Promise settling after assertions. */ async () => {
-    const input = await renderDateInput(EARLY_MORNING_UTC);
-
-    expect(input.value).toBe('2026-11-24');
-    expect(input.max).toBe('2026-11-24');
-  });
-
-  it('pre-fills the first day of the next month when 01:30 UTC+7 crosses a month boundary', /** Verifies the month rollover default. @returns Promise settling after assertions. */ async () => {
-    const input = await renderDateInput(MONTH_ROLLOVER_UTC);
-
-    expect(input.value).toBe('2026-12-01');
-    expect(input.max).toBe('2026-12-01');
-  });
-});
+  },
+);

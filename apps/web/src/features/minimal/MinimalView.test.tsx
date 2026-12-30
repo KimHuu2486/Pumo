@@ -73,160 +73,175 @@ function renderMinimal(
   };
 }
 
-describe('MinimalView', /** Verify minimalist workspace states and interactions. @returns Nothing. */ () => {
-  beforeEach(
-    /** Enable React act environment flag. @returns Nothing. */ () => {
-      (
-        globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-      ).IS_REACT_ACT_ENVIRONMENT = true;
-    },
-  );
-
-  afterEach(
-    /** Reset document body between tests. @returns Nothing. */ () => {
-      document.body.innerHTML = '';
-    },
-  );
-
-  it('renders daily allowance, opens breakdown modal and exits back to full mode', /** Checks normal budgeted rendering and interactions. @returns Nothing. */ () => {
-    const ledger = createPhase2Ledger();
-    const view = renderMinimal(ledger);
-
-    expect(view.container.textContent).toContain('Có thể chi hôm nay');
-    expect(view.container.textContent).toContain('Tổng dư ·');
-    expect(view.container.textContent).toContain('Gần đây');
-
-    const heroTrigger = view.container.querySelector<HTMLButtonElement>(
-      '.minimal-hero-trigger',
-    );
-    expect(heroTrigger).not.toBeNull();
-    act(
-      /** Open breakdown dialog. @returns Nothing. */ () => {
-        heroTrigger?.click();
-      },
-    );
-    expect(view.container.textContent).toContain('Cách tính hôm nay');
-    expect(view.container.textContent).toContain('Hạn mức kỳ này');
-
-    const exitButton = view.container.querySelector<HTMLButtonElement>(
-      '.minimal-exit-button',
-    );
-    act(
-      /** Exit minimal mode. @returns Nothing. */ () => {
-        exitButton?.click();
-      },
-    );
-    expect(view.onExitMinimal).toHaveBeenCalledTimes(1);
-
-    view.unmount();
-  });
-
-  it('shows over-budget state clearly when spending exceeds period limit', /** Checks negative remaining budget rendering. @returns Nothing. */ () => {
-    const ledger = createPhase2Ledger();
-    const food = ledger.purposes.find(
-      /** Locate first active expense purpose. @param purpose Purpose wallet. @returns Match flag. */ (
-        purpose,
-      ) => purpose.kind === 'expense',
-    );
-    expect(food).toBeDefined();
-    const firstSource = ledger.sources[0];
-    expect(firstSource).toBeDefined();
-    ledger.transactions.push({
-      id: 'tx-over-budget',
-      type: 'expense',
-      amount: 50_000_000,
-      sourceId: firstSource!.id,
-      purposeId: food!.id,
-      note: 'Chi vượt hạn mức',
-      occurredAt: `${ledger.period.start.slice(0, 10)}T12:00:00.000Z`,
-      internal: false,
-      sequence: ledger.transactions.length + 1,
-      origin: 'manual',
-      classification: 'confirmed',
-    });
-
-    const view = renderMinimal(ledger);
-    expect(view.container.textContent).toContain('Đã vượt hạn mức kỳ này');
-    expect(
-      view.container.querySelector('.minimal-hero-amount.is-over'),
-    ).not.toBeNull();
-
-    view.unmount();
-  });
-
-  it('opens Pumi quick-ask bar with typed question and clears input', /** Verifies Pumi composer submission flow. @returns Nothing. */ () => {
-    const ledger = createPhase2Ledger();
-    const view = renderMinimal(ledger);
-    const input = view.container.querySelector<HTMLInputElement>(
-      '.minimal-pumi-bar input',
-    );
-    const form =
-      view.container.querySelector<HTMLFormElement>('.minimal-pumi-bar');
-    expect(input).not.toBeNull();
-    expect(form).not.toBeNull();
-
-    act(
-      /** Update input value via native setter and dispatch input event. @returns Nothing. */ () => {
-        const setter = Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )?.set;
-        setter?.call(input, 'Hôm nay ăn gì');
-        input?.dispatchEvent(new Event('input', { bubbles: true }));
+describe(
+  'MinimalView',
+  /** Verify minimalist workspace states and interactions. @returns Nothing. */ () => {
+    beforeEach(
+      /** Enable React act environment flag. @returns Nothing. */ () => {
+        (
+          globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+        ).IS_REACT_ACT_ENVIRONMENT = true;
       },
     );
 
-    act(
-      /** Submit Pumi composer form. @returns Nothing. */ () => {
-        form?.dispatchEvent(
-          new Event('submit', { bubbles: true, cancelable: true }),
+    afterEach(
+      /** Reset document body between tests. @returns Nothing. */ () => {
+        document.body.innerHTML = '';
+      },
+    );
+
+    it(
+      'renders daily allowance, opens breakdown modal and exits back to full mode',
+      /** Checks normal budgeted rendering and interactions. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        const view = renderMinimal(ledger);
+
+        expect(view.container.textContent).toContain('Có thể chi hôm nay');
+        expect(view.container.textContent).toContain('Tổng dư ·');
+        expect(view.container.textContent).toContain('Gần đây');
+
+        const heroTrigger = view.container.querySelector<HTMLButtonElement>(
+          '.minimal-hero-trigger',
         );
+        expect(heroTrigger).not.toBeNull();
+        act(
+          /** Open breakdown dialog. @returns Nothing. */ () => {
+            heroTrigger?.click();
+          },
+        );
+        expect(view.container.textContent).toContain('Cách tính hôm nay');
+        expect(view.container.textContent).toContain('Hạn mức kỳ này');
+
+        const exitButton = view.container.querySelector<HTMLButtonElement>(
+          '.minimal-exit-button',
+        );
+        act(
+          /** Exit minimal mode. @returns Nothing. */ () => {
+            exitButton?.click();
+          },
+        );
+        expect(view.onExitMinimal).toHaveBeenCalledTimes(1);
+
+        view.unmount();
       },
     );
 
-    expect(view.openPumi).toHaveBeenCalledWith('Hôm nay ăn gì', 'text');
-    expect(input?.value).toBe('');
+    it(
+      'shows over-budget state clearly when spending exceeds period limit',
+      /** Checks negative remaining budget rendering. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        const food = ledger.purposes.find(
+          /** Locate first active expense purpose. @param purpose Purpose wallet. @returns Match flag. */ (
+            purpose,
+          ) => purpose.kind === 'expense',
+        );
+        expect(food).toBeDefined();
+        const firstSource = ledger.sources[0];
+        expect(firstSource).toBeDefined();
+        ledger.transactions.push({
+          id: 'tx-over-budget',
+          type: 'expense',
+          amount: 50_000_000,
+          sourceId: firstSource!.id,
+          purposeId: food!.id,
+          note: 'Chi vượt hạn mức',
+          occurredAt: `${ledger.period.start.slice(0, 10)}T12:00:00.000Z`,
+          internal: false,
+          sequence: ledger.transactions.length + 1,
+          origin: 'manual',
+          classification: 'confirmed',
+        });
 
-    view.unmount();
-  });
+        const view = renderMinimal(ledger);
+        expect(view.container.textContent).toContain('Đã vượt hạn mức kỳ này');
+        expect(
+          view.container.querySelector('.minimal-hero-amount.is-over'),
+        ).not.toBeNull();
 
-  it('shows pending classification alert row and triggers queue callback', /** Verifies pending alert visibility and click action. @returns Nothing. */ () => {
-    const ledger = createPhase2Ledger();
-    ledger.occurrences = [];
-    const bankSource = ledger.sources.find(
-      /** Prefer bank source wallet. @param source Source wallet. @returns Match flag. */ (
-        source,
-      ) => source.sourceType === 'bank',
-    );
-    expect(bankSource).toBeDefined();
-    bankSource!.mode = 'linked';
-    ledger.transactions.push({
-      id: 'tx-pending-sepay',
-      type: 'expense',
-      amount: 120_000,
-      sourceId: bankSource!.id,
-      purposeId: '',
-      note: 'SePay chưa phân loại',
-      occurredAt: `${ledger.period.start.slice(0, 10)}T08:00:00.000Z`,
-      internal: false,
-      sequence: ledger.transactions.length + 1,
-      origin: 'sync',
-      classification: 'pending',
-    });
-
-    const view = renderMinimal(ledger);
-    const alertRow =
-      view.container.querySelector<HTMLButtonElement>('.minimal-alert-row');
-    expect(alertRow).not.toBeNull();
-    expect(alertRow?.textContent).toContain('chờ phân loại');
-
-    act(
-      /** Click pending alert row. @returns Nothing. */ () => {
-        alertRow?.click();
+        view.unmount();
       },
     );
-    expect(view.onOpenPendingQueue).toHaveBeenCalledTimes(1);
 
-    view.unmount();
-  });
-});
+    it(
+      'opens Pumi quick-ask bar with typed question and clears input',
+      /** Verifies Pumi composer submission flow. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        const view = renderMinimal(ledger);
+        const input = view.container.querySelector<HTMLInputElement>(
+          '.minimal-pumi-bar input',
+        );
+        const form =
+          view.container.querySelector<HTMLFormElement>('.minimal-pumi-bar');
+        expect(input).not.toBeNull();
+        expect(form).not.toBeNull();
+
+        act(
+          /** Update input value via native setter and dispatch input event. @returns Nothing. */ () => {
+            const setter = Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              'value',
+            )?.set;
+            setter?.call(input, 'Hôm nay ăn gì');
+            input?.dispatchEvent(new Event('input', { bubbles: true }));
+          },
+        );
+
+        act(
+          /** Submit Pumi composer form. @returns Nothing. */ () => {
+            form?.dispatchEvent(
+              new Event('submit', { bubbles: true, cancelable: true }),
+            );
+          },
+        );
+
+        expect(view.openPumi).toHaveBeenCalledWith('Hôm nay ăn gì', 'text');
+        expect(input?.value).toBe('');
+
+        view.unmount();
+      },
+    );
+
+    it(
+      'shows pending classification alert row and triggers queue callback',
+      /** Verifies pending alert visibility and click action. @returns Nothing. */ () => {
+        const ledger = createPhase2Ledger();
+        ledger.occurrences = [];
+        const bankSource = ledger.sources.find(
+          /** Prefer bank source wallet. @param source Source wallet. @returns Match flag. */ (
+            source,
+          ) => source.sourceType === 'bank',
+        );
+        expect(bankSource).toBeDefined();
+        bankSource!.mode = 'linked';
+        ledger.transactions.push({
+          id: 'tx-pending-sepay',
+          type: 'expense',
+          amount: 120_000,
+          sourceId: bankSource!.id,
+          purposeId: '',
+          note: 'SePay chưa phân loại',
+          occurredAt: `${ledger.period.start.slice(0, 10)}T08:00:00.000Z`,
+          internal: false,
+          sequence: ledger.transactions.length + 1,
+          origin: 'sync',
+          classification: 'pending',
+        });
+
+        const view = renderMinimal(ledger);
+        const alertRow =
+          view.container.querySelector<HTMLButtonElement>('.minimal-alert-row');
+        expect(alertRow).not.toBeNull();
+        expect(alertRow?.textContent).toContain('chờ phân loại');
+
+        act(
+          /** Click pending alert row. @returns Nothing. */ () => {
+            alertRow?.click();
+          },
+        );
+        expect(view.onOpenPendingQueue).toHaveBeenCalledTimes(1);
+
+        view.unmount();
+      },
+    );
+  },
+);
