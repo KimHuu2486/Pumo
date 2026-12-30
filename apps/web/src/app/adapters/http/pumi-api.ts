@@ -129,6 +129,7 @@ export interface ApiPumiTelegramBotStatusDto {
   displayName?: string | null;
   linkedAt?: string | null;
   lastInteractionAt?: string | null;
+  alertsEnabled?: boolean;
 }
 
 export interface ApiPumiTelegramBotLinkCodeDto {
@@ -165,6 +166,18 @@ export function createPumiTelegramBotLinkCode(
  */
 export function unlinkPumiTelegramBot(token: string): Promise<void> {
   return api(`${PUMI_BASE}/telegram-bot/link`, token, 'DELETE');
+}
+
+/** Toggles proactive Telegram alerts for the signed-in account's linked chat.
+ * @param token Authenticated session token.
+ * @param enabled Whether proactive alerts should be delivered.
+ * @returns Updated Telegram bot status.
+ */
+export function updatePumiTelegramBotAlerts(
+  token: string,
+  enabled: boolean,
+): Promise<ApiPumiTelegramBotStatusDto> {
+  return api(`${PUMI_BASE}/telegram-bot/alerts`, token, 'PUT', { enabled });
 }
 
 export interface ApiPumiNamedOptionDto {

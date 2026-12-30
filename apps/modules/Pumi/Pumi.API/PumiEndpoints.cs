@@ -90,6 +90,22 @@ public static class PumiEndpoints
             return TypedResults.NoContent();
         }).RequireRateLimiting("authenticated-api");
 
+        routes.MapPut("/telegram-bot/alerts", async (ClaimsPrincipal principal, UpdateTelegramBotAlertsRequest request, PumiTelegramBotService telegramBot, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await telegramBot.SetAlertsEnabledAsync(RequestOwner.GetId(principal), request.Enabled, ct));
+            }
+            catch (TelegramBotUnavailableException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status404NotFound);
+            }
+        }).RequireRateLimiting("authenticated-api");
+
         var recognition = routes.MapGroup("")
             .RequireRateLimiting("pumi-ai")
             .AddEndpointFilter(async (context, next) =>

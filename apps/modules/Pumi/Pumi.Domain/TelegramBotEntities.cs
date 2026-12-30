@@ -15,6 +15,7 @@ public sealed class TelegramBotLink
     public Guid? PendingDraftId { get; set; }
     public DateTimeOffset LinkedAt { get; set; }
     public DateTimeOffset? LastInteractionAt { get; set; }
+    public bool AlertsEnabled { get; set; } = true;
 }
 
 /// <summary>Single-use hashed pairing code generated on Pumo Web and redeemed in Telegram Bot chat.</summary>

@@ -4,6 +4,7 @@ import {
   createPumiTelegramBotLinkCode,
   fetchPumiTelegramBotStatus,
   unlinkPumiTelegramBot,
+  updatePumiTelegramBotAlerts,
   type ApiPumiTelegramBotLinkCodeDto,
   type ApiPumiTelegramBotStatusDto,
 } from '../../app/adapters/http/pumi-api';
@@ -34,12 +35,14 @@ export function TelegramPumiCard({
         ) as {
           linked?: boolean;
           displayName?: string | null;
+          alertsEnabled?: boolean;
         } | null;
         return {
           enabled: true,
           linked: Boolean(saved?.linked),
           botUsername: 'PumiBot',
           displayName: saved?.displayName ?? null,
+          alertsEnabled: saved?.alertsEnabled ?? true,
         };
       } catch {
         return { enabled: true, linked: false, botUsername: 'PumiBot' };
@@ -141,6 +144,40 @@ export function TelegramPumiCard({
     }
   }
 
+  /** Toggles proactive Telegram alerts for the linked chat.
+   * @param enabled Desired alerts state.
+   * @returns Completion.
+   */
+  async function handleToggleAlerts(enabled: boolean): Promise<void> {
+    setBusy(true);
+    setError('');
+    try {
+      if (apiMode) {
+        const next = await updatePumiTelegramBotAlerts(token, enabled);
+        setStatus(next);
+      } else {
+        setStatus(
+          /** Persists sandbox alerts preference locally. @param prev Previous status. @returns Updated status. */ (
+            prev,
+          ) => {
+            if (!prev) return prev;
+            const next = { ...prev, alertsEnabled: enabled };
+            try {
+              localStorage.setItem(storageKey, JSON.stringify(next));
+            } catch {
+              // Ignore storage error.
+            }
+            return next;
+          },
+        );
+      }
+    } catch {
+      setError('Không thể cập nhật cài đặt cảnh báo. Vui lòng thử lại.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /** Copies the pairing command to the clipboard when available.
    * @returns Completion.
    */
@@ -194,6 +231,40 @@ export function TelegramPumiCard({
               : 'Đã kết nối với tài khoản Telegram của bạn.'}{' '}
             Nhắn chi tiêu hoặc bấm nút Lưu/Hủy ngay dưới tin nhắn của Pumi.
           </p>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.55rem',
+              cursor: busy ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={status.alertsEnabled ?? true}
+              disabled={busy}
+              onChange={
+                /** Toggle proactive Telegram alerts. @param event Checkbox change event. @returns Nothing. */ (
+                  event,
+                ) => void handleToggleAlerts(event.target.checked)
+              }
+              style={{ marginTop: '0.2rem' }}
+            />
+            <span
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.15rem',
+              }}
+            >
+              <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>
+                Nhận cảnh báo tự động qua Telegram
+              </span>
+              <span className="caption">
+                Cảnh báo ngân sách, lịch định kỳ và giao dịch chờ phân loại.
+              </span>
+            </span>
+          </label>
           <div>
             <button
               type="button"

@@ -14,7 +14,8 @@ namespace Pumo.Notifications;
 public sealed class NotificationService(
     IUnitOfWork unitOfWork,
     INotificationStore store,
-    TimeProvider clock) : INotificationPublisher
+    TimeProvider clock,
+    INotificationTelegramDispatcher? telegramDispatcher = null) : INotificationPublisher
 {
     private static readonly NotificationKindValidator KindValidator = new();
     private static readonly NotificationInputValidator InputValidator = new();
@@ -48,14 +49,19 @@ public sealed class NotificationService(
     }
 
     /// <inheritdoc />
-    public Task PublishAsync(NotificationRequest request, CancellationToken ct = default)
+    public async Task PublishAsync(NotificationRequest request, CancellationToken ct = default)
     {
         InputValidator.ValidateAndThrow(request);
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        var activated = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(request.UserId, AdvisoryLockNamespaces.Notification, token);
-            await store.UpsertDeduplicatedNotificationAsync(request, clock.GetUtcNow(), token);
+            return await store.UpsertDeduplicatedNotificationAsync(request, clock.GetUtcNow(), token);
         }, ct: ct);
+
+        if (activated && telegramDispatcher is not null)
+        {
+            await TryDispatchTelegramAsync(request, ct);
+        }
     }
 
     /// <inheritdoc />
@@ -77,6 +83,7 @@ public sealed class NotificationService(
             InputValidator.ValidateAndThrow(request);
         }
 
+        var newlyActivated = new List<NotificationRequest>();
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Notification, token);
@@ -116,9 +123,32 @@ public sealed class NotificationService(
                     }
                 }
 
-                await store.UpsertDeduplicatedNotificationAsync(request, now, token);
+                if (await store.UpsertDeduplicatedNotificationAsync(request, now, token) && newlyActivated.Count < 5)
+                {
+                    newlyActivated.Add(request);
+                }
             }
         }, ct: ct);
+
+        if (telegramDispatcher is not null)
+        {
+            foreach (var request in newlyActivated)
+            {
+                await TryDispatchTelegramAsync(request, ct);
+            }
+        }
+    }
+
+    private async Task TryDispatchTelegramAsync(NotificationRequest request, CancellationToken ct)
+    {
+        try
+        {
+            await telegramDispatcher!.TryNotifyAsync(request.UserId, request.Kind, request.Title, request.Message, ct);
+        }
+        catch
+        {
+            // Telegram alerts are best-effort and must never fail notification persistence.
+        }
     }
 
     /// <inheritdoc />

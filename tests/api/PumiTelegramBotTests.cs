@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
+using Pumo.Notifications;
 using Pumo.Planning;
 using Pumo.Pumi;
 using Pumo.Pumi.Api;
@@ -113,7 +114,7 @@ public sealed class PumiTelegramBotTests
         var draftWorkflow = new DraftWorkflow(uow, draftService, ledger, ledger, planning);
         var assistant = new PumiAssistantService(
             uow, draftStore, draftService, new LocalHeuristicTextRecognizer(), ledger, planning, clock);
-        var service = new PumiTelegramBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot);
+        var service = new PumiTelegramBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot, ledger, planning);
 
         // Unlinked status and guidance message
         var initialStatus = await service.GetStatusAsync(userId);
@@ -181,6 +182,35 @@ public sealed class PumiTelegramBotTests
         // Q&A + quick commands
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-q", "1001", "private", "2001", "Thức", "Ví Tiền mặt còn bao nhiêu?"));
         Assert.Contains("500.000", fakeBot.SentMessages.Last().Text);
+
+        // Quick slash commands (direct Ledger/Planning query, zero LLM quota consumed)
+        var quotaBeforeSlash = await draftService.CountTodayAsync(userId);
+        await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-sodu", "1001", "private", "2001", "Thức", "/sodu@PumiPumoStagingBot"));
+        Assert.Contains("2.500.000 ₫", fakeBot.SentMessages.Last().Text);
+        Assert.Contains("Tiền mặt", fakeBot.SentMessages.Last().Text);
+        Assert.Contains("MBbank", fakeBot.SentMessages.Last().Text);
+
+        await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-ns", "1001", "private", "2001", "Thức", "/ngansach"));
+        Assert.Contains("Chưa có kỳ ngân sách đang mở", fakeBot.SentMessages.Last().Text);
+        Assert.Equal(quotaBeforeSlash, await draftService.CountTodayAsync(userId));
+
+        // Proactive alerts dispatcher + settings toggle
+        var dispatcher = new PumiTelegramNotificationDispatcher(store, fakeBot);
+        var sentBefore = fakeBot.SentMessages.Count;
+        await dispatcher.TryNotifyAsync(userId, NotificationKinds.BudgetNear, "Ngân sách Ăn uống sắp chạm hạn mức", "Đã dùng 85% trong tháng.");
+        Assert.Equal(sentBefore + 1, fakeBot.SentMessages.Count);
+        Assert.Contains("⚠️ Ngân sách Ăn uống sắp chạm hạn mức", fakeBot.SentMessages.Last().Text);
+
+        var disabledStatus = await service.SetAlertsEnabledAsync(userId, false);
+        Assert.False(disabledStatus.AlertsEnabled);
+        await dispatcher.TryNotifyAsync(userId, NotificationKinds.BudgetExceeded, "Vượt ngân sách", "Đã dùng 110%.");
+        Assert.Equal(sentBefore + 1, fakeBot.SentMessages.Count);
+
+        await dispatcher.TryNotifyAsync(Guid.NewGuid(), NotificationKinds.Due, "Đến hạn", "Tiền nhà.");
+        Assert.Equal(sentBefore + 1, fakeBot.SentMessages.Count);
+
+        var reEnabledStatus = await service.SetAlertsEnabledAsync(userId, true);
+        Assert.True(reEnabledStatus.AlertsEnabled);
 
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-quota", "1001", "private", "2001", "Thức", "/luot"));
         Assert.Contains("/15 lượt Pumi", fakeBot.SentMessages.Last().Text);
@@ -300,7 +330,8 @@ public sealed class PumiTelegramBotTests
                 ConversationId = link.ConversationId,
                 PendingDraftId = link.PendingDraftId,
                 LinkedAt = link.LinkedAt,
-                LastInteractionAt = link.LastInteractionAt
+                LastInteractionAt = link.LastInteractionAt,
+                AlertsEnabled = link.AlertsEnabled
             };
             return Task.CompletedTask;
         }

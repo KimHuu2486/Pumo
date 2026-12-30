@@ -466,6 +466,14 @@
       "description": "Gỡ liên kết giữa tài khoản Pumo và cuộc trò chuyện Telegram Bot."
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/pumi/telegram-bot/alerts",
+      "title": "Bật/tắt cảnh báo Telegram Bot",
+      "description": "Cập nhật tùy chọn nhận cảnh báo chủ động (ngân sách, lịch định kỳ, chờ phân loại) qua Telegram.",
+      "input": "UpdateTelegramBotAlertsRequest",
+      "output": "TelegramBotStatusResponse"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/pumi/telegram-bot/webhook",
       "title": "Webhook Telegram Bot",
@@ -1175,7 +1183,11 @@
       "botUsername": "string?",
       "displayName": "string?",
       "linkedAt": "date-time?",
-      "lastInteractionAt": "date-time?"
+      "lastInteractionAt": "date-time?",
+      "alertsEnabled": "boolean"
+    },
+    "UpdateTelegramBotAlertsRequest": {
+      "enabled": "boolean"
     },
     "TelegramBotLinkCodeResponse": {
       "code": "string",
