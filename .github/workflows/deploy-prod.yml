@@ -22,6 +22,8 @@ jobs:
   verify:
     name: Run CI quality gates
     uses: ./.github/workflows/ci.yml
+    with:
+      full_e2e: true
 
   api-prod:
     name: Build API image & deploy Azure Container App
