@@ -5,6 +5,7 @@ using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks.Infrastructure;
 
 namespace Pumo.Identity;
@@ -487,13 +488,14 @@ public static class IdentityModule
     public static IServiceCollection AddZaloOAuth(this IServiceCollection services, ZaloOAuthOptions options)
     {
         services.AddSingleton(options);
-        services.AddSingleton<IZaloAuthClient>(_ =>
+        services.AddSingleton<IZaloAuthClient>(sp =>
             new ZaloHttpAuthClient(
                 new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
                 {
                     Timeout = TimeSpan.FromSeconds(15)
                 },
-                options));
+                options,
+                sp.GetService<ILogger<ZaloHttpAuthClient>>()));
         return services;
     }
 }

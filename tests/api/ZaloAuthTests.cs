@@ -35,6 +35,12 @@ public sealed class ZaloAuthTests
         Assert.Equal(43, pkce.CodeVerifier.Length);
         Assert.Matches("^[A-Za-z0-9]{43}$", pkce.CodeVerifier);
         Assert.DoesNotContain("=", pkce.CodeChallenge);
+        Assert.DoesNotContain("+", pkce.CodeChallenge);
+        Assert.DoesNotContain("/", pkce.CodeChallenge);
+        Assert.Equal(
+            Convert.ToBase64String(
+                System.Security.Cryptography.SHA256.HashData(Encoding.ASCII.GetBytes(pkce.CodeVerifier))).TrimEnd('='),
+            pkce.CodeChallenge);
 
         var redirect = service.ValidateRedirectUri("https://staging.pumo.uk/zalo-callback.html");
         var state = service.BuildState("login", Guid.Empty, redirect, pkce.CodeVerifier, now);
