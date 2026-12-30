@@ -361,3 +361,82 @@
     appearance: auto;
   }
 }
+
+.settings-mode-block {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-mode-label {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.settings-mode-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-mode-choices label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  cursor: pointer;
+}
+
+.settings-mode-choices input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.settings-mode-choices label:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.settings-mode-choices label:has(input:checked),
+.settings-mode-choices input:checked + label {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-weight: 550;
+}
+
+.settings-mode-choices label:has(input:focus-visible),
+.settings-mode-choices input:focus-visible + label {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.settings-mode-choices label:has(input:disabled),
+.settings-mode-choices input:disabled + label {
+  cursor: default;
+  opacity: 0.5;
+}

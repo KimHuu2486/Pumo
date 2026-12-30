@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 
 export type ThemePreference = 'system' | 'light' | 'warm' | 'dark';
 export type ResolvedTheme = 'light' | 'warm' | 'dark';
+export type UiMode = 'full' | 'minimal';
 export type PumiLauncherSide = 'left' | 'right';
 
 export interface PumiLauncherPreference {
@@ -14,6 +15,7 @@ export interface PumiLauncherPreference {
 export interface UiPreferences {
   theme: ThemePreference;
   reducedMotion: boolean;
+  uiMode: UiMode;
   pumiLauncher: PumiLauncherPreference;
 }
 
@@ -37,6 +39,7 @@ export const DEFAULT_PUMI_LAUNCHER: PumiLauncherPreference = {
 const DEFAULT_PREFERENCES: UiPreferences = {
   theme: 'system',
   reducedMotion: false,
+  uiMode: 'full',
   pumiLauncher: { ...DEFAULT_PUMI_LAUNCHER },
 };
 
@@ -58,6 +61,14 @@ function isThemePreference(value: unknown): value is ThemePreference {
     value === 'warm' ||
     value === 'dark'
   );
+}
+
+/** Checks whether a candidate value is a supported UI mode.
+ * @param value Candidate value read from storage.
+ * @returns Whether the value is a valid UI mode.
+ */
+function isUiMode(value: unknown): value is UiMode {
+  return value === 'full' || value === 'minimal';
 }
 
 /** Reads whether the operating system currently prefers a dark color scheme.
@@ -141,6 +152,7 @@ export function parseUiPreferences(raw: string | null): UiPreferences {
     return {
       theme: isThemePreference(candidate.theme) ? candidate.theme : 'system',
       reducedMotion: candidate.reducedMotion === true,
+      uiMode: isUiMode(candidate.uiMode) ? candidate.uiMode : 'full',
       pumiLauncher: normalizeLauncher(candidate.pumiLauncher),
     };
   } catch {
@@ -200,6 +212,7 @@ function computeSnapshot(): UiPreferencesSnapshot {
     cachedSnapshot &&
     cachedSnapshot.theme === currentPreferences.theme &&
     cachedSnapshot.reducedMotion === currentPreferences.reducedMotion &&
+    cachedSnapshot.uiMode === currentPreferences.uiMode &&
     cachedSnapshot.pumiLauncher.visible ===
       currentPreferences.pumiLauncher.visible &&
     cachedSnapshot.pumiLauncher.side === currentPreferences.pumiLauncher.side &&
@@ -213,6 +226,7 @@ function computeSnapshot(): UiPreferencesSnapshot {
   cachedSnapshot = {
     theme: currentPreferences.theme,
     reducedMotion: currentPreferences.reducedMotion,
+    uiMode: currentPreferences.uiMode,
     pumiLauncher: { ...currentPreferences.pumiLauncher },
     resolvedTheme,
     systemReducedMotion,
@@ -232,6 +246,7 @@ export function applyUiPreferences(preferences: UiPreferences): ResolvedTheme {
     root.dataset.theme = resolvedTheme;
     root.dataset.themePreference = preferences.theme;
     root.dataset.reducedMotion = preferences.reducedMotion ? 'true' : 'false';
+    root.dataset.uiMode = preferences.uiMode;
     root.style.colorScheme = resolvedTheme === 'dark' ? 'dark' : 'light';
 
     const themeColorMeta = document.querySelector<HTMLMetaElement>(
@@ -357,6 +372,17 @@ export function setReducedMotionPreference(reducedMotion: boolean): void {
   notifyListeners();
 }
 
+/** Updates the stored UI mode preference, applies it immediately and notifies subscribers.
+ * @param uiMode Next UI mode (`full` or `minimal`).
+ * @returns No value.
+ */
+export function setUiModePreference(uiMode: UiMode): void {
+  currentPreferences = { ...currentPreferences, uiMode };
+  persistUiPreferences(currentPreferences);
+  applyUiPreferences(currentPreferences);
+  notifyListeners();
+}
+
 /** Updates floating Pumi launcher visibility, edge side or vertical ratio and notifies subscribers.
  * @param patch Partial launcher preference fields to merge.
  * @returns No value.
@@ -410,6 +436,7 @@ function subscribeUiPreferences(listener: () => void): () => void {
 export function useUiPreferences(): UiPreferencesSnapshot & {
   setTheme: (theme: ThemePreference) => void;
   setReducedMotion: (reducedMotion: boolean) => void;
+  setUiMode: (uiMode: UiMode) => void;
   setPumiLauncher: (patch: Partial<PumiLauncherPreference>) => void;
 } {
   const snapshot = useSyncExternalStore(
@@ -421,6 +448,7 @@ export function useUiPreferences(): UiPreferencesSnapshot & {
     ...snapshot,
     setTheme: setThemePreference,
     setReducedMotion: setReducedMotionPreference,
+    setUiMode: setUiModePreference,
     setPumiLauncher,
   };
 }
