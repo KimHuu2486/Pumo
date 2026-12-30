@@ -96,6 +96,8 @@ export interface PumiTurnCardProps {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
   onBudgetEdit?: (
     turn: PumiTurn,
     amounts: Record<string, number> | undefined,
@@ -127,6 +129,8 @@ export function PumiTurnCard({
   onUnauthorized,
   onOpenBudget,
   onOpenManual,
+  onOpenTransaction,
+  onOpenPendingQueue,
   onBudgetEdit,
   onBudgetSave,
 }: PumiTurnCardProps): JSX.Element {
@@ -330,6 +334,8 @@ export function PumiTurnCard({
                     visual={turn.result.visual}
                     ledger={ledger}
                     savedBudgets={turn.budgetSaved}
+                    onOpenTransaction={onOpenTransaction}
+                    onOpenPendingQueue={onOpenPendingQueue}
                   >
                     {!turn.result.answerFacts?.hasUnknownData && (
                       <PumiFactsCard

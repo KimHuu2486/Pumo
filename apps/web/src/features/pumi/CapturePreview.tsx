@@ -5,6 +5,10 @@ import { apiMode } from '../../app/data/api-client';
 import { resolveDemoTools } from '../../app/platform/demo-tools';
 import mealImage from '../../assets/receipts/meal-sample.png';
 import { CameraCapture } from './CameraCapture';
+import {
+  createSafeImagePreviewUrl,
+  isSafeImagePreviewUrl,
+} from './safe-image-url';
 
 interface Props {
   onUse: (sample: 'meal', image: Blob) => Promise<void>;
@@ -166,9 +170,11 @@ export function CapturePreview({
 
   /** Handles image file captured via mobile browser file input fallback.
    * @param event File input change event.
-   * @returns No value.
+   * @returns Promise that settles after preparing the preview.
    */
-  function handleBrowserCameraFile(event: ChangeEvent<HTMLInputElement>): void {
+  async function handleBrowserCameraFile(
+    event: ChangeEvent<HTMLInputElement>,
+  ): Promise<void> {
     const file = event.target.files?.[0];
     if (!file) {
       return;
@@ -180,13 +186,33 @@ export function CapturePreview({
       setError('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
       return;
     }
-    revokePreviewUrl();
-    const url = URL.createObjectURL(file);
-    objectUrlRef.current = url;
-    setCapturedBlob(file);
-    setCapturedPhoto(url);
-    setStage('review');
-    setError('');
+    const reqId = ++cameraReqIdRef.current;
+    try {
+      const bytes = await file.arrayBuffer();
+      if (!mountedRef.current || cameraReqIdRef.current !== reqId) {
+        return;
+      }
+      const normalizedBlob = new Blob([bytes], { type: file.type });
+      revokePreviewUrl();
+      const url = createSafeImagePreviewUrl(normalizedBlob, [
+        'image/jpeg',
+        'image/png',
+      ]);
+      if (!url) {
+        setError('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
+        return;
+      }
+      objectUrlRef.current = url;
+      setCapturedBlob(normalizedBlob);
+      setCapturedPhoto(url);
+      setStage('review');
+      setError('');
+    } catch {
+      if (!mountedRef.current || cameraReqIdRef.current !== reqId) {
+        return;
+      }
+      setError('Không đọc được ảnh vừa chụp.');
+    }
   }
 
   /** Receives a confirmed receipt photo blob from the fullscreen CameraCapture overlay.
@@ -195,7 +221,12 @@ export function CapturePreview({
    */
   function handleFullscreenCapture(blob: Blob): void {
     revokePreviewUrl();
-    const url = URL.createObjectURL(blob);
+    const url = createSafeImagePreviewUrl(blob, ['image/jpeg', 'image/png']);
+    if (!url) {
+      setError('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
+      setCameraOpen(false);
+      return;
+    }
     objectUrlRef.current = url;
     setCapturedBlob(blob);
     setCapturedPhoto(url);
@@ -271,7 +302,13 @@ export function CapturePreview({
       className="sr-only"
       tabIndex={-1}
       aria-hidden="true"
-      onChange={handleBrowserCameraFile}
+      onChange={
+        /** Handle captured photo file selection. @param event File input change event. @returns No value. */ (
+          event,
+        ) => {
+          void handleBrowserCameraFile(event);
+        }
+      }
     />
   );
 
@@ -306,6 +343,9 @@ export function CapturePreview({
       </>
     );
   }
+
+  const safeCapturedPhoto =
+    capturedPhoto && isSafeImagePreviewUrl(capturedPhoto) ? capturedPhoto : '';
 
   return (
     <div className="pumi-attachment-panel pumi-capture">
@@ -355,9 +395,9 @@ export function CapturePreview({
           ) : (
             <img
               className="receipt-preview"
-              src={capturedPhoto ?? mealImage}
+              src={safeCapturedPhoto || mealImage}
               alt={
-                capturedPhoto
+                safeCapturedPhoto
                   ? 'Ảnh hóa đơn vừa chụp từ thiết bị'
                   : 'Hóa đơn mẫu Quán cơm 50.000 đồng ngày 11/11/2026'
               }

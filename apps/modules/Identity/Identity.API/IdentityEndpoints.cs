@@ -269,9 +269,9 @@ public static class IdentityEndpoints
         {
             var deviceId = ReadDeviceId(context);
             var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
-            var session = await sessions.LoginAsync(request.Email, request.Password, request.Moderator, ct, deviceId, deviceLabel);
-            if (!request.Moderator && !string.IsNullOrWhiteSpace(request.Email) &&
-                InputRules.CurrentPassword.Validate(request.Password).IsValid)
+            var (session, evaluated) = await sessions.AuthenticateAsync(
+                request.Email, request.Password, request.Moderator, ct, deviceId, deviceLabel);
+            if (evaluated)
             {
                 await ActivityLog.LoginAsync(context, request.Email, session is not null, deviceLabel);
             }

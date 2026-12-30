@@ -47,6 +47,7 @@ internal sealed class PumiToolbox(
     private const string RecurringTool = "get_upcoming_recurring";
     private const string AffordabilityTool = "check_affordability";
     private const string AnomaliesTool = "get_spending_anomalies";
+    private const string OpenPendingTool = "open_pending_classification";
     internal const string ForecastTool = "get_forecast";
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMilliseconds(1000);
     private static readonly PumiAiIntentResult NoIntent = new("tool");
@@ -122,6 +123,11 @@ internal sealed class PumiToolbox(
         new(AnomaliesTool, "Phát hiện các mục chi tiêu tăng bất thường trong tháng hiện tại so với trung bình cùng kỳ của tối đa 3 tháng trước.",
         [
             Purpose
+        ]),
+        new(OpenPendingTool,
+            "Mở cửa sổ phân loại các giao dịch ngân hàng chưa phân loại (hoặc một giao dịch cụ thể) ngay trên ứng dụng cho người dùng tự kiểm tra và lưu. Không tự ghi sổ.",
+        [
+            new("keyword", "string", "Từ khóa để mở đúng một giao dịch cụ thể (ví dụ MoMo hoặc tên người gửi). Bỏ trống để mở toàn bộ hàng chờ chưa phân loại.")
         ]),
         new("create_transaction_draft", "Dùng khi người dùng muốn ghi một khoản thu hoặc chi. Pumo tạo nháp để họ xác nhận.", [])
     ];
@@ -294,6 +300,7 @@ internal sealed class PumiToolbox(
         RecurringTool => GetUpcomingRecurringAsync(values, ct),
         AffordabilityTool => CheckAffordabilityAsync(values, ct),
         AnomaliesTool => GetSpendingAnomaliesAsync(values, ct),
+        OpenPendingTool => OpenPendingClassificationAsync(values, ct),
         "suggest_budget" => SuggestAsync(FindPurpose(values, scope.ActivePurposes)!, ct),
         _ => Task.FromResult(new PumiToolResult(PumiToolResult.Handover, [], [], 0))
     };
@@ -865,8 +872,27 @@ internal sealed class PumiToolbox(
                 "answer", "Không tìm thấy giao dịch phù hợp trong khoảng thời gian đã chọn.", 0)));
         }
 
+        var totalExpense = entries.Where(e => e.IsExpense).Sum(e => e.AmountVnd);
+        var totalIncome = entries.Where(e => !e.IsExpense).Sum(e => e.AmountVnd);
+        var pendingCount = entries.Count(e => !e.IsClassified);
+        var unclassifiedOnly = isClassified == false;
+
         output.Text("Số giao dịch tìm thấy", entries.Count.ToString(CultureInfo.InvariantCulture));
-        output.Money("Tổng số tiền tìm thấy", entries.Sum(e => e.AmountVnd));
+        if (totalExpense > 0)
+        {
+            output.Money("Tổng chi tìm thấy", totalExpense);
+        }
+
+        if (totalIncome > 0)
+        {
+            output.Money("Tổng thu tìm thấy", totalIncome);
+        }
+
+        if (entries.Count == MaxRows)
+        {
+            output.Note($"Đang hiển thị {MaxRows} giao dịch gần nhất khớp điều kiện.");
+        }
+
         var shown = entries.Take(10).ToArray();
         var lines = new List<string>(shown.Length);
         foreach (var entry in shown)
@@ -891,8 +917,115 @@ internal sealed class PumiToolbox(
             output.Note($"Còn {entries.Count - shown.Length} giao dịch khác chưa hiển thị.");
         }
 
-        var message = $"Tìm thấy {entries.Count} giao dịch (tổng {PumiMessageFormatter.FormatVnd(entries.Sum(e => e.AmountVnd))}):\n{string.Join('\n', lines)}";
-        return output.Done(entries.Count, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse("answer", message, 0)));
+        var summary = FormatDirectionSummary(totalExpense, totalIncome);
+        var heading = unclassifiedOnly
+            ? $"Tìm thấy {entries.Count} giao dịch chưa phân loại ({summary}):"
+            : $"Tìm thấy {entries.Count} giao dịch ({summary}):";
+        var message = $"{heading}\n{string.Join('\n', lines)}";
+        var visual = BuildTransactionsVisual(entries, unclassifiedOnly, autoOpen: false);
+        return output.Done(entries.Count, (PumiInteractionKind.CashflowQuery,
+            new PumiAssistantResponse("answer", message, 0, Visual: visual)));
+    }
+
+    private async Task<PumiToolResult> OpenPendingClassificationAsync(Dictionary<string, string> values, CancellationToken ct)
+    {
+        var keyword = values.TryGetValue("keyword", out var rawKeyword) && !string.IsNullOrWhiteSpace(rawKeyword)
+            ? rawKeyword.Trim()
+            : null;
+        var entries = await ledger.SearchEntriesAsync(
+            scope.UserId, scope.Today.AddDays(-90), scope.Today.AddDays(1), keyword, null, null,
+            null, null, null, MaxRows, ct, isClassified: false);
+        if (keyword is not null && entries.Count == 0)
+        {
+            entries = await ledger.SearchEntriesAsync(
+                scope.UserId, scope.Today.AddDays(-90), scope.Today.AddDays(1), null, null, null,
+                null, null, null, MaxRows, ct, isClassified: false);
+            keyword = null;
+        }
+
+        var output = new Output(facts);
+        if (entries.Count == 0)
+        {
+            output.Note("Hiện không có giao dịch nào đang chờ phân loại.");
+            return output.Done(0, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse(
+                "answer", "Hiện không có giao dịch nào đang chờ phân loại.", 0)));
+        }
+
+        var totalExpense = entries.Where(e => e.IsExpense).Sum(e => e.AmountVnd);
+        var totalIncome = entries.Where(e => !e.IsExpense).Sum(e => e.AmountVnd);
+        output.Text("Số giao dịch chờ phân loại", entries.Count.ToString(CultureInfo.InvariantCulture));
+        if (totalExpense > 0)
+        {
+            output.Money("Tổng chi chờ phân loại", totalExpense);
+        }
+
+        if (totalIncome > 0)
+        {
+            output.Money("Tổng thu chờ phân loại", totalIncome);
+        }
+
+        var directId = keyword is not null && entries.Count == 1 ? entries[0].Id : (Guid?)null;
+        var visual = BuildTransactionsVisual(entries, unclassifiedOnly: true, autoOpen: true, directTransactionId: directId);
+        var message = directId is not null
+            ? "Đã mở giao dịch chờ phân loại để bạn kiểm tra và lưu."
+            : $"Đã mở danh sách {entries.Count} giao dịch chờ phân loại để bạn chọn và phân loại.";
+        output.Note(message);
+        return output.Done(entries.Count, (PumiInteractionKind.CashflowQuery,
+            new PumiAssistantResponse("answer", message, 0, Visual: visual)));
+    }
+
+    private static string FormatDirectionSummary(long totalExpense, long totalIncome)
+    {
+        var parts = new List<string>(2);
+        if (totalExpense > 0)
+        {
+            parts.Add($"Chi {PumiMessageFormatter.FormatVnd(totalExpense)}");
+        }
+
+        if (totalIncome > 0)
+        {
+            parts.Add($"Thu {PumiMessageFormatter.FormatVnd(totalIncome)}");
+        }
+
+        return parts.Count > 0 ? string.Join(" · ", parts) : "0 ₫";
+    }
+
+    private PumiVisual BuildTransactionsVisual(
+        IReadOnlyList<EntrySummary> entries, bool unclassifiedOnly, bool autoOpen, Guid? directTransactionId = null)
+    {
+        var totalExpense = entries.Where(e => e.IsExpense).Sum(e => e.AmountVnd);
+        var totalIncome = entries.Where(e => !e.IsExpense).Sum(e => e.AmountVnd);
+        var items = entries.Take(6).Select(entry =>
+        {
+            var day = DateOnly.FromDateTime(entry.OccurredAt.ToOffset(BusinessCalendar.Offset).DateTime);
+            var dayText = day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            var sourceName = scope.Sources.FirstOrDefault(w => w.Id == entry.SourceWalletId)?.Name ?? "Ví nguồn";
+            var purposeName = entry.PurposeWalletId is { } pid
+                ? scope.Purposes.FirstOrDefault(p => p.Id == pid)?.Name
+                : null;
+            var label = CleanSnippet(entry.Note, 60) ?? (entry.IsExpense ? "Chi tiêu" : "Thu nhập");
+            var detail = purposeName is null ? $"{dayText} · {sourceName}" : $"{dayText} · {purposeName} · {sourceName}";
+            var status = (entry.IsClassified ? "" : "pending-") + (entry.IsExpense ? "expense" : "income");
+            return new PumiVisualItem(label, entry.AmountVnd, null, status, entry.SourceWalletId, entry.Id, detail);
+        }).ToArray();
+
+        var pendingCount = entries.Count(e => !e.IsClassified);
+        PumiVisualAction? action = directTransactionId is { } id
+            ? new PumiVisualAction("open_transaction", 1, id, autoOpen)
+            : pendingCount > 0
+                ? new PumiVisualAction("open_pending_queue", pendingCount, AutoOpen: autoOpen)
+                : null;
+
+        var title = unclassifiedOnly
+            ? $"{entries.Count} giao dịch chưa phân loại"
+            : $"{entries.Count} giao dịch tìm thấy";
+        return new PumiVisual(
+            "transactions",
+            title,
+            "vnd",
+            items,
+            FormatDirectionSummary(totalExpense, totalIncome),
+            Action: action);
     }
 
     private async Task<PumiToolResult> GetUpcomingRecurringAsync(Dictionary<string, string> values, CancellationToken ct)

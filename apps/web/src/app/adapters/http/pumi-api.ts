@@ -201,9 +201,18 @@ export interface ApiPumiVisualItemDto {
   reference?: number | null;
   status?: string | null;
   walletId?: string | null;
+  transactionId?: string | null;
+  detail?: string | null;
 }
 
-/** Chart data computed by the backend. The client skips a kind it does not know. */
+export interface ApiPumiVisualActionDto {
+  kind: string;
+  count?: number | null;
+  transactionId?: string | null;
+  autoOpen?: boolean | null;
+}
+
+/** Chart or transaction-list data computed by the backend. The client skips a kind it does not know. */
 export interface ApiPumiVisualDto {
   kind: string;
   title: string;
@@ -220,6 +229,7 @@ export interface ApiPumiVisualDto {
     value: number;
     exceedOn: string | null;
   } | null;
+  action?: ApiPumiVisualActionDto | null;
 }
 
 /** Budget proposal computed by the backend. Only the user can save it. */

@@ -111,15 +111,25 @@ public sealed class SessionService(
         bool moderator,
         CancellationToken ct = default,
         string? deviceId = null,
+        string? deviceLabel = null) =>
+        (await AuthenticateAsync(email, password, moderator, ct, deviceId, deviceLabel)).Session;
+
+    /// <summary>Validates credentials and reports whether input format reached credential evaluation.</summary>
+    public async Task<(SessionSummary? Session, bool Evaluated)> AuthenticateAsync(
+        string email,
+        string password,
+        bool moderator,
+        CancellationToken ct = default,
+        string? deviceId = null,
         string? deviceLabel = null)
     {
         if (string.IsNullOrWhiteSpace(email) || !InputRules.CurrentPassword.Validate(password).IsValid)
         {
-            return null;
+            return (null, false);
         }
 
         email = email.Trim().ToLowerInvariant();
-        return await unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
+        var session = await unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
         {
             await unitOfWork.AcquireKeyLockAsync(email, AdvisoryLockNamespaces.Email, token);
             var now = clock.GetUtcNow();
@@ -159,6 +169,7 @@ public sealed class SessionService(
             failures.ClearLoginFailures();
             return await IssueSessionAsync(account, device, deviceLabel, token);
         }, ct: ct);
+        return (session, true);
     }
 
     /// <summary>Lists active non-revoked sessions owned by the caller.</summary>

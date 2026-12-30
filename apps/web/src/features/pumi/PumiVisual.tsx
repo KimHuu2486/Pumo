@@ -228,19 +228,123 @@ export interface PumiVisualProps {
   ledger: LedgerState;
   /** Budgets the user has saved from this answer, by purpose. */
   savedBudgets?: Record<string, number>;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
   children?: ReactNode;
 }
 
+/** Render an interactive list of backend-verified transactions with one-click classify/view actions.
+ * @param props Visual payload and modal callbacks.
+ * @returns Transaction list figure.
+ */
+function TransactionList({
+  visual,
+  onOpenTransaction,
+  onOpenPendingQueue,
+}: {
+  visual: ApiPumiVisualDto;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
+}): JSX.Element {
+  const action = visual.action;
+  return (
+    <figure className="pumi-visual pumi-visual--transactions">
+      <figcaption>
+        <strong>{visual.title}</strong>
+        {visual.subtitle && <span>{visual.subtitle}</span>}
+      </figcaption>
+      <ul className="pumi-tx-list">
+        {visual.items.map(
+          /** Render one backend-verified transaction item. @param item Visual item. @param index Fallback key index. @returns List row element. */ (
+            item,
+            index,
+          ) => {
+            const status = item.status ?? '';
+            const isPending = status.startsWith('pending-');
+            const isIncome = status.endsWith('income');
+            const canOpen = Boolean(item.transactionId && onOpenTransaction);
+            return (
+              <li
+                key={item.transactionId ?? `${item.label}-${index}`}
+                className="pumi-tx-row"
+              >
+                <div className="pumi-tx-meta">
+                  <strong>{item.label}</strong>
+                  {item.detail && <small>{item.detail}</small>}
+                </div>
+                <strong
+                  className={`pumi-tx-amount${isIncome ? ' is-income' : ''}`}
+                >
+                  {isIncome ? '+' : '−'}
+                  {fullFigure(item.value, visual.unit)}
+                </strong>
+                {canOpen && (
+                  <button
+                    type="button"
+                    className={
+                      isPending ? 'pumi-tx-btn is-pending' : 'pumi-tx-btn'
+                    }
+                    onClick={
+                      /** Open this transaction modal in place. @returns Nothing. */ () =>
+                        onOpenTransaction?.(item.transactionId!)
+                    }
+                  >
+                    {isPending ? 'Phân loại' : 'Xem'}
+                  </button>
+                )}
+              </li>
+            );
+          },
+        )}
+      </ul>
+      {action?.kind === 'open_pending_queue' && onOpenPendingQueue && (
+        <button
+          type="button"
+          className="pumi-tx-cta"
+          onClick={onOpenPendingQueue}
+        >
+          {`Mở tất cả ${action.count ?? visual.items.length} giao dịch chờ phân loại →`}
+        </button>
+      )}
+      {action?.kind === 'open_transaction' &&
+        action.transactionId &&
+        onOpenTransaction && (
+          <button
+            type="button"
+            className="pumi-tx-cta"
+            onClick={
+              /** Open the targeted transaction modal in place. @returns Nothing. */ () =>
+                onOpenTransaction(action.transactionId!)
+            }
+          >
+            Mở giao dịch →
+          </button>
+        )}
+    </figure>
+  );
+}
+
 /** Shows one visual and keeps its figures readable as a table. An unknown kind from a newer server is skipped.
- * @param props Visual data, owner's wallets for colours and icons, saved budgets, and extra facts for the table area.
+ * @param props Visual data, owner's wallets for colours and icons, saved budgets, modal callbacks, and extra facts for the table area.
  * @returns Figure, or null when the kind is unknown.
  */
 export function PumiVisual({
   visual: original,
   ledger,
   savedBudgets,
+  onOpenTransaction,
+  onOpenPendingQueue,
   children,
 }: PumiVisualProps): JSX.Element | null {
+  if (original.kind === 'transactions' && original.items.length > 0) {
+    return (
+      <TransactionList
+        visual={original}
+        onOpenTransaction={onOpenTransaction}
+        onOpenPendingQueue={onOpenPendingQueue}
+      />
+    );
+  }
   // The forecast status belongs to the old budget, so it is dropped with it.
   const visual =
     savedBudgets && original.kind === 'budget'

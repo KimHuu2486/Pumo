@@ -248,6 +248,13 @@ button.wallet-icon-pill:active {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.wallet-card-footer-actions:has(> button + button) {
+  width: 100%;
+}
+
+.wallet-card-footer-actions > .subtle-link {
   margin-left: auto;
 }
 
