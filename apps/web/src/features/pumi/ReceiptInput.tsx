@@ -9,6 +9,10 @@ import {
   type RefObject,
 } from 'react';
 import { apiMode } from '../../app/data/api-client';
+import {
+  createSafeImagePreviewUrl,
+  isSafeImagePreviewUrl,
+} from './safe-image-url';
 interface Props {
   inputRef?: RefObject<HTMLInputElement | null>;
   promptVisible?: boolean;
@@ -104,8 +108,23 @@ export function ReceiptInput({
           ) => item.toString(16).padStart(2, '0'),
         )
         .join('');
-      previewRef.current = URL.createObjectURL(file);
-      setUrl(previewRef.current);
+      const allowedTypes = apiMode
+        ? ['image/jpeg', 'image/png']
+        : ['image/jpeg', 'image/png', 'image/webp'];
+      const previewUrl = createSafeImagePreviewUrl(
+        new Blob([bytes], { type: file.type }),
+        allowedTypes,
+      );
+      if (!previewUrl) {
+        setError(
+          apiMode
+            ? 'Chọn JPEG hoặc PNG tối đa 5 MB.'
+            : 'Chọn ảnh JPG, PNG hoặc WebP tối đa 2 MB.',
+        );
+        return;
+      }
+      previewRef.current = previewUrl;
+      setUrl(previewUrl);
       setFileName(file.name);
       fileRef.current = file;
       setHash(fingerprint);
@@ -174,6 +193,7 @@ export function ReceiptInput({
   if (!url && !error && !promptVisible) {
     return hiddenInput;
   }
+  const safePreviewUrl = url && isSafeImagePreviewUrl(url) ? url : '';
   return (
     <div className="pumi-attachment-panel">
       {hiddenInput}
@@ -183,12 +203,12 @@ export function ReceiptInput({
             ? 'Nhận diện hóa đơn với Gemini'
             : 'Nhận diện từ ảnh hóa đơn'}
         </h2>
-        {url && fileName && <p className="caption">{fileName}</p>}
+        {safePreviewUrl && fileName && <p className="caption">{fileName}</p>}
       </div>
-      {url && (
+      {safePreviewUrl && (
         <img
           className="receipt-preview"
-          src={url}
+          src={safePreviewUrl}
           alt="Ảnh hóa đơn vừa tải, chưa nhận diện"
         />
       )}

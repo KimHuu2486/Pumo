@@ -16,6 +16,7 @@ def probe():
     Returns: None on success. Raises on failure.
     """
     context = ssl.create_default_context(cafile="/etc/secrets/ca.pem")
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     with socket.create_connection(("127.0.0.1", 8000), timeout=2) as raw:
         with context.wrap_socket(raw, server_hostname=os.environ["PUMI_TLS_HOST"]) as conn:
             conn.sendall(

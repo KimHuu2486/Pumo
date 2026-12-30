@@ -1,4 +1,4 @@
-/* Purpose: Define design-system color, surface, semantic, chart, radius, spacing and motion tokens for light and dark themes, bridging legacy CSS variables to the new tokens.
+/* Purpose: Define design-system color, surface, semantic, chart, radius, spacing and motion tokens for all themes, bridging legacy CSS variables to the new tokens.
  *
  * Legacy-to-new token bridge:
  *   --surface-bg -> var(--paper)
@@ -95,7 +95,7 @@
   --text-secondary: var(--ink-2);
   --text-tab: var(--ink-2);
   --muted: var(--ink-3);
-  --text-placeholder: var(--ink-3);
+  --text-placeholder: var(--muted);
   --text-disabled: var(--ink-3);
 
   --surface-bg: var(--paper);
@@ -169,6 +169,31 @@
   --dialog-backdrop: rgb(16 25 20 / 0.42);
 }
 
+html[data-theme='warm'] {
+  --paper: #f7f4ed;
+  --surface: #fffcf6;
+  --surface-2: #ede7dc;
+  --line: #dfd7c8;
+  --line-strong: #c8beac;
+  --ink: #292720;
+  --ink-2: #5b5548;
+  --ink-3: #787061;
+  --brand: #006145;
+  --brand-hover: #004c36;
+  --brand-text: #006145;
+  --brand-soft: #e4efe9;
+  --pos: #006b45;
+  --neg: #b42318;
+  --warn: #855600;
+  --warn-bg: #fff1cf;
+  --danger-bg: #fbe9e7;
+  --ring: var(--brand);
+  --hatch-a: var(--line);
+  --hatch-b: var(--paper);
+  --pace-guide: #70695d;
+  /* Warm Paper needs stronger small text on tinted surfaces. */
+  --muted: #6a6355;
+}
 html[data-theme='dark'] {
   color-scheme: dark;
 
@@ -182,7 +207,7 @@ html[data-theme='dark'] {
   --ink-2: #aebdb4;
   --ink-3: #85948b;
   --brand: #1a8457;
-  --brand-hover: #22996a;
+  --brand-hover: #136e48;
   --brand-text: #66d9a1;
   --brand-soft: #173326;
   --pos: #66d9a1;
@@ -205,92 +230,11 @@ html[data-theme='dark'] {
   --shadow-float: 0 14px 36px rgb(0 0 0 / 0.48), 0 2px 8px rgb(0 0 0 / 0.28);
   --shadow-modal: 0 24px 56px rgb(0 0 0 / 0.58), 0 4px 14px rgb(0 0 0 / 0.34);
 
-  /* Dark-specific Legacy Overrides */
-  --green: var(--brand-text);
-  --green-strong: var(--brand);
-  --green-strong-hover: var(--brand-hover);
-  --green-link: var(--brand-text);
-  --green-link-hover: var(--brand-hover);
-  --brand-wordmark: var(--ink);
-  --focus-ring: var(--ring);
-  --fab-gradient: var(--brand);
-
-  --text-primary: var(--ink);
-  --text-strong: var(--ink);
-  --text-secondary: var(--ink-2);
-  --text-tab: var(--ink-2);
-  --muted: var(--ink-3);
-  --text-placeholder: var(--ink-3);
-  --text-disabled: var(--ink-3);
-
-  --surface-bg: var(--paper);
-  --surface-card: var(--surface);
-  --surface-elevated: var(--surface);
-  --surface-subtle: var(--surface-2);
-  --surface-hover: var(--surface-2);
-  --surface-tint: var(--brand-soft);
-  --surface-tint-hover: var(--brand-soft);
-  --surface-tint-strong: var(--brand-soft);
-  --surface-tint-deep: var(--brand-soft);
-  --surface-input: var(--surface);
-  --surface-track: var(--surface-2);
-  --surface-track-hero: var(--surface-2);
-  --surface-segmented: var(--surface-2);
-  --surface-paused: var(--surface-2);
-  --surface-closed: var(--surface-2);
   --surface-tooltip: var(--surface-2);
-  --surface-header: var(--paper);
-  --surface-bottom-nav: var(--surface);
-  --surface-pumi-gradient: var(--surface);
-  --surface-hero-gradient: var(--surface);
-  --surface-login-welcome: var(--surface);
-  --surface-focus-target: var(--brand-soft);
-
-  --border: var(--line);
-  --card-border: var(--line);
-  --border-subtle: var(--line);
-  --border-control: var(--line-strong);
-  --border-control-hover: var(--ink-3);
-  --border-input: var(--line-strong);
-  --border-accent: var(--line);
-  --border-popover: var(--line);
-  --border-dialog: var(--line);
-
-  --nav-active-bg: var(--surface);
-  --nav-active-text: var(--brand-text);
-  --nav-active-ring: var(--line);
-  --mobile-nav-active-bg: var(--brand-soft);
-
-  --money-positive: var(--pos);
-  --money-negative: var(--ink);
-  --status-ok-bg: var(--brand-soft);
-  --status-ok-text: var(--brand-text);
-  --status-warn-bg: var(--warn-bg);
-  --status-warn-border: var(--line);
-  --status-warn-text: var(--warn);
-  --status-danger-bg: var(--danger-bg);
-  --status-danger-border: var(--line);
-  --status-danger-border-hover: var(--neg);
-  --status-danger-text: var(--neg);
-  --status-danger-text-hover: var(--neg);
+  --green-link-hover: #8ce6b8;
+  --status-dot-bg: #c93328;
   --status-danger-solid: #c93328;
-  --status-danger-solid-hover: #df4438;
-  --status-dot-bg: var(--neg);
-  --unread-stripe: var(--brand-text);
-
-  --chart-grid: var(--line);
-  --chart-income: var(--chart-series-income);
-  --chart-expense: var(--chart-series-expense);
-  --chart-crosshair: var(--ink-3);
-
-  --card-shadow: none;
-  --shadow-popover: var(--shadow-float);
-  --shadow-dialog: var(--shadow-modal);
-  --shadow-auth: none;
-  --shadow-primary: none;
-  --shadow-segmented: none;
-  --shadow-bottom-nav: 0 -1px 0 var(--line);
-  --shadow-fab: var(--shadow-float);
+  --status-danger-solid-hover: #b42318;
   --dialog-backdrop: rgb(4 10 8 / 0.68);
 }
 

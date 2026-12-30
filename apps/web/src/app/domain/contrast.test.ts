@@ -1,4 +1,4 @@
-/** Purpose: Verify WCAG text contrast of the core design token pairs in both themes, reading the values from tokens.css. */
+/** Purpose: Verify WCAG text contrast of the core design token pairs in all three themes, reading the values from tokens.css. */
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
@@ -50,7 +50,10 @@ const PAIRS: ReadonlyArray<[string, string]> = [
   ['--ink-3', '--paper'],
   ['--ink-3', '--surface-2'],
   ['--brand-text', '--surface'],
-  ['#ffffff', '--brand'],
+  ['--on-primary', '--brand'],
+  ['--on-primary', '--brand-hover'],
+  ['--ink-3', '--surface'],
+  ['--warn', '--warn-bg'],
   ['--neg', '--danger-bg'],
   ['--pace-warning', '--surface'],
   ['--pos', '--surface'],
@@ -59,17 +62,22 @@ const PAIRS: ReadonlyArray<[string, string]> = [
 
 describe('design token contrast', /** Groups WCAG contrast checks per theme. @returns Nothing. */ () => {
   const light = readTheme(':root');
+  const warm = new Map([...light, ...readTheme("html[data-theme='warm']")]);
   const dark = new Map([...light, ...readTheme("html[data-theme='dark']")]);
 
   for (const [theme, tokens] of [
     ['light', light],
+    ['warm', warm],
     ['dark', dark],
   ] as const) {
-    for (const [foreground, background] of PAIRS) {
+    for (const [color, background] of PAIRS) {
+      // Warm Paper reserves ink-3 for surface and uses a darker muted token elsewhere.
+      const foreground =
+        theme === 'warm' && color === '--ink-3' && background !== '--surface'
+          ? '--muted'
+          : color;
       test(`${theme}: ${foreground} on ${background} reaches 4.5:1`, /** Checks one token pair against the AA text threshold. @returns Nothing. */ () => {
-        const front = foreground.startsWith('#')
-          ? foreground
-          : tokens.get(foreground)!;
+        const front = tokens.get(foreground)!;
         expect(contrast(front, tokens.get(background)!)).toBeGreaterThanOrEqual(
           4.5,
         );

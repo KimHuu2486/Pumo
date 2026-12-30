@@ -50,15 +50,11 @@ internal sealed class BrevoOtpEmailSender(
     }
 
     /// <inheritdoc />
-    public Task SendRegistrationWarningAsync(string email, CancellationToken ct = default) =>
-        SendAsync(email, "Pumo – Có người đăng ký bằng email của bạn",
-            """
-            Email này đã có tài khoản Pumo, nên không có tài khoản mới nào được tạo.
-
-            Nếu là bạn, hãy đăng nhập bằng mật khẩu hoặc Google. Nếu quên mật khẩu, chọn "Quên mật khẩu" ở trang đăng nhập.
-
-            Nếu không phải bạn, bạn có thể bỏ qua thư này. Tài khoản của bạn không bị thay đổi.
-            """, ct);
+    public Task SendRegistrationWarningAsync(string email, CancellationToken ct = default)
+    {
+        var formatted = NotificationEmailFormatter.FormatRegistrationWarning(emailSender.AppBaseUrl);
+        return SendAsync(email, formatted.Subject, formatted.TextBody, ct, formatted.HtmlBody);
+    }
 
     private async Task SendAsync(string email, string subject, string body, CancellationToken ct, string? html = null)
     {

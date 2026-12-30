@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](en/README.md)
+
 <div align="center">
   <img src="apps/web/public/icons/pumo-icon.svg" alt="Pumo logo" width="84" height="84" />
   <h1>Pumo</h1>
@@ -31,6 +33,24 @@ Ví nguồn phản ánh nơi giữ tiền thực tế. Ví mục đích phản �
 Trên cùng mô hình đó, Pumo đồng bộ giao dịch ngân hàng theo thời gian thực qua SePay, theo dõi ngân sách theo kỳ, quản lý quỹ mục tiêu và nhắc các khoản định kỳ. Trợ lý AI **Pumi** tra cứu số liệu và đề xuất giao dịch, nhưng quyền xác nhận luôn thuộc về người dùng.
 
 ![Tổng quan giao diện quản lý tài chính cá nhân Pumo](docs/assets/ui-overview.png)
+
+**Pumo Tối giản** hiển thị gợi ý chi tiêu trong ngày và các thao tác nhanh trên một cột. [Xem giao diện trong mã nguồn](apps/web/src/features/minimal/MinimalView.tsx).
+
+### Theo dõi một khoản chi
+
+Giả sử ví tiền mặt có 500.000 ₫, trong đó 200.000 ₫ đã dành cho ăn uống. Sau bữa trưa 45.000 ₫, tiền chưa phân bổ vẫn là 300.000 ₫. Hai số dư cùng giảm vì chúng mô tả cùng một khoản chi.
+
+```mermaid
+flowchart LR
+  S["Tiền mặt · 500.000 ₫"] --> T["Bữa trưa · 45.000 ₫"]
+  P["Ăn uống · 200.000 ₫"] --> T
+  T --> A["Tiền mặt · 455.000 ₫"]
+  T --> B["Ăn uống · 155.000 ₫"]
+  A --> U["Chưa phân bổ · 300.000 ₫"]
+  B --> U
+```
+
+[Thử API trong Pumo Lab](docs/guides/lab.md) · [Tra cứu tài liệu](docs/README.md) · [Kiểm tra hợp đồng HTTP](docs/guides/api-contract-guide.md)
 
 ## 2. Kiến trúc hệ thống
 
@@ -97,7 +117,7 @@ Mỗi luồng dưới đây trình bày theo cấu trúc: **Luồng chạy → B
 
 **Luồng:** `Người dùng đặt yêu cầu → Pumi đề xuất công cụ → Backend thực thi, kiểm chứng và trả thẻ bản nháp`  
 **Bài toán:** Cho phép AI phân tích tài chính mà không trao quyền truy cập trực tiếp cơ sở dữ liệu hay tự quyết định ghi sổ.  
-**Cơ chế kỹ thuật:** Backend chỉ thực thi tối đa **15 công cụ allowlist** trong giới hạn **3 vòng / 8,5 giây**. Trước khi hiển thị, backend đối chiếu lại con số với dữ liệu thật và yêu cầu mô hình tự sửa tối đa 1 lần nếu lệch số.  
+**Cơ chế kỹ thuật:** Backend lọc **16 định nghĩa công cụ** theo tính năng đang bật. Vòng lặp chạy trong giới hạn **3 vòng / 8,5 giây**. Trước khi hiển thị, backend đối chiếu lại con số với dữ liệu thật và yêu cầu mô hình tự sửa tối đa 1 lần nếu lệch số.<br />
 **Cam kết an toàn:** Python Agent không có chuỗi kết nối cơ sở dữ liệu. Mọi thao tác ghi chỉ tạo **thẻ bản nháp**; dữ liệu chỉ thay đổi khi người dùng bấm xác nhận.
 
 ![Vòng lặp gọi công cụ, kiểm chứng số liệu và xác nhận bản nháp của Pumi](docs/assets/pumo-agentic-loop.png)
@@ -131,7 +151,7 @@ Thay vì dựng thêm Redis chỉ để điều phối khóa phân tán, Pumo t�
 | `WorkerLeader`     | Quyền thực thi tác vụ nền   | Nhiều replica cùng chạy một lượt quét định kỳ              |
 | `StartupMigration` | Migration khi khởi động app | Nhiều replica cùng thay đổi schema khi rolling deploy      |
 
-Vòng đời của khóa gắn trực tiếp với database transaction (`BEGIN → Lock → Read/Check/Write → COMMIT/ROLLBACK`), nên không cần quản lý TTL hay đồng bộ lease giữa Redis và PostgreSQL.
+Các khóa nghiệp vụ được giải phóng khi transaction kết thúc. Riêng `WorkerLeader` và `StartupMigration` là khóa theo phiên trên kết nối PostgreSQL chuyên dụng. Khi dùng transaction pooler, kiểm tra `ConnectionStrings__PumoDirect` trong [hướng dẫn kiến trúc](docs/guides/architecture-guide.md).
 
 > [!IMPORTANT]
 > Advisory lock là cơ chế phối hợp giữa các luồng xử lý, không thay thế database constraint hay transaction. Mọi đường ghi cạnh tranh trên cùng tài nguyên phải tuân thủ chung một quy ước khóa.
@@ -161,7 +181,7 @@ Pumi Agent được xem là thành phần **không có thẩm quyền quyết đ
 | Lớp kiểm soát          | Nguyên tắc                                                                |
 | ---------------------- | ------------------------------------------------------------------------- |
 | **Loopback**           | Chỉ Pumo API gọi nội bộ tới Agent, client không tiếp xúc trực tiếp Agent. |
-| **Allowlisted Tools**  | Agent chỉ được đề xuất trong 15 công cụ cho phép.                         |
+| **Allowlisted Tools**  | Agent chỉ được đề xuất trong 16 công cụ cho phép.                         |
 | **Fact Verification**  | Backend đối chiếu con số AI sinh ra với dữ liệu nghiệp vụ vừa tra cứu.    |
 | **1× Self-Correction** | Cho phép tự sửa tối đa 1 lần khi lệch số, tránh vòng lặp không giới hạn.  |
 | **Draft Card**         | Mọi thao tác ghi chỉ biểu diễn thành bản nháp chờ kiểm tra.               |
@@ -246,13 +266,14 @@ Pumo/
 
 ![Quy trình phát triển Pumo với Human, AI và CI/CD](docs/assets/pumo-ai-workflow.png)
 
-| Workflow / Môi trường   | Trigger                                      | Hành vi                                                              |
-| ----------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
-| **`ci.yml`**            | Push / PR vào `main` (bỏ qua tài liệu thuần) | Cổng kiểm tra bắt buộc trước khi triển khai Production.              |
-| **Staging**             | Sau khi `ci.yml` pass trên `main`            | Tự động triển khai bản gộp lên Cloudflare Pages và Render.           |
-| **Landing**             | Push vào `main` chạm `apps/landing/**`       | Tự động deploy trang tĩnh lên `about.pumo.uk` qua wrangler.          |
-| **Production**          | Git tag `v*` do con người duyệt              | Chạy `verify` (`ci.yml`) rồi deploy lên Azure Static/Container Apps. |
-| **`build-reports.yml`** | Thủ công (`workflow_dispatch`)               | Xuất bản xem trước báo cáo học phần qua Pandoc.                      |
+| Workflow / Môi trường   | Trigger                                              | Hành vi                                                                                                            |
+| ----------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **`ci.yml`**            | Push / PR vào `main` (bỏ qua tài liệu thuần)         | Cổng kiểm tra bắt buộc trước khi triển khai Production.                                                            |
+| **Staging**             | Sau khi `ci.yml` pass trên `main`                    | Tự động triển khai bản gộp lên Cloudflare Pages và Render.                                                         |
+| **Lab**                 | Push vào `main` đúng bộ lọc hoặc `workflow_dispatch` | Build `VITE_LAB_MODE=true` và triển khai Cloudflare Pages theo [deploy-lab.yml](.github/workflows/deploy-lab.yml). |
+| **Landing**             | Push vào `main` chạm `apps/landing/**`               | Tự động deploy trang tĩnh lên `about.pumo.uk` qua wrangler.                                                        |
+| **Production**          | Tag `v*` hoặc `workflow_dispatch`                    | Chạy `verify` rồi triển khai Azure. Chế độ thủ công `web-only` bỏ qua API.                                         |
+| **`build-reports.yml`** | Thủ công (`workflow_dispatch`)                       | Xuất bản xem trước báo cáo học phần qua Pandoc.                                                                    |
 
 ## 7. Môi trường live & chạy local
 
@@ -295,16 +316,16 @@ Mở `http://127.0.0.1:5173/Pumo/` (tài khoản sandbox: `kimhuu@example.com` /
 
 `.env.example` ở thư mục gốc là danh sách tham khảo. Khi chạy backend độc lập (`dotnet run --project apps/Pumo.Api.csproj`), cần cấu hình cả `ConnectionStrings__Pumo` và `Identity__SigningKey`.
 
-| Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
-| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                                                                         | API         | Kết nối PostgreSQL 18 và khóa ký JWT.                                                     |
-| `Pumi__Agent__Loop`, `Pumi__Agent__Narrate`, `Pumi__Forecast`, `Pumi__ForecastNotices`, `Pumi__Planning`, `Pumi__Streak`, `Pumi__Visuals` | API         | Các cờ bật/tắt tính năng của trợ lý Pumi (bật đầy đủ trên Staging & Production `v1.4.0`). |
-| `PUMI_COLOCATED`                                                                                                                          | Container   | Công tắc tắt nhanh tiến trình AI nội bộ khi cần cô lập sự cố (mặc định `true`).           |
-| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                                                                    | Agent / API | Khóa API và model Gemini cho hội thoại và đọc hóa đơn.                                    |
-| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Thông tin OAuth 2.0 và webhook đồng bộ ngân hàng SePay.                                   |
-| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).                |
-| `Identity__GoogleClientId`                                                                                                                | API         | Client ID cho đăng nhập Google.                                                           |
-| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ biến có tiền tố `VITE_` được đưa vào bundle trình duyệt; không lưu secret tại đây.    |
+| Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------- |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                                                                         | API         | Kết nối PostgreSQL 18 và khóa ký JWT.                                                  |
+| `Pumi__Agent__Loop`, `Pumi__Agent__Narrate`, `Pumi__Forecast`, `Pumi__ForecastNotices`, `Pumi__Planning`, `Pumi__Streak`, `Pumi__Visuals` | API         | Các cờ bật/tắt tính năng của trợ lý Pumi (phụ thuộc cấu hình môi trường).              |
+| `PUMI_COLOCATED`                                                                                                                          | Container   | Công tắc tắt nhanh tiến trình AI nội bộ khi cần cô lập sự cố (mặc định `true`).        |
+| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                                                                    | Agent / API | Khóa API và model Gemini cho hội thoại và đọc hóa đơn.                                 |
+| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Thông tin OAuth 2.0 và webhook đồng bộ ngân hàng SePay.                                |
+| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).             |
+| `Identity__GoogleClientId`                                                                                                                | API         | Client ID cho đăng nhập Google.                                                        |
+| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ biến có tiền tố `VITE_` được đưa vào bundle trình duyệt; không lưu secret tại đây. |
 
 </details>
 
@@ -318,7 +339,8 @@ Mở `http://127.0.0.1:5173/Pumo/` (tài khoản sandbox: `kimhuu@example.com` /
 | `pnpm test`           | Unit & component tests frontend (Vitest + Mock API integration).       |
 | `pnpm test:api`       | Integration & unit tests backend .NET 10 với PostgreSQL 18 thật.       |
 | `pnpm test:python`    | Unit tests Python cho script tài liệu/báo cáo (xem thêm `pumi-agent`). |
-| `pnpm test:e2e`       | Kiểm thử giao diện Playwright end-to-end (Sandbox & API mode).         |
+| `pnpm test:e2e`       | Kiểm thử Playwright ở chế độ Sandbox.                                  |
+| `pnpm test:e2e:api`   | Kiểm thử API mode qua Vite và máy chủ HTTP giả lập cục bộ.             |
 | `pnpm format:check`   | Kiểm tra định dạng Prettier.                                           |
 | `pnpm docs:check`     | Kiểm tra JSDoc/docstring AST và liên kết Markdown qua Pandoc.          |
 | `pnpm report:build`   | Xuất bản xem trước báo cáo học phần từ Markdown.                       |

@@ -21,6 +21,8 @@ interface Props {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
   testTools?: boolean;
 }
 
@@ -35,6 +37,8 @@ export function PumiPage({
   query,
   onOpenBudget,
   onOpenManual,
+  onOpenTransaction,
+  onOpenPendingQueue,
   testTools = false,
 }: Props): JSX.Element {
   const { remoteUsage } = usePumiChat();
@@ -100,6 +104,8 @@ export function PumiPage({
           prefill={prefill}
           onOpenBudget={onOpenBudget}
           onOpenManual={onOpenManual}
+          onOpenTransaction={onOpenTransaction}
+          onOpenPendingQueue={onOpenPendingQueue}
           testTools={testTools}
         />
       </div>

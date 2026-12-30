@@ -174,7 +174,7 @@
   display: block;
   font-size: 12px;
   line-height: 16px;
-  color: var(--ink-3);
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -316,7 +316,7 @@
   padding: 0 16px;
   border-radius: var(--radius-control);
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-primary);
   border: 1px solid transparent;
   font-size: 14px;
   font-weight: 600;
@@ -356,8 +356,8 @@
   height: 17px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: var(--neg);
-  color: #ffffff;
+  background: var(--status-dot-bg);
+  color: var(--on-primary);
   font-size: 11px;
   font-weight: 650;
   line-height: 17px;
@@ -513,7 +513,7 @@
     padding: 6px 0;
     border: 0;
     background: transparent;
-    color: var(--ink-3);
+    color: var(--muted);
     font-size: 11px;
     line-height: 14px;
     font-weight: 550;
@@ -549,7 +549,7 @@
     margin-top: -18px;
     border-radius: var(--radius-card);
     background: var(--brand);
-    color: #ffffff;
+    color: var(--on-primary);
     box-shadow: var(--shadow-float);
     transition: transform 120ms var(--ease-out);
   }
@@ -596,4 +596,49 @@
   .application.app-shell .sidebar nav {
     gap: 4px;
   }
+}
+
+.application.app-shell[data-ui-mode='minimal'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  background: var(--paper);
+}
+
+.application.app-shell[data-ui-mode='minimal'] .page-content,
+.application.app-shell[data-ui-mode='minimal'] .page-frame {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mobile-top-bar .mobile-minimal-toggle {
+  display: inline-grid;
+  flex: 0 0 44px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.mobile-minimal-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.mobile-top-bar .mobile-minimal-toggle:hover,
+.mobile-top-bar .mobile-minimal-toggle:active {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.mobile-top-bar .mobile-minimal-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }

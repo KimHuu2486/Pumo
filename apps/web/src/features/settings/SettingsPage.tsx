@@ -51,8 +51,9 @@ function PreferenceSwitch({
 }
 
 const themes = [
-  { value: 'system', label: 'Hệ thống' },
+  { value: 'system', label: 'Theo hệ thống' },
   { value: 'light', label: 'Sáng' },
+  { value: 'warm', label: 'Giấy ấm' },
   { value: 'dark', label: 'Tối' },
 ] as const;
 
@@ -67,14 +68,17 @@ export function SettingsPage({
 }): JSX.Element {
   const {
     theme,
+    uiMode,
     reducedMotion,
     systemReducedMotion,
     pumiLauncher,
     setTheme,
+    setUiMode,
     setReducedMotion,
     setPumiLauncher,
   } = useUiPreferences();
-  const mobile = usePageChrome()?.isMobile;
+  const pageChrome = usePageChrome();
+  const mobile = pageChrome?.isMobile;
   const moved =
     pumiLauncher.side !== DEFAULT_PUMI_LAUNCHER.side ||
     pumiLauncher.y !== DEFAULT_PUMI_LAUNCHER.y;
@@ -119,6 +123,50 @@ export function SettingsPage({
                   </label>
                 ),
               )}
+            </div>
+            <div className="settings-mode-block">
+              <span id="ui-mode-heading" className="settings-mode-label">
+                Chế độ hiển thị
+              </span>
+              <div
+                className="settings-mode-choices"
+                role="radiogroup"
+                aria-labelledby="ui-mode-heading"
+              >
+                {(
+                  [
+                    { value: 'full', label: 'Đầy đủ' },
+                    { value: 'minimal', label: 'Tối giản' },
+                  ] as const
+                ).map(
+                  /** Render one workspace display mode option. @param option Mode value and Vietnamese label. @returns Selectable mode radio label. */ (
+                    option,
+                  ) => (
+                    <label key={option.value}>
+                      <input
+                        className="sr-only"
+                        type="radio"
+                        name="ui-mode"
+                        value={option.value}
+                        checked={uiMode === option.value}
+                        onChange={
+                          /** Apply selected display mode. @returns Nothing. */ () => {
+                            if (
+                              option.value === 'minimal' &&
+                              pageChrome?.enterMinimal
+                            ) {
+                              pageChrome.enterMinimal();
+                            } else {
+                              setUiMode(option.value);
+                            }
+                          }
+                        }
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  ),
+                )}
+              </div>
             </div>
             <PreferenceSwitch
               label="Giảm chuyển động"

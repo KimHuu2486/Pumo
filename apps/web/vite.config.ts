@@ -10,6 +10,7 @@ const isRootWebDeploy =
   process.env.CF_PAGES === 'true' ||
   process.env.VERCEL === '1' ||
   process.env.NETLIFY === 'true';
+const isLabBuild = process.env.VITE_LAB_MODE === 'true';
 const basePath =
   process.env.VITE_BASE_PATH ?? (isRootWebDeploy ? '/' : '/Pumo/');
 
@@ -23,23 +24,27 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      manifest: false,
-      includeAssets: [
-        'manifest.webmanifest',
-        'icons/pumo-icon.svg',
-        'icons/apple-touch-icon.png',
-        'icons/icon-192.png',
-        'icons/icon-512.png',
-        'icons/icon-maskable-512.png',
-      ],
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        navigateFallbackDenylist: [/^\/api\//, /sepay-callback/],
-      },
-    }),
+    ...(isLabBuild
+      ? []
+      : [
+          VitePWA({
+            registerType: 'autoUpdate',
+            manifest: false,
+            includeAssets: [
+              'manifest.webmanifest',
+              'icons/pumo-icon.svg',
+              'icons/apple-touch-icon.png',
+              'icons/icon-192.png',
+              'icons/icon-512.png',
+              'icons/icon-maskable-512.png',
+            ],
+            workbox: {
+              globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+              maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+              navigateFallbackDenylist: [/^\/api\//, /sepay-callback/],
+            },
+          }),
+        ]),
     {
       name: 'inter-font-license',
       /** Ship the license alongside the bundled font. @returns Nothing. */

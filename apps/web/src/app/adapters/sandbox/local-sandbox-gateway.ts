@@ -18,36 +18,49 @@ import type {
   WorkspaceSnapshot,
 } from '../../ports/workspace-gateway';
 
-const BROWSER_STORAGE = {
-  /** Gets item.
-   * @param key Key used to index the value.
-   * @returns Result of type `string | null`.
-   */
-  getItem(key: string): string | null {
-    return localStorage.getItem(key);
-  },
-  /** Sets item.
-   * @param key Key used to index the value.
-   * @param value Value supplied by the caller.
-   * @returns No value.
-   */
-  setItem(key: string, value: string): void {
-    localStorage.setItem(key, value);
-  },
-  /** Handles remove item for the current view.
-   * @param key Key used to index the value.
-   * @returns No value.
-   */
-  removeItem(key: string): void {
-    localStorage.removeItem(key);
-  },
-};
+export interface LocalSandboxGatewayOptions {
+  storagePrefix?: string;
+  autoLogin?: boolean;
+}
 
-/** Creates a browser-persisted sandbox IWorkspaceGateway instance.
+const DEMO_LOGIN_EMAIL = 'kimhuu@example.com';
+const DEMO_LOGIN_SECRET = 'PumoDemo!2026';
+
+/** Creates a browser-persisted sandbox IWorkspaceGateway instance with optional namespace isolation and auto-login.
+ * @param options Optional storage prefix and automatic demo session sign-in.
  * @returns Result of type `IWorkspaceGateway`.
  */
-export function createLocalSandboxGateway(): IWorkspaceGateway {
-  const repository = new LocalPhase2Repository(BROWSER_STORAGE);
+export function createLocalSandboxGateway(
+  options: LocalSandboxGatewayOptions = {},
+): IWorkspaceGateway {
+  const prefix = options.storagePrefix ?? '';
+  const stateKey = `${prefix}${PHASE2_STATE_KEY}`;
+  const sessionKey = `${prefix}${PHASE2_SESSION_KEY}`;
+  const storage = {
+    /** Gets item from the scoped browser storage key.
+     * @param key Key used to index the value.
+     * @returns Result of type `string | null`.
+     */
+    getItem(key: string): string | null {
+      return localStorage.getItem(`${prefix}${key}`);
+    },
+    /** Sets item on the scoped browser storage key.
+     * @param key Key used to index the value.
+     * @param value Value supplied by the caller.
+     * @returns No value.
+     */
+    setItem(key: string, value: string): void {
+      localStorage.setItem(`${prefix}${key}`, value);
+    },
+    /** Removes item from the scoped browser storage key.
+     * @param key Key used to index the value.
+     * @returns No value.
+     */
+    removeItem(key: string): void {
+      localStorage.removeItem(`${prefix}${key}`);
+    },
+  };
+  const repository = new LocalPhase2Repository(storage);
 
   /** Handles to snapshot for the current view.
    * @param state State used by this operation.
@@ -77,6 +90,42 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
     };
   }
 
+  /** Automatically sign in the public demo user when requested and no active session exists.
+   * @param current Current loaded or reset snapshot.
+   * @returns Authenticated snapshot or the original snapshot.
+   */
+  async function ensureAutoLogin(
+    current: WorkspaceSnapshot,
+  ): Promise<WorkspaceSnapshot> {
+    if (
+      import.meta.env.VITE_LAB_MODE !== 'true' &&
+      import.meta.env.MODE !== 'test'
+    ) {
+      return current;
+    }
+    if (!options.autoLogin || !current.state || current.account) {
+      return current;
+    }
+    const saved = await repository.account(
+      {
+        type: 'account.login',
+        email: DEMO_LOGIN_EMAIL,
+        password: DEMO_LOGIN_SECRET,
+        portal: 'user',
+      },
+      '',
+    );
+    const nextToken = saved.result.session?.token ?? '';
+    if (nextToken) {
+      try {
+        sessionStorage.setItem(sessionKey, nextToken);
+      } catch {
+        return toSnapshot(saved.state, nextToken, current.migrationRaw);
+      }
+    }
+    return toSnapshot(saved.state, nextToken, current.migrationRaw);
+  }
+
   return {
     supportsNotificationsPolling: false,
 
@@ -85,8 +134,8 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
      */
     async load(): Promise<WorkspaceSnapshot> {
       const loaded = await repository.load();
-      const token = sessionStorage.getItem(PHASE2_SESSION_KEY) ?? '';
-      return toSnapshot(loaded.state, token, loaded.legacyRaw);
+      const token = sessionStorage.getItem(sessionKey) ?? '';
+      return ensureAutoLogin(toSnapshot(loaded.state, token, loaded.legacyRaw));
     },
 
     /** Dispatches account.
@@ -103,10 +152,7 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
 
       if (saved.result.session) {
         try {
-          sessionStorage.setItem(
-            PHASE2_SESSION_KEY,
-            saved.result.session.token,
-          );
+          sessionStorage.setItem(sessionKey, saved.result.session.token);
         } catch {
           throw new Error('Chưa thể lưu phiên đăng nhập. Vui lòng thử lại');
         }
@@ -118,7 +164,7 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
           repository.now(),
         )
       ) {
-        sessionStorage.removeItem(PHASE2_SESSION_KEY);
+        sessionStorage.removeItem(sessionKey);
         nextToken = '';
       }
 
@@ -176,7 +222,7 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
      */
     async upgradeLegacy(migrationRaw: string): Promise<WorkspaceSnapshot> {
       const nextState = await repository.upgrade(migrationRaw);
-      sessionStorage.removeItem(PHASE2_SESSION_KEY);
+      sessionStorage.removeItem(sessionKey);
       return toSnapshot(nextState, '', null);
     },
 
@@ -194,10 +240,10 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
       const nextState = await repository.reset(scope, token, scenario);
       let nextToken = token;
       if (scope === 'all') {
-        sessionStorage.removeItem(PHASE2_SESSION_KEY);
+        sessionStorage.removeItem(sessionKey);
         nextToken = '';
       }
-      return toSnapshot(nextState, nextToken, null);
+      return ensureAutoLogin(toSnapshot(nextState, nextToken, null));
     },
 
     /** Handles subscribe external changes for the current view.
@@ -217,14 +263,14 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
        * @returns No value.
        */
       function handleStorage(event: StorageEvent): void {
-        if (event.key === PHASE2_STATE_KEY || event.key === null) {
+        if (event.key === stateKey || event.key === null) {
           void repository
             .load()
             .then(
               /** Handles the resolved result. @param loaded Snapshot returned by the gateway. @returns Value for the next step. */ (
                 loaded,
               ) => {
-                const token = sessionStorage.getItem(PHASE2_SESSION_KEY);
+                const token = sessionStorage.getItem(sessionKey);
                 if (token) {
                   const snapshot = toSnapshot(
                     loaded.state,
@@ -232,7 +278,7 @@ export function createLocalSandboxGateway(): IWorkspaceGateway {
                     loaded.legacyRaw,
                   );
                   if (!snapshot.account) {
-                    sessionStorage.removeItem(PHASE2_SESSION_KEY);
+                    sessionStorage.removeItem(sessionKey);
                     onExternalChange(loaded.state, { ...snapshot, token: '' });
                     return;
                   }

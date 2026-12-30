@@ -28,6 +28,8 @@ export interface PumiChatPanelProps {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
   testTools?: boolean;
   onClose: () => void;
   onOpenFullPage: () => void;
@@ -50,6 +52,8 @@ export function PumiChatPanel({
   focusTarget = 'input',
   onOpenBudget,
   onOpenManual,
+  onOpenTransaction,
+  onOpenPendingQueue,
   testTools = false,
   onClose,
   onOpenFullPage,
@@ -172,6 +176,8 @@ export function PumiChatPanel({
         prefill={prefill}
         onOpenBudget={onOpenBudget}
         onOpenManual={onOpenManual}
+        onOpenTransaction={onOpenTransaction}
+        onOpenPendingQueue={onOpenPendingQueue}
         testTools={testTools}
       />
     </div>

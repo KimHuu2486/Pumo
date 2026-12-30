@@ -200,11 +200,18 @@ export class PostWriteRefreshError extends Error {
   }
 }
 
+const LAB_DATE = '2026-11-11';
+
 /** Returns the current time with a Vietnamese business date and offset.
  * @returns Computed text.
  */
 export function businessNow(): string {
-  return businessTimestamp(Date.now());
+  const now = businessTimestamp(Date.now());
+  // Period rollover and transaction validation must share the Lab screen day.
+  // Authentication and event timestamps continue to use the actual clock.
+  return import.meta.env.VITE_LAB_MODE === 'true'
+    ? LAB_DATE + now.slice(10)
+    : now;
 }
 
 /** Formats a Unix timestamp in milliseconds using the Vietnamese business timezone.
@@ -229,11 +236,11 @@ export function businessTime(): string {
   return businessNow().slice(11, 16);
 }
 
-/** Returns the current Vietnam (UTC+7) business date shared across Sandbox and API mode.
+/** Pin only the isolated Lab to the fixture day. Other builds use Vietnam business time.
  * @param _demoDate Deprecated fixture fallback retained for signature compatibility.
  * @returns Current calendar date in YYYY-MM-DD format.
  */
 export function screenDate(_demoDate?: string): string {
   void _demoDate;
-  return businessDate();
+  return import.meta.env.VITE_LAB_MODE === 'true' ? LAB_DATE : businessDate();
 }

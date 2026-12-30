@@ -6,7 +6,7 @@
 
 .plan-hero-sub {
   margin: 6px 0 0;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -130,7 +130,7 @@
 
 .plan-row-usage {
   margin: 0;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -157,7 +157,7 @@
 }
 
 .plan-row-sub {
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -208,7 +208,14 @@
 }
 
 .plan-goal-amounts span {
-  color: var(--ink-3);
+  color: var(--muted);
+}
+
+.plan-goal-breakdown {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .plan-goal-meta button {
