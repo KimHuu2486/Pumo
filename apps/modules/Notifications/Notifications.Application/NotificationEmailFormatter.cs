@@ -179,13 +179,12 @@ public static class NotificationEmailFormatter
             footerReason: "Bạn nhận được email bảo mật này vì có yêu cầu đăng ký bằng địa chỉ email đã tồn tại trên Pumo.",
             settingsUrl: settingsUrl);
 
-        var text = $"""
-            {message}
+        const string text = """
+            Email này đã có tài khoản Pumo, nên không có tài khoản mới nào được tạo.
 
-            Nếu quên mật khẩu: {recoverUrl}
-            Đăng nhập Pumo: {loginUrl}
+            Nếu là bạn, hãy đăng nhập bằng mật khẩu hoặc Google. Nếu quên mật khẩu, chọn "Quên mật khẩu" ở trang đăng nhập.
 
-            {securityNote}
+            Nếu không phải bạn, bạn có thể bỏ qua thư này. Tài khoản của bạn không bị thay đổi.
             """;
 
         return new FormattedEmail($"Pumo – {title}", text, html);
