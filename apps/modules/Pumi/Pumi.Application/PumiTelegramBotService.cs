@@ -180,7 +180,7 @@ public sealed partial class PumiTelegramBotService(
         }, ct: ct);
 
     /// <summary>Processes one incoming private Telegram message or inline button callback idempotently.</summary>
-    public async Task HandleWebhookUpdateAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct = default)
+    public async Task HandleWebhookUpdateAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct = default, Action<int>? onRejected = null)
     {
         if (botClient?.IsConfigured != true || string.IsNullOrWhiteSpace(incoming.ChatId))
         {
@@ -195,9 +195,9 @@ public sealed partial class PumiTelegramBotService(
         }
 
         await BotDelivery.RunAsync(store, incoming.DedupKey, incoming.ChatId, clock,
-            async () =>
+            async token =>
             {
-                var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
+                var link = await store.FindLinkByChatAsync(incoming.ChatId, token);
                 return (link?.UserId, link?.LinkedAt);
             },
             async () =>
@@ -214,11 +214,11 @@ public sealed partial class PumiTelegramBotService(
                     await botClient.AnswerCallbackQueryAsync(incoming.CallbackQueryId, reply.Toast, ct);
                 if (!string.IsNullOrWhiteSpace(reply.Text))
                     await botClient.SendMessageAsync(incoming.ChatId, reply.Text, reply.Keyboard, ct);
-            }, ct);
+            }, ct, onRejected);
     }
 
     private static bool IsPairingCommand(string text) =>
-        LinkCommandPattern().IsMatch(text.Trim()) || text.Trim().ToLowerInvariant() is "/ngat" or "/unlink";
+        LinkCommandPattern().IsMatch(text.Trim()) || NormalizeSlashCommand(text.Trim().ToLowerInvariant()) is "/ngat" or "/unlink";
 
     private async Task<BotReply> HandleCallbackQueryAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct)
     {

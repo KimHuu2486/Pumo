@@ -128,7 +128,7 @@ public sealed partial class PumiZaloBotService(
         }, ct: ct);
 
     /// <summary>Processes one incoming private text message from the Zalo Bot webhook idempotently.</summary>
-    public async Task HandleWebhookMessageAsync(ZaloBotIncomingMessage incoming, CancellationToken ct = default)
+    public async Task HandleWebhookMessageAsync(ZaloBotIncomingMessage incoming, CancellationToken ct = default, Action<int>? onRejected = null)
     {
         if (botClient?.IsConfigured != true)
         {
@@ -148,9 +148,9 @@ public sealed partial class PumiZaloBotService(
         }
 
         await BotDelivery.RunAsync(store, incoming.MessageId, incoming.ChatId, clock,
-            async () =>
+            async token =>
             {
-                var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
+                var link = await store.FindLinkByChatAsync(incoming.ChatId, token);
                 return (link?.UserId, link?.LinkedAt);
             },
             async () => new BotReply(await BuildReplyAsync(incoming, ct), PairingCommand: IsPairingCommand(incoming.Text)),
@@ -158,7 +158,7 @@ public sealed partial class PumiZaloBotService(
             {
                 if (!string.IsNullOrWhiteSpace(reply.Text))
                     await botClient.SendMessageAsync(incoming.ChatId, reply.Text, ct);
-            }, ct);
+            }, ct, onRejected);
     }
 
     private static bool IsPairingCommand(string text) =>
