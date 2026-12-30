@@ -82,7 +82,11 @@ export function normalizeTelegramAuthResult(
 }
 
 type TelegramIntent = { mode: 'login' } | { mode: 'link'; accountId: string };
-type PendingTelegram = TelegramIntent & { flow: string; ts: number };
+type PendingTelegram = TelegramIntent & {
+  flow: string;
+  ts: number;
+  sameTab?: boolean;
+};
 
 /** Reads the active intent for this tab. @returns A live callback binding, if any. */
 function activeFlow(): PendingTelegram | null {
@@ -120,9 +124,12 @@ export function consumePendingTelegramOAuthResult(
     return null;
   const key = TELEGRAM_OAUTH_STORAGE_KEY + ':' + pending.flow;
   try {
-    const raw = window.localStorage.getItem(key);
+    const storage = pending.sameTab
+      ? window.sessionStorage
+      : window.localStorage;
+    const raw = storage.getItem(key);
     if (!raw) return null;
-    window.localStorage.removeItem(key);
+    storage.removeItem(key);
     const payload = JSON.parse(raw) as TelegramOAuthCallbackPayload;
     if (
       payload.type !== 'pumo-telegram-oauth' ||
@@ -140,10 +147,21 @@ export function consumePendingTelegramOAuthResult(
   }
 }
 
-/** Launches a dedicated popup with a separate handoff channel for each attempt.
+/** Avoids detached popups on mobile and installed PWAs.
+ * @returns Whether navigation should keep the initiating tab's storage.
+ */
+export function shouldUseSameTabTelegramOAuth(): boolean {
+  return (
+    /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
+    window.matchMedia?.('(display-mode: standalone)')?.matches === true
+  );
+}
+
+/** Starts Telegram OAuth in the current mobile tab or a dedicated desktop popup.
  * @param botId Public Telegram bot ID.
  * @param intent Expected sign-in or account-link operation.
- * @returns Telegram payload or null on cancellation.
+ * @returns Telegram payload or null on cancellation or same-tab navigation.
  */
 export function launchTelegramOAuthPopup(
   botId: string,
@@ -152,12 +170,13 @@ export function launchTelegramOAuthPopup(
   const cleanBotId = botId.trim();
   if (!/^\d+$/.test(cleanBotId))
     return Promise.reject(new Error('Cấu hình bot Telegram không hợp lệ.'));
+  const sameTab = shouldUseSameTabTelegramOAuth();
   const flow = crypto.randomUUID();
   const key = TELEGRAM_OAUTH_STORAGE_KEY + ':' + flow;
   try {
     window.sessionStorage.setItem(
       TELEGRAM_OAUTH_PENDING_KEY,
-      JSON.stringify({ ...intent, flow, ts: Date.now() }),
+      JSON.stringify({ ...intent, flow, sameTab, ts: Date.now() }),
     );
   } catch {
     return Promise.reject(
@@ -176,6 +195,11 @@ export function launchTelegramOAuthPopup(
     `&origin=${encodeURIComponent(window.location.origin)}` +
     `&request_access=write` +
     `&return_to=${encodeURIComponent(returnToUrl)}`;
+
+  if (sameTab) {
+    window.location.assign(authorizeUrl);
+    return Promise.resolve(null);
+  }
 
   const popup = window.open(
     authorizeUrl,

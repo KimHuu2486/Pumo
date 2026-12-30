@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   consumePendingTelegramOAuthResult,
   launchTelegramOAuthPopup,
+  shouldUseSameTabTelegramOAuth,
   TELEGRAM_OAUTH_PENDING_KEY,
   TELEGRAM_OAUTH_ORIGIN,
   TELEGRAM_OAUTH_STORAGE_KEY,
@@ -36,6 +37,49 @@ describe(
       },
     );
 
+    it(
+      'prefers the initiating tab in standalone mode and on iOS',
+      /** Checks both installed and mobile browser paths. @returns Nothing. */ () => {
+        vi.spyOn(window, 'matchMedia').mockReturnValue({
+          matches: true,
+        } as MediaQueryList);
+        expect(shouldUseSameTabTelegramOAuth()).toBe(true);
+        vi.mocked(window.matchMedia).mockReturnValue({
+          matches: false,
+        } as MediaQueryList);
+        vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+          'iPhone Mobile Safari',
+        );
+        expect(shouldUseSameTabTelegramOAuth()).toBe(true);
+      },
+    );
+    it(
+      'resumes mobile linking only from the initiating session',
+      /** A different tab cannot provide a localStorage fallback for mobile. @returns Nothing. */ () => {
+        const intent = { mode: 'link' as const, accountId: 'owner' };
+        const flow = crypto.randomUUID();
+        const ts = Date.now();
+        const key = TELEGRAM_OAUTH_STORAGE_KEY + ':' + flow;
+        const payload = JSON.stringify({
+          type: 'pumo-telegram-oauth',
+          flow,
+          ts,
+          result: { id: 42, auth_date: 1798637400, hash: 'hash' },
+        });
+        window.sessionStorage.setItem(
+          TELEGRAM_OAUTH_PENDING_KEY,
+          JSON.stringify({ ...intent, flow, ts, sameTab: true }),
+        );
+        window.localStorage.setItem(key, payload);
+        expect(consumePendingTelegramOAuthResult(intent)).toBeNull();
+        window.sessionStorage.setItem(key, payload);
+        expect(consumePendingTelegramOAuthResult()).toBeNull();
+        expect(consumePendingTelegramOAuthResult(intent)).toMatchObject({
+          id: 42,
+        });
+        expect(window.sessionStorage.getItem(key)).toBeNull();
+      },
+    );
     it(
       'builds oauth.telegram.org/auth URL with return_to and without embed=1',
       /** Asserts popup URL follows Telegram popup protocol. @returns Completion. */ async () => {

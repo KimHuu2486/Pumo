@@ -21,12 +21,14 @@ internal abstract class FakeBotDeliveryStore : IBotDeliveryStore
 
     public Task SaveReplyAsync(string id, Guid lease, string reply, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         _receipts[id] = new BotClaim(lease, reply);
         return Task.CompletedTask;
     }
 
     public Task FinishAsync(string id, Guid lease, bool success, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         _receipts[id] = success ? null : new BotClaim(Guid.Empty, _receipts[id]?.PendingReply);
         return Task.CompletedTask;
     }

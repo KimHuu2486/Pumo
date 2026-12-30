@@ -71,10 +71,16 @@ public sealed class PumiTelegramBotTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 
-    [Fact]
-    public async Task WebhookEndpoint_RetriesFailedSendAndAcknowledgesDuplicates()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(400, false)]
+    [InlineData(403, false)]
+    [InlineData(408, true)]
+    [InlineData(429, true)]
+    [InlineData(502, true)]
+    public async Task WebhookEndpoint_RetriesOnlyTransientSendsAndAcknowledgesDuplicates(int? status, bool retryable)
     {
-        var bot = new FakeTelegramBotClient(WebhookSecret) { FailNextSend = true };
+        var bot = new FakeTelegramBotClient(WebhookSecret) { FailNextSend = true, FailureStatus = (HttpStatusCode?)status };
         await using var app = CreateTestApp(bot);
         await app.StartAsync();
         using var client = app.GetTestClient();
@@ -86,12 +92,13 @@ public sealed class PumiTelegramBotTests
         };
         const string path = "/api/v1/pumi/telegram-bot/webhook";
         using var first = await client.PostAsJsonAsync(path, update);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+        Assert.Equal(retryable ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, first.StatusCode);
         using var retry = await client.PostAsJsonAsync(path, update);
         using var duplicate = await client.PostAsJsonAsync(path, update);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
-        Assert.Single(bot.SentMessages);
+        if (retryable) Assert.Single(bot.SentMessages);
+        else Assert.Empty(bot.SentMessages);
     }
 
     [Fact]
@@ -285,7 +292,7 @@ public sealed class PumiTelegramBotTests
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-reset", "1001", "private", "2001", "Thức", "/moi"));
         Assert.Contains("cuộc trò chuyện mới", fakeBot.SentMessages.Last().Text);
 
-        await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-unlink", "1001", "private", "2001", "Thức", "/ngat"));
+        await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-unlink", "1001", "private", "2001", "Thức", "/ngat@PumiPumoStagingBot"));
         Assert.Contains("Đã ngắt kết nối", fakeBot.SentMessages.Last().Text);
         Assert.False((await service.GetStatusAsync(userId)).Linked);
     }
@@ -329,6 +336,7 @@ public sealed class PumiTelegramBotTests
     {
         public List<(string ChatId, string Text, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard)> SentMessages { get; } = [];
         public List<(string CallbackQueryId, string? Text)> AnsweredCallbacks { get; } = [];
+        public HttpStatusCode? FailureStatus { get; init; }
         public bool FailNextSend { get; set; }
         public bool IsConfigured => true;
         public string? BotUsername => "PumiPumoStagingBot";
@@ -344,7 +352,7 @@ public sealed class PumiTelegramBotTests
             if (FailNextSend)
             {
                 FailNextSend = false;
-                throw new HttpRequestException();
+                throw new HttpRequestException("Provider rejected reply", null, FailureStatus);
             }
             SentMessages.Add((chatId, text, inlineKeyboard));
             return Task.CompletedTask;

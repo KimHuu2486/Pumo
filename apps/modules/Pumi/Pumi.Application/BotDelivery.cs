@@ -26,8 +26,8 @@ internal static class BotDelivery
     private sealed record Envelope(string Chat, Guid? Owner, DateTimeOffset? LinkedAt, BotReply Reply);
 
     public static async Task RunAsync(IBotDeliveryStore store, string? key, string chat, TimeProvider clock,
-        Func<Task<(Guid? Owner, DateTimeOffset? LinkedAt)>> pairing,
-        Func<Task<BotReply>> build, Func<BotReply, Task> send, CancellationToken ct)
+        Func<CancellationToken, Task<(Guid? Owner, DateTimeOffset? LinkedAt)>> pairing,
+        Func<Task<BotReply>> build, Func<BotReply, Task> send, CancellationToken ct, Action<int>? onRejected = null)
     {
         var id = key?.Trim();
         BotClaim? claim = null;
@@ -46,28 +46,46 @@ internal static class BotDelivery
             }
             else
             {
-                var before = await pairing();
+                var before = await pairing(ct);
                 BotReply reply;
                 try { reply = await build(); }
                 catch (PairingChangedException) { reply = new BotReply(null); }
                 // Only pairing and unlink commands can intentionally change the binding.
-                var binding = reply.PairingCommand ? await pairing() : before;
+                // Once the command has committed, a disconnected webhook cannot cancel its checkpoint.
+                using var checkpoint = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var binding = reply.PairingCommand ? await pairing(checkpoint.Token) : before;
                 envelope = new Envelope(chat, binding.Owner, binding.LinkedAt, reply);
                 if (claim is not null)
-                    await store.SaveReplyAsync(id!, claim.LeaseId, JsonSerializer.Serialize(envelope), ct);
+                    await store.SaveReplyAsync(id!, claim.LeaseId, JsonSerializer.Serialize(envelope), checkpoint.Token);
             }
 
-            if (chat == envelope.Chat && await pairing() == (envelope.Owner, envelope.LinkedAt))
-                await send(envelope.Reply);
+            if (chat == envelope.Chat && await pairing(ct) == (envelope.Owner, envelope.LinkedAt))
+            {
+                try
+                {
+                    await send(envelope.Reply);
+                }
+                catch (HttpRequestException ex) when (
+                    (int?)ex.StatusCode is >= 400 and < 500 and not 408 and not 429)
+                {
+                    // Only terminal provider responses during delivery should consume the receipt.
+                    onRejected?.Invoke((int)ex.StatusCode!.Value);
+                }
+            }
 
             if (claim is not null)
-                await store.FinishAsync(id!, claim.LeaseId, true, ct);
+            {
+                using var completion = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await store.FinishAsync(id!, claim.LeaseId, true, completion.Token);
+            }
         }
         catch
         {
-            // Cleanup also runs on request cancellation. A crash or DB outage is covered by lease expiry.
             if (claim is not null)
-                await store.FinishAsync(id!, claim.LeaseId, false, CancellationToken.None);
+            {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await store.FinishAsync(id!, claim.LeaseId, false, cleanup.Token);
+            }
             throw;
         }
     }

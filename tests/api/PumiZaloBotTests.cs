@@ -99,10 +99,16 @@ public sealed class PumiZaloBotTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 
-    [Fact]
-    public async Task WebhookEndpoint_RetriesFailedSendAndAcknowledgesDuplicates()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(400, false)]
+    [InlineData(403, false)]
+    [InlineData(408, true)]
+    [InlineData(429, true)]
+    [InlineData(502, true)]
+    public async Task WebhookEndpoint_RetriesOnlyTransientSendsAndAcknowledgesDuplicates(int? status, bool retryable)
     {
-        var bot = new FakeZaloBotClient(WebhookSecret) { FailNextSend = true };
+        var bot = new FakeZaloBotClient(WebhookSecret) { FailNextSend = true, FailureStatus = (HttpStatusCode?)status };
         await using var app = CreateTestApp(bot);
         await app.StartAsync();
         using var client = app.GetTestClient();
@@ -114,12 +120,13 @@ public sealed class PumiZaloBotTests
         };
         const string path = "/api/v1/pumi/zalo-bot/webhook";
         using var first = await client.PostAsJsonAsync(path, update);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+        Assert.Equal(retryable ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, first.StatusCode);
         using var retry = await client.PostAsJsonAsync(path, update);
         using var duplicate = await client.PostAsJsonAsync(path, update);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
-        Assert.Single(bot.SentMessages);
+        if (retryable) Assert.Single(bot.SentMessages);
+        else Assert.Empty(bot.SentMessages);
     }
 
     [Fact]
@@ -396,6 +403,7 @@ public sealed class PumiZaloBotTests
     private sealed class FakeZaloBotClient(string secret) : IZaloBotClient
     {
         public List<(string ChatId, string Text)> SentMessages { get; } = [];
+        public HttpStatusCode? FailureStatus { get; init; }
         public bool FailNextSend { get; set; }
         public bool IsConfigured => true;
         public string? BotUsername => "@PumiBot";
@@ -407,7 +415,7 @@ public sealed class PumiZaloBotTests
             if (FailNextSend)
             {
                 FailNextSend = false;
-                throw new HttpRequestException();
+                throw new HttpRequestException("Provider rejected reply", null, FailureStatus);
             }
             SentMessages.Add((chatId, text));
             return Task.CompletedTask;
