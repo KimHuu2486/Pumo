@@ -70,7 +70,7 @@ The React 19 PWA and the [static landing page](https://about.pumo.uk) have separ
 
 ### 3.1. Accounts and moderation
 
-Email verification uses OTPs sent through Brevo. Users can also sign in through Google. The web application and moderator portal have separate session cookies. Changing a password revokes sessions. Moderators can review alerts, inspect activity and lock or unlock accounts. Moderation logs mask personal identifiers.
+Email verification uses accessible HTML + plain-text OTPs sent through Brevo. Users can also sign in through **Google**, **Zalo OAuth 2.0 v4 (+ PKCE)** (with an optional HTTPS VN egress relay header to bypass regional `-501` blocks) and **Telegram Login** (desktop popup and mobile/iOS PWA same-tab redirect, isolated per `flow` UUID). The web application and moderator portal have separate session cookies. Changing a password revokes sessions. Moderators can review alerts, inspect activity and lock or unlock accounts. Moderation logs mask personal identifiers.
 
 ### 3.2. Source wallets and purpose wallets
 
@@ -86,11 +86,11 @@ A budget period sets the dates and spending limits to track. Allocating funds ch
 
 ### 3.5. Recurring transactions and reminders
 
-A schedule creates occurrences. Users can confirm a manual payment, match a synced transaction or skip an occurrence. The notification settings control delivery. A reminder alone does not change a balance.
+A schedule creates occurrences. Users can confirm a manual payment, match a synced transaction or skip an occurrence. Notification settings control in-app, Brevo email, and proactive **Telegram / Zalo** bot alerts (`IEnumerable<INotificationBotDispatcher>` with a shared 8-second batch deadline; Zalo alerts are opt-in by default). A reminder alone does not change a balance.
 
 ### 3.6. Pumi assistant
 
-The assistant receives a question, a transaction description in Vietnamese or a receipt image. The backend controls access to 16 tool definitions, filtered by feature flags and available services. The loop allows up to three rounds and four calls per round within 8.5 seconds. The backend checks reported figures against retrieved facts and allows one correction attempt.
+The assistant receives a question, a transaction description in Vietnamese or a receipt image through the Web PWA, **Telegram Bot** (1-1 inline confirmations, zero-quota `/sodu` and `/ngansach`, plus group `/chia` and `/congno` with payer-only settlement/cancel buttons) or **Zalo Bot Platform** (`/ketnoi`, zero-quota `/sodu` and `/ngansach`, opt-in alerts). Both bots share `BotDelivery` (3-minute lease, transient-only `503` retries) and `BotQuickCommands`. The backend controls access to 16 tool definitions, filtered by feature flags and available services. The loop allows up to three rounds and four calls per round within 8.5 seconds. The backend checks reported figures against retrieved facts and allows one correction attempt.
 
 ![Pumi tool calls, verification and confirmation](../docs/assets/pumo-agentic-loop.png)
 
@@ -169,7 +169,7 @@ The diagram omits supporting tables and physical foreign keys. `Account` defines
 
 ![Human review, AI assistance and CI/CD](../docs/assets/pumo-ai-workflow.png)
 
-GitHub Actions selects checks by changed paths. Documentation has its own checks. Application CI runs the relevant web, API, database, browser and Docker jobs. Staging uses Cloudflare Pages and Render. The landing page and [Lab](../.github/workflows/deploy-lab.yml) have independent Pages workflows. A release tag matching `v*` or a manual production run starts verification before Azure deployment. Manual `web-only` skips API deployment. The course report preview runs on demand.
+GitHub Actions runs **9 workflows** and selects checks by changed paths. Documentation has its own checks. Application CI runs parallel 2-shard Sandbox and 2-shard API Playwright jobs inside the MCR container pinned from `package.json`, Docker GHA cache (`mode=max`), and writes `$GITHUB_STEP_SUMMARY` tables. Staging builds the Web bundle in parallel with the Render API deploy and publishes to Cloudflare Pages after `/health/ready` passes. The landing page and [Lab](../.github/workflows/deploy-lab.yml) have independent Pages workflows. A release tag matching `v*` or a manual production run passes `full_e2e: true` explicitly to run the full desktop + mobile matrix before Azure deployment. Manual `web-only` skips API deployment. The course report preview runs on demand.
 
 ## 7. Environments and local development
 
@@ -202,6 +202,10 @@ Use [the example environment file](../.env.example) as a reference. A standalone
 | `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | SePay OAuth and webhook integration                           |
 | `Notifications__Email__ApiKey`, `Notifications__Email__From`, `Notifications__Email__FromName`, `Notifications__Email__BaseUrl`           | Brevo delivery settings                                       |
 | `Identity__GoogleClientId`                                                                                                                | Google sign-in                                                |
+| `Identity__Zalo__AppId`, `__AppSecret`, `__AllowedRedirectUris`, `__OAuthBaseUrl`, `__GraphBaseUrl`, `__GraphProxySecret`                 | Zalo OAuth 2.0 v4 (+ PKCE) and optional VN egress relay       |
+| `Identity__Telegram__BotToken`, `__BotUsername`                                                                                           | Telegram Login (desktop popup / mobile redirect)              |
+| `Pumi__ZaloBot__Token`, `__WebhookSecret`, `__BotUsername`, `__ApiBaseUrl`                                                                | Zalo Bot Platform (`/ketnoi`, `/sodu`, `/ngansach`, alerts)   |
+| `Pumi__TelegramBot__Token`, `__WebhookSecret`, `__BotUsername`, `__ApiBaseUrl`                                                            | Telegram Bot (1-1 drafts, quick commands, alerts, groups)     |
 | `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Public browser settings. Never put secrets in Vite variables. |
 
 </details>

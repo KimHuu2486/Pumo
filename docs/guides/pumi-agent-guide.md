@@ -86,6 +86,15 @@ Nếu cần quay về adapter `.NET` trực tiếp mà không đổi image, đ�
 1. Trước khi nâng cấp schema hoặc chạy image mới, sao lưu PostgreSQL; khi bật `Database__MigrateOnStartup`, API tự áp dụng migration ngay cả khi tắt các cờ Pumi.
 2. Trong schema `pumi`, bảng `interactions` có `ConversationId` để nối ngữ cảnh hội thoại và bảng `preferences` lưu tùy chọn cách trả lời. Khi cần quay lại image cũ, ưu tiên giữ nguyên các cột/bảng bổ sung để không mất dữ liệu.
 
+## Kênh chat trực tiếp (Telegram & Zalo Bot)
+
+Ngoài giao diện Web PWA, Pumi còn nhận tin nhắn trực tiếp từ **Telegram Bot** (`PumiTelegramBotService`) và **Zalo Bot Platform** (`PumiZaloBotService`):
+
+- **Lệnh nhanh 0 quota AI (`BotQuickCommands`):** `/sodu` và `/ngansach` truy vấn trực tiếp `ILedgerQueryFacade` / `IPlanningQueryFacade` (~15 ms), không gọi LLM và không tính vào 15 lượt/ngày.
+- **Cảnh báo chủ động (`BotNotificationDispatchers`):** Cả hai kênh đăng ký `INotificationBotDispatcher` (Telegram mặc định bật, Zalo mặc định tắt `AlertsEnabled=false` cho tới khi người dùng bật trong Cài đặt).
+- **Chi tiêu nhóm Telegram (`TelegramGroupExpenseService`):** Chỉ xử lý lệnh `/chia`, `/split`, `/congno`, `/no`, `/nhom`, `/help`, callback `grp:` hoặc mention trực tiếp `@bot`; bỏ qua chat thường. Chỉ người trả trước mới có quyền xác nhận đã trả hoặc hủy khoản chi.
+- **Độ tin cậy webhook (`BotDelivery`):** Dùng lease 3 phút trên PostgreSQL để lưu `PendingReply`, chỉ trả `503` với lỗi tạm thời (`408`/`429`/`5xx`/mạng) và trả `200` (bỏ qua) với lỗi `4xx` vĩnh viễn như user chặn bot (`403`).
+
 ## Tài liệu liên quan
 
 - [Hợp đồng OpenAPI v1](../../apps/pumi-agent/contracts/v1/openapi.json)

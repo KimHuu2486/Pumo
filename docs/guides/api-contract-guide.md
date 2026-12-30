@@ -347,6 +347,30 @@ Các route AI của Pumi áp dụng Rate Limiting `"pumi-ai"` (mặc định 12 
 
 [PumiEndpoints.cs](../../apps/modules/Pumi/Pumi.API/PumiEndpoints.cs) · [PumiContracts.cs](../../apps/modules/Pumi/Pumi.Contracts/PumiContracts.cs) · [pumi-api.ts](../../apps/web/src/app/adapters/http/pumi-api.ts)
 
+### Tích hợp Zalo OAuth, Telegram Login & Bot Webhooks
+
+| Method   | Path                                  | Quyền          | Ghi chú                                                                                                                                            |
+| -------- | ------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/identity/zalo/config`        | Công khai      | `{ enabled, appId? }` khi cấu hình `Identity:Zalo:AppId` và `AppSecret`.                                                                           |
+| `POST`   | `/api/v1/identity/zalo/start`         | Công khai      | Khởi tạo PKCE (`pumo-zalo-pkce` cookie HttpOnly), trả `authorizeUrl`.                                                                              |
+| `POST`   | `/api/v1/identity/zalo/complete`      | Công khai      | Đổi `code` lấy profile qua `GraphBaseUrl` (gắn `X-Pumo-Relay-Secret` nếu có) và cấp phiên.                                                         |
+| `POST`   | `/api/v1/identity/zalo/link`          | `User`         | Liên kết tài khoản Zalo với phiên hiện tại.                                                                                                        |
+| `DELETE` | `/api/v1/identity/zalo/link`          | `User`         | Gỡ liên kết tài khoản Zalo.                                                                                                                        |
+| `GET`    | `/api/v1/identity/telegram/config`    | Công khai      | `{ enabled, botId?, botUsername? }` khi cấu hình `Identity:Telegram:BotToken`.                                                                     |
+| `POST`   | `/api/v1/identity/telegram/complete`  | Công khai      | Xác thực HMAC-SHA256 + độ tươi 5 phút từ `oauth.telegram.org`, cấp phiên.                                                                          |
+| `POST`   | `/api/v1/identity/telegram/link`      | `User`         | Liên kết Telegram với phiên hiện tại (cô lập theo `flow` UUID).                                                                                    |
+| `DELETE` | `/api/v1/identity/telegram/link`      | `User`         | Gỡ liên kết Telegram.                                                                                                                              |
+| `GET`    | `/api/v1/pumi/zalo-bot/status`        | `User`         | Trạng thái liên kết và `alertsEnabled` (mặc định `false`).                                                                                         |
+| `POST`   | `/api/v1/pumi/zalo-bot/link-code`     | `User`         | Tạo mã `/ketnoi <MÃ>` dùng 1 lần (hiệu lực 10 phút).                                                                                               |
+| `DELETE` | `/api/v1/pumi/zalo-bot/link`          | `User`         | Ngắt liên kết Zalo Bot.                                                                                                                            |
+| `PUT`    | `/api/v1/pumi/zalo-bot/alerts`        | `User`         | Bật/tắt cảnh báo chủ động Zalo (`{ enabled: boolean }`).                                                                                           |
+| `POST`   | `/api/v1/pumi/zalo-bot/webhook`       | Webhook secret | Kiểm tra `X-Bot-Api-Secret-Token`; dùng `BotDelivery` lease 3 phút (`503` chỉ lỗi tạm thời).                                                       |
+| `GET`    | `/api/v1/pumi/telegram-bot/status`    | `User`         | Trạng thái liên kết và `alertsEnabled` (mặc định `true`).                                                                                          |
+| `POST`   | `/api/v1/pumi/telegram-bot/link-code` | `User`         | Tạo mã `/start <MÃ>` + deep link `t.me/<bot>?start=<MÃ>` (10 phút).                                                                                |
+| `DELETE` | `/api/v1/pumi/telegram-bot/link`      | `User`         | Ngắt liên kết Telegram Bot.                                                                                                                        |
+| `PUT`    | `/api/v1/pumi/telegram-bot/alerts`    | `User`         | Bật/tắt cảnh báo chủ động Telegram (`{ enabled: boolean }`).                                                                                       |
+| `POST`   | `/api/v1/pumi/telegram-bot/webhook`   | Webhook secret | Kiểm tra `X-Telegram-Bot-Api-Secret-Token`; hỗ trợ chat 1-1 và nhóm (`/chia`, `/congno`, `grp:`), `BotDelivery` lease 3 phút (`503` lỗi tạm thời). |
+
 ## 9. Frontend lắp ráp và làm mới dữ liệu ra sao
 
 1. **Khôi phục phiên và ảnh đại diện.** HTTP gateway đọc token, gọi `GET /api/v1/identity/profile`, đồng bộ bộ nhớ đệm ảnh đại diện (`GET /api/v1/identity/profile/avatar` kèm `ETag`/`304`) dựa trên dấu thời gian `avatarUpdatedAt`, sau đó chọn luồng theo vai trò. Khi nạp phiên gặp `401`, gateway xóa token đã lưu. Luồng `Mod` tải danh bạ và lịch sử kiểm duyệt.
