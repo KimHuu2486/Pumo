@@ -11,6 +11,7 @@ public sealed class ZaloOAuthOptions
     public string AppSecret { get; init; } = "";
     public string OAuthBaseUrl { get; init; } = "https://oauth.zaloapp.com";
     public string GraphBaseUrl { get; init; } = "https://graph.zalo.me";
+    public string? GraphProxySecret { get; init; }
 }
 
 /// <summary>HTTP adapter communicating with Zalo OAuth v4 token and Graph v2.0 profile endpoints.</summary>
@@ -113,6 +114,10 @@ public sealed class ZaloHttpAuthClient(
         var profileUrl = $"{NormalizeBaseUrl(options.GraphBaseUrl, "https://graph.zalo.me")}/v2.0/me?fields=id,name,picture";
         using var request = new HttpRequestMessage(HttpMethod.Get, profileUrl);
         request.Headers.Add("access_token", accessToken);
+        if (!string.IsNullOrWhiteSpace(options.GraphProxySecret))
+        {
+            request.Headers.Add("X-Pumo-Relay-Secret", options.GraphProxySecret.Trim());
+        }
 
         using var response = await http.SendAsync(request, ct);
         if ((int)response.StatusCode >= 500)
