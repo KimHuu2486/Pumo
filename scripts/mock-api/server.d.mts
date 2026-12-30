@@ -78,7 +78,7 @@ export interface MockApiServerInstance {
     zaloBotEnabled: boolean;
     zaloBotLinks: Map<
       string,
-      { displayName?: string | null; linkedAt: string }
+      { displayName?: string | null; linkedAt: string; alertsEnabled?: boolean }
     >;
     zaloBotLinkCodes: Map<string, { code: string; expiresAt: string }>;
     telegramBotEnabled: boolean;

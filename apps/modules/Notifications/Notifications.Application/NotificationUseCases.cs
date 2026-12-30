@@ -15,7 +15,7 @@ public sealed class NotificationService(
     IUnitOfWork unitOfWork,
     INotificationStore store,
     TimeProvider clock,
-    INotificationTelegramDispatcher? telegramDispatcher = null) : INotificationPublisher
+    IEnumerable<INotificationBotDispatcher>? botDispatchers = null) : INotificationPublisher
 {
     private static readonly NotificationKindValidator KindValidator = new();
     private static readonly NotificationInputValidator InputValidator = new();
@@ -58,9 +58,9 @@ public sealed class NotificationService(
             return await store.UpsertDeduplicatedNotificationAsync(request, clock.GetUtcNow(), token);
         }, ct: ct);
 
-        if (activated && telegramDispatcher is not null)
+        if (activated)
         {
-            await TryDispatchTelegramAsync(request, ct);
+            await DispatchBotAlertsAsync(request, ct);
         }
     }
 
@@ -130,24 +130,33 @@ public sealed class NotificationService(
             }
         }, ct: ct);
 
-        if (telegramDispatcher is not null)
+        if (newlyActivated.Count == 0 || botDispatchers is null) return;
+
+        // Share one deadline across all messages and channels, after the inbox write.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8), clock);
+        using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        foreach (var request in newlyActivated)
         {
-            foreach (var request in newlyActivated)
-            {
-                await TryDispatchTelegramAsync(request, ct);
-            }
+            if (batch.IsCancellationRequested) break;
+            await DispatchBotAlertsAsync(request, batch.Token);
         }
     }
 
-    private async Task TryDispatchTelegramAsync(NotificationRequest request, CancellationToken ct)
+    private async Task DispatchBotAlertsAsync(NotificationRequest request, CancellationToken ct)
     {
-        try
+        if (botDispatchers is null) return;
+        // Both channels share the scoped Pumi DbContext. Never overlap their database queries.
+        foreach (var dispatcher in botDispatchers)
         {
-            await telegramDispatcher!.TryNotifyAsync(request.UserId, request.Kind, request.Title, request.Message, ct);
-        }
-        catch
-        {
-            // Telegram alerts are best-effort and must never fail notification persistence.
+            if (ct.IsCancellationRequested) return;
+            try
+            {
+                await dispatcher.TryNotifyAsync(request.UserId, request.Kind, request.Title, request.Message, ct);
+            }
+            catch
+            {
+                // A provider outage must not block the other channel or fail the inbox write.
+            }
         }
     }
 

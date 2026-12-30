@@ -1260,8 +1260,8 @@ public sealed class RecurringAndNotificationsTests
         var userId = Guid.NewGuid();
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 30, 3, 0, 0, TimeSpan.Zero));
         var store = new InMemoryNotificationStore();
-        var dispatcher = new RecordingTelegramDispatcher();
-        var service = new NotificationService(new InMemoryUnitOfWork(), store, clock, dispatcher);
+        var dispatcher = new RecordingBotDispatcher();
+        var service = new NotificationService(new InMemoryUnitOfWork(), store, clock, [dispatcher]);
 
         var request = new NotificationRequest(userId, NotificationKinds.BudgetNear, "budget:1:near", "Sắp chạm hạn mức", "Đã dùng 85%.", "budget");
         await service.PublishAsync(request);
@@ -1280,13 +1280,70 @@ public sealed class RecurringAndNotificationsTests
         Assert.Equal(2, dispatcher.Calls.Count);
     }
 
-    private sealed class RecordingTelegramDispatcher : INotificationTelegramDispatcher
+    [Fact]
+    public async Task BotAlerts_IsolateFailuresAndLimitEachChannelToFiveNewAlertsPerBatch()
+    {
+        var owner = Guid.NewGuid();
+        var telegram = new RecordingBotDispatcher();
+        var zalo = new RecordingBotDispatcher();
+        var service = new NotificationService(new InMemoryUnitOfWork(), new InMemoryNotificationStore(),
+            TimeProvider.System, [telegram, new UnavailableBotDispatcher(), zalo]);
+        var requests = Enumerable.Range(1, 7).Select(i => new NotificationRequest(owner,
+            NotificationKinds.BudgetNear, $"budget:{i}:near", "Hạn mức", "Đã dùng 85%.", "budget")).ToArray();
+        await service.PublishBatchAsync(owner, requests);
+        await service.PublishBatchAsync(owner, requests);
+        Assert.Equal(5, zalo.Calls.Count);
+        Assert.Equal(telegram.Calls, zalo.Calls);
+        Assert.Equal(7, (await service.ListAsync(owner, 10, 0)).Count);
+    }
+
+    [Fact]
+    public async Task BotAlerts_OneDeadlineStopsAllRemainingSendsWithoutCancellingTheInboxWrite()
+    {
+        var owner = Guid.NewGuid();
+        var clock = new BatchClock();
+        var first = new RecordingBotDispatcher();
+        var second = new RecordingBotDispatcher(clock.Expire);
+        var service = new NotificationService(new InMemoryUnitOfWork(), new InMemoryNotificationStore(),
+            clock, [first, second]);
+        var requests = Enumerable.Range(1, 5).Select(i => new NotificationRequest(owner,
+            NotificationKinds.BudgetNear, $"budget:{i}:near", "Hạn mức", "Đã dùng 85%.", "budget")).ToArray();
+
+        await service.PublishBatchAsync(owner, requests);
+
+        Assert.Equal(TimeSpan.FromSeconds(8), clock.Deadline);
+        Assert.Single(first.Calls);
+        Assert.Single(second.Calls);
+        Assert.Equal(5, (await service.ListAsync(owner, 10, 0)).Count);
+    }
+
+    private sealed class BatchClock : TimeProvider
+    {
+        private Action? fire;
+        public TimeSpan Deadline { get; private set; }
+        public void Expire() => fire?.Invoke();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Deadline = dueTime;
+            fire = () => callback(state);
+            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private sealed class UnavailableBotDispatcher : INotificationBotDispatcher
+    {
+        public Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default) =>
+            throw new HttpRequestException();
+    }
+
+    private sealed class RecordingBotDispatcher(Action? afterSend = null) : INotificationBotDispatcher
     {
         public List<(Guid UserId, string Kind, string Title, string Message)> Calls { get; } = [];
 
         public Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
         {
             Calls.Add((userId, kind, title, message));
+            afterSend?.Invoke();
             return Task.CompletedTask;
         }
     }

@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
-using Pumo.Notifications;
 using Pumo.Planning;
 using Pumo.Shared;
 
@@ -218,7 +217,7 @@ public sealed partial class PumiTelegramBotService(
     }
 
     private static bool IsPairingCommand(string text) =>
-        LinkCommandPattern().IsMatch(text.Trim()) || NormalizeSlashCommand(text.Trim().ToLowerInvariant()) is "/ngat" or "/unlink";
+        LinkCommandPattern().IsMatch(text.Trim()) || BotQuickCommands.NormalizeSlashCommand(text.Trim().ToLowerInvariant()) is "/ngat" or "/unlink";
 
     private async Task<BotReply> HandleCallbackQueryAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct)
     {
@@ -257,7 +256,7 @@ public sealed partial class PumiTelegramBotService(
     {
         var text = incoming.Text!.Trim();
         var lower = text.ToLowerInvariant();
-        var command = NormalizeSlashCommand(lower);
+        var command = BotQuickCommands.NormalizeSlashCommand(lower);
 
         var linkMatch = LinkCommandPattern().Match(text);
         if (linkMatch.Success)
@@ -297,18 +296,22 @@ public sealed partial class PumiTelegramBotService(
             return ($"Hôm nay bạn đã dùng {used}/{DraftService.DailyQuota} lượt Pumi.", null);
         }
 
-        if (command == "/sodu")
+        if (command is "/sodu" or "/ngansach")
         {
-            return ledger is null
-                ? await HandleAssistantQueryAsync(link, incoming with { Text = "Cho tôi xem nhanh số dư các ví nguồn hiện tại." }, ct)
-                : (await HandleBalanceCommandAsync(link, ct), null);
-        }
+            if (ledger is null || (command == "/ngansach" && planning is null))
+            {
+                var question = command == "/sodu"
+                    ? "Cho tôi xem nhanh số dư các ví nguồn hiện tại."
+                    : "Cho tôi xem tình hình ngân sách tháng này.";
+                return await HandleAssistantQueryAsync(link, incoming with { Text = question }, ct);
+            }
 
-        if (command == "/ngansach")
-        {
-            return planning is null || ledger is null
-                ? await HandleAssistantQueryAsync(link, incoming with { Text = "Cho tôi xem tình hình ngân sách tháng này." }, ct)
-                : (await HandleBudgetCommandAsync(link, ct), null);
+            var reply = command == "/sodu"
+                ? await BotQuickCommands.BalanceAsync(link.UserId, ledger, ct)
+                : await BotQuickCommands.BudgetAsync(link.UserId, ledger, planning!, ct);
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct, activityOnly: true);
+            return (reply, null);
         }
 
         if (link.PendingDraftId is Guid pendingDraftId)
@@ -582,134 +585,22 @@ public sealed partial class PumiTelegramBotService(
         return trimmed.Length <= 18 ? trimmed : string.Concat(trimmed.AsSpan(0, 17), "…");
     }
 
-    private Task UpdateLinkAsync(TelegramBotLink link, CancellationToken ct, bool reset = false) =>
+    private Task UpdateLinkAsync(TelegramBotLink link, CancellationToken ct, bool reset = false, bool activityOnly = false) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(link.UserId, AdvisoryLockNamespaces.Owner, token);
+            if (activityOnly)
+            {
+                // A draft may have changed while the balance or budget query was running.
+                var current = await store.FindLinkByUserAsync(link.UserId, token);
+                if (current is null || current.ConversationId != link.ConversationId)
+                    throw new PairingChangedException();
+                link.PendingDraftId = current.PendingDraftId;
+            }
             var nextConversation = reset ? Guid.NewGuid() : link.ConversationId;
             if (!await store.UpdateConversationAsync(link, nextConversation, token))
                 throw new PairingChangedException();
         }, ct: ct);
-
-    private async Task<string> HandleBalanceCommandAsync(TelegramBotLink link, CancellationToken ct)
-    {
-        var wallets = await ledger!.ListSourceWalletsAsync(link.UserId, ct);
-        var unclassified = await ledger.CountUnclassifiedEntriesAsync(link.UserId, ct);
-        link.LastInteractionAt = clock.GetUtcNow();
-        await UpdateLinkAsync(link, ct);
-
-        var active = wallets
-            .Where(w => w.ArchivedAt is null && w.DeletedAt is null)
-            .OrderByDescending(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd)
-            .ToList();
-
-        if (active.Count == 0)
-        {
-            return "Bạn chưa có ví nguồn nào đang hoạt động. Mở Pumo để tạo ví nhé.";
-        }
-
-        var total = active.Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
-        var sb = new StringBuilder();
-        sb.Append("💰 Tổng số dư ví nguồn: ").Append(FormatVnd(total));
-        foreach (var w in active.Take(10))
-        {
-            sb.Append("\n• ").Append(w.Name).Append(": ").Append(FormatVnd(w.ConfirmedBalanceVnd ?? w.BalanceVnd));
-        }
-
-        if (active.Count > 10)
-        {
-            sb.Append($"\n• … và {active.Count - 10} ví khác");
-        }
-
-        if (unclassified > 0)
-        {
-            sb.Append($"\n\n⚠️ Có {unclassified} giao dịch chờ phân loại trên Pumo.");
-        }
-
-        return sb.ToString();
-    }
-
-    private async Task<string> HandleBudgetCommandAsync(TelegramBotLink link, CancellationToken ct)
-    {
-        var overview = await planning!.GetBudgetOverviewAsync(link.UserId, ct);
-        var purposes = await ledger!.ListPurposeWalletsAsync(link.UserId, ct);
-        link.LastInteractionAt = clock.GetUtcNow();
-        await UpdateLinkAsync(link, ct);
-
-        if (overview.Budget is null)
-        {
-            return "Chưa có kỳ ngân sách đang mở. Mở Pumo → Ngân sách để bắt đầu kỳ mới nhé.";
-        }
-
-        var budgeted = overview.Budget.Lines
-            .Where(l => l.AllocatedVnd > 0)
-            .OrderByDescending(l => l.SpentVnd)
-            .ToList();
-
-        if (budgeted.Count == 0)
-        {
-            return "Kỳ hiện tại chưa có ví mục đích nào được phân bổ ngân sách.";
-        }
-
-        var purposeNames = purposes.ToDictionary(p => p.Id, p => p.Name);
-        var totalAllocated = budgeted.Sum(l => l.AllocatedVnd);
-        var totalSpent = budgeted.Sum(l => l.SpentVnd);
-        var totalRemaining = totalAllocated - totalSpent;
-        var pct = (int)Math.Round(totalSpent * 100m / totalAllocated);
-        var start = overview.Budget.StartOn.ToString("dd/MM", CultureInfo.InvariantCulture);
-        var end = overview.Budget.EndOnExclusive.AddDays(-1).ToString("dd/MM", CultureInfo.InvariantCulture);
-
-        var sb = new StringBuilder();
-        sb.Append($"📊 Ngân sách kỳ {start} – {end}");
-        sb.Append($"\nĐã chi: {FormatVnd(totalSpent)} / {FormatVnd(totalAllocated)} ({pct}%)");
-        sb.Append(totalRemaining < 0
-            ? $"\nVượt ngân sách: {FormatVnd(-totalRemaining)}"
-            : $"\nCòn lại: {FormatVnd(totalRemaining)}");
-        sb.Append('\n');
-
-        foreach (var line in budgeted.Take(10))
-        {
-            var name = purposeNames.GetValueOrDefault(line.PurposeId, "Ví mục đích");
-            if (line.RemainingVnd < 0)
-            {
-                sb.Append($"\n🚨 {name}: {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)} (vượt {FormatVnd(-line.RemainingVnd)})");
-            }
-            else if (line.SpentVnd * 100m / line.AllocatedVnd >= 80m)
-            {
-                sb.Append($"\n⚠️ {name}: {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)} (còn {FormatVnd(line.RemainingVnd)})");
-            }
-            else
-            {
-                sb.Append($"\n• {name}: {FormatVnd(line.SpentVnd)} / {FormatVnd(line.AllocatedVnd)} (còn {FormatVnd(line.RemainingVnd)})");
-            }
-        }
-
-        if (budgeted.Count > 10)
-        {
-            sb.Append($"\n• … và {budgeted.Count - 10} mục khác");
-        }
-
-        return sb.ToString();
-    }
-
-    private static string FormatVnd(long amount)
-    {
-        var formatted = amount.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.');
-        return $"{formatted} ₫";
-    }
-
-    private static string NormalizeSlashCommand(string lower)
-    {
-        if (!lower.StartsWith('/'))
-        {
-            return lower;
-        }
-
-        var spaceIndex = lower.IndexOf(' ');
-        var token = spaceIndex >= 0 ? lower[..spaceIndex] : lower;
-        var atIndex = token.IndexOf('@');
-        return atIndex >= 0 ? token[..atIndex] : token;
-    }
 
     private static Guid DeriveRequestId(string? dedupKey)
     {
@@ -730,71 +621,4 @@ public sealed partial class PumiTelegramBotService(
 
     [GeneratedRegex(@"^(?<action>ok|cancel):(?<draftId>[0-9a-fA-F-]{32,36})(?::(?<idx>\d{1,2}))?$", RegexOptions.CultureInvariant, 250)]
     private static partial Regex CallbackDataPattern();
-}
-
-/// <summary>Best-effort dispatcher pushing newly activated notifications to a user's linked Telegram Bot chat.</summary>
-public sealed class PumiTelegramNotificationDispatcher(
-    ITelegramBotStore store,
-    ITelegramBotClient? botClient = null) : INotificationTelegramDispatcher
-{
-    private const int MaxAlertLength = 3500;
-
-    /// <inheritdoc />
-    public async Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
-    {
-        if (botClient?.IsConfigured != true)
-        {
-            return;
-        }
-
-        try
-        {
-            var link = await store.FindLinkByUserAsync(userId, ct);
-            if (link is null || !link.AlertsEnabled || string.IsNullOrWhiteSpace(link.TelegramChatId))
-            {
-                return;
-            }
-
-            var text = FormatAlertMessage(kind, title, message);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
-            await botClient.SendMessageAsync(link.TelegramChatId, text, ct: timeoutCts.Token);
-        }
-        catch
-        {
-            // Proactive Telegram alerts are best-effort and must never break notification publishing.
-        }
-    }
-
-    /// <summary>Formats a plain-text Vietnamese Telegram alert message capped safely under Telegram's limit.</summary>
-    public static string FormatAlertMessage(string kind, string title, string message)
-    {
-        var emoji = kind switch
-        {
-            NotificationKinds.BudgetExceeded
-                or NotificationKinds.Overdue
-                or NotificationKinds.FundsShortfall
-                or NotificationKinds.AllocationShortfall
-                or NotificationKinds.SyncError => "🚨",
-            NotificationKinds.BudgetNear
-                or NotificationKinds.ForecastOverspend
-                or NotificationKinds.RunwayLow => "⚠️",
-            NotificationKinds.Upcoming
-                or NotificationKinds.Due => "📅",
-            NotificationKinds.Unclassified => "🏦",
-            NotificationKinds.PasswordChanged
-                or NotificationKinds.NewDevice => "🔐",
-            _ => "🔔"
-        };
-
-        var cleanTitle = (title ?? "").Trim();
-        var cleanMessage = (message ?? "").Trim();
-        var combined = string.IsNullOrEmpty(cleanMessage)
-            ? $"{emoji} {cleanTitle}"
-            : $"{emoji} {cleanTitle}\n\n{cleanMessage}";
-
-        return combined.Length <= MaxAlertLength
-            ? combined
-            : string.Concat(combined.AsSpan(0, MaxAlertLength - 1), "…");
-    }
 }

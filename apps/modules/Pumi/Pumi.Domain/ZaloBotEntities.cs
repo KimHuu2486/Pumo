@@ -15,6 +15,7 @@ public sealed class ZaloBotLink
     public Guid? PendingDraftId { get; set; }
     public DateTimeOffset LinkedAt { get; set; }
     public DateTimeOffset? LastInteractionAt { get; set; }
+    public bool AlertsEnabled { get; set; }
 }
 
 /// <summary>Single-use hashed pairing code generated on Pumo Web and redeemed in Zalo Bot chat.</summary>

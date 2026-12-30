@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
+using Pumo.Ledger;
+using Pumo.Planning;
 using Pumo.Shared;
 
 namespace Pumo.Pumi;
@@ -60,13 +62,15 @@ public sealed partial class PumiZaloBotService(
     DraftWorkflow draftWorkflow,
     DraftService drafts,
     TimeProvider clock,
+    ILedgerQueryFacade ledger,
+    IPlanningQueryFacade planning,
     IZaloBotClient? botClient = null)
 {
     private const string UnlinkedGuidance =
         "Bạn chưa kết nối tài khoản Pumo.\nMở Pumo → Cài đặt → Trợ lý Pumi trên Zalo → Tạo mã kết nối, rồi gửi /ketnoi <MÃ> vào đây.";
 
     private const string LinkedHelp =
-        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Ăn sáng 30k\n• Đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Zalo";
+        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Ăn sáng 30k\n• Đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /sodu — xem số dư các ví nguồn\n• /ngansach — xem ngân sách kỳ hiện tại\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Zalo";
 
     /// <summary>Returns the authenticated user's Zalo Pumi Bot pairing status.</summary>
     public async Task<ZaloBotStatusResponse> GetStatusAsync(Guid userId, CancellationToken ct = default)
@@ -85,7 +89,38 @@ public sealed partial class PumiZaloBotService(
                 botClient.BotUsername,
                 link.DisplayName,
                 link.LinkedAt,
-                link.LastInteractionAt);
+                link.LastInteractionAt,
+                link.AlertsEnabled);
+    }
+
+    /// <summary>Updates whether proactive Pumo alerts are delivered to the user's linked Zalo chat.</summary>
+    public async Task<ZaloBotStatusResponse> SetAlertsEnabledAsync(Guid userId, bool enabled, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true)
+        {
+            throw new ZaloBotUnavailableException();
+        }
+
+        ZaloBotLink? updated = null;
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var link = await store.FindLinkByUserAsync(userId, token)
+                ?? throw new KeyNotFoundException("Bạn chưa kết nối tài khoản Zalo.");
+            link.AlertsEnabled = enabled;
+            await store.UpsertLinkAsync(link, token);
+            await store.SaveChangesAsync(token);
+            updated = link;
+        }, ct: ct);
+
+        return new ZaloBotStatusResponse(
+            true,
+            true,
+            botClient.BotUsername,
+            updated!.DisplayName,
+            updated.LinkedAt,
+            updated.LastInteractionAt,
+            updated.AlertsEnabled);
     }
 
     /// <summary>Generates a single-use 10-minute pairing code for the authenticated user.</summary>
@@ -205,6 +240,17 @@ public sealed partial class PumiZaloBotService(
         {
             var used = await drafts.CountTodayAsync(link.UserId, ct);
             return $"Hôm nay bạn đã dùng {used}/{DraftService.DailyQuota} lượt Pumi.";
+        }
+
+        var command = BotQuickCommands.NormalizeSlashCommand(lower);
+        if (command is "/sodu" or "/ngansach")
+        {
+            var reply = command == "/sodu"
+                ? await BotQuickCommands.BalanceAsync(link.UserId, ledger, ct)
+                : await BotQuickCommands.BudgetAsync(link.UserId, ledger, planning, ct);
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct, activityOnly: true);
+            return ZaloBotReplyFormatter.Truncate(reply);
         }
 
         if (link.PendingDraftId is Guid pendingDraftId)
@@ -422,10 +468,18 @@ public sealed partial class PumiZaloBotService(
         return ZaloBotReplyFormatter.FormatAssistantReply(response);
     }
 
-    private Task UpdateLinkAsync(ZaloBotLink link, CancellationToken ct, bool reset = false) =>
+    private Task UpdateLinkAsync(ZaloBotLink link, CancellationToken ct, bool reset = false, bool activityOnly = false) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(link.UserId, AdvisoryLockNamespaces.Owner, token);
+            if (activityOnly)
+            {
+                // A draft may have changed while the balance or budget query was running.
+                var current = await store.FindLinkByUserAsync(link.UserId, token);
+                if (current is null || current.ConversationId != link.ConversationId)
+                    throw new PairingChangedException();
+                link.PendingDraftId = current.PendingDraftId;
+            }
             var nextConversation = reset ? Guid.NewGuid() : link.ConversationId;
             if (!await store.UpdateConversationAsync(link, nextConversation, token))
                 throw new PairingChangedException();
@@ -452,7 +506,7 @@ public sealed partial class PumiZaloBotService(
 /// <summary>Formats Pumi drafts and assistant responses into concise Vietnamese plain text for Zalo chat.</summary>
 public static class ZaloBotReplyFormatter
 {
-    private const int MaxLength = 1800;
+    internal const int MaxLength = 1800;
     private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     /// <summary>Formats an integer VND amount using Vietnamese thousand separators.</summary>
@@ -565,6 +619,11 @@ public static class ZaloBotReplyFormatter
         return Truncate($"✅ Đã lưu giao dịch: {kind} {amount}{wallet}{note}");
     }
 
-    private static string Truncate(string text) =>
-        text.Length <= MaxLength ? text : string.Concat(text.AsSpan(0, MaxLength - 1), "…");
+    internal static string Truncate(string text)
+    {
+        if (text.Length <= MaxLength) return text;
+        var end = MaxLength - 1;
+        if (char.IsHighSurrogate(text[end - 1])) end--;
+        return string.Concat(text.AsSpan(0, end), "…");
+    }
 }

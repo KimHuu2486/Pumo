@@ -16,6 +16,10 @@ const mockFetchStatus = vi.hoisted(
 const mockCreateCode = vi.hoisted(
   /** Creates link-code endpoint mock. @returns Spy function. */ () => vi.fn(),
 );
+const mockUpdateAlerts = vi.hoisted(
+  /** Creates the Zalo alert preference spy. @returns Mock function. */ () =>
+    vi.fn(),
+);
 const mockUnlink = vi.hoisted(
   /** Creates unlink endpoint mock. @returns Spy function. */ () => vi.fn(),
 );
@@ -35,6 +39,7 @@ vi.mock(
     fetchPumiZaloBotStatus: mockFetchStatus,
     createPumiZaloBotLinkCode: mockCreateCode,
     unlinkPumiZaloBot: mockUnlink,
+    updatePumiZaloBotAlerts: mockUpdateAlerts,
   }),
 );
 
@@ -143,6 +148,61 @@ describe(
     );
 
     it(
+      'requires consent and preserves the last saved choice on API failure',
+      /** Checks opt-in, failed opt-out and a successful retry. @returns Completion. */ async () => {
+        const linked = { enabled: true, linked: true };
+        mockFetchStatus.mockResolvedValue(linked);
+        mockUpdateAlerts
+          .mockResolvedValueOnce({ ...linked, alertsEnabled: true })
+          .mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValueOnce({ ...linked, alertsEnabled: false });
+        const { container, root } = await mountCard();
+        const box = container.querySelector(
+          'input[type="checkbox"]',
+        ) as HTMLInputElement;
+        expect(box.checked).toBe(false);
+        /** Changes the controlled checkbox and flushes the API response. @returns Completion. */
+        async function toggle() {
+          await act(
+            /** Clicks the checkbox. @returns Completion. */ async () => {
+              box.click();
+              await Promise.resolve();
+            },
+          );
+        }
+        await toggle();
+        expect(mockUpdateAlerts).toHaveBeenCalledWith('tok-123', true);
+        expect(box.checked).toBe(true);
+        await toggle();
+        expect(box.checked).toBe(true);
+        expect(container.querySelector('[role="alert"]')).toBeTruthy();
+        await toggle();
+        expect(mockUpdateAlerts).toHaveBeenLastCalledWith('tok-123', false);
+        expect(box.checked).toBe(false);
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+        root.unmount();
+      },
+    );
+
+    it(
+      'keeps sandbox consent local to the account',
+      /** Checks sandbox persistence without contacting the provider. @returns Completion. */ async () => {
+        mockApiMode.value = false;
+        const key = 'pumo.sandbox.zalo-bot.v1.acc-1';
+        localStorage.setItem(key, JSON.stringify({ linked: true }));
+        const { container, root } = await mountCard();
+        await act(
+          /** Enables preview alerts. @returns Nothing. */ () => {
+            container.querySelector('input')?.click();
+          },
+        );
+        expect(JSON.parse(localStorage.getItem(key)!).alertsEnabled).toBe(true);
+        expect(mockUpdateAlerts).not.toHaveBeenCalled();
+        root.unmount();
+      },
+    );
+
+    it(
       'shows linked status and calls unlink endpoint',
       /** Asserts unlinking updates UI back to unlinked state. @returns Completion. */ async () => {
         mockFetchStatus.mockResolvedValue({
@@ -155,6 +215,8 @@ describe(
 
         const { container, root } = await mountCard();
         expect(container.textContent).toContain('Đã kết nối');
+        expect(container.textContent).toContain('/sodu');
+        expect(container.textContent).toContain('/ngansach');
         const unlinkButton = Array.from(
           container.querySelectorAll('button'),
         ).find(
@@ -174,6 +236,7 @@ describe(
 
         expect(mockUnlink).toHaveBeenCalledWith('tok-123');
         expect(container.textContent).toContain('Tạo mã kết nối');
+        expect(container.querySelector('input[type=checkbox]')).toBeNull();
         root.unmount();
       },
     );
