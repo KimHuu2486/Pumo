@@ -360,5 +360,10 @@
     "text": "Tháng này có mục chi tiêu nào tăng bất thường so với tháng trước không?",
     "tools": ["get_spending_anomalies"],
     "contains": ["₫"]
+  },
+  {
+    "text": "Mở danh sách giao dịch chưa phân loại để tôi xử lý ngay",
+    "tools": ["open_pending_classification"],
+    "contains": ["chưa phân loại|phân loại"]
   }
 ]
