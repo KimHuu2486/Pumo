@@ -56,6 +56,9 @@ describe(
     it(
       'resumes mobile linking only from the initiating session',
       /** A different tab cannot provide a localStorage fallback for mobile. @returns Nothing. */ () => {
+        vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+          'iPhone Mobile Safari',
+        );
         const intent = { mode: 'link' as const, accountId: 'owner' };
         const flow = crypto.randomUUID();
         const ts = Date.now();
@@ -68,7 +71,7 @@ describe(
         });
         window.sessionStorage.setItem(
           TELEGRAM_OAUTH_PENDING_KEY,
-          JSON.stringify({ ...intent, flow, ts, sameTab: true }),
+          JSON.stringify({ ...intent, flow, ts }),
         );
         window.localStorage.setItem(key, payload);
         expect(consumePendingTelegramOAuthResult(intent)).toBeNull();

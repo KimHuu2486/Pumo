@@ -85,7 +85,6 @@ type TelegramIntent = { mode: 'login' } | { mode: 'link'; accountId: string };
 type PendingTelegram = TelegramIntent & {
   flow: string;
   ts: number;
-  sameTab?: boolean;
 };
 
 /** Reads the active intent for this tab. @returns A live callback binding, if any. */
@@ -124,7 +123,7 @@ export function consumePendingTelegramOAuthResult(
     return null;
   const key = TELEGRAM_OAUTH_STORAGE_KEY + ':' + pending.flow;
   try {
-    const storage = pending.sameTab
+    const storage = shouldUseSameTabTelegramOAuth()
       ? window.sessionStorage
       : window.localStorage;
     const raw = storage.getItem(key);
@@ -176,7 +175,7 @@ export function launchTelegramOAuthPopup(
   try {
     window.sessionStorage.setItem(
       TELEGRAM_OAUTH_PENDING_KEY,
-      JSON.stringify({ ...intent, flow, sameTab, ts: Date.now() }),
+      JSON.stringify({ ...intent, flow, ts: Date.now() }),
     );
   } catch {
     return Promise.reject(
@@ -188,7 +187,11 @@ export function launchTelegramOAuthPopup(
   const height = 470;
   const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
   const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
-  const returnToUrl = getTelegramReturnToUrl() + '?flow=' + flow;
+  const returnToUrl =
+    getTelegramReturnToUrl() +
+    '?flow=' +
+    flow +
+    (sameTab ? '&handoff=redirect' : '');
   const authorizeUrl =
     `${TELEGRAM_OAUTH_ORIGIN}/auth` +
     `?bot_id=${encodeURIComponent(cleanBotId)}` +

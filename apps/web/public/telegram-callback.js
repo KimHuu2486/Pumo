@@ -2,7 +2,8 @@
 (
   /** Parses Telegram tgAuthResult from hash or query and hands it off via postMessage, BroadcastChannel and localStorage. @returns No value. */
   function completeTelegramCallback() {
-    var flow = new URLSearchParams(window.location.search).get('flow');
+    var params = new URLSearchParams(window.location.search);
+    var flow = params.get('flow');
 
     var storageKey = 'pumo:telegram-oauth-result:' + flow;
     var pendingKey = 'pumo:telegram-oauth-pending';
@@ -113,7 +114,11 @@
       ts: Date.now(),
     };
 
-    if (pending && pending.sameTab) {
+    if (params.get('handoff') === 'redirect') {
+      if (!pending) {
+        showSessionError();
+        return;
+      }
       try {
         window.sessionStorage.setItem(storageKey, JSON.stringify(payload));
         window.location.replace(targetUrl);
