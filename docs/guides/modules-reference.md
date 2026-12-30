@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](../../en/docs/guides/modules-reference.md)
+
 # Tham chiếu chi tiết từng module trong Pumo
 
 Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module, tác vụ nền và nhóm endpoint của toàn bộ **6 module Backend `.NET 10`** cùng **2 ứng dụng (`apps/web`, `apps/pumi-agent`)**. Mọi ranh giới phụ thuộc giữa các module được kiểm chứng tự động bởi `ArchitectureFitnessTests`.
@@ -50,7 +52,7 @@ Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module
 
 ## Pumi (`pumi` schema — Epic 5)
 
-- **Trách nhiệm:** Trợ lý tài chính hỗ trợ nhận diện văn bản/hóa đơn OCR thành bản nháp (hạn mức 15 lượt/ngày, idempotent theo `requestId`), vòng lặp Agentic 15 công cụ đọc (`PumiAgentLoop`, `PumiToolbox`), kiểm duyệt con số (`PumiFactSheet`), dự báo chi tiêu, đề xuất kế hoạch ngân sách, biểu đồ và chuỗi ghi chép (streak).
+- **Trách nhiệm:** Trợ lý tài chính hỗ trợ nhận diện văn bản/hóa đơn OCR thành bản nháp (hạn mức 15 lượt/ngày, idempotent theo `requestId`), vòng lặp Agentic 16 công cụ trong danh mục (`PumiAgentLoop`, `PumiToolbox`), kiểm duyệt con số (`PumiFactSheet`), dự báo chi tiêu, đề xuất kế hoạch ngân sách, biểu đồ và chuỗi ghi chép (streak).
 - **Thực thể chính:** `drafts` (không lưu byte ảnh hóa đơn, chỉ lưu SHA-256), `interactions` (có `ConversationId`), `preferences` (xưng hô, độ dài, emoji, giọng nhắc nhở).
 - **Contracts:** Tham chiếu chỉ `Contracts` của `Ledger`, `Planning`, `Recurring`, `Notifications`; gọi dịch vụ Python qua hợp đồng nội bộ v1 (`PythonAgentClient`).
 - **Tác vụ nền:** `PumiForecastWorker` (tạo thông báo dự báo khi bật `Pumi__ForecastNotices`).

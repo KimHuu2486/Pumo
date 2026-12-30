@@ -1,4 +1,23 @@
+**Tiếng Việt** · [English](../en/docs/README.md)
+
 # Tài liệu Pumo
+
+[Thử API trong Lab](guides/lab.md) · [Hợp đồng HTTP](guides/api-contract-guide.md) · [Phạm vi kiểm tra tài liệu](audit.md)
+
+## Từ yêu cầu đến minh chứng
+
+```mermaid
+flowchart LR
+  A["Đề xuất"] --> B["Yêu cầu FR và NFR"]
+  B --> C["Use case"] --> D["Thiết kế"]
+  D --> E["Test case"] --> F["Minh chứng"]
+  B -.-> G["Ma trận truy vết"]
+  F -.-> G
+```
+
+Để tra một tính năng, mở [ma trận truy vết](traceability/requirements-traceability-matrix.md), tìm mã FR và đi theo các liên kết đến use case, thiết kế và test case. Các số liệu có ngày trong báo cáo và AI log phản ánh thời điểm thực hiện.
+
+## Tài liệu theo nhóm
 
 - [Project Proposal](template0-proposal/README.md).
 - [Requirements Analysis](template1-analysis/README.md).

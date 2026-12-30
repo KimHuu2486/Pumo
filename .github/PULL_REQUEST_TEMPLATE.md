@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](../en/.github/PULL_REQUEST_TEMPLATE.md)
+
 ## Thay đổi và lý do
 
 <!-- Mô tả phạm vi và hành vi hoặc tài liệu thay đổi. -->

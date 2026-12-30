@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](../../en/docs/guides/pumi-agent-guide.md)
+
 # Hướng dẫn kiến trúc và vận hành Pumi Agent
 
 Tài liệu này mô tả đầy đủ kiến trúc, tập công cụ, cơ chế kiểm duyệt chống bịa số, bộ nhớ hội thoại, ngân sách thời gian và cờ cấu hình của **Pumi Agent** trên nhánh `main`.
@@ -12,7 +14,7 @@ flowchart LR
     API --> Loop["PumiAgentLoop (TurnLimit 8.5s)"]
     Loop -->|"POST /internal/v1/agent/step"| Agent["apps/pumi-agent (FastAPI + LangGraph)"]
     Agent -->|"generateContent"| Gemini["Google Gemini API"]
-    Loop --> Toolbox["PumiToolbox (15 tools allowlist)"]
+    Loop --> Toolbox["PumiToolbox (16 tool definitions)"]
     Toolbox --> Ledger["ILedgerQueryFacade"]
     Toolbox --> Planning["IPlanningQueryFacade"]
     Toolbox --> Recurring["IRecurringQueryFacade"]
@@ -22,27 +24,30 @@ flowchart LR
 
 Khi `Pumi__Agent__Loop` tắt hoặc vòng lặp hết thời gian chờ, hệ thống chuyển sang luồng phân loại ý định dự phòng (`PumiIntentClassifier` + `SanitizeClarifyReason`) mà không làm mất an toàn số liệu.
 
-## Danh sách 15 công cụ allowlist (`PumiToolbox`)
+## Danh sách 16 công cụ allowlist (`PumiToolbox`)
+
+`Definitions` trong [PumiToolbox.cs](../../apps/modules/Pumi/Pumi.Application/PumiToolbox.cs) khai báo 16 công cụ. `Available` loại bỏ `plan_spending`, `get_streak` và `get_forecast` khi tắt tính năng tương ứng, cùng `get_upcoming_recurring` nếu thiếu dịch vụ Recurring.
 
 Không công cụ nào nhận `user_id`/`owner_id` từ mô hình; danh tính chủ sở hữu luôn lấy từ `PumiToolScope` của phiên đã xác thực.
 
-| Tên công cụ                | Tham số chính                                                                                      | Nguồn dữ liệu                           | Điều kiện bật                      |
-| -------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------- |
-| `get_balances`             | `source_wallet?`                                                                                   | `ILedgerQueryFacade`                    | Luôn bật                           |
-| `get_cashflow`             | `from`, `to`, `source_wallet?`, `purpose?`                                                         | `ILedgerQueryFacade`                    | Luôn bật                           |
-| `compare_periods`          | `first_from`, `first_to`, `second_from`, `second_to`, `source_wallet?`, `purpose?`                 | `ILedgerQueryFacade`                    | Luôn bật                           |
-| `get_budget_status`        | `purpose?`                                                                                         | `IPlanningQueryFacade`                  | Luôn bật                           |
-| `get_forecast`             | `purpose?`                                                                                         | `PumiForecastReader`                    | `Pumi__Forecast=true`              |
-| `suggest_budget`           | `purpose` (bắt buộc)                                                                               | `IPlanningQueryFacade`                  | Luôn bật                           |
-| `get_goals`                | `goal?`                                                                                            | `IPlanningQueryFacade`                  | Luôn bật                           |
-| `query_transactions`       | `metric`, `group_by`, `from`, `to`, `direction?`, `order?`, `source_wallet?`, `purpose?`           | `ILedgerQueryFacade` (tổng hợp ngày)    | Luôn bật                           |
-| `search_transactions`      | `from`, `to`, `keyword?`, `direction?`, `min_amount?`, `max_amount?`, `unclassified_only?`, ví/mục | `ILedgerQueryFacade.SearchEntriesAsync` | Luôn bật                           |
-| `get_upcoming_recurring`   | `days?` (`1..90`, mặc định `30`)                                                                   | `IRecurringQueryFacade`                 | Khi inject `IRecurringQueryFacade` |
-| `check_affordability`      | `amount` (bắt buộc), `source_wallet?`, `purpose?`                                                  | `Ledger` + `Planning` + `Recurring`     | Luôn bật                           |
-| `get_spending_anomalies`   | `purpose?`                                                                                         | `ILedgerQueryFacade` (so 3 tháng trước) | Luôn bật                           |
-| `plan_spending`            | `period`, `total?`, `amounts?`, `amount_unit?`, `based_on?`                                        | `PumiBudgetPlanner`                     | `Pumi__Planning=true`              |
-| `get_streak`               | _(không có)_                                                                                       | `PumiStreakService`                     | `Pumi__Streak=true`                |
-| `create_transaction_draft` | _(không có — bàn giao sang luồng nháp)_                                                            | `PumiTransactionDraftHandler`           | Luôn bật                           |
+| Tên công cụ                   | Tham số chính                                                                                      | Nguồn dữ liệu                                                                               | Điều kiện bật                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `get_balances`                | `source_wallet?`                                                                                   | `ILedgerQueryFacade`                                                                        | Luôn bật                           |
+| `get_cashflow`                | `from`, `to`, `source_wallet?`, `purpose?`                                                         | `ILedgerQueryFacade`                                                                        | Luôn bật                           |
+| `compare_periods`             | `first_from`, `first_to`, `second_from`, `second_to`, `source_wallet?`, `purpose?`                 | `ILedgerQueryFacade`                                                                        | Luôn bật                           |
+| `get_budget_status`           | `purpose?`                                                                                         | `IPlanningQueryFacade`                                                                      | Luôn bật                           |
+| `get_forecast`                | `purpose?`                                                                                         | `PumiForecastReader`                                                                        | `Pumi__Forecast=true`              |
+| `suggest_budget`              | `purpose` (bắt buộc)                                                                               | `IPlanningQueryFacade`                                                                      | Luôn bật                           |
+| `get_goals`                   | `goal?`                                                                                            | `IPlanningQueryFacade`                                                                      | Luôn bật                           |
+| `query_transactions`          | `metric`, `group_by`, `from`, `to`, `direction?`, `order?`, `source_wallet?`, `purpose?`           | `ILedgerQueryFacade` (tổng hợp ngày)                                                        | Luôn bật                           |
+| `search_transactions`         | `from`, `to`, `keyword?`, `direction?`, `min_amount?`, `max_amount?`, `unclassified_only?`, ví/mục | `ILedgerQueryFacade.SearchEntriesAsync`                                                     | Luôn bật                           |
+| `get_upcoming_recurring`      | `days?` (`1..90`, mặc định `30`)                                                                   | `IRecurringQueryFacade`                                                                     | Khi inject `IRecurringQueryFacade` |
+| `check_affordability`         | `amount` (bắt buộc), `source_wallet?`, `purpose?`                                                  | `Ledger` + `Planning` + `Recurring`                                                         | Luôn bật                           |
+| `get_spending_anomalies`      | `purpose?`                                                                                         | `ILedgerQueryFacade` (so 3 tháng trước)                                                     | Luôn bật                           |
+| `plan_spending`               | `period`, `total?`, `amounts?`, `amount_unit?`, `based_on?`                                        | `PumiBudgetPlanner`                                                                         | `Pumi__Planning=true`              |
+| `get_streak`                  | _(không có)_                                                                                       | `PumiStreakService`                                                                         | `Pumi__Streak=true`                |
+| `open_pending_classification` | `keyword?`                                                                                         | `OpenPendingClassificationAsync` mở hàng chờ theo từ khóa để người dùng tự kiểm tra và lưu. | Luôn bật                           |
+| `create_transaction_draft`    | _(không có — bàn giao sang luồng nháp)_                                                            | `PumiTransactionDraftHandler`                                                               | Luôn bật                           |
 
 ## Cơ chế chống bịa số và an toàn đầu vào
 

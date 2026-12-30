@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](../../en/tests/pumi-eval/README.md)
+
 # So sánh adapter Gemini của Pumi
 
 Chạy từ gốc repo, dùng .NET 10 và Python 3.12. Runner tự mở Agent trên loopback bằng token ngẫu nhiên. Không kết nối database hoặc tạo giao dịch.

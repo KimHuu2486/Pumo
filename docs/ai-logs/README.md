@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](../../en/docs/ai-logs/README.md)
+
 # AI Usage
 
 Mỗi thành viên ghi trung thực tương tác theo đợt tại `templateN/<studentId>/AIlog.md`, dùng [bảng sáu cột cho Template 0–2](templates/AIlog-template0.template.md) (điền đúng đợt nộp) hoặc [mẫu chung cho Template 3](templates/AIlog.template.md). Bản ghi trống không có nghĩa là không sử dụng AI. Không tự ký tuyên bố không dùng AI khi chưa xác minh.

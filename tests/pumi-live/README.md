@@ -1,3 +1,5 @@
+**Tiếng Việt** · [English](../../en/tests/pumi-live/README.md)
+
 # Kiểm thử xuyên suốt Pumi
 
 Bộ [Playwright](../../playwright.pumi-live.config.ts) chạy React qua Vite ở chế độ API. [Host .NET](LiveHost.cs) chạy Kestrel, tạo database riêng bằng fixture PostgreSQL của repo và đăng ký tài khoản thử qua Identity. [Agent](agent.py) chạy FastAPI và LangGraph thật. Hai adapter chỉ thay transport gọi Gemini bằng phản hồi cố định trong tiến trình kiểm thử. Không cần khóa Gemini.

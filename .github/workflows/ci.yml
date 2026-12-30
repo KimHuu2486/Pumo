@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       full_e2e:
-        description: 'Run full 154-test desktop+mobile Playwright matrix'
+        description: 'Run the full desktop and mobile Playwright matrix'
         required: false
         type: boolean
         default: true
