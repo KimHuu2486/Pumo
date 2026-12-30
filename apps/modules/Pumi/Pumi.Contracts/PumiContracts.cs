@@ -187,7 +187,11 @@ public sealed record ZaloBotStatusResponse(
     string? BotUsername = null,
     string? DisplayName = null,
     DateTimeOffset? LinkedAt = null,
-    DateTimeOffset? LastInteractionAt = null);
+    DateTimeOffset? LastInteractionAt = null,
+    bool AlertsEnabled = false);
+
+/// <summary>Opt in or out of proactive alerts on the linked Zalo chat.</summary>
+public sealed record UpdateZaloBotAlertsRequest(bool Enabled);
 
 /// <summary>Short-lived pairing code used to link a private Zalo chat with the authenticated Pumo account.</summary>
 public sealed record ZaloBotLinkCodeResponse(

@@ -85,6 +85,7 @@ export interface ApiPumiZaloBotStatusDto {
   displayName?: string | null;
   linkedAt?: string | null;
   lastInteractionAt?: string | null;
+  alertsEnabled?: boolean;
 }
 
 export interface ApiPumiZaloBotLinkCodeDto {
@@ -120,6 +121,18 @@ export function createPumiZaloBotLinkCode(
  */
 export function unlinkPumiZaloBot(token: string): Promise<void> {
   return api(`${PUMI_BASE}/zalo-bot/link`, token, 'DELETE');
+}
+
+/** Changes proactive alerts for the signed-in user's private Zalo chat.
+ * @param token Authenticated session token.
+ * @param enabled Whether to forward new notifications.
+ * @returns Updated Zalo link status.
+ */
+export function updatePumiZaloBotAlerts(
+  token: string,
+  enabled: boolean,
+): Promise<ApiPumiZaloBotStatusDto> {
+  return api(`${PUMI_BASE}/zalo-bot/alerts`, token, 'PUT', { enabled });
 }
 
 export interface ApiPumiTelegramBotStatusDto {
