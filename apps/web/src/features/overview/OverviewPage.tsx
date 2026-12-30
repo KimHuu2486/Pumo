@@ -42,7 +42,7 @@ import type {
   FinancialSnapshot as PrototypeState,
 } from '../../app/models/index';
 import { shouldPlayIntro } from '../../app/platform/intro-once';
-import { setThemePreference } from '../../app/platform/ui-preferences';
+import { useUiPreferences } from '../../app/platform/ui-preferences';
 import pumi from '../../assets/pumi-card.png';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon, Unavailable } from '../../components/Button';
@@ -326,10 +326,13 @@ export function OverviewPage({
       : [];
 
   const activeTheme = useActiveTheme();
-  const dark = activeTheme === 'dark';
-  const themeLabel = dark
-    ? 'Chuyển sang giao diện sáng'
-    : 'Chuyển sang giao diện tối';
+  const { resolvedTheme, setTheme } = useUiPreferences();
+  const nextTheme = ({ light: 'warm', warm: 'dark', dark: 'light' } as const)[
+    resolvedTheme
+  ];
+  const themeLabel =
+    'Chuyển sang giao diện ' +
+    { warm: 'giấy ấm', dark: 'tối', light: 'sáng' }[nextTheme];
 
   const activeBudgets = state.purposes.filter(
     /** Keep active expense purpose wallets for the budget summary panel. @param purpose Purpose wallet. @returns True when active expense purpose. */ (
@@ -436,11 +439,19 @@ export function OverviewPage({
               aria-label={themeLabel}
               title={themeLabel}
               onClick={
-                /** Apply the opposite theme through the shared device preferences. @returns Nothing. */ () =>
-                  setThemePreference(dark ? 'light' : 'dark')
+                /** Cycle palettes via shared preferences. @returns Nothing. */ () =>
+                  setTheme(nextTheme)
               }
             >
-              <Icon name={dark ? 'sun' : 'moon'} />
+              <Icon
+                name={
+                  nextTheme === 'warm'
+                    ? 'book'
+                    : nextTheme === 'dark'
+                      ? 'moon'
+                      : 'sun'
+                }
+              />
             </button>
           </>
         }

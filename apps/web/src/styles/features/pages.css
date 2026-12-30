@@ -45,14 +45,14 @@
   margin: 6px 0 0;
   font-size: 13px;
   line-height: 18px;
-  color: var(--ink-3);
+  color: var(--muted);
   gap: 4px 0;
 }
 
 .ledger-meta > span + span::before {
   content: '·';
   margin-inline: 8px;
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .ledger-row .ledger-amount {
@@ -463,7 +463,7 @@ div.empty-notice p {
   display: none;
 }
 .allocation-record summary > .icon {
-  color: var(--ink-3);
+  color: var(--muted);
   transition: transform 180ms var(--ease-out);
 }
 .allocation-record[open] summary > .icon {
@@ -495,7 +495,7 @@ div.empty-notice p {
   font-size: 14px;
 }
 .record-details dt {
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 13px;
 }
 .record-details dd {
@@ -789,7 +789,7 @@ div.empty-notice p {
 }
 .notice-new {
   background: var(--brand);
-  color: white;
+  color: var(--on-primary);
   border-radius: 6px;
   font-size: 11px;
   line-height: 18px;
@@ -801,10 +801,10 @@ div.empty-notice p {
   font-weight: 500;
 }
 .notice-page .notification-row:not(.is-unread) .notice-copy p {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 .notice-page .notification-row:not(.is-unread) .ledger-icon {
-  color: var(--ink-3);
+  color: var(--muted);
   background: var(--surface-2);
 }
 .notice-page .notice-date {

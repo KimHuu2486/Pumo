@@ -60,9 +60,11 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     const theme = card.getByRole('radiogroup', { name: 'Giao diện' });
     await theme.getByText('Tối').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await theme.getByText('Giấy ấm').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'warm');
     await theme.getByText('Sáng').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await theme.getByText('Hệ thống').click();
+    await theme.getByText('Theo hệ thống').click();
     await expect(card.getByRole('checkbox')).toHaveCount(13);
     const due = card.getByRole('checkbox', { name: 'Lịch đến hạn hôm nay' });
     await due.check();
@@ -71,7 +73,9 @@ test.describe('Floating Pumi launcher', /** Groups floating Pumi launcher E2E sc
     await expect(motion).toHaveAttribute('aria-checked', 'true');
     await page.reload();
     await expect(motion).toHaveAttribute('aria-checked', 'true');
-    await expect(theme.getByRole('radio', { name: 'Hệ thống' })).toBeChecked();
+    await expect(
+      theme.getByRole('radio', { name: 'Theo hệ thống' }),
+    ).toBeChecked();
     await expect(due).toBeChecked();
     await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(1);
     if (page.viewportSize()!.width <= 900) {

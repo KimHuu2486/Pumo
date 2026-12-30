@@ -77,7 +77,7 @@
 .cur {
   font-size: 0.58em;
   font-weight: 500;
-  color: var(--ink-3);
+  color: var(--muted);
   opacity: 0.85;
   margin-left: 2px;
 }
@@ -496,7 +496,7 @@
 }
 
 .overview-budget-note {
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -514,7 +514,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px 0 6px;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
@@ -605,7 +605,7 @@
 
 .overview-tx-meta small {
   display: block;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   overflow: hidden;
@@ -669,7 +669,7 @@
 .overview-todo-list small {
   grid-column: 2;
   overflow-wrap: anywhere;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -751,7 +751,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--paper);
-  color: var(--ink-3);
+  color: var(--muted);
   text-align: left;
   cursor: pointer;
   transition:
@@ -948,7 +948,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--muted);
   display: inline-grid;
   place-items: center;
   cursor: grab;
@@ -1087,7 +1087,7 @@
 .alloc-metric-fieldset legend {
   font-size: 12px;
   font-weight: 600;
-  color: var(--ink-3);
+  color: var(--muted);
   padding: 0;
   margin-bottom: 4px;
 }

@@ -1,0 +1,1461 @@
+{
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/api/v1/ledger/source-wallets",
+      "title": "Danh sách ví nguồn",
+      "description": "Xem các nguồn tiền, số dư và trạng thái liên kết của từng ví.",
+      "output": "WalletSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/source-wallets",
+      "title": "Tạo ví nguồn",
+      "description": "Mở ví thủ công với tên, loại ví và số dư ban đầu theo VND.",
+      "input": "CreateSourceWalletRequest",
+      "output": "WalletSummary",
+      "status": 201
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ledger/source-wallets/{id}",
+      "title": "Sửa ví nguồn",
+      "description": "Đổi thuộc tính hiển thị hoặc xác nhận số dư cho ví liên kết cần đối soát.",
+      "input": "UpdateWalletRequest",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/source-wallets/{id}/archive",
+      "title": "Lưu trữ ví nguồn",
+      "description": "Ngừng dùng ví cho các giao dịch mới và giữ lịch sử đã ghi.",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/source-wallets/{id}/restore",
+      "title": "Khôi phục ví nguồn",
+      "description": "Kích hoạt lại ví đã lưu trữ và đồng bộ nếu ví có liên kết.",
+      "input": "RestoreRequest",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/source-wallets/{id}/unlink",
+      "title": "Gỡ liên kết ví",
+      "description": "Xác nhận tài khoản và số dư trước khi chuyển ví về chế độ thủ công.",
+      "input": "UnlinkRequest",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ledger/purpose-wallets",
+      "title": "Danh sách ví mục đích",
+      "description": "Đọc các mục đích dùng để phân loại và lập ngân sách.",
+      "output": "PurposeSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/purpose-wallets",
+      "title": "Tạo ví mục đích",
+      "description": "Tạo một mục đích chi với tên, màu sắc và biểu tượng.",
+      "input": "CreatePurposeWalletRequest",
+      "output": "PurposeSummary",
+      "status": 201
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ledger/purpose-wallets/{id}",
+      "title": "Sửa ví mục đích",
+      "description": "Cập nhật tên, trạng thái, màu hoặc biểu tượng của mục đích.",
+      "input": "UpdateWalletRequest",
+      "output": "PurposeSummary"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ledger/purpose-wallets/{id}/status",
+      "title": "Bật hoặc tắt mục đích",
+      "description": "Đổi trạng thái sử dụng của ví thông qua isActive.",
+      "input": "SetPurposeStatusRequest",
+      "output": "PurposeSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ledger/report",
+      "title": "Báo cáo thu chi",
+      "description": "Tổng hợp giao dịch từ startOn đến trước endOnExclusive. Có thể lọc theo ví nguồn và mục đích.",
+      "output": "SpendingGroup[]",
+      "query": {
+        "startOn": "date",
+        "endOnExclusive": "date",
+        "sourceWalletId": "UUID?",
+        "purposeWalletId": "UUID?"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ledger/transactions/{id}/classification",
+      "title": "Phân loại giao dịch",
+      "description": "Gán mục đích và ghi chú cho giao dịch cần phân loại.",
+      "input": "ClassifyTransactionRequest",
+      "output": "EntrySummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ledger/internal-transfers/{transferId}",
+      "title": "Xóa chuyển nội bộ",
+      "description": "Gỡ cặp chuyển thủ công và cập nhật số dư của hai ví.",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/internal-transfers/pair",
+      "title": "Ghép hai giao dịch",
+      "description": "Ghép một khoản tiền ra với một khoản tiền vào để ghi nhận chuyển nội bộ.",
+      "input": "PairTransferRequest",
+      "output": "TransferResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/internal-transfers/manual-counterpart",
+      "title": "Tạo giao dịch đối ứng",
+      "description": "Tạo vế còn thiếu trên ví thủ công cho một giao dịch từ ví liên kết.",
+      "input": "CreateCounterpartRequest",
+      "output": "TransferResult"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/planning/plan",
+      "title": "Xem kế hoạch ngân sách",
+      "description": "Đọc chu kỳ và các khoản phân bổ đã thiết lập cho kỳ ngân sách.",
+      "output": "AnonymousTypeOfBudgetPlan"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/planning/plan",
+      "title": "Lưu kế hoạch ngân sách",
+      "description": "Cập nhật chu kỳ, ngày hiệu lực và các mục ngân sách của kế hoạch.",
+      "input": "BudgetPlan",
+      "output": "BudgetPlan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/planning/periods/process",
+      "title": "Xử lý kỳ đến hạn",
+      "description": "Áp dụng kế hoạch ngân sách cho kỳ đến hạn.",
+      "output": "AnonymousTypeOfPeriodSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/planning/period-bundles",
+      "title": "Tổng hợp các kỳ",
+      "description": "Đọc ngân sách theo kỳ kèm các dòng phân bổ và chi tiêu.",
+      "output": "PeriodAllocationsBundle[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/planning/periods",
+      "title": "Tạo kỳ ngân sách",
+      "description": "Mở kỳ theo ngày bắt đầu và chu kỳ được chọn.",
+      "input": "CreateBudgetPeriodRequest",
+      "output": "PeriodSummary",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/planning/periods/{id}",
+      "title": "Chi tiết ngân sách kỳ",
+      "description": "Xem số dư, phần chưa phân bổ, thiếu hụt và hạn mức từng mục đích.",
+      "output": "BudgetSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/planning/periods/{id}/allocations",
+      "title": "Lịch sử phân bổ",
+      "description": "Xem các lần điều chuyển ngân sách trong kỳ đã chọn.",
+      "output": "AllocationSummary[]"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/planning/periods/{id}/automatic-grants",
+      "title": "Lịch sử cấp tự động",
+      "description": "Xem khoản dự kiến, thực cấp và phần còn thiếu khi chạy kế hoạch.",
+      "output": "AutomaticGrantSummary[]"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/planning/goals",
+      "title": "Danh sách mục tiêu",
+      "description": "Đọc số tiền cần đạt, số đã giữ và trạng thái của các mục tiêu.",
+      "output": "GoalSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/planning/goals",
+      "title": "Tạo mục tiêu",
+      "description": "Đặt tên và số tiền cần tích lũy theo VND.",
+      "input": "CreateGoalRequest",
+      "output": "GoalSummary",
+      "status": 201
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/planning/goals/{id}",
+      "title": "Sửa mục tiêu",
+      "description": "Cập nhật tên, số tiền đích và cách hiển thị mục tiêu.",
+      "input": "UpdateGoalRequest",
+      "output": "GoalSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/planning/goals/{id}",
+      "title": "Xóa mục tiêu",
+      "description": "Xóa mục tiêu đủ điều kiện theo quy tắc của sổ.",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/planning/goals/{id}/savings",
+      "title": "Nạp hoặc rút mục tiêu",
+      "description": "Điều chỉnh tiền giữ cho mục tiêu. Số dương để nạp, số âm để rút.",
+      "input": "ChangeGoalSavingsRequest",
+      "output": "GoalSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/planning/goals/{id}/expenses",
+      "title": "Ghi chi từ mục tiêu",
+      "description": "Ghi một khoản chi bằng ví nguồn và sử dụng tiền dành cho mục tiêu.",
+      "input": "RecordGoalExpenseRequest",
+      "output": "GoalExpenseSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/planning/goals/{id}/close",
+      "title": "Đóng mục tiêu",
+      "description": "Đánh dấu hoàn thành hoặc hủy bằng trường completed.",
+      "input": "CloseGoalRequest",
+      "output": "GoalSummary"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/planning/goals/{id}/linked-expenses/{entryId}",
+      "title": "Gán khoản chi liên kết",
+      "description": "Gắn giao dịch đồng bộ với mục tiêu đã chọn.",
+      "output": "GoalExpenseSummary"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/planning/goals/{id}/expenses/{entryId}",
+      "title": "Sửa khoản chi mục tiêu",
+      "description": "Cập nhật số tiền, ví nguồn, thời điểm và ghi chú của khoản chi.",
+      "input": "UpdateGoalExpenseRequest",
+      "output": "GoalExpenseSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/planning/goals/{id}/expenses/{entryId}",
+      "title": "Xóa khoản chi mục tiêu",
+      "description": "Gỡ khoản chi khỏi mục tiêu theo mã giao dịch.",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/recurring/schedules",
+      "title": "Tạo lịch định kỳ",
+      "description": "Đặt tần suất, số tiền dự kiến và ngày đến hạn đầu tiên.",
+      "input": "CreateScheduleRequest",
+      "output": "ScheduleResult",
+      "status": 201
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/recurring/schedules/{id}/status",
+      "title": "Đổi trạng thái lịch",
+      "description": "Thay đổi trạng thái hoạt động của lịch thu chi.",
+      "input": "SetScheduleStatusRequest",
+      "status": 204
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/recurring/schedules/{id}",
+      "title": "Cập nhật lịch",
+      "description": "Chỉnh số tiền, chu kỳ, ví và mục đích cho lịch đã có.",
+      "input": "CreateScheduleRequest",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/recurring/occurrences/generate",
+      "title": "Tạo các kỳ đến hạn",
+      "description": "Sinh các lần thu chi cần xử lý theo lịch.",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/recurring/occurrences",
+      "title": "Các lần đến hạn",
+      "description": "Xem ngày đến hạn, trạng thái xử lý và giao dịch đã ghép.",
+      "output": "OccurrenceSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/recurring/occurrences/{id}/skip",
+      "title": "Bỏ qua kỳ",
+      "description": "Bỏ qua một lần đến hạn của lịch.",
+      "status": 204
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/recurring/occurrences/{id}/confirmation",
+      "title": "Xác nhận bằng giao dịch",
+      "description": "Ghép một giao dịch đã có với lần đến hạn.",
+      "input": "ConfirmOccurrenceRequest",
+      "output": "OccurrenceSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/recurring/occurrences/{id}/confirmation",
+      "title": "Hủy xác nhận kỳ",
+      "description": "Gỡ xác nhận để xử lý lại lần đến hạn.",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/recurring/occurrences/{id}/classify-and-confirm",
+      "title": "Phân loại và xác nhận",
+      "description": "Gán mục đích cho giao dịch rồi ghép vào lần đến hạn.",
+      "input": "ClassifyAndConfirmRequest",
+      "output": "OccurrenceSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/recurring/occurrences/{id}/required-goal",
+      "title": "Gỡ mục tiêu bắt buộc",
+      "description": "Bỏ yêu cầu dùng mục tiêu khi xử lý lần đến hạn này.",
+      "output": "OccurrenceSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/recurring/occurrences/{id}/record-and-confirm",
+      "title": "Ghi và xác nhận kỳ",
+      "description": "Ghi giao dịch mới rồi xác nhận cho lần đến hạn.",
+      "input": "RecordForOccurrenceRequest",
+      "output": "OccurrenceSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "title": "Hộp thông báo",
+      "description": "Đọc thông báo của phiên hiện tại theo limit và offset.",
+      "output": "NotificationSummary[]",
+      "query": {
+        "limit": "int32?",
+        "offset": "int32?"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/preferences",
+      "title": "Tùy chọn email",
+      "description": "Xem các loại thông báo có thể gửi qua email.",
+      "output": "NotificationPreferenceSummary[]"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/notifications/preferences/{kind}",
+      "title": "Đổi tùy chọn email",
+      "description": "Bật hoặc tắt gửi email cho loại thông báo đã chọn.",
+      "input": "EmailPreferenceRequest",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/email-deliveries",
+      "title": "Lịch sử gửi email",
+      "description": "Xem trạng thái chuyển phát của các thông báo qua email.",
+      "output": "EmailDeliverySummary[]"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pumi/drafts/{id}",
+      "title": "Xem bản nháp",
+      "description": "Đọc nội dung bản nháp, trường còn thiếu và trạng thái xác nhận.",
+      "output": "DraftSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pumi/insights",
+      "title": "Nhận xét tài chính",
+      "description": "Đọc các nhận xét được tổng hợp từ dữ liệu tài chính của người dùng.",
+      "output": "PumiInsightsResponse"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pumi/streak",
+      "title": "Chuỗi ngày ghi sổ",
+      "description": "Đọc thống kê duy trì thói quen ghi chép.",
+      "output": "PumiStreak"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pumi/style",
+      "title": "Xem phong cách Pumi",
+      "description": "Đọc tùy chọn phong cách trả lời hiện tại.",
+      "output": "PumiStyleSettings"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/pumi/style",
+      "title": "Đổi phong cách Pumi",
+      "description": "Lưu tùy chọn phong cách hội thoại.",
+      "input": "PumiStyle",
+      "output": "PumiStyleSettings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pumi/usage/today",
+      "title": "Hạn mức hôm nay",
+      "description": "Kiểm tra số lượt đã dùng và hạn mức trong ngày.",
+      "output": "int32"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/assistant/query",
+      "title": "Hỏi trợ lý Pumi",
+      "description": "Gửi câu hỏi để trợ lý phân tích dữ liệu tài chính.",
+      "input": "AssistantQueryRequest",
+      "output": "PumiAssistantResponse"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/pumi/conversations/{id}",
+      "title": "Xóa cuộc trò chuyện",
+      "description": "Xóa cuộc hội thoại theo mã của phiên trò chuyện.",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/assistant/compare",
+      "title": "So sánh hai giai đoạn",
+      "description": "So sánh thu chi giữa hai khoảng thời gian theo bộ lọc ví.",
+      "input": "CompareAssistantRequest",
+      "output": "PumiAssistantResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/drafts/receipt",
+      "title": "Tạo nháp từ hóa đơn",
+      "description": "Gửi ảnh hóa đơn trong nội dung JSON để nhận bản nháp cần kiểm tra.",
+      "input": "ReceiptRequest",
+      "output": "DraftSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/drafts/{id}/cancel",
+      "title": "Hủy bản nháp",
+      "description": "Hủy bản nháp chưa ghi sổ.",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/identity/google/config",
+      "title": "Cấu hình Google",
+      "description": "Đọc mã ứng dụng công khai để hiển thị đăng nhập Google.",
+      "output": "GoogleConfig"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/registration/request",
+      "title": "Yêu cầu đăng ký",
+      "description": "Gửi thông tin đăng ký và yêu cầu mã xác minh qua email.",
+      "input": "RegisterAccountRequest",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/registration/confirm",
+      "title": "Xác nhận đăng ký",
+      "description": "Xác minh mã đăng ký để hoàn tất tạo tài khoản.",
+      "input": "ConfirmOtpRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/password/reset/request",
+      "title": "Yêu cầu đặt lại mật khẩu",
+      "description": "Yêu cầu mã xác minh qua địa chỉ email đã nhập.",
+      "input": "RequestResetRequest",
+      "status": 204
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/password/reset/confirm",
+      "title": "Đặt lại mật khẩu",
+      "description": "Xác minh mã và lưu mật khẩu mới.",
+      "input": "ConfirmOtpRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/login",
+      "title": "Đăng nhập",
+      "description": "Tạo phiên bằng email và mật khẩu.",
+      "input": "LoginAccountRequest",
+      "output": "TokenResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/google",
+      "title": "Đăng nhập Google",
+      "description": "Xác minh thông tin từ Google và tạo phiên.",
+      "input": "GoogleLoginRequest",
+      "output": "TokenResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/session-cookie",
+      "title": "Chuyển sang cookie phiên",
+      "description": "Chuyển phiên đã xác thực sang cookie cho trình duyệt.",
+      "output": "TokenResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/logout",
+      "title": "Đăng xuất",
+      "description": "Thu hồi phiên hiện tại hoặc các phiên trên mọi thiết bị.",
+      "input": "LogoutRequest",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/identity/sessions",
+      "title": "Danh sách phiên",
+      "description": "Đọc các thiết bị và phiên đăng nhập của tài khoản.",
+      "output": "ActiveSessionSummary[]"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/identity/sessions/{id}",
+      "title": "Thu hồi một phiên",
+      "description": "Đăng xuất phiên được chọn theo mã phiên.",
+      "status": 204
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/identity/sessions",
+      "title": "Thu hồi nhiều phiên",
+      "description": "Dùng keepCurrent để giữ lại phiên hiện tại khi đăng xuất các thiết bị khác.",
+      "status": 204,
+      "query": {
+        "keepCurrent": "boolean?"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/identity/profile",
+      "title": "Cập nhật hồ sơ",
+      "description": "Cập nhật thông tin hồ sơ của tài khoản đang đăng nhập.",
+      "input": "UpdateProfileRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/identity/profile/avatar",
+      "title": "Tải ảnh đại diện lên",
+      "description": "Gửi dữ liệu ảnh trực tiếp trong thân yêu cầu.",
+      "input": "AvatarForm",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/identity/profile/avatar",
+      "title": "Đọc ảnh đại diện",
+      "description": "Nhận nội dung ảnh của tài khoản. Máy chủ có thể trả 304 nếu ảnh chưa thay đổi.",
+      "output": "binary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/identity/profile/avatar",
+      "title": "Xóa ảnh đại diện",
+      "description": "Gỡ ảnh đại diện hiện tại của tài khoản.",
+      "status": 204
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/identity/password",
+      "title": "Đổi mật khẩu",
+      "description": "Xác minh mật khẩu hiện tại và thiết lập mật khẩu mới.",
+      "input": "ChangePasswordRequest",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mod/accounts",
+      "title": "Tìm tài khoản",
+      "description": "Tìm tài khoản người dùng theo từ khóa.",
+      "output": "AccountSummary[]",
+      "query": {
+        "query": "string?"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mod/history",
+      "title": "Lịch sử kiểm duyệt",
+      "description": "Xem lịch sử thao tác kiểm duyệt tài khoản.",
+      "output": "ModerationEntry[]"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/mod/accounts/{id}/lock",
+      "title": "Khóa hoặc mở tài khoản",
+      "description": "Thay đổi trạng thái khóa của tài khoản được chọn.",
+      "input": "LockAccountRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mod/activity",
+      "title": "Nhật ký hoạt động",
+      "description": "Tra cứu hoạt động theo tài khoản và loại sự kiện.",
+      "output": "UserActivityEntry[]",
+      "query": {
+        "userId": "UUID?",
+        "eventKind": "string?",
+        "limit": "int32?"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mod/alerts",
+      "title": "Cảnh báo kiểm duyệt",
+      "description": "Đọc danh sách cảnh báo để rà soát.",
+      "output": "ModAlertSummary[]",
+      "query": {
+        "status": "string?"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/mod/alerts/{id}/resolution",
+      "title": "Xử lý cảnh báo",
+      "description": "Cập nhật kết quả xử lý cảnh báo theo mã.",
+      "input": "ResolveModAlertRequest",
+      "output": "ModAlertSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/heal",
+      "title": "Sửa kết nối SePay",
+      "description": "Kiểm tra và khôi phục cấu hình kết nối và webhook.",
+      "output": "SePayConnectionStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/webhook-secret/rotate",
+      "title": "Đổi khóa webhook",
+      "description": "Thay khóa xác thực đang sử dụng cho webhook của chủ kết nối.",
+      "output": "SePayConnectionStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/oauth/start",
+      "title": "Bắt đầu OAuth",
+      "description": "Chuẩn bị địa chỉ ủy quyền và trạng thái cho lượt kết nối SePay.",
+      "input": "StartSePayOAuthRequest",
+      "output": "OAuthStart"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/oauth/complete",
+      "title": "Hoàn tất OAuth",
+      "description": "Xác minh kết quả ủy quyền và hoàn tất kết nối.",
+      "input": "CompleteSePayOAuthRequest",
+      "output": "SePayConnectionStatus"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/sepay/connection",
+      "title": "Ngắt kết nối SePay",
+      "description": "Ngắt kết nối của tài khoản đang đăng nhập.",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sepay/accounts",
+      "title": "Tài khoản SePay",
+      "description": "Liệt kê các tài khoản ngân hàng có thể liên kết.",
+      "output": "BankAccountSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/links",
+      "title": "Liên kết SePay",
+      "description": "Liên kết tài khoản ngân hàng với ví nguồn.",
+      "input": "LinkBankAccountRequest",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/links/{walletId}/sync",
+      "title": "Đồng bộ SePay",
+      "description": "Đọc biến động ngân hàng cho ví nguồn đã liên kết.",
+      "output": "WalletSummary",
+      "query": {
+        "confirmedBalanceVnd": "int64?"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sepay/webhook/{userId}",
+      "title": "Webhook SePay",
+      "description": "Nhận biến động do SePay gửi cho chủ kết nối và đối chiếu thông tin tài khoản.",
+      "output": "SePayResult",
+      "input": "SePayEvent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/xepay/accounts",
+      "title": "Tài khoản XePay",
+      "description": "Liệt kê các tài khoản thử nghiệm có thể liên kết.",
+      "output": "BankAccountSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/xepay/accounts",
+      "title": "Tạo tài khoản XePay",
+      "description": "Tạo tài khoản ngân hàng mô phỏng với số dư ban đầu.",
+      "input": "CreateXePayAccountRequest",
+      "output": "BankAccountSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/xepay/links",
+      "title": "Liên kết XePay",
+      "description": "Gắn tài khoản XePay với ví nguồn.",
+      "input": "LinkBankAccountRequest",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/xepay/links/{walletId}/sync",
+      "title": "Đồng bộ XePay",
+      "description": "Đồng bộ biến động từ tài khoản mô phỏng cho ví liên kết.",
+      "output": "WalletSummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/xepay/webhook",
+      "title": "Webhook XePay",
+      "description": "Nhận biến động có chữ ký của ngân hàng mô phỏng.",
+      "input": "BankMovement",
+      "status": 204
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "title": "Trạng thái dịch vụ",
+      "description": "Kiểm tra API có phản hồi.",
+      "output": "Health"
+    },
+    {
+      "method": "GET",
+      "path": "/health/live",
+      "title": "Kiểm tra tiến trình",
+      "description": "Kiểm tra tiến trình HTTP đang hoạt động.",
+      "output": "Health"
+    },
+    {
+      "method": "GET",
+      "path": "/health/ready",
+      "title": "Sẵn sàng phục vụ",
+      "description": "Kiểm tra dịch vụ và khả năng truy cập cơ sở dữ liệu.",
+      "output": "Readiness"
+    }
+  ],
+  "schemas": {
+    "AccountSummary": {
+      "id": "UUID",
+      "email": "string",
+      "name": "string",
+      "role": "string",
+      "locked": "boolean",
+      "google": "boolean",
+      "hasPassword": "boolean",
+      "avatarUpdatedAt": "date-time?"
+    },
+    "ActiveSessionSummary": {
+      "id": "UUID",
+      "deviceLabel": "string",
+      "createdAt": "date-time",
+      "expiresAt": "date-time",
+      "isCurrent": "boolean"
+    },
+    "AllocationSummary": {
+      "requestId": "UUID",
+      "purposeId": "UUID",
+      "amountVnd": "int64",
+      "createdAt": "date-time"
+    },
+    "AnonymousTypeOfBudgetPlan": {
+      "plan": "BudgetPlan"
+    },
+    "AnonymousTypeOfPeriodSummary": {
+      "period": "PeriodSummary"
+    },
+    "AssistantQueryRequest": {
+      "requestId": "UUID",
+      "text": "string",
+      "conversationId": "UUID?"
+    },
+    "AutomaticGrantSummary": {
+      "id": "UUID",
+      "targetId": "UUID",
+      "targetType": "string",
+      "plannedVnd": "int64",
+      "grantedVnd": "int64",
+      "createdAt": "date-time"
+    },
+    "AvatarForm": {
+      "file": "binary"
+    },
+    "BankAccountSummary": {
+      "id": "string",
+      "name": "string",
+      "balanceVnd": "int64",
+      "asOf": "date-time",
+      "hasAuthoritativeBalance": "boolean"
+    },
+    "BankMovement": {
+      "id": "string",
+      "accountId": "string",
+      "amountVnd": "int64",
+      "isExpense": "boolean",
+      "balanceAfterVnd": "int64",
+      "occurredAt": "date-time",
+      "note": "string?",
+      "hasAuthoritativeBalance": "boolean",
+      "subAccount": "string?"
+    },
+    "BudgetLine": {
+      "purposeId": "UUID",
+      "allocatedVnd": "int64",
+      "spentVnd": "int64",
+      "remainingVnd": "int64"
+    },
+    "BudgetPlan": {
+      "effectiveFrom": "date",
+      "cadence": "string",
+      "items": "BudgetPlanRule[]"
+    },
+    "BudgetPlanRule": {
+      "targetId": "UUID",
+      "targetType": "string",
+      "amount": "int64",
+      "priority": "int32",
+      "auto": "boolean"
+    },
+    "BudgetSummary": {
+      "periodId": "UUID",
+      "startOn": "date",
+      "endOnExclusive": "date",
+      "confirmedBalanceVnd": "int64",
+      "availableVnd": "int64",
+      "shortfallVnd": "int64",
+      "lines": "BudgetLine[]"
+    },
+    "ChangeGoalSavingsRequest": {
+      "requestId": "UUID",
+      "amountVnd": "int64"
+    },
+    "ChangePasswordRequest": {
+      "currentPassword": "string",
+      "newPassword": "string"
+    },
+    "ClassifyAndConfirmRequest": {
+      "transactionId": "UUID",
+      "purposeWalletId": "UUID?"
+    },
+    "ClassifyTransactionRequest": {
+      "purposeWalletId": "UUID?",
+      "note": "string?"
+    },
+    "CloseGoalRequest": {
+      "completed": "boolean"
+    },
+    "CompareAssistantRequest": {
+      "requestId": "UUID",
+      "firstFrom": "date",
+      "firstTo": "date",
+      "secondFrom": "date",
+      "secondTo": "date",
+      "sourceWalletId": "UUID?",
+      "purposeWalletId": "UUID?"
+    },
+    "CompleteSePayOAuthRequest": {
+      "code": "string",
+      "state": "string",
+      "redirectUri": "string",
+      "codeVerifier": "string?"
+    },
+    "ConfirmOccurrenceRequest": {
+      "transactionId": "UUID",
+      "assignGoalId": "UUID?"
+    },
+    "ConfirmOtpRequest": {
+      "email": "string",
+      "code": "string",
+      "newPassword": "string?"
+    },
+    "CreateBudgetPeriodRequest": {
+      "startOn": "date",
+      "cycle": "string"
+    },
+    "CreateCounterpartRequest": {
+      "linkedEntryId": "UUID",
+      "manualWalletId": "UUID"
+    },
+    "CreateGoalRequest": {
+      "name": "string",
+      "targetVnd": "int64",
+      "color": "string?",
+      "icon": "string?"
+    },
+    "CreatePurposeWalletRequest": {
+      "name": "string",
+      "color": "string?",
+      "icon": "string?"
+    },
+    "CreateScheduleRequest": {
+      "name": "string",
+      "expectedAmountVnd": "int64",
+      "isExpense": "boolean?",
+      "frequency": "string",
+      "firstDueOn": "date",
+      "suggestedPurposeId": "UUID?",
+      "requiredGoalId": "UUID?",
+      "interval": "int32",
+      "expectedSourceId": "UUID?"
+    },
+    "CreateSourceWalletRequest": {
+      "name": "string",
+      "openingBalanceVnd": "int64",
+      "sourceType": "string?",
+      "color": "string?",
+      "icon": "string?"
+    },
+    "CreateXePayAccountRequest": {
+      "institution": "string",
+      "name": "string",
+      "openingBalanceVnd": "int64"
+    },
+    "DraftSummary": {
+      "id": "UUID",
+      "amountVnd": "int64?",
+      "isExpense": "boolean?",
+      "cancelled": "boolean",
+      "transactionId": "UUID?",
+      "receiptDate": "date?",
+      "merchant": "string?",
+      "expiresAt": "date-time?",
+      "note": "string?",
+      "occurredDate": "date?",
+      "sourceWalletId": "UUID?",
+      "purposeWalletId": "UUID?",
+      "goalId": "UUID?",
+      "missingFields": "string[]?",
+      "candidateSourceWallets": "PumiNamedOption[]?",
+      "candidatePurposeWallets": "PumiNamedOption[]?",
+      "candidateGoals": "PumiNamedOption[]?"
+    },
+    "EmailDeliverySummary": {
+      "id": "UUID",
+      "notificationId": "UUID",
+      "status": "string",
+      "attempts": "int32",
+      "nextAttemptAt": "date-time",
+      "sentAt": "date-time?",
+      "lastError": "string?"
+    },
+    "EmailPreferenceRequest": {
+      "emailEnabled": "boolean?"
+    },
+    "EntrySummary": {
+      "id": "UUID",
+      "sourceWalletId": "UUID",
+      "purposeWalletId": "UUID?",
+      "amountVnd": "int64",
+      "isExpense": "boolean",
+      "occurredAt": "date-time",
+      "note": "string?",
+      "providerEventId": "string?",
+      "isClassified": "boolean",
+      "transferId": "UUID?",
+      "goalId": "UUID?"
+    },
+    "GoalExpenseSummary": {
+      "transactionId": "UUID",
+      "goalId": "UUID",
+      "fromSavedVnd": "int64",
+      "topupVnd": "int64"
+    },
+    "GoalSummary": {
+      "id": "UUID",
+      "name": "string",
+      "targetVnd": "int64",
+      "savedVnd": "int64",
+      "spentVnd": "int64",
+      "status": "string",
+      "color": "string",
+      "icon": "string"
+    },
+    "GoogleConfig": {
+      "clientId": "string?"
+    },
+    "GoogleLoginRequest": {
+      "credential": "string",
+      "deviceLabel": "string?"
+    },
+    "Health": {
+      "status": "string"
+    },
+    "LinkBankAccountRequest": {
+      "accountId": "string",
+      "existingWalletId": "UUID?",
+      "name": "string?",
+      "expectedManualBalanceVnd": "int64?",
+      "expectedProviderBalanceVnd": "int64?",
+      "initialBalanceVnd": "int64?"
+    },
+    "LockAccountRequest": {
+      "locked": "boolean?",
+      "reason": "string"
+    },
+    "LoginAccountRequest": {
+      "email": "string",
+      "password": "string",
+      "moderator": "boolean",
+      "deviceLabel": "string?"
+    },
+    "LogoutRequest": {
+      "allDevices": "boolean"
+    },
+    "ModAlertSummary": {
+      "id": "UUID",
+      "accountId": "UUID",
+      "kind": "string",
+      "count": "int32",
+      "firstSeenAt": "date-time",
+      "lastSeenAt": "date-time",
+      "status": "string",
+      "resolvedByModId": "UUID?",
+      "resolutionReason": "string?",
+      "resolvedAt": "date-time?",
+      "accountName": "string?",
+      "accountEmail": "string?",
+      "accountLocked": "boolean?"
+    },
+    "ModerationEntry": {
+      "modId": "UUID",
+      "userId": "UUID",
+      "locked": "boolean",
+      "reason": "string",
+      "createdAt": "date-time",
+      "modName": "string?",
+      "modEmail": "string?",
+      "userName": "string?",
+      "userEmail": "string?"
+    },
+    "NotificationPreferenceSummary": {
+      "kind": "string",
+      "emailEnabled": "boolean"
+    },
+    "NotificationSummary": {
+      "id": "UUID",
+      "kind": "string",
+      "title": "string",
+      "message": "string",
+      "targetType": "string",
+      "targetId": "UUID?",
+      "conditionActive": "boolean",
+      "createdAt": "date-time",
+      "readAt": "date-time?"
+    },
+    "OAuthStart": {
+      "authorizeUrl": "string",
+      "state": "string",
+      "codeVerifier": "string"
+    },
+    "OccurrenceSummary": {
+      "id": "UUID",
+      "scheduleId": "UUID",
+      "dueOn": "date",
+      "isExpense": "boolean",
+      "expectedAmountVnd": "int64",
+      "suggestedPurposeId": "UUID?",
+      "requiredGoalId": "UUID?",
+      "transactionId": "UUID?",
+      "isSkipped": "boolean",
+      "expectedSourceId": "UUID?",
+      "name": "string"
+    },
+    "PairTransferRequest": {
+      "outgoingId": "UUID",
+      "incomingId": "UUID"
+    },
+    "PeriodAllocationsBundle": {
+      "periodId": "UUID",
+      "allocations": "AllocationSummary[]",
+      "automaticGrants": "AutomaticGrantSummary[]"
+    },
+    "PeriodSummary": {
+      "id": "UUID",
+      "startOn": "date",
+      "endOnExclusive": "date"
+    },
+    "PumiAnswerPayload": {
+      "scopeLabel": "string",
+      "asOf": "date-time?",
+      "startOn": "date?",
+      "endOnInclusive": "date?",
+      "totalIncomeVnd": "int64?",
+      "totalExpenseVnd": "int64?",
+      "unclassifiedExpenseVnd": "int64",
+      "goalExpenseVnd": "int64",
+      "hasUnknownData": "boolean",
+      "unknownReason": "string?",
+      "wallets": "PumiWalletBalanceFact[]",
+      "forecasts": "PumiPurposeForecast[]?",
+      "dailyDaysRemaining": "int32?"
+    },
+    "PumiAssistantResponse": {
+      "kind": "string",
+      "message": "string",
+      "usageToday": "int32",
+      "draft": "DraftSummary?",
+      "clarify": "PumiClarifyPayload?",
+      "answer": "PumiAnswerPayload?",
+      "compare": "PumiComparePayload?",
+      "suggestion": "PumiSuggestionPayload?",
+      "visual": "PumiVisual?",
+      "plan": "PumiPlan?"
+    },
+    "PumiBudgetSuggestionLine": {
+      "purposeId": "UUID",
+      "name": "string",
+      "allocatedVnd": "int64",
+      "spentVnd": "int64",
+      "remainingVnd": "int64",
+      "utilizationPercent": "double?",
+      "priority": "int32?"
+    },
+    "PumiClarifyPayload": {
+      "reason": "string",
+      "missingFields": "string[]",
+      "candidateWallets": "PumiNamedOption[]",
+      "candidatePurposes": "PumiNamedOption[]",
+      "candidateGoals": "PumiNamedOption[]"
+    },
+    "PumiComparePayload": {
+      "firstFrom": "date",
+      "firstTo": "date",
+      "secondFrom": "date",
+      "secondTo": "date",
+      "scopeLabel": "string",
+      "sourceWalletId": "UUID?",
+      "purposeWalletId": "UUID?",
+      "firstExpenseVnd": "int64",
+      "secondExpenseVnd": "int64",
+      "differenceVnd": "int64",
+      "changePercent": "double?",
+      "baseIsZero": "boolean",
+      "unclassifiedExpenseVnd": "int64",
+      "goalExpenseVnd": "int64",
+      "hasIncompleteData": "boolean",
+      "incompleteReason": "string?",
+      "contributions": "PumiContributionFact[]"
+    },
+    "PumiContributionFact": {
+      "groupKey": "string",
+      "name": "string",
+      "firstPeriodVnd": "int64",
+      "secondPeriodVnd": "int64",
+      "deltaVnd": "int64"
+    },
+    "PumiInsight": {
+      "purposeId": "UUID",
+      "status": "string",
+      "message": "string",
+      "forecast": "PumiPurposeForecast"
+    },
+    "PumiInsightsResponse": {
+      "items": "PumiInsight[]"
+    },
+    "PumiNamedOption": {
+      "id": "UUID",
+      "name": "string",
+      "kind": "string",
+      "balanceOrRemainingVnd": "int64?",
+      "isUncertain": "boolean?"
+    },
+    "PumiPlan": {
+      "current": "boolean",
+      "from": "date",
+      "until": "date",
+      "cadence": "string",
+      "days": "int32",
+      "historyPeriods": "int32",
+      "usualIncomeVnd": "int64",
+      "goalsVnd": "int64",
+      "leftVnd": "int64?",
+      "replacesSaved": "boolean",
+      "lines": "PumiPlanLine[]"
+    },
+    "PumiPlanLine": {
+      "id": "UUID",
+      "name": "string",
+      "currentVnd": "int64",
+      "spentVnd": "int64",
+      "usualVnd": "int64",
+      "proposedVnd": "int64"
+    },
+    "PumiPurposeForecast": {
+      "purposeId": "UUID",
+      "name": "string",
+      "status": "string",
+      "allocatedVnd": "int64",
+      "spentVnd": "int64",
+      "daysRemaining": "int32",
+      "projectedSpendVnd": "int64?",
+      "projectedOverspendVnd": "int64?",
+      "exceedOn": "date?",
+      "runwayDays": "int32?",
+      "safeDailySpendVnd": "int64?"
+    },
+    "PumiStreak": {
+      "enabled": "boolean",
+      "days": "int32",
+      "bestDays": "int32",
+      "loggedToday": "boolean",
+      "week": "PumiStreakDay[]"
+    },
+    "PumiStreakDay": {
+      "date": "date",
+      "logged": "boolean"
+    },
+    "PumiStyle": {
+      "address": "string",
+      "length": "string",
+      "emoji": "boolean",
+      "nudge": "string"
+    },
+    "PumiStyleSettings": {
+      "enabled": "boolean",
+      "style": "PumiStyle"
+    },
+    "PumiSuggestionPayload": {
+      "periodId": "UUID?",
+      "periodStart": "date?",
+      "periodEnd": "date?",
+      "confirmedBalanceVnd": "int64",
+      "availableUnallocatedVnd": "int64",
+      "shortfallVnd": "int64",
+      "canApply": "boolean",
+      "actionKind": "string?",
+      "fromPurposeId": "UUID?",
+      "fromPurposeName": "string?",
+      "targetPurposeId": "UUID?",
+      "targetPurposeName": "string?",
+      "suggestedAmountVnd": "int64?",
+      "basis": "string",
+      "lines": "PumiBudgetSuggestionLine[]",
+      "forecasts": "PumiPurposeForecast[]?"
+    },
+    "PumiVisual": {
+      "kind": "string",
+      "title": "string",
+      "unit": "string",
+      "items": "PumiVisualItem[]",
+      "subtitle": "string?",
+      "total": "int64?",
+      "valueLabel": "string?",
+      "referenceLabel": "string?",
+      "projection": "PumiVisualProjection?"
+    },
+    "PumiVisualItem": {
+      "label": "string",
+      "value": "int64",
+      "reference": "int64?",
+      "status": "string?",
+      "walletId": "UUID?"
+    },
+    "PumiVisualProjection": {
+      "from": "date",
+      "today": "date",
+      "until": "date",
+      "value": "int64",
+      "exceedOn": "date?"
+    },
+    "PumiWalletBalanceFact": {
+      "walletId": "UUID",
+      "name": "string",
+      "walletKind": "string",
+      "balanceVnd": "int64?",
+      "remainingVnd": "int64?",
+      "allocatedVnd": "int64?",
+      "spentVnd": "int64?",
+      "asOf": "date-time?",
+      "isUnknown": "boolean",
+      "statusNote": "string?"
+    },
+    "PurposeSummary": {
+      "id": "UUID",
+      "name": "string",
+      "isActive": "boolean",
+      "color": "string",
+      "icon": "string"
+    },
+    "Readiness": {
+      "status": "string",
+      "database": "string",
+      "commit": "string?"
+    },
+    "ReceiptRequest": {
+      "requestId": "UUID",
+      "mimeType": "string",
+      "image": "byte"
+    },
+    "RecordForOccurrenceRequest": {
+      "requestId": "UUID",
+      "sourceWalletId": "UUID",
+      "purposeWalletId": "UUID?",
+      "goalId": "UUID?",
+      "isExpense": "boolean?",
+      "amountVnd": "int64",
+      "occurredAt": "date-time",
+      "note": "string?"
+    },
+    "RecordGoalExpenseRequest": {
+      "requestId": "UUID",
+      "sourceWalletId": "UUID",
+      "amountVnd": "int64",
+      "occurredAt": "date-time",
+      "note": "string?"
+    },
+    "RegisterAccountRequest": {
+      "email": "string",
+      "name": "string",
+      "password": "string"
+    },
+    "RequestResetRequest": {
+      "email": "string"
+    },
+    "ResolveModAlertRequest": {
+      "decision": "string",
+      "reason": "string"
+    },
+    "RestoreRequest": {
+      "name": "string?"
+    },
+    "ScheduleResult": {
+      "id": "UUID"
+    },
+    "SePayConnectionStatus": {
+      "oAuthEnabled": "boolean",
+      "xePayEnabled": "boolean",
+      "connected": "boolean",
+      "connectedAt": "date-time?",
+      "webhookRegistered": "boolean"
+    },
+    "SePayEvent": {
+      "id": "string",
+      "accountNumber": "string",
+      "subAccount": "string?",
+      "transferType": "string",
+      "transferAmount": "int64",
+      "transactionDate": "date-time",
+      "content": "string?"
+    },
+    "SePayResult": {
+      "success": "boolean"
+    },
+    "SetPurposeStatusRequest": {
+      "isActive": "boolean?"
+    },
+    "SetScheduleStatusRequest": {
+      "status": "string"
+    },
+    "SpendingGroup": {
+      "purposeWalletId": "UUID?",
+      "goalId": "UUID?",
+      "isExpense": "boolean",
+      "totalVnd": "int64",
+      "entryCount": "int32"
+    },
+    "StartSePayOAuthRequest": {
+      "redirectUri": "string"
+    },
+    "TokenResponse": {
+      "accessToken": "string",
+      "expiresAt": "date-time"
+    },
+    "TransferResult": {
+      "transferId": "UUID"
+    },
+    "UnlinkRequest": {
+      "accountId": "string",
+      "balanceVnd": "int64"
+    },
+    "UpdateGoalExpenseRequest": {
+      "amountVnd": "int64",
+      "sourceWalletId": "UUID?",
+      "occurredAt": "date-time?",
+      "note": "string?"
+    },
+    "UpdateGoalRequest": {
+      "name": "string?",
+      "targetVnd": "int64?",
+      "color": "string?",
+      "icon": "string?"
+    },
+    "UpdateProfileRequest": {
+      "name": "string?"
+    },
+    "UpdateWalletRequest": {
+      "name": "string?",
+      "sourceType": "string?",
+      "isActive": "boolean?",
+      "color": "string?",
+      "icon": "string?",
+      "confirmedBalanceVnd": "int64?"
+    },
+    "UserActivityEntry": {
+      "id": "UUID",
+      "accountId": "UUID",
+      "event": "string",
+      "category": "string",
+      "occurredAt": "date-time",
+      "device": "string",
+      "ipAddress": "string",
+      "accountName": "string?",
+      "accountEmail": "string?"
+    },
+    "WalletSummary": {
+      "id": "UUID",
+      "name": "string",
+      "balanceVnd": "int64",
+      "provider": "string?",
+      "awaitingReconciliation": "boolean",
+      "providerAccountId": "string?",
+      "sourceType": "string",
+      "color": "string",
+      "icon": "string",
+      "balanceConfirmedAt": "date-time?",
+      "archivedAt": "date-time?",
+      "deletedAt": "date-time?",
+      "excludeBalanceUntil": "date-time?",
+      "confirmedBalanceVnd": "int64?"
+    }
+  }
+}

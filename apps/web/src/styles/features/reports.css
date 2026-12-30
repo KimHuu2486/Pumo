@@ -131,7 +131,7 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
-  color: var(--ink-3);
+  color: var(--muted);
   white-space: nowrap;
 }
 .interval-plot button:first-of-type small {
@@ -365,7 +365,7 @@
   .cashflow-data td:not(:last-child)::before {
     display: block;
     content: attr(data-label);
-    color: var(--ink-3);
+    color: var(--muted);
     font-size: 12px;
   }
   .report-flow-head .overview-switch button {

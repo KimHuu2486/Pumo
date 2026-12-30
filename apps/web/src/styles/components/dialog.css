@@ -211,7 +211,7 @@ dialog.dialog.closing::backdrop {
 .money-input--hero > span {
   font-size: 15px;
   font-weight: 600;
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .expense-preview {
@@ -313,7 +313,7 @@ dialog.dialog .form-grid {
 }
 
 .expense-preview-flow .expense-preview-before {
-  color: var(--ink-3);
+  color: var(--muted);
   font-weight: 500;
 }
 
@@ -332,7 +332,7 @@ dialog.dialog .form-grid {
 }
 
 .transaction-balance-preview > div > span {
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
 }
 
