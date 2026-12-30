@@ -182,8 +182,8 @@ def record_artifacts(root: Path, key: str, stem: str, sources: list[Path], artif
     state_path = output_directory(root, key) / "source-snapshot.json"
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     state[stem] = {
-        "sources": {str(path.relative_to(root)): digest(path) for path in sources},
-        "artifacts": {str(path.relative_to(root)): digest(path) for path in artifacts},
+        "sources": {path.relative_to(root).as_posix(): digest(path) for path in sources},
+        "artifacts": {path.relative_to(root).as_posix(): digest(path) for path in artifacts},
         "details": details or {},
     }
     write_output(root, state_path, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
@@ -324,7 +324,7 @@ def check_links(root: Path) -> list[str]:
                     if fragment not in anchors:
                         raise ValueError(f"Thiếu anchor: {target}")
             except ValueError as error:
-                errors.append(f"{source.relative_to(root)}: {error}")
+                errors.append(f"{source.relative_to(root).as_posix()}: {error}")
     return errors
 
 

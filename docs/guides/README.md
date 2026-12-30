@@ -1,5 +1,6 @@
 # Handbook Pumo
 
+- [Thử API trong Pumo Lab](lab.md)
 - [Kiến trúc và vận hành Pumo](architecture-guide.md)
 - [Tham chiếu chi tiết 6 module, Web và Pumi Agent](modules-reference.md)
 - [Hợp đồng dữ liệu Frontend ↔ Backend](api-contract-guide.md)
