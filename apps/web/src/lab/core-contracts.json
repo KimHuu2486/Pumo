@@ -1124,6 +1124,21 @@
       "botUsername": "string?",
       "command": "string"
     },
+    "TelegramBotStatusResponse": {
+      "enabled": "boolean",
+      "linked": "boolean",
+      "botUsername": "string?",
+      "displayName": "string?",
+      "linkedAt": "date-time?",
+      "lastInteractionAt": "date-time?"
+    },
+    "TelegramBotLinkCodeResponse": {
+      "code": "string",
+      "expiresAt": "date-time",
+      "botUsername": "string?",
+      "command": "string",
+      "deepLink": "string?"
+    },
     "ZaloOAuthStartRequest": {
       "redirectUri": "string",
       "mode": "string?"
