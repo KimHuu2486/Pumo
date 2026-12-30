@@ -2096,6 +2096,16 @@ public sealed class SecurityHardeningTests
         Assert.Contains(store.UserActivities, a =>
             a.AccountId == lockedGoogleUser.Id && a.Event == UserActivityEvents.LoginFailure && !string.IsNullOrWhiteSpace(a.IpAddress));
 
+        // 2b. Setting moderator = true on a User account login must NOT bypass LoginFailure activity logging
+        using (var modFlagSpoofRes = await client.PostAsJsonAsync("/api/v1/identity/login",
+                   new { email = user.Email, password = "WrongPass!2026", moderator = true }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, modFlagSpoofRes.StatusCode);
+        }
+
+        Assert.Contains(store.UserActivities, a =>
+            a.AccountId == user.Id && a.Event == UserActivityEvents.LoginFailure);
+
         // 3. Password reset confirmation records password-reset event
         VerificationCode? resetIssued = null;
         await using (var scope = factory.Services.CreateAsyncScope())

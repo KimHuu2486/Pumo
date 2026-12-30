@@ -5,6 +5,10 @@ import { apiMode } from '../../app/data/api-client';
 import { resolveDemoTools } from '../../app/platform/demo-tools';
 import mealImage from '../../assets/receipts/meal-sample.png';
 import { CameraCapture } from './CameraCapture';
+import {
+  createSafeImagePreviewUrl,
+  isSafeImagePreviewUrl,
+} from './safe-image-url';
 
 interface Props {
   onUse: (sample: 'meal', image: Blob) => Promise<void>;
@@ -181,7 +185,11 @@ export function CapturePreview({
       return;
     }
     revokePreviewUrl();
-    const url = URL.createObjectURL(file);
+    const url = createSafeImagePreviewUrl(file, ['image/jpeg', 'image/png']);
+    if (!url) {
+      setError('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
+      return;
+    }
     objectUrlRef.current = url;
     setCapturedBlob(file);
     setCapturedPhoto(url);
@@ -195,7 +203,12 @@ export function CapturePreview({
    */
   function handleFullscreenCapture(blob: Blob): void {
     revokePreviewUrl();
-    const url = URL.createObjectURL(blob);
+    const url = createSafeImagePreviewUrl(blob, ['image/jpeg', 'image/png']);
+    if (!url) {
+      setError('Chọn ảnh JPEG hoặc PNG tối đa 5 MB.');
+      setCameraOpen(false);
+      return;
+    }
     objectUrlRef.current = url;
     setCapturedBlob(blob);
     setCapturedPhoto(url);
@@ -355,7 +368,11 @@ export function CapturePreview({
           ) : (
             <img
               className="receipt-preview"
-              src={capturedPhoto ?? mealImage}
+              src={
+                capturedPhoto && isSafeImagePreviewUrl(capturedPhoto)
+                  ? capturedPhoto
+                  : mealImage
+              }
               alt={
                 capturedPhoto
                   ? 'Ảnh hóa đơn vừa chụp từ thiết bị'

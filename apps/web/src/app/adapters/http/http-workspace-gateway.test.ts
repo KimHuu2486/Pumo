@@ -239,7 +239,8 @@ describe('createHttpWorkspaceGateway', /** Groups unit tests for HTTP gateway se
       ),
     ).rejects.toThrow(PostLoginHydrateError);
 
-    expect(sessionStorage.getItem('pumo.api.token')).toBe(token);
+    expect(localStorage.getItem('pumo.api.token')).toBe(token);
+    expect(sessionStorage.getItem('pumo.api.token')).toBeNull();
 
     // Retry only via load(), simulating clicking "Thử lại"
     failGoals = false;
