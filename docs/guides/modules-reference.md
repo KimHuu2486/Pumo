@@ -4,11 +4,11 @@ Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module
 
 ## Identity (`identity` schema — Epic 1)
 
-- **Trách nhiệm:** Đăng ký xác thực OTP email, đăng nhập mật khẩu hoặc Google OAuth 2.0, quản lý phiên và thiết bị đăng nhập, hồ sơ và ảnh đại diện, khóa tài khoản tạm thời theo từng trình duyệt đã biết, cùng Mod Portal (tra cứu tài khoản, nhật ký hoạt động, cảnh báo bất thường và lịch sử kiểm duyệt).
-- **Thực thể chính:** `accounts`, `sessions`, `verification_codes`, `known_devices`, `moderation_actions`, `activity_logs`, `mod_alerts`.
+- **Trách nhiệm:** Đăng ký xác thực OTP email, đăng nhập mật khẩu, Google OAuth 2.0, **Zalo OAuth 2.0 v4 (+ PKCE, hỗ trợ VN egress relay)** hoặc **Telegram Login** (popup desktop / redirect mobile cô lập `flow`), quản lý phiên và thiết bị đăng nhập, hồ sơ và ảnh đại diện, khóa tài khoản tạm thời theo từng trình duyệt đã biết, cùng Mod Portal.
+- **Thực thể chính:** `accounts` (thêm `ZaloSubject`, `TelegramSubject`), `sessions`, `verification_codes`, `known_devices`, `moderation_actions`, `activity_logs`, `mod_alerts`.
 - **Contracts:** `IIdentityDirectory` và các DTO tài khoản/phiên; phát email OTP qua `IOtpEmailSender` (`BrevoOtpEmailSender` HTML + plain-text từ `noreply@pumo.uk`).
 - **Bảo mật phiên:** Phiên trình duyệt dùng cookie `HttpOnly`, `Secure`, `SameSite=Strict` giới hạn đúng host API (`__Host-pumo-user`, `__Host-pumo-mod`, `__Host-pumo-staging`, `__Host-pumo-staging-mod`); hỗ trợ Bearer JWT cho tích hợp API/kiểm thử. User hết hạn sau 30 ngày, Mod sau 1 ngày.
-- **API Endpoints:** `/api/v1/identity/*` (đăng ký, đăng nhập, `/google`, `/sessions`, `/profile`, `/profile/avatar`, `/password/reset/*`) và `/api/v1/mod/*` (chỉ role `Mod`: accounts, actions, activity, alerts).
+- **API Endpoints:** `/api/v1/identity/*` (đăng ký, đăng nhập, `/google`, `/zalo/*`, `/telegram/*`, `/sessions`, `/profile`, `/profile/avatar`, `/password/reset/*`) và `/api/v1/mod/*` (chỉ role `Mod`: accounts, actions, activity, alerts).
 
 ## Ledger (`ledger` schema — Epic 2)
 
@@ -44,17 +44,17 @@ Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module
 
 - **Trách nhiệm:** Lưu trữ thông báo trong ứng dụng có khử trùng lặp (`DeduplicationKey`), quản lý tùy chọn nhận email theo từng loại thông báo, và gửi email bất đồng bộ qua Brevo HTTPS cổng 443. Toàn bộ endpoint yêu cầu vai trò `User`.
 - **Thực thể chính:** `notifications`, `email_deliveries` (mô hình Outbox có `LeaseToken`/`LeaseUntil`), `notification_preferences`.
-- **Contracts:** `INotificationPublisher` để các module khác phát thông báo nguyên tử.
+- **Contracts:** `INotificationPublisher` để các module khác phát thông báo nguyên tử và `IEnumerable<INotificationBotDispatcher>` để đẩy cảnh báo chủ động sang Telegram/Zalo với chung deadline **8 giây/lô** (tối đa 5 tin mới, không chặn lỗi lẫn nhau).
 - **Tác vụ nền:** `EmailDeliveryWorker` (quét gửi mỗi 10 giây) và `UnclassifiedDigestWorker` (nhắc hàng ngày nếu còn giao dịch ngân hàng chưa phân loại).
 - **API Endpoints:** `/api/v1/notifications/*` (danh sách, đánh dấu đã đọc, preferences, email-deliveries).
 
 ## Pumi (`pumi` schema — Epic 5)
 
-- **Trách nhiệm:** Trợ lý tài chính hỗ trợ nhận diện văn bản/hóa đơn OCR thành bản nháp (hạn mức 15 lượt/ngày, idempotent theo `requestId`), vòng lặp Agentic 16 công cụ trong danh mục (`PumiAgentLoop`, `PumiToolbox`), kiểm duyệt con số (`PumiFactSheet`), dự báo chi tiêu, đề xuất kế hoạch ngân sách, biểu đồ và chuỗi ghi chép (streak).
-- **Thực thể chính:** `drafts` (không lưu byte ảnh hóa đơn, chỉ lưu SHA-256), `interactions` (có `ConversationId`), `preferences` (xưng hô, độ dài, emoji, giọng nhắc nhở).
+- **Trách nhiệm:** Trợ lý tài chính hỗ trợ nhận diện văn bản/hóa đơn OCR thành bản nháp (hạn mức 15 lượt/ngày, idempotent theo `requestId`), vòng lặp Agentic 16 công cụ trong danh mục (`PumiAgentLoop`, `PumiToolbox`), kiểm duyệt con số (`PumiFactSheet`), dự báo chi tiêu, đề xuất kế hoạch ngân sách, biểu đồ và chuỗi ghi chép (streak). Đồng thời tích hợp **Telegram Bot** (`@PumiPumoStagingBot`: 1-1 nút bấm xác nhận, `/sodu`, `/ngansach`, cảnh báo chủ động, **chia tiền nhóm `/chia`, `/congno`**) và **Zalo Bot Platform** (`/ketnoi`, `/sodu`, `/ngansach`, cảnh báo opt-in) qua `BotDelivery` (lease 3 phút, retry `503` chỉ lỗi tạm thời) và `BotQuickCommands` (0 quota AI).
+- **Thực thể chính:** `drafts` (không lưu byte ảnh hóa đơn, chỉ lưu SHA-256), `interactions` (có `ConversationId`), `preferences`, `zalo_bot_links` (`AlertsEnabled` mặc định `false`), `zalo_bot_link_codes`, `zalo_bot_processed_messages`, `telegram_bot_links` (`AlertsEnabled` mặc định `true`), `telegram_bot_link_codes`, `telegram_bot_processed_messages`, `telegram_group_expenses`, `telegram_group_expense_shares`.
 - **Contracts:** Tham chiếu chỉ `Contracts` của `Ledger`, `Planning`, `Recurring`, `Notifications`; gọi dịch vụ Python qua hợp đồng nội bộ v1 (`PythonAgentClient`).
 - **Tác vụ nền:** `PumiForecastWorker` (tạo thông báo dự báo khi bật `Pumi__ForecastNotices`).
-- **API Endpoints:** `/api/v1/pumi/*` (drafts, assistant/query, assistant/compare, conversations, insights, streak, style). Xem chi tiết tại [Hướng dẫn Pumi Agent](pumi-agent-guide.md).
+- **API Endpoints:** `/api/v1/pumi/*` (drafts, assistant/query, assistant/compare, conversations, insights, streak, style, `/zalo-bot/*`, `/telegram-bot/*`). Xem chi tiết tại [Hướng dẫn Pumi Agent](pumi-agent-guide.md).
 
 ## Ứng dụng Web (`apps/web`)
 

@@ -16,6 +16,11 @@ graph LR
     API -. "OAuth 2.0 + Webhook" .-> SePay["SePay Open Banking"]
     API -. "HTTPS JSON" .-> Gemini["Gemini API"]
     API -. "ID Token" .-> Google["Google OIDC"]
+    API -. "PKCE OAuth" .-> ZaloOAuth["Zalo OAuth 2.0 (+ optional VN Graph Relay)"]
+    Telegram -. "Webhook" .-> API
+    API -. "Login + Bot API / Alerts" .-> Telegram["Telegram API"]
+    ZaloBot -. "Webhook" .-> API
+    API -. "Bot API / Opt-in Alerts" .-> ZaloBot["Zalo Bot Platform"]
 ```
 
 ## 2. Kiến trúc backend và trách nhiệm của sáu module

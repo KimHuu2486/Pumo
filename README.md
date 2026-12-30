@@ -71,7 +71,7 @@ Pumo dùng **Modular Monolith trên .NET 10**. Sáu miền nghiệp vụ chạy 
 
 - **Giao diện:** Ứng dụng chính là PWA xây dựng bằng React 19. Trang giới thiệu tĩnh được phân phối riêng qua Cloudflare Pages tại `about.pumo.uk`.
 - **Backend và AI:** Backend .NET 10 và AI Agent (Python 3.12, FastAPI, LangGraph) chạy chung trong một container **`0.25 vCPU / 0.5 GiB`**. Agent chỉ lắng nghe trên loopback `127.0.0.1:8000`. Công tắc kill-switch cho phép tắt riêng AI mà không làm gián đoạn backend.
-- **Dữ liệu và điều phối đồng thời:** PostgreSQL 18 vừa lưu dữ liệu nghiệp vụ, vừa điều phối các thao tác cạnh tranh bằng **9 PostgreSQL Advisory Locks** thay cho Redis.
+- **Dữ liệu và điều phối đồng thời:** PostgreSQL 18 vừa lưu dữ liệu nghiệp vụ (**31 EF Core migrations** trên 6 schema), vừa điều phối các thao tác cạnh tranh bằng **9 PostgreSQL Advisory Locks** thay cho Redis.
 - **Quan sát hệ thống:** Dữ liệu telemetry được gửi về Better Stack qua giao thức OTLP.
 
 ## 3. Bảy luồng nghiệp vụ cốt lõi
@@ -80,9 +80,9 @@ Mỗi luồng dưới đây trình bày theo cấu trúc: **Luồng chạy → B
 
 ### 3.1. Tài khoản, xác thực và phân quyền User/Mod
 
-**Luồng:** `OTP email hoặc Google OAuth 2.0 → Xác thực → Cấp phiên User/Mod`  
-**Bài toán:** Tách quyền sử dụng ứng dụng khỏi quyền kiểm duyệt, đồng thời cho phép Mod xử lý tài khoản có dấu hiệu bất thường.  
-**Cơ chế kỹ thuật:** Pumo gửi OTP từ `noreply@pumo.uk` qua API HTTPS của Brevo hoặc xác thực qua Google OAuth 2.0. Mod Portal gom nhóm cảnh báo bất thường và cho phép khóa, mở khóa tài khoản tức thì.  
+**Luồng:** `Mật khẩu (OTP xác thực đăng ký/đặt lại), Google OAuth 2.0, Zalo OAuth 2.0 (+ PKCE) hoặc Telegram Login → Xác thực → Cấp phiên User/Mod`  
+**Bài toán:** Cho phép người dùng Việt Nam đăng nhập nhanh qua kênh quen thuộc, tách quyền sử dụng khỏi quyền kiểm duyệt, và cho phép Mod xử lý tài khoản bất thường.  
+**Cơ chế kỹ thuật:** Pumo gửi OTP HTML + plain-text từ `noreply@pumo.uk` qua API HTTPS của Brevo, xác thực Google ID Token, **Zalo OAuth 2.0 v4 (+ PKCE)** (hỗ trợ HTTPS VN egress relay tùy chọn để vượt giới hạn vùng `-501` của Zalo) và **Telegram Login** (popup desktop / same-tab redirect trên mobile & iOS PWA, cô lập từng `flow` UUID). Mod Portal gom nhóm cảnh báo bất thường và cho phép khóa, mở khóa tài khoản tức thì.  
 **Cam kết an toàn:** User và Mod dùng cookie `HttpOnly` riêng biệt. Pumo thu hồi phiên khi đổi mật khẩu và ẩn thông tin nhận dạng cá nhân (PII) trong nhật ký kiểm duyệt.
 
 ### 3.2. Hai loại ví và vòng đời đồng tiền
@@ -110,14 +110,14 @@ Mỗi luồng dưới đây trình bày theo cấu trúc: **Luồng chạy → B
 
 **Luồng:** `Quét trước 7 ngày → Sinh kỳ Chờ xử lý → Tạo giao dịch mới hoặc khớp giao dịch ngân hàng`  
 **Bài toán:** Nhắc đúng hạn mà không ghi nhận hai lần một khoản đã được ngân hàng đồng bộ.  
-**Cơ chế kỹ thuật:** Hệ thống tự quét lịch trước 7 ngày để tạo các kỳ **Chờ xử lý**. Người dùng chọn nhận thông báo trong ứng dụng hoặc qua email Brevo theo từng loại sự kiện.  
+**Cơ chế kỹ thuật:** Hệ thống tự quét lịch trước 7 ngày để tạo các kỳ **Chờ xử lý**. Người dùng chọn nhận thông báo trong ứng dụng, qua email Brevo (HTML + plain-text) hoặc **đẩy chủ động sang Telegram / Zalo** (`IEnumerable<INotificationBotDispatcher>`, mặc định Telegram bật và Zalo opt-in `AlertsEnabled=false`, giới hạn tổng deadline **8 giây/lô** tối đa 5 tin mới) theo từng loại sự kiện.  
 **Cam kết an toàn:** Sửa hoặc tạm dừng lịch không làm sinh trùng kỳ. Khi xác nhận, người dùng chọn tạo giao dịch mới hoặc khớp thẳng với giao dịch ngân hàng đã có.
 
 ### 3.6. Trợ lý AI Pumi theo mô hình Zero Trust
 
 **Luồng:** `Người dùng đặt yêu cầu → Pumi đề xuất công cụ → Backend thực thi, kiểm chứng và trả thẻ bản nháp`  
 **Bài toán:** Cho phép AI phân tích tài chính mà không trao quyền truy cập trực tiếp cơ sở dữ liệu hay tự quyết định ghi sổ.  
-**Cơ chế kỹ thuật:** Backend lọc **16 định nghĩa công cụ** theo tính năng đang bật. Vòng lặp chạy trong giới hạn **3 vòng / 8,5 giây**. Trước khi hiển thị, backend đối chiếu lại con số với dữ liệu thật và yêu cầu mô hình tự sửa tối đa 1 lần nếu lệch số.<br />
+**Cơ chế kỹ thuật:** Backend lọc **16 định nghĩa công cụ** theo tính năng đang bật. Vòng lặp chạy trong giới hạn **3 vòng / 8,5 giây**. Trước khi hiển thị, backend đối chiếu lại con số với dữ liệu thật và yêu cầu mô hình tự sửa tối đa 1 lần nếu lệch số. Ngoài Web PWA, Pumi còn chạy trực tiếp trên **Telegram Bot** (`@PumiPumoStagingBot`: 1-1 có nút bấm xác nhận nháp, `/sodu`, `/ngansach` 0 quota AI, **nhóm `/chia`, `/congno`** với nút xác nhận trả/hủy chỉ cho người trả trước) và **Zalo Bot Platform** (`/ketnoi`, `/sodu`, `/ngansach`, cảnh báo opt-in), dùng chung cơ chế `BotDelivery` (lease 3 phút, chỉ trả `503` khi lỗi tạm thời) và `BotQuickCommands`.<br />
 **Cam kết an toàn:** Python Agent không có chuỗi kết nối cơ sở dữ liệu. Mọi thao tác ghi chỉ tạo **thẻ bản nháp**; dữ liệu chỉ thay đổi khi người dùng bấm xác nhận.
 
 ![Vòng lặp gọi công cụ, kiểm chứng số liệu và xác nhận bản nháp của Pumi](docs/assets/pumo-agentic-loop.png)
@@ -266,14 +266,14 @@ Pumo/
 
 ![Quy trình phát triển Pumo với Human, AI và CI/CD](docs/assets/pumo-ai-workflow.png)
 
-| Workflow / Môi trường   | Trigger                                              | Hành vi                                                                                                            |
-| ----------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **`ci.yml`**            | Push / PR vào `main` (bỏ qua tài liệu thuần)         | Cổng kiểm tra bắt buộc trước khi triển khai Production.                                                            |
-| **Staging**             | Sau khi `ci.yml` pass trên `main`                    | Tự động triển khai bản gộp lên Cloudflare Pages và Render.                                                         |
-| **Lab**                 | Push vào `main` đúng bộ lọc hoặc `workflow_dispatch` | Build `VITE_LAB_MODE=true` và triển khai Cloudflare Pages theo [deploy-lab.yml](.github/workflows/deploy-lab.yml). |
-| **Landing**             | Push vào `main` chạm `apps/landing/**`               | Tự động deploy trang tĩnh lên `about.pumo.uk` qua wrangler.                                                        |
-| **Production**          | Tag `v*` hoặc `workflow_dispatch`                    | Chạy `verify` rồi triển khai Azure. Chế độ thủ công `web-only` bỏ qua API.                                         |
-| **`build-reports.yml`** | Thủ công (`workflow_dispatch`)                       | Xuất bản xem trước báo cáo học phần qua Pandoc.                                                                    |
+| Workflow / Môi trường   | Trigger                                              | Hành vi                                                                                                                                                               |
+| ----------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`ci.yml`**            | Push / PR vào `main` (bỏ qua tài liệu thuần)         | Chạy song song 2-shard Playwright Sandbox + 2-shard API trong MCR container (tag theo `package.json`), Docker GHA cache `mode=max`, xuất bảng `$GITHUB_STEP_SUMMARY`. |
+| **Staging**             | Sau khi `ci.yml` pass trên `main`                    | Build Web Staging song song với Deploy API Render; đẩy Cloudflare Pages sau khi `/health/ready` xanh.                                                                 |
+| **Lab**                 | Push vào `main` đúng bộ lọc hoặc `workflow_dispatch` | Build `VITE_LAB_MODE=true` và triển khai Cloudflare Pages theo [deploy-lab.yml](.github/workflows/deploy-lab.yml).                                                    |
+| **Landing**             | Push vào `main` chạm `apps/landing/**`               | Tự động deploy trang tĩnh lên `about.pumo.uk` qua wrangler.                                                                                                           |
+| **Production**          | Tag `v*` hoặc `workflow_dispatch`                    | Truyền tường minh `full_e2e: true` chạy ma trận desktop + mobile đầy đủ rồi triển khai Azure. Chế độ thủ công `web-only` bỏ qua API.                                  |
+| **`build-reports.yml`** | Thủ công (`workflow_dispatch`)                       | Xuất bản xem trước báo cáo học phần qua Pandoc.                                                                                                                       |
 
 ## 7. Môi trường live & chạy local
 
@@ -316,16 +316,20 @@ Mở `http://127.0.0.1:5173/Pumo/` (tài khoản sandbox: `kimhuu@example.com` /
 
 `.env.example` ở thư mục gốc là danh sách tham khảo. Khi chạy backend độc lập (`dotnet run --project apps/Pumo.Api.csproj`), cần cấu hình cả `ConnectionStrings__Pumo` và `Identity__SigningKey`.
 
-| Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------- |
-| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                                                                         | API         | Kết nối PostgreSQL 18 và khóa ký JWT.                                                  |
-| `Pumi__Agent__Loop`, `Pumi__Agent__Narrate`, `Pumi__Forecast`, `Pumi__ForecastNotices`, `Pumi__Planning`, `Pumi__Streak`, `Pumi__Visuals` | API         | Các cờ bật/tắt tính năng của trợ lý Pumi (phụ thuộc cấu hình môi trường).              |
-| `PUMI_COLOCATED`                                                                                                                          | Container   | Công tắc tắt nhanh tiến trình AI nội bộ khi cần cô lập sự cố (mặc định `true`).        |
-| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                                                                    | Agent / API | Khóa API và model Gemini cho hội thoại và đọc hóa đơn.                                 |
-| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Thông tin OAuth 2.0 và webhook đồng bộ ngân hàng SePay.                                |
-| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).             |
-| `Identity__GoogleClientId`                                                                                                                | API         | Client ID cho đăng nhập Google.                                                        |
-| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ biến có tiền tố `VITE_` được đưa vào bundle trình duyệt; không lưu secret tại đây. |
+| Biến                                                                                                                                      | Thành phần  | Vai trò                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
+| `ConnectionStrings__Pumo`, `Identity__SigningKey`                                                                                         | API         | Kết nối PostgreSQL 18 và khóa ký JWT.                                                     |
+| `Pumi__Agent__Loop`, `Pumi__Agent__Narrate`, `Pumi__Forecast`, `Pumi__ForecastNotices`, `Pumi__Planning`, `Pumi__Streak`, `Pumi__Visuals` | API         | Các cờ bật/tắt tính năng của trợ lý Pumi (phụ thuộc cấu hình môi trường).                 |
+| `PUMI_COLOCATED`                                                                                                                          | Container   | Công tắc tắt nhanh tiến trình AI nội bộ khi cần cô lập sự cố (mặc định `true`).           |
+| `Pumi__GeminiKey`, `Pumi__GeminiModel`                                                                                                    | Agent / API | Khóa API và model Gemini cho hội thoại và đọc hóa đơn.                                    |
+| `SePay__ClientId`, `SePay__ClientSecret`, `SePay__PublicWebhookBaseUrl`                                                                   | API         | Thông tin OAuth 2.0 và webhook đồng bộ ngân hàng SePay.                                   |
+| `Notifications__Email__ApiKey`, `__From`, `__FromName`, `__BaseUrl`                                                                       | API         | Gửi email OTP và thông báo qua Brevo HTTPS API (`Pumo <noreply@pumo.uk>`).                |
+| `Identity__GoogleClientId`                                                                                                                | API         | Client ID cho đăng nhập Google.                                                           |
+| `Identity__Zalo__AppId`, `__AppSecret`, `__AllowedRedirectUris`, `__OAuthBaseUrl`, `__GraphBaseUrl`, `__GraphProxySecret`                 | API         | Đăng nhập/liên kết Zalo OAuth 2.0 v4 (+ PKCE) và VN egress relay tùy chọn.                |
+| `Identity__Telegram__BotToken`, `__BotUsername`                                                                                           | API         | Đăng nhập/liên kết Telegram Login (popup desktop / redirect mobile).                      |
+| `Pumi__ZaloBot__Token`, `__WebhookSecret`, `__BotUsername`, `__ApiBaseUrl`                                                                | API         | Zalo Bot Platform (`/ketnoi`, `/sodu`, `/ngansach`, cảnh báo opt-in).                     |
+| `Pumi__TelegramBot__Token`, `__WebhookSecret`, `__BotUsername`, `__ApiBaseUrl`                                                            | API         | Telegram Bot (1-1 inline drafts, `/sodu`, `/ngansach`, cảnh báo, nhóm `/chia`/`/congno`). |
+| `VITE_PUMO_API_MODE`, `VITE_PUMO_API_BASE_URL`, `VITE_BASE_PATH`                                                                          | Frontend    | Chỉ biến có tiền tố `VITE_` được đưa vào bundle trình duyệt; không lưu secret tại đây.    |
 
 </details>
 

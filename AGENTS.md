@@ -15,7 +15,8 @@ Tài liệu này là **nguồn quy tắc duy nhất (Single Source of Truth)** c
 
 - Luôn lấy danh tính chủ sở hữu từ phiên đã xác thực (`__Host-pumo-*` cookie `HttpOnly` hoặc Bearer JWT); không bao giờ tin `userId`/`ownerId` từ client hoặc LLM.
 - Tiền tệ lưu số nguyên VND (`long`). Các thao tác làm đổi số dư phải chạy trong PostgreSQL transaction chung có `pg_advisory_xact_lock` và hỗ trợ `requestId` chống ghi trùng.
-- Pumi lấy số liệu từ backend `.NET` qua `PumiToolbox` và kiểm duyệt qua `PumiFactSheet`. Câu hỏi không được tự tạo giao dịch; mọi thao tác ghi sổ phải qua xác nhận rõ ràng của người dùng.
+- Pumi lấy số liệu từ backend `.NET` qua `PumiToolbox` (16 công cụ) và kiểm duyệt qua `PumiFactSheet`. Câu hỏi không được tự tạo giao dịch; mọi thao tác ghi sổ phải qua xác nhận rõ ràng của người dùng.
+- Webhook bot (`Zalo`, `Telegram`) dùng `BotDelivery` lease 3 phút, chỉ trả `503` với lỗi tạm thời (`408`/`429`/`5xx`/mạng) và bỏ qua lỗi `4xx` vĩnh viễn. Lệnh nhóm Telegram (`/chia`, `/congno`) chỉ cho phép người trả trước xác nhận đã trả hoặc hủy khoản chi.
 - Không bao giờ in, ghi log hoặc commit secret, API key, JWT, mã OTP, webhook key hay nội dung ảnh hóa đơn thô.
 
 ## Vùng cấm
