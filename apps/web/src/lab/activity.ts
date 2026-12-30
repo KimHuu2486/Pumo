@@ -1,6 +1,7 @@
 /** Purpose: Connect application commands and Try it to a bounded profile history. */
 import {
   archive,
+  clearArchive,
   hasCredentials,
   retain,
   type Update,
@@ -51,6 +52,7 @@ let requests: readonly SavedRequest[] = [];
 let profile: string | undefined;
 let failed = false;
 let pending = 0;
+let persistQueue: Promise<void> = Promise.resolve();
 /** Report the current state of durable writes. @returns Save status. */
 function saveState() {
   return failed ? 'failed' : pending ? 'saving' : 'ready';
@@ -59,18 +61,47 @@ function saveState() {
 export function useArchiveStatus() {
   return useSyncExternalStore(subscribe, saveState, saveState);
 }
-/** Store one change without blocking the sandbox. @param owner Profile id. @param update Archive operation. @returns Completion. */
-async function persist(owner: string, update: Update) {
-  if (owner !== profile) return;
+/** Enqueue one durable IndexedDB operation sequentially to avoid overlapping write races. @param owner Profile id when scoped, or undefined for global clear. @param task IndexedDB mutation to run. @returns Completion. */
+function enqueueArchiveWork(
+  owner: string | undefined,
+  task: () => Promise<unknown>,
+): Promise<void> {
   pending++;
-  try {
-    await archive(owner, update);
-  } catch {
-    if (profile === owner) failed = true;
-  } finally {
-    pending--;
-    publish(history);
-  }
+  const run = persistQueue.then(
+    /** Execute the queued archive task safely. @returns Completion. */ async () => {
+      if (owner !== undefined && owner !== profile) return;
+      try {
+        await task();
+        if (owner === undefined || owner === profile) failed = false;
+      } catch {
+        if (owner === undefined || owner === profile) failed = true;
+      }
+    },
+  );
+  persistQueue = run.finally(
+    /** Decrement pending count and publish updated status. @returns Nothing. */ () => {
+      pending--;
+      publish(history);
+    },
+  );
+  return persistQueue;
+}
+/** Store one change without blocking the sandbox. @param owner Profile id. @param update Archive operation. @returns Completion. */
+function persist(owner: string, update: Update): Promise<void> {
+  if (owner !== profile) return Promise.resolve();
+  return enqueueArchiveWork(
+    owner,
+    /** Persist the profile mutation. @returns Committed rows. */ () =>
+      archive(owner, update),
+  );
+}
+/** Clear every profile bucket from IndexedDB when resetting the entire Lab. @returns Completion. */
+function clearAllArchive(): Promise<void> {
+  return enqueueArchiveWork(
+    undefined,
+    /** Wipe the entire Lab history store. @returns Completion. */ () =>
+      clearArchive(),
+  );
 }
 /** Bind a new profile before the workspace becomes interactive. @param owner Active identity. @returns Completion. */
 async function openProfile(owner?: string) {
@@ -109,11 +140,11 @@ export function togglePin(entry: SavedRequest) {
   /** Match only the selected call. @param rows Profile history. @returns Updated rows. */
   function update(rows: SavedRequest[]) {
     return rows.map(
-      /** Keep the editor snapshot intact. @param row Stored entry. @returns Updated entry. */ (
+      /** Keep the editor snapshot intact and invert its current pin state. @param row Stored entry. @returns Updated entry. */ (
         row,
       ) =>
         row.trace.activity.id === entry.trace.activity.id
-          ? { ...row, pinned: !entry.pinned }
+          ? { ...row, pinned: !row.pinned }
           : row,
     );
   }
@@ -378,15 +409,28 @@ export function withActivity(inner: IWorkspaceGateway): IWorkspaceGateway {
     },
     /** Clear the inspector with the sandbox. @param scope Reset target. @param token Current session. @param scenario Fixture. @returns Fresh workspace. */
     async resetSandbox(scope, token, scenario) {
+      const previousProfile = profile;
       const fresh = await (inner.resetSandbox?.(scope, token, scenario) ??
         inner.load());
-      if (profile)
-        await persist(
-          profile,
-          /** Remove archived calls on reset. @returns Empty archive. */ () => [],
-        );
+      const nextProfile = fresh.ledger?.profile.id;
+      if (scope === 'all') {
+        await clearAllArchive();
+      } else {
+        if (previousProfile)
+          await persist(
+            previousProfile,
+            /** Remove archived calls for previous profile. @returns Empty archive. */ () => [],
+          );
+        if (nextProfile && nextProfile !== previousProfile) {
+          profile = nextProfile;
+          await persist(
+            nextProfile,
+            /** Remove archived calls for target profile. @returns Empty archive. */ () => [],
+          );
+        }
+      }
       clearActivity();
-      await openProfile(fresh.ledger?.profile.id);
+      await openProfile(nextProfile);
       return fresh;
     },
   };

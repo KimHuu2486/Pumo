@@ -122,3 +122,25 @@ export async function archive(owner: string, update?: Update) {
     db.close();
   }
 }
+
+/** Delete every profile history bucket inside the Lab IndexedDB database. @returns Completion. */
+export async function clearArchive(): Promise<void> {
+  const db = await openArchive();
+  try {
+    await new Promise<void>(
+      /** Clear the object store inside a single readwrite transaction. @param resolve Success callback. @param reject Failure callback. @returns Nothing. */ (
+        resolve,
+        reject,
+      ) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.onabort = /** Signal abort failure. @returns Nothing. */ () =>
+          reject(tx.error);
+        tx.oncomplete = /** Signal committed clear. @returns Nothing. */ () =>
+          resolve();
+        tx.objectStore(storeName).clear();
+      },
+    );
+  } finally {
+    db.close();
+  }
+}

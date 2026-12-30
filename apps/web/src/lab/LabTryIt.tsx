@@ -112,6 +112,9 @@ export function LabTryIt({
     ) => entry.owner === ledger.profile.id,
   );
   const [active, setActive] = useState(saved?.trace.activity.id ?? '');
+  const [pendingDiscard, setPendingDiscard] = useState<'one' | 'all' | null>(
+    null,
+  );
   const status = useArchiveStatus();
   const current = entries.find(
     /** Resolve the selected snapshot. @param entry Recorded call. @returns Whether active. */ (
@@ -124,16 +127,11 @@ export function LabTryIt({
         entry,
       ) => entry.pinned,
     ).length >= 99;
-  /** Remove stored responses without mutating the workspace. @param all Include all stored calls. @returns Nothing. */
-  function discard(all: boolean) {
-    if (
-      !window.confirm(
-        all
-          ? 'Xóa toàn bộ lịch sử Try it, kể cả request đã ghim? Dữ liệu trong sổ Lab vẫn giữ nguyên.'
-          : 'Xóa request này khỏi lịch sử?',
-      )
-    )
-      return;
+  /** Confirm and remove stored responses without mutating the workspace. @returns Nothing. */
+  function confirmDiscard() {
+    if (!pendingDiscard) return;
+    const all = pendingDiscard === 'all';
+    setPendingDiscard(null);
     removeRequests(ledger.profile.id, all ? undefined : active);
     if (current) edit(exampleRequest(e, ledger, drafts));
   }
@@ -146,9 +144,10 @@ export function LabTryIt({
   const [historyOpen, setHistoryOpen] = useState(readHistoryOpen);
   /** Toggle only the list, keeping the current editor and filters intact. @returns Nothing. */
   function toggleHistory() {
-    setHistoryOpen(!historyOpen);
+    const nextOpen = !historyOpen;
+    setHistoryOpen(nextOpen);
     try {
-      window.localStorage.setItem(historyKey, String(historyOpen));
+      window.localStorage.setItem(historyKey, String(!nextOpen));
     } catch {
       // Keep the control usable when the browser blocks storage.
     }
@@ -204,6 +203,7 @@ export function LabTryIt({
   function edit(next: SandboxRequest) {
     onTrace({ stages: [] });
     setActive('');
+    setPendingDiscard(null);
     setRequest(next);
     setResult(undefined);
     setConfirming(false);
@@ -216,6 +216,7 @@ export function LabTryIt({
       return;
     }
     setActive('');
+    setPendingDiscard(null);
     setBusy(true);
     setConfirming(false);
     setResult(undefined);
@@ -396,8 +397,10 @@ export function LabTryIt({
                     selected={active === entry.trace.activity.id}
                     disabled={busy}
                     onSelect={
-                      /** Restore inputs and trace without submitting. @returns Nothing. */ () =>
-                        restore(entry)
+                      /** Restore inputs and trace without submitting. @returns Nothing. */ () => {
+                        setPendingDiscard(null);
+                        restore(entry);
+                      }
                     }
                   />
                 ),
@@ -409,43 +412,67 @@ export function LabTryIt({
             !excluded &&
             (!filters.filtered || current) && (
               <div className="try-actions">
-                {current && (
+                {pendingDiscard ? (
                   <>
-                    <button
-                      disabled={
-                        busy ||
-                        current.temporary ||
-                        (!current.pinned && pinLimit)
-                      }
-                      aria-pressed={current.pinned}
-                      onClick={
-                        /** Change retention priority. @returns Nothing. */ () =>
-                          togglePin(current)
-                      }
-                    >
-                      {current.pinned ? 'Bỏ ghim' : 'Ghim'}
+                    <span role="alert">
+                      {pendingDiscard === 'all'
+                        ? 'Xóa toàn bộ lịch sử (gồm mục đã ghim)? Sổ Lab giữ nguyên.'
+                        : 'Xóa request này khỏi lịch sử?'}
+                    </span>
+                    <button disabled={busy} onClick={confirmDiscard}>
+                      Xác nhận xóa
                     </button>
                     <button
                       disabled={busy}
                       onClick={
-                        /** Delete selected call. @returns Nothing. */ () =>
-                          discard(false)
+                        /** Cancel inline delete confirmation. @returns Nothing. */ () =>
+                          setPendingDiscard(null)
                       }
                     >
-                      Xóa mục này
+                      Hủy
                     </button>
                   </>
-                )}
-                {!filters.filtered && (
-                  <button
-                    disabled={busy}
-                    onClick={
-                      /** Clear profile history. @returns Nothing. */ () =>
-                        discard(true)
-                    }
-                  >
-                    Xóa tất cả
-                  </button>
+                ) : (
+                  <>
+                    {current && (
+                      <>
+                        <button
+                          disabled={
+                            busy ||
+                            current.temporary ||
+                            (!current.pinned && pinLimit)
+                          }
+                          aria-pressed={current.pinned}
+                          onClick={
+                            /** Change retention priority. @returns Nothing. */ () =>
+                              togglePin(current)
+                          }
+                        >
+                          {current.pinned ? 'Bỏ ghim' : 'Ghim'}
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={
+                            /** Ask inline confirmation before deleting selected call. @returns Nothing. */ () =>
+                              setPendingDiscard('one')
+                          }
+                        >
+                          Xóa mục này
+                        </button>
+                      </>
+                    )}
+                    {!filters.filtered && (
+                      <button
+                        disabled={busy}
+                        onClick={
+                          /** Ask inline confirmation before clearing profile history. @returns Nothing. */ () =>
+                            setPendingDiscard('all')
+                        }
+                      >
+                        Xóa tất cả
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             )}
