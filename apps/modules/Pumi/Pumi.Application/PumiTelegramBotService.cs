@@ -76,7 +76,8 @@ public sealed partial class PumiTelegramBotService(
     TimeProvider clock,
     ITelegramBotClient? botClient = null,
     ILedgerQueryFacade? ledger = null,
-    IPlanningQueryFacade? planning = null)
+    IPlanningQueryFacade? planning = null,
+    TelegramGroupExpenseService? groupExpenses = null)
 {
     private const int MaxInlineWalletButtons = 6;
 
@@ -186,7 +187,29 @@ public sealed partial class PumiTelegramBotService(
             return;
         }
 
-        // Only handle private 1-1 chats so group conversations are never spammed unexpectedly.
+        // Route explicit group expense commands, grp: callbacks, and bot mentions; ignore ordinary chatter.
+        if (string.Equals(incoming.ChatType, "group", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(incoming.ChatType, "supergroup", StringComparison.OrdinalIgnoreCase))
+        {
+            if (groupExpenses is null || !groupExpenses.IsRelevant(incoming))
+            {
+                return;
+            }
+
+            await BotDelivery.RunAsync(store, incoming.DedupKey, incoming.ChatId, clock,
+                _ => Task.FromResult<(Guid?, DateTimeOffset?)>((null, null)),
+                () => groupExpenses.BuildReplyAsync(incoming, ct),
+                async reply =>
+                {
+                    if (reply.Toast is not null && !string.IsNullOrWhiteSpace(incoming.CallbackQueryId))
+                        await botClient.AnswerCallbackQueryAsync(incoming.CallbackQueryId, reply.Toast, ct);
+                    if (!string.IsNullOrWhiteSpace(reply.Text))
+                        await botClient.SendMessageAsync(incoming.ChatId, reply.Text, reply.Keyboard, ct);
+                }, ct, onRejected);
+            return;
+        }
+
+        // Ignore other non-private chat types (such as channels).
         if (!string.IsNullOrWhiteSpace(incoming.ChatType) &&
             !string.Equals(incoming.ChatType, "private", StringComparison.OrdinalIgnoreCase))
         {
