@@ -114,7 +114,7 @@ public sealed class PumiTelegramBotTests
         var draftWorkflow = new DraftWorkflow(uow, draftService, ledger, ledger, planning);
         var assistant = new PumiAssistantService(
             uow, draftStore, draftService, new LocalHeuristicTextRecognizer(), ledger, planning, clock);
-        var service = new PumiTelegramBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot);
+        var service = new PumiTelegramBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot, ledger, planning);
 
         // Unlinked status and guidance message
         var initialStatus = await service.GetStatusAsync(userId);
@@ -183,12 +183,16 @@ public sealed class PumiTelegramBotTests
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-q", "1001", "private", "2001", "Thức", "Ví Tiền mặt còn bao nhiêu?"));
         Assert.Contains("500.000", fakeBot.SentMessages.Last().Text);
 
-        // Quick slash commands (including @botusername suffix from Telegram menu)
+        // Quick slash commands (direct Ledger/Planning query, zero LLM quota consumed)
+        var quotaBeforeSlash = await draftService.CountTodayAsync(userId);
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-sodu", "1001", "private", "2001", "Thức", "/sodu@PumiPumoStagingBot"));
+        Assert.Contains("2.500.000 ₫", fakeBot.SentMessages.Last().Text);
         Assert.Contains("Tiền mặt", fakeBot.SentMessages.Last().Text);
+        Assert.Contains("MBbank", fakeBot.SentMessages.Last().Text);
 
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-ns", "1001", "private", "2001", "Thức", "/ngansach"));
-        Assert.NotEmpty(fakeBot.SentMessages.Last().Text);
+        Assert.Contains("Chưa có kỳ ngân sách đang mở", fakeBot.SentMessages.Last().Text);
+        Assert.Equal(quotaBeforeSlash, await draftService.CountTodayAsync(userId));
 
         // Proactive alerts dispatcher + settings toggle
         var dispatcher = new PumiTelegramNotificationDispatcher(store, fakeBot);
