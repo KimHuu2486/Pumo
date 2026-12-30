@@ -217,7 +217,7 @@ public sealed partial class PumiTelegramBotService(
     }
 
     private static bool IsPairingCommand(string text) =>
-        LinkCommandPattern().IsMatch(text.Trim()) || NormalizeSlashCommand(text.Trim().ToLowerInvariant()) is "/ngat" or "/unlink";
+        LinkCommandPattern().IsMatch(text.Trim()) || BotQuickCommands.NormalizeSlashCommand(text.Trim().ToLowerInvariant()) is "/ngat" or "/unlink";
 
     private async Task<BotReply> HandleCallbackQueryAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct)
     {
