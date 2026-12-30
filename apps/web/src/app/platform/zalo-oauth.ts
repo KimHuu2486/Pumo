@@ -4,6 +4,46 @@ export const ZALO_OAUTH_STORAGE_KEY = 'pumo:zalo-oauth-result';
 export const ZALO_OAUTH_PENDING_KEY = 'pumo:zalo-oauth-pending';
 export const ZALO_OAUTH_CHANNEL = 'pumo-zalo-oauth';
 const ZALO_OAUTH_MAX_AGE_MS = 10 * 60 * 1000;
+const ZALO_PKCE_PREFIX = 'pumo.zalo.pkce.';
+const memoryVerifiers = new Map<string, string>();
+
+/** Remembers a one-time PKCE verifier in memory (and tab-scoped sessionStorage for same-tab redirects).
+ * @param state Signed OAuth state returned by the API.
+ * @param verifier One-time PKCE verifier bound to the state.
+ * @param persistForRedirect Whether to persist across a same-tab navigation reload.
+ * @returns No value.
+ */
+function rememberZaloVerifier(
+  state: string,
+  verifier: string,
+  persistForRedirect: boolean,
+): void {
+  memoryVerifiers.set(state, verifier);
+  if (!persistForRedirect) return;
+  try {
+    window.sessionStorage.setItem(`${ZALO_PKCE_PREFIX}${state}`, verifier);
+  } catch {
+    // Storage may be unavailable; completion then fails closed on the server.
+  }
+}
+
+/** Reads and removes a remembered one-time PKCE verifier for a given OAuth state.
+ * @param state Signed OAuth state echoed back by Zalo.
+ * @returns Stored verifier, or empty string when absent.
+ */
+function takeZaloVerifier(state: string): string {
+  const fromMemory = memoryVerifiers.get(state);
+  memoryVerifiers.delete(state);
+  let fromStorage = '';
+  try {
+    const key = `${ZALO_PKCE_PREFIX}${state}`;
+    fromStorage = window.sessionStorage.getItem(key) ?? '';
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage cleanup error.
+  }
+  return fromMemory ?? fromStorage;
+}
 
 export type ZaloOAuthMode = 'login' | 'link';
 
@@ -19,7 +59,6 @@ export interface ZaloOAuthCallbackPayload {
 export interface PendingZaloOAuthSession {
   mode: ZaloOAuthMode;
   state: string;
-  codeVerifier: string;
   redirectUri: string;
   ts: number;
 }
@@ -133,6 +172,7 @@ export function consumeSameTabZaloCompletion(
   const payload = consumePendingZaloOAuthResult();
   if (!payload) return null;
   clearPendingZaloOAuth();
+  const codeVerifier = takeZaloVerifier(pending.state);
   if (payload.error) {
     return {
       error:
@@ -140,7 +180,7 @@ export function consumeSameTabZaloCompletion(
         'Bạn đã hủy hoặc Zalo từ chối yêu cầu đăng nhập.',
     };
   }
-  if (!payload.code || payload.state !== pending.state) {
+  if (!payload.code || payload.state !== pending.state || !codeVerifier) {
     return {
       error: 'Phiên xác thực Zalo không hợp lệ. Vui lòng thử lại.',
     };
@@ -150,7 +190,7 @@ export function consumeSameTabZaloCompletion(
       code: payload.code,
       state: payload.state,
       redirectUri: pending.redirectUri,
-      codeVerifier: pending.codeVerifier,
+      codeVerifier,
     },
   };
 }
@@ -250,15 +290,16 @@ export function launchZaloOAuthHandshake(params: {
   codeVerifier: string;
   redirectUri: string;
 }): Promise<ZaloOAuthCompletion | null> {
+  const useSameTab = shouldUseSameTabZaloOAuth();
   savePendingZaloOAuth({
     mode: params.mode,
     state: params.state,
-    codeVerifier: params.codeVerifier,
     redirectUri: params.redirectUri,
     ts: Date.now(),
   });
 
-  if (shouldUseSameTabZaloOAuth()) {
+  if (useSameTab) {
+    rememberZaloVerifier(params.state, params.codeVerifier, true);
     window.location.assign(params.authorizeUrl);
     return Promise.resolve(null);
   }
@@ -269,9 +310,11 @@ export function launchZaloOAuthHandshake(params: {
     'popup=yes,width=520,height=680',
   );
   if (!popup) {
+    rememberZaloVerifier(params.state, params.codeVerifier, true);
     window.location.assign(params.authorizeUrl);
     return Promise.resolve(null);
   }
+  rememberZaloVerifier(params.state, params.codeVerifier, false);
 
   return new Promise<ZaloOAuthCompletion>(
     /** Waits for the callback popup via postMessage, BroadcastChannel or localStorage polling. @param resolve Resolves with OAuth completion data. @param reject Rejects on error or cancellation. @returns No value. */ (
@@ -301,6 +344,7 @@ export function launchZaloOAuthHandshake(params: {
         settled = true;
         cleanup();
         clearPendingZaloOAuth();
+        takeZaloVerifier(params.state);
         if (result instanceof Error) reject(result);
         else resolve(result);
       };
@@ -339,7 +383,7 @@ export function launchZaloOAuthHandshake(params: {
           code: payload.code,
           state: payload.state,
           redirectUri: params.redirectUri,
-          codeVerifier: params.codeVerifier,
+          codeVerifier: takeZaloVerifier(params.state) || params.codeVerifier,
         });
       };
 
