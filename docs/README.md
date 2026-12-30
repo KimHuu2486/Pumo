@@ -2,6 +2,8 @@
 
 [Thử API trong Lab](guides/lab.md) · [Hợp đồng HTTP](guides/api-contract-guide.md) · [Phạm vi kiểm tra tài liệu](audit.md)
 
+[Kiểm tra UI và UX](ui-audit/README.md) · 22 phát hiện kèm ảnh và tiêu chí kiểm tra lại.
+
 ## Từ yêu cầu đến minh chứng
 
 ```mermaid
