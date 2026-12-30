@@ -5,7 +5,7 @@
  */
 function applyInitialTheme(): void {
   const key = 'pumo.ui.preferences.v1';
-  let theme: 'light' | 'dark' | 'system' = 'system';
+  let theme: 'light' | 'warm' | 'dark' | 'system' = 'system';
   let reducedMotion = false;
   try {
     const raw = window.localStorage.getItem(key);
@@ -17,6 +17,7 @@ function applyInitialTheme(): void {
       if (
         parsed &&
         (parsed.theme === 'light' ||
+          parsed.theme === 'warm' ||
           parsed.theme === 'dark' ||
           parsed.theme === 'system')
       ) {
@@ -31,16 +32,22 @@ function applyInitialTheme(): void {
   const systemDark =
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const resolved =
-    theme === 'dark' || (theme === 'system' && systemDark) ? 'dark' : 'light';
+  const resolved = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
   const root = document.documentElement;
   root.dataset.theme = resolved;
   root.dataset.themePreference = theme;
   root.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
-  root.style.colorScheme = resolved;
+  root.style.colorScheme = resolved === 'dark' ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#0d1210' : '#f5f6f4');
+    meta.setAttribute(
+      'content',
+      resolved === 'dark'
+        ? '#0d1210'
+        : resolved === 'warm'
+          ? '#f7f4ed'
+          : '#f5f6f4',
+    );
   }
 }
 

@@ -1,8 +1,8 @@
 /** Purpose: Persist, resolve and synchronize device-local theme and reduced-motion preferences across the web app. */
 import { useSyncExternalStore } from 'react';
 
-export type ThemePreference = 'system' | 'light' | 'dark';
-export type ResolvedTheme = 'light' | 'dark';
+export type ThemePreference = 'system' | 'light' | 'warm' | 'dark';
+export type ResolvedTheme = 'light' | 'warm' | 'dark';
 export type PumiLauncherSide = 'left' | 'right';
 
 export interface PumiLauncherPreference {
@@ -25,6 +25,7 @@ export interface UiPreferencesSnapshot extends UiPreferences {
 
 export const UI_PREFERENCES_STORAGE_KEY = 'pumo.ui.preferences.v1';
 export const LIGHT_THEME_COLOR = '#f5f6f4';
+export const WARM_THEME_COLOR = '#f7f4ed';
 export const DARK_THEME_COLOR = '#0d1210';
 
 export const DEFAULT_PUMI_LAUNCHER: PumiLauncherPreference = {
@@ -51,7 +52,12 @@ let reducedMotionQuery: MediaQueryList | null = null;
  * @returns Whether the value is a valid theme preference.
  */
 function isThemePreference(value: unknown): value is ThemePreference {
-  return value === 'system' || value === 'light' || value === 'dark';
+  return (
+    value === 'system' ||
+    value === 'light' ||
+    value === 'warm' ||
+    value === 'dark'
+  );
 }
 
 /** Reads whether the operating system currently prefers a dark color scheme.
@@ -83,18 +89,13 @@ export function getSystemPrefersReducedMotion(): boolean {
 /** Resolves a theme preference against the current system dark-mode flag.
  * @param preference Selected theme preference.
  * @param systemDark Whether the operating system prefers dark colors.
- * @returns Concrete light or dark theme token.
+ * @returns Concrete palette.
  */
 export function resolveTheme(
   preference: ThemePreference,
   systemDark: boolean,
 ): ResolvedTheme {
-  if (preference === 'dark') {
-    return 'dark';
-  }
-  if (preference === 'light') {
-    return 'light';
-  }
+  if (preference !== 'system') return preference;
   return systemDark ? 'dark' : 'light';
 }
 
@@ -231,7 +232,7 @@ export function applyUiPreferences(preferences: UiPreferences): ResolvedTheme {
     root.dataset.theme = resolvedTheme;
     root.dataset.themePreference = preferences.theme;
     root.dataset.reducedMotion = preferences.reducedMotion ? 'true' : 'false';
-    root.style.colorScheme = resolvedTheme;
+    root.style.colorScheme = resolvedTheme === 'dark' ? 'dark' : 'light';
 
     const themeColorMeta = document.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"]',
@@ -239,7 +240,11 @@ export function applyUiPreferences(preferences: UiPreferences): ResolvedTheme {
     if (themeColorMeta) {
       themeColorMeta.setAttribute(
         'content',
-        resolvedTheme === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR,
+        resolvedTheme === 'dark'
+          ? DARK_THEME_COLOR
+          : resolvedTheme === 'warm'
+            ? WARM_THEME_COLOR
+            : LIGHT_THEME_COLOR,
       );
     }
   }

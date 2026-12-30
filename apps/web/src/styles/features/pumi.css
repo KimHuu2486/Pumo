@@ -81,7 +81,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -309,7 +309,7 @@
   border-radius: var(--radius-card) var(--radius-card) var(--radius-chip)
     var(--radius-card);
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-primary);
   font-size: 14px;
   line-height: 20px;
 }
@@ -497,7 +497,7 @@
 
 .pumi-fact-kpi > span {
   font-size: 12px;
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-fact-kpi > strong {
@@ -513,7 +513,7 @@
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-fact-kpi[data-tone='income'] > strong,
@@ -635,7 +635,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px 10px;
   font-size: 12px;
-  color: var(--ink-3);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -718,7 +718,7 @@
 }
 
 .pumi-facts dt {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-facts dd {
@@ -1130,6 +1130,13 @@
   background: var(--paper);
 }
 
+html[data-theme='warm'] .pumi-draft--cancelled,
+html[data-theme='warm']
+  .pumi-draft--cancelled
+  :is(.phase2-badge, .pumi-draft-kind) {
+  background: var(--surface);
+}
+
 /* A cancelled draft keeps its content as a muted record without actions (spec 13.4). */
 .pumi-draft--cancelled h2,
 .pumi-draft--cancelled p,
@@ -1214,7 +1221,7 @@
 .pumi-visual figcaption span,
 .pumi-visual-share,
 .pumi-visual-box span:not(.pumi-visual-icon) {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-visual ul {
@@ -1264,7 +1271,7 @@
 }
 
 .pumi-visual-of {
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -1306,7 +1313,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -1379,7 +1386,7 @@
 }
 
 .pumi-visual-pair[data-mark='reference'] {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-visual-pair .pumi-visual-track {
@@ -1402,7 +1409,7 @@
 
 .pumi-visual-axis,
 .pumi-visual-note {
-  fill: var(--ink-3);
+  fill: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -1473,7 +1480,7 @@
 }
 
 .pumi-visual-share {
-  fill: var(--ink-3);
+  fill: var(--muted);
   font-weight: 400;
 }
 
@@ -1565,7 +1572,7 @@
 }
 
 .pumi-visual-data thead th {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-visual-data th:first-child {
@@ -1583,7 +1590,7 @@
 .pumi-budget-head span,
 .pumi-budget-note,
 .pumi-budget-total dt {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .pumi-budget-units {
@@ -1657,7 +1664,7 @@
 }
 
 .pumi-budget-input > span {
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }

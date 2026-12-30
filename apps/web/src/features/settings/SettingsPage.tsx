@@ -51,8 +51,9 @@ function PreferenceSwitch({
 }
 
 const themes = [
-  { value: 'system', label: 'Hệ thống' },
+  { value: 'system', label: 'Theo hệ thống' },
   { value: 'light', label: 'Sáng' },
+  { value: 'warm', label: 'Giấy ấm' },
   { value: 'dark', label: 'Tối' },
 ] as const;
 

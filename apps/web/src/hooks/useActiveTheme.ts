@@ -23,7 +23,7 @@ function subscribeTheme(onChange: () => void): () => void {
     observer.disconnect();
 }
 
-/** Read the currently resolved theme from the document root.
+/** Use the light chart and wallet palette for both Porcelain and Warm Paper.
  * @returns Active theme name.
  */
 export function readActiveTheme(): ActiveTheme {

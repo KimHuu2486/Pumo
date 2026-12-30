@@ -28,7 +28,7 @@
 
 .cashflow-unit {
   margin: 2px 0 0;
-  color: var(--ink-3);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -90,7 +90,7 @@
 }
 
 .cashflow-axis-t {
-  fill: var(--ink-3);
+  fill: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -112,7 +112,7 @@
 
 .cashflow-end-s {
   font-size: 11px;
-  fill: var(--ink-3);
+  fill: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -211,7 +211,7 @@
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .cashflow-tip-dot {
@@ -267,6 +267,6 @@
 }
 
 .cashflow-data th {
-  color: var(--ink-3);
+  color: var(--muted);
   font-weight: 500;
 }

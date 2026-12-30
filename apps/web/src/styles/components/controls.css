@@ -29,7 +29,7 @@
 .primary,
 .button-primary {
   background: var(--brand);
-  color: #ffffff;
+  color: var(--on-primary);
   border: 1px solid transparent;
   box-shadow: none;
 }
@@ -346,7 +346,7 @@
 
 .phase2-badge--closed {
   background: var(--surface-2);
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 /* Cards & Surfaces (16px radius, border only, no shadow) */
@@ -702,7 +702,7 @@ select {
     outline-offset: -2px;
   }
   select option:disabled {
-    color: var(--ink-3);
+    color: var(--muted);
     cursor: not-allowed;
   }
 }
@@ -752,7 +752,7 @@ input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-card);
   text-align: center;
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .phase2-empty p {
@@ -770,7 +770,7 @@ input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
   gap: 14px;
   padding: 24px 12px;
   text-align: center;
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .panel-empty p {

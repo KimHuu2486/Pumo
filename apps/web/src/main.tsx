@@ -1,5 +1,5 @@
-/** Purpose: Render the Pumo application and initialize OAuth callback and UI preferences. */
-import { StrictMode } from 'react';
+/** Purpose: Render the Pumo application with compile-time isolation for Lab builds. */
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { captureSePayOAuthCallbackFromLocation } from './app/platform/sepay-oauth';
@@ -9,10 +9,24 @@ import './styles/index.css';
 captureSePayOAuthCallbackFromLocation();
 initializeUiPreferences();
 
+const Root =
+  import.meta.env.VITE_LAB_MODE === 'true'
+    ? lazy(
+        /** Load the isolated Architecture Lab workbench. @returns Lab root module. */ () =>
+          import('./lab/LabBootstrap'),
+      )
+    : null;
+
 const container = document.getElementById('root');
 if (!container) throw new Error('Application root is missing');
 createRoot(container).render(
   <StrictMode>
-    <App />
+    {Root ? (
+      <Suspense fallback={null}>
+        <Root />
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </StrictMode>,
 );

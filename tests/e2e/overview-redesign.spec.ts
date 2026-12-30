@@ -20,12 +20,17 @@ test.describe('Overview redesign', /** Groups redesigned Overview dashboard E2E 
     },
   );
 
-  test('theme shortcut persists and reflects the resolved theme', /** Verify both transitions and a reload. @param args Browser fixtures. @returns Completion. */ async ({
+  test('theme shortcut persists and reflects the resolved theme', /** Verify all palette transitions and a reload. @param args Browser fixtures. @returns Completion. */ async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     const root = page.locator('html');
     const toggle = page.locator('.overview-theme');
+    await expect(toggle).toHaveAccessibleName('Chuyển sang giao diện giấy ấm');
+    await toggle.click();
+    await expect(root).toHaveAttribute('data-theme', 'warm');
+    await page.reload();
+    await expect(root).toHaveAttribute('data-theme', 'warm');
     await expect(toggle.locator('[data-icon="moon"]')).toBeVisible();
     await toggle.click();
     await expect(root).toHaveAttribute('data-theme', 'dark');

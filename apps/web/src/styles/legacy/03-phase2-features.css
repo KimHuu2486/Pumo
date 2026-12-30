@@ -586,8 +586,8 @@ dialog.camera-overlay::backdrop {
   padding: 0 22px;
   border-radius: var(--radius-pill);
   border: 0;
-  background: #1a8457;
-  color: #ffffff;
+  background: var(--brand);
+  color: var(--on-primary);
   font: inherit;
   font-weight: 600;
   cursor: pointer;

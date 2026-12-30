@@ -18,3 +18,4 @@
 @import './features/pages.css' layer(features);
 @import './features/settings.css' layer(features);
 @import './features/reports.css' layer(features);
+@source not '../lab';
