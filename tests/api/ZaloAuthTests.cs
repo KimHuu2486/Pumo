@@ -246,14 +246,18 @@ public sealed class ZaloAuthTests
         var verifier = startJson.GetProperty("codeVerifier").GetString()!;
 
         // Complete login creates account and issues JWT.
+        var pkceCookie = startRes.Headers.TryGetValues("Set-Cookie", out var setCookies)
+            ? setCookies.FirstOrDefault(c => c.StartsWith("pumo-zalo-pkce=", StringComparison.Ordinal))
+            : null;
+        Assert.NotNull(pkceCookie);
+
         zaloClient.NextProfile = new ZaloIdentityPayload("zalo-http-1", "Thức Zalo");
-        var completeRes = await http.PostAsJsonAsync("/api/v1/identity/zalo/complete", new
+        using var completeReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/zalo/complete")
         {
-            code = "good-code",
-            state,
-            redirectUri,
-            codeVerifier = verifier
-        });
+            Content = JsonContent.Create(new { code = "good-code", state, redirectUri })
+        };
+        completeReq.Headers.Add("Cookie", pkceCookie.Split(';')[0]);
+        var completeRes = await http.SendAsync(completeReq);
         Assert.Equal(HttpStatusCode.OK, completeRes.StatusCode);
         var tokenJson = await completeRes.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(string.IsNullOrWhiteSpace(tokenJson.GetProperty("accessToken").GetString()));

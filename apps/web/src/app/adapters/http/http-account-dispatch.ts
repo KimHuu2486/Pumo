@@ -86,10 +86,7 @@ export async function dispatchAccountCommand(
         }
         if (
           command.type === 'account.zalo' &&
-          (!command.code ||
-            !command.state ||
-            !command.redirectUri ||
-            !command.codeVerifier)
+          (!command.code || !command.state || !command.redirectUri)
         ) {
           throw new Error('Thiếu thông tin xác thực Zalo.');
         }
@@ -101,7 +98,7 @@ export async function dispatchAccountCommand(
                   command.code!,
                   command.state!,
                   command.redirectUri!,
-                  command.codeVerifier!,
+                  command.codeVerifier,
                 )
               : await loginWithEmail(
                   command.email,
@@ -320,12 +317,7 @@ export async function dispatchAccountCommand(
         };
       }
       case 'account.linkZalo': {
-        if (
-          !command.code ||
-          !command.state ||
-          !command.redirectUri ||
-          !command.codeVerifier
-        ) {
+        if (!command.code || !command.state || !command.redirectUri) {
           throw new Error('Thiếu thông tin liên kết Zalo.');
         }
         const updated = await linkZaloAccount(

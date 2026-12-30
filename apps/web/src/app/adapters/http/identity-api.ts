@@ -159,7 +159,7 @@ export async function completeZaloLogin(
   code: string,
   state: string,
   redirectUri: string,
-  codeVerifier: string,
+  codeVerifier?: string,
 ): Promise<ApiLoginResponse> {
   const deviceLabel = await detectDeviceLabel();
   return api<ApiLoginResponse>(`${IDENTITY_BASE}/zalo/complete`, '', 'POST', {
@@ -184,7 +184,7 @@ export async function linkZaloAccount(
   code: string,
   state: string,
   redirectUri: string,
-  codeVerifier: string,
+  codeVerifier?: string,
 ): Promise<LocalAccount> {
   return mapApiProfile(
     await api<ApiProfileDto>(`${IDENTITY_BASE}/zalo/link`, token, 'POST', {

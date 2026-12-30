@@ -187,8 +187,27 @@ public static class IdentityEndpoints
         string Code,
         string State,
         string RedirectUri,
-        string CodeVerifier,
+        string? CodeVerifier = null,
         string? DeviceLabel = null);
+    private const string ZaloPkceCookieName = "pumo-zalo-pkce";
+
+    private static string? ResolveZaloCodeVerifier(HttpContext context, string? supplied)
+    {
+        if (!string.IsNullOrWhiteSpace(supplied)) return supplied.Trim();
+        return context.Request.Cookies.TryGetValue(ZaloPkceCookieName, out var cookieVerifier) &&
+               !string.IsNullOrWhiteSpace(cookieVerifier)
+            ? cookieVerifier.Trim()
+            : null;
+    }
+
+    private static void ClearZaloPkceCookie(HttpContext context) =>
+        context.Response.Cookies.Delete(ZaloPkceCookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = context.Request.IsHttps,
+            SameSite = context.Request.IsHttps ? SameSiteMode.None : SameSiteMode.Lax,
+            Path = "/api/v1/identity/zalo"
+        });
 
     private static IResult FinishLogin(HttpContext context, string deviceId, SessionSummary? session, SymmetricSecurityKey key)
     {
@@ -287,6 +306,14 @@ public static class IdentityEndpoints
             var pkce = ZaloOAuthStateService.GeneratePkcePair();
             var state = zaloStateService.BuildState(mode, ownerId, redirectUri, pkce.CodeVerifier, clock.GetUtcNow());
             var authorizeUrl = zaloAuth.BuildAuthorizeUrl(redirectUri, pkce.CodeChallenge, state);
+            context.Response.Cookies.Append(ZaloPkceCookieName, pkce.CodeVerifier, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = context.Request.IsHttps,
+                SameSite = context.Request.IsHttps ? SameSiteMode.None : SameSiteMode.Lax,
+                MaxAge = TimeSpan.FromMinutes(10),
+                Path = "/api/v1/identity/zalo"
+            });
             return TypedResults.Ok(new ZaloOAuthStartResponse(authorizeUrl, state, pkce.CodeVerifier));
         }).RequireRateLimiting("auth")
           .Produces<ZaloOAuthStartResponse>()
@@ -312,12 +339,14 @@ public static class IdentityEndpoints
             }
 
             var redirectUri = zaloStateService.ValidateRedirectUri(request.RedirectUri);
-            zaloStateService.VerifyState(request.State, "login", Guid.Empty, redirectUri, request.CodeVerifier, clock.GetUtcNow());
+            var codeVerifier = ResolveZaloCodeVerifier(context, request.CodeVerifier);
+            ClearZaloPkceCookie(context);
+            zaloStateService.VerifyState(request.State, "login", Guid.Empty, redirectUri, codeVerifier ?? "", clock.GetUtcNow());
 
             ZaloIdentityPayload? identity;
             try
             {
-                identity = await zaloAuth.ExchangeCodeAsync(request.Code, request.CodeVerifier, ct);
+                identity = await zaloAuth.ExchangeCodeAsync(request.Code, codeVerifier!, ct);
             }
             catch (ExternalAuthUnavailableException)
             {
@@ -360,12 +389,14 @@ public static class IdentityEndpoints
 
             var userId = RequestOwner.GetId(user);
             var redirectUri = zaloStateService.ValidateRedirectUri(request.RedirectUri);
-            zaloStateService.VerifyState(request.State, "link", userId, redirectUri, request.CodeVerifier, clock.GetUtcNow());
+            var codeVerifier = ResolveZaloCodeVerifier(context, request.CodeVerifier);
+            ClearZaloPkceCookie(context);
+            zaloStateService.VerifyState(request.State, "link", userId, redirectUri, codeVerifier ?? "", clock.GetUtcNow());
 
             ZaloIdentityPayload? identity;
             try
             {
-                identity = await zaloAuth.ExchangeCodeAsync(request.Code, request.CodeVerifier, ct);
+                identity = await zaloAuth.ExchangeCodeAsync(request.Code, codeVerifier!, ct);
             }
             catch (ExternalAuthUnavailableException)
             {
