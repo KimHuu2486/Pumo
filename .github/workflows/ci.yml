@@ -28,6 +28,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PLAYWRIGHT_IMAGE_VERSION: '1.66.1'
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -213,12 +216,19 @@ jobs:
           name: dotnet-test-results
           path: TestResults/
 
-  e2e-browser:
-    name: Playwright E2E (Sandbox & API Mode)
+  e2e-sandbox:
+    name: Playwright Sandbox E2E (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -229,37 +239,69 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Playwright Chromium
+      - name: Verify Playwright container matches package.json
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            pnpm exec playwright install chromium
+          PKG_VER=$(node -p "require('./package.json').devDependencies['@playwright/test']")
+          if [ "$PKG_VER" != "$PLAYWRIGHT_IMAGE_VERSION" ]; then
+            echo "ERROR: @playwright/test is ${PKG_VER} but container is v${PLAYWRIGHT_IMAGE_VERSION}-noble."
+            exit 1
           fi
-          pnpm exec playwright install-deps chromium
-      - name: Run Sandbox Playwright E2E
+      - name: Run Sandbox Playwright E2E (shard ${{ matrix.shard }}/2)
         run: |
           if [ "${{ needs.changes.outputs.full_e2e }}" = "true" ]; then
-            pnpm test:e2e
+            pnpm exec playwright test --shard=${{ matrix.shard }}/2
           else
             mapfile -t SPECS < <(ls tests/e2e/*.spec.ts | grep -Ev 'layout-stability\.spec\.ts$')
-            pnpm exec playwright test --project=desktop-chromium "${SPECS[@]}"
+            pnpm exec playwright test --project=desktop-chromium --shard=${{ matrix.shard }}/2 "${SPECS[@]}"
           fi
-      - name: Run API-Mode Playwright E2E
-        run: pnpm test:e2e:api
-      - name: Upload Playwright reports on failure
+      - name: Upload Playwright Sandbox failure reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-failure-reports
+          name: playwright-sandbox-failure-shard-${{ matrix.shard }}
           path: |
             build/playwright-report/
-            build/playwright-report-api/
             build/test-results/
+
+  e2e-api:
+    name: Playwright API E2E (${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.14.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify Playwright container matches package.json
+        run: |
+          PKG_VER=$(node -p "require('./package.json').devDependencies['@playwright/test']")
+          if [ "$PKG_VER" != "$PLAYWRIGHT_IMAGE_VERSION" ]; then
+            echo "ERROR: @playwright/test is ${PKG_VER} but container is v${PLAYWRIGHT_IMAGE_VERSION}-noble."
+            exit 1
+          fi
+      - name: Run API-Mode Playwright E2E (shard ${{ matrix.shard }}/2)
+        run: pnpm exec playwright test --config playwright.api.config.ts --shard=${{ matrix.shard }}/2
+      - name: Upload Playwright API failure reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-api-failure-shard-${{ matrix.shard }}
+          path: |
+            build/playwright-report-api/
             build/test-results-api/
 
   docker-build:
@@ -278,11 +320,18 @@ jobs:
           file: ./Dockerfile
           push: false
           cache-from: type=gha
-          cache-to: type=gha,mode=min
+          cache-to: type=gha,mode=max
 
   application:
     needs:
-      [changes, web-quality, dotnet-api-postgres, e2e-browser, docker-build]
+      [
+        changes,
+        web-quality,
+        dotnet-api-postgres,
+        e2e-sandbox,
+        e2e-api,
+        docker-build,
+      ]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -292,15 +341,16 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           WEB_RESULT: ${{ needs.web-quality.result }}
           DOTNET_RESULT: ${{ needs.dotnet-api-postgres.result }}
-          E2E_RESULT: ${{ needs.e2e-browser.result }}
+          E2E_SANDBOX_RESULT: ${{ needs.e2e-sandbox.result }}
+          E2E_API_RESULT: ${{ needs.e2e-api.result }}
           DOCKER_RESULT: ${{ needs.docker-build.result }}
         run: |
-          echo "Gate results: changes=${CHANGES_RESULT}, web-quality=${WEB_RESULT}, dotnet-api-postgres=${DOTNET_RESULT}, e2e-browser=${E2E_RESULT}, docker-build=${DOCKER_RESULT}"
+          echo "Gate results: changes=${CHANGES_RESULT}, web-quality=${WEB_RESULT}, dotnet-api-postgres=${DOTNET_RESULT}, e2e-sandbox=${E2E_SANDBOX_RESULT}, e2e-api=${E2E_API_RESULT}, docker-build=${DOCKER_RESULT}"
           if [ "$CHANGES_RESULT" != "success" ]; then
             echo "ERROR: Scope detection job (changes) did not succeed (${CHANGES_RESULT})."
             exit 1
           fi
-          for RESULT in "$WEB_RESULT" "$DOTNET_RESULT" "$E2E_RESULT" "$DOCKER_RESULT"; do
+          for RESULT in "$WEB_RESULT" "$DOTNET_RESULT" "$E2E_SANDBOX_RESULT" "$E2E_API_RESULT" "$DOCKER_RESULT"; do
             if [ "$RESULT" != "success" ] && [ "$RESULT" != "skipped" ]; then
               echo "ERROR: One or more CI quality gates failed or were cancelled."
               exit 1

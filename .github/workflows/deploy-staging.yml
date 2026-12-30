@@ -127,18 +127,13 @@ jobs:
         run: |
           docker buildx imagetools create --tag "$STAGING_TAG" "$SOURCE_IMAGE"
 
-  web-staging:
-    if: ${{ !inputs.api_only }}
-    name: Build Web & deploy Cloudflare Pages
-    needs: api-staging
+  build-web-staging:
+    if: ${{ !inputs.api_only && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')) }}
+    name: Build Web bundle for Staging
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: staging
-      url: https://pumo-staging.pages.dev
     permissions:
       contents: read
-      deployments: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -190,6 +185,43 @@ jobs:
             echo "ERROR: Sandbox demo credentials leaked into staging Web bundle!"
             exit 1
           fi
+
+      - name: Upload Staging Web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-staging-dist
+          path: apps/web/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  web-staging:
+    if: ${{ !inputs.api_only }}
+    name: Deploy Web to Cloudflare Pages
+    needs: [api-staging, build-web-staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: staging
+      url: https://pumo-staging.pages.dev
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Download Staging Web bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-staging-dist
+          path: apps/web/dist
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.14.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
       - name: Deploy to Cloudflare Pages
         env:
