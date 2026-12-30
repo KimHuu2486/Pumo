@@ -100,6 +100,29 @@ public sealed class PumiZaloBotTests
     }
 
     [Fact]
+    public async Task WebhookEndpoint_RetriesFailedSendAndAcknowledgesDuplicates()
+    {
+        var bot = new FakeZaloBotClient(WebhookSecret) { FailNextSend = true };
+        await using var app = CreateTestApp(bot);
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Bot-Api-Secret-Token", WebhookSecret);
+        var update = new
+        {
+            update_id = 42,
+            message = new { message_id = "42", chat = new { id = "123", type = "private" }, text = "/help" }
+        };
+        const string path = "/api/v1/pumi/zalo-bot/webhook";
+        using var first = await client.PostAsJsonAsync(path, update);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+        using var retry = await client.PostAsJsonAsync(path, update);
+        using var duplicate = await client.PostAsJsonAsync(path, update);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Single(bot.SentMessages);
+    }
+
+    [Fact]
     public async Task WebhookEndpoint_RejectsInvalidSecretAndAcceptsPing()
     {
         var fakeBot = new FakeZaloBotClient(WebhookSecret);
@@ -123,6 +146,46 @@ public sealed class PumiZaloBotTests
         using var pingOk = await client.SendAsync(pingRequest);
         Assert.Equal(HttpStatusCode.OK, pingOk.StatusCode);
         Assert.Empty(fakeBot.SentMessages);
+    }
+
+    [Fact]
+    public async Task PairingAndDelivery_RespectConcurrentChangesAndRetryOnlyTheReply()
+    {
+        var userId = Guid.NewGuid();
+        var walletCash = new WalletSummary(Guid.NewGuid(), "Tiền mặt", 500_000, null, false, SourceType: "cash", ConfirmedBalanceVnd: 500_000);
+        var walletBank = new WalletSummary(Guid.NewGuid(), "MBbank", 2_000_000, null, false, SourceType: "bank", ConfirmedBalanceVnd: 2_000_000);
+        var fakeBot = new FakeZaloBotClient(WebhookSecret);
+        var store = new InMemoryZaloBotStore();
+        var draftStore = new InMemoryDraftStore();
+        var ledger = new FakeLedgerFacade([walletCash, walletBank]);
+        var planning = new FakePlanningFacade();
+        var uow = new NoopUnitOfWork();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 30, 6, 0, 0, TimeSpan.Zero));
+        var draftService = new DraftService(draftStore, new LocalHeuristicTextRecognizer(), clock);
+        var draftWorkflow = new DraftWorkflow(uow, draftService, ledger, ledger, planning);
+        var assistant = new PumiAssistantService(
+            uow, draftStore, draftService, new LocalHeuristicTextRecognizer(), ledger, planning, clock);
+        var service = new PumiZaloBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot);
+        Task Send(string id, string text) =>
+            service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage(id, "chat", "private", "user", "Test", text));
+
+        var stale = await service.CreateLinkCodeAsync(userId);
+        uow.BeforeOwnerLock = () => store.DeleteLinkCodeAsync(userId, default);
+        await Send("expired", stale.Command);
+        Assert.False((await service.GetStatusAsync(userId)).Linked);
+
+        var pairing = await service.CreateLinkCodeAsync(userId);
+        fakeBot.FailNextSend = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => Send("pair", pairing.Command));
+        await Send("pair", pairing.Command);
+        Assert.Contains("Đã kết nối Pumo", fakeBot.SentMessages.Last().Text);
+        var count = fakeBot.SentMessages.Count;
+        await Send("pair", pairing.Command);
+        Assert.Equal(count, fakeBot.SentMessages.Count);
+
+        uow.BeforeOwnerLock = () => service.UnlinkAsync(userId);
+        await Send("late", "/reset");
+        Assert.False((await service.GetStatusAsync(userId)).Linked);
     }
 
     [Fact]
@@ -249,6 +312,7 @@ public sealed class PumiZaloBotTests
     private sealed class FakeZaloBotClient(string secret) : IZaloBotClient
     {
         public List<(string ChatId, string Text)> SentMessages { get; } = [];
+        public bool FailNextSend { get; set; }
         public bool IsConfigured => true;
         public string? BotUsername => "@PumiBot";
         public bool VerifyWebhookSecret(string? providedSecret) =>
@@ -256,6 +320,11 @@ public sealed class PumiZaloBotTests
 
         public Task SendMessageAsync(string chatId, string text, CancellationToken ct = default)
         {
+            if (FailNextSend)
+            {
+                FailNextSend = false;
+                throw new HttpRequestException();
+            }
             SentMessages.Add((chatId, text));
             return Task.CompletedTask;
         }
@@ -274,18 +343,23 @@ public sealed class PumiZaloBotTests
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken ct = default) =>
             action(ct);
 
-        public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default) =>
-            Task.CompletedTask;
+        public Func<Task>? BeforeOwnerLock { get; set; }
+        public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default)
+        {
+            var action = BeforeOwnerLock;
+            BeforeOwnerLock = null;
+            return action?.Invoke() ?? Task.CompletedTask;
+        }
 
         public Task AcquireKeyLockAsync(string key, int namespaceId, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
-    private sealed class InMemoryZaloBotStore : IZaloBotStore
+    private sealed class InMemoryZaloBotStore : FakeBotDeliveryStore, IZaloBotStore
     {
         private readonly ConcurrentDictionary<Guid, ZaloBotLink> _links = new();
         private readonly ConcurrentDictionary<Guid, ZaloBotLinkCode> _codes = new();
-        private readonly ConcurrentDictionary<string, DateTimeOffset> _processed = new();
+
 
         public Task<ZaloBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct) =>
             Task.FromResult(_links.GetValueOrDefault(userId));
@@ -312,6 +386,21 @@ public sealed class PumiZaloBotTests
             return Task.CompletedTask;
         }
 
+        public Task<bool> ConsumeCodeAsync(Guid userId, string hash, DateTimeOffset now, CancellationToken ct) =>
+            Task.FromResult(_codes.TryGetValue(userId, out var code) && code.CodeHash == hash &&
+                code.ExpiresAt > now && _codes.TryRemove(new KeyValuePair<Guid, ZaloBotLinkCode>(userId, code)));
+
+        public Task<bool> UpdateConversationAsync(ZaloBotLink link, Guid nextConversation, CancellationToken ct)
+        {
+            if (!_links.TryGetValue(link.UserId, out var current) || current.LinkedAt != link.LinkedAt ||
+                current.ZaloChatId != link.ZaloChatId || current.ConversationId != link.ConversationId)
+                return Task.FromResult(false);
+            current.ConversationId = nextConversation;
+            current.PendingDraftId = link.PendingDraftId;
+            current.LastInteractionAt = link.LastInteractionAt;
+            return Task.FromResult(true);
+        }
+
         public Task DeleteLinkAsync(Guid userId, CancellationToken ct)
         {
             _links.TryRemove(userId, out _);
@@ -332,9 +421,6 @@ public sealed class PumiZaloBotTests
             _codes.TryRemove(userId, out _);
             return Task.CompletedTask;
         }
-
-        public Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct) =>
-            Task.FromResult(_processed.TryAdd(messageId, processedAt));
 
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }

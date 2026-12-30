@@ -52,17 +52,18 @@ public interface ITelegramBotClient
 }
 
 /// <summary>Persistence port for Telegram Pumi Bot account links, pairing codes and processed update IDs.</summary>
-public interface ITelegramBotStore
+public interface ITelegramBotStore : IBotDeliveryStore
 {
     Task<TelegramBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct);
     Task<TelegramBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct);
     Task<TelegramBotLink?> FindLinkByTelegramUserAsync(string telegramUserId, CancellationToken ct);
     Task UpsertLinkAsync(TelegramBotLink link, CancellationToken ct);
+    Task<bool> UpdateConversationAsync(TelegramBotLink link, Guid nextConversation, CancellationToken ct);
+    Task<bool> ConsumeCodeAsync(Guid userId, string hash, DateTimeOffset now, CancellationToken ct);
     Task DeleteLinkAsync(Guid userId, CancellationToken ct);
     Task UpsertLinkCodeAsync(TelegramBotLinkCode code, CancellationToken ct);
     Task<TelegramBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct);
     Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct);
-    Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct);
     Task SaveChangesAsync(CancellationToken ct);
 }
 
@@ -193,67 +194,49 @@ public sealed partial class PumiTelegramBotService(
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(incoming.DedupKey))
-        {
-            var accepted = await store.TryMarkMessageProcessedAsync(incoming.DedupKey.Trim(), clock.GetUtcNow(), ct);
-            if (!accepted)
+        await BotDelivery.RunAsync(store, incoming.DedupKey, incoming.ChatId, clock,
+            async () =>
             {
-                return;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(incoming.CallbackData))
-        {
-            await HandleCallbackQueryAsync(incoming, ct);
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(incoming.Text))
-        {
-            return;
-        }
-
-        var (reply, keyboard) = await BuildReplyAsync(incoming, ct);
-        if (!string.IsNullOrWhiteSpace(reply))
-        {
-            await botClient.SendMessageAsync(incoming.ChatId, reply, keyboard, ct);
-        }
+                var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
+                return (link?.UserId, link?.LinkedAt);
+            },
+            async () =>
+            {
+                if (!string.IsNullOrWhiteSpace(incoming.CallbackData))
+                    return await HandleCallbackQueryAsync(incoming, ct);
+                if (string.IsNullOrWhiteSpace(incoming.Text)) return new BotReply(null);
+                var (text, keyboard) = await BuildReplyAsync(incoming, ct);
+                return new BotReply(text, keyboard, PairingCommand: IsPairingCommand(incoming.Text));
+            },
+            async reply =>
+            {
+                if (reply.Toast is not null && !string.IsNullOrWhiteSpace(incoming.CallbackQueryId))
+                    await botClient.AnswerCallbackQueryAsync(incoming.CallbackQueryId, reply.Toast, ct);
+                if (!string.IsNullOrWhiteSpace(reply.Text))
+                    await botClient.SendMessageAsync(incoming.ChatId, reply.Text, reply.Keyboard, ct);
+            }, ct);
     }
 
-    private async Task HandleCallbackQueryAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct)
+    private static bool IsPairingCommand(string text) =>
+        LinkCommandPattern().IsMatch(text.Trim()) || text.Trim().ToLowerInvariant() is "/ngat" or "/unlink";
+
+    private async Task<BotReply> HandleCallbackQueryAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct)
     {
-        var callbackId = incoming.CallbackQueryId;
         var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
         if (link is null)
-        {
-            if (!string.IsNullOrWhiteSpace(callbackId))
-            {
-                await botClient!.AnswerCallbackQueryAsync(callbackId, "Bạn chưa kết nối tài khoản Pumo.", ct);
-            }
-            await botClient!.SendMessageAsync(incoming.ChatId, UnlinkedGuidance, ct: ct);
-            return;
-        }
+            return new BotReply(UnlinkedGuidance, Toast: "Bạn chưa kết nối tài khoản Pumo.");
 
         var match = CallbackDataPattern().Match(incoming.CallbackData!.Trim());
         if (!match.Success || !Guid.TryParse(match.Groups["draftId"].Value, out var draftId))
         {
-            if (!string.IsNullOrWhiteSpace(callbackId))
-            {
-                await botClient!.AnswerCallbackQueryAsync(callbackId, "Thao tác không hợp lệ.", ct);
-            }
-            return;
+            return new BotReply(null, Toast: "Thao tác không hợp lệ.");
         }
 
         var action = match.Groups["action"].Value.ToLowerInvariant();
         if (action == "cancel")
         {
             var reply = await HandleCancelDraftAsync(link, draftId, ct);
-            if (!string.IsNullOrWhiteSpace(callbackId))
-            {
-                await botClient!.AnswerCallbackQueryAsync(callbackId, "Đã hủy bản nháp.", ct);
-            }
-            await botClient!.SendMessageAsync(incoming.ChatId, reply, ct: ct);
-            return;
+            return new BotReply(reply, Toast: "Đã hủy bản nháp.");
         }
 
         int? walletIndex = null;
@@ -265,11 +248,7 @@ public sealed partial class PumiTelegramBotService(
         }
 
         var (confirmReply, confirmKeyboard, toast) = await HandleConfirmDraftAsync(link, draftId, walletIndex, ct);
-        if (!string.IsNullOrWhiteSpace(callbackId))
-        {
-            await botClient!.AnswerCallbackQueryAsync(callbackId, toast, ct);
-        }
-        await botClient!.SendMessageAsync(incoming.ChatId, confirmReply, confirmKeyboard, ct);
+        return new BotReply(confirmReply, confirmKeyboard, toast);
     }
 
     private async Task<(string Reply, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard)> BuildReplyAsync(
@@ -306,10 +285,9 @@ public sealed partial class PumiTelegramBotService(
 
         if (command is "/moi" or "/reset")
         {
-            link.ConversationId = Guid.NewGuid();
             link.PendingDraftId = null;
             link.LastInteractionAt = clock.GetUtcNow();
-            await UpdateLinkAsync(link, ct);
+            await UpdateLinkAsync(link, ct, reset: true);
             return ("Đã bắt đầu cuộc trò chuyện mới với Pumi.", null);
         }
 
@@ -388,6 +366,10 @@ public sealed partial class PumiTelegramBotService(
                 return "Tài khoản Telegram này đang liên kết với một tài khoản Pumo khác. Hãy gửi /ngat trước khi đổi tài khoản.";
             }
 
+            // Revalidate and consume exactly this unexpired code under the owner lock.
+            if (!await store.ConsumeCodeAsync(code.UserId, hash, clock.GetUtcNow(), token))
+                return "Mã kết nối không hợp lệ hoặc đã hết hạn. Hãy tạo mã mới trong Cài đặt trên Pumo.";
+
             var displayName = string.IsNullOrWhiteSpace(incoming.SenderName) ? null : incoming.SenderName.Trim();
             await store.UpsertLinkAsync(new TelegramBotLink
             {
@@ -400,7 +382,6 @@ public sealed partial class PumiTelegramBotService(
                 LinkedAt = now,
                 LastInteractionAt = now
             }, token);
-            await store.DeleteLinkCodeAsync(code.UserId, token);
             await store.SaveChangesAsync(token);
 
             return $"✅ Đã kết nối Pumo thành công!\n\n{LinkedHelp}";
@@ -438,7 +419,7 @@ public sealed partial class PumiTelegramBotService(
         {
             draft = await assistant.ReadDraftAsync(link.UserId, draftId, ct);
         }
-        catch (Exception)
+        catch (DraftRuleException)
         {
             if (link.PendingDraftId == draftId) link.PendingDraftId = null;
             link.LastInteractionAt = clock.GetUtcNow();
@@ -601,12 +582,13 @@ public sealed partial class PumiTelegramBotService(
         return trimmed.Length <= 18 ? trimmed : string.Concat(trimmed.AsSpan(0, 17), "…");
     }
 
-    private Task UpdateLinkAsync(TelegramBotLink link, CancellationToken ct) =>
+    private Task UpdateLinkAsync(TelegramBotLink link, CancellationToken ct, bool reset = false) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(link.UserId, AdvisoryLockNamespaces.Owner, token);
-            await store.UpsertLinkAsync(link, token);
-            await store.SaveChangesAsync(token);
+            var nextConversation = reset ? Guid.NewGuid() : link.ConversationId;
+            if (!await store.UpdateConversationAsync(link, nextConversation, token))
+                throw new PairingChangedException();
         }, ct: ct);
 
     private async Task<string> HandleBalanceCommandAsync(TelegramBotLink link, CancellationToken ct)

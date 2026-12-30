@@ -2,9 +2,11 @@
 (
   /** Parses Telegram tgAuthResult from hash or query and hands it off via postMessage, BroadcastChannel and localStorage. @returns No value. */
   function completeTelegramCallback() {
-    var storageKey = 'pumo:telegram-oauth-result';
+    var flow = new URLSearchParams(window.location.search).get('flow');
+    if (!flow || !/^[a-f0-9-]{36}$/.test(flow)) return;
+    var storageKey = 'pumo:telegram-oauth-result:' + flow;
     var pendingKey = 'pumo:telegram-oauth-pending';
-    var channelName = 'pumo-telegram-oauth';
+    var channelName = 'pumo-telegram-oauth:' + flow;
     var pattern = /[#?&]tgAuthResult=([A-Za-z0-9\-_=]+)/;
     var hashMatch = String(window.location.hash || '').match(pattern);
     var searchMatch = String(window.location.search || '').match(pattern);
@@ -22,7 +24,7 @@
       var pendingRaw = window.sessionStorage.getItem(pendingKey);
       if (pendingRaw) {
         var pending = JSON.parse(pendingRaw);
-        if (pending && pending.mode === 'link') {
+        if (pending && pending.flow === flow && pending.mode === 'link') {
           fallbackRoute = '#/account';
         }
       }
@@ -85,6 +87,7 @@
 
     var payload = {
       type: 'pumo-telegram-oauth',
+      flow: flow,
       result: parsedResult,
       ts: Date.now(),
     };

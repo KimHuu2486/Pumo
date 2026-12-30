@@ -100,6 +100,62 @@ public sealed class DraftWorkflowTests
     }
 
     [PostgresFact]
+    public async Task BotDeliveries_ConcurrentClaimsRetryAndPairingChangesUseDatabaseGuards()
+    {
+        var cs = Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!;
+        await using var provider = BuildProvider(cs, TimeProvider.System);
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+        await EnsureMigratedAsync(first.ServiceProvider);
+        var now = DateTimeOffset.UtcNow;
+
+        async Task CheckDelivery(IBotDeliveryStore a, IBotDeliveryStore b)
+        {
+            var id = Guid.NewGuid().ToString();
+            var claim = Assert.IsType<BotClaim>(await a.ClaimAsync(id, now, default));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => b.ClaimAsync(id, now, default));
+            await a.SaveReplyAsync(id, claim.LeaseId, "saved", default);
+            await a.FinishAsync(id, claim.LeaseId, false, default);
+            var retry = Assert.IsType<BotClaim>(await b.ClaimAsync(id, now, default));
+            Assert.Equal("saved", retry.PendingReply);
+            var replacement = Assert.IsType<BotClaim>(await a.ClaimAsync(id, now.AddMinutes(4), default));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => b.SaveReplyAsync(id, retry.LeaseId, "late", default));
+            await a.FinishAsync(id, replacement.LeaseId, true, default);
+            Assert.Null(await b.ClaimAsync(id, now.AddHours(1), default));
+        }
+
+        var telegram = first.ServiceProvider.GetRequiredService<ITelegramBotStore>();
+        var other = second.ServiceProvider.GetRequiredService<ITelegramBotStore>();
+        await CheckDelivery(telegram, other);
+        await CheckDelivery(first.ServiceProvider.GetRequiredService<IZaloBotStore>(),
+            second.ServiceProvider.GetRequiredService<IZaloBotStore>());
+
+        var owner = Guid.NewGuid();
+        var hash = TelegramBotLinkCodeGenerator.HashCode(owner.ToString());
+        await telegram.UpsertLinkCodeAsync(new TelegramBotLinkCode
+            { UserId = owner, CodeHash = hash, CreatedAt = now, ExpiresAt = now.AddMinutes(1) }, default);
+        var claims = await Task.WhenAll(telegram.ConsumeCodeAsync(owner, hash, now, default),
+            other.ConsumeCodeAsync(owner, hash, now, default));
+        Assert.Single(claims, won => won);
+
+        var chat = owner.ToString();
+        var conversation = Guid.NewGuid();
+        await telegram.UpsertLinkAsync(new TelegramBotLink
+        {
+            UserId = owner, TelegramChatId = chat, TelegramUserId = chat, ConversationId = conversation, LinkedAt = now
+        }, default);
+        var stale = (await telegram.FindLinkByUserAsync(owner, default))!;
+        var current = (await other.FindLinkByUserAsync(owner, default))!;
+        current.AlertsEnabled = false;
+        await other.UpsertLinkAsync(current, default);
+        Assert.True(await telegram.UpdateConversationAsync(stale, conversation, default));
+        Assert.False((await other.FindLinkByUserAsync(owner, default))!.AlertsEnabled);
+        await other.DeleteLinkAsync(owner, default);
+        Assert.False(await telegram.UpdateConversationAsync(stale, conversation, default));
+        Assert.Null(await telegram.FindLinkByUserAsync(owner, default));
+    }
+
+    [PostgresFact]
     public async Task Postgres_CrossModuleRollbackPreservesLedgerAndDraftAndEnforcesSharedQuota()
     {
         var cs = Environment.GetEnvironmentVariable("PUMO_TEST_POSTGRES")!;

@@ -317,6 +317,7 @@ public static class PumiEndpoints
             {
                 var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.TelegramBot");
                 logger?.LogWarning(ex, "Telegram Bot webhook handling failed.");
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         }
 
@@ -452,6 +453,7 @@ public static class PumiEndpoints
             {
                 var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.ZaloBot");
                 logger?.LogWarning(ex, "Zalo Bot webhook handling failed.");
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         }
 

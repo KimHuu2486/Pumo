@@ -11,6 +11,7 @@ export interface TelegramAuthCompletion {
 }
 
 interface TelegramOAuthCallbackPayload {
+  flow: string;
   type: 'pumo-telegram-oauth';
   result: unknown;
   ts: number;
@@ -80,68 +81,95 @@ export function normalizeTelegramAuthResult(
   };
 }
 
-/** Reads and removes a pending Telegram callback result persisted by `telegram-callback.js`.
- * @returns Valid fresh completion payload or null if missing, invalid or expired.
- */
-export function consumePendingTelegramOAuthResult(): TelegramAuthCompletion | null {
-  let raw: string | null;
-  try {
-    raw = window.localStorage.getItem(TELEGRAM_OAUTH_STORAGE_KEY);
-    if (!raw) return null;
-    window.localStorage.removeItem(TELEGRAM_OAUTH_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+type TelegramIntent = { mode: 'login' } | { mode: 'link'; accountId: string };
+type PendingTelegram = TelegramIntent & { flow: string; ts: number };
 
+/** Reads the active intent for this tab. @returns A live callback binding, if any. */
+function activeFlow(): PendingTelegram | null {
   try {
-    const parsed = JSON.parse(raw) as Partial<TelegramOAuthCallbackPayload>;
-    if (parsed.type !== 'pumo-telegram-oauth') return null;
+    const pending = JSON.parse(
+      window.sessionStorage.getItem(TELEGRAM_OAUTH_PENDING_KEY) ?? 'null',
+    ) as PendingTelegram | null;
     if (
-      typeof parsed.ts !== 'number' ||
-      Date.now() - parsed.ts > POPUP_TIMEOUT_MS
-    ) {
+      !pending?.flow ||
+      !Number.isFinite(pending.ts) ||
+      pending.ts > Date.now() ||
+      Date.now() - pending.ts > POPUP_TIMEOUT_MS
+    )
       return null;
-    }
-    return normalizeTelegramAuthResult(parsed.result);
+    return pending;
   } catch {
     return null;
   }
 }
 
-/** Opens the centered Telegram OAuth popup and listens across postMessage, BroadcastChannel and localStorage.
- * @param botId Numeric public Telegram bot ID returned by `/api/v1/identity/telegram/config`.
- * @returns Verified-shape Telegram auth completion data or null when the user cancels.
+/** Consumes only the result of the initiating tab and account.
+ * @param intent Expected sign-in or account-link operation.
+ * @returns Fresh completion, or null for an unrelated callback.
+ */
+export function consumePendingTelegramOAuthResult(
+  intent: TelegramIntent = { mode: 'login' },
+): TelegramAuthCompletion | null {
+  const pending = activeFlow();
+  if (
+    !pending ||
+    pending.mode !== intent.mode ||
+    (intent.mode === 'link' &&
+      (pending.mode !== 'link' || pending.accountId !== intent.accountId))
+  )
+    return null;
+  const key = TELEGRAM_OAUTH_STORAGE_KEY + ':' + pending.flow;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    window.localStorage.removeItem(key);
+    const payload = JSON.parse(raw) as TelegramOAuthCallbackPayload;
+    if (
+      payload.type !== 'pumo-telegram-oauth' ||
+      payload.flow !== pending.flow ||
+      !Number.isFinite(payload.ts) ||
+      payload.ts < pending.ts ||
+      payload.ts > Date.now()
+    )
+      return null;
+    const result = normalizeTelegramAuthResult(payload.result);
+    if (result) window.sessionStorage.removeItem(TELEGRAM_OAUTH_PENDING_KEY);
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+/** Launches a dedicated popup with a separate handoff channel for each attempt.
+ * @param botId Public Telegram bot ID.
+ * @param intent Expected sign-in or account-link operation.
+ * @returns Telegram payload or null on cancellation.
  */
 export function launchTelegramOAuthPopup(
   botId: string,
+  intent: TelegramIntent = { mode: 'login' },
 ): Promise<TelegramAuthCompletion | null> {
   const cleanBotId = botId.trim();
-  if (!/^\d+$/.test(cleanBotId)) {
+  if (!/^\d+$/.test(cleanBotId))
     return Promise.reject(new Error('Cấu hình bot Telegram không hợp lệ.'));
-  }
-
+  const flow = crypto.randomUUID();
+  const key = TELEGRAM_OAUTH_STORAGE_KEY + ':' + flow;
   try {
     window.sessionStorage.setItem(
       TELEGRAM_OAUTH_PENDING_KEY,
-      JSON.stringify({
-        mode: window.location.hash.includes('account') ? 'link' : 'login',
-        ts: Date.now(),
-      }),
+      JSON.stringify({ ...intent, flow, ts: Date.now() }),
     );
   } catch {
-    // Ignore storage access restriction.
-  }
-  try {
-    window.localStorage.removeItem(TELEGRAM_OAUTH_STORAGE_KEY);
-  } catch {
-    // Ignore storage access restriction.
+    return Promise.reject(
+      new Error('Vui lòng cho phép lưu phiên để tiếp tục với Telegram.'),
+    );
   }
 
   const width = 550;
   const height = 470;
   const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
   const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
-  const returnToUrl = getTelegramReturnToUrl();
+  const returnToUrl = getTelegramReturnToUrl() + '?flow=' + flow;
   const authorizeUrl =
     `${TELEGRAM_OAUTH_ORIGIN}/auth` +
     `?bot_id=${encodeURIComponent(cleanBotId)}` +
@@ -151,10 +179,11 @@ export function launchTelegramOAuthPopup(
 
   const popup = window.open(
     authorizeUrl,
-    'pumo-telegram-oauth',
+    'pumo-telegram-oauth-' + flow,
     `width=${width},height=${height},left=${Math.round(left)},top=${Math.round(top)},status=0,location=0,menubar=0,toolbar=0`,
   );
   if (!popup) {
+    window.sessionStorage.removeItem(TELEGRAM_OAUTH_PENDING_KEY);
     return Promise.reject(
       new Error(
         'Trình duyệt đang chặn cửa sổ bật lên. Vui lòng cho phép popup để đăng nhập Telegram.',
@@ -173,11 +202,19 @@ export function launchTelegramOAuthPopup(
       let settled = false;
       const channel =
         typeof BroadcastChannel !== 'undefined'
-          ? new BroadcastChannel(TELEGRAM_OAUTH_CHANNEL)
+          ? new BroadcastChannel(TELEGRAM_OAUTH_CHANNEL + ':' + flow)
           : null;
 
       /** Detaches listeners, BroadcastChannel and timers once the handshake settles. @returns Nothing. */
       function cleanup(): void {
+        try {
+          window.localStorage.removeItem(key);
+          if (activeFlow()?.flow === flow)
+            window.sessionStorage.removeItem(TELEGRAM_OAUTH_PENDING_KEY);
+        } catch {
+          // Ignore cleanup errors.
+        }
+
         window.removeEventListener('message', handleMessage);
         window.removeEventListener('storage', handleStorage);
         window.clearInterval(pollTimer);
@@ -197,12 +234,6 @@ export function launchTelegramOAuthPopup(
         } catch {
           // Ignore ack errors.
         }
-        try {
-          window.localStorage.removeItem(TELEGRAM_OAUTH_STORAGE_KEY);
-          window.sessionStorage.removeItem(TELEGRAM_OAUTH_PENDING_KEY);
-        } catch {
-          // Ignore cleanup errors.
-        }
         cleanup();
         try {
           popup?.close();
@@ -214,7 +245,8 @@ export function launchTelegramOAuthPopup(
 
       /** Handles cross-origin postMessage events from oauth.telegram.org and same-origin telegram-callback.html. @param event Window message event. @returns Nothing. */
       function handleMessage(event: MessageEvent): void {
-        if (settled) return;
+        if (settled || event.source !== popup || activeFlow()?.flow !== flow)
+          return;
         let parsed: unknown = event.data;
         if (typeof parsed === 'string') {
           try {
@@ -234,8 +266,13 @@ export function launchTelegramOAuthPopup(
         }
 
         if (event.origin === window.location.origin) {
-          const record = parsed as { type?: unknown; result?: unknown };
-          if (record.type !== 'pumo-telegram-oauth') return;
+          const record = parsed as {
+            type?: unknown;
+            result?: unknown;
+            flow?: unknown;
+          };
+          if (record.flow !== flow || record.type !== 'pumo-telegram-oauth')
+            return;
           const normalized = normalizeTelegramAuthResult(record.result);
           if (normalized) finish(normalized);
         }
@@ -243,8 +280,8 @@ export function launchTelegramOAuthPopup(
 
       /** Handles cross-tab localStorage updates written by telegram-callback.js. @param event Storage event. @returns Nothing. */
       function handleStorage(event: StorageEvent): void {
-        if (settled || event.key !== TELEGRAM_OAUTH_STORAGE_KEY) return;
-        const pending = consumePendingTelegramOAuthResult();
+        if (settled || event.key !== key || activeFlow()?.flow !== flow) return;
+        const pending = consumePendingTelegramOAuthResult(intent);
         if (pending) finish(pending);
       }
 
@@ -253,9 +290,18 @@ export function launchTelegramOAuthPopup(
           /** Receives Telegram callback payloads via BroadcastChannel. @param event Broadcast event. @returns Nothing. */ (
             event: MessageEvent,
           ) => {
-            if (settled) return;
-            const record = event.data as { type?: unknown; result?: unknown };
-            if (!record || record.type !== 'pumo-telegram-oauth') return;
+            if (settled || activeFlow()?.flow !== flow) return;
+            const record = event.data as {
+              type?: unknown;
+              result?: unknown;
+              flow?: unknown;
+            };
+            if (
+              !record ||
+              record.flow !== flow ||
+              record.type !== 'pumo-telegram-oauth'
+            )
+              return;
             const normalized = normalizeTelegramAuthResult(record.result);
             if (normalized) finish(normalized);
           };
@@ -264,7 +310,13 @@ export function launchTelegramOAuthPopup(
       const pollTimer = window.setInterval(
         /** Checks localStorage fallback before resolving null if the user closed the popup. @returns Nothing. */ () => {
           if (settled) return;
-          const pending = consumePendingTelegramOAuthResult();
+          if (activeFlow()?.flow !== flow) {
+            settled = true;
+            cleanup();
+            resolve(null);
+            return;
+          }
+          const pending = consumePendingTelegramOAuthResult(intent);
           if (pending) {
             finish(pending);
             return;

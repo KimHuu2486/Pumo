@@ -37,17 +37,18 @@ public interface IZaloBotClient
 }
 
 /// <summary>Persistence port for Zalo Pumi Bot account links, pairing codes and processed message IDs.</summary>
-public interface IZaloBotStore
+public interface IZaloBotStore : IBotDeliveryStore
 {
     Task<ZaloBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct);
     Task<ZaloBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct);
     Task<ZaloBotLink?> FindLinkByZaloUserAsync(string zaloUserId, CancellationToken ct);
     Task UpsertLinkAsync(ZaloBotLink link, CancellationToken ct);
+    Task<bool> UpdateConversationAsync(ZaloBotLink link, Guid nextConversation, CancellationToken ct);
+    Task<bool> ConsumeCodeAsync(Guid userId, string hash, DateTimeOffset now, CancellationToken ct);
     Task DeleteLinkAsync(Guid userId, CancellationToken ct);
     Task UpsertLinkCodeAsync(ZaloBotLinkCode code, CancellationToken ct);
     Task<ZaloBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct);
     Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct);
-    Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct);
     Task SaveChangesAsync(CancellationToken ct);
 }
 
@@ -146,21 +147,22 @@ public sealed partial class PumiZaloBotService(
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(incoming.MessageId))
-        {
-            var accepted = await store.TryMarkMessageProcessedAsync(incoming.MessageId.Trim(), clock.GetUtcNow(), ct);
-            if (!accepted)
+        await BotDelivery.RunAsync(store, incoming.MessageId, incoming.ChatId, clock,
+            async () =>
             {
-                return;
-            }
-        }
-
-        var reply = await BuildReplyAsync(incoming, ct);
-        if (!string.IsNullOrWhiteSpace(reply))
-        {
-            await botClient.SendMessageAsync(incoming.ChatId, reply, ct);
-        }
+                var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
+                return (link?.UserId, link?.LinkedAt);
+            },
+            async () => new BotReply(await BuildReplyAsync(incoming, ct), PairingCommand: IsPairingCommand(incoming.Text)),
+            async reply =>
+            {
+                if (!string.IsNullOrWhiteSpace(reply.Text))
+                    await botClient.SendMessageAsync(incoming.ChatId, reply.Text, ct);
+            }, ct);
     }
+
+    private static bool IsPairingCommand(string text) =>
+        LinkCommandPattern().IsMatch(text.Trim()) || text.Trim().ToLowerInvariant() is "/ngat" or "/unlink";
 
     private async Task<string> BuildReplyAsync(ZaloBotIncomingMessage incoming, CancellationToken ct)
     {
@@ -193,10 +195,9 @@ public sealed partial class PumiZaloBotService(
 
         if (lower is "/moi" or "/reset")
         {
-            link.ConversationId = Guid.NewGuid();
             link.PendingDraftId = null;
             link.LastInteractionAt = clock.GetUtcNow();
-            await UpdateLinkAsync(link, ct);
+            await UpdateLinkAsync(link, ct, reset: true);
             return "Đã bắt đầu cuộc trò chuyện mới với Pumi.";
         }
 
@@ -260,6 +261,10 @@ public sealed partial class PumiZaloBotService(
                 return "Tài khoản Zalo này đang liên kết với một tài khoản Pumo khác. Hãy gửi /ngat trước khi đổi tài khoản.";
             }
 
+            // Revalidate and consume exactly this unexpired code under the owner lock.
+            if (!await store.ConsumeCodeAsync(code.UserId, hash, clock.GetUtcNow(), token))
+                return "Mã kết nối không hợp lệ hoặc đã hết hạn. Hãy tạo mã mới trong Cài đặt trên Pumo.";
+
             var displayName = string.IsNullOrWhiteSpace(incoming.SenderName) ? null : incoming.SenderName.Trim();
             await store.UpsertLinkAsync(new ZaloBotLink
             {
@@ -272,7 +277,6 @@ public sealed partial class PumiZaloBotService(
                 LinkedAt = now,
                 LastInteractionAt = now
             }, token);
-            await store.DeleteLinkCodeAsync(code.UserId, token);
             await store.SaveChangesAsync(token);
 
             return $"✅ Đã kết nối Pumo thành công!\n\n{LinkedHelp}";
@@ -303,7 +307,7 @@ public sealed partial class PumiZaloBotService(
         {
             draft = await assistant.ReadDraftAsync(link.UserId, draftId, ct);
         }
-        catch (Exception)
+        catch (DraftRuleException)
         {
             link.PendingDraftId = null;
             link.LastInteractionAt = clock.GetUtcNow();
@@ -418,12 +422,13 @@ public sealed partial class PumiZaloBotService(
         return ZaloBotReplyFormatter.FormatAssistantReply(response);
     }
 
-    private Task UpdateLinkAsync(ZaloBotLink link, CancellationToken ct) =>
+    private Task UpdateLinkAsync(ZaloBotLink link, CancellationToken ct, bool reset = false) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(link.UserId, AdvisoryLockNamespaces.Owner, token);
-            await store.UpsertLinkAsync(link, token);
-            await store.SaveChangesAsync(token);
+            var nextConversation = reset ? Guid.NewGuid() : link.ConversationId;
+            if (!await store.UpdateConversationAsync(link, nextConversation, token))
+                throw new PairingChangedException();
         }, ct: ct);
 
     private static Guid DeriveRequestId(string? messageId)

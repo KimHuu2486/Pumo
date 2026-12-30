@@ -167,19 +167,19 @@ internal sealed class EfDraftStore(PumiDbContext db) : IDraftStore
 }
 
 /// <summary>EF Core implementation of <see cref="IZaloBotStore"/>.</summary>
-internal sealed class EfZaloBotStore(PumiDbContext db) : IZaloBotStore
+internal sealed class EfZaloBotStore(PumiDbContext db) : EfBotDeliveryStore<ZaloBotProcessedMessage>(db), IZaloBotStore
 {
     public Task<ZaloBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct) =>
-        db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
+        Db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
 
     public Task<ZaloBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct) =>
-        db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ZaloChatId == chatId, ct);
+        Db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ZaloChatId == chatId, ct);
 
     public Task<ZaloBotLink?> FindLinkByZaloUserAsync(string zaloUserId, CancellationToken ct) =>
-        db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ZaloUserId == zaloUserId, ct);
+        Db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ZaloUserId == zaloUserId, ct);
 
     public Task UpsertLinkAsync(ZaloBotLink link, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+        Db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO pumi.zalo_bot_links ("UserId", "ZaloChatId", "ZaloUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt")
             VALUES ({link.UserId}, {link.ZaloChatId}, {link.ZaloUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt})
             ON CONFLICT ("UserId") DO UPDATE
@@ -192,11 +192,22 @@ internal sealed class EfZaloBotStore(PumiDbContext db) : IZaloBotStore
                 "LastInteractionAt" = EXCLUDED."LastInteractionAt"
             """, ct);
 
+    public async Task<bool> UpdateConversationAsync(ZaloBotLink link, Guid nextConversation, CancellationToken ct) =>
+        await Db.ZaloBotLinks.Where(x => x.UserId == link.UserId && x.ZaloChatId == link.ZaloChatId &&
+                x.ConversationId == link.ConversationId && x.LinkedAt == link.LinkedAt)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ConversationId, nextConversation)
+                .SetProperty(x => x.PendingDraftId, link.PendingDraftId)
+                .SetProperty(x => x.LastInteractionAt, link.LastInteractionAt), ct) == 1;
+
+    public async Task<bool> ConsumeCodeAsync(Guid userId, string hash, DateTimeOffset now, CancellationToken ct) =>
+        await Db.ZaloBotLinkCodes.Where(x => x.UserId == userId && x.CodeHash == hash && x.ExpiresAt > now)
+            .ExecuteDeleteAsync(ct) == 1;
+
     public Task DeleteLinkAsync(Guid userId, CancellationToken ct) =>
-        db.ZaloBotLinks.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+        Db.ZaloBotLinks.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
 
     public Task UpsertLinkCodeAsync(ZaloBotLinkCode code, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+        Db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO pumi.zalo_bot_link_codes ("UserId", "CodeHash", "ExpiresAt", "CreatedAt")
             VALUES ({code.UserId}, {code.CodeHash}, {code.ExpiresAt}, {code.CreatedAt})
             ON CONFLICT ("UserId") DO UPDATE
@@ -206,38 +217,35 @@ internal sealed class EfZaloBotStore(PumiDbContext db) : IZaloBotStore
             """, ct);
 
     public Task<ZaloBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct) =>
-        db.ZaloBotLinkCodes.AsNoTracking().SingleOrDefaultAsync(x => x.CodeHash == codeHash, ct);
+        Db.ZaloBotLinkCodes.AsNoTracking().SingleOrDefaultAsync(x => x.CodeHash == codeHash, ct);
 
     public Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct) =>
-        db.ZaloBotLinkCodes.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+        Db.ZaloBotLinkCodes.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
 
-    public async Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct)
-    {
-        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO pumi.zalo_bot_processed_messages ("MessageId", "ProcessedAt")
-            VALUES ({messageId}, {processedAt})
+    protected override Task<int> InsertAsync(string messageId, Guid lease, DateTimeOffset processedAt, DateTimeOffset until, CancellationToken ct) =>
+        Db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.zalo_bot_processed_messages ("MessageId", "ProcessedAt", "LeaseId", "LeaseUntil")
+            VALUES ({messageId}, {processedAt}, {lease}, {until})
             ON CONFLICT ("MessageId") DO NOTHING
             """, ct);
-        return affected > 0;
-    }
 
-    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+    public Task SaveChangesAsync(CancellationToken ct) => Db.SaveChangesAsync(ct);
 }
 
 /// <summary>EF Core implementation of <see cref="ITelegramBotStore"/>.</summary>
-internal sealed class EfTelegramBotStore(PumiDbContext db) : ITelegramBotStore
+internal sealed class EfTelegramBotStore(PumiDbContext db) : EfBotDeliveryStore<TelegramBotProcessedMessage>(db), ITelegramBotStore
 {
     public Task<TelegramBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct) =>
-        db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
+        Db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
 
     public Task<TelegramBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct) =>
-        db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.TelegramChatId == chatId, ct);
+        Db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.TelegramChatId == chatId, ct);
 
     public Task<TelegramBotLink?> FindLinkByTelegramUserAsync(string telegramUserId, CancellationToken ct) =>
-        db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.TelegramUserId == telegramUserId, ct);
+        Db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.TelegramUserId == telegramUserId, ct);
 
     public Task UpsertLinkAsync(TelegramBotLink link, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+        Db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO pumi.telegram_bot_links ("UserId", "TelegramChatId", "TelegramUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt", "AlertsEnabled")
             VALUES ({link.UserId}, {link.TelegramChatId}, {link.TelegramUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt}, {link.AlertsEnabled})
             ON CONFLICT ("UserId") DO UPDATE
@@ -251,11 +259,22 @@ internal sealed class EfTelegramBotStore(PumiDbContext db) : ITelegramBotStore
                 "AlertsEnabled" = EXCLUDED."AlertsEnabled"
             """, ct);
 
+    public async Task<bool> UpdateConversationAsync(TelegramBotLink link, Guid nextConversation, CancellationToken ct) =>
+        await Db.TelegramBotLinks.Where(x => x.UserId == link.UserId && x.TelegramChatId == link.TelegramChatId &&
+                x.ConversationId == link.ConversationId && x.LinkedAt == link.LinkedAt)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ConversationId, nextConversation)
+                .SetProperty(x => x.PendingDraftId, link.PendingDraftId)
+                .SetProperty(x => x.LastInteractionAt, link.LastInteractionAt), ct) == 1;
+
+    public async Task<bool> ConsumeCodeAsync(Guid userId, string hash, DateTimeOffset now, CancellationToken ct) =>
+        await Db.TelegramBotLinkCodes.Where(x => x.UserId == userId && x.CodeHash == hash && x.ExpiresAt > now)
+            .ExecuteDeleteAsync(ct) == 1;
+
     public Task DeleteLinkAsync(Guid userId, CancellationToken ct) =>
-        db.TelegramBotLinks.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+        Db.TelegramBotLinks.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
 
     public Task UpsertLinkCodeAsync(TelegramBotLinkCode code, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+        Db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO pumi.telegram_bot_link_codes ("UserId", "CodeHash", "ExpiresAt", "CreatedAt")
             VALUES ({code.UserId}, {code.CodeHash}, {code.ExpiresAt}, {code.CreatedAt})
             ON CONFLICT ("UserId") DO UPDATE
@@ -265,22 +284,19 @@ internal sealed class EfTelegramBotStore(PumiDbContext db) : ITelegramBotStore
             """, ct);
 
     public Task<TelegramBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct) =>
-        db.TelegramBotLinkCodes.AsNoTracking().SingleOrDefaultAsync(x => x.CodeHash == codeHash, ct);
+        Db.TelegramBotLinkCodes.AsNoTracking().SingleOrDefaultAsync(x => x.CodeHash == codeHash, ct);
 
     public Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct) =>
-        db.TelegramBotLinkCodes.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+        Db.TelegramBotLinkCodes.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
 
-    public async Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct)
-    {
-        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO pumi.telegram_bot_processed_messages ("MessageId", "ProcessedAt")
-            VALUES ({messageId}, {processedAt})
+    protected override Task<int> InsertAsync(string messageId, Guid lease, DateTimeOffset processedAt, DateTimeOffset until, CancellationToken ct) =>
+        Db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.telegram_bot_processed_messages ("MessageId", "ProcessedAt", "LeaseId", "LeaseUntil")
+            VALUES ({messageId}, {processedAt}, {lease}, {until})
             ON CONFLICT ("MessageId") DO NOTHING
             """, ct);
-        return affected > 0;
-    }
 
-    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+    public Task SaveChangesAsync(CancellationToken ct) => Db.SaveChangesAsync(ct);
 }
 
 /// <summary>Default local deterministic Vietnamese text recognizer adapter.</summary>
