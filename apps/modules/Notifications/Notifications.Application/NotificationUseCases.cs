@@ -187,7 +187,9 @@ public sealed class EmailDeliveryProcessor(
             }
             else
             {
-                await sender.SendAsync(deliveryId, email, claimed.Title, claimed.Message, ct);
+                var formatted = NotificationEmailFormatter.FormatNotification(claimed, sender.AppBaseUrl, now);
+                await sender.SendWithHtmlAsync(
+                    deliveryId, email, formatted.Subject, formatted.TextBody, formatted.HtmlBody, ct);
                 status = EmailDeliveryStatus.Sent;
             }
         }
