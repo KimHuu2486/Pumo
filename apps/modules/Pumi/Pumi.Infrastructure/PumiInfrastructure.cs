@@ -29,6 +29,15 @@ public sealed class PumiDbContext(
     /// <summary>Processed Zalo Bot message IDs for webhook deduplication.</summary>
     public DbSet<ZaloBotProcessedMessage> ZaloBotProcessedMessages => Set<ZaloBotProcessedMessage>();
 
+    /// <summary>Telegram Bot chat pairings, one row per user.</summary>
+    public DbSet<TelegramBotLink> TelegramBotLinks => Set<TelegramBotLink>();
+
+    /// <summary>Single-use hashed pairing codes for linking a Telegram chat.</summary>
+    public DbSet<TelegramBotLinkCode> TelegramBotLinkCodes => Set<TelegramBotLinkCode>();
+
+    /// <summary>Processed Telegram Bot update IDs for webhook deduplication.</summary>
+    public DbSet<TelegramBotProcessedMessage> TelegramBotProcessedMessages => Set<TelegramBotProcessedMessage>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -70,6 +79,25 @@ public sealed class PumiDbContext(
         var zaloMsg = modelBuilder.Entity<ZaloBotProcessedMessage>().ToTable("zalo_bot_processed_messages");
         zaloMsg.HasKey(x => x.MessageId);
         zaloMsg.Property(x => x.MessageId).HasMaxLength(160);
+
+        var tgLink = modelBuilder.Entity<TelegramBotLink>().ToTable("telegram_bot_links");
+        tgLink.HasKey(x => x.UserId);
+        tgLink.Property(x => x.UserId).ValueGeneratedNever();
+        tgLink.Property(x => x.TelegramChatId).HasMaxLength(128).IsRequired();
+        tgLink.Property(x => x.TelegramUserId).HasMaxLength(128).IsRequired();
+        tgLink.Property(x => x.DisplayName).HasMaxLength(200);
+        tgLink.HasIndex(x => x.TelegramChatId).IsUnique();
+        tgLink.HasIndex(x => x.TelegramUserId).IsUnique();
+
+        var tgCode = modelBuilder.Entity<TelegramBotLinkCode>().ToTable("telegram_bot_link_codes");
+        tgCode.HasKey(x => x.UserId);
+        tgCode.Property(x => x.UserId).ValueGeneratedNever();
+        tgCode.Property(x => x.CodeHash).HasMaxLength(64).IsRequired();
+        tgCode.HasIndex(x => x.CodeHash).IsUnique();
+
+        var tgMsg = modelBuilder.Entity<TelegramBotProcessedMessage>().ToTable("telegram_bot_processed_messages");
+        tgMsg.HasKey(x => x.MessageId);
+        tgMsg.Property(x => x.MessageId).HasMaxLength(160);
     }
 }
 
@@ -194,6 +222,64 @@ internal sealed class EfZaloBotStore(PumiDbContext db) : IZaloBotStore
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+/// <summary>EF Core implementation of <see cref="ITelegramBotStore"/>.</summary>
+internal sealed class EfTelegramBotStore(PumiDbContext db) : ITelegramBotStore
+{
+    public Task<TelegramBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct) =>
+        db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
+
+    public Task<TelegramBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct) =>
+        db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.TelegramChatId == chatId, ct);
+
+    public Task<TelegramBotLink?> FindLinkByTelegramUserAsync(string telegramUserId, CancellationToken ct) =>
+        db.TelegramBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.TelegramUserId == telegramUserId, ct);
+
+    public Task UpsertLinkAsync(TelegramBotLink link, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.telegram_bot_links ("UserId", "TelegramChatId", "TelegramUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt")
+            VALUES ({link.UserId}, {link.TelegramChatId}, {link.TelegramUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt})
+            ON CONFLICT ("UserId") DO UPDATE
+            SET "TelegramChatId" = EXCLUDED."TelegramChatId",
+                "TelegramUserId" = EXCLUDED."TelegramUserId",
+                "DisplayName" = EXCLUDED."DisplayName",
+                "ConversationId" = EXCLUDED."ConversationId",
+                "PendingDraftId" = EXCLUDED."PendingDraftId",
+                "LinkedAt" = EXCLUDED."LinkedAt",
+                "LastInteractionAt" = EXCLUDED."LastInteractionAt"
+            """, ct);
+
+    public Task DeleteLinkAsync(Guid userId, CancellationToken ct) =>
+        db.TelegramBotLinks.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+
+    public Task UpsertLinkCodeAsync(TelegramBotLinkCode code, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.telegram_bot_link_codes ("UserId", "CodeHash", "ExpiresAt", "CreatedAt")
+            VALUES ({code.UserId}, {code.CodeHash}, {code.ExpiresAt}, {code.CreatedAt})
+            ON CONFLICT ("UserId") DO UPDATE
+            SET "CodeHash" = EXCLUDED."CodeHash",
+                "ExpiresAt" = EXCLUDED."ExpiresAt",
+                "CreatedAt" = EXCLUDED."CreatedAt"
+            """, ct);
+
+    public Task<TelegramBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct) =>
+        db.TelegramBotLinkCodes.AsNoTracking().SingleOrDefaultAsync(x => x.CodeHash == codeHash, ct);
+
+    public Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct) =>
+        db.TelegramBotLinkCodes.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+
+    public async Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct)
+    {
+        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.telegram_bot_processed_messages ("MessageId", "ProcessedAt")
+            VALUES ({messageId}, {processedAt})
+            ON CONFLICT ("MessageId") DO NOTHING
+            """, ct);
+        return affected > 0;
+    }
+
+    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
 /// <summary>Default local deterministic Vietnamese text recognizer adapter.</summary>
 public sealed class LocalHeuristicTextRecognizer : IPumiTextRecognizer
 {
@@ -213,11 +299,14 @@ public static class PumiModule
         services.AddScoped<IDraftStore, EfDraftStore>();
         services.AddScoped<IZaloBotStore, EfZaloBotStore>();
         services.AddSingleton<IZaloBotClient, UnconfiguredZaloBotClient>();
+        services.AddScoped<ITelegramBotStore, EfTelegramBotStore>();
+        services.AddSingleton<ITelegramBotClient, UnconfiguredTelegramBotClient>();
         services.AddSingleton(features ?? new PumiFeatureOptions());
         services.AddScoped<PumiInsightService>();
         services.AddScoped<PumiStreakService>();
         services.AddScoped<PumiStyleService>();
         services.AddScoped<PumiZaloBotService>();
+        services.AddScoped<PumiTelegramBotService>();
         if (features?.ForecastNotices == true)
         {
             services.AddScoped<PumiForecastNotifier>();

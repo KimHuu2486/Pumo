@@ -122,6 +122,9 @@ export function createMockStore(
     zaloBotEnabled: false,
     zaloBotLinks: new Map(),
     zaloBotLinkCodes: new Map(),
+    telegramBotEnabled: false,
+    telegramBotLinks: new Map(),
+    telegramBotLinkCodes: new Map(),
     users: new Map(),
     xepayAccounts: new Map(),
     xepayMovements: new Map(),
@@ -371,6 +374,9 @@ export function createMockStore(
       store.zaloBotEnabled = false;
       store.zaloBotLinks.clear();
       store.zaloBotLinkCodes.clear();
+      store.telegramBotEnabled = false;
+      store.telegramBotLinks.clear();
+      store.telegramBotLinkCodes.clear();
       store.users.clear();
       store.xepayAccounts.clear();
       store.xepayMovements.clear();

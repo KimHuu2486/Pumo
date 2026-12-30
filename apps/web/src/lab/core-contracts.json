@@ -446,6 +446,32 @@
       "description": "Nhận tin nhắn văn bản từ Zalo Bot Platform sau khi xác thực X-Bot-Api-Secret-Token."
     },
     {
+      "method": "GET",
+      "path": "/api/v1/pumi/telegram-bot/status",
+      "title": "Trạng thái Pumi trên Telegram",
+      "description": "Kiểm tra bot Telegram đã bật và đã liên kết với tài khoản hiện tại hay chưa.",
+      "output": "TelegramBotStatusResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/telegram-bot/link-code",
+      "title": "Tạo mã liên kết Telegram Bot",
+      "description": "Sinh mã ghép nối dùng một lần và deep link t.me có hiệu lực 10 phút.",
+      "output": "TelegramBotLinkCodeResponse"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/pumi/telegram-bot/link",
+      "title": "Ngắt liên kết Telegram Bot",
+      "description": "Gỡ liên kết giữa tài khoản Pumo và cuộc trò chuyện Telegram Bot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/telegram-bot/webhook",
+      "title": "Webhook Telegram Bot",
+      "description": "Nhận tin nhắn văn bản và nút bấm inline từ Telegram Bot API sau khi xác thực X-Telegram-Bot-Api-Secret-Token."
+    },
+    {
       "method": "POST",
       "path": "/api/v1/pumi/assistant/query",
       "title": "Hỏi trợ lý Pumi",

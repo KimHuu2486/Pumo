@@ -122,6 +122,51 @@ export function unlinkPumiZaloBot(token: string): Promise<void> {
   return api(`${PUMI_BASE}/zalo-bot/link`, token, 'DELETE');
 }
 
+export interface ApiPumiTelegramBotStatusDto {
+  enabled: boolean;
+  linked: boolean;
+  botUsername?: string | null;
+  displayName?: string | null;
+  linkedAt?: string | null;
+  lastInteractionAt?: string | null;
+}
+
+export interface ApiPumiTelegramBotLinkCodeDto {
+  code: string;
+  expiresAt: string;
+  botUsername?: string | null;
+  command: string;
+  deepLink?: string | null;
+}
+
+/** Reads whether Telegram Pumi Bot is enabled and linked to the signed-in account.
+ * @param token Authenticated session token.
+ * @returns Bot configuration and pairing state.
+ */
+export function fetchPumiTelegramBotStatus(
+  token: string,
+): Promise<ApiPumiTelegramBotStatusDto> {
+  return api(`${PUMI_BASE}/telegram-bot/status`, token);
+}
+
+/** Generates a single-use 10-minute pairing code and deep link for Telegram Pumi Bot.
+ * @param token Authenticated session token.
+ * @returns Pairing code, expiry, command and optional deep link.
+ */
+export function createPumiTelegramBotLinkCode(
+  token: string,
+): Promise<ApiPumiTelegramBotLinkCodeDto> {
+  return api(`${PUMI_BASE}/telegram-bot/link-code`, token, 'POST');
+}
+
+/** Removes any Telegram Pumi Bot pairing for the signed-in account.
+ * @param token Authenticated session token.
+ * @returns Completion promise.
+ */
+export function unlinkPumiTelegramBot(token: string): Promise<void> {
+  return api(`${PUMI_BASE}/telegram-bot/link`, token, 'DELETE');
+}
+
 export interface ApiPumiNamedOptionDto {
   id: string;
   name: string;

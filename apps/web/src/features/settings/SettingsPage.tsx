@@ -5,6 +5,7 @@ import {
   useUiPreferences,
 } from '../../app/platform/ui-preferences';
 import { EmailPreferences } from './EmailPreferences';
+import { TelegramPumiCard } from './TelegramPumiCard';
 import { ZaloPumiCard } from './ZaloPumiCard';
 import pumi from '../../assets/pumi-card.png';
 import { PageHeader } from '../../components/FeatureUI';
@@ -239,6 +240,7 @@ export function SettingsPage({
               )}
             </section>
           )}
+          <TelegramPumiCard key={`tg-${accountId}`} accountId={accountId} />
           <ZaloPumiCard key={accountId} accountId={accountId} />
         </div>
         <EmailPreferences key={accountId} accountId={accountId} />
