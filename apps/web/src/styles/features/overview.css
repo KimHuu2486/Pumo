@@ -1465,7 +1465,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  margin-top: 10px;
+  margin: 10px 0 12px;
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
   border-radius: var(--radius-control);
@@ -1473,6 +1473,10 @@
   color: var(--warn);
   font-size: 13px;
   line-height: 18px;
+}
+
+.pace-reconcile-banner:has(+ .pace-reconcile-note) {
+  margin-bottom: 6px;
 }
 
 .pace-reconcile-banner strong {
@@ -1493,8 +1497,8 @@
 }
 
 .pace-reconcile-note {
-  margin: 6px 0 0;
-  color: var(--ink-3);
+  margin: 0 0 12px;
+  color: var(--muted);
   font-size: 12px;
 }
 

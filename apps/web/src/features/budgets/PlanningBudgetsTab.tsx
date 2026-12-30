@@ -297,9 +297,15 @@ export function PlanningBudgetsTab({
                       <div className="plan-goal-meta">
                         <strong>{goal.name}</strong>
                         <span className="plan-goal-amounts">
-                          {formatMoney(goal.held)}{' '}
+                          {formatMoney(goal.held + goal.used)}{' '}
                           <span>trên {formatMoney(goal.target)}</span>
                         </span>
+                        {goal.used > 0 && (
+                          <span className="plan-goal-breakdown">
+                            Đang giữ {formatMoney(goal.held)} · Đã chi{' '}
+                            {formatMoney(goal.used)}
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="secondary compact-button"

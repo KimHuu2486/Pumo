@@ -211,6 +211,13 @@
   color: var(--muted);
 }
 
+.plan-goal-breakdown {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .plan-goal-meta button {
   justify-self: start;
   margin-top: 6px;
