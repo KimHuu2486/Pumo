@@ -195,3 +195,20 @@ public sealed record ZaloBotLinkCodeResponse(
     DateTimeOffset ExpiresAt,
     string? BotUsername,
     string Command);
+
+/// <summary>Status of the user's Telegram Pumi Bot connection.</summary>
+public sealed record TelegramBotStatusResponse(
+    bool Enabled,
+    bool Linked,
+    string? BotUsername = null,
+    string? DisplayName = null,
+    DateTimeOffset? LinkedAt = null,
+    DateTimeOffset? LastInteractionAt = null);
+
+/// <summary>Short-lived pairing code and optional deep link used to link a private Telegram chat with the authenticated Pumo account.</summary>
+public sealed record TelegramBotLinkCodeResponse(
+    string Code,
+    DateTimeOffset ExpiresAt,
+    string? BotUsername,
+    string Command,
+    string? DeepLink = null);

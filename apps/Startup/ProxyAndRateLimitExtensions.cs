@@ -170,6 +170,12 @@ public static class ProxyAndRateLimitExtensions
                 configuration.GetValue<int?>("Security:ZaloBotWebhookRateLimitPerMinute")
                     ?? (isDevelopment ? 1000 : 120),
                 ResolveClientIpPartitionKey);
+            AddFixedWindowPolicy(
+                options,
+                "telegram-bot-webhook",
+                configuration.GetValue<int?>("Security:TelegramBotWebhookRateLimitPerMinute")
+                    ?? (isDevelopment ? 1000 : 120),
+                ResolveClientIpPartitionKey);
         });
 
         return services;

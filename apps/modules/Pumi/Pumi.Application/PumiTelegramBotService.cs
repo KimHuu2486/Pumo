@@ -1,0 +1,580 @@
+// Purpose: Coordinate Telegram Pumi Bot account pairing, deep links, inline confirmations, webhook idempotency and assistant Q&A.
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Pumo.BuildingBlocks;
+using Pumo.Shared;
+
+namespace Pumo.Pumi;
+
+/// <summary>Exception thrown when Telegram Pumi Bot endpoints are called while the bot integration is not configured.</summary>
+public sealed class TelegramBotUnavailableException(string message = "Trợ lý Pumi trên Telegram chưa được cấu hình.") : Exception(message);
+
+/// <summary>One inline keyboard button sent with a Telegram Bot reply.</summary>
+public sealed record TelegramInlineButton(string Text, string CallbackData);
+
+/// <summary>Normalized incoming text message or inline button callback extracted from a Telegram Bot API update.</summary>
+public sealed record TelegramBotIncomingUpdate(
+    string? DedupKey,
+    string ChatId,
+    string ChatType,
+    string SenderId,
+    string? SenderName,
+    string? Text,
+    string? CallbackQueryId = null,
+    string? CallbackData = null);
+
+/// <summary>Outbound client and webhook signature verifier for the Telegram Bot API.</summary>
+public interface ITelegramBotClient
+{
+    /// <summary>True when both bot token and webhook secret are configured.</summary>
+    bool IsConfigured { get; }
+
+    /// <summary>Optional public bot username displayed in pairing links and instructions.</summary>
+    string? BotUsername { get; }
+
+    /// <summary>Performs constant-time verification of the <c>X-Telegram-Bot-Api-Secret-Token</c> header.</summary>
+    bool VerifyWebhookSecret(string? providedSecret);
+
+    /// <summary>Sends a plain-text reply with optional inline keyboard buttons to the specified Telegram chat.</summary>
+    Task SendMessageAsync(
+        string chatId,
+        string text,
+        IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? inlineKeyboard = null,
+        CancellationToken ct = default);
+
+    /// <summary>Acknowledges an inline keyboard button press so Telegram stops showing the loading spinner.</summary>
+    Task AnswerCallbackQueryAsync(string callbackQueryId, string? text = null, CancellationToken ct = default);
+}
+
+/// <summary>Persistence port for Telegram Pumi Bot account links, pairing codes and processed update IDs.</summary>
+public interface ITelegramBotStore
+{
+    Task<TelegramBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct);
+    Task<TelegramBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct);
+    Task<TelegramBotLink?> FindLinkByTelegramUserAsync(string telegramUserId, CancellationToken ct);
+    Task UpsertLinkAsync(TelegramBotLink link, CancellationToken ct);
+    Task DeleteLinkAsync(Guid userId, CancellationToken ct);
+    Task UpsertLinkCodeAsync(TelegramBotLinkCode code, CancellationToken ct);
+    Task<TelegramBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct);
+    Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct);
+    Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct);
+    Task SaveChangesAsync(CancellationToken ct);
+}
+
+/// <summary>Application service powering Telegram Pumi Bot pairing, inline draft confirmation and Q&amp;A via existing Pumi workflows.</summary>
+public sealed partial class PumiTelegramBotService(
+    IUnitOfWork unitOfWork,
+    ITelegramBotStore store,
+    PumiAssistantService assistant,
+    DraftWorkflow draftWorkflow,
+    DraftService drafts,
+    TimeProvider clock,
+    ITelegramBotClient? botClient = null)
+{
+    private const int MaxInlineWalletButtons = 6;
+
+    private const string UnlinkedGuidance =
+        "Bạn chưa kết nối tài khoản Pumo.\nMở Pumo → Cài đặt → Trợ lý Pumi trên Telegram → Tạo mã kết nối, rồi bấm nút mở Telegram hoặc gửi /start <MÃ> vào đây.";
+
+    private const string LinkedHelp =
+        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Chi ăn sáng 30k\n• Chi đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Telegram";
+
+    /// <summary>Returns the authenticated user's Telegram Pumi Bot pairing status.</summary>
+    public async Task<TelegramBotStatusResponse> GetStatusAsync(Guid userId, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true)
+        {
+            return new TelegramBotStatusResponse(false, false);
+        }
+
+        var link = await store.FindLinkByUserAsync(userId, ct);
+        return link is null
+            ? new TelegramBotStatusResponse(true, false, botClient.BotUsername)
+            : new TelegramBotStatusResponse(
+                true,
+                true,
+                botClient.BotUsername,
+                link.DisplayName,
+                link.LinkedAt,
+                link.LastInteractionAt);
+    }
+
+    /// <summary>Generates a single-use 10-minute pairing code and Telegram deep link for the authenticated user.</summary>
+    public async Task<TelegramBotLinkCodeResponse> CreateLinkCodeAsync(Guid userId, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true)
+        {
+            throw new TelegramBotUnavailableException();
+        }
+
+        var now = clock.GetUtcNow();
+        var code = TelegramBotLinkCodeGenerator.GenerateCode();
+        var hash = TelegramBotLinkCodeGenerator.HashCode(code);
+        var expiresAt = now.Add(TelegramBotLinkCodeGenerator.DefaultLifetime);
+        var username = botClient.BotUsername?.Trim().TrimStart('@');
+        var deepLink = string.IsNullOrWhiteSpace(username) ? null : $"https://t.me/{Uri.EscapeDataString(username)}?start={code}";
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            await store.UpsertLinkCodeAsync(new TelegramBotLinkCode
+            {
+                UserId = userId,
+                CodeHash = hash,
+                ExpiresAt = expiresAt,
+                CreatedAt = now
+            }, token);
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+
+        return new TelegramBotLinkCodeResponse(code, expiresAt, botClient.BotUsername, $"/start {code}", deepLink);
+    }
+
+    /// <summary>Removes any Telegram Pumi Bot pairing and pending pairing code for the authenticated user.</summary>
+    public Task UnlinkAsync(Guid userId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            await store.DeleteLinkAsync(userId, token);
+            await store.DeleteLinkCodeAsync(userId, token);
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+
+    /// <summary>Processes one incoming private Telegram message or inline button callback idempotently.</summary>
+    public async Task HandleWebhookUpdateAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true || string.IsNullOrWhiteSpace(incoming.ChatId))
+        {
+            return;
+        }
+
+        // Only handle private 1-1 chats so group conversations are never spammed unexpectedly.
+        if (!string.IsNullOrWhiteSpace(incoming.ChatType) &&
+            !string.Equals(incoming.ChatType, "private", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(incoming.DedupKey))
+        {
+            var accepted = await store.TryMarkMessageProcessedAsync(incoming.DedupKey.Trim(), clock.GetUtcNow(), ct);
+            if (!accepted)
+            {
+                return;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(incoming.CallbackData))
+        {
+            await HandleCallbackQueryAsync(incoming, ct);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(incoming.Text))
+        {
+            return;
+        }
+
+        var (reply, keyboard) = await BuildReplyAsync(incoming, ct);
+        if (!string.IsNullOrWhiteSpace(reply))
+        {
+            await botClient.SendMessageAsync(incoming.ChatId, reply, keyboard, ct);
+        }
+    }
+
+    private async Task HandleCallbackQueryAsync(TelegramBotIncomingUpdate incoming, CancellationToken ct)
+    {
+        var callbackId = incoming.CallbackQueryId;
+        var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
+        if (link is null)
+        {
+            if (!string.IsNullOrWhiteSpace(callbackId))
+            {
+                await botClient!.AnswerCallbackQueryAsync(callbackId, "Bạn chưa kết nối tài khoản Pumo.", ct);
+            }
+            await botClient!.SendMessageAsync(incoming.ChatId, UnlinkedGuidance, ct: ct);
+            return;
+        }
+
+        var match = CallbackDataPattern().Match(incoming.CallbackData!.Trim());
+        if (!match.Success || !Guid.TryParse(match.Groups["draftId"].Value, out var draftId))
+        {
+            if (!string.IsNullOrWhiteSpace(callbackId))
+            {
+                await botClient!.AnswerCallbackQueryAsync(callbackId, "Thao tác không hợp lệ.", ct);
+            }
+            return;
+        }
+
+        var action = match.Groups["action"].Value.ToLowerInvariant();
+        if (action == "cancel")
+        {
+            var reply = await HandleCancelDraftAsync(link, draftId, ct);
+            if (!string.IsNullOrWhiteSpace(callbackId))
+            {
+                await botClient!.AnswerCallbackQueryAsync(callbackId, "Đã hủy bản nháp.", ct);
+            }
+            await botClient!.SendMessageAsync(incoming.ChatId, reply, ct: ct);
+            return;
+        }
+
+        int? walletIndex = null;
+        if (match.Groups["idx"].Success &&
+            int.TryParse(match.Groups["idx"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
+            parsed is >= 1 and <= 20)
+        {
+            walletIndex = parsed;
+        }
+
+        var (confirmReply, confirmKeyboard, toast) = await HandleConfirmDraftAsync(link, draftId, walletIndex, ct);
+        if (!string.IsNullOrWhiteSpace(callbackId))
+        {
+            await botClient!.AnswerCallbackQueryAsync(callbackId, toast, ct);
+        }
+        await botClient!.SendMessageAsync(incoming.ChatId, confirmReply, confirmKeyboard, ct);
+    }
+
+    private async Task<(string Reply, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard)> BuildReplyAsync(
+        TelegramBotIncomingUpdate incoming,
+        CancellationToken ct)
+    {
+        var text = incoming.Text!.Trim();
+        var lower = text.ToLowerInvariant();
+
+        var linkMatch = LinkCommandPattern().Match(text);
+        if (linkMatch.Success)
+        {
+            return (await HandleLinkCommandAsync(incoming, linkMatch.Groups["code"].Value, ct), null);
+        }
+
+        var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
+
+        if (lower is "/start" or "/help" or "trợ giúp" or "tro giup")
+        {
+            return (link is null ? UnlinkedGuidance : LinkedHelp, null);
+        }
+
+        if (link is null)
+        {
+            return (UnlinkedGuidance, null);
+        }
+
+        if (lower is "/ngat" or "/unlink")
+        {
+            await UnlinkAsync(link.UserId, ct);
+            return ("Đã ngắt kết nối tài khoản Pumo khỏi Telegram. Mở Cài đặt trên Pumo để kết nối lại bất kỳ lúc nào.", null);
+        }
+
+        if (lower is "/moi" or "/reset")
+        {
+            link.ConversationId = Guid.NewGuid();
+            link.PendingDraftId = null;
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct);
+            return ("Đã bắt đầu cuộc trò chuyện mới với Pumi.", null);
+        }
+
+        if (lower is "/luot" or "/quota")
+        {
+            var used = await drafts.CountTodayAsync(link.UserId, ct);
+            return ($"Hôm nay bạn đã dùng {used}/{DraftService.DailyQuota} lượt Pumi.", null);
+        }
+
+        if (link.PendingDraftId is Guid pendingDraftId)
+        {
+            if (lower is "hủy" or "huy" or "cancel" or "bỏ" or "bo")
+            {
+                return (await HandleCancelDraftAsync(link, pendingDraftId, ct), null);
+            }
+
+            var confirmMatch = ConfirmCommandPattern().Match(text);
+            if (confirmMatch.Success)
+            {
+                int? walletIndex = null;
+                if (confirmMatch.Groups["idx"].Success &&
+                    int.TryParse(confirmMatch.Groups["idx"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
+                    parsed is >= 1 and <= 20)
+                {
+                    walletIndex = parsed;
+                }
+                var (reply, keyboard, _) = await HandleConfirmDraftAsync(link, pendingDraftId, walletIndex, ct);
+                return (reply, keyboard);
+            }
+        }
+
+        return await HandleAssistantQueryAsync(link, incoming, ct);
+    }
+
+    private async Task<string> HandleLinkCommandAsync(TelegramBotIncomingUpdate incoming, string rawCode, CancellationToken ct)
+    {
+        var hash = TelegramBotLinkCodeGenerator.HashCode(rawCode);
+        var now = clock.GetUtcNow();
+
+        return await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync($"telegram-bot:{incoming.ChatId}", AdvisoryLockNamespaces.IdentityLookup, token);
+
+            var code = await store.FindLinkCodeByHashAsync(hash, token);
+            if (code is null || code.ExpiresAt <= now)
+            {
+                return "Mã kết nối không hợp lệ hoặc đã hết hạn. Hãy tạo mã mới trong Cài đặt trên Pumo.";
+            }
+
+            await unitOfWork.AcquireOwnerLockAsync(code.UserId, AdvisoryLockNamespaces.Owner, token);
+
+            var existingChat = await store.FindLinkByChatAsync(incoming.ChatId, token);
+            if (existingChat is not null && existingChat.UserId != code.UserId)
+            {
+                return "Tài khoản Telegram này đang liên kết với một tài khoản Pumo khác. Hãy gửi /ngat trước khi đổi tài khoản.";
+            }
+
+            var senderId = string.IsNullOrWhiteSpace(incoming.SenderId) ? incoming.ChatId : incoming.SenderId.Trim();
+            var existingUser = await store.FindLinkByTelegramUserAsync(senderId, token);
+            if (existingUser is not null && existingUser.UserId != code.UserId)
+            {
+                return "Tài khoản Telegram này đang liên kết với một tài khoản Pumo khác. Hãy gửi /ngat trước khi đổi tài khoản.";
+            }
+
+            var displayName = string.IsNullOrWhiteSpace(incoming.SenderName) ? null : incoming.SenderName.Trim();
+            await store.UpsertLinkAsync(new TelegramBotLink
+            {
+                UserId = code.UserId,
+                TelegramChatId = incoming.ChatId.Trim(),
+                TelegramUserId = senderId,
+                DisplayName = displayName,
+                ConversationId = Guid.NewGuid(),
+                PendingDraftId = null,
+                LinkedAt = now,
+                LastInteractionAt = now
+            }, token);
+            await store.DeleteLinkCodeAsync(code.UserId, token);
+            await store.SaveChangesAsync(token);
+
+            return $"✅ Đã kết nối Pumo thành công!\n\n{LinkedHelp}";
+        }, ct: ct);
+    }
+
+    private async Task<string> HandleCancelDraftAsync(TelegramBotLink link, Guid draftId, CancellationToken ct)
+    {
+        try
+        {
+            await draftWorkflow.CancelAsync(link.UserId, draftId, ct);
+        }
+        catch (DraftRuleException)
+        {
+            // Draft may already be cancelled or confirmed on web; clear the stale pointer cleanly.
+        }
+
+        if (link.PendingDraftId == draftId)
+        {
+            link.PendingDraftId = null;
+        }
+        link.LastInteractionAt = clock.GetUtcNow();
+        await UpdateLinkAsync(link, ct);
+        return "Đã hủy bản nháp giao dịch.";
+    }
+
+    private async Task<(string Reply, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard, string Toast)> HandleConfirmDraftAsync(
+        TelegramBotLink link,
+        Guid draftId,
+        int? walletIndex,
+        CancellationToken ct)
+    {
+        DraftSummary draft;
+        try
+        {
+            draft = await assistant.ReadDraftAsync(link.UserId, draftId, ct);
+        }
+        catch (Exception)
+        {
+            if (link.PendingDraftId == draftId) link.PendingDraftId = null;
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct);
+            return ("Không tìm thấy bản nháp cần lưu. Bạn hãy nhắn lại giao dịch nhé.", null, "Không tìm thấy bản nháp.");
+        }
+
+        if (draft.Cancelled || draft.TransactionId.HasValue)
+        {
+            if (link.PendingDraftId == draftId) link.PendingDraftId = null;
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct);
+            var msg = draft.TransactionId.HasValue
+                ? "Bản nháp này đã được lưu trước đó rồi."
+                : "Bản nháp này đã bị hủy trước đó.";
+            return (msg, null, msg);
+        }
+
+        if (!draft.AmountVnd.HasValue || draft.AmountVnd <= 0 || !draft.IsExpense.HasValue)
+        {
+            return ("Bản nháp chưa đủ số tiền hoặc loại thu/chi. Bạn mở Pumo Web để bổ sung trước khi lưu nhé.", null, "Thiếu số tiền hoặc loại giao dịch.");
+        }
+
+        var wallets = draft.CandidateSourceWallets ?? [];
+        Guid? sourceWalletId = null;
+        if (walletIndex.HasValue)
+        {
+            if (walletIndex.Value <= wallets.Count)
+            {
+                sourceWalletId = wallets[walletIndex.Value - 1].Id;
+            }
+            else
+            {
+                var notFound = $"Không có ví số {walletIndex.Value}. Hãy chọn từ 1 đến {wallets.Count}.";
+                return (notFound, BuildDraftKeyboard(draft), "Ví không hợp lệ.");
+            }
+        }
+        else if (draft.SourceWalletId.HasValue)
+        {
+            sourceWalletId = draft.SourceWalletId.Value;
+        }
+        else if (wallets.Count == 1)
+        {
+            sourceWalletId = wallets[0].Id;
+        }
+
+        if (!sourceWalletId.HasValue)
+        {
+            return (ZaloBotReplyFormatter.FormatDraftPrompt(draft), BuildDraftKeyboard(draft), "Hãy chọn ví nguồn.");
+        }
+
+        var occurredDate = draft.OccurredDate ?? BusinessCalendar.Today(clock);
+        var occurredAt = BusinessCalendar.StartOfDayUtc(occurredDate);
+        try
+        {
+            var confirmed = await draftWorkflow.ConfirmAsync(
+                link.UserId,
+                draftId,
+                sourceWalletId.Value,
+                draft.PurposeWalletId,
+                draft.GoalId,
+                draft.IsExpense.Value,
+                draft.AmountVnd.Value,
+                occurredAt,
+                draft.Note,
+                ct);
+
+            if (link.PendingDraftId == draftId) link.PendingDraftId = null;
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct);
+
+            var walletName = wallets.FirstOrDefault(w => w.Id == sourceWalletId.Value)?.Name;
+            return (ZaloBotReplyFormatter.FormatSavedConfirmation(confirmed, walletName), null, "Đã lưu giao dịch!");
+        }
+        catch (DraftRuleException ex)
+        {
+            if (link.PendingDraftId == draftId) link.PendingDraftId = null;
+            link.LastInteractionAt = clock.GetUtcNow();
+            await UpdateLinkAsync(link, ct);
+            return (ex.Message, null, "Chưa thể lưu giao dịch.");
+        }
+    }
+
+    private async Task<(string Reply, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard)> HandleAssistantQueryAsync(
+        TelegramBotLink link,
+        TelegramBotIncomingUpdate incoming,
+        CancellationToken ct)
+    {
+        var requestId = DeriveRequestId(incoming.DedupKey);
+        PumiAssistantResponse response;
+        try
+        {
+            response = await assistant.QueryAsync(link.UserId, requestId, incoming.Text!.Trim(), ct, link.ConversationId);
+        }
+        catch (DraftRuleException ex)
+        {
+            return (ex.Message, null);
+        }
+        catch (PumiProviderBusyException ex)
+        {
+            return ($"Pumi đang bận, bạn thử lại sau {ex.RetryAfterSeconds} giây nhé.", null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return ("Pumi tạm thời chưa phản hồi được. Bạn thử lại sau ít phút nhé.", null);
+        }
+
+        link.LastInteractionAt = clock.GetUtcNow();
+        if (string.Equals(response.Kind, "draft", StringComparison.OrdinalIgnoreCase) && response.Draft is { } draft)
+        {
+            link.PendingDraftId = draft.Id;
+            await UpdateLinkAsync(link, ct);
+            return (ZaloBotReplyFormatter.FormatDraftPrompt(draft, response.Message), BuildDraftKeyboard(draft));
+        }
+
+        await UpdateLinkAsync(link, ct);
+        return (ZaloBotReplyFormatter.FormatAssistantReply(response), null);
+    }
+
+    private static IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? BuildDraftKeyboard(DraftSummary draft)
+    {
+        if (!draft.AmountVnd.HasValue || draft.AmountVnd <= 0 || !draft.IsExpense.HasValue)
+        {
+            return [[new TelegramInlineButton("❌ Hủy", $"cancel:{draft.Id:N}")]];
+        }
+
+        var wallets = draft.CandidateSourceWallets ?? [];
+        if (draft.SourceWalletId.HasValue || wallets.Count <= 1)
+        {
+            return
+            [
+                [
+                    new TelegramInlineButton("✅ Lưu giao dịch", $"ok:{draft.Id:N}"),
+                    new TelegramInlineButton("❌ Hủy", $"cancel:{draft.Id:N}")
+                ]
+            ];
+        }
+
+        var rows = new List<IReadOnlyList<TelegramInlineButton>>();
+        var limit = Math.Min(wallets.Count, MaxInlineWalletButtons);
+        for (var i = 0; i < limit; i += 2)
+        {
+            var row = new List<TelegramInlineButton>
+            {
+                new($"Lưu ({TrimLabel(wallets[i].Name)})", $"ok:{draft.Id:N}:{i + 1}")
+            };
+            if (i + 1 < limit)
+            {
+                row.Add(new TelegramInlineButton($"Lưu ({TrimLabel(wallets[i + 1].Name)})", $"ok:{draft.Id:N}:{i + 2}"));
+            }
+            rows.Add(row);
+        }
+        rows.Add([new TelegramInlineButton("❌ Hủy", $"cancel:{draft.Id:N}")]);
+        return rows;
+    }
+
+    private static string TrimLabel(string name)
+    {
+        var trimmed = name.Trim();
+        return trimmed.Length <= 18 ? trimmed : string.Concat(trimmed.AsSpan(0, 17), "…");
+    }
+
+    private Task UpdateLinkAsync(TelegramBotLink link, CancellationToken ct) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(link.UserId, AdvisoryLockNamespaces.Owner, token);
+            await store.UpsertLinkAsync(link, token);
+            await store.SaveChangesAsync(token);
+        }, ct: ct);
+
+    private static Guid DeriveRequestId(string? dedupKey)
+    {
+        if (string.IsNullOrWhiteSpace(dedupKey))
+        {
+            return Guid.NewGuid();
+        }
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"telegram-bot-msg:{dedupKey.Trim()}"));
+        return new Guid(hash.AsSpan(0, 16));
+    }
+
+    [GeneratedRegex(@"^/?(?:start|ketnoi|link)\s+(?<code>[A-Za-z0-9]{6,12})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex LinkCommandPattern();
+
+    [GeneratedRegex(@"^(?:ok|xác\s+nhận|xac\s+nhan|lưu|luu|đồng\s+ý|dong\s+y)(?:\s+(?<idx>\d{1,2}))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    private static partial Regex ConfirmCommandPattern();
+
+    [GeneratedRegex(@"^(?<action>ok|cancel):(?<draftId>[0-9a-fA-F-]{32,36})(?::(?<idx>\d{1,2}))?$", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex CallbackDataPattern();
+}

@@ -213,6 +213,34 @@ if (!string.IsNullOrWhiteSpace(connectionString))
         });
     }
 
+    var telegramBotToken = builder.Configuration["Pumi:TelegramBot:Token"];
+    var telegramBotWebhookSecret = builder.Configuration["Pumi:TelegramBot:WebhookSecret"];
+    var telegramBotUsername = builder.Configuration["Pumi:TelegramBot:BotUsername"];
+    var telegramBotApiBaseUrl = builder.Configuration["Pumi:TelegramBot:ApiBaseUrl"];
+    if (!string.IsNullOrWhiteSpace(telegramBotToken) && !string.IsNullOrWhiteSpace(telegramBotWebhookSecret))
+    {
+        if (!isDevelopmentEnv && !string.IsNullOrWhiteSpace(telegramBotApiBaseUrl))
+        {
+            if (!Uri.TryCreate(telegramBotApiBaseUrl.Trim(), UriKind.Absolute, out var parsed) ||
+                !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrEmpty(parsed.UserInfo) ||
+                !string.IsNullOrEmpty(parsed.Query) ||
+                !string.IsNullOrEmpty(parsed.Fragment))
+            {
+                throw new InvalidOperationException(
+                    "Pumi:TelegramBot:ApiBaseUrl must be an absolute https:// URL without credentials, query string or fragment outside Development.");
+            }
+        }
+
+        builder.Services.AddPumiTelegramBot(new TelegramBotOptions
+        {
+            Token = telegramBotToken.Trim(),
+            WebhookSecret = telegramBotWebhookSecret.Trim(),
+            BotUsername = telegramBotUsername,
+            ApiBaseUrl = string.IsNullOrWhiteSpace(telegramBotApiBaseUrl) ? "https://api.telegram.org" : telegramBotApiBaseUrl.Trim()
+        });
+    }
+
     if (!string.IsNullOrWhiteSpace(identityKey))
     {
         builder.Services.AddPumoAuthentication(identityKey);
@@ -291,6 +319,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 {
     app.MapSePayWebhook();
     app.MapPumiZaloBotWebhook();
+    app.MapPumiTelegramBotWebhook();
 }
 
 if (app.Environment.IsDevelopment())

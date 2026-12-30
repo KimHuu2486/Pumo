@@ -68,6 +68,28 @@ public static class PumiEndpoints
             return TypedResults.NoContent();
         }).RequireRateLimiting("authenticated-api");
 
+        routes.MapGet("/telegram-bot/status", (ClaimsPrincipal principal, PumiTelegramBotService telegramBot, CancellationToken ct) =>
+            telegramBot.GetStatusAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
+
+        routes.MapPost("/telegram-bot/link-code", async (ClaimsPrincipal principal, PumiTelegramBotService telegramBot, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await telegramBot.CreateLinkCodeAsync(RequestOwner.GetId(principal), ct));
+            }
+            catch (TelegramBotUnavailableException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }).RequireRateLimiting("authenticated-api");
+
+        routes.MapDelete("/telegram-bot/link", async (ClaimsPrincipal principal, PumiTelegramBotService telegramBot, CancellationToken ct) =>
+        {
+            await telegramBot.UnlinkAsync(RequestOwner.GetId(principal), ct);
+            return TypedResults.NoContent();
+        }).RequireRateLimiting("authenticated-api");
+
         var recognition = routes.MapGroup("")
             .RequireRateLimiting("pumi-ai")
             .AddEndpointFilter(async (context, next) =>
@@ -222,6 +244,151 @@ public static class PumiEndpoints
             .WithTags("Pumi")
             .WithMetadata(new RequestSizeLimitAttribute(32_768))
             .RequireRateLimiting("zalo-bot-webhook");
+    }
+
+    /// <summary>Maps the anonymous Telegram Bot API webhook endpoint protected by secret token verification.</summary>
+    public static void MapPumiTelegramBotWebhook(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/pumi/telegram-bot/webhook", ReceiveTelegramBotWebhookAsync)
+            .AllowAnonymous()
+            .WithTags("Pumi")
+            .WithMetadata(new RequestSizeLimitAttribute(32_768))
+            .RequireRateLimiting("telegram-bot-webhook");
+    }
+
+    private static async Task<IResult> ReceiveTelegramBotWebhookAsync(
+        HttpContext context,
+        PumiTelegramBotService telegramBot,
+        CancellationToken ct)
+    {
+        var botClient = context.RequestServices.GetService<ITelegramBotClient>();
+        if (botClient?.IsConfigured != true)
+        {
+            return Results.Problem(
+                detail: "Trợ lý Pumi trên Telegram chưa được cấu hình.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var providedSecret = context.Request.Headers["X-Telegram-Bot-Api-Secret-Token"].FirstOrDefault();
+        if (!botClient.VerifyWebhookSecret(providedSecret))
+        {
+            return Results.Json(new { ok = false, message = "Unauthorized" }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: ct);
+        }
+        catch (JsonException)
+        {
+            return Results.Ok(new { ok = true });
+        }
+
+        using (document)
+        {
+            var incoming = ParseTelegramBotUpdatePayload(document.RootElement);
+            if (incoming is null)
+            {
+                return Results.Ok(new { ok = true });
+            }
+
+            try
+            {
+                await telegramBot.HandleWebhookUpdateAsync(incoming, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.TelegramBot");
+                logger?.LogWarning(ex, "Telegram Bot webhook handling failed.");
+            }
+        }
+
+        return Results.Ok(new { ok = true });
+    }
+
+    private static TelegramBotIncomingUpdate? ParseTelegramBotUpdatePayload(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var updateId = ReadString(root, "update_id");
+
+        if (root.TryGetProperty("callback_query", out var callback) && callback.ValueKind == JsonValueKind.Object)
+        {
+            var callbackId = ReadString(callback, "id");
+            var data = ReadString(callback, "data");
+            if (string.IsNullOrWhiteSpace(data))
+            {
+                return null;
+            }
+
+            string? chatId = null;
+            var chatType = "private";
+            if (callback.TryGetProperty("message", out var cbMessage) && cbMessage.ValueKind == JsonValueKind.Object &&
+                cbMessage.TryGetProperty("chat", out var cbChat) && cbChat.ValueKind == JsonValueKind.Object)
+            {
+                chatId = ReadString(cbChat, "id");
+                chatType = ReadString(cbChat, "type") ?? "private";
+            }
+
+            var (senderId, senderName) = ReadTelegramSender(callback);
+            chatId ??= senderId;
+            if (string.IsNullOrWhiteSpace(chatId))
+            {
+                return null;
+            }
+
+            var dedup = !string.IsNullOrWhiteSpace(updateId) ? $"tg-upd:{updateId}" : callbackId;
+            return new TelegramBotIncomingUpdate(dedup, chatId, chatType, senderId ?? chatId, senderName, null, callbackId, data);
+        }
+
+        if (!root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var text = ReadString(message, "text");
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        string? msgChatId = null;
+        var msgChatType = "private";
+        if (message.TryGetProperty("chat", out var chat) && chat.ValueKind == JsonValueKind.Object)
+        {
+            msgChatId = ReadString(chat, "id");
+            msgChatType = ReadString(chat, "type") ?? "private";
+        }
+
+        var (msgSenderId, msgSenderName) = ReadTelegramSender(message);
+        msgChatId ??= msgSenderId;
+        if (string.IsNullOrWhiteSpace(msgChatId))
+        {
+            return null;
+        }
+
+        var messageId = ReadString(message, "message_id");
+        var msgDedup = !string.IsNullOrWhiteSpace(updateId) ? $"tg-upd:{updateId}" : messageId;
+        return new TelegramBotIncomingUpdate(msgDedup, msgChatId, msgChatType, msgSenderId ?? msgChatId, msgSenderName, text);
+    }
+
+    private static (string? SenderId, string? SenderName) ReadTelegramSender(JsonElement container)
+    {
+        if (!container.TryGetProperty("from", out var from) || from.ValueKind != JsonValueKind.Object)
+        {
+            return (null, null);
+        }
+
+        var id = ReadString(from, "id");
+        var firstName = ReadString(from, "first_name")?.Trim();
+        var lastName = ReadString(from, "last_name")?.Trim();
+        var fullName = string.Join(' ', new[] { firstName, lastName }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var name = string.IsNullOrWhiteSpace(fullName) ? ReadString(from, "username") : fullName;
+        return (id, string.IsNullOrWhiteSpace(name) ? null : name);
     }
 
     private static async Task<IResult> ReceiveZaloBotWebhookAsync(
