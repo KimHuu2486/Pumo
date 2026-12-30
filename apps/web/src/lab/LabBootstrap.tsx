@@ -214,6 +214,28 @@ function LabShell() {
 
 /** Mount the Lab with its own browser storage. @returns Isolated workspace. */
 export default function LabBootstrap() {
+  useEffect(
+    /** Clear any legacy PWA service worker so Lab always serves fresh API contracts. @returns Nothing. */ () => {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker
+          .getRegistrations()
+          .then(
+            /** Unregister stale service workers on this origin. @param regs Active registrations. @returns Nothing. */ (
+              regs,
+            ) => {
+              for (const reg of regs) {
+                void reg.unregister();
+              }
+            },
+          )
+          .catch(
+            /** Ignore service worker inspection failures in restricted contexts. @returns Undefined. */ () =>
+              undefined,
+          );
+      }
+    },
+    [],
+  );
   return (
     <WorkspaceProvider gateway={LAB_GATEWAY}>
       <LabShell />
