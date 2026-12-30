@@ -599,7 +599,37 @@
       "method": "DELETE",
       "path": "/api/v1/identity/zalo/link",
       "title": "Hủy liên kết Zalo",
-      "description": "Gỡ liên kết Zalo khi tài khoản còn mật khẩu hoặc Google.",
+      "description": "Gỡ liên kết Zalo khi tài khoản còn phương thức đăng nhập khác.",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/identity/telegram/config",
+      "title": "Cấu hình Telegram",
+      "description": "Kiểm tra máy chủ đã bật đăng nhập Telegram Login và trả mã bot công khai.",
+      "output": "TelegramConfig"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/telegram/complete",
+      "title": "Hoàn tất đăng nhập Telegram",
+      "description": "Xác minh chữ ký HMAC-SHA256 từ Telegram Login và tạo phiên Pumo.",
+      "input": "TelegramLoginRequest",
+      "output": "TokenResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/telegram/link",
+      "title": "Liên kết Telegram",
+      "description": "Gắn tài khoản Telegram đã xác thực vào tài khoản Pumo hiện tại.",
+      "input": "TelegramLoginRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/identity/telegram/link",
+      "title": "Hủy liên kết Telegram",
+      "description": "Gỡ liên kết Telegram khi tài khoản còn phương thức đăng nhập khác.",
       "output": "AccountSummary"
     },
     {
@@ -1109,6 +1139,21 @@
     },
     "ZaloConfig": {
       "enabled": "boolean"
+    },
+    "TelegramConfig": {
+      "enabled": "boolean",
+      "botId": "string?",
+      "botUsername": "string?"
+    },
+    "TelegramLoginRequest": {
+      "id": "int64",
+      "firstName": "string?",
+      "lastName": "string?",
+      "username": "string?",
+      "photoUrl": "string?",
+      "authDate": "int64",
+      "hash": "string?",
+      "deviceLabel": "string?"
     },
     "ZaloBotStatusResponse": {
       "enabled": "boolean",

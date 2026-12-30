@@ -33,6 +33,7 @@ public sealed class IdentityDbContext(
         model.Entity<Account>().ToTable("accounts").HasIndex(x => x.Email).IsUnique();
         model.Entity<Account>().HasIndex(x => x.GoogleSubject).IsUnique();
         model.Entity<Account>().HasIndex(x => x.ZaloSubject).IsUnique();
+        model.Entity<Account>().HasIndex(x => x.TelegramSubject).IsUnique();
         model.Entity<Account>().Property(x => x.Role)
             .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
         model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
@@ -151,6 +152,9 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
 
     public Task<Account?> FindByZaloSubjectAsync(string subject, CancellationToken ct) =>
         db.Accounts.SingleOrDefaultAsync(x => x.ZaloSubject == subject, ct);
+
+    public Task<Account?> FindByTelegramSubjectAsync(string subject, CancellationToken ct) =>
+        db.Accounts.SingleOrDefaultAsync(x => x.TelegramSubject == subject, ct);
 
     public Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct) =>
         db.Accounts.SingleOrDefaultAsync(x => x.Email == email, ct);
@@ -442,7 +446,7 @@ public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDi
             .Where(x => x.Id == userId && !x.Locked)
             .Select(x => (string?)x.Email)
             .SingleOrDefaultAsync(ct);
-        return ZaloSyntheticEmail.IsSynthetic(email) ? null : email;
+        return ZaloSyntheticEmail.IsSynthetic(email) || TelegramSyntheticEmail.IsSynthetic(email) ? null : email;
     }
 }
 
@@ -474,6 +478,7 @@ public static class IdentityModule
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
         services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
         services.TryAddSingleton<IZaloAuthClient, UnconfiguredZaloAuthClient>();
+        services.TryAddSingleton<ITelegramAuthVerifier, UnconfiguredTelegramAuthVerifier>();
         services.TryAddSingleton<IOtpEmailSender, UnconfiguredOtpEmailSender>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
@@ -496,6 +501,14 @@ public static class IdentityModule
                 },
                 options,
                 sp.GetService<ILogger<ZaloHttpAuthClient>>()));
+        return services;
+    }
+
+    /// <summary>Registers the Telegram Login Widget HMAC-SHA256 verifier when Bot Token is configured.</summary>
+    public static IServiceCollection AddTelegramAuth(this IServiceCollection services, TelegramAuthOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<ITelegramAuthVerifier>(new TelegramAuthVerifier(options));
         return services;
     }
 }

@@ -183,6 +183,42 @@ public sealed class SessionService(
         }, ct: ct);
     }
 
+    /// <summary>Authenticates a verified Telegram account and creates a revocable session with atomic device metadata.</summary>
+    public Task<SessionSummary?> LoginTelegramAsync(
+        string subject,
+        string? displayName,
+        string deviceId,
+        CancellationToken ct,
+        string? deviceLabel = null)
+    {
+        subject = subject.Trim();
+        if (string.IsNullOrEmpty(subject))
+        {
+            return Task.FromResult<SessionSummary?>(null);
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync<SessionSummary?>(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync($"telegram:{subject}", AdvisoryLockNamespaces.IdentityLookup, token);
+            var account = await store.FindByTelegramSubjectAsync(subject, token);
+            if (account is null)
+            {
+                account = new Account
+                {
+                    Id = Guid.NewGuid(),
+                    Email = TelegramSyntheticEmail.ForSubject(subject),
+                    Name = InputRules.Name.Validate(displayName).IsValid ? displayName!.Trim() : "Người dùng Telegram",
+                    TelegramSubject = subject
+                };
+                await store.AddAccountAsync(account, token);
+            }
+
+            if (account.Role != AccountRole.User || account.Locked) return null;
+            var device = await ResolveDeviceAsync(account.Id, deviceId, token);
+            return await IssueSessionAsync(account, device, deviceLabel, token);
+        }, ct: ct);
+    }
+
     private async Task<(string? ScopedHash, KnownDevice? Known)> ResolveDeviceAsync(
         Guid accountId, string? deviceId, CancellationToken token)
     {

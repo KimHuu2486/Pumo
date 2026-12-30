@@ -21,6 +21,7 @@ export interface ApiProfileDto {
   locked: boolean;
   google?: boolean;
   zalo?: boolean;
+  telegram?: boolean;
   hasPassword?: boolean;
   avatarUpdatedAt?: string | null;
 }
@@ -65,6 +66,7 @@ export function mapApiProfile(dto: ApiProfileDto): LocalAccount {
     hasPassword: dto.hasPassword ?? true,
     google: dto.google ?? false,
     zalo: dto.zalo ?? false,
+    telegram: dto.telegram ?? false,
     avatarUpdatedAt: dto.avatarUpdatedAt ?? null,
     sessionGeneration: 0,
     currency: 'VND',
@@ -203,6 +205,76 @@ export async function linkZaloAccount(
 export async function unlinkZaloAccount(token: string): Promise<LocalAccount> {
   return mapApiProfile(
     await api<ApiProfileDto>(`${IDENTITY_BASE}/zalo/link`, token, 'DELETE'),
+  );
+}
+
+export interface ApiTelegramConfigDto {
+  enabled: boolean;
+  botId?: string | null;
+  botUsername?: string | null;
+}
+
+export interface TelegramAuthPayloadDto {
+  id: number;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
+  photoUrl?: string;
+  authDate: number;
+  hash: string;
+}
+
+/** Reads whether Telegram Login is enabled on the API and its public bot ID.
+ * @returns Enabled flag, numeric bot ID and optional username.
+ */
+export function fetchTelegramConfig(): Promise<ApiTelegramConfigDto> {
+  return api<ApiTelegramConfigDto>(`${IDENTITY_BASE}/telegram/config`, '');
+}
+
+/** Completes Telegram Login by submitting the signed popup payload for HMAC verification.
+ * @param payload Signed auth_result payload from oauth.telegram.org.
+ * @returns Authenticated session token response.
+ */
+export async function completeTelegramLogin(
+  payload: TelegramAuthPayloadDto,
+): Promise<ApiLoginResponse> {
+  const deviceLabel = await detectDeviceLabel();
+  return api<ApiLoginResponse>(
+    `${IDENTITY_BASE}/telegram/complete`,
+    '',
+    'POST',
+    { ...payload, deviceLabel },
+  );
+}
+
+/** Links a verified Telegram account to the currently authenticated Pumo account.
+ * @param token Active session token.
+ * @param payload Signed auth_result payload from oauth.telegram.org.
+ * @returns Updated account profile DTO.
+ */
+export async function linkTelegramAccount(
+  token: string,
+  payload: TelegramAuthPayloadDto,
+): Promise<LocalAccount> {
+  return mapApiProfile(
+    await api<ApiProfileDto>(
+      `${IDENTITY_BASE}/telegram/link`,
+      token,
+      'POST',
+      payload,
+    ),
+  );
+}
+
+/** Unlinks Telegram from the currently authenticated Pumo account when another login method remains.
+ * @param token Active session token.
+ * @returns Updated account profile DTO.
+ */
+export async function unlinkTelegramAccount(
+  token: string,
+): Promise<LocalAccount> {
+  return mapApiProfile(
+    await api<ApiProfileDto>(`${IDENTITY_BASE}/telegram/link`, token, 'DELETE'),
   );
 }
 

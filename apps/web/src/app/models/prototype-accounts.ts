@@ -18,6 +18,7 @@ export const localAccountSchema = z
     password: passwordVerifierSchema.nullable(),
     google: z.boolean(),
     zalo: z.boolean().optional(),
+    telegram: z.boolean().optional(),
     hasPassword: z.boolean().optional(),
     sessionGeneration: z.number().int().nonnegative(),
     avatar: z.string().optional(),

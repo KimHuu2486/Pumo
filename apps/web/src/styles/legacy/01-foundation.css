@@ -1153,7 +1153,8 @@ tbody tr {
   gap: 12px;
 }
 .login-actions:has(> .google-login),
-.login-actions:has(> .login-zalo) {
+.login-actions:has(> .login-zalo),
+.login-actions:has(> .login-telegram) {
   grid-template-columns: minmax(0, 1fr);
 }
 .login-actions > button {
@@ -1165,18 +1166,21 @@ tbody tr {
   grid-column: 1 / -1;
 }
 .login-actions > .google-login,
-.login-actions > .login-zalo {
+.login-actions > .login-zalo,
+.login-actions > .login-telegram {
   grid-column: 1 / -1;
   min-width: 0;
   overflow: hidden;
 }
-.login-actions > .login-zalo {
+.login-actions > .login-zalo,
+.login-actions > .login-telegram {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
 }
-.zalo-badge-icon {
+.zalo-badge-icon,
+.telegram-badge-icon {
   flex: none;
 }
 .google-login-placeholder {

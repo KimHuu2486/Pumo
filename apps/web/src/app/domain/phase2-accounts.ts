@@ -50,6 +50,28 @@ export type AccountCommand =
       codeVerifier?: string;
     }
   | { type: 'account.unlinkZalo' }
+  | {
+      type: 'account.telegram';
+      id?: number;
+      firstName?: string;
+      lastName?: string;
+      username?: string;
+      photoUrl?: string;
+      authDate?: number;
+      hash?: string;
+      outcome?: 'confirm' | 'cancel' | 'fail';
+    }
+  | {
+      type: 'account.linkTelegram';
+      id?: number;
+      firstName?: string;
+      lastName?: string;
+      username?: string;
+      photoUrl?: string;
+      authDate?: number;
+      hash?: string;
+    }
+  | { type: 'account.unlinkTelegram' }
   | { type: 'account.requestRecovery'; email: string }
   | {
       type: 'account.resetPassword';
@@ -655,9 +677,9 @@ export async function applyAccount(
     if (actor.role !== 'user' || actor.status === 'locked') {
       return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
     }
-    if (!actor.password && !actor.google) {
+    if (!actor.password && !actor.google && !actor.telegram) {
       return fail(
-        'Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.',
+        'Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.',
       );
     }
     actor.zalo = false;
@@ -665,6 +687,63 @@ export async function applyAccount(
       identities,
       account: actor,
       message: 'Đã hủy liên kết tài khoản Zalo.',
+    };
+  }
+  if (command.type === 'account.telegram') {
+    if (command.outcome === 'cancel') return fail('Đã hủy đăng nhập Telegram.');
+    if (command.outcome === 'fail')
+      return fail('Không thể đăng nhập bằng Telegram.');
+    const syntheticEmail = 'tg-sandbox@telegram.pumo.invalid';
+    let account = identities.accounts.find(
+      /** Locate an existing Sandbox Telegram account. @param item Account row. @returns Match flag. */ (
+        item,
+      ) => item.telegram === true && item.role === 'user',
+    );
+    if (!account) {
+      account = {
+        ...newUser(syntheticEmail, null, false),
+        name:
+          [command.firstName, command.lastName]
+            .filter(Boolean)
+            .join(' ')
+            .trim() ||
+          command.username?.trim() ||
+          'Người dùng Telegram',
+        telegram: true,
+      };
+      identities.accounts.push(account);
+    }
+    if (account.status === 'locked') {
+      return fail('Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.');
+    }
+    const session = startSession(identities, account, now);
+    return { identities, account, session };
+  }
+  if (command.type === 'account.linkTelegram') {
+    if (actor.role !== 'user' || actor.status === 'locked') {
+      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
+    }
+    actor.telegram = true;
+    return {
+      identities,
+      account: actor,
+      message: 'Đã liên kết tài khoản Telegram.',
+    };
+  }
+  if (command.type === 'account.unlinkTelegram') {
+    if (actor.role !== 'user' || actor.status === 'locked') {
+      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
+    }
+    if (!actor.password && !actor.google && !actor.zalo) {
+      return fail(
+        'Cần thiết lập mật khẩu hoặc liên kết Google/Zalo trước khi hủy liên kết Telegram.',
+      );
+    }
+    actor.telegram = false;
+    return {
+      identities,
+      account: actor,
+      message: 'Đã hủy liên kết tài khoản Telegram.',
     };
   }
   if (command.type === 'account.logout') {

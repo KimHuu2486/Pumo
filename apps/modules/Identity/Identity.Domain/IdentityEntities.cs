@@ -100,6 +100,7 @@ public sealed class Account : LoginLockout
     public string Name { get; set; } = "";
     public string? GoogleSubject { get; set; }
     public string? ZaloSubject { get; set; }
+    public string? TelegramSubject { get; set; }
     public string PasswordHash { get; set; } = "";
     public AccountRole Role { get; private set; } = AccountRole.User;
     public bool Locked { get; private set; }
@@ -239,6 +240,25 @@ public static class ZaloSyntheticEmail
     }
 
     /// <summary>Returns true when an email address is a synthetic placeholder created for a Zalo-only account.</summary>
+    public static bool IsSynthetic(string? email) =>
+        !string.IsNullOrWhiteSpace(email) &&
+        email.Trim().EndsWith(DomainSuffix, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Generates and identifies non-routable placeholder emails for Telegram-only accounts that have no email claim.</summary>
+public static class TelegramSyntheticEmail
+{
+    public const string DomainSuffix = "@telegram.pumo.invalid";
+
+    /// <summary>Computes a deterministic non-routable email placeholder scoped to a Telegram user ID.</summary>
+    public static string ForSubject(string subject)
+    {
+        var hash = Convert.ToHexStringLower(
+            SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.telegram.email.v1:{subject}")));
+        return $"tg-{hash[..16]}{DomainSuffix}";
+    }
+
+    /// <summary>Returns true when an email address is a synthetic placeholder created for a Telegram-only account.</summary>
     public static bool IsSynthetic(string? email) =>
         !string.IsNullOrWhiteSpace(email) &&
         email.Trim().EndsWith(DomainSuffix, StringComparison.OrdinalIgnoreCase);

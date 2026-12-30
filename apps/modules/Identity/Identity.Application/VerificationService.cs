@@ -43,7 +43,7 @@ public sealed class VerificationService(
         string? deviceId = null)
     {
         email = NormalizeEmail(email);
-        if (ZaloSyntheticEmail.IsSynthetic(email))
+        if (ZaloSyntheticEmail.IsSynthetic(email) || TelegramSyntheticEmail.IsSynthetic(email))
         {
             if (reset)
             {
@@ -276,5 +276,6 @@ public sealed class VerificationService(
             account.GoogleSubject is not null,
             account.PasswordHash.Length > 0,
             avatarUpdatedAt,
-            account.ZaloSubject is not null);
+            account.ZaloSubject is not null,
+            account.TelegramSubject is not null);
 }

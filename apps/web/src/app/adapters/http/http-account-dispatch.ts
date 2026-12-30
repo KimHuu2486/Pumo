@@ -25,6 +25,9 @@ import {
   loginWithEmail,
   loginWithGoogle,
   completeZaloLogin,
+  completeTelegramLogin,
+  linkTelegramAccount,
+  unlinkTelegramAccount,
   logoutSession,
   requestOtpChallenge,
   resolveModerationAlert,
@@ -80,6 +83,7 @@ export async function dispatchAccountCommand(
     switch (command.type) {
       case 'account.google':
       case 'account.zalo':
+      case 'account.telegram':
       case 'account.login': {
         if (command.type === 'account.google' && !command.credential) {
           throw new Error('Thiếu thông tin xác thực Google.');
@@ -89,6 +93,12 @@ export async function dispatchAccountCommand(
           (!command.code || !command.state || !command.redirectUri)
         ) {
           throw new Error('Thiếu thông tin xác thực Zalo.');
+        }
+        if (
+          command.type === 'account.telegram' &&
+          (!command.id || !command.authDate || !command.hash)
+        ) {
+          throw new Error('Thiếu thông tin xác thực Telegram.');
         }
         const login =
           command.type === 'account.google'
@@ -100,11 +110,21 @@ export async function dispatchAccountCommand(
                   command.redirectUri!,
                   command.codeVerifier,
                 )
-              : await loginWithEmail(
-                  command.email,
-                  command.password,
-                  command.portal === 'mod',
-                );
+              : command.type === 'account.telegram'
+                ? await completeTelegramLogin({
+                    id: command.id!,
+                    firstName: command.firstName,
+                    lastName: command.lastName,
+                    username: command.username,
+                    photoUrl: command.photoUrl,
+                    authDate: command.authDate!,
+                    hash: command.hash!,
+                  })
+                : await loginWithEmail(
+                    command.email,
+                    command.password,
+                    command.portal === 'mod',
+                  );
         if (browserSessionEnabled() && !markerExpiry(login.accessToken)) {
           throw new Error('Máy chủ chưa hỗ trợ phiên đăng nhập bảo mật.');
         }
@@ -359,6 +379,51 @@ export async function dispatchAccountCommand(
           },
         };
       }
+      case 'account.linkTelegram': {
+        if (!command.id || !command.authDate || !command.hash) {
+          throw new Error('Thiếu thông tin liên kết Telegram.');
+        }
+        const updated = await linkTelegramAccount(current.token, {
+          id: command.id,
+          firstName: command.firstName,
+          lastName: command.lastName,
+          username: command.username,
+          photoUrl: command.photoUrl,
+          authDate: command.authDate,
+          hash: command.hash,
+        });
+        const nextState = buildPhase2Envelope(
+          updated,
+          current.ledger,
+          { accounts: [], actions: [], activity: [], alerts: [] },
+          current.token,
+        );
+        return {
+          snapshot: { ...current, account: updated, state: nextState },
+          result: {
+            identities: nextState.identities,
+            account: updated,
+            message: 'Đã liên kết tài khoản Telegram.',
+          },
+        };
+      }
+      case 'account.unlinkTelegram': {
+        const updated = await unlinkTelegramAccount(current.token);
+        const nextState = buildPhase2Envelope(
+          updated,
+          current.ledger,
+          { accounts: [], actions: [], activity: [], alerts: [] },
+          current.token,
+        );
+        return {
+          snapshot: { ...current, account: updated, state: nextState },
+          result: {
+            identities: nextState.identities,
+            account: updated,
+            message: 'Đã hủy liên kết tài khoản Telegram.',
+          },
+        };
+      }
       case 'account.setStatus': {
         await setModerationAccountLock(
           current.token,
@@ -426,7 +491,8 @@ export async function dispatchAccountCommand(
       failure.status === 401 &&
       command.type !== 'account.login' &&
       command.type !== 'account.google' &&
-      command.type !== 'account.zalo'
+      command.type !== 'account.zalo' &&
+      command.type !== 'account.telegram'
     ) {
       const sharedToken = await readSharedSessionToken();
       if (sharedToken && current.token && sharedToken !== current.token) {
