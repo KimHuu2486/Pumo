@@ -61,6 +61,7 @@ var zaloAppId = builder.Configuration["Identity:Zalo:AppId"];
 var zaloAppSecret = builder.Configuration["Identity:Zalo:AppSecret"];
 var zaloOAuthBaseUrl = builder.Configuration["Identity:Zalo:OAuthBaseUrl"];
 var zaloGraphBaseUrl = builder.Configuration["Identity:Zalo:GraphBaseUrl"];
+var zaloGraphProxySecret = builder.Configuration["Identity:Zalo:GraphProxySecret"];
 var zaloAllowedRedirectUris = (builder.Configuration["Identity:Zalo:AllowedRedirectUris"] ?? "")
     .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 var zaloConfigured = !string.IsNullOrWhiteSpace(zaloAppId) && !string.IsNullOrWhiteSpace(zaloAppSecret);
@@ -179,7 +180,8 @@ if (!string.IsNullOrWhiteSpace(connectionString))
             AppId = zaloAppId!.Trim(),
             AppSecret = zaloAppSecret!.Trim(),
             OAuthBaseUrl = string.IsNullOrWhiteSpace(zaloOAuthBaseUrl) ? "https://oauth.zaloapp.com" : zaloOAuthBaseUrl.Trim(),
-            GraphBaseUrl = string.IsNullOrWhiteSpace(zaloGraphBaseUrl) ? "https://graph.zalo.me" : zaloGraphBaseUrl.Trim()
+            GraphBaseUrl = string.IsNullOrWhiteSpace(zaloGraphBaseUrl) ? "https://graph.zalo.me" : zaloGraphBaseUrl.Trim(),
+            GraphProxySecret = string.IsNullOrWhiteSpace(zaloGraphProxySecret) ? null : zaloGraphProxySecret.Trim()
         });
     }
 

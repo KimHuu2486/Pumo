@@ -89,11 +89,14 @@ public sealed class ZaloAuthTests
         string? seenSecretHeader = null;
         string? seenTokenBody = null;
         string? seenAccessTokenHeader = null;
+        string? seenTokenRelaySecret = null;
+        string? seenGraphRelaySecret = null;
         var handler = new StubHttpHandler(async (req, ct) =>
         {
             if (req.RequestUri!.AbsolutePath == "/v4/access_token")
             {
                 seenSecretHeader = req.Headers.GetValues("secret_key").Single();
+                seenTokenRelaySecret = req.Headers.TryGetValues("X-Pumo-Relay-Secret", out var tr) ? tr.SingleOrDefault() : null;
                 seenTokenBody = await req.Content!.ReadAsStringAsync(ct);
                 return JsonResponse("""{"access_token":"zalo-access-1","refresh_token":"zalo-refresh-1","expires_in":"3600"}""");
             }
@@ -101,6 +104,7 @@ public sealed class ZaloAuthTests
             if (req.RequestUri!.AbsolutePath == "/v2.0/me")
             {
                 seenAccessTokenHeader = req.Headers.GetValues("access_token").Single();
+                seenGraphRelaySecret = req.Headers.TryGetValues("X-Pumo-Relay-Secret", out var gr) ? gr.SingleOrDefault() : null;
                 return JsonResponse("""{"id":"987654321","name":"Ngọc Thức","error":0}""");
             }
 
@@ -110,7 +114,8 @@ public sealed class ZaloAuthTests
         var client = new ZaloHttpAuthClient(new HttpClient(handler), new ZaloOAuthOptions
         {
             AppId = "123456",
-            AppSecret = "super-secret"
+            AppSecret = "super-secret",
+            GraphProxySecret = "relay-secret-123"
         });
 
         var authUrl = client.BuildAuthorizeUrl("https://staging.pumo.uk/zalo-callback.html", "challenge-1", "state-1");
@@ -121,6 +126,8 @@ public sealed class ZaloAuthTests
         Assert.Equal("987654321", profile.Subject);
         Assert.Equal("Ngọc Thức", profile.Name);
         Assert.Equal("super-secret", seenSecretHeader);
+        Assert.Null(seenTokenRelaySecret);
+        Assert.Equal("relay-secret-123", seenGraphRelaySecret);
         Assert.Contains("code_verifier=verifier-1", seenTokenBody);
         Assert.Contains("grant_type=authorization_code", seenTokenBody);
         Assert.Equal("zalo-access-1", seenAccessTokenHeader);
