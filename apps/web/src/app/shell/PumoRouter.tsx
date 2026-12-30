@@ -20,6 +20,7 @@ import {
 } from '../../features/budgets/planning-helpers';
 import { PlanningActionModal } from '../../features/budgets/PlanningActionModal';
 import { ModLoginPage } from '../../features/mod/ModLoginPage';
+import { MinimalView } from '../../features/minimal/MinimalView';
 import { OverviewPage } from '../../features/overview/OverviewPage';
 import { PendingQueueModal } from '../../features/overview/PendingQueueModal';
 import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
@@ -28,6 +29,7 @@ import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
 import { TransactionQuickModal } from '../../features/wallets/TransactionQuickModal';
 import { apiMode } from '../data/api-client';
 import { resolveDemoTools } from '../platform/demo-tools';
+import { useUiPreferences } from '../platform/ui-preferences';
 import type { TestScenario } from '../data/phase2-test-fixtures';
 import {
   projectModWorkspace,
@@ -43,6 +45,7 @@ import {
   getRouteGroup,
   isRoute,
   navigate,
+  type RoutePath,
 } from '../hash-router';
 import { resolveRootRoute } from '../portal-host';
 import { useHashRoute } from '../use-hash-route';
@@ -476,6 +479,46 @@ function GuardedRouteView({
     transactionId?: string;
   } | null>(null);
   const [transferPending, setTransferPending] = useState(false);
+  const { uiMode, setUiMode } = useUiPreferences();
+  const [deepLinkBypass, setDeepLinkBypass] = useState(
+    /** Bypass MinimalView when initial load targets a deep-link route or query. @returns True when starting on a non-overview deep link. */ () =>
+      uiMode === 'minimal' &&
+      (path !== '/overview' || query.toString().length > 0),
+  );
+  const isMinimalActive = uiMode === 'minimal' && !deepLinkBypass;
+  const prevMinimalPathRef = useRef(path);
+
+  useEffect(
+    /** Bypass MinimalView when the user navigates to another route while Minimalist Mode is active. @returns Nothing. */ () => {
+      const prevPath = prevMinimalPathRef.current;
+      prevMinimalPathRef.current = path;
+      if (isMinimalActive && path !== prevPath && path !== '/overview') {
+        setDeepLinkBypass(true);
+      }
+    },
+    [isMinimalActive, path],
+  );
+
+  const enterMinimal = useCallback(
+    /** Switch into Minimalist Mode clearing any prior deep-link bypass. @returns Nothing. */ () => {
+      setDeepLinkBypass(false);
+      setUiMode('minimal');
+    },
+    [setUiMode],
+  );
+
+  const exitMinimal = useCallback(
+    /** Exit Minimalist Mode and optionally navigate to a full-mode route. @param targetPath Optional destination hash path. @returns Nothing. */ (
+      targetPath?: RoutePath,
+    ) => {
+      setDeepLinkBypass(false);
+      setUiMode('full');
+      if (targetPath) {
+        navigate(targetPath);
+      }
+    },
+    [setUiMode],
+  );
   const [routeNotice, setRouteNotice] = useState<{
     routeKey: string;
     text: string;
@@ -1088,41 +1131,56 @@ function GuardedRouteView({
       onOpenBudgetSuggestion={handleOpenBudgetSuggestion}
       onOpenTransaction={openTransaction}
       onOpenPendingQueue={openPendingQueue}
+      minimal={isMinimalActive}
+      onEnterMinimal={enterMinimal}
     >
-      {stale && (
-        <p role="alert" className="warning stale-banner">
-          <span>
-            {staleMessage ||
-              'Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.'}
-          </span>
-          <button
-            type="button"
-            className="secondary"
-            onClick={
-              /** Retries any pending post-write recovery step and reloads workspace data from server. @returns No value. */ () =>
-                void reload()
-            }
+      {isMinimalActive ? (
+        <MinimalView
+          ledger={ledger}
+          stale={stale}
+          onExitMinimal={exitMinimal}
+          onExpense={openExpense}
+          onOpenTransaction={openTransaction}
+          onOpenPendingQueue={openPendingQueue}
+        />
+      ) : (
+        <>
+          {stale && (
+            <p role="alert" className="warning stale-banner">
+              <span>
+                {staleMessage ||
+                  'Dữ liệu đã thay đổi ở tab khác. Tải lại trước khi ghi tiếp.'}
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                onClick={
+                  /** Retries any pending post-write recovery step and reloads workspace data from server. @returns No value. */ () =>
+                    void reload()
+                }
+              >
+                {pendingRecovery === 'generate-occurrences'
+                  ? 'Sinh lại kỳ và tải lại dữ liệu'
+                  : 'Tải lại dữ liệu'}
+              </button>
+            </p>
+          )}
+          {notice && (
+            <div className="success-notice" role="status">
+              <span>{notice}</span>
+              {notice.startsWith('Đã ghi') || notice.startsWith('Đã chuyển') ? (
+                <a href="#/wallets/transactions">Xem giao dịch</a>
+              ) : null}
+            </div>
+          )}
+          <Suspense
+            key={getRouteGroup(path) ?? routeKey}
+            fallback={<RouteLoading />}
           >
-            {pendingRecovery === 'generate-occurrences'
-              ? 'Sinh lại kỳ và tải lại dữ liệu'
-              : 'Tải lại dữ liệu'}
-          </button>
-        </p>
+            <div className="route-page-content">{page}</div>
+          </Suspense>
+        </>
       )}
-      {notice && (
-        <div className="success-notice" role="status">
-          <span>{notice}</span>
-          {notice.startsWith('Đã ghi') || notice.startsWith('Đã chuyển') ? (
-            <a href="#/wallets/transactions">Xem giao dịch</a>
-          ) : null}
-        </div>
-      )}
-      <Suspense
-        key={getRouteGroup(path) ?? routeKey}
-        fallback={<RouteLoading />}
-      >
-        <div className="route-page-content">{page}</div>
-      </Suspense>
       {dialog === 'expense' && (
         <ExpenseDialog
           state={ledger}

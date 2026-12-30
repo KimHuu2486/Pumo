@@ -5,6 +5,7 @@ export interface PageChromeContextValue {
   isMobile: boolean;
   bell: ReactNode;
   quickAdd: ReactNode;
+  enterMinimal?: () => void;
 }
 
 export const PageChromeContext = createContext<PageChromeContextValue | null>(

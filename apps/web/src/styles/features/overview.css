@@ -1655,3 +1655,45 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+.overview-minimal-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  margin-inline-end: 0;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.overview-minimal-toggle svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.overview-minimal-toggle:hover {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.overview-minimal-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .overview-minimal-toggle {
+    display: none;
+  }
+}

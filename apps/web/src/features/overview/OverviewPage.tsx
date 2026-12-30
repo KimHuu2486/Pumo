@@ -47,6 +47,7 @@ import pumi from '../../assets/pumi-card.png';
 import { BudgetBar } from '../../components/BudgetBar';
 import { Icon, Unavailable } from '../../components/Button';
 import { PageHeader } from '../../components/FeatureUI';
+import { usePageChrome } from '../../components/page-chrome-context';
 import { FigureRow, KpiFigure, MoneyHero } from '../../components/MoneyHero';
 import { Modal } from '../../components/Modal';
 import { useCountUp } from '../../hooks/useCountUp';
@@ -328,7 +329,8 @@ export function OverviewPage({
       : [];
 
   const activeTheme = useActiveTheme();
-  const { resolvedTheme, setTheme } = useUiPreferences();
+  const pageChrome = usePageChrome();
+  const { resolvedTheme, setTheme, setUiMode } = useUiPreferences();
   const nextTheme = ({ light: 'warm', warm: 'dark', dark: 'light' } as const)[
     resolvedTheme
   ];
@@ -461,6 +463,24 @@ export function OverviewPage({
                 </span>
               </span>
               <Icon name="down" />
+            </button>
+            <button
+              type="button"
+              className="secondary overview-minimal-toggle"
+              aria-label="Chuyển sang giao diện tối giản"
+              title="Chuyển sang giao diện tối giản"
+              onClick={
+                /** Enter Minimalist Mode from desktop Overview header. @returns Nothing. */ () => {
+                  if (pageChrome?.enterMinimal) {
+                    pageChrome.enterMinimal();
+                  } else {
+                    setUiMode('minimal');
+                  }
+                }
+              }
+            >
+              <Icon name="minimize" />
+              <span>Tối giản</span>
             </button>
             <button
               type="button"

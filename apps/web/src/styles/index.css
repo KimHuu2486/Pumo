@@ -11,6 +11,7 @@
 @import './components/avatar.css' layer(app-components);
 @import './components/figures.css' layer(app-components);
 @import './features/overview.css' layer(features);
+@import './features/minimal.css' layer(features);
 @import './features/spending-pace.css' layer(features);
 @import './features/wallets.css' layer(features);
 @import './features/planning.css' layer(features);

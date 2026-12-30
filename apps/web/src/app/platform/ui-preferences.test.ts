@@ -11,6 +11,7 @@ import {
   resetUiPreferencesForTests,
   setReducedMotionPreference,
   setThemePreference,
+  setUiModePreference,
   UI_PREFERENCES_STORAGE_KEY,
 } from './ui-preferences';
 
@@ -258,10 +259,33 @@ describe('ui-preferences', /** Verifies theme and reduced-motion behavior. @retu
     expect(preferredScrollBehavior()).toBe('auto');
   });
 
+  it('persists uiMode across reload and falls back to full for invalid values', /** Confirms uiMode persistence and safe parsing. @returns No value. */ () => {
+    const env = installMockEnvironment({ dark: false, reducedMotion: false });
+    const initial = initializeUiPreferences();
+    expect(initial.uiMode).toBe('full');
+    expect(env.dataset.uiMode).toBe('full');
+
+    setUiModePreference('minimal');
+    expect(env.dataset.uiMode).toBe('minimal');
+    expect(env.storage.get(UI_PREFERENCES_STORAGE_KEY)).toContain(
+      '"uiMode":"minimal"',
+    );
+
+    resetUiPreferencesForTests();
+    const restored = initializeUiPreferences();
+    expect(restored.uiMode).toBe('minimal');
+    expect(env.dataset.uiMode).toBe('minimal');
+
+    expect(
+      parseUiPreferences(JSON.stringify({ uiMode: 'compact' })).uiMode,
+    ).toBe('full');
+  });
+
   it('falls back to safe defaults on corrupted localStorage values', /** Verifies parser resilience. @returns No value. */ () => {
     expect(parseUiPreferences('{not-json')).toEqual({
       theme: 'system',
       reducedMotion: false,
+      uiMode: 'full',
       pumiLauncher: { visible: true, side: 'right', y: 1 },
     });
     expect(
@@ -269,6 +293,7 @@ describe('ui-preferences', /** Verifies theme and reduced-motion behavior. @retu
     ).toEqual({
       theme: 'system',
       reducedMotion: false,
+      uiMode: 'full',
       pumiLauncher: { visible: true, side: 'right', y: 1 },
     });
   });
@@ -279,6 +304,7 @@ describe('ui-preferences', /** Verifies theme and reduced-motion behavior. @retu
     ).toEqual({
       theme: 'dark',
       reducedMotion: false,
+      uiMode: 'full',
       pumiLauncher: { visible: true, side: 'right', y: 1 },
     });
     expect(
@@ -292,6 +318,7 @@ describe('ui-preferences', /** Verifies theme and reduced-motion behavior. @retu
     ).toEqual({
       theme: 'light',
       reducedMotion: false,
+      uiMode: 'full',
       pumiLauncher: { visible: true, side: 'right', y: 1 },
     });
   });
