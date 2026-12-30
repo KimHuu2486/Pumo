@@ -39,6 +39,12 @@ public sealed class PumiDbContext(
     /// <summary>Processed Telegram Bot update IDs for webhook deduplication.</summary>
     public DbSet<TelegramBotProcessedMessage> TelegramBotProcessedMessages => Set<TelegramBotProcessedMessage>();
 
+    /// <summary>Shared group expenses recorded inside Telegram group chats.</summary>
+    public DbSet<TelegramGroupExpense> TelegramGroupExpenses => Set<TelegramGroupExpense>();
+
+    /// <summary>Individual debt shares belonging to Telegram group expenses.</summary>
+    public DbSet<TelegramGroupExpenseShare> TelegramGroupExpenseShares => Set<TelegramGroupExpenseShare>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -101,6 +107,32 @@ public sealed class PumiDbContext(
         var tgMsg = modelBuilder.Entity<TelegramBotProcessedMessage>().ToTable("telegram_bot_processed_messages");
         tgMsg.HasKey(x => x.MessageId);
         tgMsg.Property(x => x.MessageId).HasMaxLength(160);
+
+        var tgExpense = modelBuilder.Entity<TelegramGroupExpense>().ToTable("telegram_group_expenses");
+        tgExpense.HasKey(x => x.Id);
+        tgExpense.Property(x => x.Id).ValueGeneratedNever();
+        tgExpense.Property(x => x.TelegramChatId).HasMaxLength(128).IsRequired();
+        tgExpense.Property(x => x.MessageDedupKey).HasMaxLength(160);
+        tgExpense.Property(x => x.PayerTelegramUserId).HasMaxLength(128).IsRequired();
+        tgExpense.Property(x => x.PayerDisplayName).HasMaxLength(200).IsRequired();
+        tgExpense.Property(x => x.Description).HasMaxLength(120).IsRequired();
+        tgExpense.HasIndex(x => new { x.TelegramChatId, x.CreatedAt });
+        tgExpense.HasIndex(x => new { x.TelegramChatId, x.MessageDedupKey }).IsUnique();
+        tgExpense.HasMany(x => x.Shares)
+            .WithOne()
+            .HasForeignKey(s => s.ExpenseId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        var tgShare = modelBuilder.Entity<TelegramGroupExpenseShare>().ToTable("telegram_group_expense_shares");
+        tgShare.HasKey(x => x.Id);
+        tgShare.Property(x => x.Id).ValueGeneratedNever();
+        tgShare.Property(x => x.TelegramChatId).HasMaxLength(128).IsRequired();
+        tgShare.Property(x => x.DebtorKey).HasMaxLength(128).IsRequired();
+        tgShare.Property(x => x.DebtorDisplayName).HasMaxLength(200).IsRequired();
+        tgShare.Property(x => x.SettledByTelegramUserId).HasMaxLength(128);
+        tgShare.Property(x => x.SettledByName).HasMaxLength(200);
+        tgShare.HasIndex(x => x.ExpenseId);
+        tgShare.HasIndex(x => new { x.TelegramChatId, x.PaidAt });
     }
 }
 
@@ -322,6 +354,8 @@ public static class PumiModule
         services.AddSingleton<IZaloBotClient, UnconfiguredZaloBotClient>();
         services.AddScoped<ITelegramBotStore, EfTelegramBotStore>();
         services.AddSingleton<ITelegramBotClient, UnconfiguredTelegramBotClient>();
+        services.AddScoped<ITelegramGroupExpenseStore, EfTelegramGroupExpenseStore>();
+        services.AddScoped<TelegramGroupExpenseService>();
         services.AddSingleton(features ?? new PumiFeatureOptions());
         services.AddScoped<PumiInsightService>();
         services.AddScoped<PumiStreakService>();
