@@ -24,11 +24,8 @@ export function CustomizeForm({
    * @param event Event dispatched by the current control.
    * @returns No value.
    */
-  function change(
-    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ): void {
-    if (event.target.name === 'color') setColor(event.target.value);
-    else setIcon(event.target.value);
+  function change(event: ChangeEvent<HTMLSelectElement>): void {
+    setIcon(event.target.value);
   }
 
   /** Handles reset for the current view.
@@ -69,16 +66,7 @@ export function CustomizeForm({
     <form className="phase2-form" onSubmit={submit}>
       <div className="phase2-fields">
         <Field label="Màu nhận diện" id="wallet-color">
-          <div className="color-picker-row">
-            <input
-              type="color"
-              id="wallet-color"
-              name="color"
-              value={color}
-              onChange={change}
-            />
-            <ColorSwatchRow value={color} onSelect={setColor} />
-          </div>
+          <ColorSwatchRow id="wallet-color" value={color} onSelect={setColor} />
         </Field>
         <Field label="Biểu tượng" id="wallet-icon">
           <select id="wallet-icon" name="icon" value={icon} onChange={change}>
@@ -95,7 +83,12 @@ export function CustomizeForm({
         </Field>
       </div>
       <div className="wallet-customization-preview">
-        <p className="caption">Xem trước thẻ ví</p>
+        <div className="wallet-preview-heading">
+          <p className="caption">Xem trước thẻ ví</p>
+          <button type="button" className="text-action" onClick={reset}>
+            Mặc định
+          </button>
+        </div>
         <article
           aria-label={`Xem trước ví ${wallet.name}`}
           className={`card phase2-wallet wallet-card-clean${'kind' in wallet && !wallet.active ? ' phase2-wallet--paused' : ''}`}
@@ -115,9 +108,6 @@ export function CustomizeForm({
         </p>
       )}
       <div className="dialog-actions">
-        <button type="button" className="secondary" onClick={reset}>
-          Mặc định
-        </button>
         <button type="button" className="secondary" onClick={onClose}>
           Hủy
         </button>

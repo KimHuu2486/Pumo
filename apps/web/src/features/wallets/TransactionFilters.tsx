@@ -11,6 +11,7 @@ import {
   isVisibleGoal,
 } from '../../app/domain/phase2-selectors';
 import {
+  formatDate,
   getLatestReportDate,
   getScenarioDate,
   MIN_REPORT_DATE,
@@ -148,6 +149,12 @@ export function TransactionFilters({
               Tháng này
             </button>
           </div>
+        )}
+        {draft.from && draft.to && !error && (
+          <p className="caption" aria-live="polite">
+            Khoảng lọc (ngày/tháng/năm) · {formatDate(draft.from)} –{' '}
+            {formatDate(draft.to)}
+          </p>
         )}
         <div className="form-grid">
           <Field label="Từ ngày" id="filter-from">

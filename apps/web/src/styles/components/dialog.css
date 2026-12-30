@@ -349,6 +349,34 @@ dialog.dialog .form-grid {
   margin-top: 16px;
 }
 
+.logout-scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 12px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.logout-scope input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  accent-color: var(--green);
+  margin: 0;
+}
+.dialog:has(.logout-scope) {
+  max-width: min(440px, calc(100% - 32px));
+}
+.dialog:has(.logout-scope) .dialog-actions button {
+  min-width: 0;
+  min-height: 42px;
+}
+.dialog:has(.logout-scope) .dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+}
 /* ---------- Mobile bottom sheet (<= 900px) ---------- */
 @media (max-width: 900px) {
   dialog.dialog:not(.dialog-drawer) {
@@ -376,6 +404,9 @@ dialog.dialog .form-grid {
     overscroll-behavior: contain;
   }
 
+  dialog.dialog:not(.dialog-drawer) .dialog-body:has(.dialog-actions) {
+    scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
   dialog.dialog:not(.dialog-drawer) .dialog-body:not(:has(.dialog-actions)) {
     padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   }
@@ -393,6 +424,11 @@ dialog.dialog .form-grid {
     background: var(--surface);
   }
 
+  dialog.dialog:not(.dialog-drawer)
+    .dialog-actions:has(> button:nth-of-type(3):last-child)
+    > button:last-child {
+    grid-column: 1/-1;
+  }
   dialog.dialog:not(.dialog-drawer) .dialog-actions:has(> :only-child) {
     grid-template-columns: minmax(0, 1fr);
   }

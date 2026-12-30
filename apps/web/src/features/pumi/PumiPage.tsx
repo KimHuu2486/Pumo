@@ -89,8 +89,7 @@ export function PumiPage({
         title="Trợ lý Pumi"
         actions={
           <span className="pumi-quota-badge">
-            {used}/{limit}
-            <span className="sr-only"> lượt hôm nay</span>
+            Đã dùng {used}/{limit} lượt hôm nay
           </span>
         }
       />

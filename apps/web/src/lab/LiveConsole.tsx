@@ -264,7 +264,7 @@ export function LiveConsole({
   return (
     <div className="live-console">
       <div className="live-top">
-        <h1>Lịch sử request</h1>
+        <h1>Lịch sử toàn Lab</h1>
         <button onClick={close}>Về API ↗</button>
       </div>
       {filters.controls}

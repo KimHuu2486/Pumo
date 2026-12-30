@@ -79,6 +79,7 @@ div.empty-notice {
 }
 
 div.empty-notice p {
+  color: var(--ink);
   margin: 0;
 }
 
@@ -219,6 +220,38 @@ div.empty-notice p {
   }
 }
 
+.login-form .login-actions:has(.google-login) {
+  gap: 12px;
+}
+.login-actions:has(.google-login) .login-zalo {
+  border-radius: var(--radius-pill);
+  min-height: 40px;
+  padding-block: 6px;
+}
+.google-login {
+  min-width: 0;
+  width: 100%;
+  max-width: 400px;
+  margin-inline: auto;
+}
+@media (max-height: 740px) and (max-width: 767px) {
+  .login-page {
+    padding-top: 14px;
+  }
+  .login-page .login-logo {
+    margin-bottom: 18px;
+  }
+  .login-page .login-welcome {
+    display: none;
+  }
+  .login-page .login-layout {
+    margin-top: 12px;
+    gap: 0;
+  }
+  .login-page .login-form-area {
+    padding-top: 0;
+  }
+}
 .google-login-mount {
   display: flex;
   justify-content: center;

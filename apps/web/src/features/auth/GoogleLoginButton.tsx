@@ -10,7 +10,13 @@ interface GoogleIdentity {
   }): void;
   renderButton(
     container: HTMLElement,
-    options: { theme: string; size: string; text: string; width?: number },
+    options: {
+      theme: string;
+      size: string;
+      text: string;
+      width?: number;
+      shape?: string;
+    },
   ): void;
 }
 
@@ -77,8 +83,9 @@ export function GoogleLoginButton({
   const container = useRef<HTMLDivElement>(null);
   const callback = useRef(onCredential);
   const activeTheme = useActiveTheme();
-  const activeThemeRef = useRef(activeTheme);
-  const readyIdentityRef = useRef<GoogleIdentity | null>(null);
+  const [readyIdentity, setReadyIdentity] = useState<GoogleIdentity | null>(
+    null,
+  );
   const [failure, setFailure] = useState('');
   const [unavailable, setUnavailable] = useState(false);
   const [initializing, setInitializing] = useState(true);
@@ -89,21 +96,33 @@ export function GoogleLoginButton({
     [onCredential],
   );
   useEffect(
-    /** Keeps the latest active theme ref in sync and re-renders an initialized GIS button when theme changes. @returns No value. */ () => {
-      activeThemeRef.current = activeTheme;
-      const identity = readyIdentityRef.current;
+    /** Render at the measured column width and redraw only on a width or theme change. @returns Observer cleanup. */ () => {
       const node = container.current;
-      if (!identity || !node) return;
-      node.innerHTML = '';
-      const buttonWidth = Math.min(400, node.clientWidth);
-      identity.renderButton(node, {
-        theme: activeTheme === 'dark' ? 'filled_black' : 'outline',
-        size: 'large',
-        text: 'continue_with',
-        ...(buttonWidth > 0 ? { width: buttonWidth } : {}),
-      });
+      if (!node || !readyIdentity) return;
+      let lastWidth = 0;
+      /** Render the provider button from a stable parent, even when the mount starts hidden. @returns Nothing. */
+      function renderButton(): void {
+        if (!node || !readyIdentity) return;
+        const width = Math.min(400, node.parentElement?.clientWidth ?? 0);
+        if (!width || lastWidth === width) return;
+        lastWidth = width;
+        node.replaceChildren();
+        readyIdentity.renderButton(node, {
+          theme: activeTheme === 'dark' ? 'filled_black' : 'outline',
+          size: 'large',
+          text: 'continue_with',
+          width,
+          shape: 'pill',
+        });
+      }
+      renderButton();
+      if (!node.parentElement || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(renderButton);
+      observer.observe(node.parentElement);
+      return /** Release the observer on teardown. @returns Nothing. */ () =>
+        observer.disconnect();
     },
-    [activeTheme],
+    [activeTheme, readyIdentity],
   );
   useEffect(
     /** Fetches the configured client ID and renders the Google Sign-In button. @returns Cleanup function cancelling pending updates. */ () => {
@@ -151,15 +170,7 @@ export function GoogleLoginButton({
               initializedIdentity = identity;
               initializedClientId = clientId;
             }
-            const buttonWidth = Math.min(400, container.current.clientWidth);
-            readyIdentityRef.current = identity;
-            identity.renderButton(container.current, {
-              theme:
-                activeThemeRef.current === 'dark' ? 'filled_black' : 'outline',
-              size: 'large',
-              text: 'continue_with',
-              ...(buttonWidth > 0 ? { width: buttonWidth } : {}),
-            });
+            setReadyIdentity(identity);
             setInitializing(false);
           },
         )
@@ -175,7 +186,6 @@ export function GoogleLoginButton({
         );
       return /** Marks the effect inactive on unmount. @returns No value. */ () => {
         active = false;
-        readyIdentityRef.current = null;
       };
     },
     [],

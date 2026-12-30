@@ -14,7 +14,7 @@ async function queries({ page }: { page: Page }): Promise<void> {
   await pinDemoClock(page);
   await login(page, '/pumi');
   await expect(page.locator('.pumi-streak')).toBeVisible();
-  await expect(page.locator('.pumi-streak')).toContainText('Streak');
+  await expect(page.locator('.pumi-streak')).toContainText(/Chuỗi \d+ ngày/);
   const before = await readOwnerLedger(page);
   await ask(page, 'Ví Tiền mặt còn bao nhiêu?');
   await expect(page.locator('.pumi-answer').last()).toContainText('920.000');

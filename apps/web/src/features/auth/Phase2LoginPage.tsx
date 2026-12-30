@@ -43,13 +43,20 @@ export function Phase2LoginPage({
   }
   /** Update a credential draft. @param event Input change. @returns No value. */
   function change(event: ChangeEvent<HTMLInputElement>): void {
-    setDraft({ ...draft, [event.target.name]: event.target.value });
+    const { name, value } = event.target;
+    setDraft({ ...draft, [name]: value });
+    if (errors[name]) setErrors({ ...errors, [name]: '' });
     setFailure('');
   }
   /** Validate a filled field after blur. @param event Input blur. @returns No value. */
   function blur(event: FocusEvent<HTMLInputElement>): void {
     const name = event.target.name;
-    if (event.target.value || errors[name])
+    if (
+      event.relatedTarget instanceof HTMLButtonElement &&
+      event.relatedTarget.type === 'submit'
+    )
+      return;
+    if (event.target.value && !errors[name])
       setErrors({ ...errors, [name]: validate()[name] ?? '' });
   }
   /** Commit the local session and navigate after confirmation. @param event Form submission. @returns Completion of the local login. */

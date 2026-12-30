@@ -537,7 +537,7 @@ export function LabApiView({
           aria-pressed={live}
           onClick={live ? hideLive : showLive}
         >
-          Lịch sử request <b>{items.length}</b>
+          Lịch sử toàn Lab <b>{items.length}</b>
         </button>
         <select
           aria-label="Nguồn API"

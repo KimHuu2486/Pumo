@@ -141,6 +141,28 @@ export function LabTryIt({
     ) => filters.ids.has(entry.trace.activity.id),
   );
   const historyId = useId();
+  const editor = useRef<HTMLDivElement>(null);
+  useEffect(
+    /** Reveal the editable request in stacked layouts, leaving restored history in place. @returns Frame cleanup. */ () => {
+      if (saved) return;
+      const frame = requestAnimationFrame(
+        /** Focus the section instead of triggering a phone keyboard. @returns Nothing. */ () => {
+          const node = editor.current;
+          if (
+            !node ||
+            node.getBoundingClientRect().top < window.innerHeight * 0.65
+          )
+            return;
+          node.focus({ preventScroll: true });
+          node.scrollIntoView({ block: 'start' });
+        },
+      );
+      return /** Cancel a pending focus on navigation. @returns Nothing. */ () =>
+        cancelAnimationFrame(frame);
+    },
+    [saved],
+  );
+
   const [historyOpen, setHistoryOpen] = useState(readHistoryOpen);
   /** Toggle only the list, keeping the current editor and filters intact. @returns Nothing. */
   function toggleHistory() {
@@ -491,7 +513,7 @@ export function LabTryIt({
           <small>Bỏ ghim một mục để ghim thêm.</small>
         ) : null}
       </section>
-      <div>
+      <div ref={editor} tabIndex={-1} aria-label="Soạn yêu cầu" role="region">
         <header>
           <b>
             Try it <span>Sandbox</span>

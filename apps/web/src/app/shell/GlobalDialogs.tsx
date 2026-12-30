@@ -1,6 +1,6 @@
 /** Purpose: Provide modular global dialogs for logout scope selection and sandbox fixture resets. */
 import { useState } from 'react';
-import type { ChangeEvent, JSX, MouseEvent } from 'react';
+import type { ChangeEvent, JSX } from 'react';
 import { Modal } from '../../components/Modal';
 import { apiMode } from '../data/api-client';
 import type { TestScenario } from '../data/phase2-test-fixtures';
@@ -20,18 +20,14 @@ export function LogoutScopeDialog({
   const [failure, setFailure] = useState('');
   const [pending, setPending] = useState(false);
 
-  /** Handles scope click.
-   * @param event Event dispatched by the current control.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function handleScopeClick(
-    event: MouseEvent<HTMLButtonElement>,
-  ): Promise<void> {
+  const [allDevices, setAllDevices] = useState(false);
+
+  /** Sign out only after confirming the selected scope. @returns Completion of the session update. */
+  async function handleScopeClick(): Promise<void> {
     if (pending) {
       return;
     }
-    const scope =
-      event.currentTarget.dataset.scope === 'all' ? 'all' : 'current';
+    const scope = allDevices ? 'all' : 'current';
     setPending(true);
     setFailure('');
     try {
@@ -47,27 +43,41 @@ export function LogoutScopeDialog({
 
   return (
     <Modal title="Đăng xuất" onClose={onClose}>
-      <p>Dữ liệu tài chính vẫn được giữ.</p>
+      <p>
+        {allDevices
+          ? apiMode
+            ? 'Bạn sẽ đăng xuất trên tất cả thiết bị, kể cả thiết bị này.'
+            : 'Bạn sẽ đăng xuất khỏi mọi phiên cục bộ của tài khoản này.'
+          : 'Bạn sẽ đăng xuất khỏi phiên hiện tại.'}{' '}
+        Dữ liệu tài chính vẫn được giữ.
+      </p>
+      <label className="logout-scope">
+        <input
+          type="checkbox"
+          checked={allDevices}
+          disabled={pending}
+          onChange={
+            /** Select the scope without ending a session. @param event Checkbox change. @returns Nothing. */ (
+              event,
+            ) => {
+              setAllDevices(event.target.checked);
+              setFailure('');
+            }
+          }
+        />
+        {apiMode ? 'Đăng xuất trên mọi thiết bị' : 'Đăng xuất mọi phiên cục bộ'}
+      </label>
       {failure && <p role="alert">{failure}</p>}
       <div className="dialog-actions">
         <button className="secondary" disabled={pending} onClick={onClose}>
           Hủy
         </button>
         <button
-          className="secondary"
-          data-scope="all"
-          disabled={pending}
-          onClick={handleScopeClick}
-        >
-          {apiMode ? 'Mọi thiết bị' : 'Mọi phiên cục bộ'}
-        </button>
-        <button
           className="primary"
-          data-scope="current"
           disabled={pending}
           onClick={handleScopeClick}
         >
-          Phiên hiện tại
+          {pending ? 'Đang đăng xuất…' : 'Đăng xuất'}
         </button>
       </div>
     </Modal>

@@ -76,7 +76,7 @@
     }
   }
 }
-@container reader (min-width:748px) and (max-width:1040px) {
+@container reader (min-width:860px) and (max-width:1040px) {
   .lab-api:has(.sandbox-map) {
     grid-template-columns: clamp(170px, 23%, 220px) minmax(0, 1.32fr) minmax(
         255px,
@@ -87,7 +87,7 @@
     padding-inline: 12px;
   }
 }
-@container reader (max-width:747px) {
+@container reader (max-width:859px) {
   .lab-detail .sandbox-map {
     margin-top: 10px;
   }

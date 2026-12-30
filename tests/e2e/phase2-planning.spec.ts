@@ -117,7 +117,7 @@ async function planTargets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Số tiền mục tiêu', { exact: true }).fill('500000');
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .getByRole('button', { name: 'Tạo mục tiêu', exact: true })
     .click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('./#/budgets');

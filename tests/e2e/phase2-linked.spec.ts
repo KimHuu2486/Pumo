@@ -206,7 +206,7 @@ async function goalEntry({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Số tiền mục tiêu', { exact: true }).fill('100000');
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .getByRole('button', { name: 'Tạo mục tiêu', exact: true })
     .click();
   const card = cardByHeading(page, 'Quỹ sách kiểm thử');
   await card

@@ -99,7 +99,7 @@ export function ExpenseDialog({
   }
 
   return (
-    <Modal title="Ghi giao dịch" onClose={cancel}>
+    <Modal protectDraft title="Ghi giao dịch" onClose={cancel}>
       <TransactionFormCore
         state={state}
         variant="dialog"

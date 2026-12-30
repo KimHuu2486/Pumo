@@ -51,6 +51,39 @@ function setSelectValue(select: HTMLSelectElement, value: string): void {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+/** Updates a controlled HTMLInputElement value and dispatches an input event inside act.
+ * @param input Target input element.
+ * @param value Next input text.
+ * @returns No value.
+ */
+function setInputValue(input: HTMLInputElement, value: string): void {
+  act(
+    /** Applies the controlled input value change. @returns No value. */ () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+  );
+}
+
+/** Dispatches a cancelable form submit event and flushes microtasks inside act.
+ * @param form Target form element.
+ * @returns Promise settling after submit handlers finish.
+ */
+async function submitForm(form: HTMLFormElement): Promise<void> {
+  await act(
+    /** Triggers the form submit handler. @returns Promise settling after one microtask. */ async () => {
+      form.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+    },
+  );
+}
+
 describe(
   'ScheduleDialog',
   /** Groups component tests for WEB-BUG-06 and WEB-BUG-02 dialog bounds. @returns No value. */ () => {
@@ -219,8 +252,9 @@ describe(
 
     it(
       'accepts 10^15 VND and 100-character names in API mode and preserves 999_999_999 VND ceiling in Sandbox',
-      /** Verifies input max/maxLength attributes in API mode vs Sandbox mode. @returns Promise settling after assertions. */ async () => {
+      /** Verifies text/numeric input setup and parseMoney ceiling validation in API vs Sandbox mode. @returns Promise settling after assertions. */ async () => {
         const ledger = createPhase2Ledger();
+        const apiSave = vi.fn().mockResolvedValue(undefined);
         const { ScheduleDialog: ApiScheduleDialog } =
           await import('./ScheduleDialog');
 
@@ -230,18 +264,27 @@ describe(
               <ApiScheduleDialog
                 ledger={ledger}
                 onClose={vi.fn()}
-                onSave={vi.fn()}
+                onSave={apiSave}
               />,
             );
           },
         );
-        expect(
-          container.querySelector<HTMLInputElement>('#schedule-amount')?.max,
-        ).toBe('1000000000000000');
+        const apiAmount =
+          container.querySelector<HTMLInputElement>('#schedule-amount')!;
+        expect(apiAmount.type).toBe('text');
+        expect(apiAmount.inputMode).toBe('numeric');
         expect(
           container.querySelector<HTMLInputElement>('#schedule-name')
             ?.maxLength,
         ).toBe(100);
+
+        const apiName =
+          container.querySelector<HTMLInputElement>('#schedule-name')!;
+        setInputValue(apiName, 'Tiết kiệm dài hạn');
+        setInputValue(apiAmount, '1.000.000.000.000.000');
+        await submitForm(container.querySelector('form')!);
+        expect(apiSave).toHaveBeenCalledTimes(1);
+        expect(apiSave.mock.calls[0]?.[0].amount).toBe(1_000_000_000_000_000);
 
         // Re-import in Sandbox mode (apiMode = false)
         act(
@@ -252,6 +295,7 @@ describe(
         vi.resetModules();
         mockState.apiMode = false;
         root = createRoot(container);
+        const sandboxSave = vi.fn().mockResolvedValue(undefined);
         const { ScheduleDialog: SandboxScheduleDialog } =
           await import('./ScheduleDialog');
 
@@ -261,14 +305,25 @@ describe(
               <SandboxScheduleDialog
                 ledger={ledger}
                 onClose={vi.fn()}
-                onSave={vi.fn()}
+                onSave={sandboxSave}
               />,
             );
           },
         );
-        expect(
-          container.querySelector<HTMLInputElement>('#schedule-amount')?.max,
-        ).toBe('999999999');
+        const sandboxName =
+          container.querySelector<HTMLInputElement>('#schedule-name')!;
+        const sandboxAmount =
+          container.querySelector<HTMLInputElement>('#schedule-amount')!;
+        setInputValue(sandboxName, 'Tiền nhà');
+        setInputValue(sandboxAmount, '1.000.000.000');
+        await submitForm(container.querySelector('form')!);
+        expect(sandboxSave).not.toHaveBeenCalled();
+        expect(container.textContent).toContain('999.999.999');
+
+        setInputValue(sandboxAmount, '1.000.000');
+        await submitForm(container.querySelector('form')!);
+        expect(sandboxSave).toHaveBeenCalledTimes(1);
+        expect(sandboxSave.mock.calls[0]?.[0].amount).toBe(1_000_000);
       },
     );
   },

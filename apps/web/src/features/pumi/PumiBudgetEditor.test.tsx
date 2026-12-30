@@ -264,8 +264,8 @@ it(
     });
     await ask({});
     const line = host.querySelector('.pumi-streak')!;
-    expect(line.textContent).toContain('Streak 5 ngày');
-    expect(line.textContent).toContain('để giữ streak');
+    expect(line.textContent).toContain('Chuỗi 5 ngày');
+    expect(line.textContent).toContain('để duy trì chuỗi');
     expect(line.querySelectorAll('[data-logged]')).toHaveLength(1);
     expect(line.textContent).toContain('CN');
   },

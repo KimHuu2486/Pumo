@@ -8,7 +8,10 @@ import {
   getScenarioDate,
 } from '../../app/domain/dates';
 import { formatMoney, parseMoney } from '../../app/domain/money';
-import { nextPaletteColor } from '../../app/domain/palette';
+import { Icon } from '../../components/Button';
+import { useActiveTheme } from '../../hooks/useActiveTheme';
+import { walletIcon } from '../wallets/wallet-helpers';
+import { nextPaletteColor, displayColor } from '../../app/domain/palette';
 import {
   applyFinance,
   type FinanceCommand,
@@ -261,6 +264,21 @@ export function PlanningActionModal({
   );
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const activeTheme = useActiveTheme();
+  const editingGoal = mode === 'goal-create' || mode === 'goal-edit';
+  const [validateAmount, setValidateAmount] = useState(false);
+  let amountError = '';
+  if (editingGoal && validateAmount) {
+    try {
+      parseMoney(draft.amount);
+    } catch (failure) {
+      amountError = !draft.amount.trim()
+        ? 'Nhập số tiền cần tiết kiệm.'
+        : failure instanceof Error
+          ? failure.message
+          : 'Kiểm tra số tiền mục tiêu';
+    }
+  }
   const [operationId, setOperationId] = useState(
     /** Seed operation idempotency key. @returns Random UUID. */ () =>
       crypto.randomUUID(),
@@ -427,6 +445,17 @@ export function PlanningActionModal({
     if (pending) return;
     setError('');
     try {
+      if (editingGoal) {
+        try {
+          parseMoney(draft.amount);
+        } catch {
+          setValidateAmount(true);
+          event.currentTarget
+            .querySelector<HTMLInputElement>('#plan-amount')
+            ?.focus();
+          return;
+        }
+      }
       const submitted = command();
       setPending(true);
       onPendingChange(true);
@@ -475,7 +504,12 @@ export function PlanningActionModal({
     : [];
 
   return (
-    <Modal title={MODE_LABELS[mode]} onClose={onClose} wide={mode === 'plan'}>
+    <Modal
+      protectDraft={editingGoal}
+      title={MODE_LABELS[mode]}
+      onClose={onClose}
+      wide={mode === 'plan'}
+    >
       <form className="phase2-form" onSubmit={save}>
         {mode === 'goal-delete' && (
           <p>Mục tiêu sẽ ẩn khỏi danh sách, lịch sử giao dịch vẫn được giữ.</p>
@@ -491,7 +525,7 @@ export function PlanningActionModal({
               maxLength={apiMode ? 100 : 80}
               value={draft.name}
               onChange={change}
-              placeholder="Ví dụ: Quỹ dự phòng, Du lịch Đà Lạt…"
+              placeholder="Ví dụ: Quỹ dự phòng"
             />
           </Field>
         )}
@@ -662,10 +696,16 @@ export function PlanningActionModal({
                   : 'Số tiền'
               }
               id="plan-amount"
+              error={amountError}
             >
               <div className="money-input">
                 <input
                   id="plan-amount"
+                  aria-invalid={!!amountError}
+                  aria-describedby={
+                    amountError ? 'plan-amount-error' : undefined
+                  }
+
                   name="amount"
                   inputMode="numeric"
                   value={draft.amount}
@@ -678,46 +718,45 @@ export function PlanningActionModal({
             {(mode === 'goal-create' || mode === 'goal-edit') && (
               <div className="phase2-fields">
                 <Field label="Màu nhận diện" id="goal-color">
-                  <div className="color-picker-row">
-                    <input
-                      type="color"
-                      id="goal-color"
-                      name="color"
-                      value={draft.color}
-                      onChange={change}
-                    />
-                    <ColorSwatchRow
-                      value={draft.color}
-                      onSelect={
-                        /** Update draft goal color from palette swatch. @param hex Selected light hex. @returns Nothing. */ (
-                          hex,
-                        ) =>
-                          setDraft(
-                            /** Merge selected color into draft. @param prev Previous draft. @returns Updated draft. */ (
-                              prev,
-                            ) => ({ ...prev, color: hex }),
-                          )
+                  <ColorSwatchRow
+                    id="goal-color"
+                    value={draft.color}
+                    onSelect={
+                      /** Select a preset or a custom color. @param color New color. @returns Nothing. */ (
+                        color,
+                      ) => {
+                        setDraft({ ...draft, color });
+                        setOperationId(crypto.randomUUID());
+                        setError('');
                       }
-                    />
-                  </div>
+                    }
+                  />
                 </Field>
                 <Field label="Biểu tượng" id="goal-icon">
-                  <select
-                    id="goal-icon"
-                    name="icon"
-                    value={draft.icon}
-                    onChange={change}
-                  >
-                    <option value="target">Mục tiêu</option>
-                    <option value="wallet">Ví</option>
-                    <option value="cash">Tiền mặt</option>
-                    <option value="bank">Ngân hàng</option>
-                    <option value="ewallet">Ví điện tử</option>
-                    <option value="food">Ăn uống</option>
-                    <option value="shopping">Mua sắm</option>
-                    <option value="home">Nhà ở</option>
-                    <option value="travel">Đi lại</option>
-                  </select>
+                  <div className="goal-icon-preview">
+                    <span
+                      aria-hidden="true"
+                      style={{ color: displayColor(draft.color, activeTheme) }}
+                    >
+                      <Icon name={walletIcon(draft.icon)} />
+                    </span>
+                    <select
+                      id="goal-icon"
+                      name="icon"
+                      value={draft.icon}
+                      onChange={change}
+                    >
+                      <option value="target">Mục tiêu</option>
+                      <option value="wallet">Ví</option>
+                      <option value="cash">Tiền mặt</option>
+                      <option value="bank">Ngân hàng</option>
+                      <option value="ewallet">Ví điện tử</option>
+                      <option value="food">Ăn uống</option>
+                      <option value="shopping">Mua sắm</option>
+                      <option value="home">Nhà ở</option>
+                      <option value="travel">Đi lại</option>
+                    </select>
+                  </div>
                 </Field>
               </div>
             )}
@@ -793,7 +832,9 @@ export function PlanningActionModal({
             Số liệu chính thức được cập nhật khi xác nhận.
           </p>
         )}
-        {previewError && <p className="caption">{previewError}</p>}
+        {!editingGoal && previewError && (
+          <p className="caption">{previewError}</p>
+        )}
         {error && (
           <p role="alert" className="error-banner">
             {error}
@@ -819,7 +860,11 @@ export function PlanningActionModal({
               ? 'Đang lưu…'
               : mode === 'goal-delete'
                 ? 'Xóa mục tiêu'
-                : 'Xác nhận'}
+                : mode === 'goal-create'
+                  ? 'Tạo mục tiêu'
+                  : mode === 'goal-edit'
+                    ? 'Lưu mục tiêu'
+                    : 'Xác nhận'}
           </button>
         </div>
       </form>

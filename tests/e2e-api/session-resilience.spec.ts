@@ -32,7 +32,7 @@ test.describe(
           .click();
         await page
           .getByRole('dialog')
-          .getByRole('button', { name: 'Phiên hiện tại' })
+          .getByRole('button', { name: 'Đăng xuất' })
           .click();
         await expect(page).toHaveURL(/#\/login/);
         await expect(secondTab).toHaveURL(/#\/login/);
@@ -63,7 +63,7 @@ test.describe(
           .click();
         await page
           .getByRole('dialog')
-          .getByRole('button', { name: 'Phiên hiện tại' })
+          .getByRole('button', { name: 'Đăng xuất' })
           .click();
         await expect(page).toHaveURL(/#\/login/);
         await signInViaUi(page, 'empty@example.com', 'PumoDemo!2026');
