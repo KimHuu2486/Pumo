@@ -32,6 +32,24 @@ export type AccountCommand =
       email: string;
       outcome: 'confirm' | 'cancel' | 'fail';
     }
+  | {
+      type: 'account.zalo';
+      code?: string;
+      state?: string;
+      redirectUri?: string;
+      codeVerifier?: string;
+      name?: string;
+      subject?: string;
+      outcome?: 'confirm' | 'cancel' | 'fail';
+    }
+  | {
+      type: 'account.linkZalo';
+      code?: string;
+      state?: string;
+      redirectUri?: string;
+      codeVerifier?: string;
+    }
+  | { type: 'account.unlinkZalo' }
   | { type: 'account.requestRecovery'; email: string }
   | {
       type: 'account.resetPassword';
@@ -596,8 +614,59 @@ export async function applyAccount(
     const session = startSession(identities, account, now);
     return { identities, account, session };
   }
+  if (command.type === 'account.zalo') {
+    if (command.outcome === 'cancel') return fail('Đã hủy đăng nhập Zalo.');
+    if (command.outcome === 'fail')
+      return fail('Không thể đăng nhập bằng Zalo.');
+    const syntheticEmail = 'zalo-sandbox@zalo.pumo.invalid';
+    let account = identities.accounts.find(
+      /** Locate an existing Sandbox Zalo account. @param item Account row. @returns Match flag. */ (
+        item,
+      ) => item.zalo === true && item.role === 'user',
+    );
+    if (!account) {
+      account = {
+        ...newUser(syntheticEmail, null, false),
+        name: command.name?.trim() || 'Người dùng Zalo',
+        zalo: true,
+      };
+      identities.accounts.push(account);
+    }
+    if (account.status === 'locked') {
+      return fail('Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.');
+    }
+    const session = startSession(identities, account, now);
+    return { identities, account, session };
+  }
   if (!actor)
     return fail('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  if (command.type === 'account.linkZalo') {
+    if (actor.role !== 'user' || actor.status === 'locked') {
+      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
+    }
+    actor.zalo = true;
+    return {
+      identities,
+      account: actor,
+      message: 'Đã liên kết tài khoản Zalo.',
+    };
+  }
+  if (command.type === 'account.unlinkZalo') {
+    if (actor.role !== 'user' || actor.status === 'locked') {
+      return fail('Chỉ áp dụng với tài khoản người dùng đang hoạt động.');
+    }
+    if (!actor.password && !actor.google) {
+      return fail(
+        'Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.',
+      );
+    }
+    actor.zalo = false;
+    return {
+      identities,
+      account: actor,
+      message: 'Đã hủy liên kết tài khoản Zalo.',
+    };
+  }
   if (command.type === 'account.logout') {
     activity(identities, actor.id, 'logout', 'authentication', now);
     if (command.scope === 'all') revoke(identities, actor);

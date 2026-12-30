@@ -57,6 +57,13 @@ var sePayPublicWebhookBaseUrl =
         : builder.Configuration["RENDER_EXTERNAL_URL"];
 var sePayAllowedRedirectUris = (builder.Configuration["SePay:AllowedRedirectUris"] ?? "")
     .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var zaloAppId = builder.Configuration["Identity:Zalo:AppId"];
+var zaloAppSecret = builder.Configuration["Identity:Zalo:AppSecret"];
+var zaloOAuthBaseUrl = builder.Configuration["Identity:Zalo:OAuthBaseUrl"];
+var zaloGraphBaseUrl = builder.Configuration["Identity:Zalo:GraphBaseUrl"];
+var zaloAllowedRedirectUris = (builder.Configuration["Identity:Zalo:AllowedRedirectUris"] ?? "")
+    .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var zaloConfigured = !string.IsNullOrWhiteSpace(zaloAppId) && !string.IsNullOrWhiteSpace(zaloAppSecret);
 var sePayTokenKey = builder.Configuration["SePay:TokenEncryptionKey"];
 var sePayConfigured = !string.IsNullOrWhiteSpace(sePayClientId) && !string.IsNullOrWhiteSpace(sePayClientSecret);
 var isDevelopmentEnv = builder.Environment.IsDevelopment();
@@ -145,6 +152,36 @@ if (!string.IsNullOrWhiteSpace(connectionString))
         });
     builder.Services.AddSingleton<IOtpEmailSender, BrevoOtpEmailSender>();
     builder.Services.AddIdentityModule();
+    if (zaloConfigured)
+    {
+        if (!isDevelopmentEnv)
+        {
+            static void RequireZaloHttpsBaseUrl(string? rawUrl, string settingName)
+            {
+                if (string.IsNullOrWhiteSpace(rawUrl)) return;
+                if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var parsed) ||
+                    !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                    !string.IsNullOrEmpty(parsed.UserInfo) ||
+                    !string.IsNullOrEmpty(parsed.Query) ||
+                    !string.IsNullOrEmpty(parsed.Fragment))
+                {
+                    throw new InvalidOperationException(
+                        $"{settingName} must be an absolute https:// URL without credentials, query string or fragment outside Development.");
+                }
+            }
+
+            RequireZaloHttpsBaseUrl(zaloOAuthBaseUrl, "Identity:Zalo:OAuthBaseUrl");
+            RequireZaloHttpsBaseUrl(zaloGraphBaseUrl, "Identity:Zalo:GraphBaseUrl");
+        }
+
+        builder.Services.AddZaloOAuth(new ZaloOAuthOptions
+        {
+            AppId = zaloAppId!.Trim(),
+            AppSecret = zaloAppSecret!.Trim(),
+            OAuthBaseUrl = string.IsNullOrWhiteSpace(zaloOAuthBaseUrl) ? "https://oauth.zaloapp.com" : zaloOAuthBaseUrl.Trim(),
+            GraphBaseUrl = string.IsNullOrWhiteSpace(zaloGraphBaseUrl) ? "https://graph.zalo.me" : zaloGraphBaseUrl.Trim()
+        });
+    }
 
     if (!string.IsNullOrWhiteSpace(identityKey))
     {
@@ -193,7 +230,12 @@ if (hasAuthAndDatabase)
 
 if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(identityKey))
 {
-    app.MapLocalIdentityEndpoints(app.Configuration["Identity:GoogleClientId"]);
+    app.MapLocalIdentityEndpoints(
+        googleClientId: app.Configuration["Identity:GoogleClientId"],
+        zaloStateSigningKey: identityKey,
+        allowedZaloRedirectOrigins: corsAllowedOrigins,
+        allowedZaloRedirectUris: zaloAllowedRedirectUris,
+        isDevelopment: isDevelopmentEnv);
     app.MapNotificationsEndpoints(app.Configuration.GetValue<bool>("Pumi:ForecastNotices"));
     app.MapLedgerEndpoints();
     app.MapSePayEndpoints(

@@ -5655,5 +5655,106 @@ describe(
         expect(afterConsecutive.nextDueOn).toBe('2026-12-25');
       },
     );
+
+    it(
+      'completes Zalo Login OAuth v4 (+ PKCE) sign-in, sole-method unlink guard and link/unlink for existing email users',
+      /** Verifies Zalo config, start, complete, link and unlink against the local mock HTTP server. @returns Settled promise. */ async () => {
+        server.store.zaloEnabled = true;
+        server.store.zaloCodes.set('zalo-code-new', {
+          subject: 'zalo-sub-new-1',
+          name: 'Thức Zalo',
+        });
+        server.store.zaloCodes.set('zalo-code-link', {
+          subject: 'zalo-sub-link-2',
+          name: 'Kim Hữu Zalo',
+        });
+        const redirectUri = 'https://staging.pumo.uk/zalo-callback.html';
+        const gateway = createHttpWorkspaceGateway();
+        const guest = await gateway.load();
+
+        // Start & complete Zalo login for a brand-new user.
+        const loginStartRes = await nativeFetch(
+          `${server.baseUrl}/api/v1/identity/zalo/start`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ redirectUri, mode: 'login' }),
+          },
+        );
+        expect(loginStartRes.status).toBe(200);
+        const loginStart = (await loginStartRes.json()) as {
+          state: string;
+          codeVerifier: string;
+        };
+        const zaloLogin = await gateway.dispatchAccount(
+          {
+            type: 'account.zalo',
+            code: 'zalo-code-new',
+            state: loginStart.state,
+            redirectUri,
+            codeVerifier: loginStart.codeVerifier,
+          },
+          guest,
+        );
+        expect(zaloLogin.result.error).toBeUndefined();
+        expect(zaloLogin.snapshot.account?.zalo).toBe(true);
+        expect(zaloLogin.snapshot.account?.email).toMatch(
+          /@zalo\.pumo\.invalid$/,
+        );
+
+        // Unlinking sole login method is rejected.
+        const blockedUnlink = await gateway.dispatchAccount(
+          { type: 'account.unlinkZalo' },
+          zaloLogin.snapshot,
+        );
+        expect(blockedUnlink.result.error).toContain('Cần thiết lập mật khẩu');
+
+        // Existing email user can link and unlink Zalo.
+        const emailLogin = await gateway.dispatchAccount(
+          {
+            type: 'account.login',
+            email: 'kimhuu@example.com',
+            password: 'PumoDemo!2026',
+            portal: 'user',
+          },
+          guest,
+        );
+        const linkStartRes = await nativeFetch(
+          `${server.baseUrl}/api/v1/identity/zalo/start`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${emailLogin.snapshot.token}`,
+            },
+            body: JSON.stringify({ redirectUri, mode: 'link' }),
+          },
+        );
+        expect(linkStartRes.status).toBe(200);
+        const linkStart = (await linkStartRes.json()) as {
+          state: string;
+          codeVerifier: string;
+        };
+        const linked = await gateway.dispatchAccount(
+          {
+            type: 'account.linkZalo',
+            code: 'zalo-code-link',
+            state: linkStart.state,
+            redirectUri,
+            codeVerifier: linkStart.codeVerifier,
+          },
+          emailLogin.snapshot,
+        );
+        expect(linked.result.error).toBeUndefined();
+        expect(linked.snapshot.account?.zalo).toBe(true);
+
+        const unlinked = await gateway.dispatchAccount(
+          { type: 'account.unlinkZalo' },
+          linked.snapshot,
+        );
+        expect(unlinked.result.error).toBeUndefined();
+        expect(unlinked.snapshot.account?.zalo).toBe(false);
+      },
+    );
   },
 );

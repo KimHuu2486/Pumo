@@ -20,6 +20,7 @@ export interface ApiProfileDto {
   role: 'User' | 'Mod';
   locked: boolean;
   google?: boolean;
+  zalo?: boolean;
   hasPassword?: boolean;
   avatarUpdatedAt?: string | null;
 }
@@ -63,6 +64,7 @@ export function mapApiProfile(dto: ApiProfileDto): LocalAccount {
     password: null,
     hasPassword: dto.hasPassword ?? true,
     google: dto.google ?? false,
+    zalo: dto.zalo ?? false,
     avatarUpdatedAt: dto.avatarUpdatedAt ?? null,
     sessionGeneration: 0,
     currency: 'VND',
@@ -112,6 +114,96 @@ export async function loginWithGoogle(
     credential,
     deviceLabel,
   });
+}
+
+export interface ApiZaloOAuthStartResponse {
+  authorizeUrl: string;
+  state: string;
+  codeVerifier: string;
+}
+
+/** Fetches whether Zalo Login OAuth v4 is enabled on the API server.
+ * @returns Configuration object indicating whether Zalo OAuth is enabled.
+ */
+export function fetchZaloConfig(): Promise<{ enabled: boolean }> {
+  return api<{ enabled: boolean }>(`${IDENTITY_BASE}/zalo/config`, '');
+}
+
+/** Starts a Zalo OAuth v4 (+ PKCE) handshake for either sign-in or linking an existing account.
+ * @param redirectUri Callback URL matching the Zalo App allowlist.
+ * @param mode Flow mode (`login` or `link`).
+ * @param token Optional authenticated session token required for `link` mode.
+ * @returns Authorize URL, signed state token and PKCE code verifier.
+ */
+export function startZaloOAuth(
+  redirectUri: string,
+  mode: 'login' | 'link',
+  token = '',
+): Promise<ApiZaloOAuthStartResponse> {
+  return api<ApiZaloOAuthStartResponse>(
+    `${IDENTITY_BASE}/zalo/start`,
+    mode === 'link' ? token : '',
+    'POST',
+    { redirectUri, mode },
+  );
+}
+
+/** Exchanges a Zalo OAuth v4 authorization code and PKCE verifier for a Pumo session.
+ * @param code One-time authorization code returned by Zalo.
+ * @param state Signed OAuth state token issued by `/zalo/start`.
+ * @param redirectUri Exact callback URL used during authorization.
+ * @param codeVerifier PKCE verifier issued by `/zalo/start`.
+ * @returns Issued Pumo session token response.
+ */
+export async function completeZaloLogin(
+  code: string,
+  state: string,
+  redirectUri: string,
+  codeVerifier: string,
+): Promise<ApiLoginResponse> {
+  const deviceLabel = await detectDeviceLabel();
+  return api<ApiLoginResponse>(`${IDENTITY_BASE}/zalo/complete`, '', 'POST', {
+    code,
+    state,
+    redirectUri,
+    codeVerifier,
+    deviceLabel,
+  });
+}
+
+/** Links a verified Zalo account to the currently authenticated Pumo account.
+ * @param token Active session token.
+ * @param code One-time authorization code returned by Zalo.
+ * @param state Signed OAuth state token issued by `/zalo/start`.
+ * @param redirectUri Exact callback URL used during authorization.
+ * @param codeVerifier PKCE verifier issued by `/zalo/start`.
+ * @returns Updated account profile DTO.
+ */
+export async function linkZaloAccount(
+  token: string,
+  code: string,
+  state: string,
+  redirectUri: string,
+  codeVerifier: string,
+): Promise<LocalAccount> {
+  return mapApiProfile(
+    await api<ApiProfileDto>(`${IDENTITY_BASE}/zalo/link`, token, 'POST', {
+      code,
+      state,
+      redirectUri,
+      codeVerifier,
+    }),
+  );
+}
+
+/** Unlinks Zalo from the currently authenticated Pumo account when another login method remains.
+ * @param token Active session token.
+ * @returns Updated account profile DTO.
+ */
+export async function unlinkZaloAccount(token: string): Promise<LocalAccount> {
+  return mapApiProfile(
+    await api<ApiProfileDto>(`${IDENTITY_BASE}/zalo/link`, token, 'DELETE'),
+  );
 }
 
 /** Requests a registration or password recovery OTP challenge.

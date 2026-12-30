@@ -24,6 +24,7 @@ export interface MockApiServerInstance {
         role: 'User' | 'Mod';
         locked: boolean;
         googleSubject?: string | null;
+        zaloSubject?: string | null;
       }
     >;
     otpChallenges: readonly {
@@ -70,6 +71,17 @@ export interface MockApiServerInstance {
         name?: string;
         emailVerified?: boolean;
         authoritative?: boolean;
+      }
+    >;
+    zaloEnabled: boolean;
+    zaloCodes: Map<string, { subject: string; name?: string }>;
+    zaloStates: Map<
+      string,
+      {
+        mode: 'login' | 'link';
+        ownerId: string | null;
+        redirectUri: string;
+        codeVerifier: string;
       }
     >;
     nowIso(): string;

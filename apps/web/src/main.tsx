@@ -3,10 +3,12 @@ import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { captureSePayOAuthCallbackFromLocation } from './app/platform/sepay-oauth';
+import { captureZaloOAuthCallbackFromLocation } from './app/platform/zalo-oauth';
 import { initializeUiPreferences } from './app/platform/ui-preferences';
 import './styles/index.css';
 
 captureSePayOAuthCallbackFromLocation();
+captureZaloOAuthCallbackFromLocation();
 initializeUiPreferences();
 
 if (

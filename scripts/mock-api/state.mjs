@@ -116,6 +116,9 @@ export function createMockStore(
     modAlerts: [],
     googleClientId: null,
     googleTokens: new Map(),
+    zaloEnabled: false,
+    zaloCodes: new Map(),
+    zaloStates: new Map(),
     users: new Map(),
     xepayAccounts: new Map(),
     xepayMovements: new Map(),
@@ -359,6 +362,9 @@ export function createMockStore(
       store.modAlerts.length = 0;
       store.googleClientId = null;
       store.googleTokens.clear();
+      store.zaloEnabled = false;
+      store.zaloCodes.clear();
+      store.zaloStates.clear();
       store.users.clear();
       store.xepayAccounts.clear();
       store.xepayMovements.clear();
@@ -613,7 +619,8 @@ export function toAccountSummary(account) {
     name: account.name,
     role: account.role,
     locked: account.locked,
-    google: false,
+    google: Boolean(account.googleSubject),
+    zalo: Boolean(account.zaloSubject),
     hasPassword: Boolean(account.password),
     avatarUpdatedAt: account.avatarUpdatedAt ?? null,
   };

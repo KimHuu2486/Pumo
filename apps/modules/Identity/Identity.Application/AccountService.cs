@@ -166,4 +166,73 @@ public sealed class AccountService(
                 id), token);
         }, ct: ct);
     }
+
+    /// <summary>Links a verified Zalo subject to an authenticated User account after checking uniqueness.</summary>
+    public Task<AccountSummary> LinkZaloAsync(Guid accountId, string zaloSubject, CancellationToken ct = default)
+    {
+        zaloSubject = zaloSubject?.Trim() ?? "";
+        if (string.IsNullOrEmpty(zaloSubject))
+        {
+            throw new IdentityRuleException("Không xác định được tài khoản Zalo.");
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync($"zalo:{zaloSubject}", AdvisoryLockNamespaces.IdentityLookup, token);
+            await unitOfWork.AcquireOwnerLockAsync(accountId, AdvisoryLockNamespaces.Owner, token);
+
+            var account = await store.FindAccountByIdAsync(accountId, token)
+                ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+            if (account.Role != AccountRole.User || account.Locked)
+            {
+                throw new IdentityRuleException("Chỉ áp dụng với tài khoản người dùng đang hoạt động.");
+            }
+
+            var existingOwner = await store.FindByZaloSubjectAsync(zaloSubject, token);
+            if (existingOwner is not null && existingOwner.Id != accountId)
+            {
+                throw new IdentityRuleException("Tài khoản Zalo này đã được liên kết với một tài khoản Pumo khác.");
+            }
+
+            if (account.ZaloSubject is not null && !string.Equals(account.ZaloSubject, zaloSubject, StringComparison.Ordinal))
+            {
+                throw new IdentityRuleException("Tài khoản này đã liên kết với một tài khoản Zalo khác.");
+            }
+
+            account.ZaloSubject = zaloSubject;
+            await store.SaveChangesAsync(token);
+            var avatarUpdatedAt = await store.FindAvatarStampAsync(accountId, token);
+            return VerificationService.ToSummary(account, avatarUpdatedAt);
+        }, ct: ct);
+    }
+
+    /// <summary>Unlinks Zalo from an authenticated User account when another login method remains available.</summary>
+    public Task<AccountSummary> UnlinkZaloAsync(Guid accountId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(accountId, AdvisoryLockNamespaces.Owner, token);
+
+            var account = await store.FindAccountByIdAsync(accountId, token)
+                ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+            if (account.Role != AccountRole.User || account.Locked)
+            {
+                throw new IdentityRuleException("Chỉ áp dụng với tài khoản người dùng đang hoạt động.");
+            }
+
+            if (account.ZaloSubject is null)
+            {
+                var currentStamp = await store.FindAvatarStampAsync(accountId, token);
+                return VerificationService.ToSummary(account, currentStamp);
+            }
+
+            if (string.IsNullOrEmpty(account.PasswordHash) && account.GoogleSubject is null)
+            {
+                throw new IdentityRuleException("Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.");
+            }
+
+            account.ZaloSubject = null;
+            await store.SaveChangesAsync(token);
+            var avatarUpdatedAt = await store.FindAvatarStampAsync(accountId, token);
+            return VerificationService.ToSummary(account, avatarUpdatedAt);
+        }, ct: ct);
 }

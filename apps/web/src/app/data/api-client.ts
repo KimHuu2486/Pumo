@@ -63,7 +63,8 @@ export function isLoginEndpoint(path: string): boolean {
   const pathname = path.split('?')[0] ?? path;
   return (
     pathname.endsWith('/identity/login') ||
-    pathname.endsWith('/identity/google')
+    pathname.endsWith('/identity/google') ||
+    pathname.endsWith('/identity/zalo/complete')
   );
 }
 

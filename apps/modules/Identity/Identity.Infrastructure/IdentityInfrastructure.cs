@@ -31,6 +31,7 @@ public sealed class IdentityDbContext(
         model.Entity<KnownDevice>().Property(x => x.DeviceHash).HasMaxLength(64);
         model.Entity<Account>().ToTable("accounts").HasIndex(x => x.Email).IsUnique();
         model.Entity<Account>().HasIndex(x => x.GoogleSubject).IsUnique();
+        model.Entity<Account>().HasIndex(x => x.ZaloSubject).IsUnique();
         model.Entity<Account>().Property(x => x.Role)
             .HasConversion(role => AccountRoleCodes.Format(role), code => AccountRoleCodes.Parse(code));
         model.Entity<Session>().ToTable("sessions").HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId);
@@ -146,6 +147,9 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
 
     public Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct) =>
         db.Accounts.SingleOrDefaultAsync(x => x.GoogleSubject == subject, ct);
+
+    public Task<Account?> FindByZaloSubjectAsync(string subject, CancellationToken ct) =>
+        db.Accounts.SingleOrDefaultAsync(x => x.ZaloSubject == subject, ct);
 
     public Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct) =>
         db.Accounts.SingleOrDefaultAsync(x => x.Email == email, ct);
@@ -291,7 +295,7 @@ internal sealed class EfIdentityStore(IdentityDbContext db) : IIdentityStore
                         (x.Email.Contains(normalizedQuery) || x.Name.ToLower().Contains(normalizedQuery)))
             .OrderBy(x => x.Email)
             .Take(100)
-            .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked, x.GoogleSubject != null, x.PasswordHash != ""))
+            .Select(x => new AccountSummary(x.Id, x.Email, x.Name, AccountRoleCodes.Format(x.Role), x.Locked, x.GoogleSubject != null, x.PasswordHash != "", null, x.ZaloSubject != null))
             .ToListAsync(ct);
 
     public Task AddModActionAsync(ModAction action, CancellationToken ct)
@@ -431,11 +435,14 @@ public sealed class GoogleApisTokenVerifier : IGoogleTokenVerifier
 /// <summary>Cross-module directory adapter exposing account email lookups via Identity.Contracts.</summary>
 public sealed class IdentityDirectoryAdapter(IdentityDbContext db) : IIdentityDirectory
 {
-    public Task<string?> FindEmailAsync(Guid userId, CancellationToken ct = default) =>
-        db.Accounts.AsNoTracking()
+    public async Task<string?> FindEmailAsync(Guid userId, CancellationToken ct = default)
+    {
+        var email = await db.Accounts.AsNoTracking()
             .Where(x => x.Id == userId && !x.Locked)
             .Select(x => (string?)x.Email)
             .SingleOrDefaultAsync(ct);
+        return ZaloSyntheticEmail.IsSynthetic(email) ? null : email;
+    }
 }
 
 /// <summary>Cross-module adapter delegating sanitized category-only business activity logs to <see cref="ModerationService"/>.</summary>
@@ -465,6 +472,7 @@ public static class IdentityModule
         services.AddScoped<IIdentityStore, EfIdentityStore>();
         services.AddSingleton<IPasswordHasherPort, Pbkdf2PasswordHasher>();
         services.AddSingleton<IGoogleTokenVerifier, GoogleApisTokenVerifier>();
+        services.TryAddSingleton<IZaloAuthClient, UnconfiguredZaloAuthClient>();
         services.TryAddSingleton<IOtpEmailSender, UnconfiguredOtpEmailSender>();
         services.AddScoped<SessionService>();
         services.AddScoped<VerificationService>();
@@ -472,6 +480,20 @@ public static class IdentityModule
         services.AddScoped<ModerationService>();
         services.AddScoped<IIdentityDirectory, IdentityDirectoryAdapter>();
         services.AddScoped<IUserActivityRecorder, UserActivityRecorderAdapter>();
+        return services;
+    }
+
+    /// <summary>Registers the HTTP-backed Zalo OAuth v4 (+ PKCE) client when App ID and App Secret are configured.</summary>
+    public static IServiceCollection AddZaloOAuth(this IServiceCollection services, ZaloOAuthOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<IZaloAuthClient>(_ =>
+            new ZaloHttpAuthClient(
+                new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
+                {
+                    Timeout = TimeSpan.FromSeconds(15)
+                },
+                options));
         return services;
     }
 }

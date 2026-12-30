@@ -181,6 +181,14 @@ public static class IdentityEndpoints
     }
 
     private sealed record GoogleLoginRequest(string Credential, string? DeviceLabel = null);
+    private sealed record ZaloOAuthStartRequest(string RedirectUri, string? Mode = null);
+    private sealed record ZaloOAuthStartResponse(string AuthorizeUrl, string State, string CodeVerifier);
+    private sealed record ZaloOAuthCompleteRequest(
+        string Code,
+        string State,
+        string RedirectUri,
+        string CodeVerifier,
+        string? DeviceLabel = null);
 
     private static IResult FinishLogin(HttpContext context, string deviceId, SessionSummary? session, SymmetricSecurityKey key)
     {
@@ -206,11 +214,22 @@ public static class IdentityEndpoints
             : Results.Ok(new TokenResponse(jwt, session.ExpiresAt));
     }
 
-    /// <summary>Maps local account registration, password recovery, login, Google OAuth, session and profile endpoints.</summary>
+    /// <summary>Maps local account registration, password recovery, login, Google/Zalo OAuth, session and profile endpoints.</summary>
     public static void MapLocalIdentityEndpoints(
         this IEndpointRouteBuilder app,
-        string? googleClientId = null)
+        string? googleClientId = null,
+        string? zaloStateSigningKey = null,
+        IReadOnlyCollection<string>? allowedZaloRedirectOrigins = null,
+        IReadOnlyCollection<string>? allowedZaloRedirectUris = null,
+        bool isDevelopment = false)
     {
+        var zaloStateService = string.IsNullOrWhiteSpace(zaloStateSigningKey)
+            ? null
+            : new ZaloOAuthStateService(
+                zaloStateSigningKey,
+                allowedZaloRedirectOrigins,
+                allowedZaloRedirectUris,
+                isDevelopment);
         var routes = app.MapGroup("/api/v1/identity")
             .WithTags("Tài khoản");
         var otpRequests = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
@@ -230,6 +249,157 @@ public static class IdentityEndpoints
             }
         });
         routes.MapGet("/google/config", () => Results.Ok(new { clientId = googleClientId }));
+        routes.MapGet("/zalo/config", (HttpContext context) =>
+        {
+            var zaloAuth = context.RequestServices.GetService<IZaloAuthClient>();
+            return Results.Ok(new { enabled = zaloAuth?.IsConfigured == true });
+        });
+
+        routes.MapPost("/zalo/start", (
+            ZaloOAuthStartRequest request,
+            TimeProvider clock,
+            HttpContext context) =>
+        {
+            var zaloAuth = context.RequestServices.GetService<IZaloAuthClient>();
+            if (zaloAuth is not { IsConfigured: true } || zaloStateService is null)
+            {
+                return Results.Problem("Đăng nhập Zalo chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var mode = string.Equals(request.Mode, "link", StringComparison.OrdinalIgnoreCase) ? "link" : "login";
+            var ownerId = Guid.Empty;
+            if (mode == "link")
+            {
+                if (context.User.Identity?.IsAuthenticated != true)
+                {
+                    return Results.Unauthorized();
+                }
+
+                if (!context.User.IsInRole(AccountRoleNames.User))
+                {
+                    return Results.Forbid();
+                }
+
+                ownerId = RequestOwner.GetId(context.User);
+            }
+
+            var redirectUri = zaloStateService.ValidateRedirectUri(request.RedirectUri);
+            var pkce = ZaloOAuthStateService.GeneratePkcePair();
+            var state = zaloStateService.BuildState(mode, ownerId, redirectUri, pkce.CodeVerifier, clock.GetUtcNow());
+            var authorizeUrl = zaloAuth.BuildAuthorizeUrl(redirectUri, pkce.CodeChallenge, state);
+            return TypedResults.Ok(new ZaloOAuthStartResponse(authorizeUrl, state, pkce.CodeVerifier));
+        }).RequireRateLimiting("auth")
+          .Produces<ZaloOAuthStartResponse>()
+          .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        routes.MapPost("/zalo/complete", async (
+            ZaloOAuthCompleteRequest request,
+            SessionService sessions,
+            SymmetricSecurityKey key,
+            TimeProvider clock,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var zaloAuth = context.RequestServices.GetService<IZaloAuthClient>();
+            if (zaloAuth is not { IsConfigured: true } || zaloStateService is null)
+            {
+                return Results.Problem("Đăng nhập Zalo chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Length > 4096)
+            {
+                return Results.Unauthorized();
+            }
+
+            var redirectUri = zaloStateService.ValidateRedirectUri(request.RedirectUri);
+            zaloStateService.VerifyState(request.State, "login", Guid.Empty, redirectUri, request.CodeVerifier, clock.GetUtcNow());
+
+            ZaloIdentityPayload? identity;
+            try
+            {
+                identity = await zaloAuth.ExchangeCodeAsync(request.Code, request.CodeVerifier, ct);
+            }
+            catch (ExternalAuthUnavailableException)
+            {
+                return Results.Problem("Dịch vụ xác thực Zalo tạm thời không sẵn sàng. Vui lòng thử lại.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            if (identity is null || string.IsNullOrWhiteSpace(identity.Subject))
+            {
+                return Results.Unauthorized();
+            }
+
+            var deviceId = ReadDeviceId(context);
+            var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
+            var session = await sessions.LoginZaloAsync(identity.Subject, identity.Name, deviceId, ct, deviceLabel);
+            if (session is not null)
+            {
+                await ActivityLog.RecordAsync(context, session.AccountId, UserActivityEvents.LoginSuccess, "authentication");
+            }
+
+            return FinishLogin(context, deviceId, session, key);
+        }).RequireRateLimiting("auth")
+          .Produces<TokenResponse>()
+          .Produces(StatusCodes.Status401Unauthorized)
+          .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        routes.MapPost("/zalo/link", async (
+            ZaloOAuthCompleteRequest request,
+            ClaimsPrincipal user,
+            AccountService accounts,
+            TimeProvider clock,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var zaloAuth = context.RequestServices.GetService<IZaloAuthClient>();
+            if (zaloAuth is not { IsConfigured: true } || zaloStateService is null)
+            {
+                return Results.Problem("Đăng nhập Zalo chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var userId = RequestOwner.GetId(user);
+            var redirectUri = zaloStateService.ValidateRedirectUri(request.RedirectUri);
+            zaloStateService.VerifyState(request.State, "link", userId, redirectUri, request.CodeVerifier, clock.GetUtcNow());
+
+            ZaloIdentityPayload? identity;
+            try
+            {
+                identity = await zaloAuth.ExchangeCodeAsync(request.Code, request.CodeVerifier, ct);
+            }
+            catch (ExternalAuthUnavailableException)
+            {
+                return Results.Problem("Dịch vụ xác thực Zalo tạm thời không sẵn sàng. Vui lòng thử lại.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            if (identity is null || string.IsNullOrWhiteSpace(identity.Subject))
+            {
+                return Results.Problem("Không thể xác thực tài khoản Zalo.", statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            var summary = await accounts.LinkZaloAsync(userId, identity.Subject, ct);
+            await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            return Results.Ok(summary);
+        }).RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+          .RequireRateLimiting("authenticated-api")
+          .Produces<AccountSummary>()
+          .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        routes.MapDelete("/zalo/link", async (
+            ClaimsPrincipal user,
+            AccountService accounts,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var userId = RequestOwner.GetId(user);
+            var summary = await accounts.UnlinkZaloAsync(userId, ct);
+            await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            return Results.Ok(summary);
+        }).RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+          .RequireRateLimiting("authenticated-api")
+          .Produces<AccountSummary>()
+          .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, HttpContext context, CancellationToken ct) =>
         {

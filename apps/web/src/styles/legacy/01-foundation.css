@@ -1152,7 +1152,8 @@ tbody tr {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.login-actions:has(> .google-login) {
+.login-actions:has(> .google-login),
+.login-actions:has(> .login-zalo) {
   grid-template-columns: minmax(0, 1fr);
 }
 .login-actions > button {
@@ -1163,10 +1164,20 @@ tbody tr {
 .login-actions > :only-child {
   grid-column: 1 / -1;
 }
-.login-actions > .google-login {
+.login-actions > .google-login,
+.login-actions > .login-zalo {
   grid-column: 1 / -1;
   min-width: 0;
   overflow: hidden;
+}
+.login-actions > .login-zalo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.zalo-badge-icon {
+  flex: none;
 }
 .google-login-placeholder {
   width: 100%;
