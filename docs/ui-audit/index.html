@@ -1,0 +1,1557 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Pumo · Kiểm tra giao diện</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f6f1;
+      color: #192e28;
+      font:
+        15px/1.54 system-ui,
+        sans-serif;
+    }
+    main {
+      width: min(1110px, 94%);
+      margin: auto;
+    }
+    header {
+      background: #0d382e;
+      color: #fff;
+      padding: 32px 0 38px;
+    }
+    header p {
+      max-width: 720px;
+      color: #d4ebe0;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0 0 14px;
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 52px);
+      line-height: 1.14;
+      letter-spacing: -0.04em;
+      margin-top: 25px;
+    }
+    h2 {
+      font-size: 25px;
+      margin-top: 36px;
+      letter-spacing: -0.025em;
+    }
+    h3 {
+      line-height: 1.32;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+      margin: 13px 0;
+    }
+    small,
+    .tag {
+      font-size: 12px;
+      letter-spacing: 0.035em;
+      font-weight: 600;
+    }
+    .tag {
+      color: #aaeac5;
+      display: flex;
+      justify-content: space-between;
+    }
+    a {
+      color: #006748;
+      text-underline-offset: 3px;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+    }
+    header a {
+      color: #bcf5ce;
+    }
+    .row,
+    nav,
+    .foot,
+    .photos {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      border: 1px solid #cdd6ce;
+      border-radius: 10px;
+      padding: 9px 14px;
+      min-height: 42px;
+      max-width: 100%;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover {
+      box-shadow: 0 0 0 2px #1c876243;
+    }
+    button[aria-pressed='true'],
+    button.ok {
+      color: white;
+      background: #006147;
+      border-color: #006147;
+    }
+    b {
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .P1 {
+      background: #ffe3de;
+      color: #a12b13;
+    }
+    .P2 {
+      background: #fff0d4;
+      color: #865308;
+    }
+    .P3 {
+      background: #e3eee9;
+      color: #285445;
+    }
+    header .row {
+      margin: 21px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 15px;
+      margin: 16px 0 42px;
+    }
+    article,
+    details,
+    .stage {
+      background: white;
+      border-radius: 17px;
+      border: 1px solid #dbe0d7;
+      padding: 22px;
+      min-width: 0;
+    }
+    article {
+      display: flex;
+      flex-direction: column;
+    }
+    article[hidden],
+    section[hidden] {
+      display: none;
+    }
+    article p {
+      color: #42564d;
+    }
+    .fix {
+      padding: 14px;
+      background: #f1f7f2;
+      border-radius: 10px;
+    }
+    .fix strong {
+      color: #07593f;
+    }
+    .photos {
+      margin-top: auto;
+      padding-top: 18px;
+    }
+    .thumb {
+      width: 84px;
+      padding: 3px 3px 5px;
+      border-radius: 8px;
+    }
+    .thumb img {
+      width: 100%;
+      height: 92px;
+      border-radius: 5px;
+      object-fit: cover;
+      object-position: top;
+    }
+    .thumb small {
+      font-size: 10px;
+    }
+    nav {
+      margin: 14px 0;
+    }
+    #find {
+      flex: 1;
+      min-width: 150px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    details {
+      margin: 14px 0;
+    }
+    details p {
+      margin: 14px 0 0;
+    }
+    .stage {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      gap: 25px;
+      background: #e6ebe5;
+    }
+    .old {
+      max-width: 100%;
+      max-height: 530px;
+      object-fit: contain;
+      display: block;
+      margin: auto;
+      border-radius: 12px;
+    }
+    .stage small {
+      display: block;
+      text-align: center;
+      margin: 0 0 12px;
+      color: #38574d;
+    }
+    .mock {
+      background: #fffcf6;
+      color: #2a2923;
+      padding: 21px;
+      border-radius: 20px;
+      box-shadow: 0 10px 30px #192c2112;
+      max-width: 390px;
+      margin: auto;
+      font-size: 14px;
+    }
+    .mock h3 {
+      margin: 0;
+      font-size: 19px;
+    }
+    .mock p {
+      color: #645f55;
+      margin: 7px 0 16px;
+    }
+    .mock button,
+    .mock input,
+    .mock select {
+      background: transparent;
+      border-color: #d4c9ba;
+      border-radius: 12px;
+    }
+    .mock button.ok {
+      background: #005e45;
+      color: white;
+      border-color: #005e45;
+    }
+    .mock .foot {
+      display: grid;
+      grid-template-columns: 1fr 1.65fr;
+      margin-top: 20px;
+    }
+    .mock .foot button {
+      font-weight: 600;
+      padding: 9px 4px;
+    }
+    .mock label {
+      display: block;
+      font-weight: 550;
+      margin: 14px 0 5px;
+    }
+    .mock input:not([type='checkbox']),
+    .mock select,
+    .mock.login button {
+      width: 100%;
+      height: 44px;
+    }
+    .mock .check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .check input {
+      min-height: 20px;
+      width: 19px;
+      height: 19px;
+      accent-color: #005e45;
+    }
+    .close {
+      margin-left: auto;
+      font-size: 23px;
+      line-height: 1;
+      min-height: 36px;
+      padding: 0 6px;
+      border: none !important;
+    }
+    .mock output {
+      display: block;
+      color: #006147;
+      font-size: 13px;
+      margin-top: 7px;
+    }
+    .mock.login button {
+      margin-top: 10px;
+      font-weight: 600;
+    }
+    .swatches {
+      display: flex;
+      gap: 3px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .swatches button,
+    .swatches label {
+      position: relative;
+      min-height: 38px;
+      width: 14%;
+      padding: 0;
+      border: 0;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .swatches i {
+      width: 25px;
+      height: 25px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font: 700 16px system-ui;
+      color: white;
+    }
+    .swatches button[aria-pressed='true'] {
+      background: none;
+    }
+    .swatches button[aria-pressed='true'] i {
+      outline: 2px solid #252d29;
+      outline-offset: 2px;
+    }
+    .swatches button[aria-pressed='true'] i:after {
+      content: '✓';
+    }
+    .swatches input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .swatches label:focus-within {
+      outline: 2px solid #005e45;
+    }
+    .ico {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 13px;
+      font-size: 22px;
+    }
+    .err {
+      color: #a21e0c;
+      font-size: 13px;
+    }
+    dialog {
+      background: #152520;
+      color: white;
+      border: 0;
+      border-radius: 16px;
+      width: fit-content;
+      max-width: 96vw;
+      padding: 12px;
+    }
+    dialog::backdrop {
+      background: #041a13cf;
+    }
+    dialog img {
+      display: block;
+      max-width: 88vw;
+      max-height: 76vh;
+      object-fit: contain;
+      margin: 10px auto;
+    }
+    dialog a {
+      color: #a6f4d8;
+    }
+    dialog button {
+      background: #254338;
+      border-color: #577267;
+    }
+    footer {
+      margin: 28px 0 48px;
+    }
+    #total {
+      font-weight: 650;
+    }
+    #list {
+      scroll-margin-top: 12px;
+    }
+    @media (max-width: 740px) {
+      .grid,
+      .stage {
+        grid-template-columns: 1fr;
+      }
+      .stage {
+        padding: 10px;
+      }
+      .old {
+        max-height: 220px;
+      }
+      .mock {
+        padding: 15px;
+      }
+      article {
+        padding: 17px;
+      }
+      nav button {
+        padding: 8px;
+      }
+      .tag {
+        flex-wrap: wrap;
+      }
+      header {
+        padding: 23px 0;
+      }
+      .stage > div {
+        min-width: 0;
+      }
+    }
+    @media print {
+      nav,
+      .stage,
+      dialog {
+        display: none;
+      }
+      .grid {
+        display: block;
+      }
+      article {
+        break-inside: avoid;
+        margin-bottom: 12px;
+      }
+      .thumb {
+        width: 55px;
+      }
+      .thumb img {
+        height: 55px;
+      }
+    }
+  </style>
+  <header>
+    <main>
+      <div class="tag">
+        <span>PUMO　 /　 KIỂM TRA UI & UX</span
+        ><span>30.12.2026　 ·　 3590160</span>
+      </div>
+      <h1>Những chỗ dễ bấm nhầm<br />và khó đọc trong Pumo</h1>
+      <p>
+        22 phát hiện có ảnh đối chiếu. Ưu tiên giữ nút đăng nhập đứng yên, làm
+        rõ ngày giao dịch và bảo vệ dữ liệu đang nhập. Hai nơi cần sửa chung bố
+        cục ba nút là Đăng xuất và Tùy chỉnh giao diện ví.
+      </p>
+      <div class="row">
+        <b class="P1">3 cần ưu tiên</b><b class="P2">13 ảnh hưởng thao tác</b
+        ><b class="P3">6 cần tinh chỉnh</b>
+      </div>
+      <a href="#list">Xem danh sách và 33 ảnh minh chứng ↓</a>
+    </main>
+  </header>
+  <main>
+    <h2>So sánh với mẫu đề xuất</h2>
+    <p>
+      Ảnh đối chiếu từ sandbox. Nút Google trong sandbox là nút mô phỏng. Mẫu
+      bên cạnh chỉ chạy trong báo cáo, không lưu dữ liệu hoặc gọi dịch vụ. Thử
+      chọn phạm vi đăng xuất, đổi màu hay tạo mục tiêu với số tiền trống.
+    </p>
+    <nav id="tabs">
+      <button aria-pressed="true">Đăng xuất</button
+      ><button aria-pressed="false">Tạo mục tiêu</button
+      ><button aria-pressed="false">Đăng nhập</button>
+    </nav>
+    <div class="stage">
+      <div>
+        <small>HIỆN TẠI</small
+        ><img class="old" alt="Ảnh hiện tại" src="images/390w-logout.jpg" />
+      </div>
+      <div>
+        <small>MẪU TƯƠNG TÁC</small>
+        <section class="mock">
+          <div class="row">
+            <h3>Đăng xuất</h3>
+            <button class="close" aria-label="Đóng">×</button>
+          </div>
+          <p id="scope">
+            Bạn sẽ đăng xuất trên thiết bị này. Dữ liệu tài chính vẫn được giữ.
+          </p>
+          <label class="check"
+            ><input type="checkbox" id="all" />Đăng xuất trên mọi thiết
+            bị</label
+          >
+          <div class="foot">
+            <button>Hủy</button><button class="ok">Đăng xuất</button>
+          </div>
+          <output></output>
+        </section>
+        <section class="mock" hidden>
+          <div class="row">
+            <span class="ico">◎</span>
+            <h3>Tạo mục tiêu</h3>
+            <button class="close" aria-label="Đóng">×</button>
+          </div>
+          <label for="goal">Tên mục tiêu</label
+          ><input id="goal" placeholder="Ví dụ: Quỹ dự phòng" />
+          <div class="err" id="nameErr"></div>
+          <label for="money">Số tiền cần tiết kiệm (₫)</label
+          ><input
+            inputmode="numeric"
+            id="money"
+            placeholder="Ví dụ: 5.000.000"
+            aria-describedby="amountErr"
+          />
+          <div class="err" id="amountErr"></div>
+          <label for="symbol">Biểu tượng</label
+          ><select id="symbol">
+            <option value="◎">Mục tiêu</option>
+            <option value="✈">Du lịch</option>
+            <option value="⌂">Nhà ở</option></select
+          ><label>Màu nhận diện</label>
+          <div class="swatches"></div>
+          <div class="foot">
+            <button>Hủy</button><button class="ok">Tạo mục tiêu</button>
+          </div>
+          <output></output>
+        </section>
+        <section class="mock login" hidden>
+          <h3>Đăng nhập</h3>
+          <label for="mail">Email</label
+          ><input id="mail" readonly value="demo@example.com" /><label for="pw"
+            >Mật khẩu</label
+          ><input id="pw" readonly value="••••••••" /><button class="ok">
+            Đăng nhập
+          </button>
+          <div style="text-align: center; margin-top: 12px; color: #716c61">
+            hoặc
+          </div>
+          <button>Tiếp tục với Google</button><button>Tiếp tục với Zalo</button
+          ><output></output>
+        </section>
+      </div>
+    </div>
+    <details>
+      <summary>Phạm vi và giới hạn kiểm tra</summary>
+      <p>
+        Chrome trên Windows, khung nhìn giả lập rộng 320, 390, 768, 1024, 1366
+        và 1440 px. Đã xem Sáng, Tối và Giấy ấm ở các kích thước đại diện. Đã
+        thử dữ liệu mẫu có giao dịch và kỳ trống. Các ảnh chụp toàn trang có thể
+        chứa thanh điều hướng cố định ở giữa ảnh. Chỉ kết luận che khuất khi có
+        thể quan sát trong vùng nhìn thực.
+      </p>
+      <p>
+        Phạm vi gồm đăng nhập, đăng ký, khôi phục, 15 tuyến người dùng, đăng
+        nhập Mod và 4 màn kiểm duyệt, Tối giản, cùng 6 trạng thái Lab ở 4 kích
+        thước. Có kiểm tra Tab và Escape ở 5 hộp thoại. Escape trả focus đúng về
+        nút mở trong cả 5. Không thấy tràn ngang toàn tài liệu ở các tuyến chính
+        đã đo.
+      </p>
+      <p>
+        Đã rà 37 cụm dialog-actions trong 28 tệp TSX. Các cụm có nhánh điều kiện
+        ở ảnh đại diện, OTP, chụp hóa đơn, chi tiết giao dịch và Google mô phỏng
+        cần kiểm tra riêng theo trạng thái. Không mặc định mọi cụm đều có lỗi.
+      </p>
+      <p>
+        Đo tham số Google với SDK giả tại máy. Chưa kiểm tra OAuth thật, giao
+        dịch thật, OTP thật, camera phần cứng, Safari, bàn phím ảo trên điện
+        thoại hay trình đọc màn hình. Quét axe có chọn lọc. Bộ E2E hiện có ghi
+        nhận 29 ca đạt trước khi dừng để chạy kiểm tra giao diện chuyên biệt.
+        Các mức ưu tiên là đánh giá của người kiểm tra. Không có thay đổi ứng
+        dụng.
+      </p>
+    </details>
+    <h2 id="list">Danh sách phát hiện</h2>
+    <nav id="filters">
+      <button aria-pressed="true">Tất cả</button
+      ><button aria-pressed="false">P1</button
+      ><button aria-pressed="false">P2</button
+      ><button aria-pressed="false">P3</button
+      ><select id="group" aria-label="Lọc khu vực">
+        <option value="">Mọi khu vực</option>
+        <option>Biểu mẫu</option>
+        <option>Báo cáo</option>
+        <option>Giao dịch</option>
+        <option>Kiểm duyệt</option>
+        <option>Lab</option>
+        <option>Mục tiêu</option>
+        <option>Pumi</option>
+        <option>Tài khoản</option>
+        <option>Tối giản</option>
+        <option>Ví</option>
+        <option>Điều hướng</option>
+        <option>Đăng nhập</option>
+        <option>Định kỳ</option></select
+      ><input
+        id="find"
+        placeholder="Tìm theo lỗi hoặc màn hình…"
+        aria-label="Tìm lỗi"
+      />
+    </nav>
+    <div id="total" aria-live="polite"></div>
+    <div class="grid">
+      <article data-rank="P1" data-group="Đăng nhập">
+        <div class="row">
+          <b class="P1">P1</b><small>#01　/　Đăng nhập</small>
+        </div>
+        <h3>Bấm đăng nhập lần đầu bị hụt sau khi sửa lỗi</h3>
+        <p>
+          Ở 320 × 640, gửi form trống, điền đúng hai ô rồi bấm giữa nút Đăng
+          nhập khi mật khẩu còn focus. Nút dịch lên từ y=533 đến y=503 theo tọa
+          độ màn hình. Pointerdown ở nút chính, pointerup ở nút Google, click
+          vào vùng chứa. Không có submit. Lần hai mới vào Tổng quan. 390 và 1440
+          cũng dịch vị trí nhưng lần thử tại tâm nút vẫn thành công.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Khi người dùng sửa một trường đã báo lỗi,
+          cập nhật lỗi ngay trong lúc nhập. Giữ chỗ cho dòng lỗi để vùng bấm
+          đứng yên. Kiểm tra cả click sát mép dưới và Enter. Một lần kích hoạt
+          hợp lệ phải tạo đúng một submit.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/auth/Phase2LoginPage.tsx#L46"
+          >Phase2LoginPage.tsx · dòng 46 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320-before">
+            <img
+              loading="lazy"
+              alt="Minh chứng 1.1"
+              src="images/320-before.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320-after">
+            <img
+              loading="lazy"
+              alt="Minh chứng 1.2"
+              src="images/320-after.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P1" data-group="Giao dịch">
+        <div class="row">
+          <b class="P1">P1</b><small>#02　/　Giao dịch</small>
+        </div>
+        <h3>Bộ lọc đảo vị trí ngày và tháng so với danh sách</h3>
+        <p>
+          Chọn lịch tháng 11 trong dữ liệu mẫu. Danh sách ghi 01/11/2026, còn ô
+          Từ ngày trên Chrome Windows hiển thị 11/01/2026 cho cùng giá trị
+          2026-11-01. Đã đặt locale trang thử là vi-VN. Đây là rủi ro đọc sai
+          khoảng lọc trên máy dùng định dạng khác, chưa thấy sai dữ liệu lưu.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Hiện khoảng đã chọn bằng chữ ngay cạnh thao
+          tác Áp dụng, ví dụ “1 đến 11 tháng 11 năm 2026”. Dùng cùng cách diễn
+          giải ở các bộ lọc ngày. Kiểm tra lại với ngày và tháng đều nhỏ hơn 13
+          trên hệ điều hành khác.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/wallets/TransactionFilters.tsx#L153"
+          >TransactionFilters.tsx · dòng 153 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320r-wallets-transactions">
+            <img
+              loading="lazy"
+              alt="Minh chứng 2.1"
+              src="images/320r-wallets-transactions.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320r-filters">
+            <img
+              loading="lazy"
+              alt="Minh chứng 2.2"
+              src="images/320r-filters.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P1" data-group="Biểu mẫu">
+        <div class="row">
+          <b class="P1">P1</b><small>#03　/　Biểu mẫu</small>
+        </div>
+        <h3>Đóng bằng Escape làm mất nội dung chưa lưu</h3>
+        <p>
+          Nhập 47800 trong Ghi giao dịch hoặc “Học phí tháng 4” trong Tạo mục
+          tiêu và Tạo lịch. Nhấn Escape rồi mở lại. Cả ba form xóa nội dung vừa
+          nhập mà chưa hỏi. Đây là mất bản nháp trong phiên, không ảnh hưởng sổ
+          đã lưu.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Khi nội dung thực sự thay đổi, cho phép giữ
+          bản nháp trong bộ nhớ của phiên hoặc hỏi trước khi bỏ. Kiểm tra X, bấm
+          nền, Escape và nút quay lại. Xóa bản nháp khi đăng xuất.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/components/Modal.tsx#L89"
+          >Modal.tsx · dòng 89 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="edit-record">
+            <img
+              loading="lazy"
+              alt="Minh chứng 3.1"
+              src="images/edit-record.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="reopen-record">
+            <img
+              loading="lazy"
+              alt="Minh chứng 3.2"
+              src="images/reopen-record.jpg"
+            /><small>Ảnh 2</small></button
+          ><button class="thumb" data-img="edit-goal">
+            <img
+              loading="lazy"
+              alt="Minh chứng 3.3"
+              src="images/edit-goal.jpg"
+            /><small>Ảnh 3</small></button
+          ><button class="thumb" data-img="reopen-goal">
+            <img
+              loading="lazy"
+              alt="Minh chứng 3.4"
+              src="images/reopen-goal.jpg"
+            /><small>Ảnh 4</small></button
+          ><button class="thumb" data-img="edit-schedule">
+            <img
+              loading="lazy"
+              alt="Minh chứng 3.5"
+              src="images/edit-schedule.jpg"
+            /><small>Ảnh 5</small></button
+          ><button class="thumb" data-img="reopen-schedule">
+            <img
+              loading="lazy"
+              alt="Minh chứng 3.6"
+              src="images/reopen-schedule.jpg"
+            /><small>Ảnh 6</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Ví">
+        <div class="row"><b class="P2">P2</b><small>#04　/　Ví</small></div>
+        <h3>Nhãn nút Xem trước thay đổi bị cắt ở cả hai đầu</h3>
+        <p>
+          Ví nguồn → bấm biểu tượng ví. Tại 390 px, nút chính rơi vào cột trái
+          rộng 124 px. Chữ chạm và vượt mép nút, trong khi Hủy chiếm cột rộng
+          phía trên. Bộ chọn màu cũng lặp như form mục tiêu.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Đưa Mặc định lên cạnh tiêu đề phần tùy
+          chỉnh. Chân hộp thoại còn Hủy và Xem trước. Giữ bước xem trước hiện
+          có. Kiểm tra với cỡ chữ 125% và 200%.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/wallets/CustomizeForm.tsx#L117"
+          >CustomizeForm.tsx · dòng 117 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="custom">
+            <img
+              loading="lazy"
+              alt="Minh chứng 4.1"
+              src="images/custom.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Tài khoản">
+        <div class="row">
+          <b class="P2">P2</b><small>#05　/　Tài khoản</small>
+        </div>
+        <h3>Đăng xuất có ba nút cạnh tranh, nút chính lọt xuống góc trái</h3>
+        <p>
+          Mở menu tài khoản → Đăng xuất. Desktop có ba nút rộng khác nhau, tên
+          nút chỉ nêu phạm vi. Ở 320, 390 và 768 px, lưới 1fr / 1.8fr xếp nút
+          thứ ba vào ô hẹp của hàng sau. Ở 320 px nút chính chỉ rộng 99 px. Chọn
+          phạm vi là thực thi ngay.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Mặc định đăng xuất phiên hiện tại. Đưa tùy
+          chọn đăng xuất mọi thiết bị vào phần nội dung. Chân hộp thoại chỉ giữ
+          Hủy và Đăng xuất. Dùng câu riêng về phiên cục bộ trong sandbox và giữ
+          xử lý chờ, lỗi, Escape.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/app/shell/GlobalDialogs.tsx#L49"
+          >GlobalDialogs.tsx · dòng 49 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320r-logout">
+            <img
+              loading="lazy"
+              alt="Minh chứng 5.1"
+              src="images/320r-logout.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="390w-logout">
+            <img
+              loading="lazy"
+              alt="Minh chứng 5.2"
+              src="images/390w-logout.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Đăng nhập">
+        <div class="row">
+          <b class="P2">P2</b><small>#06　/　Đăng nhập</small>
+        </div>
+        <h3>Google hẹp hơn hai nút còn lại và thiếu chiều rộng khi khởi tạo</h3>
+        <p>
+          Ở API mode, nút Google có thể thụt vào hai bên. Ảnh đính kèm chỉ minh
+          họa đối chứng ở sandbox. Trong bản API cục bộ dùng SDK giả để đo tham
+          số, phần tử .google-login-mount:empty bị display:none. Mã đọc
+          clientWidth = 0 và bỏ qua width ở cả 390 lẫn 1440. Sandbox dùng nút
+          khác nên không tái hiện đúng giao diện nhà cung cấp.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Đo từ phần tử cha có kích thước, cập nhật
+          khi chiều rộng thay đổi và giữ chỗ lúc tải. Căn hai lựa chọn đăng nhập
+          ngoài theo cùng cột, tôn trọng nút gốc của nhà cung cấp. Xác minh trên
+          staging với SDK thật.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/auth/GoogleLoginButton.tsx#L154"
+          >GoogleLoginButton.tsx · dòng 154 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390-login">
+            <img
+              loading="lazy"
+              alt="Minh chứng 6.1"
+              src="images/390-login.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Mục tiêu">
+        <div class="row">
+          <b class="P2">P2</b><small>#07　/　Mục tiêu</small>
+        </div>
+        <h3>Vừa mở đã báo lỗi tiền ở dưới ô biểu tượng</h3>
+        <p>
+          Vào Mục tiêu → Tạo mục tiêu. Chưa nhập gì đã có “Nhập số tiền nguyên
+          hợp lệ” cách trường tiền hai nhóm điều khiển. Sandbox tính thử rồi in
+          previewError. Mã có điều kiện riêng cho API mode nên không suy rộng
+          lỗi này sang production.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Chờ người dùng sửa rồi rời ô hoặc bấm tạo.
+          Đặt lỗi ngay cạnh số tiền, liên kết với ô bằng aria-describedby. Giữ
+          dữ liệu còn lại và đưa focus về trường lỗi đầu tiên.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/budgets/PlanningActionModal.tsx#L409"
+          >PlanningActionModal.tsx · dòng 409 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390w-new-goal">
+            <img
+              loading="lazy"
+              alt="Minh chứng 7.1"
+              src="images/390w-new-goal.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Mục tiêu">
+        <div class="row">
+          <b class="P2">P2</b><small>#08　/　Mục tiêu</small>
+        </div>
+        <h3>Thanh màu dài lặp lại bảng màu, khó hình dung kết quả</h3>
+        <p>
+          Mở tạo mục tiêu. Ô chọn màu gốc giống một thanh tiến độ. Sáu chấm màu
+          nằm ngay dưới, còn tên biểu tượng nằm trong một danh sách riêng. Nút
+          cuối ghi chung chung “Xác nhận”.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Dùng một hàng màu có dấu chọn và một nút màu
+          tùy chỉnh. Ghép biểu tượng với màu đã chọn trong bản xem trước. Nút
+          cuối ghi Tạo mục tiêu. Dùng chung cách chọn màu với ví.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/budgets/PlanningActionModal.tsx#L680"
+          >PlanningActionModal.tsx · dòng 680 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390w-new-goal">
+            <img
+              loading="lazy"
+              alt="Minh chứng 8.1"
+              src="images/390w-new-goal.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Định kỳ">
+        <div class="row">
+          <b class="P2">P2</b><small>#09　/　Định kỳ</small>
+        </div>
+        <h3>Form tạo lịch điền sẵn 50000 và thiếu đơn vị</h3>
+        <p>
+          Vào Lịch định kỳ → Tạo lịch. 50000 là giá trị thật của draft, không
+          phải gợi ý mờ. Người dùng có thể bỏ qua vì tưởng là ví dụ. Các form
+          ghi sổ khác hiển thị đơn vị đồng và dùng cách nhập khác.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Dùng chung trường tiền với Ghi giao dịch.
+          Lịch mới bắt đầu trống, có ví dụ và đơn vị, yêu cầu người dùng xác
+          nhận số tiền. Lịch sửa giữ số tiền cũ.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/recurring/ScheduleDialog.tsx#L36"
+          >ScheduleDialog.tsx · dòng 36 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390w-new-schedule">
+            <img
+              loading="lazy"
+              alt="Minh chứng 9.1"
+              src="images/390w-new-schedule.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="key-record">
+            <img
+              loading="lazy"
+              alt="Minh chứng 9.2"
+              src="images/key-record.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Giao dịch">
+        <div class="row">
+          <b class="P2">P2</b><small>#10　/　Giao dịch</small>
+        </div>
+        <h3>Chân hộp thoại che một phần trường nhập khi vừa mở</h3>
+        <p>
+          Ở 390 × 844, nút Áp dụng phủ một phần bộ chọn trạng thái. Ở 320 × 640
+          hiện tượng tương tự xảy ra với giờ chuyển và mục đích của lịch. Có thể
+          cuộn tiếp. Trong các lần thử Tab ở 390 px, chưa thấy trường đang focus
+          bị kẹt.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Tách phần cuộn khỏi footer, thêm
+          scroll-padding-bottom bằng chiều cao thực của footer. Khi chọn trường
+          hoặc hiện bàn phím, toàn bộ nhãn và ô đang thao tác phải nằm trên
+          footer.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/styles/components/dialog.css#L383"
+          >dialog.css · dòng 383 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390w-filters">
+            <img
+              loading="lazy"
+              alt="Minh chứng 10.1"
+              src="images/390w-filters.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320r-transfer">
+            <img
+              loading="lazy"
+              alt="Minh chứng 10.2"
+              src="images/320r-transfer.jpg"
+            /><small>Ảnh 2</small></button
+          ><button class="thumb" data-img="320r-new-schedule">
+            <img
+              loading="lazy"
+              alt="Minh chứng 10.3"
+              src="images/320r-new-schedule.jpg"
+            /><small>Ảnh 3</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Điều hướng">
+        <div class="row">
+          <b class="P2">P2</b><small>#11　/　Điều hướng</small>
+        </div>
+        <h3>Các tab cuối khó phát hiện trên điện thoại</h3>
+        <p>
+          Ở 320 px, lịch sử giao dịch nằm giữa hai nhãn bị xén. Mod Portal chỉ
+          thấy ba mục, không còn chữ nào của Lịch sử thao tác khi ở tab đầu. Có
+          thể cuộn ngang, nhưng thiếu chỉ dẫn rõ ràng.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Dùng nút Thêm hoặc bộ chọn có tên mục hiện
+          tại ở bề rộng hẹp. Nếu giữ tab cuộn, hiển thị dấu cuộn có thể bấm và
+          tự đưa toàn bộ nhãn đang chọn vào giữa.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/mod/ModWorkspace.tsx"
+          >ModWorkspace.tsx ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320r-wallets-transactions">
+            <img
+              loading="lazy"
+              alt="Minh chứng 11.1"
+              src="images/320r-wallets-transactions.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320r-mod-users">
+            <img
+              loading="lazy"
+              alt="Minh chứng 11.2"
+              src="images/320r-mod-users.jpg"
+            /><small>Ảnh 2</small></button
+          ><button class="thumb" data-img="390-mod-activity">
+            <img
+              loading="lazy"
+              alt="Minh chứng 11.3"
+              src="images/390-mod-activity.jpg"
+            /><small>Ảnh 3</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Điều hướng">
+        <div class="row">
+          <b class="P2">P2</b><small>#12　/　Điều hướng</small>
+        </div>
+        <h3>Nút Ghi sổ có tên đọc khác hẳn chữ hiển thị</h3>
+        <p>
+          Thanh dưới hiển thị “Ghi sổ” nhưng aria-label là “Ghi giao dịch mới”.
+          Playwright tìm theo tên nút Ghi sổ không thấy. Truy cập qua
+          .mobile-bottom-fab vẫn mở đúng hộp thoại.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Đưa nguyên cụm chữ hiển thị vào tên truy
+          cập, ví dụ “Ghi sổ, tạo giao dịch mới”. Kiểm tra bằng getByRole theo
+          chữ hiển thị và điều khiển giọng nói.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/components/AppShell.tsx#L651"
+          >AppShell.tsx · dòng 651 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390-pumi">
+            <img
+              loading="lazy"
+              alt="Minh chứng 12.1"
+              src="images/390-pumi.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="key-record">
+            <img
+              loading="lazy"
+              alt="Minh chứng 12.2"
+              src="images/key-record.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Báo cáo">
+        <div class="row">
+          <b class="P2">P2</b><small>#13　/　Báo cáo</small>
+        </div>
+        <h3>Chữ trên nền xanh tối thiếu tương phản</h3>
+        <p>
+          Chọn Tối, mở Báo cáo trong kỳ trống. axe-core đo .empty-notice > p có
+          chữ #85948b trên #173326, 14 px thường, tỷ lệ 4,29 trên 1. Mốc kiểm
+          tra AA là 4,5 trên 1.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Đổi token chữ phụ riêng trên nền thông báo
+          và kiểm tra lại ba giao diện. Giữ nền rêu, ưu tiên chữ sáng hơn.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/reports/ReportsPage.tsx#L253"
+          >ReportsPage.tsx · dòng 253 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390da-reports">
+            <img
+              loading="lazy"
+              alt="Minh chứng 13.1"
+              src="images/390da-reports.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Lab">
+        <div class="row"><b class="P2">P2</b><small>#14　/　Lab</small></div>
+        <h3>Bấm Try it ở mobile mà chưa nhìn thấy nơi nhập JSON</h3>
+        <p>
+          Mở API Reference → Ghi giao dịch → Try it ở 390 × 844. Sau 1,2 giây,
+          focus ở BODY, đầu textarea tại y=1335, nút gửi tại y=1563. Sau khi
+          gửi, sơ đồ và Inspector chiếm vùng đầu, ô sửa tiếp ở y=1375.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Khi mở, đưa tiêu đề trình soạn vào vùng nhìn
+          thấy và ưu tiên ô nhập. Sau khi gửi cho xem luồng, giữ lối tắt Sửa
+          request cạnh kết quả. Không tự bật bàn phím khi đang xem lại.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/lab/LabTryIt.tsx#L355"
+          >LabTryIt.tsx · dòng 355 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390lab-try">
+            <img
+              loading="lazy"
+              alt="Minh chứng 14.1"
+              src="images/390lab-try.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="lab-end">
+            <img
+              loading="lazy"
+              alt="Minh chứng 14.2"
+              src="images/lab-end.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Lab">
+        <div class="row"><b class="P2">P2</b><small>#15　/　Lab</small></div>
+        <h3>Hai mục Lịch sử request cùng xuất hiện trong một tác vụ</h3>
+        <p>
+          Trong Try it, thanh chọn API có Lịch sử request, bên trong lại có hàng
+          cùng tên và số lượng /100. Hai vị trí cách nhau hơn 1.000 px trên màn
+          hình 390 px. Người dùng khó biết chỗ nào khôi phục JSON.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Giữ một điểm mở lịch sử trong Try it. Nếu
+          cần hai phạm vi, ghi rõ Lịch sử toàn Lab và Request của API này sau
+          khi xác minh từng nguồn dữ liệu.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/lab/LabApiView.tsx#L540"
+          >LabApiView.tsx · dòng 540 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390lab-api">
+            <img
+              loading="lazy"
+              alt="Minh chứng 15.1"
+              src="images/390lab-api.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320lab-history">
+            <img
+              loading="lazy"
+              alt="Minh chứng 15.2"
+              src="images/320lab-history.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P2" data-group="Kiểm duyệt">
+        <div class="row">
+          <b class="P2">P2</b><small>#16　/　Kiểm duyệt</small>
+        </div>
+        <h3>Khóa tài khoản được nhấn mạnh trước bước xem nhật ký</h3>
+        <p>
+          Trên thẻ cảnh báo chờ xử lý ở 320 px, Khóa tài khoản là nút xanh đầu
+          tiên. Xem nhật ký nằm bên dưới. Trong mã, thứ tự nút lại bắt đầu bằng
+          xem nhật ký. Khóa còn bước xác nhận, chưa thực hiện khóa thật.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Đưa Xem nhật ký lên trước ở cả giao diện và
+          thứ tự Tab. Tách thao tác khóa khỏi nhóm điều hướng. Màn xác nhận phải
+          ghi tên tài khoản và hậu quả.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/mod/ModWorkspace.tsx#L584"
+          >ModWorkspace.tsx · dòng 584 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320r-mod-alerts">
+            <img
+              loading="lazy"
+              alt="Minh chứng 16.1"
+              src="images/320r-mod-alerts.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320r-mod-users">
+            <img
+              loading="lazy"
+              alt="Minh chứng 16.2"
+              src="images/320r-mod-users.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P3" data-group="Tối giản">
+        <div class="row">
+          <b class="P3">P3</b><small>#17　/　Tối giản</small>
+        </div>
+        <h3>Ngày bị cắt trong các giao dịch gần đây</h3>
+        <p>
+          Ở 390 px, dòng phụ của Tiền nước cần 236 px nhưng chỉ có 210 px nên
+          hiện 11/1… Dữ liệu ví, mục đích và ngày được nối vào một dòng
+          ellipsis.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Giữ ngày ở vùng riêng hoặc nhóm theo ngày.
+          Cho phép rút gọn tên ví dài. Luôn nhìn thấy số tiền và ngày.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/styles/features/minimal.css#L415"
+          >minimal.css · dòng 415 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390w-minimal">
+            <img
+              loading="lazy"
+              alt="Minh chứng 17.1"
+              src="images/390w-minimal.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P3" data-group="Pumi">
+        <div class="row"><b class="P3">P3</b><small>#18　/　Pumi</small></div>
+        <h3>Không rõ 0/15 đang đếm gì và “streak” nghĩa là gì</h3>
+        <p>
+          Đầu trang có 0/15 tách khỏi dòng “Chưa có streak”. Chữ “lượt hôm nay”
+          chỉ dành cho trình đọc màn hình. Ở 320 px dòng Streak 2 ngày phải
+          xuống hàng.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Hiện “Đã dùng 0/15 lượt hôm nay” và “Ghi sổ
+          2 ngày liên tiếp”. Để phần chuỗi ngày xuống hàng riêng khi cần.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/pumi/PumiPage.tsx#L93"
+          >PumiPage.tsx · dòng 93 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390-pumi">
+            <img
+              loading="lazy"
+              alt="Minh chứng 18.1"
+              src="images/390-pumi.jpg"
+            /><small>Ảnh 1</small></button
+          ><button class="thumb" data-img="320r-pumi">
+            <img
+              loading="lazy"
+              alt="Minh chứng 18.2"
+              src="images/320r-pumi.jpg"
+            /><small>Ảnh 2</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P3" data-group="Báo cáo">
+        <div class="row">
+          <b class="P3">P3</b><small>#19　/　Báo cáo</small>
+        </div>
+        <h3>Kỳ trống vẫn phải cuộn qua hai biểu đồ rỗng</h3>
+        <p>
+          Không có thu chi trong kỳ nhưng vẫn có biểu đồ dòng tiền, thẻ xem giao
+          dịch 0 đồng và khung cơ cấu chi rỗng. Nội dung cao 1.555 px trên màn
+          hình cao 844 px.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Giữ số tổng và lựa chọn đổi kỳ. Thu gọn biểu
+          đồ không có dữ liệu và đưa so sánh kỳ lên gần hơn. Vẫn cho phép chọn
+          kỳ có giao dịch.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/reports/ReportsPage.tsx"
+          >ReportsPage.tsx ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="390da-reports">
+            <img
+              loading="lazy"
+              alt="Minh chứng 19.1"
+              src="images/390da-reports.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P3" data-group="Giao dịch">
+        <div class="row">
+          <b class="P3">P3</b><small>#20　/　Giao dịch</small>
+        </div>
+        <h3>Bộ lọc chiếm nhiều hàng trước khi thấy giao dịch đầu tiên</h3>
+        <p>
+          Ở 320 × 640, nút Lọc rơi xuống hàng riêng dưới Tất cả, Chi, Thu. Giao
+          dịch đầu bắt đầu gần y=540. Đây là chi phí bố cục, không phải lỗi mất
+          dữ liệu.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Gộp lọc vào hàng tìm kiếm hoặc dùng nút biểu
+          tượng có nhãn truy cập. Ưu tiên hiển thị đầy đủ giao dịch đầu trước
+          thanh điều hướng dưới.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/features/wallets/TransactionHistory.tsx"
+          >TransactionHistory.tsx ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320r-wallets-transactions">
+            <img
+              loading="lazy"
+              alt="Minh chứng 20.1"
+              src="images/320r-wallets-transactions.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P3" data-group="Lab">
+        <div class="row"><b class="P3">P3</b><small>#21　/　Lab</small></div>
+        <h3>Bố cục ba cột ép mẫu JSON ở tablet</h3>
+        <p>
+          Ở 768 px, danh mục, tài liệu và ví dụ chiếm ba cột. Các UUID bị tách
+          nhiều hàng và tên thao tác bị ngắt. Không có tràn toàn trang nên kiểm
+          tra scrollWidth đơn thuần không phát hiện.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Cho thu gọn danh mục khi đọc ví dụ hoặc
+          chuyển Request và Response thành các tab ở bề rộng này. Giữ tùy chọn
+          kéo vùng chia khi đủ chỗ.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/lab/LabApiView.tsx"
+          >LabApiView.tsx ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="768lab-api">
+            <img
+              loading="lazy"
+              alt="Minh chứng 21.1"
+              src="images/768lab-api.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+      <article data-rank="P3" data-group="Đăng nhập">
+        <div class="row">
+          <b class="P3">P3</b><small>#22　/　Đăng nhập</small>
+        </div>
+        <h3>Khẩu hiệu đẩy liên kết trợ giúp ra ngoài màn hình thấp</h3>
+        <p>
+          Ở 320 × 640, trang đăng nhập cao 795 px. Khẩu hiệu xuống bốn dòng,
+          phần tạo tài khoản và quên mật khẩu nằm ngoài khung đầu. Khi có lỗi,
+          trang cao 855 px.
+        </p>
+        <p class="fix">
+          <strong>Đề xuất</strong>　Thu gọn minh họa theo chiều cao, để liên kết
+          quên mật khẩu cạnh trường mật khẩu. Kiểm tra ở chiều cao thấp và cỡ
+          chữ lớn.
+        </p>
+        <a
+          target="_blank"
+          rel="noopener"
+          href="https://github.com/KimHuu2486/Pumo/blob/3590160/apps/web/src/styles/legacy/01-foundation.css#L1099"
+          >01-foundation.css · dòng 1099 ↗</a
+        >
+        <div class="photos">
+          <button class="thumb" data-img="320w-login">
+            <img
+              loading="lazy"
+              alt="Minh chứng 22.1"
+              src="images/320w-login.jpg"
+            /><small>Ảnh 1</small>
+          </button>
+        </div>
+      </article>
+    </div>
+    <footer>
+      Ảnh có thể mở lớn. Liên kết mã nguồn trỏ đến phiên bản đã kiểm tra trên
+      GitHub.　<a href="#">Về đầu trang ↑</a>
+    </footer>
+  </main>
+  <dialog>
+    <div class="row">
+      <a target="_blank">Mở ảnh gốc</a
+      ><button style="margin-left: auto">Đóng ×</button>
+    </div>
+    <img alt="Ảnh minh chứng" />
+  </dialog>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      many = (s) => Array.from(document.querySelectorAll(s)),
+      txt = (s, t) => ($(s).textContent = t);
+    const old = [
+      $('.old').src,
+      'images/390w-new-goal.jpg',
+      'images/390-login.jpg',
+    ];
+    let rank = 0;
+    function tabs(s, fn) {
+      let a = many(s + ' button');
+      a.forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            a.forEach((e) => e.setAttribute('aria-pressed', e === b));
+            fn(i);
+          }),
+      );
+    }
+    tabs('#tabs', (i) => {
+      many('section').forEach((e, k) => (e.hidden = k !== i));
+      $('.old').src = old[i];
+    });
+    function scope() {
+      txt(
+        '#scope',
+        $('#all').checked
+          ? 'Bạn sẽ đăng xuất trên tất cả thiết bị, kể cả thiết bị này. Dữ liệu tài chính vẫn được giữ.'
+          : 'Bạn sẽ đăng xuất trên thiết bị này. Dữ liệu tài chính vẫn được giữ.',
+      );
+    }
+    $('#all').onchange = scope;
+    let colors = [
+        '#b63768',
+        '#b65517',
+        '#2768b5',
+        '#966f00',
+        '#6549ad',
+        '#087550',
+      ],
+      names = ['Hồng', 'Cam', 'Xanh dương', 'Vàng', 'Tím', 'Xanh lá'];
+    function tone(v) {
+      $('.ico').style.color = v;
+      $('.ico').style.background = v + '19';
+      many('.swatches button').forEach((b, i) =>
+        b.setAttribute('aria-pressed', colors[i] === v),
+      );
+    }
+    colors.forEach((v, i) => {
+      let b = document.createElement('button');
+      b.innerHTML = '<i style="background:' + v + '"></i>';
+      b.setAttribute('aria-label', names[i]);
+      b.onclick = () => tone(v);
+      $('.swatches').append(b);
+    });
+    $('.swatches').insertAdjacentHTML(
+      'beforeend',
+      '<label><i style="border:1px dashed #716454;color:#453b31">+</i><input type="color" aria-label="Màu tùy chỉnh"></label>',
+    );
+    $('.swatches input').oninput = (e) => tone(e.target.value);
+    tone(colors[5]);
+    $('#symbol').onchange = (e) => txt('.ico', e.target.value);
+    $('#goal').oninput = () => txt('#nameErr', '');
+    $('#money').oninput = (e) => {
+      txt('#amountErr', '');
+      let v = e.target.value.replace(/\D/g, '');
+      e.target.value = v ? BigInt(v).toLocaleString('vi-VN') : '';
+    };
+    many('section').forEach((s, k) => {
+      s.querySelectorAll('.foot button,.close,.login button').forEach(
+        (b) =>
+          (b.onclick = () => {
+            let o = s.querySelector('output');
+            o.textContent = '';
+            if (k === 2) {
+              o.textContent =
+                'Đây là mẫu bố cục. Đăng nhập thật chưa được kết nối.';
+              return;
+            }
+            if (!b.classList.contains('ok')) {
+              $('#all').checked = false;
+              scope();
+              $('#money').value = $('#goal').value = '';
+              txt('#nameErr', '');
+              txt('#amountErr', '');
+              tone(colors[5]);
+              $('#symbol').selectedIndex = 0;
+              txt('.ico', '◎');
+              o.textContent = 'Đã đặt lại mẫu.';
+              return;
+            }
+            if (k === 0) {
+              o.textContent = $('#all').checked
+                ? 'Mô phỏng đăng xuất mọi thiết bị.'
+                : 'Mô phỏng đăng xuất phiên hiện tại.';
+              return;
+            }
+            let n = $('#goal').value.trim(),
+              m = $('#money').value;
+            txt('#nameErr', n ? '' : 'Nhập tên mục tiêu.');
+            txt(
+              '#amountErr',
+              m && m !== '0' ? '' : 'Nhập số tiền lớn hơn 0 ₫.',
+            );
+            if (!n || !m || m === '0') {
+              (!n ? $('#goal') : $('#money')).focus();
+              return;
+            }
+            o.textContent = 'Bản xem trước · ' + n + ' · ' + m + ' ₫';
+          }),
+      );
+    });
+    function clean(v) {
+      return v
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replaceAll('đ', 'd');
+    }
+    function filter() {
+      let n = 0;
+      many('article').forEach((a) => {
+        a.hidden = !!(
+          (rank && a.dataset.rank !== 'P' + rank) ||
+          ($('#group').value && a.dataset.group !== $('#group').value) ||
+          !clean(a.innerText || a.textContent).includes(clean($('#find').value))
+        );
+        if (!a.hidden) n++;
+      });
+      txt('#total', n + ' / 22 phát hiện');
+    }
+    tabs('#filters', (i) => {
+      rank = i;
+      filter();
+    });
+    $('#group').onchange = $('#find').oninput = filter;
+    filter();
+    const d = $('dialog');
+    many('.thumb').forEach(
+      (b) =>
+        (b.onclick = () => {
+          let src = b.querySelector('img').src;
+          $('dialog img').src = src;
+          $('dialog a').href = src;
+          d.showModal();
+        }),
+    );
+    $('dialog button').onclick = () => d.close();
+  </script>
+</html>
