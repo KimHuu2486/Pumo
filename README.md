@@ -11,6 +11,7 @@
     <a href="https://about.pumo.uk">Landing Page</a> ·
     <a href="https://pumo.uk">Ứng dụng</a> ·
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
+    <a href="https://lab.pumo.uk">Pumo Lab</a> ·
     <a href="https://staging.pumo.uk">Staging</a> ·
     <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
     <a href="AGENTS.md">AGENTS.md</a>
@@ -50,7 +51,7 @@ flowchart LR
   B --> U
 ```
 
-[Thử API trong Pumo Lab](docs/guides/lab.md) · [Tra cứu tài liệu](docs/README.md) · [Kiểm tra hợp đồng HTTP](docs/guides/api-contract-guide.md)
+[Mở Pumo Lab](https://lab.pumo.uk) ([hướng dẫn](docs/guides/lab.md)) · [Tra cứu tài liệu](docs/README.md) · [Kiểm tra hợp đồng HTTP](docs/guides/api-contract-guide.md)
 
 ## 2. Kiến trúc hệ thống
 
@@ -270,7 +271,7 @@ Pumo/
 | ----------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`ci.yml`**            | Push / PR vào `main` (bỏ qua tài liệu thuần)         | Chạy song song 2-shard Playwright Sandbox + 2-shard API trong MCR container (tag theo `package.json`), Docker GHA cache `mode=max`, xuất bảng `$GITHUB_STEP_SUMMARY`. |
 | **Staging**             | Sau khi `ci.yml` pass trên `main`                    | Build Web Staging song song với Deploy API Render; đẩy Cloudflare Pages sau khi `/health/ready` xanh.                                                                 |
-| **Lab**                 | Push vào `main` đúng bộ lọc hoặc `workflow_dispatch` | Build `VITE_LAB_MODE=true` và triển khai Cloudflare Pages theo [deploy-lab.yml](.github/workflows/deploy-lab.yml).                                                    |
+| **Lab**                 | Push vào `main` đúng bộ lọc hoặc `workflow_dispatch` | Build `VITE_LAB_MODE=true` và triển khai Cloudflare Pages lên `lab.pumo.uk` theo [deploy-lab.yml](.github/workflows/deploy-lab.yml).                                  |
 | **Landing**             | Push vào `main` chạm `apps/landing/**`               | Tự động deploy trang tĩnh lên `about.pumo.uk` qua wrangler.                                                                                                           |
 | **Production**          | Tag `v*` hoặc `workflow_dispatch`                    | Truyền tường minh `full_e2e: true` chạy ma trận desktop + mobile đầy đủ rồi triển khai Azure. Chế độ thủ công `web-only` bỏ qua API.                                  |
 | **`build-reports.yml`** | Thủ công (`workflow_dispatch`)                       | Xuất bản xem trước báo cáo học phần qua Pandoc.                                                                                                                       |
@@ -279,13 +280,14 @@ Pumo/
 
 ### 7.1. Live Environments
 
-| Môi trường     | Địa chỉ                                      | Mục đích                                |
-| -------------- | -------------------------------------------- | --------------------------------------- |
-| **Landing**    | [`about.pumo.uk`](https://about.pumo.uk)     | Giới thiệu sản phẩm cho người dùng      |
-| **Production** | [`pumo.uk`](https://pumo.uk)                 | Ứng dụng Pumo chính thức                |
-| **Mod Portal** | [`mod.pumo.uk`](https://mod.pumo.uk)         | Cổng quản trị và kiểm duyệt             |
-| **Staging**    | [`staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ của team Dev |
-| **API**        | `https://api.pumo.uk`                        | Backend API (kèm Pumi Agent nội bộ)     |
+| Môi trường     | Địa chỉ                                      | Mục đích                                    |
+| -------------- | -------------------------------------------- | ------------------------------------------- |
+| **Landing**    | [`about.pumo.uk`](https://about.pumo.uk)     | Giới thiệu sản phẩm cho người dùng          |
+| **Production** | [`pumo.uk`](https://pumo.uk)                 | Ứng dụng Pumo chính thức                    |
+| **Mod Portal** | [`mod.pumo.uk`](https://mod.pumo.uk)         | Cổng quản trị và kiểm duyệt                 |
+| **Pumo Lab**   | [`lab.pumo.uk`](https://lab.pumo.uk)         | Sandbox tương tác 117 API & sơ đồ kiến trúc |
+| **Staging**    | [`staging.pumo.uk`](https://staging.pumo.uk) | Môi trường kiểm thử nội bộ của team Dev     |
+| **API**        | `https://api.pumo.uk`                        | Backend API (kèm Pumi Agent nội bộ)         |
 
 ### 7.2. Yêu cầu & khởi chạy local
 
