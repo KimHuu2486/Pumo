@@ -162,164 +162,202 @@ function installMockEnvironment(initial: {
   };
 }
 
-describe('ui-preferences', /** Verifies theme and reduced-motion behavior. @returns No value. */ () => {
-  beforeEach(
-    /** Clears module listeners before each test. @returns No value. */ () => {
-      resetUiPreferencesForTests();
-    },
-  );
-
-  afterEach(
-    /** Restores global runtime objects after each test. @returns No value. */ () => {
-      resetUiPreferencesForTests();
-      Object.defineProperty(globalThis, 'window', {
-        writable: true,
-        configurable: true,
-        value: originalWindow,
-      });
-      Object.defineProperty(globalThis, 'document', {
-        writable: true,
-        configurable: true,
-        value: originalDocument,
-      });
-    },
-  );
-
-  it('defaults to system theme and follows live OS color-scheme changes', /** Confirms system mode tracks OS changes. @returns No value. */ () => {
-    const env = installMockEnvironment({ dark: false, reducedMotion: false });
-    const snapshot = initializeUiPreferences();
-
-    expect(snapshot.theme).toBe('system');
-    expect(snapshot.resolvedTheme).toBe('light');
-    expect(env.dataset.theme).toBe('light');
-    expect(env.getThemeColor()).toBe(LIGHT_THEME_COLOR);
-
-    env.setMatches('(prefers-color-scheme: dark)', true);
-    expect(env.dataset.theme).toBe('dark');
-    expect(env.style.colorScheme).toBe('dark');
-    expect(env.getThemeColor()).toBe(DARK_THEME_COLOR);
-    expect(DARK_THEME_COLOR).toBe('#0d1210');
-
-    env.setMatches('(prefers-color-scheme: dark)', false);
-    expect(env.dataset.theme).toBe('light');
-    expect(env.getThemeColor()).toBe(LIGHT_THEME_COLOR);
-  });
-
-  it('persists explicit light or dark selection across reload and ignores OS changes', /** Confirms persisted override stays fixed. @returns No value. */ () => {
-    const env = installMockEnvironment({ dark: false, reducedMotion: false });
-    initializeUiPreferences();
-
-    setThemePreference('dark');
-    expect(env.dataset.theme).toBe('dark');
-    expect(env.storage.get(UI_PREFERENCES_STORAGE_KEY)).toContain(
-      '"theme":"dark"',
+describe(
+  'ui-preferences',
+  /** Verifies theme and reduced-motion behavior. @returns No value. */ () => {
+    beforeEach(
+      /** Clears module listeners before each test. @returns No value. */ () => {
+        resetUiPreferencesForTests();
+      },
     );
 
-    env.setMatches('(prefers-color-scheme: dark)', false);
-    expect(env.dataset.theme).toBe('dark');
-
-    resetUiPreferencesForTests();
-    const restored = initializeUiPreferences();
-    expect(restored.theme).toBe('dark');
-    expect(restored.resolvedTheme).toBe('dark');
-    expect(env.dataset.theme).toBe('dark');
-  });
-
-  it('restores Warm Paper and keeps native controls light', /** Check explicit warm preference across OS changes. @returns Nothing. */ () => {
-    const env = installMockEnvironment({ dark: true });
-    initializeUiPreferences();
-    setThemePreference('warm');
-    resetUiPreferencesForTests();
-    expect(initializeUiPreferences().resolvedTheme).toBe('warm');
-    env.setMatches('(prefers-color-scheme: dark)', false);
-    expect(env.dataset.theme).toBe('warm');
-    expect(env.style.colorScheme).toBe('light');
-    expect(env.getThemeColor()).toBe(WARM_THEME_COLOR);
-    expect(WARM_THEME_COLOR).toBe('#f7f4ed');
-  });
-
-  it('applies reduced motion from either the in-app toggle or OS preference to smooth scroll behavior', /** Verifies reduced-motion scroll gating. @returns No value. */ () => {
-    const env = installMockEnvironment({ dark: false, reducedMotion: false });
-    initializeUiPreferences();
-
-    expect(isReducedMotionActive()).toBe(false);
-    expect(preferredScrollBehavior()).toBe('smooth');
-
-    setReducedMotionPreference(true);
-    expect(env.dataset.reducedMotion).toBe('true');
-    expect(isReducedMotionActive()).toBe(true);
-    expect(preferredScrollBehavior()).toBe('auto');
-
-    setReducedMotionPreference(false);
-    expect(env.dataset.reducedMotion).toBe('false');
-    expect(preferredScrollBehavior()).toBe('smooth');
-
-    env.setMatches('(prefers-reduced-motion: reduce)', true);
-    expect(isReducedMotionActive()).toBe(true);
-    expect(preferredScrollBehavior()).toBe('auto');
-  });
-
-  it('persists uiMode across reload and falls back to full for invalid values', /** Confirms uiMode persistence and safe parsing. @returns No value. */ () => {
-    const env = installMockEnvironment({ dark: false, reducedMotion: false });
-    const initial = initializeUiPreferences();
-    expect(initial.uiMode).toBe('full');
-    expect(env.dataset.uiMode).toBe('full');
-
-    setUiModePreference('minimal');
-    expect(env.dataset.uiMode).toBe('minimal');
-    expect(env.storage.get(UI_PREFERENCES_STORAGE_KEY)).toContain(
-      '"uiMode":"minimal"',
+    afterEach(
+      /** Restores global runtime objects after each test. @returns No value. */ () => {
+        resetUiPreferencesForTests();
+        Object.defineProperty(globalThis, 'window', {
+          writable: true,
+          configurable: true,
+          value: originalWindow,
+        });
+        Object.defineProperty(globalThis, 'document', {
+          writable: true,
+          configurable: true,
+          value: originalDocument,
+        });
+      },
     );
 
-    resetUiPreferencesForTests();
-    const restored = initializeUiPreferences();
-    expect(restored.uiMode).toBe('minimal');
-    expect(env.dataset.uiMode).toBe('minimal');
+    it(
+      'defaults to system theme and follows live OS color-scheme changes',
+      /** Confirms system mode tracks OS changes. @returns No value. */ () => {
+        const env = installMockEnvironment({
+          dark: false,
+          reducedMotion: false,
+        });
+        const snapshot = initializeUiPreferences();
 
-    expect(
-      parseUiPreferences(JSON.stringify({ uiMode: 'compact' })).uiMode,
-    ).toBe('full');
-  });
+        expect(snapshot.theme).toBe('system');
+        expect(snapshot.resolvedTheme).toBe('light');
+        expect(env.dataset.theme).toBe('light');
+        expect(env.getThemeColor()).toBe(LIGHT_THEME_COLOR);
 
-  it('falls back to safe defaults on corrupted localStorage values', /** Verifies parser resilience. @returns No value. */ () => {
-    expect(parseUiPreferences('{not-json')).toEqual({
-      theme: 'system',
-      reducedMotion: false,
-      uiMode: 'full',
-      pumiLauncher: { visible: true, side: 'right', y: 1 },
-    });
-    expect(
-      parseUiPreferences(JSON.stringify({ theme: 'neon', reducedMotion: 1 })),
-    ).toEqual({
-      theme: 'system',
-      reducedMotion: false,
-      uiMode: 'full',
-      pumiLauncher: { visible: true, side: 'right', y: 1 },
-    });
-  });
+        env.setMatches('(prefers-color-scheme: dark)', true);
+        expect(env.dataset.theme).toBe('dark');
+        expect(env.style.colorScheme).toBe('dark');
+        expect(env.getThemeColor()).toBe(DARK_THEME_COLOR);
+        expect(DARK_THEME_COLOR).toBe('#0d1210');
 
-  it('migrates legacy preferences and clamps invalid pumiLauncher coordinates', /** Verifies default launcher values on legacy payloads and clamping of out-of-range fields. @returns No value. */ () => {
-    expect(
-      parseUiPreferences('{"theme":"dark","reducedMotion":false}'),
-    ).toEqual({
-      theme: 'dark',
-      reducedMotion: false,
-      uiMode: 'full',
-      pumiLauncher: { visible: true, side: 'right', y: 1 },
-    });
-    expect(
-      parseUiPreferences(
-        JSON.stringify({
+        env.setMatches('(prefers-color-scheme: dark)', false);
+        expect(env.dataset.theme).toBe('light');
+        expect(env.getThemeColor()).toBe(LIGHT_THEME_COLOR);
+      },
+    );
+
+    it(
+      'persists explicit light or dark selection across reload and ignores OS changes',
+      /** Confirms persisted override stays fixed. @returns No value. */ () => {
+        const env = installMockEnvironment({
+          dark: false,
+          reducedMotion: false,
+        });
+        initializeUiPreferences();
+
+        setThemePreference('dark');
+        expect(env.dataset.theme).toBe('dark');
+        expect(env.storage.get(UI_PREFERENCES_STORAGE_KEY)).toContain(
+          '"theme":"dark"',
+        );
+
+        env.setMatches('(prefers-color-scheme: dark)', false);
+        expect(env.dataset.theme).toBe('dark');
+
+        resetUiPreferencesForTests();
+        const restored = initializeUiPreferences();
+        expect(restored.theme).toBe('dark');
+        expect(restored.resolvedTheme).toBe('dark');
+        expect(env.dataset.theme).toBe('dark');
+      },
+    );
+
+    it(
+      'restores Warm Paper and keeps native controls light',
+      /** Check explicit warm preference across OS changes. @returns Nothing. */ () => {
+        const env = installMockEnvironment({ dark: true });
+        initializeUiPreferences();
+        setThemePreference('warm');
+        resetUiPreferencesForTests();
+        expect(initializeUiPreferences().resolvedTheme).toBe('warm');
+        env.setMatches('(prefers-color-scheme: dark)', false);
+        expect(env.dataset.theme).toBe('warm');
+        expect(env.style.colorScheme).toBe('light');
+        expect(env.getThemeColor()).toBe(WARM_THEME_COLOR);
+        expect(WARM_THEME_COLOR).toBe('#f7f4ed');
+      },
+    );
+
+    it(
+      'applies reduced motion from either the in-app toggle or OS preference to smooth scroll behavior',
+      /** Verifies reduced-motion scroll gating. @returns No value. */ () => {
+        const env = installMockEnvironment({
+          dark: false,
+          reducedMotion: false,
+        });
+        initializeUiPreferences();
+
+        expect(isReducedMotionActive()).toBe(false);
+        expect(preferredScrollBehavior()).toBe('smooth');
+
+        setReducedMotionPreference(true);
+        expect(env.dataset.reducedMotion).toBe('true');
+        expect(isReducedMotionActive()).toBe(true);
+        expect(preferredScrollBehavior()).toBe('auto');
+
+        setReducedMotionPreference(false);
+        expect(env.dataset.reducedMotion).toBe('false');
+        expect(preferredScrollBehavior()).toBe('smooth');
+
+        env.setMatches('(prefers-reduced-motion: reduce)', true);
+        expect(isReducedMotionActive()).toBe(true);
+        expect(preferredScrollBehavior()).toBe('auto');
+      },
+    );
+
+    it(
+      'persists uiMode across reload and falls back to full for invalid values',
+      /** Confirms uiMode persistence and safe parsing. @returns No value. */ () => {
+        const env = installMockEnvironment({
+          dark: false,
+          reducedMotion: false,
+        });
+        const initial = initializeUiPreferences();
+        expect(initial.uiMode).toBe('full');
+        expect(env.dataset.uiMode).toBe('full');
+
+        setUiModePreference('minimal');
+        expect(env.dataset.uiMode).toBe('minimal');
+        expect(env.storage.get(UI_PREFERENCES_STORAGE_KEY)).toContain(
+          '"uiMode":"minimal"',
+        );
+
+        resetUiPreferencesForTests();
+        const restored = initializeUiPreferences();
+        expect(restored.uiMode).toBe('minimal');
+        expect(env.dataset.uiMode).toBe('minimal');
+
+        expect(
+          parseUiPreferences(JSON.stringify({ uiMode: 'compact' })).uiMode,
+        ).toBe('full');
+      },
+    );
+
+    it(
+      'falls back to safe defaults on corrupted localStorage values',
+      /** Verifies parser resilience. @returns No value. */ () => {
+        expect(parseUiPreferences('{not-json')).toEqual({
+          theme: 'system',
+          reducedMotion: false,
+          uiMode: 'full',
+          pumiLauncher: { visible: true, side: 'right', y: 1 },
+        });
+        expect(
+          parseUiPreferences(
+            JSON.stringify({ theme: 'neon', reducedMotion: 1 }),
+          ),
+        ).toEqual({
+          theme: 'system',
+          reducedMotion: false,
+          uiMode: 'full',
+          pumiLauncher: { visible: true, side: 'right', y: 1 },
+        });
+      },
+    );
+
+    it(
+      'migrates legacy preferences and clamps invalid pumiLauncher coordinates',
+      /** Verifies default launcher values on legacy payloads and clamping of out-of-range fields. @returns No value. */ () => {
+        expect(
+          parseUiPreferences('{"theme":"dark","reducedMotion":false}'),
+        ).toEqual({
+          theme: 'dark',
+          reducedMotion: false,
+          uiMode: 'full',
+          pumiLauncher: { visible: true, side: 'right', y: 1 },
+        });
+        expect(
+          parseUiPreferences(
+            JSON.stringify({
+              theme: 'light',
+              reducedMotion: false,
+              pumiLauncher: { visible: true, side: 'top', y: 5 },
+            }),
+          ),
+        ).toEqual({
           theme: 'light',
           reducedMotion: false,
-          pumiLauncher: { visible: true, side: 'top', y: 5 },
-        }),
-      ),
-    ).toEqual({
-      theme: 'light',
-      reducedMotion: false,
-      uiMode: 'full',
-      pumiLauncher: { visible: true, side: 'right', y: 1 },
-    });
-  });
-});
+          uiMode: 'full',
+          pumiLauncher: { visible: true, side: 'right', y: 1 },
+        });
+      },
+    );
+  },
+);

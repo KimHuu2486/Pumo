@@ -60,28 +60,34 @@ const PAIRS: ReadonlyArray<[string, string]> = [
   ['--ink-2', '--surface-2'],
 ];
 
-describe('design token contrast', /** Groups WCAG contrast checks per theme. @returns Nothing. */ () => {
-  const light = readTheme(':root');
-  const warm = new Map([...light, ...readTheme("html[data-theme='warm']")]);
-  const dark = new Map([...light, ...readTheme("html[data-theme='dark']")]);
+describe(
+  'design token contrast',
+  /** Groups WCAG contrast checks per theme. @returns Nothing. */ () => {
+    const light = readTheme(':root');
+    const warm = new Map([...light, ...readTheme("html[data-theme='warm']")]);
+    const dark = new Map([...light, ...readTheme("html[data-theme='dark']")]);
 
-  for (const [theme, tokens] of [
-    ['light', light],
-    ['warm', warm],
-    ['dark', dark],
-  ] as const) {
-    for (const [color, background] of PAIRS) {
-      // Warm Paper reserves ink-3 for surface and uses a darker muted token elsewhere.
-      const foreground =
-        theme === 'warm' && color === '--ink-3' && background !== '--surface'
-          ? '--muted'
-          : color;
-      test(`${theme}: ${foreground} on ${background} reaches 4.5:1`, /** Checks one token pair against the AA text threshold. @returns Nothing. */ () => {
-        const front = tokens.get(foreground)!;
-        expect(contrast(front, tokens.get(background)!)).toBeGreaterThanOrEqual(
-          4.5,
+    for (const [theme, tokens] of [
+      ['light', light],
+      ['warm', warm],
+      ['dark', dark],
+    ] as const) {
+      for (const [color, background] of PAIRS) {
+        // Warm Paper reserves ink-3 for surface and uses a darker muted token elsewhere.
+        const foreground =
+          theme === 'warm' && color === '--ink-3' && background !== '--surface'
+            ? '--muted'
+            : color;
+        test(
+          `${theme}: ${foreground} on ${background} reaches 4.5:1`,
+          /** Checks one token pair against the AA text threshold. @returns Nothing. */ () => {
+            const front = tokens.get(foreground)!;
+            expect(
+              contrast(front, tokens.get(background)!),
+            ).toBeGreaterThanOrEqual(4.5);
+          },
         );
-      });
+      }
     }
-  }
-});
+  },
+);

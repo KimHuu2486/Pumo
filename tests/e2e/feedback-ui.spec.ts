@@ -54,58 +54,63 @@ test(
 );
 
 for (const scope of ['current', 'all'] as const) {
-  test(`Account and avatar share logout controls and ${scope} preserves money`, /** Open both entry points and verify scope reaches the existing session command. @param context Isolated browser page. @returns Preserved ledger and expected session revocation. */ async ({
-    page,
-  }) => {
-    await login(page, '/account');
-    const before = await serializedLedger(page);
-    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('radio')).toHaveCount(0);
-    await expect(
-      dialog.getByRole('button', { name: 'Phiên hiện tại', exact: true }),
-    ).toBeVisible();
-    await expect(
-      dialog.getByRole('button', { name: 'Mọi phiên cục bộ', exact: true }),
-    ).toBeVisible();
-    const accountCopy = await dialog.innerText();
-    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
-    await page.locator('.account-button').click();
-    await page
-      .locator('.account-popover')
-      .getByRole('button', { name: 'Đăng xuất', exact: true })
-      .click();
-    await expect(dialog).toHaveText(accountCopy, { useInnerText: true });
-    await dialog
-      .getByRole('button', {
-        name: scope === 'all' ? 'Mọi phiên cục bộ' : 'Phiên hiện tại',
-        exact: true,
-      })
-      .click();
-    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
-    expect(await serializedLedger(page)).toBe(before);
-    const identity = await page.evaluate(
-      /** Read account metadata after logout without touching finance. @returns Session generation and remaining sessions. */ () => {
-        const identities = JSON.parse(
-          localStorage.getItem('pumo.prototype.state.v2')!,
-        ).identities;
-        return {
-          generation: identities.accounts.find(
-            /** Select demo identity. @param account Identity row. @returns Match. */ (account: {
-              id: string;
-            }) => account.id === 'demo-kim-huu',
-          ).sessionGeneration,
-          sessions: identities.sessions.filter(
-            /** Select demo sessions. @param session Session row. @returns Match. */ (session: {
-              accountId: string;
-            }) => session.accountId === 'demo-kim-huu',
-          ).length,
-        };
-      },
-    );
-    expect(identity.sessions).toBe(0);
-    expect(identity.generation).toBe(scope === 'all' ? 1 : 0);
-  });
+  test(
+    `Account and avatar share logout controls and ${scope} preserves money`,
+    /** Open both entry points and verify scope reaches the existing session command. @param context Isolated browser page. @returns Preserved ledger and expected session revocation. */ async ({
+      page,
+    }) => {
+      await login(page, '/account');
+      const before = await serializedLedger(page);
+      await page
+        .getByRole('button', { name: 'Đăng xuất', exact: true })
+        .click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('radio')).toHaveCount(0);
+      await expect(
+        dialog.getByRole('button', { name: 'Phiên hiện tại', exact: true }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole('button', { name: 'Mọi phiên cục bộ', exact: true }),
+      ).toBeVisible();
+      const accountCopy = await dialog.innerText();
+      await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+      await page.locator('.account-button').click();
+      await page
+        .locator('.account-popover')
+        .getByRole('button', { name: 'Đăng xuất', exact: true })
+        .click();
+      await expect(dialog).toHaveText(accountCopy, { useInnerText: true });
+      await dialog
+        .getByRole('button', {
+          name: scope === 'all' ? 'Mọi phiên cục bộ' : 'Phiên hiện tại',
+          exact: true,
+        })
+        .click();
+      await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+      expect(await serializedLedger(page)).toBe(before);
+      const identity = await page.evaluate(
+        /** Read account metadata after logout without touching finance. @returns Session generation and remaining sessions. */ () => {
+          const identities = JSON.parse(
+            localStorage.getItem('pumo.prototype.state.v2')!,
+          ).identities;
+          return {
+            generation: identities.accounts.find(
+              /** Select demo identity. @param account Identity row. @returns Match. */ (account: {
+                id: string;
+              }) => account.id === 'demo-kim-huu',
+            ).sessionGeneration,
+            sessions: identities.sessions.filter(
+              /** Select demo sessions. @param session Session row. @returns Match. */ (session: {
+                accountId: string;
+              }) => session.accountId === 'demo-kim-huu',
+            ).length,
+          };
+        },
+      );
+      expect(identity.sessions).toBe(0);
+      expect(identity.generation).toBe(scope === 'all' ? 1 : 0);
+    },
+  );
 }
 
 /** Pausing retains a visible status across reload and resuming restores the active appearance without changing money. @param context Isolated browser page. @returns Confirmed purpose lifecycle. */
@@ -194,68 +199,71 @@ test(
 );
 
 for (const walletName of ['Tiền mặt', 'Ăn uống']) {
-  test(`customization preview matches the saved ${walletName} surface and cancel preserves it`, /** Verify live color/icon preview, cancellation and the confirmed appearance on the same wallet. @param context Isolated browser fixture. @returns Matched preview and saved surface, with no monetary change. */ async ({
-    page,
-  }) => {
-    const isSource = walletName === 'Tiền mặt';
-    await login(page, isSource ? '/wallets/sources' : '/wallets/purposes');
-    const before = await serializedLedger(page);
-    const wallet = page.locator('.phase2-grid > article').filter({
-      has: page.getByRole('heading', { name: walletName, exact: true }),
-    });
-    await wallet
-      .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-      .click();
-    const preview = page.getByRole('article', {
-      name: `Xem trước ví ${walletName}`,
-      exact: true,
-    });
-    await expect(preview).toBeVisible();
-    const initial = await preview.evaluate(appearance);
-    await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
-    await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
-    const changed = await preview.evaluate(appearance);
-    expect(changed.background).not.toBe(initial.background);
-    expect(changed.icon).not.toBe(initial.icon);
-    expect(await serializedLedger(page)).toBe(before);
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Hủy', exact: true })
-      .click();
-    expect(await serializedLedger(page)).toBe(before);
-    await wallet
-      .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-      .click();
-    expect(await preview.evaluate(appearance)).toEqual(initial);
-    await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
-    await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
-    await page
-      .getByRole('button', { name: 'Xem trước thay đổi', exact: true })
-      .click();
-    await confirmPreview(page);
-    await page.reload();
-    expect(await wallet.evaluate(appearance)).toEqual(changed);
-    const after = JSON.parse(await serializedLedger(page));
-    expect(after.transactions).toEqual(JSON.parse(before).transactions);
-    expect(after.allocations).toEqual(JSON.parse(before).allocations);
-    /** Read visible wallet styling and icon content to compare preview with the real card. @param element Wallet card. @returns Surface, text, border and icon appearance. */
-    function appearance(element: Element): {
-      background: string;
-      color: string;
-      border: string;
-      icon: string | null;
-    } {
-      const style = getComputedStyle(element);
-      const iconElement = element.querySelector('.wallet-icon-pill img.icon');
-      return {
-        background: style.backgroundColor,
-        color: style.color,
-        border: style.borderTopColor,
-        icon:
-          iconElement?.getAttribute('src') ??
-          element.querySelector('.wallet-icon-pill svg')?.innerHTML ??
-          null,
-      };
-    }
-  });
+  test(
+    `customization preview matches the saved ${walletName} surface and cancel preserves it`,
+    /** Verify live color/icon preview, cancellation and the confirmed appearance on the same wallet. @param context Isolated browser fixture. @returns Matched preview and saved surface, with no monetary change. */ async ({
+      page,
+    }) => {
+      const isSource = walletName === 'Tiền mặt';
+      await login(page, isSource ? '/wallets/sources' : '/wallets/purposes');
+      const before = await serializedLedger(page);
+      const wallet = page.locator('.phase2-grid > article').filter({
+        has: page.getByRole('heading', { name: walletName, exact: true }),
+      });
+      await wallet
+        .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+        .click();
+      const preview = page.getByRole('article', {
+        name: `Xem trước ví ${walletName}`,
+        exact: true,
+      });
+      await expect(preview).toBeVisible();
+      const initial = await preview.evaluate(appearance);
+      await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
+      await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
+      const changed = await preview.evaluate(appearance);
+      expect(changed.background).not.toBe(initial.background);
+      expect(changed.icon).not.toBe(initial.icon);
+      expect(await serializedLedger(page)).toBe(before);
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Hủy', exact: true })
+        .click();
+      expect(await serializedLedger(page)).toBe(before);
+      await wallet
+        .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
+        .click();
+      expect(await preview.evaluate(appearance)).toEqual(initial);
+      await page.getByLabel('Màu nhận diện', { exact: true }).fill('#c02030');
+      await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
+      await page
+        .getByRole('button', { name: 'Xem trước thay đổi', exact: true })
+        .click();
+      await confirmPreview(page);
+      await page.reload();
+      expect(await wallet.evaluate(appearance)).toEqual(changed);
+      const after = JSON.parse(await serializedLedger(page));
+      expect(after.transactions).toEqual(JSON.parse(before).transactions);
+      expect(after.allocations).toEqual(JSON.parse(before).allocations);
+      /** Read visible wallet styling and icon content to compare preview with the real card. @param element Wallet card. @returns Surface, text, border and icon appearance. */
+      function appearance(element: Element): {
+        background: string;
+        color: string;
+        border: string;
+        icon: string | null;
+      } {
+        const style = getComputedStyle(element);
+        const iconElement = element.querySelector('.wallet-icon-pill img.icon');
+        return {
+          background: style.backgroundColor,
+          color: style.color,
+          border: style.borderTopColor,
+          icon:
+            iconElement?.getAttribute('src') ??
+            element.querySelector('.wallet-icon-pill svg')?.innerHTML ??
+            null,
+        };
+      }
+    },
+  );
 }

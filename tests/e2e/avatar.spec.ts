@@ -61,65 +61,76 @@ async function chooseAndSave(page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-test('set avatar from menu', /** Saves a cropped PNG and shows it in the account trigger after reload. @param context Isolated page. @returns Completion. */ async ({
-  page,
-}) => {
-  await login(page);
-  await chooseAndSave(page);
-  const image = page.locator('.account-button img');
-  await expect(image).toHaveAttribute('src', /^data:image\//);
-  await page.reload();
-  await expect(image).toHaveAttribute('src', /^data:image\//);
-});
+test(
+  'set avatar from menu',
+  /** Saves a cropped PNG and shows it in the account trigger after reload. @param context Isolated page. @returns Completion. */ async ({
+    page,
+  }) => {
+    await login(page);
+    await chooseAndSave(page);
+    const image = page.locator('.account-button img');
+    await expect(image).toHaveAttribute('src', /^data:image\//);
+    await page.reload();
+    await expect(image).toHaveAttribute('src', /^data:image\//);
+  },
+);
 
-test('rejects non-image', /** Reports wrong types, forged images and oversized files without closing the dialog. @param context Isolated page. @returns Completion. */ async ({
-  page,
-}) => {
-  await login(page);
-  const dialog = await openFromMenu(page);
-  const input = dialog.getByTestId('avatar-file');
-  await input.setInputFiles({
-    name: 'notes.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from('hello'),
-  });
-  await expect(dialog.getByRole('alert')).toHaveText(
-    'Chọn ảnh JPG, PNG hoặc WebP.',
-  );
-  await input.setInputFiles({
-    name: 'forged.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from('this is not a png'),
-  });
-  await expect(dialog.getByRole('alert')).toHaveText(
-    'Chọn ảnh JPG, PNG hoặc WebP.',
-  );
-  await input.setInputFiles({
-    name: 'huge.png',
-    mimeType: 'image/png',
-    buffer: Buffer.alloc(10 * 1024 * 1024 + 1),
-  });
-  await expect(dialog.getByRole('alert')).toHaveText(
-    'Ảnh lớn hơn 10 MB. Chọn ảnh khác.',
-  );
-  await expect(
-    dialog.getByRole('button', { name: 'Lưu ảnh', exact: true }),
-  ).toBeDisabled();
-});
+test(
+  'rejects non-image',
+  /** Reports wrong types, forged images and oversized files without closing the dialog. @param context Isolated page. @returns Completion. */ async ({
+    page,
+  }) => {
+    await login(page);
+    const dialog = await openFromMenu(page);
+    const input = dialog.getByTestId('avatar-file');
+    await input.setInputFiles({
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hello'),
+    });
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'Chọn ảnh JPG, PNG hoặc WebP.',
+    );
+    await input.setInputFiles({
+      name: 'forged.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('this is not a png'),
+    });
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'Chọn ảnh JPG, PNG hoặc WebP.',
+    );
+    await input.setInputFiles({
+      name: 'huge.png',
+      mimeType: 'image/png',
+      buffer: Buffer.alloc(10 * 1024 * 1024 + 1),
+    });
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'Ảnh lớn hơn 10 MB. Chọn ảnh khác.',
+    );
+    await expect(
+      dialog.getByRole('button', { name: 'Lưu ảnh', exact: true }),
+    ).toBeDisabled();
+  },
+);
 
-test('remove avatar shows initials', /** Removes a saved photo from the account page and falls back to the name initial. @param context Isolated page. @returns Completion. */ async ({
-  page,
-}) => {
-  await login(page);
-  await chooseAndSave(page);
-  await page.goto('./#/account');
-  await page
-    .locator('.profile-card')
-    .getByRole('button', { name: 'Đổi ảnh đại diện', exact: true })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Ảnh đại diện' });
-  await dialog.getByRole('button', { name: 'Bỏ ảnh', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.locator('.account-button img')).toHaveCount(0);
-  await expect(page.locator('.account-button .avatar-initial')).toHaveText('K');
-});
+test(
+  'remove avatar shows initials',
+  /** Removes a saved photo from the account page and falls back to the name initial. @param context Isolated page. @returns Completion. */ async ({
+    page,
+  }) => {
+    await login(page);
+    await chooseAndSave(page);
+    await page.goto('./#/account');
+    await page
+      .locator('.profile-card')
+      .getByRole('button', { name: 'Đổi ảnh đại diện', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Ảnh đại diện' });
+    await dialog.getByRole('button', { name: 'Bỏ ảnh', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.account-button img')).toHaveCount(0);
+    await expect(page.locator('.account-button .avatar-initial')).toHaveText(
+      'K',
+    );
+  },
+);

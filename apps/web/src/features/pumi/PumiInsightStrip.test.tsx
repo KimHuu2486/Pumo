@@ -177,66 +177,84 @@ it.each(['page', 'panel'] as const)(
   },
 );
 
-it('renders nothing for an empty response', /** Verify empty state. @returns Test completion. */ async () => {
-  session.insights.mockResolvedValueOnce({ items: [] });
-  await mount();
-  expect(host.firstElementChild?.getAttribute('role')).toBe('log');
-});
+it(
+  'renders nothing for an empty response',
+  /** Verify empty state. @returns Test completion. */ async () => {
+    session.insights.mockResolvedValueOnce({ items: [] });
+    await mount();
+    expect(host.firstElementChild?.getAttribute('role')).toBe('log');
+  },
+);
 
-it('ignores malformed messages', /** Keep bad payloads out of the chat. @returns Test completion. */ async () => {
-  session.insights.mockResolvedValueOnce({
-    items: [{ purposeId: 'food', message: {} }],
-  });
-  await mount();
-  expect(host.firstElementChild?.getAttribute('role')).toBe('log');
-});
+it(
+  'ignores malformed messages',
+  /** Keep bad payloads out of the chat. @returns Test completion. */ async () => {
+    session.insights.mockResolvedValueOnce({
+      items: [{ purposeId: 'food', message: {} }],
+    });
+    await mount();
+    expect(host.firstElementChild?.getAttribute('role')).toBe('log');
+  },
+);
 
-it('leaves chat usable when the request fails', /** Verify silent failure. @returns Test completion. */ async () => {
-  session.insights.mockRejectedValueOnce(new Error('offline'));
-  await mount();
-  expect(host.firstElementChild?.getAttribute('role')).toBe('log');
-  expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(host.querySelector('textarea')?.disabled).toBe(false);
-  expect(session.workspace.clearSession).not.toHaveBeenCalled();
-});
+it(
+  'leaves chat usable when the request fails',
+  /** Verify silent failure. @returns Test completion. */ async () => {
+    session.insights.mockRejectedValueOnce(new Error('offline'));
+    await mount();
+    expect(host.firstElementChild?.getAttribute('role')).toBe('log');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('textarea')?.disabled).toBe(false);
+    expect(session.workspace.clearSession).not.toHaveBeenCalled();
+  },
+);
 
-it('skips insights in sandbox mode', /** Verify API isolation. @returns Test completion. */ async () => {
-  session.apiMode = false;
-  await mount();
-  expect(session.insights).not.toHaveBeenCalled();
-});
+it(
+  'skips insights in sandbox mode',
+  /** Verify API isolation. @returns Test completion. */ async () => {
+    session.apiMode = false;
+    await mount();
+    expect(session.insights).not.toHaveBeenCalled();
+  },
+);
 
-it('keeps dismissal through confirmation until remount', /** Verify local dismissal. @returns Test completion. */ async () => {
-  await mount();
-  await click('[aria-label="Ẩn lưu ý"]');
-  expect(host.textContent).not.toContain('Pumi lưu ý');
-  await click('.pumi-composer .button-primary');
-  await click('.pumi-draft .button-primary');
-  await click('dialog button[type="submit"]');
-  expect(session.insights).toHaveBeenCalledTimes(2);
-  expect(host.textContent).not.toContain('Pumi lưu ý');
-  await act(/** Leave Pumi. @returns Nothing. */ () => root.render(null));
-  await mount();
-  expect(host.textContent).toContain('Pumi lưu ý');
-});
+it(
+  'keeps dismissal through confirmation until remount',
+  /** Verify local dismissal. @returns Test completion. */ async () => {
+    await mount();
+    await click('[aria-label="Ẩn lưu ý"]');
+    expect(host.textContent).not.toContain('Pumi lưu ý');
+    await click('.pumi-composer .button-primary');
+    await click('.pumi-draft .button-primary');
+    await click('dialog button[type="submit"]');
+    expect(session.insights).toHaveBeenCalledTimes(2);
+    expect(host.textContent).not.toContain('Pumi lưu ý');
+    await act(/** Leave Pumi. @returns Nothing. */ () => root.render(null));
+    await mount();
+    expect(host.textContent).toContain('Pumi lưu ý');
+  },
+);
 
-it('refreshes only after successful confirmation', /** Exercise the real draft editor and retry. @returns Test completion. */ async () => {
-  const resolveInitial = deferInsights();
-  session.confirm.mockRejectedValueOnce(new Error('retry'));
-  await mount();
-  await click('.pumi-composer .button-primary');
-  await click('.pumi-draft .button-primary');
-  await click('dialog button[type="submit"]');
-  expect(session.confirm).toHaveBeenCalledTimes(1);
-  expect(session.insights).toHaveBeenCalledTimes(1);
-  session.insights.mockResolvedValueOnce({ items: [] });
-  await click('dialog button[type="submit"]');
-  expect(session.confirm).toHaveBeenCalledTimes(2);
-  expect(session.insights).toHaveBeenCalledTimes(2);
-  expect(host.textContent).toContain('Đã ghi giao dịch');
-  await act(
-    /** Deliver the older mount response after the refresh. @returns Nothing. */ () =>
-      resolveInitial(warnings),
-  );
-  expect(host.textContent).not.toContain('Pumi lưu ý');
-});
+it(
+  'refreshes only after successful confirmation',
+  /** Exercise the real draft editor and retry. @returns Test completion. */ async () => {
+    const resolveInitial = deferInsights();
+    session.confirm.mockRejectedValueOnce(new Error('retry'));
+    await mount();
+    await click('.pumi-composer .button-primary');
+    await click('.pumi-draft .button-primary');
+    await click('dialog button[type="submit"]');
+    expect(session.confirm).toHaveBeenCalledTimes(1);
+    expect(session.insights).toHaveBeenCalledTimes(1);
+    session.insights.mockResolvedValueOnce({ items: [] });
+    await click('dialog button[type="submit"]');
+    expect(session.confirm).toHaveBeenCalledTimes(2);
+    expect(session.insights).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain('Đã ghi giao dịch');
+    await act(
+      /** Deliver the older mount response after the refresh. @returns Nothing. */ () =>
+        resolveInitial(warnings),
+    );
+    expect(host.textContent).not.toContain('Pumi lưu ý');
+  },
+);

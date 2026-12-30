@@ -182,193 +182,213 @@ async function submitComparison(
   );
 }
 
-describe('ReportComparison', /** Groups component tests for capped server comparison and fallback handling. @returns No value. */ () => {
-  let container: HTMLDivElement;
-  let root: Root;
+describe(
+  'ReportComparison',
+  /** Groups component tests for capped server comparison and fallback handling. @returns No value. */ () => {
+    let container: HTMLDivElement;
+    let root: Root;
 
-  beforeEach(
-    /** Mounts a fresh DOM container and resets spies before each test. @returns No value. */ () => {
-      fetchLedgerReportMock.mockReset();
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
-    },
-  );
-
-  afterEach(
-    /** Unmounts the React root and cleans up DOM container after each test. @returns No value. */ () => {
-      act(
-        /** Unmounts rendered tree. @returns No value. */ () => {
-          root.unmount();
-        },
-      );
-      container.remove();
-    },
-  );
-
-  it('uses server /api/v1/ledger/report totals for current and comparison periods when client transactions hit LEDGER_RECENT_ENTRIES_CAP', /** Verifies server totals override truncated client totals at 5,000 rows. @returns Promise settling after assertions. */ async () => {
-    const clearSession = vi.fn(
-      /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
-        undefined,
+    beforeEach(
+      /** Mounts a fresh DOM container and resets spies before each test. @returns No value. */ () => {
+        fetchLedgerReportMock.mockReset();
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+      },
     );
-    const ledger = buildLedgerWithCount(5000);
-    fetchLedgerReportMock.mockResolvedValue([
-      {
-        purposeWalletId: null,
-        goalId: null,
-        isExpense: false,
-        totalVnd: 7_000_000,
-      },
-      {
-        purposeWalletId: 'purpose-food',
-        goalId: null,
-        isExpense: true,
-        totalVnd: 3_000_000,
-      },
-    ]);
 
-    await act(
-      /** Renders ReportComparison with pre-fetched server currentTotals. @returns No value. */ () => {
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
-            <ReportComparison
-              state={ledger}
-              from="2026-11-01"
-              to="2026-11-11"
-              currentTotals={{ income: 9_000_000, expense: 4_000_000 }}
-            />
-          </WorkspaceContext>,
+    afterEach(
+      /** Unmounts the React root and cleans up DOM container after each test. @returns No value. */ () => {
+        act(
+          /** Unmounts rendered tree. @returns No value. */ () => {
+            root.unmount();
+          },
         );
+        container.remove();
       },
     );
 
-    await submitComparison(container, {
-      from: '2026-10-01',
-      to: '2026-10-31',
-    });
-
-    expect(fetchLedgerReportMock).toHaveBeenCalledTimes(1);
-    expect(fetchLedgerReportMock).toHaveBeenCalledWith(
-      'jwt-report-test',
-      '2026-10-01',
-      '2026-11-01',
-    );
-    const summary = container.querySelector('.phase2-summary');
-    expect(summary?.textContent).toContain('9.000.000');
-    expect(summary?.textContent).toContain('4.000.000');
-    expect(summary?.textContent).toContain('7.000.000');
-    expect(summary?.textContent).toContain('3.000.000');
-  });
-
-  it('shows an error instead of 0 ₫ when the comparison report request fails', /** Verifies network error surfaces role=alert and suppresses fake 0 ₫ comparison rows. @returns Promise settling after assertions. */ async () => {
-    const clearSession = vi.fn(
-      /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
-        undefined,
-    );
-    const ledger = buildLedgerWithCount(5000);
-    fetchLedgerReportMock.mockRejectedValue(
-      new Error('Không thể kết nối máy chủ.'),
-    );
-
-    await act(
-      /** Renders capped ReportComparison. @returns No value. */ () => {
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
-            <ReportComparison
-              state={ledger}
-              from="2026-11-01"
-              to="2026-11-11"
-              currentTotals={{ income: 9_000_000, expense: 4_000_000 }}
-            />
-          </WorkspaceContext>,
+    it(
+      'uses server /api/v1/ledger/report totals for current and comparison periods when client transactions hit LEDGER_RECENT_ENTRIES_CAP',
+      /** Verifies server totals override truncated client totals at 5,000 rows. @returns Promise settling after assertions. */ async () => {
+        const clearSession = vi.fn(
+          /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+            undefined,
         );
-      },
-    );
+        const ledger = buildLedgerWithCount(5000);
+        fetchLedgerReportMock.mockResolvedValue([
+          {
+            purposeWalletId: null,
+            goalId: null,
+            isExpense: false,
+            totalVnd: 7_000_000,
+          },
+          {
+            purposeWalletId: 'purpose-food',
+            goalId: null,
+            isExpense: true,
+            totalVnd: 3_000_000,
+          },
+        ]);
 
-    await submitComparison(container);
-
-    const alert = container.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain('Không thể kết nối máy chủ.');
-    expect(container.querySelector('.phase2-summary')).toBeNull();
-  });
-
-  it('fetches server totals when the snapshot flags the cap with fewer than 5,000 rows', /** Verifies the cap flag overrides a short local list. @returns Promise settling after assertions. */ async () => {
-    const ledger = buildLedgerWithCount(10);
-    ledger.hitEntryCap = true;
-    fetchLedgerReportMock.mockResolvedValue([]);
-
-    await act(
-      /** Render the flagged snapshot. @returns No value. */ () => {
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue(vi.fn())}>
-            <ReportComparison
-              state={ledger}
-              from="2026-11-01"
-              to="2026-11-11"
-            />
-          </WorkspaceContext>,
+        await act(
+          /** Renders ReportComparison with pre-fetched server currentTotals. @returns No value. */ () => {
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+                <ReportComparison
+                  state={ledger}
+                  from="2026-11-01"
+                  to="2026-11-11"
+                  currentTotals={{ income: 9_000_000, expense: 4_000_000 }}
+                />
+              </WorkspaceContext>,
+            );
+          },
         );
-      },
-    );
 
-    await submitComparison(container);
-    expect(fetchLedgerReportMock).toHaveBeenCalledTimes(2);
-  });
+        await submitComparison(container, {
+          from: '2026-10-01',
+          to: '2026-10-31',
+        });
 
-  it('keeps client-side totals below the cap', /** Verifies ledgers below 5,000 rows compute locally without calling fetchLedgerReport. @returns Promise settling after assertions. */ async () => {
-    const clearSession = vi.fn(
-      /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
-        undefined,
-    );
-    const ledger = buildLedgerWithCount(10);
-
-    await act(
-      /** Renders uncapped ReportComparison. @returns No value. */ () => {
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
-            <ReportComparison
-              state={ledger}
-              from="2026-11-01"
-              to="2026-11-11"
-            />
-          </WorkspaceContext>,
+        expect(fetchLedgerReportMock).toHaveBeenCalledTimes(1);
+        expect(fetchLedgerReportMock).toHaveBeenCalledWith(
+          'jwt-report-test',
+          '2026-10-01',
+          '2026-11-01',
         );
+        const summary = container.querySelector('.phase2-summary');
+        expect(summary?.textContent).toContain('9.000.000');
+        expect(summary?.textContent).toContain('4.000.000');
+        expect(summary?.textContent).toContain('7.000.000');
+        expect(summary?.textContent).toContain('3.000.000');
       },
     );
 
-    await submitComparison(container);
-
-    expect(fetchLedgerReportMock).not.toHaveBeenCalled();
-    const summary = container.querySelector('.phase2-summary');
-    expect(summary?.textContent).toContain('10.000');
-  });
-
-  it('clears the session when the server comparison request returns 401', /** Verifies 401 triggers clearSession without leaving fake totals. @returns Promise settling after assertions. */ async () => {
-    const clearSession = vi.fn(
-      /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
-        undefined,
-    );
-    const ledger = buildLedgerWithCount(5000);
-    fetchLedgerReportMock.mockRejectedValue(new ApiError(401, 'Unauthorized'));
-
-    await act(
-      /** Renders capped ReportComparison for 401 check. @returns No value. */ () => {
-        root.render(
-          <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
-            <ReportComparison
-              state={ledger}
-              from="2026-11-01"
-              to="2026-11-11"
-              currentTotals={{ income: 9_000_000, expense: 4_000_000 }}
-            />
-          </WorkspaceContext>,
+    it(
+      'shows an error instead of 0 ₫ when the comparison report request fails',
+      /** Verifies network error surfaces role=alert and suppresses fake 0 ₫ comparison rows. @returns Promise settling after assertions. */ async () => {
+        const clearSession = vi.fn(
+          /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+            undefined,
         );
+        const ledger = buildLedgerWithCount(5000);
+        fetchLedgerReportMock.mockRejectedValue(
+          new Error('Không thể kết nối máy chủ.'),
+        );
+
+        await act(
+          /** Renders capped ReportComparison. @returns No value. */ () => {
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+                <ReportComparison
+                  state={ledger}
+                  from="2026-11-01"
+                  to="2026-11-11"
+                  currentTotals={{ income: 9_000_000, expense: 4_000_000 }}
+                />
+              </WorkspaceContext>,
+            );
+          },
+        );
+
+        await submitComparison(container);
+
+        const alert = container.querySelector('[role="alert"]');
+        expect(alert?.textContent).toContain('Không thể kết nối máy chủ.');
+        expect(container.querySelector('.phase2-summary')).toBeNull();
       },
     );
 
-    await submitComparison(container);
-    expect(clearSession).toHaveBeenCalledTimes(1);
-    expect(clearSession).toHaveBeenCalledWith('jwt-report-test');
-    expect(container.querySelector('.phase2-summary')).toBeNull();
-  });
-});
+    it(
+      'fetches server totals when the snapshot flags the cap with fewer than 5,000 rows',
+      /** Verifies the cap flag overrides a short local list. @returns Promise settling after assertions. */ async () => {
+        const ledger = buildLedgerWithCount(10);
+        ledger.hitEntryCap = true;
+        fetchLedgerReportMock.mockResolvedValue([]);
+
+        await act(
+          /** Render the flagged snapshot. @returns No value. */ () => {
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue(vi.fn())}>
+                <ReportComparison
+                  state={ledger}
+                  from="2026-11-01"
+                  to="2026-11-11"
+                />
+              </WorkspaceContext>,
+            );
+          },
+        );
+
+        await submitComparison(container);
+        expect(fetchLedgerReportMock).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it(
+      'keeps client-side totals below the cap',
+      /** Verifies ledgers below 5,000 rows compute locally without calling fetchLedgerReport. @returns Promise settling after assertions. */ async () => {
+        const clearSession = vi.fn(
+          /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+            undefined,
+        );
+        const ledger = buildLedgerWithCount(10);
+
+        await act(
+          /** Renders uncapped ReportComparison. @returns No value. */ () => {
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+                <ReportComparison
+                  state={ledger}
+                  from="2026-11-01"
+                  to="2026-11-11"
+                />
+              </WorkspaceContext>,
+            );
+          },
+        );
+
+        await submitComparison(container);
+
+        expect(fetchLedgerReportMock).not.toHaveBeenCalled();
+        const summary = container.querySelector('.phase2-summary');
+        expect(summary?.textContent).toContain('10.000');
+      },
+    );
+
+    it(
+      'clears the session when the server comparison request returns 401',
+      /** Verifies 401 triggers clearSession without leaving fake totals. @returns Promise settling after assertions. */ async () => {
+        const clearSession = vi.fn(
+          /** Resolves clearSession spy. @returns Resolved promise. */ async () =>
+            undefined,
+        );
+        const ledger = buildLedgerWithCount(5000);
+        fetchLedgerReportMock.mockRejectedValue(
+          new ApiError(401, 'Unauthorized'),
+        );
+
+        await act(
+          /** Renders capped ReportComparison for 401 check. @returns No value. */ () => {
+            root.render(
+              <WorkspaceContext value={buildWorkspaceValue(clearSession)}>
+                <ReportComparison
+                  state={ledger}
+                  from="2026-11-01"
+                  to="2026-11-11"
+                  currentTotals={{ income: 9_000_000, expense: 4_000_000 }}
+                />
+              </WorkspaceContext>,
+            );
+          },
+        );
+
+        await submitComparison(container);
+        expect(clearSession).toHaveBeenCalledTimes(1);
+        expect(clearSession).toHaveBeenCalledWith('jwt-report-test');
+        expect(container.querySelector('.phase2-summary')).toBeNull();
+      },
+    );
+  },
+);

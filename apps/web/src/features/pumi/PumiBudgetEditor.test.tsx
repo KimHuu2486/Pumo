@@ -168,94 +168,105 @@ const plan = {
   ],
 };
 
-it('edits a plan by day, saves it once and keeps the same identity on retry', /** Checks the plan table. @returns Completion. */ async () => {
-  await ask({ plan });
-  expect(host.textContent).toContain('Thường chi 480.000 ₫');
-  await click('Theo ngày');
-  const input = host.querySelector<HTMLInputElement>('.pumi-budget input')!;
-  expect(input.value).toBe('50.000');
-  await type(input, '120000');
-  expect(host.textContent).toContain('Cả kỳ 1.200.000 ₫');
-  expect(host.textContent).toContain('cao hơn thu nhập');
-  expect(dispatch).not.toHaveBeenCalled();
+it(
+  'edits a plan by day, saves it once and keeps the same identity on retry',
+  /** Checks the plan table. @returns Completion. */ async () => {
+    await ask({ plan });
+    expect(host.textContent).toContain('Thường chi 480.000 ₫');
+    await click('Theo ngày');
+    const input = host.querySelector<HTMLInputElement>('.pumi-budget input')!;
+    expect(input.value).toBe('50.000');
+    await type(input, '120000');
+    expect(host.textContent).toContain('Cả kỳ 1.200.000 ₫');
+    expect(host.textContent).toContain('cao hơn thu nhập');
+    expect(dispatch).not.toHaveBeenCalled();
 
-  dispatch.mockRejectedValueOnce(new Error('Mất kết nối'));
-  await click('Lưu kế hoạch');
-  expect(host.querySelector('[role=alert]')!.textContent).toBe('Mất kết nối');
-  await click('Lưu kế hoạch');
-  const [first, second] = dispatch.mock.calls.map(
-    /** Reads the command. @param call Call. @returns Command. */ (call) =>
-      call[0],
-  );
-  expect(second).toEqual(first);
-  expect(first).toMatchObject({
-    type: 'saveBudgetPlan',
-    plan: { effectiveFrom: from },
-  });
-  expect(
-    first!.type === 'saveBudgetPlan' &&
-      first!.plan.items.find(
-        /** Finds the edited purpose. @param item Rule. @returns Match flag. */ (
-          item,
-        ) => item.targetId === food!.id,
-      )!.amount,
-  ).toBe(1_200_000);
-});
+    dispatch.mockRejectedValueOnce(new Error('Mất kết nối'));
+    await click('Lưu kế hoạch');
+    expect(host.querySelector('[role=alert]')!.textContent).toBe('Mất kết nối');
+    await click('Lưu kế hoạch');
+    const [first, second] = dispatch.mock.calls.map(
+      /** Reads the command. @param call Call. @returns Command. */ (call) =>
+        call[0],
+    );
+    expect(second).toEqual(first);
+    expect(first).toMatchObject({
+      type: 'saveBudgetPlan',
+      plan: { effectiveFrom: from },
+    });
+    expect(
+      first!.type === 'saveBudgetPlan' &&
+        first!.plan.items.find(
+          /** Finds the edited purpose. @param item Rule. @returns Match flag. */ (
+            item,
+          ) => item.targetId === food!.id,
+        )!.amount,
+    ).toBe(1_200_000);
+  },
+);
 
-it('edits the budget chart in place and can be cancelled', /** Checks the chart table. @returns Completion. */ async () => {
-  await ask({
-    visual: {
-      kind: 'budget',
-      title: 'Đã chi so với ngân sách',
-      unit: 'vnd',
-      items: [other!, food!].map(
-        /** Draws one purpose. @param item Purpose. @returns Mark. */ (
-          item,
-        ) => ({
-          label: item.name,
-          value: 1,
-          reference: 2,
-          walletId: item.id,
-        }),
-      ),
-    },
-  });
-  expect(host.querySelector('.pumi-budget')).toBeNull();
-  await click('Sửa ngân sách tại đây');
-  // The chart shows two purposes, the table offers all of them in the same order.
-  expect(host.querySelectorAll('.pumi-budget input').length).toBeGreaterThan(2);
-  expect(host.querySelector('.pumi-budget label')!.textContent).toBe(
-    other!.name,
-  );
-  expect(button('Lưu ngân sách')!.disabled).toBe(true);
-  await type(
-    host.querySelector<HTMLInputElement>('.pumi-budget input')!,
-    '999999999999',
-  );
-  expect(host.querySelector('[role=alert]')!.textContent).toContain(
-    'còn thiếu',
-  );
-  expect(button('Lưu ngân sách')!.disabled).toBe(true);
-  await click('Hủy');
-  expect(host.querySelector('.pumi-budget')).toBeNull();
-  expect(dispatch).not.toHaveBeenCalled();
-});
+it(
+  'edits the budget chart in place and can be cancelled',
+  /** Checks the chart table. @returns Completion. */ async () => {
+    await ask({
+      visual: {
+        kind: 'budget',
+        title: 'Đã chi so với ngân sách',
+        unit: 'vnd',
+        items: [other!, food!].map(
+          /** Draws one purpose. @param item Purpose. @returns Mark. */ (
+            item,
+          ) => ({
+            label: item.name,
+            value: 1,
+            reference: 2,
+            walletId: item.id,
+          }),
+        ),
+      },
+    });
+    expect(host.querySelector('.pumi-budget')).toBeNull();
+    await click('Sửa ngân sách tại đây');
+    // The chart shows two purposes, the table offers all of them in the same order.
+    expect(host.querySelectorAll('.pumi-budget input').length).toBeGreaterThan(
+      2,
+    );
+    expect(host.querySelector('.pumi-budget label')!.textContent).toBe(
+      other!.name,
+    );
+    expect(button('Lưu ngân sách')!.disabled).toBe(true);
+    await type(
+      host.querySelector<HTMLInputElement>('.pumi-budget input')!,
+      '999999999999',
+    );
+    expect(host.querySelector('[role=alert]')!.textContent).toContain(
+      'còn thiếu',
+    );
+    expect(button('Lưu ngân sách')!.disabled).toBe(true);
+    await click('Hủy');
+    expect(host.querySelector('.pumi-budget')).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  },
+);
 
-it('shows the streak only when the server enables it', /** Checks the streak line. @returns Completion. */ async () => {
-  session.streak.mockResolvedValue({
-    enabled: true,
-    days: 5,
-    bestDays: 9,
-    loggedToday: false,
-    week: [
-      { date: '2026-12-26', logged: true },
-      { date: '2026-12-27', logged: false },
-    ],
-  });
-  await ask({});
-  const line = host.querySelector('.pumi-streak')!;
-  expect(line.textContent).toContain('Streak 5 ngày');
-  expect(line.textContent).toContain('để giữ streak');
-  expect(line.querySelectorAll('[data-logged]')).toHaveLength(1);
-  expect(line.textContent).toContain('CN');
-});
+it(
+  'shows the streak only when the server enables it',
+  /** Checks the streak line. @returns Completion. */ async () => {
+    session.streak.mockResolvedValue({
+      enabled: true,
+      days: 5,
+      bestDays: 9,
+      loggedToday: false,
+      week: [
+        { date: '2026-12-26', logged: true },
+        { date: '2026-12-27', logged: false },
+      ],
+    });
+    await ask({});
+    const line = host.querySelector('.pumi-streak')!;
+    expect(line.textContent).toContain('Streak 5 ngày');
+    expect(line.textContent).toContain('để giữ streak');
+    expect(line.querySelectorAll('[data-logged]')).toHaveLength(1);
+    expect(line.textContent).toContain('CN');
+  },
+);

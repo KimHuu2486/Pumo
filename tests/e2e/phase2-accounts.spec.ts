@@ -71,16 +71,19 @@ test(
   registerRecover,
 );
 
-test('unknown signed-out hashes show the not-found page', /** Covers mistyped recovery and arbitrary client routes. @param fixtures Playwright page fixture. @returns Completion after assertions. */ async ({
-  page,
-}) => {
-  for (const hash of ['nonexistent', 'recovery']) {
-    await page.goto(`./#/${hash}`);
-    await expect(
-      page.getByRole('heading', { name: 'Không tìm thấy trang' }),
-    ).toBeVisible();
-  }
-});
+test(
+  'unknown signed-out hashes show the not-found page',
+  /** Covers mistyped recovery and arbitrary client routes. @param fixtures Playwright page fixture. @returns Completion after assertions. */ async ({
+    page,
+  }) => {
+    for (const hash of ['nonexistent', 'recovery']) {
+      await page.goto(`./#/${hash}`);
+      await expect(
+        page.getByRole('heading', { name: 'Không tìm thấy trang' }),
+      ).toBeVisible();
+    }
+  },
+);
 
 /** Lock and unlock a User through the Mod reason/preview flow and inspect safe audit metadata. @param context Isolated page. @returns Persistent administrative actions without finance fields. */
 async function moderation({ page }: { page: Page }): Promise<void> {
@@ -236,129 +239,146 @@ test(
   googleIdentity,
 );
 
-test('Google account sets a password with its own locked email and is sent back to login', /** Verify signed-in recovery uses the account email, then ends the session without looping. @param context Isolated browser fixture. @returns Verified OTP password setup. */ async ({
-  page,
-}) => {
-  await page.goto('./#/account');
-  await page
-    .getByRole('button', { name: 'Tiếp tục với Google', exact: true })
-    .click();
-  await page
-    .getByLabel('Tài khoản Google', { exact: true })
-    .fill('newgoogle@example.com');
-  await page
-    .getByRole('button', { name: 'Xác nhận Google', exact: true })
-    .click();
-  await page
-    .getByRole('button', { name: 'Đặt mật khẩu qua OTP', exact: true })
-    .click();
-  await expect(
-    page.getByRole('heading', { name: 'Khôi phục mật khẩu', exact: true }),
-  ).toBeVisible();
-  await expect(page.getByLabel('Mã xác minh', { exact: true })).toBeVisible();
-  await page.getByLabel('Mã xác minh', { exact: true }).fill('246810');
-  await page.getByLabel('Mật khẩu mới', { exact: true }).fill('Changed!2026');
-  await page
-    .getByLabel('Nhập lại mật khẩu', { exact: true })
-    .fill('Changed!2026');
-  await page.getByRole('button', { name: 'Xác minh', exact: true }).click();
-  await expect(page).toHaveURL(/#\/login/);
-  await expect(page.getByRole('status')).toContainText(
-    'Đã đặt mật khẩu, vui lòng đăng nhập lại.',
-  );
-  await page.waitForTimeout(300);
-  await expect(page).toHaveURL(/#\/login/);
-  await page.getByLabel('Email', { exact: true }).fill('newgoogle@example.com');
-  await page.getByLabel('Mật khẩu', { exact: true }).fill('Changed!2026');
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.goto('./#/account');
-  await expect(
-    page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }),
-  ).toBeVisible();
-});
-
-for (const method of ['password', 'linked', 'google'] as const) {
-  test(`Account security reflects ${method} sign-in credentials after reload`, /** Verify credential metadata through real sign-in controls without rendering private verifier fields. @param context Isolated browser fixture. @returns Verified security information and available password action. */ async ({
+test(
+  'Google account sets a password with its own locked email and is sent back to login',
+  /** Verify signed-in recovery uses the account email, then ends the session without looping. @param context Isolated browser fixture. @returns Verified OTP password setup. */ async ({
     page,
   }) => {
-    if (method === 'password') await login(page, '/account');
-    else {
-      await page.goto('./#/account');
-      await page
-        .getByRole('button', { name: 'Tiếp tục với Google', exact: true })
-        .click();
-      await page
-        .getByLabel('Tài khoản Google', { exact: true })
-        .fill(
-          method === 'linked' ? 'kimhuu@example.com' : 'newgoogle@example.com',
-        );
-      await page
-        .getByRole('button', { name: 'Xác nhận Google', exact: true })
-        .click();
-    }
+    await page.goto('./#/account');
+    await page
+      .getByRole('button', { name: 'Tiếp tục với Google', exact: true })
+      .click();
+    await page
+      .getByLabel('Tài khoản Google', { exact: true })
+      .fill('newgoogle@example.com');
+    await page
+      .getByRole('button', { name: 'Xác nhận Google', exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: 'Đặt mật khẩu qua OTP', exact: true })
+      .click();
     await expect(
-      page.getByRole('heading', { name: 'Tài khoản', exact: true }),
+      page.getByRole('heading', { name: 'Khôi phục mật khẩu', exact: true }),
     ).toBeVisible();
-    await page.reload();
-    await expect(
-      page
-        .getByText('Phương thức đăng nhập', { exact: true })
-        .locator('..')
-        .locator('dd'),
-    ).toHaveText(
-      method === 'password'
-        ? 'Email/mật khẩu'
-        : method === 'linked'
-          ? 'Email/mật khẩu và Google'
-          : 'Google',
+    await expect(page.getByLabel('Mã xác minh', { exact: true })).toBeVisible();
+    await page.getByLabel('Mã xác minh', { exact: true }).fill('246810');
+    await page.getByLabel('Mật khẩu mới', { exact: true }).fill('Changed!2026');
+    await page
+      .getByLabel('Nhập lại mật khẩu', { exact: true })
+      .fill('Changed!2026');
+    await page.getByRole('button', { name: 'Xác minh', exact: true }).click();
+    await expect(page).toHaveURL(/#\/login/);
+    await expect(page.getByRole('status')).toContainText(
+      'Đã đặt mật khẩu, vui lòng đăng nhập lại.',
     );
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/#\/login/);
+    await page
+      .getByLabel('Email', { exact: true })
+      .fill('newgoogle@example.com');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('Changed!2026');
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await page.goto('./#/account');
     await expect(
-      page
-        .getByText('Trạng thái mật khẩu', { exact: true })
-        .locator('..')
-        .locator('dd'),
-    ).toHaveText(method === 'google' ? 'Chưa thiết lập' : 'Đã thiết lập');
-    await expect(
-      page.getByText('Ngôn ngữ', { exact: true }).locator('..').locator('dd'),
-    ).toHaveText('Tiếng Việt');
-    await expect(
-      page.getByText('Tiền tệ', { exact: true }).locator('..').locator('dd'),
-    ).toHaveText('VND');
-    await expect(
-      page.getByRole('button', {
-        name: method === 'google' ? 'Đặt mật khẩu qua OTP' : 'Đổi mật khẩu',
-        exact: true,
-      }),
+      page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('main')).not.toContainText(
-      /verifier|salt|token/i,
-    );
-  });
+  },
+);
+
+for (const method of ['password', 'linked', 'google'] as const) {
+  test(
+    `Account security reflects ${method} sign-in credentials after reload`,
+    /** Verify credential metadata through real sign-in controls without rendering private verifier fields. @param context Isolated browser fixture. @returns Verified security information and available password action. */ async ({
+      page,
+    }) => {
+      if (method === 'password') await login(page, '/account');
+      else {
+        await page.goto('./#/account');
+        await page
+          .getByRole('button', { name: 'Tiếp tục với Google', exact: true })
+          .click();
+        await page
+          .getByLabel('Tài khoản Google', { exact: true })
+          .fill(
+            method === 'linked'
+              ? 'kimhuu@example.com'
+              : 'newgoogle@example.com',
+          );
+        await page
+          .getByRole('button', { name: 'Xác nhận Google', exact: true })
+          .click();
+      }
+      await expect(
+        page.getByRole('heading', { name: 'Tài khoản', exact: true }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(
+        page
+          .getByText('Phương thức đăng nhập', { exact: true })
+          .locator('..')
+          .locator('dd'),
+      ).toHaveText(
+        method === 'password'
+          ? 'Email/mật khẩu'
+          : method === 'linked'
+            ? 'Email/mật khẩu và Google'
+            : 'Google',
+      );
+      await expect(
+        page
+          .getByText('Trạng thái mật khẩu', { exact: true })
+          .locator('..')
+          .locator('dd'),
+      ).toHaveText(method === 'google' ? 'Chưa thiết lập' : 'Đã thiết lập');
+      await expect(
+        page.getByText('Ngôn ngữ', { exact: true }).locator('..').locator('dd'),
+      ).toHaveText('Tiếng Việt');
+      await expect(
+        page.getByText('Tiền tệ', { exact: true }).locator('..').locator('dd'),
+      ).toHaveText('VND');
+      await expect(
+        page.getByRole('button', {
+          name: method === 'google' ? 'Đặt mật khẩu qua OTP' : 'Đổi mật khẩu',
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(page.getByRole('main')).not.toContainText(
+        /verifier|salt|token/i,
+      );
+    },
+  );
 }
 
-test('closing the password modal clears its validation error from the account page', /** Verify a mismatch error does not outlive the dismissed modal. @param context Browser fixture. @returns Completion. */ async ({
-  page,
-}) => {
-  await login(page, '/account');
-  await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog
-    .getByLabel('Mật khẩu hiện tại', { exact: true })
-    .fill('PumoDemo!2026');
-  await dialog.getByLabel('Mật khẩu mới', { exact: true }).fill('Changed!2026');
-  await dialog
-    .getByLabel('Nhập lại mật khẩu mới', { exact: true })
-    .fill('Different!2026');
-  await dialog
-    .getByRole('button', { name: /Lưu|Xác nhận|Đổi mật khẩu/ })
-    .click();
-  await expect(dialog.getByRole('alert')).toContainText(
-    'Mật khẩu xác nhận không khớp.',
-  );
-  await dialog
-    .getByRole('button', { name: 'Đóng', exact: true })
-    .first()
-    .click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-});
+test(
+  'closing the password modal clears its validation error from the account page',
+  /** Verify a mismatch error does not outlive the dismissed modal. @param context Browser fixture. @returns Completion. */ async ({
+    page,
+  }) => {
+    await login(page, '/account');
+    await page
+      .getByRole('button', { name: 'Đổi mật khẩu', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByLabel('Mật khẩu hiện tại', { exact: true })
+      .fill('PumoDemo!2026');
+    await dialog
+      .getByLabel('Mật khẩu mới', { exact: true })
+      .fill('Changed!2026');
+    await dialog
+      .getByLabel('Nhập lại mật khẩu mới', { exact: true })
+      .fill('Different!2026');
+    await dialog
+      .getByRole('button', { name: /Lưu|Xác nhận|Đổi mật khẩu/ })
+      .click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Mật khẩu xác nhận không khớp.',
+    );
+    await dialog
+      .getByRole('button', { name: 'Đóng', exact: true })
+      .first()
+      .click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  },
+);

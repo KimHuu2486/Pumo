@@ -95,59 +95,65 @@ it.each([true, false])(
   },
 );
 
-it('keeps sandbox confirmation local', /** Verifies sandbox balance correction without any network access. @returns Promise settling after assertions. */ async () => {
-  const source = {
-    id: 'sandbox-sepay',
-    name: 'SePay',
-    openingBalance: 0,
-    active: true,
-    kind: 'manual' as const,
-    mode: 'linked' as const,
-    status: 'active' as const,
-    sourceType: 'bank' as const,
-    color: '#00583B',
-    icon: 'bank',
-    provider: 'sepay',
-    syncBatchIds: [],
-  };
-  const fetch = vi.fn();
-  vi.stubGlobal('fetch', fetch);
-  const dispatch = vi.fn();
-  expect(
-    await reconcileSePayBalance(source, 500_000, false, '', dispatch),
-  ).toContain('Ví SePay tiếp tục tự cập nhật.');
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
-    type: 'updateSource',
-    sourceId: source.id,
-    confirmedBalanceVnd: 500_000,
-  });
-  expect(fetch).not.toHaveBeenCalled();
-});
+it(
+  'keeps sandbox confirmation local',
+  /** Verifies sandbox balance correction without any network access. @returns Promise settling after assertions. */ async () => {
+    const source = {
+      id: 'sandbox-sepay',
+      name: 'SePay',
+      openingBalance: 0,
+      active: true,
+      kind: 'manual' as const,
+      mode: 'linked' as const,
+      status: 'active' as const,
+      sourceType: 'bank' as const,
+      color: '#00583B',
+      icon: 'bank',
+      provider: 'sepay',
+      syncBatchIds: [],
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const dispatch = vi.fn();
+    expect(
+      await reconcileSePayBalance(source, 500_000, false, '', dispatch),
+    ).toContain('Ví SePay tiếp tục tự cập nhật.');
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      type: 'updateSource',
+      sourceId: source.id,
+      confirmedBalanceVnd: 500_000,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
 
-it('propagates a failed sync without reporting success', /** Verifies the UI can display the failed operation. @returns Promise settling after assertions. */ async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValue(new Response(JSON.stringify({ connected: true }))),
-  );
-  const source = {
-    id: 'sepay',
-    name: 'SePay',
-    openingBalance: 0,
-    active: true,
-    kind: 'manual' as const,
-    mode: 'linked' as const,
-    status: 'active' as const,
-    sourceType: 'bank' as const,
-    color: '#00583B',
-    icon: 'bank',
-    provider: 'sepay',
-    syncBatchIds: [],
-  };
-  const dispatch = vi.fn().mockRejectedValue(new Error('Đồng bộ thất bại'));
-  await expect(
-    reconcileSePayBalance(source, 100, true, 'token', dispatch),
-  ).rejects.toThrow('Đồng bộ thất bại');
-  expect(dispatch).toHaveBeenCalledTimes(1);
-});
+it(
+  'propagates a failed sync without reporting success',
+  /** Verifies the UI can display the failed operation. @returns Promise settling after assertions. */ async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ connected: true }))),
+    );
+    const source = {
+      id: 'sepay',
+      name: 'SePay',
+      openingBalance: 0,
+      active: true,
+      kind: 'manual' as const,
+      mode: 'linked' as const,
+      status: 'active' as const,
+      sourceType: 'bank' as const,
+      color: '#00583B',
+      icon: 'bank',
+      provider: 'sepay',
+      syncBatchIds: [],
+    };
+    const dispatch = vi.fn().mockRejectedValue(new Error('Đồng bộ thất bại'));
+    await expect(
+      reconcileSePayBalance(source, 100, true, 'token', dispatch),
+    ).rejects.toThrow('Đồng bộ thất bại');
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  },
+);

@@ -104,114 +104,141 @@ function expectContinuousSlopes(segments: readonly Segment[]): void {
   }
 }
 
-it('returns no geometry for an empty series', /** Verify empty report geometry. @returns Nothing. */ () => {
-  expect(createMonotonePath([])).toBe('');
-});
+it(
+  'returns no geometry for an empty series',
+  /** Verify empty report geometry. @returns Nothing. */ () => {
+    expect(createMonotonePath([])).toBe('');
+  },
+);
 
-it('preserves a single point without rounding coordinates', /** Verify a singleton and subpixel precision. @returns Nothing. */ () => {
-  expect(
-    createMonotonePath([{ x: 56.1234567890123, y: 186.9876543210987 }]),
-  ).toBe('M56.1234567890123,186.9876543210987');
-});
+it(
+  'preserves a single point without rounding coordinates',
+  /** Verify a singleton and subpixel precision. @returns Nothing. */ () => {
+    expect(
+      createMonotonePath([{ x: 56.1234567890123, y: 186.9876543210987 }]),
+    ).toBe('M56.1234567890123,186.9876543210987');
+  },
+);
 
-it('joins two daily values with a collinear cubic', /** Verify the two-point boundary behaves as a straight segment. @returns Nothing. */ () => {
-  const [segment] = expectBoundedCurve([
-    { x: 2, y: 9 },
-    { x: 8, y: 3 },
-  ]);
-  expect(segment!.first).toEqual({ x: 4, y: 7 });
-  expect(segment!.second).toEqual({ x: 6, y: 5 });
-});
+it(
+  'joins two daily values with a collinear cubic',
+  /** Verify the two-point boundary behaves as a straight segment. @returns Nothing. */ () => {
+    const [segment] = expectBoundedCurve([
+      { x: 2, y: 9 },
+      { x: 8, y: 3 },
+    ]);
+    expect(segment!.first).toEqual({ x: 4, y: 7 });
+    expect(segment!.second).toEqual({ x: 6, y: 5 });
+  },
+);
 
-it('passes through every peak and trough without overshooting daily values', /** Catch smoothing that invents extrema, negatives, or skips a daily total. @returns Nothing. */ () => {
-  const segments = expectBoundedCurve([
-    { x: 0, y: 0 },
-    { x: 1, y: 5 },
-    { x: 2, y: 0 },
-    { x: 3, y: 8 },
-    { x: 4, y: 2 },
-  ]);
-  expectContinuousSlopes(segments);
-  expect(segments[0]!.second.y).toBe(5);
-  expect(segments[1]!.first.y).toBe(5);
-  expect(segments[1]!.second.y).toBe(0);
-  expect(segments[2]!.first.y).toBe(0);
-});
-
-it('keeps repeated zero days perfectly flat beside positive values', /** Catch cubic dips or humps over a genuine zero plateau. @returns Nothing. */ () => {
-  const segments = expectBoundedCurve([
-    { x: 0, y: 12 },
-    { x: 1, y: 0 },
-    { x: 2, y: 0 },
-    { x: 3, y: 0 },
-    { x: 4, y: 9 },
-  ]);
-  for (const segment of segments.slice(1, 3)) {
-    expect(segment.start.y).toBe(0);
-    expect(segment.first.y).toBe(0);
-    expect(segment.second.y).toBe(0);
-    expect(segment.end.y).toBe(0);
-  }
-  expectContinuousSlopes(segments);
-});
-
-it('keeps all-zero income flat on an inverted SVG baseline', /** Verify an empty monetary series remains exactly on its rendered baseline. @returns Nothing. */ () => {
-  const segments = expectBoundedCurve([
-    { x: 56, y: 186 },
-    { x: 117, y: 186 },
-    { x: 178, y: 186 },
-  ]);
-  for (const segment of segments) {
-    expect(segment.first.y).toBe(186);
-    expect(segment.second.y).toBe(186);
-  }
-});
-
-it('preserves SVG peaks, troughs, and a baseline plateau with uneven x spacing', /** Catch assumptions that y increases upward or that x spacing is uniform. @returns Nothing. */ () => {
-  const segments = expectBoundedCurve([
-    { x: 56, y: 200 },
-    { x: 56.4, y: 5 },
-    { x: 80, y: 200 },
-    { x: 150, y: 200 },
-    { x: 150.2, y: 30 },
-    { x: 1000, y: 180 },
-  ]);
-  expect(segments[2]!.first.y).toBe(200);
-  expect(segments[2]!.second.y).toBe(200);
-  expectContinuousSlopes(segments);
-});
-
-it('shares nonzero derivatives between monotone segments with uneven x spacing', /** Catch independent per-segment easing or slopes that ignore x distance. @returns Nothing. */ () => {
-  const segments = expectBoundedCurve([
-    { x: 0, y: 0 },
-    { x: 2, y: 10 },
-    { x: 3, y: 11 },
-    { x: 10, y: 50 },
-  ]);
-  expectContinuousSlopes(segments);
-  expect(segments[1]!.first.y).toBeGreaterThan(10);
-  expect(segments[1]!.second.y).toBeLessThan(11);
-});
-
-it('rejects nonfinite coordinates and unordered or duplicate x positions', /** Catch invalid paths before they reach the SVG renderer. @returns Nothing. */ () => {
-  for (const points of [
-    [{ x: NaN, y: 0 }],
-    [{ x: 0, y: Infinity }],
-    [{ x: -Infinity, y: 0 }],
-    [{ x: 0, y: NaN }],
-    [
-      { x: 1, y: 0 },
-      { x: 1, y: 2 },
-    ],
-    [
+it(
+  'passes through every peak and trough without overshooting daily values',
+  /** Catch smoothing that invents extrema, negatives, or skips a daily total. @returns Nothing. */ () => {
+    const segments = expectBoundedCurve([
+      { x: 0, y: 0 },
+      { x: 1, y: 5 },
       { x: 2, y: 0 },
-      { x: 1, y: 2 },
-    ],
-  ]) {
-    expect(rejectInvalidPoints).toThrow(RangeError);
-    /** Attempt geometry for the current invalid series. @returns Path if validation is broken. */
-    function rejectInvalidPoints(): string {
-      return createMonotonePath(points);
+      { x: 3, y: 8 },
+      { x: 4, y: 2 },
+    ]);
+    expectContinuousSlopes(segments);
+    expect(segments[0]!.second.y).toBe(5);
+    expect(segments[1]!.first.y).toBe(5);
+    expect(segments[1]!.second.y).toBe(0);
+    expect(segments[2]!.first.y).toBe(0);
+  },
+);
+
+it(
+  'keeps repeated zero days perfectly flat beside positive values',
+  /** Catch cubic dips or humps over a genuine zero plateau. @returns Nothing. */ () => {
+    const segments = expectBoundedCurve([
+      { x: 0, y: 12 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+      { x: 3, y: 0 },
+      { x: 4, y: 9 },
+    ]);
+    for (const segment of segments.slice(1, 3)) {
+      expect(segment.start.y).toBe(0);
+      expect(segment.first.y).toBe(0);
+      expect(segment.second.y).toBe(0);
+      expect(segment.end.y).toBe(0);
     }
-  }
-});
+    expectContinuousSlopes(segments);
+  },
+);
+
+it(
+  'keeps all-zero income flat on an inverted SVG baseline',
+  /** Verify an empty monetary series remains exactly on its rendered baseline. @returns Nothing. */ () => {
+    const segments = expectBoundedCurve([
+      { x: 56, y: 186 },
+      { x: 117, y: 186 },
+      { x: 178, y: 186 },
+    ]);
+    for (const segment of segments) {
+      expect(segment.first.y).toBe(186);
+      expect(segment.second.y).toBe(186);
+    }
+  },
+);
+
+it(
+  'preserves SVG peaks, troughs, and a baseline plateau with uneven x spacing',
+  /** Catch assumptions that y increases upward or that x spacing is uniform. @returns Nothing. */ () => {
+    const segments = expectBoundedCurve([
+      { x: 56, y: 200 },
+      { x: 56.4, y: 5 },
+      { x: 80, y: 200 },
+      { x: 150, y: 200 },
+      { x: 150.2, y: 30 },
+      { x: 1000, y: 180 },
+    ]);
+    expect(segments[2]!.first.y).toBe(200);
+    expect(segments[2]!.second.y).toBe(200);
+    expectContinuousSlopes(segments);
+  },
+);
+
+it(
+  'shares nonzero derivatives between monotone segments with uneven x spacing',
+  /** Catch independent per-segment easing or slopes that ignore x distance. @returns Nothing. */ () => {
+    const segments = expectBoundedCurve([
+      { x: 0, y: 0 },
+      { x: 2, y: 10 },
+      { x: 3, y: 11 },
+      { x: 10, y: 50 },
+    ]);
+    expectContinuousSlopes(segments);
+    expect(segments[1]!.first.y).toBeGreaterThan(10);
+    expect(segments[1]!.second.y).toBeLessThan(11);
+  },
+);
+
+it(
+  'rejects nonfinite coordinates and unordered or duplicate x positions',
+  /** Catch invalid paths before they reach the SVG renderer. @returns Nothing. */ () => {
+    for (const points of [
+      [{ x: NaN, y: 0 }],
+      [{ x: 0, y: Infinity }],
+      [{ x: -Infinity, y: 0 }],
+      [{ x: 0, y: NaN }],
+      [
+        { x: 1, y: 0 },
+        { x: 1, y: 2 },
+      ],
+      [
+        { x: 2, y: 0 },
+        { x: 1, y: 2 },
+      ],
+    ]) {
+      expect(rejectInvalidPoints).toThrow(RangeError);
+      /** Attempt geometry for the current invalid series. @returns Path if validation is broken. */
+      function rejectInvalidPoints(): string {
+        return createMonotonePath(points);
+      }
+    }
+  },
+);
