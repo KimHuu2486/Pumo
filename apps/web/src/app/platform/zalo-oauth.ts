@@ -38,7 +38,6 @@ export interface ZaloOAuthCallbackPayload {
 
 export interface PendingZaloOAuthSession {
   mode: ZaloOAuthMode;
-  state: string;
   redirectUri: string;
   ts: number;
 }
@@ -73,8 +72,8 @@ export function parseZaloOAuthPayload(
   }
 }
 
-/** Stores pending PKCE parameters in sessionStorage before redirecting to Zalo.
- * @param session Pending handshake metadata for same-tab callback resumption.
+/** Stores non-sensitive pending redirect metadata in sessionStorage before redirecting to Zalo.
+ * @param session Pending redirect metadata (`mode`, `redirectUri`, `ts`) for same-tab callback resumption.
  * @returns No value.
  */
 export function savePendingZaloOAuth(session: PendingZaloOAuthSession): void {
@@ -88,7 +87,7 @@ export function savePendingZaloOAuth(session: PendingZaloOAuthSession): void {
   }
 }
 
-/** Reads pending PKCE parameters for the requested mode without clearing unrelated flows.
+/** Reads pending redirect metadata for the requested mode without clearing unrelated flows.
  * @param mode Expected OAuth flow mode (`login` or `link`).
  * @returns Pending session if present and unexpired, else null.
  */
@@ -113,7 +112,7 @@ export function readPendingZaloOAuth(
   }
 }
 
-/** Clears pending Zalo PKCE state from sessionStorage.
+/** Clears pending Zalo redirect metadata from sessionStorage.
  * @returns No value.
  */
 export function clearPendingZaloOAuth(): void {
@@ -152,7 +151,6 @@ export function consumeSameTabZaloCompletion(
   const payload = consumePendingZaloOAuthResult();
   if (!payload) return null;
   clearPendingZaloOAuth();
-  const codeVerifier = takeZaloVerifier(pending.state);
   if (payload.error) {
     return {
       error:
@@ -160,11 +158,13 @@ export function consumeSameTabZaloCompletion(
         'Bạn đã hủy hoặc Zalo từ chối yêu cầu đăng nhập.',
     };
   }
-  if (!payload.code || payload.state !== pending.state) {
+  if (!payload.code || !payload.state) {
     return {
       error: 'Phiên xác thực Zalo không hợp lệ. Vui lòng thử lại.',
     };
   }
+  // Server cryptographically verifies HMAC-SHA256 state against HttpOnly cookie, mode, ownerId, redirectUri and expiry.
+  const codeVerifier = takeZaloVerifier(payload.state);
   return {
     completion: {
       code: payload.code,
@@ -273,7 +273,6 @@ export function launchZaloOAuthHandshake(params: {
   const useSameTab = shouldUseSameTabZaloOAuth();
   savePendingZaloOAuth({
     mode: params.mode,
-    state: params.state,
     redirectUri: params.redirectUri,
     ts: Date.now(),
   });
