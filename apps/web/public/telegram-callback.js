@@ -2,9 +2,12 @@
 (
   /** Parses Telegram tgAuthResult from hash or query and hands it off via postMessage, BroadcastChannel and localStorage. @returns No value. */
   function completeTelegramCallback() {
-    var storageKey = 'pumo:telegram-oauth-result';
+    var params = new URLSearchParams(window.location.search);
+    var flow = params.get('flow');
+
+    var storageKey = 'pumo:telegram-oauth-result:' + flow;
     var pendingKey = 'pumo:telegram-oauth-pending';
-    var channelName = 'pumo-telegram-oauth';
+    var channelName = 'pumo-telegram-oauth:' + flow;
     var pattern = /[#?&]tgAuthResult=([A-Za-z0-9\-_=]+)/;
     var hashMatch = String(window.location.hash || '').match(pattern);
     var searchMatch = String(window.location.search || '').match(pattern);
@@ -17,18 +20,39 @@
       // Ignore history scrub error.
     }
 
-    var fallbackRoute = '#/login';
-    try {
-      var pendingRaw = window.sessionStorage.getItem(pendingKey);
-      if (pendingRaw) {
-        var pending = JSON.parse(pendingRaw);
-        if (pending && pending.mode === 'link') {
-          fallbackRoute = '#/account';
-        }
-      }
-    } catch {
-      // Ignore storage access error.
+    /** Show an explicit recovery path when the browser loses the original tab. @returns Nothing. */
+    function showSessionError() {
+      var title = document.getElementById('title');
+      var message = document.getElementById('message');
+      if (title) title.textContent = 'Chưa thể xác thực Telegram';
+      if (message)
+        message.textContent =
+          'Hãy quay lại Pumo và thử lại trong cùng trình duyệt. Nếu bạn mở Pumo từ màn hình chính, hãy thử mở bằng Safari.';
     }
+
+    if (!flow || !/^[a-f0-9-]{36}$/.test(flow)) {
+      showSessionError();
+      return;
+    }
+
+    var pending = null;
+    try {
+      var saved = JSON.parse(
+        window.sessionStorage.getItem(pendingKey) || 'null',
+      );
+      if (
+        saved &&
+        saved.flow === flow &&
+        Number.isFinite(saved.ts) &&
+        saved.ts <= Date.now() &&
+        Date.now() - saved.ts <= 300000
+      )
+        pending = saved;
+    } catch {
+      // The original desktop window may still receive the handoff.
+    }
+    var fallbackRoute =
+      pending && pending.mode === 'link' ? '#/account' : '#/login';
 
     var basePath = window.location.pathname.replace(
       /\/telegram-callback(?:\.html)?\/?$/i,
@@ -79,15 +103,30 @@
 
     var parsedResult = decodeResult(rawToken);
     if (!parsedResult) {
-      window.location.replace(targetUrl);
+      showSessionError();
       return;
     }
 
     var payload = {
       type: 'pumo-telegram-oauth',
+      flow: flow,
       result: parsedResult,
       ts: Date.now(),
     };
+
+    if (params.get('handoff') === 'redirect') {
+      if (!pending) {
+        showSessionError();
+        return;
+      }
+      try {
+        window.sessionStorage.setItem(storageKey, JSON.stringify(payload));
+        window.location.replace(targetUrl);
+      } catch {
+        showSessionError();
+      }
+      return;
+    }
 
     var closeButton = document.getElementById('close-btn');
     if (closeButton) {
@@ -139,8 +178,10 @@
       }
     }
 
+    var stored = false;
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(payload));
+      stored = true;
     } catch {
       // Ignore storage quota or private-mode restriction.
     }
@@ -186,13 +227,25 @@
         if (delivered) return;
         var consumedByMainTab;
         try {
-          consumedByMainTab = window.localStorage.getItem(storageKey) === null;
+          consumedByMainTab =
+            stored && window.localStorage.getItem(storageKey) === null;
         } catch {
           consumedByMainTab = false;
         }
         closeChannel();
         if (consumedByMainTab) {
           markDeliveredToMainWindow();
+          return;
+        }
+        if (!pending || !stored) {
+          if (stored) {
+            try {
+              window.localStorage.removeItem(storageKey);
+            } catch {
+              /* Storage unavailable. */
+            }
+          }
+          showSessionError();
           return;
         }
         window.location.replace(targetUrl);

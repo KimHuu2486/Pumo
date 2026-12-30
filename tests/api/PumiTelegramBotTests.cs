@@ -71,6 +71,36 @@ public sealed class PumiTelegramBotTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(400, false)]
+    [InlineData(403, false)]
+    [InlineData(408, true)]
+    [InlineData(429, true)]
+    [InlineData(502, true)]
+    public async Task WebhookEndpoint_RetriesOnlyTransientSendsAndAcknowledgesDuplicates(int? status, bool retryable)
+    {
+        var bot = new FakeTelegramBotClient(WebhookSecret) { FailNextSend = true, FailureStatus = (HttpStatusCode?)status };
+        await using var app = CreateTestApp(bot);
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Telegram-Bot-Api-Secret-Token", WebhookSecret);
+        var update = new
+        {
+            update_id = 42,
+            message = new { message_id = "42", chat = new { id = "123", type = "private" }, text = "/help" }
+        };
+        const string path = "/api/v1/pumi/telegram-bot/webhook";
+        using var first = await client.PostAsJsonAsync(path, update);
+        Assert.Equal(retryable ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, first.StatusCode);
+        using var retry = await client.PostAsJsonAsync(path, update);
+        using var duplicate = await client.PostAsJsonAsync(path, update);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        if (retryable) Assert.Single(bot.SentMessages);
+        else Assert.Empty(bot.SentMessages);
+    }
+
     [Fact]
     public async Task WebhookEndpoint_RejectsInvalidSecretAndAcceptsPing()
     {
@@ -95,6 +125,50 @@ public sealed class PumiTelegramBotTests
         using var pingOk = await client.SendAsync(pingRequest);
         Assert.Equal(HttpStatusCode.OK, pingOk.StatusCode);
         Assert.Empty(fakeBot.SentMessages);
+    }
+
+    [Fact]
+    public async Task PairingAndDelivery_RespectConcurrentChangesAndRetryOnlyTheReply()
+    {
+        var userId = Guid.NewGuid();
+        var walletCash = new WalletSummary(Guid.NewGuid(), "Tiền mặt", 500_000, null, false, SourceType: "cash", ConfirmedBalanceVnd: 500_000);
+        var walletBank = new WalletSummary(Guid.NewGuid(), "MBbank", 2_000_000, null, false, SourceType: "bank", ConfirmedBalanceVnd: 2_000_000);
+        var fakeBot = new FakeTelegramBotClient(WebhookSecret);
+        var store = new InMemoryTelegramBotStore();
+        var draftStore = new InMemoryDraftStore();
+        var ledger = new FakeLedgerFacade([walletCash, walletBank]);
+        var planning = new FakePlanningFacade();
+        var uow = new NoopUnitOfWork();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 30, 6, 0, 0, TimeSpan.Zero));
+        var draftService = new DraftService(draftStore, new LocalHeuristicTextRecognizer(), clock);
+        var draftWorkflow = new DraftWorkflow(uow, draftService, ledger, ledger, planning);
+        var assistant = new PumiAssistantService(
+            uow, draftStore, draftService, new LocalHeuristicTextRecognizer(), ledger, planning, clock);
+        var service = new PumiTelegramBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot, ledger, planning);
+        Task Send(string id, string text) =>
+            service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate(id, "chat", "private", "user", "Test", text));
+
+        var stale = await service.CreateLinkCodeAsync(userId);
+        uow.BeforeOwnerLock = () => store.DeleteLinkCodeAsync(userId, default);
+        await Send("expired", stale.Command);
+        Assert.False((await service.GetStatusAsync(userId)).Linked);
+
+        var pairing = await service.CreateLinkCodeAsync(userId);
+        fakeBot.FailNextSend = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => Send("pair", pairing.Command));
+        await Send("pair", pairing.Command);
+        Assert.Contains("Đã kết nối Pumo", fakeBot.SentMessages.Last().Text);
+        var count = fakeBot.SentMessages.Count;
+        await Send("pair", pairing.Command);
+        Assert.Equal(count, fakeBot.SentMessages.Count);
+
+        uow.BeforeOwnerLock = () => service.SetAlertsEnabledAsync(userId, false);
+        await Send("toggle", "/reset");
+        Assert.False((await service.GetStatusAsync(userId)).AlertsEnabled);
+
+        uow.BeforeOwnerLock = () => service.UnlinkAsync(userId);
+        await Send("late", "/reset");
+        Assert.False((await service.GetStatusAsync(userId)).Linked);
     }
 
     [Fact]
@@ -218,7 +292,7 @@ public sealed class PumiTelegramBotTests
         await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-reset", "1001", "private", "2001", "Thức", "/moi"));
         Assert.Contains("cuộc trò chuyện mới", fakeBot.SentMessages.Last().Text);
 
-        await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-unlink", "1001", "private", "2001", "Thức", "/ngat"));
+        await service.HandleWebhookUpdateAsync(new TelegramBotIncomingUpdate("u-unlink", "1001", "private", "2001", "Thức", "/ngat@PumiPumoStagingBot"));
         Assert.Contains("Đã ngắt kết nối", fakeBot.SentMessages.Last().Text);
         Assert.False((await service.GetStatusAsync(userId)).Linked);
     }
@@ -262,6 +336,8 @@ public sealed class PumiTelegramBotTests
     {
         public List<(string ChatId, string Text, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard)> SentMessages { get; } = [];
         public List<(string CallbackQueryId, string? Text)> AnsweredCallbacks { get; } = [];
+        public HttpStatusCode? FailureStatus { get; init; }
+        public bool FailNextSend { get; set; }
         public bool IsConfigured => true;
         public string? BotUsername => "PumiPumoStagingBot";
         public bool VerifyWebhookSecret(string? providedSecret) =>
@@ -273,6 +349,11 @@ public sealed class PumiTelegramBotTests
             IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? inlineKeyboard = null,
             CancellationToken ct = default)
         {
+            if (FailNextSend)
+            {
+                FailNextSend = false;
+                throw new HttpRequestException("Provider rejected reply", null, FailureStatus);
+            }
             SentMessages.Add((chatId, text, inlineKeyboard));
             return Task.CompletedTask;
         }
@@ -297,18 +378,23 @@ public sealed class PumiTelegramBotTests
         public Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, IsolationLevel isolationLevel = IsolationLevel.ReadCommitted, CancellationToken ct = default) =>
             action(ct);
 
-        public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default) =>
-            Task.CompletedTask;
+        public Func<Task>? BeforeOwnerLock { get; set; }
+        public Task AcquireOwnerLockAsync(Guid ownerId, int namespaceId = AdvisoryLockNamespaces.Owner, CancellationToken ct = default)
+        {
+            var action = BeforeOwnerLock;
+            BeforeOwnerLock = null;
+            return action?.Invoke() ?? Task.CompletedTask;
+        }
 
         public Task AcquireKeyLockAsync(string key, int namespaceId, CancellationToken ct = default) =>
             Task.CompletedTask;
     }
 
-    private sealed class InMemoryTelegramBotStore : ITelegramBotStore
+    private sealed class InMemoryTelegramBotStore : FakeBotDeliveryStore, ITelegramBotStore
     {
         private readonly ConcurrentDictionary<Guid, TelegramBotLink> _links = new();
         private readonly ConcurrentDictionary<Guid, TelegramBotLinkCode> _codes = new();
-        private readonly ConcurrentDictionary<string, DateTimeOffset> _processed = new();
+
 
         public Task<TelegramBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct) =>
             Task.FromResult(_links.GetValueOrDefault(userId));
@@ -336,6 +422,21 @@ public sealed class PumiTelegramBotTests
             return Task.CompletedTask;
         }
 
+        public Task<bool> ConsumeCodeAsync(Guid userId, string hash, DateTimeOffset now, CancellationToken ct) =>
+            Task.FromResult(_codes.TryGetValue(userId, out var code) && code.CodeHash == hash &&
+                code.ExpiresAt > now && _codes.TryRemove(new KeyValuePair<Guid, TelegramBotLinkCode>(userId, code)));
+
+        public Task<bool> UpdateConversationAsync(TelegramBotLink link, Guid nextConversation, CancellationToken ct)
+        {
+            if (!_links.TryGetValue(link.UserId, out var current) || current.LinkedAt != link.LinkedAt ||
+                current.TelegramChatId != link.TelegramChatId || current.ConversationId != link.ConversationId)
+                return Task.FromResult(false);
+            current.ConversationId = nextConversation;
+            current.PendingDraftId = link.PendingDraftId;
+            current.LastInteractionAt = link.LastInteractionAt;
+            return Task.FromResult(true);
+        }
+
         public Task DeleteLinkAsync(Guid userId, CancellationToken ct)
         {
             _links.TryRemove(userId, out _);
@@ -356,9 +457,6 @@ public sealed class PumiTelegramBotTests
             _codes.TryRemove(userId, out _);
             return Task.CompletedTask;
         }
-
-        public Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct) =>
-            Task.FromResult(_processed.TryAdd(messageId, processedAt));
 
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }

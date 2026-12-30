@@ -28,10 +28,14 @@ public sealed class TelegramBotLinkCode
 }
 
 /// <summary>Idempotency record preventing duplicate processing of retried Telegram Bot webhook deliveries.</summary>
-public sealed class TelegramBotProcessedMessage
+public sealed class TelegramBotProcessedMessage : IBotReceipt
 {
     public string MessageId { get; set; } = "";
     public DateTimeOffset ProcessedAt { get; set; }
+    // Null lease denotes completion, including receipts from before the retry migration.
+    public Guid? LeaseId { get; set; }
+    public DateTimeOffset? LeaseUntil { get; set; }
+    public string? PendingReply { get; set; }
 }
 
 /// <summary>Generates, normalizes and hashes unambiguous 8-character Telegram Bot pairing codes.</summary>

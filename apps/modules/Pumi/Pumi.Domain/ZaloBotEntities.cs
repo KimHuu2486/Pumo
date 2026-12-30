@@ -27,10 +27,14 @@ public sealed class ZaloBotLinkCode
 }
 
 /// <summary>Idempotency record preventing duplicate processing of retried Zalo Bot webhook deliveries.</summary>
-public sealed class ZaloBotProcessedMessage
+public sealed class ZaloBotProcessedMessage : IBotReceipt
 {
     public string MessageId { get; set; } = "";
     public DateTimeOffset ProcessedAt { get; set; }
+    // Null lease denotes completion, including receipts from before the retry migration.
+    public Guid? LeaseId { get; set; }
+    public DateTimeOffset? LeaseUntil { get; set; }
+    public string? PendingReply { get; set; }
 }
 
 /// <summary>Generates, normalizes and hashes unambiguous 8-character Zalo Bot pairing codes.</summary>

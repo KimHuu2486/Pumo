@@ -14,7 +14,10 @@ import {
   getZaloRedirectUri,
   launchZaloOAuthHandshake,
 } from '../../app/platform/zalo-oauth';
-import { launchTelegramOAuthPopup } from '../../app/platform/telegram-oauth';
+import {
+  consumePendingTelegramOAuthResult,
+  launchTelegramOAuthPopup,
+} from '../../app/platform/telegram-oauth';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { LocalAccount } from '../../app/models/index';
 import type {
@@ -227,7 +230,7 @@ export function AccountPage({
   );
 
   useEffect(
-    /** Checks server Zalo OAuth availability and resumes pending same-tab link callbacks on mobile. @returns Cleanup flag. */ () => {
+    /** Checks provider availability and resumes a pending account link for this user. @returns Cleanup flag. */ () => {
       if (!apiMode || account.role !== 'user') return;
       let cancelled = false;
       fetchZaloConfig()
@@ -256,7 +259,11 @@ export function AccountPage({
             if (!cancelled) setTelegramConfig({ enabled: false });
           },
         );
-      const pending = consumeSameTabZaloCompletion('link');
+      const telegram = consumePendingTelegramOAuthResult({
+        mode: 'link',
+        accountId: account.id,
+      });
+      const pending = telegram ? null : consumeSameTabZaloCompletion('link');
       if (pending?.error) {
         const messageText = pending.error;
         void Promise.resolve().then(
@@ -264,15 +271,25 @@ export function AccountPage({
             if (!cancelled) setError(messageText);
           },
         );
-      } else if (pending?.completion) {
-        void dispatch({ type: 'account.linkZalo', ...pending.completion })
-          .then(
+      } else if (telegram || pending?.completion) {
+        const completion = telegram
+          ? dispatch({ type: 'account.linkTelegram', ...telegram })
+          : pending?.completion &&
+            dispatch({ type: 'account.linkZalo', ...pending.completion });
+        void completion
+          ?.then(
             /** Surfaces link completion status. @param result Dispatch result. @returns No value. */ (
               result,
             ) => {
               if (cancelled) return;
               if (result.error) setError(result.error);
-              else setMessage(result.message ?? 'Đã liên kết tài khoản Zalo.');
+              else
+                setMessage(
+                  result.message ??
+                    (telegram
+                      ? 'Đã liên kết tài khoản Telegram.'
+                      : 'Đã liên kết tài khoản Zalo.'),
+                );
             },
           )
           .catch(
@@ -283,7 +300,7 @@ export function AccountPage({
                 setError(
                   cause instanceof Error
                     ? cause.message
-                    : 'Không thể liên kết tài khoản Zalo.',
+                    : 'Không thể liên kết tài khoản.',
                 );
               }
             },
@@ -293,7 +310,7 @@ export function AccountPage({
         cancelled = true;
       };
     },
-    [account.role, dispatch],
+    [account.role, account.id, dispatch],
   );
 
   /** Launches Zalo OAuth v4 (+ PKCE) in link mode or applies Sandbox linking.
@@ -325,7 +342,7 @@ export function AccountPage({
       setError(
         cause instanceof Error
           ? cause.message
-          : 'Không thể liên kết tài khoản Zalo.',
+          : 'Không thể liên kết tài khoản.',
       );
     } finally {
       setZaloBusy(false);
@@ -354,7 +371,10 @@ export function AccountPage({
     setError('');
     setMessage('');
     try {
-      const completion = await launchTelegramOAuthPopup(telegramConfig.botId);
+      const completion = await launchTelegramOAuthPopup(telegramConfig.botId, {
+        mode: 'link',
+        accountId: account.id,
+      });
       if (completion) {
         await run({ type: 'account.linkTelegram', ...completion });
       }

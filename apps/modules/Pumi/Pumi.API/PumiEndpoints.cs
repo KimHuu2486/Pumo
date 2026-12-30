@@ -311,12 +311,15 @@ public static class PumiEndpoints
 
             try
             {
-                await telegramBot.HandleWebhookUpdateAsync(incoming, ct);
+                await telegramBot.HandleWebhookUpdateAsync(incoming, ct, status =>
+                    context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.TelegramBot")
+                        .LogWarning("Telegram rejected bot reply with HTTP {StatusCode}. No retry scheduled.", status));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.TelegramBot");
                 logger?.LogWarning(ex, "Telegram Bot webhook handling failed.");
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         }
 
@@ -446,12 +449,15 @@ public static class PumiEndpoints
 
             try
             {
-                await zaloBot.HandleWebhookMessageAsync(incoming, ct);
+                await zaloBot.HandleWebhookMessageAsync(incoming, ct, status =>
+                    context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.ZaloBot")
+                        .LogWarning("Zalo rejected bot reply with HTTP {StatusCode}. No retry scheduled.", status));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.ZaloBot");
                 logger?.LogWarning(ex, "Zalo Bot webhook handling failed.");
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
         }
 
