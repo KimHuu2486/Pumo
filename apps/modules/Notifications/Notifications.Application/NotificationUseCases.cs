@@ -130,9 +130,15 @@ public sealed class NotificationService(
             }
         }, ct: ct);
 
+        if (newlyActivated.Count == 0 || botDispatchers is null) return;
+
+        // Share one deadline across all messages and channels, after the inbox write.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8), clock);
+        using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         foreach (var request in newlyActivated)
         {
-            await DispatchBotAlertsAsync(request, ct);
+            if (batch.IsCancellationRequested) break;
+            await DispatchBotAlertsAsync(request, batch.Token);
         }
     }
 
