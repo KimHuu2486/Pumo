@@ -21,6 +21,7 @@ import {
 import { PlanningActionModal } from '../../features/budgets/PlanningActionModal';
 import { ModLoginPage } from '../../features/mod/ModLoginPage';
 import { OverviewPage } from '../../features/overview/OverviewPage';
+import { PendingQueueModal } from '../../features/overview/PendingQueueModal';
 import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
 import { ReportsPage } from '../../features/reports/ReportsPage';
 import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
@@ -33,7 +34,10 @@ import {
   selectModWorkspace,
 } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
-import { getLedgerSummary } from '../domain/phase2-selectors';
+import {
+  getLedgerSummary,
+  isActionablePendingTransaction,
+} from '../domain/phase2-selectors';
 import {
   getLastProgrammaticNavigateAt,
   getRouteGroup,
@@ -460,6 +464,7 @@ function GuardedRouteView({
       | 'allocation'
       | 'transfer'
       | 'transaction'
+      | 'pending-queue'
       | 'reset'
       | 'logout'
       | null;
@@ -654,6 +659,17 @@ function GuardedRouteView({
       routeKey,
       dialog: 'transaction',
       transactionId,
+    });
+  }
+
+  /** Opens the pending bank classification queue modal in place over the current route.
+   * @returns No value.
+   */
+  function openPendingQueue(): void {
+    setNotice('');
+    setRouteDialog({
+      routeKey,
+      dialog: 'pending-queue',
     });
   }
 
@@ -1048,6 +1064,8 @@ function GuardedRouteView({
         query={query}
         onOpenBudget={handleOpenBudgetSuggestion}
         onOpenManual={openExpense}
+        onOpenTransaction={openTransaction}
+        onOpenPendingQueue={openPendingQueue}
         testTools={testTools}
       />
     );
@@ -1068,6 +1086,8 @@ function GuardedRouteView({
       dispatchFinance={executeFinance}
       dispatchRecurring={dispatchRecurring}
       onOpenBudgetSuggestion={handleOpenBudgetSuggestion}
+      onOpenTransaction={openTransaction}
+      onOpenPendingQueue={openPendingQueue}
     >
       {stale && (
         <p role="alert" className="warning stale-banner">
@@ -1126,6 +1146,35 @@ function GuardedRouteView({
             onSuccess={handleDialogSuccess}
           />
         )}
+      {dialog === 'pending-queue' && (
+        <PendingQueueModal
+          title="Giao dịch chờ phân loại"
+          subtitle="Chọn một giao dịch để gán ví mục đích, ghép chuyển khoản nội bộ hoặc mục tiêu ngay tại chỗ."
+          transactions={ledger.transactions
+            .filter(
+              /** Keep actionable pending bank transactions. @param tx Transaction row. @returns Match flag. */ (
+                tx,
+              ) => isActionablePendingTransaction(ledger, tx),
+            )
+            .sort(
+              /** Sort pending entries newest first. @param a First entry. @param b Second entry. @returns Order value. */ (
+                a,
+                b,
+              ) => b.occurredAt.localeCompare(a.occurredAt),
+            )}
+          sourceNames={
+            new Map(
+              ledger.sources.map(
+                /** Map source ID to name. @param source Source wallet. @returns Tuple. */ (
+                  source,
+                ) => [source.id, source.name],
+              ),
+            )
+          }
+          onSelectTransaction={openTransaction}
+          onClose={closeDialog}
+        />
+      )}
       {dialog === 'allocation' && (
         <AllocationDialog
           state={ledger}

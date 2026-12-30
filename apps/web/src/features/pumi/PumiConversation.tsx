@@ -71,6 +71,8 @@ export interface PumiConversationProps {
     fromPurposeId?: string;
   }) => void;
   onOpenManual?: () => void;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
   testTools?: boolean;
 }
 
@@ -88,6 +90,8 @@ export function PumiConversation({
   prefill,
   onOpenBudget,
   onOpenManual,
+  onOpenTransaction,
+  onOpenPendingQueue,
   testTools = false,
 }: PumiConversationProps): JSX.Element {
   const { token, refreshAfterWrite, clearSession } = useWorkspace();
@@ -282,6 +286,14 @@ export function PumiConversation({
             : {}),
         });
         setMode('text');
+        const uiAction = response.visual?.action;
+        if (uiAction?.autoOpen) {
+          if (uiAction.kind === 'open_transaction' && uiAction.transactionId) {
+            onOpenTransaction?.(uiAction.transactionId);
+          } else if (uiAction.kind === 'open_pending_queue') {
+            onOpenPendingQueue?.();
+          }
+        }
         return;
       }
       if (prepared.kind !== 'clarify' || turn.kind === 'receipt')
@@ -809,6 +821,8 @@ export function PumiConversation({
                 }
                 onOpenBudget={onOpenBudget}
                 onOpenManual={onOpenManual}
+                onOpenTransaction={onOpenTransaction}
+                onOpenPendingQueue={onOpenPendingQueue}
                 onBudgetEdit={
                   /** Keeps typed amounts with the turn. @param item Answer turn. @param budgetEdits Amounts by purpose. @returns Nothing. */ (
                     item,
