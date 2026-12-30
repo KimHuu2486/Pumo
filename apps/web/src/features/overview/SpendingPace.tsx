@@ -9,6 +9,7 @@ import { spendingPace, projectBalance } from './spending-pace';
 
 interface Props {
   report: ReturnType<typeof getReport>;
+  budgetedDays?: Props['report']['intervals'];
   period: { start: string; end: string };
   today: string;
   limit: number;
@@ -16,6 +17,12 @@ interface Props {
   incomplete: boolean;
   expense: number;
   loading: boolean;
+  pendingTotal?: number;
+  pendingCount?: number;
+  unclassifiedTotal?: number;
+  unclassifiedCount?: number;
+  onOpenPending?: () => void;
+  onOpenUnclassified?: () => void;
 }
 
 /** Display whole VND with a smaller currency glyph. @param props Amount. @returns Localized figure. */
@@ -88,6 +95,7 @@ function DataTable({
  */
 export function SpendingPace({
   report,
+  budgetedDays,
   period,
   today,
   limit,
@@ -95,18 +103,26 @@ export function SpendingPace({
   incomplete,
   expense,
   loading,
+  pendingTotal = 0,
+  pendingCount = 0,
+  unclassifiedTotal = 0,
+  unclassifiedCount = 0,
+  onOpenPending,
+  onOpenUnclassified,
 }: Props): JSX.Element {
   const [showSpent, setShowSpent] = useState(false);
   const [simulation, setSimulation] = useState<number | null>(null);
   const days = report.intervals;
   const current = days[0]?.from === period.start && days.at(-1)?.to === today;
   const pace = current ? spendingPace(period, today, limit, expense) : null;
+  const plotDays = pace && budgetedDays?.length ? budgetedDays : days;
   const remaining = !!pace && !showSpent;
   const rate = simulation ?? pace?.average ?? 0;
   const forecast = pace ? projectBalance(pace, today, rate) : null;
   const canTry =
     pace && pace.future > 0 && pace.remaining > 0 && shortfall === 0;
   const simulating = remaining && canTry && simulation !== null;
+  const unreviewedTotal = pendingTotal + unclassifiedTotal;
   const end = formatDate(period.end).slice(0, 5);
   const delta = expense - (pace?.target ?? 0);
   const comparison = delta > 0 ? 'Cao hơn' : delta < 0 ? 'Thấp hơn' : 'Đúng';
@@ -255,13 +271,53 @@ export function SpendingPace({
       </p>
       <PacePlot
         key={remaining ? 'remaining' : 'spent'}
-        days={days}
+        days={plotDays}
         pace={pace}
         remaining={remaining}
         rate={rate}
         today={today}
         simulated={!!simulating}
       />
+      {pace && (pendingTotal > 0 || unclassifiedTotal > 0) && (
+        <div className="pace-reconcile-banner" role="note">
+          <span>
+            {pendingTotal > 0 ? (
+              <>
+                Có <strong>{formatMoney(pendingTotal)}</strong> ({pendingCount}{' '}
+                giao dịch) chờ phân loại, chưa tính vào ngân sách.
+              </>
+            ) : (
+              <>
+                Có <strong>{formatMoney(unclassifiedTotal)}</strong> (
+                {unclassifiedCount} giao dịch) chưa gắn mục đích.
+              </>
+            )}
+          </span>
+          {pendingTotal > 0 && onOpenPending ? (
+            <button
+              type="button"
+              className="pace-reconcile-link"
+              onClick={onOpenPending}
+            >
+              Phân loại ngay →
+            </button>
+          ) : unclassifiedTotal > 0 && onOpenUnclassified ? (
+            <button
+              type="button"
+              className="pace-reconcile-link"
+              onClick={onOpenUnclassified}
+            >
+              Gán mục đích →
+            </button>
+          ) : null}
+        </div>
+      )}
+      {pace && simulating && unreviewedTotal > 0 && (
+        <p className="pace-reconcile-note">
+          Mô phỏng chưa tính {formatMoney(unreviewedTotal)} đang chờ phân loại
+          hoặc chưa gắn mục đích.
+        </p>
+      )}
       {pace && (
         <div className="pace-foot">
           {simulating ? (
