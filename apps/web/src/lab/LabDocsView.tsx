@@ -1,5 +1,7 @@
 /** Purpose: Explain verified Pumo boundaries with the original engineering diagrams. */
 import { useRef, useState } from 'react';
+import { ArchitectureMap } from './ArchitectureMap';
+import type { Endpoint } from './api-catalog';
 import architecture from '../../../../docs/assets/pumo-architecture.png';
 import model from '../../../../docs/assets/pumo-data-model.png';
 import webhook from '../../../../docs/assets/pumo-sepay-webhook.png';
@@ -12,7 +14,7 @@ import { ADVISORY_LOCKS } from './lab-contracts';
 const chapters = [
   {
     id: 'intro',
-    title: 'Tổng quan 3 phút',
+    title: 'Bản đồ hệ thống',
     text: 'Pumo tách một ứng dụng .NET 10 thành sáu miền nghiệp vụ. Identity quản lý phiên. Ledger ghi dòng tiền. Planning phân bổ ngân sách. Recurring theo dõi kỳ hạn. Notifications gửi nhắc nhở. Pumi hỗ trợ nhập liệu.',
     figures: [[architecture, 'Kiến trúc tổng thể của Pumo']],
   },
@@ -46,7 +48,7 @@ const chapters = [
   },
 ] as const;
 /** Read chapters in place, preserving the current app state. @returns Handbook and zoom dialog. */
-export function LabDocsView() {
+export function LabDocsView({ openApi }: { openApi: (e: Endpoint) => void }) {
   const panel = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [active, setActive] = useState('intro');
@@ -120,6 +122,10 @@ export function LabDocsView() {
               {chapter.id === 'intro' ? (
                 <>
                   <h1>{chapter.title}</h1>
+                  <small>
+                    Chọn thành phần để khám phá hoặc phát từng luồng minh họa.
+                  </small>
+                  <ArchitectureMap openApi={openApi} />
                   <div className="lab-stats">
                     <div>
                       <strong>6</strong>Bounded Contexts

@@ -1085,7 +1085,7 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
   font-size: 12px;
   font-weight: 600;
 }
-.lab-try :is(input, textarea) {
+.lab-try :is(input:not([type='search']), textarea) {
   display: block;
   width: 100%;
   padding: 10px;
@@ -1097,6 +1097,90 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
   font: 12px/1.6 var(--lab-mono);
   resize: vertical;
   scrollbar-width: thin;
+}
+.lab-try .try-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.lab-try .try-actions button {
+  font-size: 12px;
+  padding: 4px 0;
+  color: var(--ink-2);
+}
+.lab-try .try-actions button:first-child[aria-pressed] {
+  color: var(--brand-text);
+  font-weight: 600;
+}
+.lab-try .try-actions button:last-child {
+  margin-left: auto;
+}
+.lab-try .try-actions button:hover {
+  text-decoration: underline;
+}
+.lab-try .try-history {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0;
+  padding: 8px 0 12px;
+  background: var(--paper);
+}
+.try-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.try-history-heading button {
+  font-size: 12px;
+  color: var(--brand-text);
+}
+.try-history-heading .try-history-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 32px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.try-history-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin: 0 3px;
+}
+.try-history-toggle[aria-expanded='true']::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+.try-history-heading .try-history-toggle:hover {
+  color: var(--brand-text);
+}
+.lab-try .try-history:has([aria-expanded='false']) {
+  padding-block: 0 6px;
+}
+.lab-try .try-history {
+  container-type: inline-size;
+}
+.try-history .live-history {
+  max-height: 155px;
+  margin-top: 8px;
+}
+.try-history .live-history button:hover {
+  background: var(--brand-soft);
+}
+.try-history .live-history button:disabled {
+  opacity: 0.65;
+}
+.try-history small {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-2);
 }
 .lab-try footer {
   padding: 4px 14px 14px;
@@ -1118,7 +1202,9 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
   overflow-wrap: anywhere;
 }
 @container reader (max-width: 747px) {
-  .lab-api:has(.lab-try) .lab-detail > :not(header, h1, .lab-path) {
+  .lab-api:has(.lab-try)
+    .lab-detail
+    > :not(header, h1, .lab-path, .api-sequence, .try-playback) {
     display: none;
   }
   .lab-api:has(.lab-try) .lab-detail {
@@ -1252,15 +1338,33 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
   gap: 4px;
 }
 .lab-api-count button {
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  padding: 4px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
   color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
 }
-.lab-api-count button[aria-pressed='true'] {
-  border-color: var(--brand-text);
+.lab-api-count button::after {
+  content: '';
+  width: 28px;
+  height: 16px;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 8px center, var(--ink-2) 5px, transparent 6px),
+    var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.lab-api nav .lab-api-count button:is(:hover, [aria-checked='true']) {
+  background: transparent;
   color: var(--brand-text);
-  background: var(--brand-soft);
+}
+.lab-api-count button[aria-checked='true']::after {
+  background:
+    radial-gradient(circle at 20px center, var(--surface) 5px, transparent 6px),
+    var(--brand-text);
+  box-shadow: none;
 }
 @container reader (min-width:540px) {
   .lab-api nav {

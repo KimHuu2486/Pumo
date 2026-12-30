@@ -10,15 +10,17 @@ import {
 import { PumoApplication } from '../app/shell/PumoRouter';
 import { useWorkspace } from '../app/use-workspace';
 import { WorkspaceProvider } from '../app/WorkspaceProvider';
+import type { Endpoint } from './api-catalog';
 import { LabApiView } from './LabApiView';
 import { LabDocsView } from './LabDocsView';
 import { LabTopbar, type LabView } from './LabTopbar';
+import { withActivity } from './activity';
 import { clearLabEvents } from './lab-store';
 import type { SandboxDrafts } from './sandbox-api';
 import { createTracingSandboxGateway } from './tracing-workspace-gateway';
 import './lab.css';
 
-const LAB_GATEWAY = createTracingSandboxGateway('lab:2026-11:');
+const LAB_GATEWAY = withActivity(createTracingSandboxGateway('lab:2026-11:'));
 const minApp = 400;
 const minReader = 320;
 const divider = 12;
@@ -51,9 +53,14 @@ function LabShell() {
     /** Keep proposals local to the active session. @returns Empty draft collection. */ () =>
       new Map(),
   );
-  const [view, setView] = useState<LabView>('api');
+  const [view, setView] = useState<LabView>(
+    new URLSearchParams(window.location.search).get('view') === 'architecture'
+      ? 'docs'
+      : 'api',
+  );
   const [mobileApp, setMobileApp] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [linked, setLinked] = useState<Endpoint>();
   const [generation, setGeneration] = useState(0);
   const [resetting, setResetting] = useState(false);
   const [width, setWidth] = useState(window.innerWidth);
@@ -200,9 +207,23 @@ function LabShell() {
           onDoubleClick={resetSplit}
         />
         <div className="lab-reader">
-          {view === 'docs' && <LabDocsView />}
+          {view === 'docs' && (
+            <LabDocsView
+              openApi={
+                /** Open an operation selected on the map. @param endpoint Linked route. @returns Nothing. */ (
+                  endpoint,
+                ) => {
+                  setLinked(endpoint);
+                  setGeneration(generation + 1);
+                  setView('api');
+                  setMobileApp(false);
+                }
+              }
+            />
+          )}
           <LabApiView
             key={generation}
+            initial={linked}
             drafts={drafts}
             hidden={view !== 'api'}
           />
