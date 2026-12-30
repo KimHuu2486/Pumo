@@ -483,7 +483,7 @@ export function ModWorkspace({
                   ) => setSelectedUserId(event.target.value)
                 }
               >
-                <option value="">Tất cả User</option>
+                <option value="">Tất cả người dùng</option>
                 {data.users.map(
                   /** Render a user filter. @param user Public account. @returns Option. */ (
                     user,
@@ -583,7 +583,7 @@ export function ModWorkspace({
                     {alert.reason && <p>Lý do: {alert.reason}</p>}
                     <div className="dialog-actions">
                       <button
-                        className="secondary"
+                        className="primary"
                         onClick={
                           /** Inspect related user activity. @returns No value. */ () => {
                             setActivityUser(targetUser);
@@ -611,7 +611,7 @@ export function ModWorkspace({
                             Bỏ qua cảnh báo
                           </button>
                           <button
-                            className="primary"
+                            className="secondary danger-outline"
                             onClick={
                               /** Review lock decision. @returns No value. */ () =>
                                 setDialog({

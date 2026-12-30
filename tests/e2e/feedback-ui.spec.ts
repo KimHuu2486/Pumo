@@ -65,13 +65,10 @@ for (const scope of ['current', 'all'] as const) {
         .getByRole('button', { name: 'Đăng xuất', exact: true })
         .click();
       const dialog = page.getByRole('dialog');
-      await expect(dialog.getByRole('radio')).toHaveCount(0);
       await expect(
-        dialog.getByRole('button', { name: 'Phiên hiện tại', exact: true }),
-      ).toBeVisible();
-      await expect(
-        dialog.getByRole('button', { name: 'Mọi phiên cục bộ', exact: true }),
-      ).toBeVisible();
+        dialog.getByRole('checkbox', { name: 'Đăng xuất mọi phiên cục bộ' }),
+      ).not.toBeChecked();
+      await expect(dialog.locator('.dialog-actions button')).toHaveCount(2);
       const accountCopy = await dialog.innerText();
       await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
       await page.locator('.account-button').click();
@@ -80,11 +77,9 @@ for (const scope of ['current', 'all'] as const) {
         .getByRole('button', { name: 'Đăng xuất', exact: true })
         .click();
       await expect(dialog).toHaveText(accountCopy, { useInnerText: true });
+      if (scope === 'all') await dialog.getByRole('checkbox').check();
       await dialog
-        .getByRole('button', {
-          name: scope === 'all' ? 'Mọi phiên cục bộ' : 'Phiên hiện tại',
-          exact: true,
-        })
+        .getByRole('button', { name: 'Đăng xuất', exact: true })
         .click();
       await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
       expect(await serializedLedger(page)).toBe(before);
@@ -179,17 +174,13 @@ async function logoutFailure({ page }: { page: Page }): Promise<void> {
     },
   );
   const dialog = page.getByRole('dialog');
-  await dialog
-    .getByRole('button', { name: 'Phiên hiện tại', exact: true })
-    .click();
+  await dialog.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Tài khoản', exact: true }),
   ).toBeVisible();
   expect(await serializedLedger(page)).toBe(before);
-  await dialog
-    .getByRole('button', { name: 'Phiên hiện tại', exact: true })
-    .click();
+  await dialog.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   expect(await serializedLedger(page)).toBe(before);
 }
@@ -267,3 +258,57 @@ for (const walletName of ['Tiền mặt', 'Ăn uống']) {
     },
   );
 }
+
+test(
+  'a corrected login submits on the first attempt at 320px',
+  /** Reproduce the blur-induced button displacement on a short screen. @param context Browser page. @returns Completed login. */ async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('./#/login');
+    const submit = page.getByRole('button', { name: 'Đăng nhập', exact: true });
+    await submit.click();
+    await expect(page.locator('#password-error')).toBeVisible();
+    await page.getByLabel('Email', { exact: true }).fill('kimhuu@example.com');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('PumoDemo!2026');
+    await expect(page.locator('#password-error')).toHaveCount(0);
+    await submit.click();
+    await expect(page.locator('.account-button')).toBeVisible();
+  },
+);
+
+test(
+  'a new goal validates inline and preserves the draft on accidental close',
+  /** Check palette, error association and dismiss behavior. @param context Browser page. @returns Completed draft interaction. */ async ({
+    page,
+  }) => {
+    await login(page, '/goals');
+    await page
+      .getByRole('button', { name: '+ Tạo mục tiêu', exact: true })
+      .click();
+    const form = page.getByRole('dialog', { name: 'Tạo mục tiêu mới' });
+    await expect(form.getByText('Nhập số tiền nguyên hợp lệ')).toHaveCount(0);
+    await expect(form.locator('.field-error')).toHaveCount(0);
+    await form.getByLabel('Tên mục tiêu').fill('Quỹ học phí');
+    await form
+      .getByRole('button', { name: 'Tạo mục tiêu', exact: true })
+      .click();
+    await expect(form.getByLabel('Số tiền mục tiêu')).toBeFocused();
+    await expect(form.locator('#plan-amount-error')).toBeVisible();
+    await form.getByLabel('Số tiền mục tiêu').fill('250000');
+    await expect(form.locator('.field-error')).toHaveCount(0);
+    await form.getByRole('button', { name: 'Tím' }).click();
+    await expect(form.getByRole('button', { name: 'Tím' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    const confirm = page.getByRole('dialog', { name: 'Bỏ thay đổi?' });
+    await confirm.getByRole('button', { name: 'Tiếp tục nhập' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(form.getByLabel('Số tiền mục tiêu')).toHaveValue('250000');
+    await form.getByRole('button', { name: 'Đóng' }).click();
+    await confirm.getByRole('button', { name: 'Bỏ thay đổi' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  },
+);

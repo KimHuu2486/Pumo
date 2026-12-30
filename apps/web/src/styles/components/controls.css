@@ -142,43 +142,79 @@
   inset: -4px -6px;
 }
 
-.color-picker-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .color-swatch-list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: center;
-  gap: 6px;
+  max-width: 322px;
+  gap: 2px;
 }
-
-.color-swatch-btn {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+.color-swatch-btn,
+.custom-swatch {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  border: 0;
   padding: 0;
+  background: none;
   border-radius: var(--radius-pill);
-  border: 2px solid transparent;
   cursor: pointer;
-  transition:
-    transform 120ms var(--ease-out),
-    box-shadow 160ms var(--ease-out);
 }
-
-.color-swatch-btn:active {
-  transform: scale(0.94);
+.color-swatch-btn > span,
+.custom-swatch > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: white;
+  font-weight: 750;
+  font-size: 17px;
+  line-height: 1;
 }
-
-.color-swatch-btn.is-selected {
-  border-color: var(--surface);
-  box-shadow: 0 0 0 2px var(--ink);
+.color-swatch-btn.is-selected > span,
+.custom-swatch > span[style] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  text-shadow: 0 1px 3px #0009;
 }
-
+.custom-swatch > span:not([style]) {
+  color: var(--ink);
+  border: 1px dashed currentColor;
+}
+.custom-swatch:focus-within,
+.color-swatch-btn:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+.custom-swatch input[type='color'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.wallet-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wallet-preview-heading button {
+  background: none;
+  border: 0;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px;
+  min-height: 40px;
+}
 /* ---------- Shared bottom Toast ---------- */
 .pumo-toast {
   position: fixed;
@@ -775,4 +811,35 @@ input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
 
 .panel-empty p {
   margin: 0;
+}
+
+/* Keep every route visible when the user cannot see the ends of the tab strip. */
+@media (max-width: 580px) {
+  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) {
+    flex-wrap: wrap;
+    overflow: visible;
+    mask-image: none;
+    border-bottom: 0;
+    gap: 4px;
+    margin-bottom: 16px;
+  }
+  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) > a {
+    flex: 1 1 auto;
+    min-height: 40px;
+    justify-content: center;
+    padding: 6px 9px;
+    font-size: 13px;
+    gap: 4px;
+    border-radius: var(--radius-chip);
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) > a.active {
+    background: var(--surface-tint);
+    color: var(--brand-text);
+    border-color: currentColor;
+  }
+  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) .tab-indicator {
+    visibility: hidden;
+  }
 }

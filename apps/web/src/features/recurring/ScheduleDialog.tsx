@@ -2,6 +2,7 @@
 import { apiMode, PostWriteRefreshError } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
 import {
+  parseMoney,
   MAX_API_MONEY_VND,
   MAX_SANDBOX_MONEY_VND,
 } from '../../app/domain/money';
@@ -33,7 +34,7 @@ export function ScheduleDialog({
       id: crypto.randomUUID(),
       name: '',
       kind: 'expense',
-      amount: 50000,
+      amount: 0,
       sourceId: activeSources[0]?.id ?? '',
       targetType: apiMode ? 'none' : 'purpose',
       targetId: apiMode ? undefined : '',
@@ -44,6 +45,7 @@ export function ScheduleDialog({
       status: 'active',
     },
   );
+  const [amount, setAmount] = useState(schedule?.amount.toString() ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   /** Persist the edited schedule after validation at the command boundary. @param event Submit event. @returns Completion. */
@@ -55,6 +57,7 @@ export function ScheduleDialog({
       const targetId = draft.targetId || undefined;
       await onSave({
         ...draft,
+        amount: parseMoney(amount),
         name: draft.name.trim(),
         targetType: targetId ? draft.targetType : 'none',
         targetId,
@@ -94,6 +97,7 @@ export function ScheduleDialog({
     : undefined;
   return (
     <Modal
+      protectDraft
       title={schedule ? 'Sửa lịch định kỳ' : 'Tạo lịch định kỳ'}
       onClose={onClose}
     >
@@ -137,19 +141,28 @@ export function ScheduleDialog({
             </select>
           </Field>
           <Field label="Số tiền dự kiến" id="schedule-amount">
-            <input
-              id="schedule-amount"
-              type="number"
-              min={1}
-              max={apiMode ? MAX_API_MONEY_VND : MAX_SANDBOX_MONEY_VND}
-              required
-              value={draft.amount}
-              onChange={
-                /** Change amount. @param event Input event. @returns No value. */ (
-                  event,
-                ) => setDraft({ ...draft, amount: Number(event.target.value) })
-              }
-            />
+            <div className="money-input">
+              <input
+                id="schedule-amount"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={apiMode ? MAX_API_MONEY_VND : MAX_SANDBOX_MONEY_VND}
+                step={1}
+                placeholder="Ví dụ: 50000"
+                required
+                value={amount}
+                onChange={
+                  /** Keep partial input until validation. @param event Amount edit. @returns Nothing. */ (
+                    event,
+                  ) => {
+                    setAmount(event.target.value);
+                    setError('');
+                  }
+                }
+              />
+              <span>₫</span>
+            </div>
           </Field>
           <Field label="Ví nguồn dự kiến" id="schedule-source">
             <select

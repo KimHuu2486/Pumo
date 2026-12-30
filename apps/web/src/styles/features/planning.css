@@ -658,3 +658,26 @@
     gap: 5px;
   }
 }
+
+.goal-icon-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.goal-icon-preview > span {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, currentColor 12%, var(--surface));
+}
+.goal-icon-preview svg {
+  width: 22px;
+  height: 22px;
+}
+.goal-icon-preview select {
+  flex: 1;
+  min-width: 0;
+}

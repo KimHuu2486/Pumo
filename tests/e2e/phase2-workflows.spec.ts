@@ -123,7 +123,7 @@ async function goals({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Số tiền mục tiêu', { exact: true }).fill('1000000');
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: 'Xác nhận', exact: true })
+    .getByRole('button', { name: 'Tạo mục tiêu', exact: true })
     .click();
   const card = cardByHeading(page, 'Máy đọc sách');
   await card

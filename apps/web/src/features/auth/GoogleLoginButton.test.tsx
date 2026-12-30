@@ -25,6 +25,7 @@ vi.mock(
 afterEach(
   /** Clears the mock, theme attribute, and any global Google object. @returns No value. */ () => {
     apiMock.mockReset();
+    vi.restoreAllMocks();
     delete document.documentElement.dataset.theme;
     delete (window as Window & { google?: unknown }).google;
   },
@@ -33,6 +34,7 @@ afterEach(
 it(
   'starts the Google script with the config request and replaces the placeholder once rendered',
   /** Covers parallel loading and the loading placeholder. @returns Completion of the assertions. */ async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(460);
     let resolveConfig!: (config: { clientId: string | null }) => void;
     apiMock.mockReturnValue(
       new Promise<{ clientId: string | null }>(
@@ -85,6 +87,10 @@ it(
         },
       );
       expect(renderButton).toHaveBeenCalledOnce();
+      expect(renderButton).toHaveBeenCalledWith(
+        expect.any(HTMLElement),
+        expect.objectContaining({ width: 400 }),
+      );
       expect(container.querySelector('.google-login-placeholder')).toBeNull();
     } finally {
       appendSpy.mockRestore();
@@ -122,6 +128,7 @@ it(
 it(
   'renders filled_black theme in dark mode and outline in light mode',
   /** Covers GIS button theme selection across dark and light modes. @returns Completion of the assertions. */ async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(324);
     document.documentElement.dataset.theme = 'dark';
     apiMock.mockResolvedValue({ clientId: 'client-id' });
     const renderButton = vi.fn();
@@ -141,7 +148,11 @@ it(
       );
       expect(renderButton).toHaveBeenCalledWith(
         expect.any(HTMLElement),
-        expect.objectContaining({ theme: 'filled_black' }),
+        expect.objectContaining({
+          theme: 'filled_black',
+          width: 324,
+          shape: 'pill',
+        }),
       );
     } finally {
       act(/** Unmounts the button. @returns No value. */ () => root.unmount());

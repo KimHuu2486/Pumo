@@ -1,5 +1,5 @@
 /** Purpose: Manage native top-layer modal dialogs and mobile bottom sheets with animated open/close and StrictMode resilience. */
-import { useEffect, useEffectEvent, useId, useRef } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { isReducedMotion } from '../hooks/useCountUp';
 
@@ -8,6 +8,7 @@ interface ModalProps {
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  protectDraft?: boolean;
   variant?: 'center' | 'drawer';
 }
 
@@ -19,6 +20,7 @@ export function Modal({
   title,
   children,
   onClose,
+  protectDraft = false,
   wide = false,
   variant = 'center',
 }: ModalProps): JSX.Element {
@@ -26,6 +28,32 @@ export function Modal({
   const dismissedRef = useRef(false);
   const closingRef = useRef(false);
   const titleId = useId();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const initialFields = useRef('');
+  /** Compare editable values only in opted-in forms. @param dialog Current dialog. @returns A local snapshot for accidental dismissals. */
+  function fields(dialog: HTMLDialogElement): string {
+    return JSON.stringify(
+      Array.from(
+        dialog.querySelectorAll<
+          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+        >('input:not([type=hidden]),textarea,select'),
+        /** Capture the visible input state. @param input Draft control. @returns Current value or check state. */ (
+          input,
+        ) =>
+          input instanceof HTMLInputElement &&
+          (input.type === 'checkbox' || input.type === 'radio')
+            ? input.checked
+            : input.value,
+      ),
+    );
+  }
+  /** Protect unsaved edits on Escape, backdrop and X. Explicit Cancel remains available. @param dialog Active form. @returns Whether to keep the form open. */
+  function needsConfirmation(dialog: HTMLDialogElement): boolean {
+    if (!protectDraft || fields(dialog) === initialFields.current) return false;
+    setConfirmDiscard(true);
+    return true;
+  }
+
   const handleDismiss = useEffectEvent(onClose);
 
   /** Run the exit animation (or close immediately under reduced motion) before closing the dialog and notifying the parent.
@@ -81,7 +109,7 @@ export function Modal({
     /** Trigger animated close from effect event listeners. @param dialog Dialog element. @returns Nothing. */ (
       dialog: HTMLDialogElement,
     ): void => {
-      runAnimatedClose(dialog, handleDismiss);
+      if (!needsConfirmation(dialog)) runAnimatedClose(dialog, handleDismiss);
     },
   );
 
@@ -92,6 +120,7 @@ export function Modal({
         return;
       }
 
+      if (protectDraft) initialFields.current = fields(dialog);
       dismissedRef.current = false;
       closingRef.current = false;
       if (!dialog.open && typeof dialog.showModal === 'function') {
@@ -103,7 +132,7 @@ export function Modal({
 
       /** Intercept Esc cancel so the dialog animates out smoothly. @param event Cancel event. @returns Nothing. */
       function handleCancel(event: Event): void {
-        if (!dialog || isReducedMotion()) return;
+        if (!dialog) return;
         event.preventDefault();
         animatedCloseFromEffect(dialog);
       }
@@ -167,7 +196,7 @@ export function Modal({
   function requestClose(): void {
     const dialog = dialogRef.current;
     if (dialog) {
-      runAnimatedClose(dialog, onClose);
+      if (!needsConfirmation(dialog)) runAnimatedClose(dialog, onClose);
     } else if (!dismissedRef.current) {
       dismissedRef.current = true;
       onClose();
@@ -183,24 +212,47 @@ export function Modal({
     .join(' ');
 
   return (
-    <dialog
-      ref={dialogRef}
-      tabIndex={-1}
-      aria-labelledby={titleId}
-      className={classes}
-    >
-      <div className="dialog-heading">
-        <h2 id={titleId}>{title}</h2>
-        <button
-          type="button"
-          className="icon-button dialog-close"
-          aria-label="Đóng"
-          onClick={requestClose}
-        >
-          ×
-        </button>
-      </div>
-      <div className="dialog-body">{children}</div>
-    </dialog>
+    <>
+      <dialog
+        ref={dialogRef}
+        tabIndex={-1}
+        aria-labelledby={titleId}
+        className={classes}
+      >
+        <div className="dialog-heading">
+          <h2 id={titleId}>{title}</h2>
+          <button
+            type="button"
+            className="icon-button dialog-close"
+            aria-label="Đóng"
+            onClick={requestClose}
+          >
+            ×
+          </button>
+        </div>
+        <div className="dialog-body">{children}</div>
+      </dialog>
+      {confirmDiscard && (
+        <Modal title="Bỏ thay đổi?" onClose={resume}>
+          <p>Nội dung vừa nhập chưa được lưu.</p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="secondary danger-outline"
+              onClick={onClose}
+            >
+              Bỏ thay đổi
+            </button>
+            <button type="button" className="primary" onClick={resume}>
+              Tiếp tục nhập
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
+  /** Keep the draft and return focus to its dialog. @returns Nothing. */
+  function resume(): void {
+    setConfirmDiscard(false);
+  }
 }

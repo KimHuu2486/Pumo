@@ -38,7 +38,8 @@ async function registerRecover({ page }: { page: Page }): Promise<void> {
   await page.locator('.account-button').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await page
-    .getByRole('button', { name: 'Phiên hiện tại', exact: true })
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Đăng xuất', exact: true })
     .click();
   await page.getByRole('link', { name: 'Quên mật khẩu?', exact: true }).click();
   await expect(

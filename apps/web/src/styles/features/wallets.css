@@ -653,3 +653,25 @@ button.wallet-icon-pill:active {
     padding-top: 12px;
   }
 }
+
+@media (max-width: 380px) {
+  .history-toolbar {
+    gap: 10px 6px;
+  }
+  .history-toolbar .history-search {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .history-toolbar .history-segmented {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+  .history-toolbar .history-segmented > button {
+    min-width: 0;
+    padding-inline: 3px;
+  }
+  .history-toolbar .filter-button {
+    min-width: 0;
+    padding-inline: 12px;
+  }
+}

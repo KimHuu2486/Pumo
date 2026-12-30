@@ -158,7 +158,8 @@ test(
     await page.locator('.account-button').click();
     await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
     await page
-      .getByRole('button', { name: 'Phiên hiện tại', exact: true })
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Đăng xuất', exact: true })
       .click();
     await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
     await expect(page.locator('.pumi-message')).toHaveCount(0);

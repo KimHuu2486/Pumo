@@ -853,7 +853,7 @@ html[data-theme='dark'] .lab-method[data-method='GET'] {
     display: none;
   }
 }
-@container reader (max-width: 747px) {
+@container reader (max-width: 859px) {
   .lab-api,
   .lab-docs {
     display: block;
@@ -1020,7 +1020,7 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
 .lab-more {
   display: none;
 }
-@container reader (max-width: 747px) {
+@container reader (max-width: 859px) {
   .lab-docs nav button {
     display: none;
   }
@@ -1201,7 +1201,7 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
   color: var(--neg);
   overflow-wrap: anywhere;
 }
-@container reader (max-width: 747px) {
+@container reader (max-width: 859px) {
   .lab-api:has(.lab-try)
     .lab-detail
     > :not(header, h1, .lab-path, .api-sequence, .try-playback) {
@@ -1222,7 +1222,7 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
   }
 }
 
-@container reader (min-width:748px) and (max-width:1150px) {
+@container reader (min-width:860px) and (max-width:1150px) {
   .lab-api {
     grid-template-columns: clamp(202px, 24cqw, 248px) minmax(0, 1fr) minmax(
         266px,
@@ -1291,7 +1291,7 @@ html[data-theme='dark'] .lab-samples [data-token='string'] {
     grid-template-columns: repeat(2, 1fr);
   }
 }
-@container reader (min-width:540px) and (max-width:747px) {
+@container reader (min-width:540px) and (max-width:859px) {
   .lab-api {
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);

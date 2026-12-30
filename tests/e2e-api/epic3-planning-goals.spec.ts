@@ -275,7 +275,9 @@ test(
       .click();
     await page.getByRole('button', { name: 'Sửa mục tiêu' }).click();
     await page.getByLabel('Tên mục tiêu').fill('Tai nghe mới');
-    await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Lưu mục tiêu', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await ledgerApi<LedgerTestGoal[]>(page, 'planning/goals')).toEqual([
       expect.objectContaining({

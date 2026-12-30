@@ -171,6 +171,10 @@ export function ReportsPage({
     return `#/wallets/transactions?${new URLSearchParams({ from, to, type }).toString()}`;
   }
 
+  const emptyPeriod =
+    report.transactions.length === 0 &&
+    report.income === 0 &&
+    report.expense === 0;
   return (
     <div className="reports-page phase2-page">
       <PageHeader
@@ -245,24 +249,21 @@ export function ReportsPage({
         </section>
       )}
 
-      {!loadingServer &&
-        report.transactions.length === 0 &&
-        report.income === 0 &&
-        report.expense === 0 && (
-          <div className="empty-notice" role="status">
-            <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
-            <button
-              type="button"
-              className="secondary"
-              onClick={
-                /** Open the report range picker from the empty state. @returns No value. */ () =>
-                  setRangeOpen(true)
-              }
-            >
-              Đổi khoảng ngày
-            </button>
-          </div>
-        )}
+      {!loadingServer && emptyPeriod && (
+        <div className="empty-notice" role="status">
+          <p>Không có giao dịch thu chi trong khoảng ngày này.</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={
+              /** Open the report range picker from the empty state. @returns No value. */ () =>
+                setRangeOpen(true)
+            }
+          >
+            Đổi khoảng ngày
+          </button>
+        </div>
+      )}
 
       {hitEntryCap && (
         <p className="empty-notice" role="status">
@@ -272,7 +273,7 @@ export function ReportsPage({
         </p>
       )}
 
-      {!loadingServer && (
+      {!loadingServer && !emptyPeriod && (
         <div className="report-charts">
           <CashflowChart report={report} variant="range" />
           <ExpenseBreakdown report={report} onSelect={selectBreakdown} />

@@ -264,7 +264,7 @@
     grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
   }
 }
-@container reader (max-width:747px) {
+@container reader (max-width:859px) {
   .lab-api:has(.live-console) nav > :not(.live-open) {
     display: none;
   }
@@ -272,7 +272,7 @@
     margin: 0;
   }
 }
-@container reader (min-width:540px) and (max-width:747px) {
+@container reader (min-width:540px) and (max-width:859px) {
   .lab-api:has(.live-console) {
     display: block;
   }

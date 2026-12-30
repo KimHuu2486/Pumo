@@ -52,19 +52,19 @@ export function PumiStreak({
   return (
     <section
       className="pumi-streak"
-      aria-label="Streak ghi chép"
+      aria-label="Chuỗi ghi chép"
       data-active={active.days > 0 || undefined}
     >
       <Icon name="flame" />
       <p>
         <strong>
-          {active.days > 0 ? `Streak ${active.days} ngày` : 'Chưa có streak'}
+          {active.days > 0 ? `Chuỗi ${active.days} ngày` : 'Chưa có chuỗi'}
         </strong>
         <span>
           {active.loggedToday
             ? `Hôm nay đã ghi chép. Dài nhất ${active.bestDays} ngày.`
             : active.days > 0
-              ? 'Ghi một khoản hôm nay để giữ streak.'
+              ? 'Ghi một khoản hôm nay để duy trì chuỗi.'
               : 'Ghi một khoản hôm nay để bắt đầu.'}
         </span>
       </p>

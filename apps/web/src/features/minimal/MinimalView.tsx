@@ -328,8 +328,8 @@ export function MinimalView({
     const sourceLabel = sourceNames.get(tx.sourceId) ?? '';
     const date = formatDate(tx.occurredAt.slice(0, 10));
     const subParts = tx.internal
-      ? [transferDirections.get(tx.transferId ?? '') ?? sourceLabel, date]
-      : [purpose?.name, sourceLabel, date];
+      ? [transferDirections.get(tx.transferId ?? '') ?? sourceLabel]
+      : [purpose?.name, sourceLabel];
     const subLabel = subParts.filter(Boolean).join(' · ');
     const label =
       tx.note || (tx.internal ? transferLegLabel(tx.type) : 'Giao dịch');
@@ -358,7 +358,10 @@ export function MinimalView({
         </span>
         <span className="minimal-tx-meta">
           <strong>{label}</strong>
-          {subLabel && <small>{subLabel}</small>}
+          <small>
+            <time dateTime={tx.occurredAt.slice(0, 10)}>{date}</time>
+            {subLabel && ` · ${subLabel}`}
+          </small>
         </span>
         <span className={`minimal-tx-amount${isIncome ? ' is-income' : ''}`}>
           {amount}

@@ -649,7 +649,7 @@ export function AppShell({
               <button
                 type="button"
                 className="mobile-bottom-fab"
-                aria-label="Ghi giao dịch mới"
+                aria-label="Ghi sổ, Ghi giao dịch mới"
                 onClick={onExpense}
               >
                 <span className="mobile-bottom-fab-circle" aria-hidden="true">
