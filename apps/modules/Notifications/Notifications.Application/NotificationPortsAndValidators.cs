@@ -45,7 +45,7 @@ public interface INotificationStore
     Task UpsertPreferenceAsync(Guid ownerId, string kind, bool enabled, CancellationToken ct);
     Task<Dictionary<string, string>?> GetActiveNotificationSnapshotAsync(Guid ownerId, CancellationToken ct) =>
         Task.FromResult<Dictionary<string, string>?>(null);
-    Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct);
+    Task<bool> UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct);
     Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct);
 
     async Task ResolveByTargetsAsync(Guid userId, string targetType, IReadOnlyCollection<Guid> targetIds, CancellationToken ct)

@@ -64,7 +64,7 @@ public sealed class RecurringAndNotificationsTests
                 .Where(x => x.UserId == owner && x.ConditionActive)
                 .ToDictionary(x => x.DeduplicationKey, x => $"{x.Title}\n{x.Message}", StringComparer.Ordinal));
 
-        public Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
+        public Task<bool> UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
         {
             UpsertCalls++;
             var existing = Notifications.SingleOrDefault(x =>
@@ -76,7 +76,7 @@ public sealed class RecurringAndNotificationsTests
                     existing.ConditionActive = false;
                 }
 
-                return Task.CompletedTask;
+                return Task.FromResult(false);
             }
 
             if (request.TargetType == "occurrence" && request.TargetId.HasValue)
@@ -106,10 +106,12 @@ public sealed class RecurringAndNotificationsTests
                     ConditionActive = true,
                     CreatedAt = now
                 });
+                return Task.FromResult(true);
             }
             else
             {
-                if (!existing.ConditionActive)
+                var rearmed = !existing.ConditionActive;
+                if (rearmed)
                 {
                     existing.CreatedAt = now;
                     existing.ReadAt = null;
@@ -118,9 +120,8 @@ public sealed class RecurringAndNotificationsTests
                 existing.Title = request.Title;
                 existing.Message = request.Message;
                 existing.ConditionActive = true;
+                return Task.FromResult(rearmed);
             }
-
-            return Task.CompletedTask;
         }
 
         public Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct)
@@ -1251,6 +1252,43 @@ public sealed class RecurringAndNotificationsTests
         Assert.All(
             notificationStore.Notifications.Where(x => recurringStore.Occurrences.Where(o => o.ScheduleId == deletedScheduleId).Select(o => o.Id).Contains(x.TargetId ?? Guid.Empty)),
             n => Assert.False(n.ConditionActive));
+    }
+
+    [Fact]
+    public async Task PublishAsync_DispatchesTelegramAlertOnlyWhenNewlyActivatedOrRearmed()
+    {
+        var userId = Guid.NewGuid();
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 30, 3, 0, 0, TimeSpan.Zero));
+        var store = new InMemoryNotificationStore();
+        var dispatcher = new RecordingTelegramDispatcher();
+        var service = new NotificationService(new InMemoryUnitOfWork(), store, clock, dispatcher);
+
+        var request = new NotificationRequest(userId, NotificationKinds.BudgetNear, "budget:1:near", "Sắp chạm hạn mức", "Đã dùng 85%.", "budget");
+        await service.PublishAsync(request);
+        Assert.Single(dispatcher.Calls);
+
+        // Unchanged active duplicate must not spam Telegram again.
+        await service.PublishAsync(request);
+        Assert.Single(dispatcher.Calls);
+
+        // Deactivation resolves without pushing a Telegram alert.
+        await service.PublishAsync(request with { Active = false });
+        Assert.Single(dispatcher.Calls);
+
+        // Rearming after resolution pushes a fresh Telegram alert.
+        await service.PublishAsync(request with { Active = true });
+        Assert.Equal(2, dispatcher.Calls.Count);
+    }
+
+    private sealed class RecordingTelegramDispatcher : INotificationTelegramDispatcher
+    {
+        public List<(Guid UserId, string Kind, string Title, string Message)> Calls { get; } = [];
+
+        public Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
+        {
+            Calls.Add((userId, kind, title, message));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class UnconfiguredEmailSender : IEmailSender

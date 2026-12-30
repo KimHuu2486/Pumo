@@ -112,12 +112,12 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
         return snapshot;
     }
 
-    public async Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
     {
         if (!request.Active)
         {
             await DeactivateAndCancelAsync(request.UserId, x => x.DeduplicationKey == request.DeduplicationKey, ct);
-            return;
+            return false;
         }
 
         if (request.TargetType == "occurrence")
@@ -178,19 +178,19 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
                         "SentAt" = NULL,
                         "LastError" = NULL
                     """, ct);
+                return true;
             }
-            else
-            {
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    UPDATE notifications.notifications
-                    SET "Title" = {request.Title},
-                        "Message" = {request.Message}
-                    WHERE "UserId" = {request.UserId}
-                      AND "DeduplicationKey" = {request.DeduplicationKey}
-                      AND "ConditionActive"
-                      AND ("Title" <> {request.Title} OR "Message" <> {request.Message})
-                    """, ct);
-            }
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE notifications.notifications
+                SET "Title" = {request.Title},
+                    "Message" = {request.Message}
+                WHERE "UserId" = {request.UserId}
+                  AND "DeduplicationKey" = {request.DeduplicationKey}
+                  AND "ConditionActive"
+                  AND ("Title" <> {request.Title} OR "Message" <> {request.Message})
+                """, ct);
+            return false;
         }
         else
         {
@@ -200,6 +200,7 @@ internal sealed class EfNotificationStore(NotificationsDbContext db) : INotifica
                 WHERE EXISTS (SELECT 1 FROM notifications.notification_preferences
                     WHERE "UserId" = {request.UserId} AND "Kind" = {request.Kind} AND "EmailEnabled")
                 """, ct);
+            return true;
         }
     }
 

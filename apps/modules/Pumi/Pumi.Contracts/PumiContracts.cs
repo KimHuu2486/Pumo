@@ -203,7 +203,11 @@ public sealed record TelegramBotStatusResponse(
     string? BotUsername = null,
     string? DisplayName = null,
     DateTimeOffset? LinkedAt = null,
-    DateTimeOffset? LastInteractionAt = null);
+    DateTimeOffset? LastInteractionAt = null,
+    bool AlertsEnabled = true);
+
+/// <summary>Request payload toggling proactive Telegram alerts for the linked chat.</summary>
+public sealed record UpdateTelegramBotAlertsRequest(bool Enabled);
 
 /// <summary>Short-lived pairing code and optional deep link used to link a private Telegram chat with the authenticated Pumo account.</summary>
 public sealed record TelegramBotLinkCodeResponse(

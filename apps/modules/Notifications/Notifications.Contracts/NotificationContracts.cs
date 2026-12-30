@@ -62,6 +62,13 @@ public sealed record EmailDeliverySummary(
     DateTimeOffset? SentAt,
     string? LastError);
 
+/// <summary>Optional cross-module dispatcher delivering newly activated notifications to a user's linked Telegram Bot chat.</summary>
+public interface INotificationTelegramDispatcher
+{
+    /// <summary>Attempts to send a Telegram alert for a newly activated notification without throwing into the caller.</summary>
+    Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default);
+}
+
 /// <summary>Persistence-agnostic port for publishing or resolving user notifications inside the ambient unit of work.</summary>
 public interface INotificationPublisher
 {

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Pumo.BuildingBlocks.Infrastructure;
+using Pumo.Notifications;
 
 namespace Pumo.Pumi;
 
@@ -86,6 +87,7 @@ public sealed class PumiDbContext(
         tgLink.Property(x => x.TelegramChatId).HasMaxLength(128).IsRequired();
         tgLink.Property(x => x.TelegramUserId).HasMaxLength(128).IsRequired();
         tgLink.Property(x => x.DisplayName).HasMaxLength(200);
+        tgLink.Property(x => x.AlertsEnabled).HasDefaultValue(true);
         tgLink.HasIndex(x => x.TelegramChatId).IsUnique();
         tgLink.HasIndex(x => x.TelegramUserId).IsUnique();
 
@@ -236,8 +238,8 @@ internal sealed class EfTelegramBotStore(PumiDbContext db) : ITelegramBotStore
 
     public Task UpsertLinkAsync(TelegramBotLink link, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO pumi.telegram_bot_links ("UserId", "TelegramChatId", "TelegramUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt")
-            VALUES ({link.UserId}, {link.TelegramChatId}, {link.TelegramUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt})
+            INSERT INTO pumi.telegram_bot_links ("UserId", "TelegramChatId", "TelegramUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt", "AlertsEnabled")
+            VALUES ({link.UserId}, {link.TelegramChatId}, {link.TelegramUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt}, {link.AlertsEnabled})
             ON CONFLICT ("UserId") DO UPDATE
             SET "TelegramChatId" = EXCLUDED."TelegramChatId",
                 "TelegramUserId" = EXCLUDED."TelegramUserId",
@@ -245,7 +247,8 @@ internal sealed class EfTelegramBotStore(PumiDbContext db) : ITelegramBotStore
                 "ConversationId" = EXCLUDED."ConversationId",
                 "PendingDraftId" = EXCLUDED."PendingDraftId",
                 "LinkedAt" = EXCLUDED."LinkedAt",
-                "LastInteractionAt" = EXCLUDED."LastInteractionAt"
+                "LastInteractionAt" = EXCLUDED."LastInteractionAt",
+                "AlertsEnabled" = EXCLUDED."AlertsEnabled"
             """, ct);
 
     public Task DeleteLinkAsync(Guid userId, CancellationToken ct) =>
@@ -307,6 +310,7 @@ public static class PumiModule
         services.AddScoped<PumiStyleService>();
         services.AddScoped<PumiZaloBotService>();
         services.AddScoped<PumiTelegramBotService>();
+        services.AddScoped<INotificationTelegramDispatcher, PumiTelegramNotificationDispatcher>();
         if (features?.ForecastNotices == true)
         {
             services.AddScoped<PumiForecastNotifier>();

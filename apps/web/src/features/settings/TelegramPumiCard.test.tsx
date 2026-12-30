@@ -19,6 +19,10 @@ const mockCreateCode = vi.hoisted(
 const mockUnlink = vi.hoisted(
   /** Creates unlink endpoint mock. @returns Spy function. */ () => vi.fn(),
 );
+const mockUpdateAlerts = vi.hoisted(
+  /** Creates alerts toggle endpoint mock. @returns Spy function. */ () =>
+    vi.fn(),
+);
 
 vi.mock(
   '../../app/data/api-client',
@@ -35,6 +39,7 @@ vi.mock(
     fetchPumiTelegramBotStatus: mockFetchStatus,
     createPumiTelegramBotLinkCode: mockCreateCode,
     unlinkPumiTelegramBot: mockUnlink,
+    updatePumiTelegramBotAlerts: mockUpdateAlerts,
   }),
 );
 
@@ -148,18 +153,42 @@ describe(
     );
 
     it(
-      'shows linked status and calls unlink endpoint',
-      /** Asserts unlinking updates UI back to unlinked state. @returns Completion. */ async () => {
+      'shows linked status, toggles proactive alerts and calls unlink endpoint',
+      /** Asserts alerts toggle and unlink update UI and hit API endpoints. @returns Completion. */ async () => {
         mockFetchStatus.mockResolvedValue({
           enabled: true,
           linked: true,
           botUsername: 'PumiPumoStagingBot',
           displayName: 'Thức',
+          alertsEnabled: true,
+        });
+        mockUpdateAlerts.mockResolvedValue({
+          enabled: true,
+          linked: true,
+          botUsername: 'PumiPumoStagingBot',
+          displayName: 'Thức',
+          alertsEnabled: false,
         });
         mockUnlink.mockResolvedValue(undefined);
 
         const { container, root } = await mountCard();
         expect(container.textContent).toContain('Đã kết nối');
+        const checkbox = container.querySelector(
+          'input[type="checkbox"]',
+        ) as HTMLInputElement | null;
+        expect(checkbox?.checked).toBe(true);
+
+        await act(
+          /** Toggles proactive Telegram alerts off. @returns Completion. */ async () => {
+            checkbox?.click();
+            await Promise.resolve();
+          },
+        );
+        await flush();
+
+        expect(mockUpdateAlerts).toHaveBeenCalledWith('tok-123', false);
+        expect(checkbox?.checked).toBe(false);
+
         const unlinkButton = Array.from(
           container.querySelectorAll('button'),
         ).find(

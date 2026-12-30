@@ -142,7 +142,7 @@ public sealed class NotificationEmailFormatterTests
         public Task<int> MarkReadAsync(Guid ownerId, Guid? notificationId, DateTimeOffset readAt, CancellationToken ct) => Task.FromResult(0);
         public Task<Dictionary<string, bool>> GetSavedPreferencesAsync(Guid ownerId, CancellationToken ct) => Task.FromResult<Dictionary<string, bool>>([]);
         public Task UpsertPreferenceAsync(Guid ownerId, string kind, bool enabled, CancellationToken ct) => Task.CompletedTask;
-        public Task UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> UpsertDeduplicatedNotificationAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct) => Task.FromResult(false);
         public Task ResolveByTargetAsync(Guid userId, string targetType, Guid targetId, CancellationToken ct) => Task.CompletedTask;
         public Task<List<Guid>> ListActiveTargetOwnersAsync(string targetType, CancellationToken ct) => Task.FromResult<List<Guid>>([]);
         public Task<List<EmailDeliverySummary>> ListDeliveriesAsync(Guid ownerId, CancellationToken ct) => Task.FromResult<List<EmailDeliverySummary>>([]);

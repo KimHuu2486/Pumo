@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
+using Pumo.Notifications;
 using Pumo.Shared;
 
 namespace Pumo.Pumi;
@@ -79,7 +80,7 @@ public sealed partial class PumiTelegramBotService(
         "Bạn chưa kết nối tài khoản Pumo.\nMở Pumo → Cài đặt → Trợ lý Pumi trên Telegram → Tạo mã kết nối, rồi bấm nút mở Telegram hoặc gửi /start <MÃ> vào đây.";
 
     private const string LinkedHelp =
-        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Chi ăn sáng 30k\n• Chi đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Telegram";
+        "Bạn có thể nhắn tự nhiên với Pumi, ví dụ:\n• Chi ăn sáng 30k\n• Chi đổ xăng 50k\n• Ví tiền mặt còn bao nhiêu?\n\nLệnh nhanh:\n• /sodu — xem nhanh số dư ví nguồn\n• /ngansach — xem ngân sách tháng này\n• /moi — bắt đầu hội thoại mới\n• /luot — xem lượt dùng hôm nay\n• /ngat — ngắt kết nối Telegram";
 
     /// <summary>Returns the authenticated user's Telegram Pumi Bot pairing status.</summary>
     public async Task<TelegramBotStatusResponse> GetStatusAsync(Guid userId, CancellationToken ct = default)
@@ -98,7 +99,38 @@ public sealed partial class PumiTelegramBotService(
                 botClient.BotUsername,
                 link.DisplayName,
                 link.LinkedAt,
-                link.LastInteractionAt);
+                link.LastInteractionAt,
+                link.AlertsEnabled);
+    }
+
+    /// <summary>Updates whether proactive Pumo alerts are delivered to the user's linked Telegram chat.</summary>
+    public async Task<TelegramBotStatusResponse> SetAlertsEnabledAsync(Guid userId, bool enabled, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true)
+        {
+            throw new TelegramBotUnavailableException();
+        }
+
+        TelegramBotLink? updated = null;
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var link = await store.FindLinkByUserAsync(userId, token)
+                ?? throw new KeyNotFoundException("Bạn chưa kết nối tài khoản Telegram.");
+            link.AlertsEnabled = enabled;
+            await store.UpsertLinkAsync(link, token);
+            await store.SaveChangesAsync(token);
+            updated = link;
+        }, ct: ct);
+
+        return new TelegramBotStatusResponse(
+            true,
+            true,
+            botClient.BotUsername,
+            updated!.DisplayName,
+            updated.LinkedAt,
+            updated.LastInteractionAt,
+            updated.AlertsEnabled);
     }
 
     /// <summary>Generates a single-use 10-minute pairing code and Telegram deep link for the authenticated user.</summary>
@@ -242,6 +274,7 @@ public sealed partial class PumiTelegramBotService(
     {
         var text = incoming.Text!.Trim();
         var lower = text.ToLowerInvariant();
+        var command = NormalizeSlashCommand(lower);
 
         var linkMatch = LinkCommandPattern().Match(text);
         if (linkMatch.Success)
@@ -251,7 +284,7 @@ public sealed partial class PumiTelegramBotService(
 
         var link = await store.FindLinkByChatAsync(incoming.ChatId, ct);
 
-        if (lower is "/start" or "/help" or "trợ giúp" or "tro giup")
+        if (command is "/start" or "/help" || lower is "trợ giúp" or "tro giup")
         {
             return (link is null ? UnlinkedGuidance : LinkedHelp, null);
         }
@@ -261,13 +294,13 @@ public sealed partial class PumiTelegramBotService(
             return (UnlinkedGuidance, null);
         }
 
-        if (lower is "/ngat" or "/unlink")
+        if (command is "/ngat" or "/unlink")
         {
             await UnlinkAsync(link.UserId, ct);
             return ("Đã ngắt kết nối tài khoản Pumo khỏi Telegram. Mở Cài đặt trên Pumo để kết nối lại bất kỳ lúc nào.", null);
         }
 
-        if (lower is "/moi" or "/reset")
+        if (command is "/moi" or "/reset")
         {
             link.ConversationId = Guid.NewGuid();
             link.PendingDraftId = null;
@@ -276,10 +309,26 @@ public sealed partial class PumiTelegramBotService(
             return ("Đã bắt đầu cuộc trò chuyện mới với Pumi.", null);
         }
 
-        if (lower is "/luot" or "/quota")
+        if (command is "/luot" or "/quota")
         {
             var used = await drafts.CountTodayAsync(link.UserId, ct);
             return ($"Hôm nay bạn đã dùng {used}/{DraftService.DailyQuota} lượt Pumi.", null);
+        }
+
+        if (command == "/sodu")
+        {
+            return await HandleAssistantQueryAsync(
+                link,
+                incoming with { Text = "Cho tôi xem nhanh số dư các ví nguồn hiện tại." },
+                ct);
+        }
+
+        if (command == "/ngansach")
+        {
+            return await HandleAssistantQueryAsync(
+                link,
+                incoming with { Text = "Cho tôi xem tình hình ngân sách tháng này." },
+                ct);
         }
 
         if (link.PendingDraftId is Guid pendingDraftId)
@@ -558,6 +607,19 @@ public sealed partial class PumiTelegramBotService(
             await store.SaveChangesAsync(token);
         }, ct: ct);
 
+    private static string NormalizeSlashCommand(string lower)
+    {
+        if (!lower.StartsWith('/'))
+        {
+            return lower;
+        }
+
+        var spaceIndex = lower.IndexOf(' ');
+        var token = spaceIndex >= 0 ? lower[..spaceIndex] : lower;
+        var atIndex = token.IndexOf('@');
+        return atIndex >= 0 ? token[..atIndex] : token;
+    }
+
     private static Guid DeriveRequestId(string? dedupKey)
     {
         if (string.IsNullOrWhiteSpace(dedupKey))
@@ -577,4 +639,71 @@ public sealed partial class PumiTelegramBotService(
 
     [GeneratedRegex(@"^(?<action>ok|cancel):(?<draftId>[0-9a-fA-F-]{32,36})(?::(?<idx>\d{1,2}))?$", RegexOptions.CultureInvariant, 250)]
     private static partial Regex CallbackDataPattern();
+}
+
+/// <summary>Best-effort dispatcher pushing newly activated notifications to a user's linked Telegram Bot chat.</summary>
+public sealed class PumiTelegramNotificationDispatcher(
+    ITelegramBotStore store,
+    ITelegramBotClient? botClient = null) : INotificationTelegramDispatcher
+{
+    private const int MaxAlertLength = 3500;
+
+    /// <inheritdoc />
+    public async Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var link = await store.FindLinkByUserAsync(userId, ct);
+            if (link is null || !link.AlertsEnabled || string.IsNullOrWhiteSpace(link.TelegramChatId))
+            {
+                return;
+            }
+
+            var text = FormatAlertMessage(kind, title, message);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+            await botClient.SendMessageAsync(link.TelegramChatId, text, ct: timeoutCts.Token);
+        }
+        catch
+        {
+            // Proactive Telegram alerts are best-effort and must never break notification publishing.
+        }
+    }
+
+    /// <summary>Formats a plain-text Vietnamese Telegram alert message capped safely under Telegram's limit.</summary>
+    public static string FormatAlertMessage(string kind, string title, string message)
+    {
+        var emoji = kind switch
+        {
+            NotificationKinds.BudgetExceeded
+                or NotificationKinds.Overdue
+                or NotificationKinds.FundsShortfall
+                or NotificationKinds.AllocationShortfall
+                or NotificationKinds.SyncError => "🚨",
+            NotificationKinds.BudgetNear
+                or NotificationKinds.ForecastOverspend
+                or NotificationKinds.RunwayLow => "⚠️",
+            NotificationKinds.Upcoming
+                or NotificationKinds.Due => "📅",
+            NotificationKinds.Unclassified => "🏦",
+            NotificationKinds.PasswordChanged
+                or NotificationKinds.NewDevice => "🔐",
+            _ => "🔔"
+        };
+
+        var cleanTitle = (title ?? "").Trim();
+        var cleanMessage = (message ?? "").Trim();
+        var combined = string.IsNullOrEmpty(cleanMessage)
+            ? $"{emoji} {cleanTitle}"
+            : $"{emoji} {cleanTitle}\n\n{cleanMessage}";
+
+        return combined.Length <= MaxAlertLength
+            ? combined
+            : string.Concat(combined.AsSpan(0, MaxAlertLength - 1), "…");
+    }
 }
