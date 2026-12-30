@@ -80,6 +80,12 @@ public sealed class PumiZaloBotTests
         Assert.False(client.VerifyWebhookSecret("wrong-secret"));
         Assert.False(client.VerifyWebhookSecret(null));
         Assert.False(client.VerifyWebhookSecret(""));
+        Assert.Equal(
+            "https://bot-api.zapps.me/bot123456:abc-DEF_789/sendMessage",
+            ZaloBotHttpClient.BuildSendMessageEndpoint("https://bot-api.zapps.me/", "123456:abc-DEF_789"));
+        Assert.Equal(
+            "https://bot-api.zapps.me/bot123456:a%2Fb/sendMessage",
+            ZaloBotHttpClient.BuildSendMessageEndpoint("", "123456:a/b"));
     }
 
     [Fact]

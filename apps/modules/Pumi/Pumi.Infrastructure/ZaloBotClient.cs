@@ -42,10 +42,7 @@ public sealed class ZaloBotHttpClient : IZaloBotClient, IDisposable
             throw new ArgumentException("Cần cấu hình Token và WebhookSecret cho Zalo Bot.", nameof(options));
         }
 
-        var baseUrl = string.IsNullOrWhiteSpace(options.ApiBaseUrl)
-            ? "https://bot-api.zapps.me"
-            : options.ApiBaseUrl.Trim().TrimEnd('/');
-        _endpoint = $"{baseUrl}/bot{Uri.EscapeDataString(options.Token.Trim())}/sendMessage";
+        _endpoint = BuildSendMessageEndpoint(options.ApiBaseUrl, options.Token);
         _expectedSecretHash = SHA256.HashData(Encoding.UTF8.GetBytes(options.WebhookSecret.Trim()));
         BotUsername = string.IsNullOrWhiteSpace(options.BotUsername) ? null : options.BotUsername.Trim();
         _http = new HttpClient(new SocketsHttpHandler
@@ -55,6 +52,16 @@ public sealed class ZaloBotHttpClient : IZaloBotClient, IDisposable
         {
             Timeout = TimeSpan.FromSeconds(15)
         };
+    }
+
+    /// <summary>Builds the Zalo Bot <c>sendMessage</c> endpoint URL, preserving literal <c>:</c> token separators.</summary>
+    public static string BuildSendMessageEndpoint(string apiBaseUrl, string token)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(apiBaseUrl)
+            ? "https://bot-api.zapps.me"
+            : apiBaseUrl.Trim().TrimEnd('/');
+        var escapedToken = string.Join(':', token.Trim().Split(':').Select(Uri.EscapeDataString));
+        return $"{baseUrl}/bot{escapedToken}/sendMessage";
     }
 
     /// <inheritdoc />
