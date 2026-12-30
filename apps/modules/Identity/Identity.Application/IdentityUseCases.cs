@@ -55,11 +55,41 @@ public interface IZaloAuthClient
     Task<ZaloIdentityPayload?> ExchangeCodeAsync(string code, string codeVerifier, CancellationToken ct = default);
 }
 
+/// <summary>Signed payload emitted by Telegram Login Widget / OAuth popup for server-side HMAC verification.</summary>
+public sealed record TelegramAuthPayload(
+    long Id,
+    string? FirstName,
+    string? LastName,
+    string? Username,
+    string? PhotoUrl,
+    long AuthDate,
+    string Hash);
+
+/// <summary>Verified Telegram user identity claims after HMAC-SHA256 signature and freshness checks.</summary>
+public sealed record TelegramIdentityPayload(string Subject, string? Name);
+
+/// <summary>Port verifying Telegram Login Widget signatures using the bot token SHA-256 derived HMAC key.</summary>
+public interface ITelegramAuthVerifier
+{
+    /// <summary>True when a valid Telegram bot token is configured for signature verification.</summary>
+    bool IsConfigured { get; }
+
+    /// <summary>Public numeric bot ID prefix parsed from the bot token (safe to expose to clients).</summary>
+    string? BotId { get; }
+
+    /// <summary>Optional public bot username (without leading @).</summary>
+    string? BotUsername { get; }
+
+    /// <summary>Validates Telegram HMAC-SHA256 signature and auth_date freshness, returning null on rejection.</summary>
+    TelegramIdentityPayload? Verify(TelegramAuthPayload payload, DateTimeOffset now);
+}
+
 /// <summary>Persistence port for Identity aggregates, sessions, OTP challenges and moderation logs.</summary>
 public interface IIdentityStore
 {
     Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct);
     Task<Account?> FindByZaloSubjectAsync(string subject, CancellationToken ct);
+    Task<Account?> FindByTelegramSubjectAsync(string subject, CancellationToken ct);
     Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct);
     Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct);
     Task<string?> FindEmailByIdAsync(Guid id, bool userRoleOnly, CancellationToken ct);

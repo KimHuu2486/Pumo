@@ -57,6 +57,9 @@ namespace Pumo.Identity.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("TelegramSubject")
+                        .HasColumnType("text");
+
                     b.Property<string>("ZaloSubject")
                         .HasColumnType("text");
 
@@ -66,6 +69,9 @@ namespace Pumo.Identity.Migrations
                         .IsUnique();
 
                     b.HasIndex("GoogleSubject")
+                        .IsUnique();
+
+                    b.HasIndex("TelegramSubject")
                         .IsUnique();
 
                     b.HasIndex("ZaloSubject")

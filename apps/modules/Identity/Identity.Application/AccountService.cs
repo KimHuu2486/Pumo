@@ -225,12 +225,81 @@ public sealed class AccountService(
                 return VerificationService.ToSummary(account, currentStamp);
             }
 
-            if (string.IsNullOrEmpty(account.PasswordHash) && account.GoogleSubject is null)
+            if (string.IsNullOrEmpty(account.PasswordHash) && account.GoogleSubject is null && account.TelegramSubject is null)
             {
-                throw new IdentityRuleException("Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.");
+                throw new IdentityRuleException("Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.");
             }
 
             account.ZaloSubject = null;
+            await store.SaveChangesAsync(token);
+            var avatarUpdatedAt = await store.FindAvatarStampAsync(accountId, token);
+            return VerificationService.ToSummary(account, avatarUpdatedAt);
+        }, ct: ct);
+
+    /// <summary>Links a verified Telegram subject to an authenticated User account after checking uniqueness.</summary>
+    public Task<AccountSummary> LinkTelegramAsync(Guid accountId, string telegramSubject, CancellationToken ct = default)
+    {
+        telegramSubject = telegramSubject?.Trim() ?? "";
+        if (string.IsNullOrEmpty(telegramSubject))
+        {
+            throw new IdentityRuleException("Không xác định được tài khoản Telegram.");
+        }
+
+        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireKeyLockAsync($"telegram:{telegramSubject}", AdvisoryLockNamespaces.IdentityLookup, token);
+            await unitOfWork.AcquireOwnerLockAsync(accountId, AdvisoryLockNamespaces.Owner, token);
+
+            var account = await store.FindAccountByIdAsync(accountId, token)
+                ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+            if (account.Role != AccountRole.User || account.Locked)
+            {
+                throw new IdentityRuleException("Chỉ áp dụng với tài khoản người dùng đang hoạt động.");
+            }
+
+            var existingOwner = await store.FindByTelegramSubjectAsync(telegramSubject, token);
+            if (existingOwner is not null && existingOwner.Id != accountId)
+            {
+                throw new IdentityRuleException("Tài khoản Telegram này đã được liên kết với một tài khoản Pumo khác.");
+            }
+
+            if (account.TelegramSubject is not null && !string.Equals(account.TelegramSubject, telegramSubject, StringComparison.Ordinal))
+            {
+                throw new IdentityRuleException("Tài khoản này đã liên kết với một tài khoản Telegram khác.");
+            }
+
+            account.TelegramSubject = telegramSubject;
+            await store.SaveChangesAsync(token);
+            var avatarUpdatedAt = await store.FindAvatarStampAsync(accountId, token);
+            return VerificationService.ToSummary(account, avatarUpdatedAt);
+        }, ct: ct);
+    }
+
+    /// <summary>Unlinks Telegram from an authenticated User account when another login method remains available.</summary>
+    public Task<AccountSummary> UnlinkTelegramAsync(Guid accountId, CancellationToken ct = default) =>
+        unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(accountId, AdvisoryLockNamespaces.Owner, token);
+
+            var account = await store.FindAccountByIdAsync(accountId, token)
+                ?? throw new IdentityRuleException("Không tìm thấy tài khoản.");
+            if (account.Role != AccountRole.User || account.Locked)
+            {
+                throw new IdentityRuleException("Chỉ áp dụng với tài khoản người dùng đang hoạt động.");
+            }
+
+            if (account.TelegramSubject is null)
+            {
+                var currentStamp = await store.FindAvatarStampAsync(accountId, token);
+                return VerificationService.ToSummary(account, currentStamp);
+            }
+
+            if (string.IsNullOrEmpty(account.PasswordHash) && account.GoogleSubject is null && account.ZaloSubject is null)
+            {
+                throw new IdentityRuleException("Cần thiết lập mật khẩu hoặc liên kết Google/Zalo trước khi hủy liên kết Telegram.");
+            }
+
+            account.TelegramSubject = null;
             await store.SaveChangesAsync(token);
             var avatarUpdatedAt = await store.FindAvatarStampAsync(accountId, token);
             return VerificationService.ToSummary(account, avatarUpdatedAt);

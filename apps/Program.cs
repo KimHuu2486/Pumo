@@ -241,6 +241,17 @@ if (!string.IsNullOrWhiteSpace(connectionString))
         });
     }
 
+    var telegramAuthBotToken = builder.Configuration["Identity:Telegram:BotToken"];
+    var telegramAuthBotUsername = builder.Configuration["Identity:Telegram:BotUsername"];
+    if (!string.IsNullOrWhiteSpace(telegramAuthBotToken))
+    {
+        builder.Services.AddTelegramAuth(new TelegramAuthOptions
+        {
+            BotToken = telegramAuthBotToken.Trim(),
+            BotUsername = telegramAuthBotUsername
+        });
+    }
+
     if (!string.IsNullOrWhiteSpace(identityKey))
     {
         builder.Services.AddPumoAuthentication(identityKey);

@@ -11,7 +11,8 @@ public sealed record AccountSummary(
     bool Google = false,
     bool HasPassword = true,
     DateTimeOffset? AvatarUpdatedAt = null,
-    bool Zalo = false);
+    bool Zalo = false,
+    bool Telegram = false);
 
 /// <summary>Public projection of an active authenticated session.</summary>
 public sealed record SessionSummary(Guid Id, Guid AccountId, string Role, DateTimeOffset ExpiresAt);

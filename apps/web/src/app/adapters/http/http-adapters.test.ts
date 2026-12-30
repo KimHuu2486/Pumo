@@ -787,6 +787,9 @@ describe(
         expect(isLoginEndpoint('/api/v1/identity/login')).toBe(true);
         expect(isLoginEndpoint('/api/v1/identity/google')).toBe(true);
         expect(isLoginEndpoint('/api/v1/identity/zalo/complete')).toBe(true);
+        expect(isLoginEndpoint('/api/v1/identity/telegram/complete')).toBe(
+          true,
+        );
         expect(isLoginEndpoint('/identity/login')).toBe(true);
         expect(isLoginEndpoint('/api/v1/identity/profile')).toBe(false);
 

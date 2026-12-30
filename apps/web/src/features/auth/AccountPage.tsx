@@ -5,13 +5,16 @@ import {
   type ApiActiveSessionDto,
   fetchActiveSessions,
   fetchZaloConfig,
+  fetchTelegramConfig,
   startZaloOAuth,
+  type ApiTelegramConfigDto,
 } from '../../app/adapters/http/identity-api';
 import {
   consumeSameTabZaloCompletion,
   getZaloRedirectUri,
   launchZaloOAuthHandshake,
 } from '../../app/platform/zalo-oauth';
+import { launchTelegramOAuthPopup } from '../../app/platform/telegram-oauth';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { LocalAccount } from '../../app/models/index';
 import type {
@@ -73,21 +76,32 @@ function isSyntheticZaloEmail(email: string): boolean {
   return email.trim().toLowerCase().endsWith('@zalo.pumo.invalid');
 }
 
+/** Checks whether an account uses a non-routable synthetic email created for Telegram-only sign-in.
+ * @param email Account email string.
+ * @returns True when the email is a synthetic Telegram placeholder.
+ */
+function isSyntheticTelegramEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith('@telegram.pumo.invalid');
+}
+
 /** Formats the active login methods label for the security summary card.
  * @param hasPassword Whether a local password is configured.
  * @param hasGoogle Whether Google Sign-In is linked.
  * @param hasZalo Whether Zalo Login is linked.
+ * @param hasTelegram Whether Telegram Login is linked.
  * @returns Human-readable Vietnamese summary.
  */
 function formatLoginMethods(
   hasPassword: boolean,
   hasGoogle: boolean,
   hasZalo: boolean,
+  hasTelegram: boolean,
 ): string {
   const methods: string[] = [];
   if (hasPassword) methods.push('Email/mật khẩu');
   if (hasGoogle) methods.push('Google');
   if (hasZalo) methods.push('Zalo');
+  if (hasTelegram) methods.push('Telegram');
   if (methods.length === 0) return 'Chưa thiết lập';
   if (methods.length === 1) return methods[0]!;
   if (methods.length === 2) return `${methods[0]} và ${methods[1]}`;
@@ -124,6 +138,11 @@ export function AccountPage({
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [zaloEnabled, setZaloEnabled] = useState(!apiMode);
   const [zaloBusy, setZaloBusy] = useState(false);
+  const [telegramConfig, setTelegramConfig] =
+    useState<ApiTelegramConfigDto | null>(
+      !apiMode ? { enabled: true, botId: '0', botUsername: 'PumiBot' } : null,
+    );
+  const [telegramBusy, setTelegramBusy] = useState(false);
   const busy = useRef(false);
 
   const loadSessions = useCallback(
@@ -224,6 +243,19 @@ export function AccountPage({
             if (!cancelled) setZaloEnabled(false);
           },
         );
+      fetchTelegramConfig()
+        .then(
+          /** Stores whether Telegram linking is available on the API. @param config Server Telegram config. @returns No value. */ (
+            config,
+          ) => {
+            if (!cancelled) setTelegramConfig(config);
+          },
+        )
+        .catch(
+          /** Keeps Telegram link controls hidden if config fetch fails. @returns No value. */ () => {
+            if (!cancelled) setTelegramConfig({ enabled: false });
+          },
+        );
       const pending = consumeSameTabZaloCompletion('link');
       if (pending?.error) {
         const messageText = pending.error;
@@ -306,6 +338,43 @@ export function AccountPage({
   async function handleUnlinkZalo(): Promise<void> {
     if (busy.current || zaloBusy) return;
     await run({ type: 'account.unlinkZalo' });
+  }
+
+  /** Launches Telegram Login popup in link mode or applies Sandbox linking.
+   * @returns Promise settling once link completes or cancels.
+   */
+  async function handleLinkTelegram(): Promise<void> {
+    if (busy.current || telegramBusy) return;
+    if (!apiMode) {
+      await run({ type: 'account.linkTelegram' });
+      return;
+    }
+    if (!telegramConfig?.botId) return;
+    setTelegramBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const completion = await launchTelegramOAuthPopup(telegramConfig.botId);
+      if (completion) {
+        await run({ type: 'account.linkTelegram', ...completion });
+      }
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : 'Không thể liên kết tài khoản Telegram.',
+      );
+    } finally {
+      setTelegramBusy(false);
+    }
+  }
+
+  /** Unlinks Telegram from this account when another sign-in method remains available.
+   * @returns Promise settling once unlink completes.
+   */
+  async function handleUnlinkTelegram(): Promise<void> {
+    if (busy.current || telegramBusy) return;
+    await run({ type: 'account.unlinkTelegram' });
   }
 
   const activeSessions = useMemo<ApiActiveSessionDto[]>(
@@ -585,7 +654,9 @@ export function AccountPage({
                   label: 'Email',
                   value: isSyntheticZaloEmail(account.email)
                     ? 'Chưa gắn email (Zalo)'
-                    : account.email,
+                    : isSyntheticTelegramEmail(account.email)
+                      ? 'Chưa gắn email (Telegram)'
+                      : account.email,
                 },
                 ...(!apiMode
                   ? [{ label: 'Điện thoại', value: account.phone || 'Chưa có' }]
@@ -607,6 +678,7 @@ export function AccountPage({
                 Boolean(apiMode ? account.hasPassword : account.password),
                 Boolean(account.google),
                 Boolean(account.zalo),
+                Boolean(account.telegram),
               ),
             },
             {
@@ -632,6 +704,8 @@ export function AccountPage({
             </button>
           ) : isSyntheticZaloEmail(account.email) ? (
             <p>Tài khoản tạo qua Zalo chưa gắn email.</p>
+          ) : isSyntheticTelegramEmail(account.email) ? (
+            <p>Tài khoản tạo qua Telegram chưa gắn email.</p>
           ) : (
             <>
               <p>Tài khoản Google chưa có mật khẩu.</p>
@@ -649,12 +723,14 @@ export function AccountPage({
                   pending ||
                   zaloBusy ||
                   (!account.google &&
+                    !account.telegram &&
                     !(apiMode ? account.hasPassword : account.password))
                 }
                 title={
                   !account.google &&
+                  !account.telegram &&
                   !(apiMode ? account.hasPassword : account.password)
-                    ? 'Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.'
+                    ? 'Cần thiết lập mật khẩu hoặc liên kết Google/Telegram trước khi hủy liên kết Zalo.'
                     : undefined
                 }
                 onClick={
@@ -678,6 +754,49 @@ export function AccountPage({
                   }
                 >
                   {zaloBusy ? 'Đang mở Zalo…' : 'Liên kết Zalo'}
+                </button>
+              )
+            ))}
+          {account.role === 'user' &&
+            (account.telegram ? (
+              <button
+                type="button"
+                className="secondary"
+                disabled={
+                  pending ||
+                  telegramBusy ||
+                  (!account.google &&
+                    !account.zalo &&
+                    !(apiMode ? account.hasPassword : account.password))
+                }
+                title={
+                  !account.google &&
+                  !account.zalo &&
+                  !(apiMode ? account.hasPassword : account.password)
+                    ? 'Cần thiết lập mật khẩu hoặc liên kết Google/Zalo trước khi hủy liên kết Telegram.'
+                    : undefined
+                }
+                onClick={
+                  /** Unlinks Telegram from this account. @returns No value. */ () => {
+                    void handleUnlinkTelegram();
+                  }
+                }
+              >
+                Hủy liên kết Telegram
+              </button>
+            ) : (
+              telegramConfig?.enabled && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={pending || telegramBusy}
+                  onClick={
+                    /** Starts Telegram linking flow. @returns No value. */ () => {
+                      void handleLinkTelegram();
+                    }
+                  }
+                >
+                  {telegramBusy ? 'Đang mở Telegram…' : 'Liên kết Telegram'}
                 </button>
               )
             ))}

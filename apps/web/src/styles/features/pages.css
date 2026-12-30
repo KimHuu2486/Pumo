@@ -223,7 +223,8 @@ div.empty-notice p {
 .login-form .login-actions:has(.google-login) {
   gap: 12px;
 }
-.login-actions:has(.google-login) .login-zalo {
+.login-actions:has(.google-login) .login-zalo,
+.login-actions:has(.google-login) .login-telegram {
   border-radius: var(--radius-pill);
   min-height: 40px;
   padding-block: 6px;

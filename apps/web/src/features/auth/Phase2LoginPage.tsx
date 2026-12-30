@@ -7,6 +7,7 @@ import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import { GoogleLoginButton } from './GoogleLoginButton';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
 import { ZaloLoginButton } from './ZaloLoginButton';
+import { TelegramLoginButton } from './TelegramLoginButton';
 import { Field } from '../../components/FormField';
 import { PasswordInput } from '../../components/PasswordInput';
 import { BrandLogo } from '../../components/BrandLogo';
@@ -207,6 +208,36 @@ export function Phase2LoginPage({
                       try {
                         const result = await dispatch({
                           type: 'account.zalo',
+                          ...completion,
+                        });
+                        if (result.error) setFailure(result.error);
+                        if (result.session) onAuthenticated?.();
+                      } catch (cause) {
+                        setFailure(errorMessage(cause));
+                      } finally {
+                        busy.current = false;
+                        setPending(false);
+                      }
+                    }
+                  }
+                />
+              )}
+              {portal === 'user' && (
+                <TelegramLoginButton
+                  sandboxMode={!apiMode}
+                  disabled={pending}
+                  onError={setFailure}
+                  onComplete={
+                    /** Submit signed Telegram Login payload to the active gateway. @param completion Telegram auth_result payload. @returns Completion of Telegram sign-in. */ async (
+                      completion,
+                    ) => {
+                      if (busy.current) return;
+                      busy.current = true;
+                      setPending(true);
+                      setFailure('');
+                      try {
+                        const result = await dispatch({
+                          type: 'account.telegram',
                           ...completion,
                         });
                         if (result.error) setFailure(result.error);

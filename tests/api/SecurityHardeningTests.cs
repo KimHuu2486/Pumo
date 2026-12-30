@@ -86,6 +86,8 @@ public sealed class SecurityHardeningTests
             Task.FromResult(Accounts.SingleOrDefault(x => x.GoogleSubject == subject));
         public Task<Account?> FindByZaloSubjectAsync(string subject, CancellationToken ct) =>
             Task.FromResult(Accounts.SingleOrDefault(x => x.ZaloSubject == subject));
+        public Task<Account?> FindByTelegramSubjectAsync(string subject, CancellationToken ct) =>
+            Task.FromResult(Accounts.SingleOrDefault(x => x.TelegramSubject == subject));
 
         public Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Accounts.SingleOrDefault(x => x.Id == id));

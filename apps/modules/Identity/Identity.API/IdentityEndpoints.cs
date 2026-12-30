@@ -432,6 +432,110 @@ public static class IdentityEndpoints
           .Produces<AccountSummary>()
           .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        routes.MapGet("/telegram/config", (HttpContext context) =>
+        {
+            var verifier = context.RequestServices.GetService<ITelegramAuthVerifier>();
+            return verifier is { IsConfigured: true }
+                ? Results.Ok(new { enabled = true, botId = verifier.BotId, botUsername = verifier.BotUsername })
+                : Results.Ok(new { enabled = false, botId = (string?)null, botUsername = (string?)null });
+        });
+
+        routes.MapPost("/telegram/complete", async (
+            TelegramLoginRequest request,
+            SessionService sessions,
+            SymmetricSecurityKey key,
+            TimeProvider clock,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var verifier = context.RequestServices.GetService<ITelegramAuthVerifier>();
+            if (verifier is not { IsConfigured: true })
+            {
+                return Results.Problem("Đăng nhập Telegram chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var identity = verifier.Verify(
+                new TelegramAuthPayload(
+                    request.Id,
+                    request.FirstName,
+                    request.LastName,
+                    request.Username,
+                    request.PhotoUrl,
+                    request.AuthDate,
+                    request.Hash ?? ""),
+                clock.GetUtcNow());
+            if (identity is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            var deviceId = ReadDeviceId(context);
+            var deviceLabel = DeviceLabelParser.Resolve(context, request.DeviceLabel);
+            var session = await sessions.LoginTelegramAsync(identity.Subject, identity.Name, deviceId, ct, deviceLabel);
+            if (session is not null)
+            {
+                await ActivityLog.RecordAsync(context, session.AccountId, UserActivityEvents.LoginSuccess, "authentication");
+            }
+
+            return FinishLogin(context, deviceId, session, key);
+        }).RequireRateLimiting("auth")
+          .Produces<TokenResponse>()
+          .Produces(StatusCodes.Status401Unauthorized)
+          .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        routes.MapPost("/telegram/link", async (
+            TelegramLoginRequest request,
+            ClaimsPrincipal user,
+            AccountService accounts,
+            TimeProvider clock,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var verifier = context.RequestServices.GetService<ITelegramAuthVerifier>();
+            if (verifier is not { IsConfigured: true })
+            {
+                return Results.Problem("Đăng nhập Telegram chưa được cấu hình.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            var identity = verifier.Verify(
+                new TelegramAuthPayload(
+                    request.Id,
+                    request.FirstName,
+                    request.LastName,
+                    request.Username,
+                    request.PhotoUrl,
+                    request.AuthDate,
+                    request.Hash ?? ""),
+                clock.GetUtcNow());
+            if (identity is null)
+            {
+                return Results.Problem("Không thể xác thực tài khoản Telegram.", statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            var userId = RequestOwner.GetId(user);
+            var summary = await accounts.LinkTelegramAsync(userId, identity.Subject, ct);
+            await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            return Results.Ok(summary);
+        }).RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+          .RequireRateLimiting("authenticated-api")
+          .Produces<AccountSummary>()
+          .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        routes.MapDelete("/telegram/link", async (
+            ClaimsPrincipal user,
+            AccountService accounts,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var userId = RequestOwner.GetId(user);
+            var summary = await accounts.UnlinkTelegramAsync(userId, ct);
+            await ActivityLog.RecordAsync(context, userId, UserActivityEvents.ProfileUpdate, "profile");
+            return Results.Ok(summary);
+        }).RequireAuthorization(policy => policy.RequireRole(AccountRoleNames.User))
+          .RequireRateLimiting("authenticated-api")
+          .Produces<AccountSummary>()
+          .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         otpRequests.MapPost("/registration/request", async (RegisterAccountRequest request, VerificationService verification, IOtpEmailSender otpSender, HttpContext context, CancellationToken ct) =>
         {
             await verification.RequestCodeAsync(request.Email, request.Name, request.Password, false, ct,
@@ -781,3 +885,12 @@ internal sealed record UpdateProfileRequest(string? Name);
 internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 internal sealed record LockAccountRequest(bool? Locked, string Reason);
 internal sealed record ResolveModAlertRequest(string Decision, string Reason);
+internal sealed record TelegramLoginRequest(
+    long Id,
+    string? FirstName,
+    string? LastName,
+    string? Username,
+    string? PhotoUrl,
+    long AuthDate,
+    string? Hash,
+    string? DeviceLabel = null);
