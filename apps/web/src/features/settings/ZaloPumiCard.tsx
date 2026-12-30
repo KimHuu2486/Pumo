@@ -216,7 +216,8 @@ export function ZaloPumiCard({
             {status.displayName
               ? `Đang kết nối với Zalo: ${status.displayName}.`
               : 'Đã kết nối với tài khoản Zalo của bạn.'}{' '}
-            Nhắn chi tiêu hoặc hỏi số dư trực tiếp với Pumi trên Zalo.
+            Gửi <code>/sodu</code> để xem số dư ví hoặc <code>/ngansach</code>{' '}
+            để xem ngân sách kỳ này. Hai lệnh này không tính vào lượt hỏi Pumi.
           </p>
           <label
             style={{

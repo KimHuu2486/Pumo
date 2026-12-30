@@ -215,6 +215,8 @@ describe(
 
         const { container, root } = await mountCard();
         expect(container.textContent).toContain('Đã kết nối');
+        expect(container.textContent).toContain('/sodu');
+        expect(container.textContent).toContain('/ngansach');
         const unlinkButton = Array.from(
           container.querySelectorAll('button'),
         ).find(

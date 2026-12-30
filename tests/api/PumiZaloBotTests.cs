@@ -172,7 +172,7 @@ public sealed class PumiZaloBotTests
         var draftWorkflow = new DraftWorkflow(uow, draftService, ledger, ledger, planning);
         var assistant = new PumiAssistantService(
             uow, draftStore, draftService, new LocalHeuristicTextRecognizer(), ledger, planning, clock);
-        var service = new PumiZaloBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot);
+        var service = new PumiZaloBotService(uow, store, assistant, draftWorkflow, draftService, clock, ledger, planning, fakeBot);
         Task Send(string id, string text) =>
             service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage(id, "chat", "private", "user", "Test", text));
 
@@ -196,6 +196,56 @@ public sealed class PumiZaloBotTests
     }
 
     [Fact]
+    public async Task QuickCommands_OnlyLinkedPrivateChatsSeeConfirmedBalancesAndCurrentBudget()
+    {
+        var owner = Guid.NewGuid();
+        var food = Guid.NewGuid();
+        var fuel = Guid.NewGuid();
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 30, 6, 0, 0, TimeSpan.Zero));
+        var ledger = new FakeLedgerFacade([
+            new WalletSummary(Guid.NewGuid(), "Ví chính", 10, null, false, ConfirmedBalanceVnd: 250_000),
+            new WalletSummary(Guid.NewGuid(), "Ví cũ", 60_000, null, false, ArchivedAt: clock.GetUtcNow())
+        ], [new PurposeSummary(food, "Ăn uống", true), new PurposeSummary(fuel, "Xăng", true)], 3);
+        var planning = new FakePlanningFacade(new BudgetSummary(Guid.NewGuid(), new DateOnly(2026, 12, 1),
+            new DateOnly(2027, 1, 1), 250_000, 0, 0,
+            [new BudgetLine(food, 100_000, 125_000, -25_000), new BudgetLine(fuel, 50_000, 40_000, 10_000)]));
+        var bot = new FakeZaloBotClient(WebhookSecret);
+        var store = new InMemoryZaloBotStore();
+        var drafts = new InMemoryDraftStore();
+        var uow = new NoopUnitOfWork();
+        var recognizer = new LocalHeuristicTextRecognizer();
+        var service = new DraftService(drafts, recognizer, clock);
+        var workflow = new DraftWorkflow(uow, service, ledger, ledger, planning);
+        var assistant = new PumiAssistantService(uow, drafts, service, recognizer, ledger, planning, clock);
+        var zalo = new PumiZaloBotService(uow, store, assistant, workflow, service, clock, ledger, planning, bot);
+        Task Send(string text, string type = "private") => zalo.HandleWebhookMessageAsync(
+            new ZaloBotIncomingMessage(Guid.NewGuid().ToString(), "chat", type, "sender", "Pumo", text));
+
+        await Send("/sodu");
+        Assert.Contains("chưa kết nối", bot.SentMessages.Last().Text);
+        await Send((await zalo.CreateLinkCodeAsync(owner)).Command);
+        await Send("/help");
+        Assert.Contains("/sodu", bot.SentMessages.Last().Text);
+        Assert.Contains("/ngansach", bot.SentMessages.Last().Text);
+        var before = bot.SentMessages.Count;
+        await Send("/ngansach", "group");
+        Assert.Equal(before, bot.SentMessages.Count);
+        await Send("/sodu@PumiBot");
+        var balance = bot.SentMessages.Last().Text;
+        Assert.Contains("250.000 ₫", balance);
+        Assert.DoesNotContain("Ví cũ", balance);
+        Assert.Contains("3 giao dịch chờ phân loại", balance);
+        await Send("/ngansach");
+        var budget = bot.SentMessages.Last().Text;
+        Assert.Contains("01/12 – 31/12", budget);
+        Assert.Contains("Vượt ngân sách: 15.000 ₫", budget);
+        Assert.Contains("🚨 Ăn uống", budget);
+        Assert.Contains("⚠️ Xăng", budget);
+        Assert.Equal(0, await service.CountTodayAsync(owner));
+        Assert.Empty(ledger.RecordedEntries);
+    }
+
+    [Fact]
     public async Task FullLifecycle_LinkDraftConfirmMultiWalletCancelQueryResetQuotaAndUnlink()
     {
         var userId = Guid.NewGuid();
@@ -212,7 +262,7 @@ public sealed class PumiZaloBotTests
         var draftWorkflow = new DraftWorkflow(uow, draftService, ledger, ledger, planning);
         var assistant = new PumiAssistantService(
             uow, draftStore, draftService, new LocalHeuristicTextRecognizer(), ledger, planning, clock);
-        var service = new PumiZaloBotService(uow, store, assistant, draftWorkflow, draftService, clock, fakeBot);
+        var service = new PumiZaloBotService(uow, store, assistant, draftWorkflow, draftService, clock, ledger, planning, fakeBot);
 
         // Unlinked status and guidance message
         var initialStatus = await service.GetStatusAsync(userId);
@@ -271,6 +321,19 @@ public sealed class PumiZaloBotTests
         var countBeforeReplay = fakeBot.SentMessages.Count;
         await service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage("m-exp-1", "chat-1", "private", "z-1", "Thức", "Chi ăn sáng 30k"));
         Assert.Equal(countBeforeReplay, fakeBot.SentMessages.Count);
+
+        // Reading financial summaries must leave the numbered draft and AI quota intact.
+        var quota = await draftService.CountTodayAsync(userId);
+        var pending = (await store.FindLinkByUserAsync(userId, default))!.PendingDraftId;
+        Assert.NotNull(pending);
+        await service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage("balance", "chat-1", "private", "z-1", "Thức", " /SODU "));
+        Assert.Contains("2.500.000 ₫", fakeBot.SentMessages.Last().Text);
+        Assert.Contains("MBbank", fakeBot.SentMessages.Last().Text);
+        await service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage("budget", "chat-1", "private", "z-1", "Thức", "/ngansach"));
+        Assert.Contains("Chưa có kỳ ngân sách đang mở", fakeBot.SentMessages.Last().Text);
+        Assert.Equal(quota, await draftService.CountTodayAsync(userId));
+        Assert.Equal(pending, (await store.FindLinkByUserAsync(userId, default))!.PendingDraftId);
+        Assert.Empty(ledger.RecordedEntries);
 
         // Confirm draft choosing wallet #2 (MBbank)
         await service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage("m-ok-2", "chat-1", "private", "z-1", "Thức", "ok 2"));
@@ -502,7 +565,7 @@ public sealed class PumiZaloBotTests
         public Task SaveChangesAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class FakeLedgerFacade(IReadOnlyList<WalletSummary> wallets) : ILedgerQueryFacade, ILedgerCommandFacade
+    private sealed class FakeLedgerFacade(IReadOnlyList<WalletSummary> wallets, IReadOnlyList<PurposeSummary>? purposes = null, int unclassified = 0) : ILedgerQueryFacade, ILedgerCommandFacade
     {
         public List<EntrySummary> RecordedEntries { get; } = [];
 
@@ -522,7 +585,7 @@ public sealed class PumiZaloBotTests
             Task.FromResult<IReadOnlyList<Guid>>([]);
 
         public Task<int> CountUnclassifiedEntriesAsync(Guid userId, CancellationToken ct = default) =>
-            Task.FromResult(0);
+            Task.FromResult(unclassified);
 
         public Task<bool> IsPurposeActiveAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
             Task.FromResult(false);
@@ -543,7 +606,7 @@ public sealed class PumiZaloBotTests
             Task.FromResult(wallets);
 
         public Task<IReadOnlyList<PurposeSummary>> ListPurposeWalletsAsync(Guid ownerId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<PurposeSummary>>([]);
+            Task.FromResult<IReadOnlyList<PurposeSummary>>(purposes ?? []);
 
         public Task<IReadOnlyList<SpendingGroup>> GetScopedReportAsync(
             Guid userId,
@@ -601,7 +664,7 @@ public sealed class PumiZaloBotTests
             Task.CompletedTask;
     }
 
-    private sealed class FakePlanningFacade : IPlanningQueryFacade, IPlanningCommandFacade
+    private sealed class FakePlanningFacade(BudgetSummary? budget = null) : IPlanningQueryFacade, IPlanningCommandFacade
     {
         public Task<bool> IsGoalActiveAsync(Guid userId, Guid goalId, CancellationToken ct = default) =>
             Task.FromResult(false);
@@ -610,7 +673,7 @@ public sealed class PumiZaloBotTests
             Task.FromResult<IReadOnlyList<GoalSummary>>([]);
 
         public Task<PlanningBudgetOverview> GetBudgetOverviewAsync(Guid userId, CancellationToken ct = default) =>
-            Task.FromResult(new PlanningBudgetOverview(null, null, null, []));
+            Task.FromResult(new PlanningBudgetOverview(null, budget, null, []));
 
         public Task<IReadOnlyList<Guid>> ListPeriodOwnersAsync(DateOnly today, DateOnly endsAfter, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
