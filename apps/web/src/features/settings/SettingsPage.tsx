@@ -5,6 +5,7 @@ import {
   useUiPreferences,
 } from '../../app/platform/ui-preferences';
 import { EmailPreferences } from './EmailPreferences';
+import { ZaloPumiCard } from './ZaloPumiCard';
 import pumi from '../../assets/pumi-card.png';
 import { PageHeader } from '../../components/FeatureUI';
 import { usePageChrome } from '../../components/page-chrome-context';
@@ -238,6 +239,7 @@ export function SettingsPage({
               )}
             </section>
           )}
+          <ZaloPumiCard key={accountId} accountId={accountId} />
         </div>
         <EmailPreferences key={accountId} accountId={accountId} />
       </div>

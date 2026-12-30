@@ -183,6 +183,34 @@ if (!string.IsNullOrWhiteSpace(connectionString))
         });
     }
 
+    var zaloBotToken = builder.Configuration["Pumi:ZaloBot:Token"];
+    var zaloBotWebhookSecret = builder.Configuration["Pumi:ZaloBot:WebhookSecret"];
+    var zaloBotUsername = builder.Configuration["Pumi:ZaloBot:BotUsername"];
+    var zaloBotApiBaseUrl = builder.Configuration["Pumi:ZaloBot:ApiBaseUrl"];
+    if (!string.IsNullOrWhiteSpace(zaloBotToken) && !string.IsNullOrWhiteSpace(zaloBotWebhookSecret))
+    {
+        if (!isDevelopmentEnv && !string.IsNullOrWhiteSpace(zaloBotApiBaseUrl))
+        {
+            if (!Uri.TryCreate(zaloBotApiBaseUrl.Trim(), UriKind.Absolute, out var parsed) ||
+                !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrEmpty(parsed.UserInfo) ||
+                !string.IsNullOrEmpty(parsed.Query) ||
+                !string.IsNullOrEmpty(parsed.Fragment))
+            {
+                throw new InvalidOperationException(
+                    "Pumi:ZaloBot:ApiBaseUrl must be an absolute https:// URL without credentials, query string or fragment outside Development.");
+            }
+        }
+
+        builder.Services.AddPumiZaloBot(new ZaloBotOptions
+        {
+            Token = zaloBotToken.Trim(),
+            WebhookSecret = zaloBotWebhookSecret.Trim(),
+            BotUsername = zaloBotUsername,
+            ApiBaseUrl = string.IsNullOrWhiteSpace(zaloBotApiBaseUrl) ? "https://bot-api.zapps.me" : zaloBotApiBaseUrl.Trim()
+        });
+    }
+
     if (!string.IsNullOrWhiteSpace(identityKey))
     {
         builder.Services.AddPumoAuthentication(identityKey);
@@ -260,6 +288,7 @@ if (!string.IsNullOrWhiteSpace(connectionString) && !string.IsNullOrWhiteSpace(i
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
     app.MapSePayWebhook();
+    app.MapPumiZaloBotWebhook();
 }
 
 if (app.Environment.IsDevelopment())

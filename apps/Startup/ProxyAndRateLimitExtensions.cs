@@ -164,6 +164,12 @@ public static class ProxyAndRateLimitExtensions
             AddSePayWebhookPolicy(
                 options,
                 configuration.GetValue<int?>("Security:SePayWebhookRateLimitPerMinute") ?? 120);
+            AddFixedWindowPolicy(
+                options,
+                "zalo-bot-webhook",
+                configuration.GetValue<int?>("Security:ZaloBotWebhookRateLimitPerMinute")
+                    ?? (isDevelopment ? 1000 : 120),
+                ResolveClientIpPartitionKey);
         });
 
         return services;

@@ -75,6 +75,12 @@ export interface MockApiServerInstance {
     >;
     zaloEnabled: boolean;
     zaloCodes: Map<string, { subject: string; name?: string }>;
+    zaloBotEnabled: boolean;
+    zaloBotLinks: Map<
+      string,
+      { displayName?: string | null; linkedAt: string }
+    >;
+    zaloBotLinkCodes: Map<string, { code: string; expiresAt: string }>;
     zaloStates: Map<
       string,
       {

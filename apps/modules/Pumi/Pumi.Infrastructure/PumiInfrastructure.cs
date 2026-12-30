@@ -20,6 +20,15 @@ public sealed class PumiDbContext(
     /// <summary>Wording choices, one row per user.</summary>
     public DbSet<PumiPreference> Preferences => Set<PumiPreference>();
 
+    /// <summary>Zalo Bot chat pairings, one row per user.</summary>
+    public DbSet<ZaloBotLink> ZaloBotLinks => Set<ZaloBotLink>();
+
+    /// <summary>Single-use hashed pairing codes for linking a Zalo chat.</summary>
+    public DbSet<ZaloBotLinkCode> ZaloBotLinkCodes => Set<ZaloBotLinkCode>();
+
+    /// <summary>Processed Zalo Bot message IDs for webhook deduplication.</summary>
+    public DbSet<ZaloBotProcessedMessage> ZaloBotProcessedMessages => Set<ZaloBotProcessedMessage>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,6 +51,25 @@ public sealed class PumiDbContext(
         preference.Property(x => x.Address).HasMaxLength(20);
         preference.Property(x => x.Length).HasMaxLength(20);
         preference.Property(x => x.Nudge).HasMaxLength(20);
+
+        var zaloLink = modelBuilder.Entity<ZaloBotLink>().ToTable("zalo_bot_links");
+        zaloLink.HasKey(x => x.UserId);
+        zaloLink.Property(x => x.UserId).ValueGeneratedNever();
+        zaloLink.Property(x => x.ZaloChatId).HasMaxLength(128).IsRequired();
+        zaloLink.Property(x => x.ZaloUserId).HasMaxLength(128).IsRequired();
+        zaloLink.Property(x => x.DisplayName).HasMaxLength(200);
+        zaloLink.HasIndex(x => x.ZaloChatId).IsUnique();
+        zaloLink.HasIndex(x => x.ZaloUserId).IsUnique();
+
+        var zaloCode = modelBuilder.Entity<ZaloBotLinkCode>().ToTable("zalo_bot_link_codes");
+        zaloCode.HasKey(x => x.UserId);
+        zaloCode.Property(x => x.UserId).ValueGeneratedNever();
+        zaloCode.Property(x => x.CodeHash).HasMaxLength(64).IsRequired();
+        zaloCode.HasIndex(x => x.CodeHash).IsUnique();
+
+        var zaloMsg = modelBuilder.Entity<ZaloBotProcessedMessage>().ToTable("zalo_bot_processed_messages");
+        zaloMsg.HasKey(x => x.MessageId);
+        zaloMsg.Property(x => x.MessageId).HasMaxLength(160);
     }
 }
 
@@ -108,6 +136,64 @@ internal sealed class EfDraftStore(PumiDbContext db) : IDraftStore
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }
 
+/// <summary>EF Core implementation of <see cref="IZaloBotStore"/>.</summary>
+internal sealed class EfZaloBotStore(PumiDbContext db) : IZaloBotStore
+{
+    public Task<ZaloBotLink?> FindLinkByUserAsync(Guid userId, CancellationToken ct) =>
+        db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
+
+    public Task<ZaloBotLink?> FindLinkByChatAsync(string chatId, CancellationToken ct) =>
+        db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ZaloChatId == chatId, ct);
+
+    public Task<ZaloBotLink?> FindLinkByZaloUserAsync(string zaloUserId, CancellationToken ct) =>
+        db.ZaloBotLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ZaloUserId == zaloUserId, ct);
+
+    public Task UpsertLinkAsync(ZaloBotLink link, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.zalo_bot_links ("UserId", "ZaloChatId", "ZaloUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt")
+            VALUES ({link.UserId}, {link.ZaloChatId}, {link.ZaloUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt})
+            ON CONFLICT ("UserId") DO UPDATE
+            SET "ZaloChatId" = EXCLUDED."ZaloChatId",
+                "ZaloUserId" = EXCLUDED."ZaloUserId",
+                "DisplayName" = EXCLUDED."DisplayName",
+                "ConversationId" = EXCLUDED."ConversationId",
+                "PendingDraftId" = EXCLUDED."PendingDraftId",
+                "LinkedAt" = EXCLUDED."LinkedAt",
+                "LastInteractionAt" = EXCLUDED."LastInteractionAt"
+            """, ct);
+
+    public Task DeleteLinkAsync(Guid userId, CancellationToken ct) =>
+        db.ZaloBotLinks.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+
+    public Task UpsertLinkCodeAsync(ZaloBotLinkCode code, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.zalo_bot_link_codes ("UserId", "CodeHash", "ExpiresAt", "CreatedAt")
+            VALUES ({code.UserId}, {code.CodeHash}, {code.ExpiresAt}, {code.CreatedAt})
+            ON CONFLICT ("UserId") DO UPDATE
+            SET "CodeHash" = EXCLUDED."CodeHash",
+                "ExpiresAt" = EXCLUDED."ExpiresAt",
+                "CreatedAt" = EXCLUDED."CreatedAt"
+            """, ct);
+
+    public Task<ZaloBotLinkCode?> FindLinkCodeByHashAsync(string codeHash, CancellationToken ct) =>
+        db.ZaloBotLinkCodes.AsNoTracking().SingleOrDefaultAsync(x => x.CodeHash == codeHash, ct);
+
+    public Task DeleteLinkCodeAsync(Guid userId, CancellationToken ct) =>
+        db.ZaloBotLinkCodes.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
+
+    public async Task<bool> TryMarkMessageProcessedAsync(string messageId, DateTimeOffset processedAt, CancellationToken ct)
+    {
+        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO pumi.zalo_bot_processed_messages ("MessageId", "ProcessedAt")
+            VALUES ({messageId}, {processedAt})
+            ON CONFLICT ("MessageId") DO NOTHING
+            """, ct);
+        return affected > 0;
+    }
+
+    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
 /// <summary>Default local deterministic Vietnamese text recognizer adapter.</summary>
 public sealed class LocalHeuristicTextRecognizer : IPumiTextRecognizer
 {
@@ -125,10 +211,13 @@ public static class PumiModule
     {
         services.AddModuleDbContext<PumiDbContext>("pumi");
         services.AddScoped<IDraftStore, EfDraftStore>();
+        services.AddScoped<IZaloBotStore, EfZaloBotStore>();
+        services.AddSingleton<IZaloBotClient, UnconfiguredZaloBotClient>();
         services.AddSingleton(features ?? new PumiFeatureOptions());
         services.AddScoped<PumiInsightService>();
         services.AddScoped<PumiStreakService>();
         services.AddScoped<PumiStyleService>();
+        services.AddScoped<PumiZaloBotService>();
         if (features?.ForecastNotices == true)
         {
             services.AddScoped<PumiForecastNotifier>();
