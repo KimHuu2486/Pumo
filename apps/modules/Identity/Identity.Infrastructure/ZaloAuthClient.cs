@@ -1,5 +1,6 @@
 // Purpose: Implement Zalo OAuth v4 (+ PKCE) token exchange and Social API profile lookup client.
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace Pumo.Identity;
 
@@ -13,7 +14,10 @@ public sealed class ZaloOAuthOptions
 }
 
 /// <summary>HTTP adapter communicating with Zalo OAuth v4 token and Graph v2.0 profile endpoints.</summary>
-public sealed class ZaloHttpAuthClient(HttpClient http, ZaloOAuthOptions options) : IZaloAuthClient
+public sealed class ZaloHttpAuthClient(
+    HttpClient http,
+    ZaloOAuthOptions options,
+    ILogger<ZaloHttpAuthClient>? logger = null) : IZaloAuthClient
 {
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(options.AppId) &&
@@ -86,13 +90,15 @@ public sealed class ZaloHttpAuthClient(HttpClient http, ZaloOAuthOptions options
 
         if (!response.IsSuccessStatusCode)
         {
+            logger?.LogWarning("Zalo OAuth token failed: status={StatusCode}, error={ErrorCode}", (int)response.StatusCode, (long?)null);
             return null;
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        if (HasNonZeroError(document.RootElement))
+        if (TryGetNonZeroErrorCode(document.RootElement, out var errorCode))
         {
+            logger?.LogWarning("Zalo OAuth token failed: status={StatusCode}, error={ErrorCode}", (int)response.StatusCode, errorCode);
             return null;
         }
 
@@ -116,18 +122,25 @@ public sealed class ZaloHttpAuthClient(HttpClient http, ZaloOAuthOptions options
 
         if (!response.IsSuccessStatusCode)
         {
+            logger?.LogWarning("Zalo OAuth profile failed: status={StatusCode}, error={ErrorCode}", (int)response.StatusCode, (long?)null);
             return null;
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        if (HasNonZeroError(document.RootElement))
+        if (TryGetNonZeroErrorCode(document.RootElement, out var errorCode))
         {
+            logger?.LogWarning("Zalo OAuth profile failed: status={StatusCode}, error={ErrorCode}", (int)response.StatusCode, errorCode);
             return null;
         }
 
-        var id = document.RootElement.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String
-            ? idProp.GetString()?.Trim()
+        var id = document.RootElement.TryGetProperty("id", out var idProp)
+            ? idProp.ValueKind switch
+            {
+                JsonValueKind.String => idProp.GetString()?.Trim(),
+                JsonValueKind.Number => idProp.GetRawText(),
+                _ => null
+            }
             : null;
         if (string.IsNullOrEmpty(id))
         {
@@ -140,20 +153,30 @@ public sealed class ZaloHttpAuthClient(HttpClient http, ZaloOAuthOptions options
         return new ZaloIdentityPayload(id, string.IsNullOrWhiteSpace(name) ? null : name);
     }
 
-    private static bool HasNonZeroError(JsonElement root)
+    private static bool TryGetNonZeroErrorCode(JsonElement root, out long? errorCode)
     {
+        errorCode = null;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("error", out var errorProp))
         {
             return false;
         }
 
-        return errorProp.ValueKind switch
+        if (errorProp.ValueKind == JsonValueKind.Number && errorProp.TryGetInt64(out var numericCode))
         {
-            JsonValueKind.Number => errorProp.TryGetInt64(out var code) && code != 0,
-            JsonValueKind.String => !string.IsNullOrWhiteSpace(errorProp.GetString()) &&
-                                      !string.Equals(errorProp.GetString(), "0", StringComparison.Ordinal),
-            _ => false
-        };
+            if (numericCode == 0) return false;
+            errorCode = numericCode;
+            return true;
+        }
+
+        if (errorProp.ValueKind == JsonValueKind.String)
+        {
+            var raw = errorProp.GetString();
+            if (string.IsNullOrWhiteSpace(raw) || string.Equals(raw, "0", StringComparison.Ordinal)) return false;
+            errorCode = long.TryParse(raw, out var parsed) ? parsed : null;
+            return true;
+        }
+
+        return false;
     }
 
     private static string NormalizeBaseUrl(string? raw, string fallback) =>

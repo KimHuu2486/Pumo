@@ -97,12 +97,23 @@ public sealed class ZaloOAuthStateService
         throw new IdentityRuleException("Redirect URI Zalo không được phép.");
     }
 
-    /// <summary>Generates a 43-character alphanumeric PKCE verifier and matching unpadded Base64url SHA-256 challenge.</summary>
+    /// <summary>Generates a 43-character alphanumeric PKCE verifier and matching unpadded Base64 SHA-256 challenge.</summary>
     public static ZaloPkcePair GeneratePkcePair()
     {
-        var verifier = RandomNumberGenerator.GetString(PkceAlphabet, PkceVerifierLength);
-        var challenge = Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        return new ZaloPkcePair(verifier, challenge);
+        for (var attempt = 0; attempt < 64; attempt++)
+        {
+            var verifier = RandomNumberGenerator.GetString(PkceAlphabet, PkceVerifierLength);
+            var challenge = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=');
+            // Avoiding '+' and '/' keeps the challenge identical under both Zalo's Standard Base64 and RFC 7636 Base64Url.
+            if (!challenge.Contains('+') && !challenge.Contains('/'))
+            {
+                return new ZaloPkcePair(verifier, challenge);
+            }
+        }
+
+        var fallbackVerifier = RandomNumberGenerator.GetString(PkceAlphabet, PkceVerifierLength);
+        var fallbackChallenge = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(fallbackVerifier))).TrimEnd('=');
+        return new ZaloPkcePair(fallbackVerifier, fallbackChallenge);
     }
 
     /// <summary>Creates an HMAC-SHA256 signed OAuth state token bound to mode, owner, expiry, redirect URI and PKCE verifier.</summary>
