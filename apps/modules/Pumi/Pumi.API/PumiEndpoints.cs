@@ -1,10 +1,13 @@
 // Purpose: Expose Pumi insights, assistant queries, usage and transaction draft endpoints.
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Pumo.BuildingBlocks.Web;
 using Pumo.Shared;
 
@@ -42,6 +45,28 @@ public static class PumiEndpoints
         routes.MapGet("/usage/today", (ClaimsPrincipal principal, DraftService drafts, CancellationToken ct) =>
             drafts.CountTodayAsync(RequestOwner.GetId(principal), ct))
             .RequireRateLimiting("authenticated-api");
+
+        routes.MapGet("/zalo-bot/status", (ClaimsPrincipal principal, PumiZaloBotService zaloBot, CancellationToken ct) =>
+            zaloBot.GetStatusAsync(RequestOwner.GetId(principal), ct))
+            .RequireRateLimiting("authenticated-api");
+
+        routes.MapPost("/zalo-bot/link-code", async (ClaimsPrincipal principal, PumiZaloBotService zaloBot, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await zaloBot.CreateLinkCodeAsync(RequestOwner.GetId(principal), ct));
+            }
+            catch (ZaloBotUnavailableException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }).RequireRateLimiting("authenticated-api");
+
+        routes.MapDelete("/zalo-bot/link", async (ClaimsPrincipal principal, PumiZaloBotService zaloBot, CancellationToken ct) =>
+        {
+            await zaloBot.UnlinkAsync(RequestOwner.GetId(principal), ct);
+            return TypedResults.NoContent();
+        }).RequireRateLimiting("authenticated-api");
 
         var recognition = routes.MapGroup("")
             .RequireRateLimiting("pumi-ai")
@@ -187,6 +212,143 @@ public static class PumiEndpoints
             request.MimeType,
             request.Image,
             ct));
+    }
+
+    /// <summary>Maps the anonymous Zalo Bot Platform webhook endpoint protected by secret token verification.</summary>
+    public static void MapPumiZaloBotWebhook(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/pumi/zalo-bot/webhook", ReceiveZaloBotWebhookAsync)
+            .AllowAnonymous()
+            .WithTags("Pumi")
+            .WithMetadata(new RequestSizeLimitAttribute(32_768))
+            .RequireRateLimiting("zalo-bot-webhook");
+    }
+
+    private static async Task<IResult> ReceiveZaloBotWebhookAsync(
+        HttpContext context,
+        PumiZaloBotService zaloBot,
+        CancellationToken ct)
+    {
+        var botClient = context.RequestServices.GetService<IZaloBotClient>();
+        if (botClient?.IsConfigured != true)
+        {
+            return Results.Problem(
+                detail: "Trợ lý Pumi trên Zalo chưa được cấu hình.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var providedSecret = context.Request.Headers["X-Bot-Api-Secret-Token"].FirstOrDefault();
+        if (!botClient.VerifyWebhookSecret(providedSecret))
+        {
+            return Results.Json(new { ok = false, message = "Unauthorized" }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: ct);
+        }
+        catch (JsonException)
+        {
+            return Results.Ok(new { ok = true });
+        }
+
+        using (document)
+        {
+            var incoming = ParseZaloBotWebhookPayload(document.RootElement);
+            if (incoming is null)
+            {
+                return Results.Ok(new { ok = true });
+            }
+
+            try
+            {
+                await zaloBot.HandleWebhookMessageAsync(incoming, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Pumo.Pumi.ZaloBot");
+                logger?.LogWarning(ex, "Zalo Bot webhook handling failed.");
+            }
+        }
+
+        return Results.Ok(new { ok = true });
+    }
+
+    private static ZaloBotIncomingMessage? ParseZaloBotWebhookPayload(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var payload = root.TryGetProperty("result", out var resultElement) && resultElement.ValueKind == JsonValueKind.Object
+            ? resultElement
+            : root;
+
+        var eventName = ReadString(payload, "event_name");
+        if (!string.IsNullOrWhiteSpace(eventName) &&
+            !string.Equals(eventName, "message.text.received", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (!payload.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var text = ReadString(message, "text");
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        string? chatId = null;
+        var chatType = "private";
+        if (message.TryGetProperty("chat", out var chat) && chat.ValueKind == JsonValueKind.Object)
+        {
+            chatId = ReadString(chat, "id");
+            chatType = ReadString(chat, "chat_type") ?? ReadString(chat, "type") ?? "private";
+        }
+
+        string? senderId = null;
+        string? senderName = null;
+        if (message.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.Object)
+        {
+            senderId = ReadString(from, "id");
+            senderName = ReadString(from, "display_name") ?? ReadString(from, "name");
+        }
+
+        chatId ??= senderId;
+        if (string.IsNullOrWhiteSpace(chatId))
+        {
+            return null;
+        }
+
+        var messageId = ReadString(message, "message_id") ?? ReadString(message, "msg_id");
+        return new ZaloBotIncomingMessage(
+            messageId,
+            chatId,
+            chatType,
+            senderId ?? chatId,
+            senderName,
+            text);
+    }
+
+    private static string? ReadString(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
     }
 }
 

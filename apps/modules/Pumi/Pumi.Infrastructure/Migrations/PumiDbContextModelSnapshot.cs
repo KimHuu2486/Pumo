@@ -170,6 +170,86 @@ namespace Pumo.Pumi.Migrations
 
                     b.ToTable("preferences", "pumi");
                 });
+
+            modelBuilder.Entity("Pumo.Pumi.ZaloBotLink", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("LastInteractionAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PendingDraftId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ZaloChatId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ZaloUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("ZaloChatId")
+                        .IsUnique();
+
+                    b.HasIndex("ZaloUserId")
+                        .IsUnique();
+
+                    b.ToTable("zalo_bot_links", "pumi");
+                });
+
+            modelBuilder.Entity("Pumo.Pumi.ZaloBotLinkCode", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.ToTable("zalo_bot_link_codes", "pumi");
+                });
+
+            modelBuilder.Entity("Pumo.Pumi.ZaloBotProcessedMessage", b =>
+                {
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<DateTimeOffset>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("MessageId");
+
+                    b.ToTable("zalo_bot_processed_messages", "pumi");
+                });
 #pragma warning restore 612, 618
         }
     }

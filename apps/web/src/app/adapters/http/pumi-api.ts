@@ -78,6 +78,50 @@ export function savePumiStyle(
   return api(`${PUMI_BASE}/style`, token, 'PUT', style);
 }
 
+export interface ApiPumiZaloBotStatusDto {
+  enabled: boolean;
+  linked: boolean;
+  botUsername?: string | null;
+  displayName?: string | null;
+  linkedAt?: string | null;
+  lastInteractionAt?: string | null;
+}
+
+export interface ApiPumiZaloBotLinkCodeDto {
+  code: string;
+  expiresAt: string;
+  botUsername?: string | null;
+  command: string;
+}
+
+/** Reads whether Zalo Pumi Bot is enabled and linked to the signed-in account.
+ * @param token Authenticated session token.
+ * @returns Bot configuration and pairing state.
+ */
+export function fetchPumiZaloBotStatus(
+  token: string,
+): Promise<ApiPumiZaloBotStatusDto> {
+  return api(`${PUMI_BASE}/zalo-bot/status`, token);
+}
+
+/** Generates a single-use 10-minute pairing code for Zalo Pumi Bot.
+ * @param token Authenticated session token.
+ * @returns Pairing code, expiry and command string.
+ */
+export function createPumiZaloBotLinkCode(
+  token: string,
+): Promise<ApiPumiZaloBotLinkCodeDto> {
+  return api(`${PUMI_BASE}/zalo-bot/link-code`, token, 'POST');
+}
+
+/** Removes any Zalo Pumi Bot pairing for the signed-in account.
+ * @param token Authenticated session token.
+ * @returns Completion promise.
+ */
+export function unlinkPumiZaloBot(token: string): Promise<void> {
+  return api(`${PUMI_BASE}/zalo-bot/link`, token, 'DELETE');
+}
+
 export interface ApiPumiNamedOptionDto {
   id: string;
   name: string;

@@ -179,3 +179,19 @@ public sealed record PumiPlanLine(Guid Id, string Name, long CurrentVnd, long Sp
 public sealed record PumiPlan(
     bool Current, DateOnly From, DateOnly Until, string Cadence, int Days, int HistoryPeriods, long UsualIncomeVnd,
     long GoalsVnd, long? LeftVnd, bool ReplacesSaved, IReadOnlyList<PumiPlanLine> Lines);
+
+/// <summary>Status of the user's Zalo Pumi Bot connection.</summary>
+public sealed record ZaloBotStatusResponse(
+    bool Enabled,
+    bool Linked,
+    string? BotUsername = null,
+    string? DisplayName = null,
+    DateTimeOffset? LinkedAt = null,
+    DateTimeOffset? LastInteractionAt = null);
+
+/// <summary>Short-lived pairing code used to link a private Zalo chat with the authenticated Pumo account.</summary>
+public sealed record ZaloBotLinkCodeResponse(
+    string Code,
+    DateTimeOffset ExpiresAt,
+    string? BotUsername,
+    string Command);

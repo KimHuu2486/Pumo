@@ -2257,5 +2257,59 @@ export async function handlePumiRoutes(store, req, res, url) {
     }
   }
 
+  if (pathname === '/api/v1/pumi/zalo-bot/status' && method === 'GET') {
+    const auth = requireAuth(store, req, 'User');
+    if (!store.zaloBotEnabled) {
+      sendJson(res, 200, { enabled: false, linked: false });
+      return true;
+    }
+    const link = store.zaloBotLinks.get(auth.userId);
+    sendJson(
+      res,
+      200,
+      link
+        ? {
+            enabled: true,
+            linked: true,
+            botUsername: '@PumiBot',
+            displayName: link.displayName ?? null,
+            linkedAt: link.linkedAt,
+            lastInteractionAt: null,
+          }
+        : { enabled: true, linked: false, botUsername: '@PumiBot' },
+    );
+    return true;
+  }
+
+  if (pathname === '/api/v1/pumi/zalo-bot/link-code' && method === 'POST') {
+    const auth = requireAuth(store, req, 'User');
+    if (!store.zaloBotEnabled) {
+      sendJson(res, 503, {
+        title: 'Chưa cấu hình',
+        status: 503,
+        detail: 'Trợ lý Pumi trên Zalo chưa được cấu hình.',
+      });
+      return true;
+    }
+    const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const expiresAt = new Date(store.nowMs() + 10 * 60 * 1000).toISOString();
+    store.zaloBotLinkCodes.set(auth.userId, { code, expiresAt });
+    sendJson(res, 200, {
+      code,
+      expiresAt,
+      botUsername: '@PumiBot',
+      command: `/ketnoi ${code}`,
+    });
+    return true;
+  }
+
+  if (pathname === '/api/v1/pumi/zalo-bot/link' && method === 'DELETE') {
+    const auth = requireAuth(store, req, 'User');
+    store.zaloBotLinks.delete(auth.userId);
+    store.zaloBotLinkCodes.delete(auth.userId);
+    sendNoContent(res);
+    return true;
+  }
+
   return false;
 }

@@ -420,6 +420,32 @@
       "output": "int32"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/pumi/zalo-bot/status",
+      "title": "Trạng thái Pumi trên Zalo",
+      "description": "Kiểm tra bot Zalo đã bật và đã liên kết với tài khoản hiện tại hay chưa.",
+      "output": "ZaloBotStatusResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/zalo-bot/link-code",
+      "title": "Tạo mã liên kết Zalo Bot",
+      "description": "Sinh mã ghép nối dùng một lần có hiệu lực 10 phút để gửi /ketnoi vào bot Zalo.",
+      "output": "ZaloBotLinkCodeResponse"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/pumi/zalo-bot/link",
+      "title": "Ngắt liên kết Zalo Bot",
+      "description": "Gỡ liên kết giữa tài khoản Pumo và cuộc trò chuyện Zalo Bot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pumi/zalo-bot/webhook",
+      "title": "Webhook Zalo Bot",
+      "description": "Nhận tin nhắn văn bản từ Zalo Bot Platform sau khi xác thực X-Bot-Api-Secret-Token."
+    },
+    {
       "method": "POST",
       "path": "/api/v1/pumi/assistant/query",
       "title": "Hỏi trợ lý Pumi",
@@ -1057,6 +1083,20 @@
     },
     "ZaloConfig": {
       "enabled": "boolean"
+    },
+    "ZaloBotStatusResponse": {
+      "enabled": "boolean",
+      "linked": "boolean",
+      "botUsername": "string?",
+      "displayName": "string?",
+      "linkedAt": "date-time?",
+      "lastInteractionAt": "date-time?"
+    },
+    "ZaloBotLinkCodeResponse": {
+      "code": "string",
+      "expiresAt": "date-time",
+      "botUsername": "string?",
+      "command": "string"
     },
     "ZaloOAuthStartRequest": {
       "redirectUri": "string",
