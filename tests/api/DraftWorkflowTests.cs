@@ -130,6 +130,23 @@ public sealed class DraftWorkflowTests
         await CheckDelivery(first.ServiceProvider.GetRequiredService<IZaloBotStore>(),
             second.ServiceProvider.GetRequiredService<IZaloBotStore>());
 
+        var zalo = first.ServiceProvider.GetRequiredService<IZaloBotStore>();
+        var zaloOwner = Guid.NewGuid();
+        var zaloChat = zaloOwner.ToString();
+        await zalo.UpsertLinkAsync(new ZaloBotLink
+        {
+            UserId = zaloOwner, ZaloChatId = zaloChat, ZaloUserId = zaloChat,
+            ConversationId = Guid.NewGuid(), LinkedAt = now
+        }, default);
+        var snapshot = (await zalo.FindLinkByUserAsync(zaloOwner, default))!;
+        Assert.False(snapshot.AlertsEnabled);
+        var optedIn = (await zalo.FindLinkByUserAsync(zaloOwner, default))!;
+        optedIn.AlertsEnabled = true;
+        await zalo.UpsertLinkAsync(optedIn, default);
+        Assert.True(await zalo.UpdateConversationAsync(snapshot, Guid.NewGuid(), default));
+        Assert.True((await zalo.FindLinkByUserAsync(zaloOwner, default))!.AlertsEnabled);
+        await zalo.DeleteLinkAsync(zaloOwner, default);
+
         var owner = Guid.NewGuid();
         var hash = TelegramBotLinkCodeGenerator.HashCode(owner.ToString());
         await telegram.UpsertLinkCodeAsync(new TelegramBotLinkCode

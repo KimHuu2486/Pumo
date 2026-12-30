@@ -2257,13 +2257,31 @@ export async function handlePumiRoutes(store, req, res, url) {
     }
   }
 
-  if (pathname === '/api/v1/pumi/zalo-bot/status' && method === 'GET') {
+  if (
+    (pathname === '/api/v1/pumi/zalo-bot/status' && method === 'GET') ||
+    (pathname === '/api/v1/pumi/zalo-bot/alerts' && method === 'PUT')
+  ) {
     const auth = requireAuth(store, req, 'User');
     if (!store.zaloBotEnabled) {
-      sendJson(res, 200, { enabled: false, linked: false });
+      sendJson(res, method === 'PUT' ? 503 : 200, {
+        enabled: false,
+        linked: false,
+      });
       return true;
     }
     const link = store.zaloBotLinks.get(auth.userId);
+    if (method === 'PUT') {
+      if (!link) {
+        sendJson(res, 404, { detail: 'Bạn chưa kết nối tài khoản Zalo.' });
+        return true;
+      }
+      const body = await readJsonBody(req);
+      if (typeof body?.enabled !== 'boolean') {
+        sendJson(res, 400, { detail: 'Tùy chọn cảnh báo không hợp lệ.' });
+        return true;
+      }
+      link.alertsEnabled = body.enabled;
+    }
     sendJson(
       res,
       200,
@@ -2272,6 +2290,7 @@ export async function handlePumiRoutes(store, req, res, url) {
             enabled: true,
             linked: true,
             botUsername: '@PumiBot',
+            alertsEnabled: link.alertsEnabled ?? false,
             displayName: link.displayName ?? null,
             linkedAt: link.linkedAt,
             lastInteractionAt: null,

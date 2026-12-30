@@ -68,6 +68,7 @@ public sealed class PumiDbContext(
         zaloLink.Property(x => x.ZaloChatId).HasMaxLength(128).IsRequired();
         zaloLink.Property(x => x.ZaloUserId).HasMaxLength(128).IsRequired();
         zaloLink.Property(x => x.DisplayName).HasMaxLength(200);
+        zaloLink.Property(x => x.AlertsEnabled).HasDefaultValue(false);
         zaloLink.HasIndex(x => x.ZaloChatId).IsUnique();
         zaloLink.HasIndex(x => x.ZaloUserId).IsUnique();
 
@@ -180,8 +181,8 @@ internal sealed class EfZaloBotStore(PumiDbContext db) : EfBotDeliveryStore<Zalo
 
     public Task UpsertLinkAsync(ZaloBotLink link, CancellationToken ct) =>
         Db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO pumi.zalo_bot_links ("UserId", "ZaloChatId", "ZaloUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt")
-            VALUES ({link.UserId}, {link.ZaloChatId}, {link.ZaloUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt})
+            INSERT INTO pumi.zalo_bot_links ("UserId", "ZaloChatId", "ZaloUserId", "DisplayName", "ConversationId", "PendingDraftId", "LinkedAt", "LastInteractionAt", "AlertsEnabled")
+            VALUES ({link.UserId}, {link.ZaloChatId}, {link.ZaloUserId}, {link.DisplayName}, {link.ConversationId}, {link.PendingDraftId}, {link.LinkedAt}, {link.LastInteractionAt}, {link.AlertsEnabled})
             ON CONFLICT ("UserId") DO UPDATE
             SET "ZaloChatId" = EXCLUDED."ZaloChatId",
                 "ZaloUserId" = EXCLUDED."ZaloUserId",
@@ -189,7 +190,8 @@ internal sealed class EfZaloBotStore(PumiDbContext db) : EfBotDeliveryStore<Zalo
                 "ConversationId" = EXCLUDED."ConversationId",
                 "PendingDraftId" = EXCLUDED."PendingDraftId",
                 "LinkedAt" = EXCLUDED."LinkedAt",
-                "LastInteractionAt" = EXCLUDED."LastInteractionAt"
+                "LastInteractionAt" = EXCLUDED."LastInteractionAt",
+                "AlertsEnabled" = EXCLUDED."AlertsEnabled"
             """, ct);
 
     public async Task<bool> UpdateConversationAsync(ZaloBotLink link, Guid nextConversation, CancellationToken ct) =>
@@ -326,7 +328,8 @@ public static class PumiModule
         services.AddScoped<PumiStyleService>();
         services.AddScoped<PumiZaloBotService>();
         services.AddScoped<PumiTelegramBotService>();
-        services.AddScoped<INotificationTelegramDispatcher, PumiTelegramNotificationDispatcher>();
+        services.AddScoped<INotificationBotDispatcher, PumiTelegramNotificationDispatcher>();
+        services.AddScoped<INotificationBotDispatcher, PumiZaloNotificationDispatcher>();
         if (features?.ForecastNotices == true)
         {
             services.AddScoped<PumiForecastNotifier>();

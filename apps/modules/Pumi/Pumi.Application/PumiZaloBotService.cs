@@ -85,7 +85,38 @@ public sealed partial class PumiZaloBotService(
                 botClient.BotUsername,
                 link.DisplayName,
                 link.LinkedAt,
-                link.LastInteractionAt);
+                link.LastInteractionAt,
+                link.AlertsEnabled);
+    }
+
+    /// <summary>Updates whether proactive Pumo alerts are delivered to the user's linked Zalo chat.</summary>
+    public async Task<ZaloBotStatusResponse> SetAlertsEnabledAsync(Guid userId, bool enabled, CancellationToken ct = default)
+    {
+        if (botClient?.IsConfigured != true)
+        {
+            throw new ZaloBotUnavailableException();
+        }
+
+        ZaloBotLink? updated = null;
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
+            var link = await store.FindLinkByUserAsync(userId, token)
+                ?? throw new KeyNotFoundException("Bạn chưa kết nối tài khoản Zalo.");
+            link.AlertsEnabled = enabled;
+            await store.UpsertLinkAsync(link, token);
+            await store.SaveChangesAsync(token);
+            updated = link;
+        }, ct: ct);
+
+        return new ZaloBotStatusResponse(
+            true,
+            true,
+            botClient.BotUsername,
+            updated!.DisplayName,
+            updated.LinkedAt,
+            updated.LastInteractionAt,
+            updated.AlertsEnabled);
     }
 
     /// <summary>Generates a single-use 10-minute pairing code for the authenticated user.</summary>
@@ -452,7 +483,7 @@ public sealed partial class PumiZaloBotService(
 /// <summary>Formats Pumi drafts and assistant responses into concise Vietnamese plain text for Zalo chat.</summary>
 public static class ZaloBotReplyFormatter
 {
-    private const int MaxLength = 1800;
+    internal const int MaxLength = 1800;
     private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     /// <summary>Formats an integer VND amount using Vietnamese thousand separators.</summary>

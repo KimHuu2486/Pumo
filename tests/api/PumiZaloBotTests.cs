@@ -229,6 +229,27 @@ public sealed class PumiZaloBotTests
         Assert.True(linkedStatus.Linked);
         Assert.Equal("Thức", linkedStatus.DisplayName);
 
+        // Zalo requires explicit consent. Other owners and muted chats receive nothing.
+        Assert.False(linkedStatus.AlertsEnabled);
+        var dispatcher = new PumiZaloNotificationDispatcher(store, fakeBot);
+        Task Notify(Guid owner) => dispatcher.TryNotifyAsync(owner, Pumo.Notifications.NotificationKinds.BudgetNear,
+            "Sắp chạm hạn mức", "Đã dùng 85%.");
+        var before = fakeBot.SentMessages.Count;
+        await Notify(userId);
+        Assert.Equal(before, fakeBot.SentMessages.Count);
+        Assert.True((await service.SetAlertsEnabledAsync(userId, true)).AlertsEnabled);
+        await Notify(Guid.NewGuid());
+        await Notify(userId);
+        Assert.Equal(before + 1, fakeBot.SentMessages.Count);
+        Assert.Equal("chat-1", fakeBot.SentMessages.Last().ChatId);
+        Assert.Contains("⚠️ Sắp chạm hạn mức", fakeBot.SentMessages.Last().Text);
+        fakeBot.FailNextSend = true;
+        await Notify(userId);
+        Assert.False((await service.SetAlertsEnabledAsync(userId, false)).AlertsEnabled);
+        await Notify(userId);
+        Assert.Equal(before + 1, fakeBot.SentMessages.Count);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.SetAlertsEnabledAsync(Guid.NewGuid(), true));
+
         // Replaying the same pairing code fails because it is single-use
         await service.HandleWebhookMessageAsync(new ZaloBotIncomingMessage("m-link-replay", "chat-2", "private", "z-2", "Khác", pairing.Command));
         Assert.Contains("không hợp lệ", fakeBot.SentMessages.Last().Text);
@@ -381,7 +402,8 @@ public sealed class PumiZaloBotTests
                 ConversationId = link.ConversationId,
                 PendingDraftId = link.PendingDraftId,
                 LinkedAt = link.LinkedAt,
-                LastInteractionAt = link.LastInteractionAt
+                LastInteractionAt = link.LastInteractionAt,
+                AlertsEnabled = link.AlertsEnabled
             };
             return Task.CompletedTask;
         }

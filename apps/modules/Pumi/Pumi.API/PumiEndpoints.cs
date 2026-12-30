@@ -68,6 +68,22 @@ public static class PumiEndpoints
             return TypedResults.NoContent();
         }).RequireRateLimiting("authenticated-api");
 
+        routes.MapPut("/zalo-bot/alerts", async (ClaimsPrincipal principal, UpdateZaloBotAlertsRequest request, PumiZaloBotService zaloBot, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await zaloBot.SetAlertsEnabledAsync(RequestOwner.GetId(principal), request.Enabled, ct));
+            }
+            catch (ZaloBotUnavailableException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status404NotFound);
+            }
+        }).RequireRateLimiting("authenticated-api");
+
         routes.MapGet("/telegram-bot/status", (ClaimsPrincipal principal, PumiTelegramBotService telegramBot, CancellationToken ct) =>
             telegramBot.GetStatusAsync(RequestOwner.GetId(principal), ct))
             .RequireRateLimiting("authenticated-api");

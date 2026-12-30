@@ -4,6 +4,7 @@ import {
   createPumiZaloBotLinkCode,
   fetchPumiZaloBotStatus,
   unlinkPumiZaloBot,
+  updatePumiZaloBotAlerts,
   type ApiPumiZaloBotLinkCodeDto,
   type ApiPumiZaloBotStatusDto,
 } from '../../app/adapters/http/pumi-api';
@@ -33,11 +34,13 @@ export function ZaloPumiCard({
           localStorage.getItem(storageKey) ?? 'null',
         ) as {
           linked?: boolean;
+          alertsEnabled?: boolean;
           displayName?: string | null;
         } | null;
         return {
           enabled: true,
           linked: Boolean(saved?.linked),
+          alertsEnabled: Boolean(saved?.linked && saved.alertsEnabled),
           botUsername: '@PumiBot',
           displayName: saved?.displayName ?? null,
         };
@@ -127,6 +130,7 @@ export function ZaloPumiCard({
             ? {
                 ...prev,
                 linked: false,
+                alertsEnabled: false,
                 displayName: null,
                 linkedAt: null,
                 lastInteractionAt: null,
@@ -135,6 +139,29 @@ export function ZaloPumiCard({
       );
     } catch {
       setError('Không thể ngắt kết nối Zalo. Vui lòng thử lại.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Updates the linked chat only after the preference is saved.
+   * @param enabled Whether Zalo may receive notifications.
+   * @returns Completion.
+   */
+  async function handleToggleAlerts(enabled: boolean): Promise<void> {
+    if (!status?.linked || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (apiMode) {
+        setStatus(await updatePumiZaloBotAlerts(token, enabled));
+      } else {
+        const next = { ...status, alertsEnabled: enabled };
+        localStorage.setItem(storageKey, JSON.stringify(next));
+        setStatus(next);
+      }
+    } catch {
+      setError('Chưa lưu được tùy chọn cảnh báo Zalo. Vui lòng thử lại.');
     } finally {
       setBusy(false);
     }
@@ -191,6 +218,42 @@ export function ZaloPumiCard({
               : 'Đã kết nối với tài khoản Zalo của bạn.'}{' '}
             Nhắn chi tiêu hoặc hỏi số dư trực tiếp với Pumi trên Zalo.
           </p>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.55rem',
+              cursor: busy ? 'wait' : 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={status.alertsEnabled ?? false}
+              disabled={busy}
+              onChange={
+                /** Saves the Zalo alert preference. @param event Checkbox change. @returns Nothing. */ (
+                  event,
+                ) => void handleToggleAlerts(event.target.checked)
+              }
+              style={{ marginTop: '0.2rem' }}
+            />
+            <span
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.15rem',
+              }}
+            >
+              <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>
+                Nhận cảnh báo tự động qua Zalo
+              </span>
+              <span className="caption">
+                {apiMode
+                  ? 'Pumi sẽ gửi thông báo vào cuộc trò chuyện này, kể cả thông tin về số tiền, ngân sách và lịch thanh toán.'
+                  : 'Chế độ xem thử chỉ lưu tùy chọn trên thiết bị này.'}
+              </span>
+            </span>
+          </label>
           <div>
             <button
               type="button"

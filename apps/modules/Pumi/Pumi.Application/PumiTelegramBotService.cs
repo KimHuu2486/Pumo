@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Pumo.BuildingBlocks;
 using Pumo.Ledger;
-using Pumo.Notifications;
 using Pumo.Planning;
 using Pumo.Shared;
 
@@ -730,71 +729,4 @@ public sealed partial class PumiTelegramBotService(
 
     [GeneratedRegex(@"^(?<action>ok|cancel):(?<draftId>[0-9a-fA-F-]{32,36})(?::(?<idx>\d{1,2}))?$", RegexOptions.CultureInvariant, 250)]
     private static partial Regex CallbackDataPattern();
-}
-
-/// <summary>Best-effort dispatcher pushing newly activated notifications to a user's linked Telegram Bot chat.</summary>
-public sealed class PumiTelegramNotificationDispatcher(
-    ITelegramBotStore store,
-    ITelegramBotClient? botClient = null) : INotificationTelegramDispatcher
-{
-    private const int MaxAlertLength = 3500;
-
-    /// <inheritdoc />
-    public async Task TryNotifyAsync(Guid userId, string kind, string title, string message, CancellationToken ct = default)
-    {
-        if (botClient?.IsConfigured != true)
-        {
-            return;
-        }
-
-        try
-        {
-            var link = await store.FindLinkByUserAsync(userId, ct);
-            if (link is null || !link.AlertsEnabled || string.IsNullOrWhiteSpace(link.TelegramChatId))
-            {
-                return;
-            }
-
-            var text = FormatAlertMessage(kind, title, message);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
-            await botClient.SendMessageAsync(link.TelegramChatId, text, ct: timeoutCts.Token);
-        }
-        catch
-        {
-            // Proactive Telegram alerts are best-effort and must never break notification publishing.
-        }
-    }
-
-    /// <summary>Formats a plain-text Vietnamese Telegram alert message capped safely under Telegram's limit.</summary>
-    public static string FormatAlertMessage(string kind, string title, string message)
-    {
-        var emoji = kind switch
-        {
-            NotificationKinds.BudgetExceeded
-                or NotificationKinds.Overdue
-                or NotificationKinds.FundsShortfall
-                or NotificationKinds.AllocationShortfall
-                or NotificationKinds.SyncError => "🚨",
-            NotificationKinds.BudgetNear
-                or NotificationKinds.ForecastOverspend
-                or NotificationKinds.RunwayLow => "⚠️",
-            NotificationKinds.Upcoming
-                or NotificationKinds.Due => "📅",
-            NotificationKinds.Unclassified => "🏦",
-            NotificationKinds.PasswordChanged
-                or NotificationKinds.NewDevice => "🔐",
-            _ => "🔔"
-        };
-
-        var cleanTitle = (title ?? "").Trim();
-        var cleanMessage = (message ?? "").Trim();
-        var combined = string.IsNullOrEmpty(cleanMessage)
-            ? $"{emoji} {cleanTitle}"
-            : $"{emoji} {cleanTitle}\n\n{cleanMessage}";
-
-        return combined.Length <= MaxAlertLength
-            ? combined
-            : string.Concat(combined.AsSpan(0, MaxAlertLength - 1), "…");
-    }
 }

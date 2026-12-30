@@ -440,6 +440,14 @@
       "description": "Gỡ liên kết giữa tài khoản Pumo và cuộc trò chuyện Zalo Bot."
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/pumi/zalo-bot/alerts",
+      "title": "Bật/tắt cảnh báo Zalo Bot",
+      "description": "Chọn nhận thông báo chủ động qua cuộc trò chuyện Zalo đã liên kết. Mặc định tắt.",
+      "input": "UpdateZaloBotAlertsRequest",
+      "output": "ZaloBotStatusResponse"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/pumi/zalo-bot/webhook",
       "title": "Webhook Zalo Bot",
@@ -1169,7 +1177,11 @@
       "botUsername": "string?",
       "displayName": "string?",
       "linkedAt": "date-time?",
-      "lastInteractionAt": "date-time?"
+      "lastInteractionAt": "date-time?",
+      "alertsEnabled": "boolean"
+    },
+    "UpdateZaloBotAlertsRequest": {
+      "enabled": "boolean"
     },
     "ZaloBotLinkCodeResponse": {
       "code": "string",
