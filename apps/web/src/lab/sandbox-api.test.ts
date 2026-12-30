@@ -6,7 +6,12 @@ import type { RecurringCommand } from '../app/domain/phase2-recurring';
 import { core, agent } from './api-catalog';
 import { clearLabEvents } from './lab-store';
 import { createTracingSandboxGateway } from './tracing-workspace-gateway';
-import { exampleRequest, runSandbox, type SandboxDrafts } from './sandbox-api';
+import {
+  exampleRequest,
+  runSandbox,
+  type SandboxDrafts,
+  type SandboxStage,
+} from './sandbox-api';
 
 beforeEach(
   /** Use the same fixture clock as the browser. @returns Nothing. */ () => {
@@ -30,6 +35,7 @@ async function setup() {
   const gateway = createTracingSandboxGateway('lab-try:');
   let snapshot = await gateway.load();
   const drafts: SandboxDrafts = new Map();
+  const stages: SandboxStage[] = [];
   /** Apply ledger writes through the gateway. @param command Operation. @returns Committed ledger. */
   async function dispatchFinance(command: FinanceCommand) {
     snapshot = await gateway.dispatchFinance(command, snapshot);
@@ -52,14 +58,21 @@ async function setup() {
   }
   /** Submit through the same entry point as the editor. @param title Menu label. @param request Overrides. @returns Sandbox response. */
   function send(title: string, request = sample(title)) {
+    stages.length = 0;
     return runSandbox(
       endpoint(title),
       request,
       { ...snapshot, dispatchFinance, dispatchRecurring },
       drafts,
+      /** Collect the actual boundary before the action. @param stage Current checkpoint. @returns Completion. */ (
+        stage,
+      ) => {
+        stages.push(stage);
+        return Promise.resolve();
+      },
     );
   }
-  return { send, sample };
+  return { send, sample, stages };
 }
 
 it('writes once, pages real results, edits and removes the same entry', /** Verify actual CRUD and replay. @returns Completion. */ async () => {
@@ -272,4 +285,46 @@ it('prevents confirmation after cancellation', /** Read the draft and check its 
     transactionId: null,
   });
   expect((await send('Xác nhận bản nháp')).status).toBe(422);
+});
+
+it('stops the live map at the rejected stage and distinguishes replay', /** Verify trace paths without inferring stages from HTTP status. @returns Completion. */ async () => {
+  const { send, sample, stages } = await setup();
+  const title = 'Ghi giao dịch';
+  const input = sample(title);
+  expect((await send(title, { ...input, json: '{' })).status).toBe(400);
+  expect(stages).toEqual(['access', 'session', 'json']);
+  expect(
+    (await send(title, { ...input, json: input.json.replace('45000', '0') }))
+      .status,
+  ).toBe(422);
+  expect(stages.at(-1)).toBe('operation');
+  expect((await send(title, input)).status).toBe(200);
+  expect(stages).toEqual([
+    'access',
+    'session',
+    'json',
+    'operation',
+    'dispatch',
+    'receipt',
+  ]);
+  expect((await send(title, input)).replay).toBe(true);
+  expect(stages.at(-1)).toBe('receipt');
+  expect(
+    (
+      await send(title, {
+        ...input,
+        json: input.json.replace('45000', '48000'),
+      })
+    ).status,
+  ).toBe(422);
+  expect(stages.at(-1)).toBe('dispatch');
+  expect((await send('Xóa giao dịch', { id: '', json: '' })).status).toBe(400);
+  expect(stages.at(-1)).toBe('path');
+  expect((await send('Tạo nháp từ văn bản')).status).toBe(200);
+  expect(stages.slice(-2)).toEqual(['recognize', 'draft']);
+  expect(stages).not.toContain('dispatch');
+  expect((await send('Hồ sơ hiện tại')).status).toBe(200);
+  expect(stages).toEqual(['access', 'session', 'operation']);
+  expect((await send(agent[0]!.title)).status).toBe(403);
+  expect(stages).toEqual(['access']);
 });

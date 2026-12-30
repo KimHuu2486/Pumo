@@ -1,0 +1,240 @@
+/* Purpose: Keep the architecture topology legible within the resizable Lab pane. */
+.lab-map {
+  container-type: inline-size;
+  margin: 18px 0 30px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.map-tabs,
+.map-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-tabs {
+  padding: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.lab-map .map-tabs button {
+  flex: 1;
+  padding: 7px 1px;
+  border-radius: 7px;
+  font-size: clamp(11px, 2.5cqw, 14px);
+}
+.map-tabs button:hover,
+.map-controls button:hover,
+.map-endpoint:hover {
+  background: var(--surface-2);
+}
+.map-tabs button[aria-pressed='true'],
+.map-controls button[aria-current] {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-weight: 700;
+}
+.map-board {
+  position: relative;
+  aspect-ratio: 600/448;
+  background:
+    radial-gradient(var(--line) 0.85px, transparent 1px) 50% 50% / 14px 14px,
+    var(--paper);
+}
+.map-boundary {
+  position: absolute;
+  inset: 24% 1.5% 25%;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 68%, transparent);
+}
+.map-boundary span {
+  position: absolute;
+  left: 2%;
+  top: 1%;
+  font: 600 1.8cqw var(--lab-mono);
+  color: var(--ink-2);
+  letter-spacing: 0.06em;
+}
+.map-board > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.6;
+}
+.map-board [data-line='idle'] {
+  stroke-dasharray: 4 4;
+}
+.map-board [data-line='route'] {
+  stroke: var(--brand-text);
+  opacity: 0.65;
+  stroke-width: 2;
+}
+.map-board [data-line='focus'] {
+  stroke: var(--brand-text);
+  stroke-width: 3;
+  stroke-dasharray: 7 4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-board [data-line='focus'] {
+    animation: map-flow 0.65s linear infinite;
+  }
+  .map-board [data-back='true'] {
+    animation-direction: reverse;
+  }
+}
+@keyframes map-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+.lab-map .map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26.5%;
+  height: 14.6%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.1cqw;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 1.6cqw;
+  box-shadow: 0 2px 3px #00000008;
+  font-size: 2.27cqw;
+  line-height: 1.4;
+  text-align: left;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.lab-map .map-node small {
+  font-size: 1.87cqw;
+  font-weight: 450;
+  letter-spacing: 0;
+}
+.map-node svg {
+  width: 3.6cqw;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.lab-map .map-node:is(:hover, [data-route='true']) {
+  border-color: var(--brand-text);
+  color: var(--brand-text);
+}
+.lab-map .map-node[data-selected='true'] {
+  background: var(--brand);
+  color: var(--on-primary, white);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px var(--brand-soft);
+}
+.map-node[data-selected='true'] small {
+  color: inherit;
+}
+.map-info {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+.map-controls {
+  margin-bottom: 12px;
+  gap: 2px;
+}
+.map-controls button {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  font-size: 12px;
+  flex-shrink: 1;
+}
+.map-controls button:first-child {
+  width: auto;
+  margin-right: auto;
+  padding: 0 8px;
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.map-info strong {
+  font-size: 16px;
+}
+.map-info strong + span {
+  float: right;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.lab-docs .map-info p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 5px 0 12px;
+  min-height: 3.1em;
+}
+.map-endpoint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  max-width: 100%;
+  text-align: left;
+  color: var(--brand-text);
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+@container (max-width:470px) {
+  .lab-map .map-node {
+    font-size: clamp(10px, 3.1cqw, 13px);
+    flex-direction: column;
+    gap: 0;
+    letter-spacing: -0.04em;
+  }
+  .map-node svg {
+    width: 4.6cqw;
+  }
+  .lab-map .map-node small {
+    display: none;
+  }
+  .map-info {
+    padding: 10px;
+  }
+  .map-controls button {
+    padding: 0;
+    min-width: 0;
+  }
+  .map-boundary span {
+    font-size: 2.6cqw;
+  }
+}
+@container (max-width:320px) {
+  .map-tabs {
+    gap: 0;
+    padding: 6px 2px;
+  }
+  .map-controls button:first-child {
+    flex: none;
+    padding: 0 5px;
+  }
+  .map-endpoint {
+    font-size: 11px;
+  }
+}
+
+.lab-map button {
+  min-height: 0;
+}
+.lab-map .map-node {
+  padding: 0;
+}
+.map-controls button:first-child {
+  flex-shrink: 0;
+}
+@container (max-width: 470px) {
+  .map-controls button {
+    height: 36px;
+  }
+  .map-tabs button {
+    min-height: 36px;
+  }
+}

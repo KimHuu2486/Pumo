@@ -1,5 +1,10 @@
 /** Purpose: Browse contracts, copy examples and run supported operations inside the Lab sandbox. */
 import { useWorkspace } from '../app/use-workspace';
+import { SandboxMap, type RunTrace } from './SandboxMap';
+import { useHistoryFilters, type HistoryFilters } from './HistoryFilters';
+import { LiveConsole } from './LiveConsole';
+import { useActivity, useRequestHistory, type SavedRequest } from './activity';
+import { ApiSequence } from './ApiSequence';
 import { LabTryIt } from './LabTryIt';
 import type { SandboxDrafts } from './sandbox-api';
 import { useState } from 'react';
@@ -207,10 +212,16 @@ function Details({
   endpoint: e,
   start,
   trying,
+  trace,
+  flow,
+  toggle,
 }: {
   endpoint: Endpoint;
   start?: () => void;
   trying: boolean;
+  trace: RunTrace;
+  flow: boolean;
+  toggle: () => void;
 }) {
   const errors =
     e.headers || e.auth
@@ -234,6 +245,23 @@ function Details({
         <small>
           {e.group} / {e.method}
         </small>
+        <button
+          disabled={trying && trace.stages.length > 0 && !trace.result}
+          className="seq-toggle"
+          aria-pressed={flow}
+          onClick={toggle}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M2 2h5v5H2zM13 13h5v5h-5zM7 4.5h8.5V11m-3-3 3 3 3-3M13 15.5H4.5V9m-3 3 3-3 3 3" />
+          </svg>
+          {trying
+            ? flow
+              ? 'Về sandbox'
+              : 'Sơ đồ tuần tự'
+            : flow
+              ? 'Về chi tiết'
+              : 'Xem luồng'}
+        </button>
         {start ? (
           !trying && (
             <button
@@ -254,100 +282,139 @@ function Details({
         </b>
         <code>{e.path}</code>
       </div>
-      <p>{e.description}</p>
-      <div className="lab-policy">
-        <div>
-          <strong>Xác thực</strong>
-          {e.headers
-            ? 'Loopback · Bearer service token'
-            : e.path.endsWith('/session-cookie')
-              ? 'Bearer JWT'
-              : auth[e.auth ?? 'session']}
-        </div>
-        <div>
-          <strong>Khóa PG</strong>
-          {e.lock ??
-            (e.headers
-              ? 'Không truy cập PostgreSQL'
-              : 'Không nêu trong hợp đồng HTTP')}
-        </div>
-        <div>
-          <strong>Idempotency</strong>
-          {e.rule ??
-            (e.method === 'GET'
-              ? 'Chỉ đọc'
-              : 'Không có requestId trong hợp đồng.')}
-        </div>
-      </div>
-      {e.headers && <Schema title="Headers" fields={e.headers} />}
-      {e.extraHeaders && Object.keys(e.extraHeaders).length > 0 && (
-        <Schema title="Headers" fields={e.extraHeaders} />
-      )}
-      {Object.keys(pathFields).length > 0 && (
-        <Schema title="Path" fields={pathFields} />
-      )}
-      {e.query ? (
-        <Schema title="Request · Query" fields={e.query} />
+      {flow ? (
+        <ApiSequence endpoint={e} />
       ) : (
-        <Schema title="Request" fields={e.request} />
-      )}
-      <Schema
-        title={
-          'Response · ' +
-          (e.status ?? (e.result !== undefined ? 200 : 204)) +
-          (e.imageResponse
-            ? ' · Ảnh nhị phân'
-            : e.scalar
-              ? ' · ' + e.scalar
-              : '') +
-          (Array.isArray(e.result) ? ' · Mảng đối tượng' : '')
-        }
-        fields={
-          e.response ??
-          (e.imageResponse
-            ? { file: 'binary' }
-            : e.scalar
-              ? { value: e.scalar }
-              : undefined)
-        }
-      />
-      {errors && Object.keys(errors).length > 0 && (
-        <Schema title="Mã lỗi" fields={errors} />
-      )}
+        <>
+          {trying && (
+            <SandboxMap
+              key={trace.activity?.id ?? 'pending'}
+              endpoint={e}
+              trace={trace}
+            />
+          )}
+          <p>{e.description}</p>
+          <div className="lab-policy">
+            <div>
+              <strong>Xác thực</strong>
+              {e.headers
+                ? 'Loopback · Bearer service token'
+                : e.path.endsWith('/session-cookie')
+                  ? 'Bearer JWT'
+                  : auth[e.auth ?? 'session']}
+            </div>
+            <div>
+              <strong>Khóa PG</strong>
+              {e.lock ??
+                (e.headers
+                  ? 'Không truy cập PostgreSQL'
+                  : 'Không nêu trong hợp đồng HTTP')}
+            </div>
+            <div>
+              <strong>Idempotency</strong>
+              {e.rule ??
+                (e.method === 'GET'
+                  ? 'Chỉ đọc'
+                  : 'Không có requestId trong hợp đồng.')}
+            </div>
+          </div>
+          {e.headers && <Schema title="Headers" fields={e.headers} />}
+          {e.extraHeaders && Object.keys(e.extraHeaders).length > 0 && (
+            <Schema title="Headers" fields={e.extraHeaders} />
+          )}
+          {Object.keys(pathFields).length > 0 && (
+            <Schema title="Path" fields={pathFields} />
+          )}
+          {e.query ? (
+            <Schema title="Request · Query" fields={e.query} />
+          ) : (
+            <Schema title="Request" fields={e.request} />
+          )}
+          <Schema
+            title={
+              'Response · ' +
+              (e.status ?? (e.result !== undefined ? 200 : 204)) +
+              (e.imageResponse
+                ? ' · Ảnh nhị phân'
+                : e.scalar
+                  ? ' · ' + e.scalar
+                  : '') +
+              (Array.isArray(e.result) ? ' · Mảng đối tượng' : '')
+            }
+            fields={
+              e.response ??
+              (e.imageResponse
+                ? { file: 'binary' }
+                : e.scalar
+                  ? { value: e.scalar }
+                  : undefined)
+            }
+          />
+          {errors && Object.keys(errors).length > 0 && (
+            <Schema title="Mã lỗi" fields={errors} />
+          )}
+        </>
+      )}{' '}
     </main>
   );
 }
 /** Reset inputs whenever the selected operation changes. @returns Contract and examples or editor. */
 function Operation({
+  filters,
+  saved,
+  restore,
   endpoint,
   drafts,
+  flow,
+  setFlow,
+  trying,
+  setTrying,
 }: {
   endpoint: Endpoint;
+  filters: HistoryFilters;
+  saved?: SavedRequest;
+  restore: (entry: SavedRequest) => void;
   drafts: SandboxDrafts;
+  flow: boolean;
+  setFlow: (value: boolean) => void;
+  trying: boolean;
+  setTrying: (active: boolean) => void;
 }) {
   const { ledger } = useWorkspace();
-  const [trying, setTrying] = useState(false);
+  const [trace, setTrace] = useState<RunTrace>(saved?.trace ?? { stages: [] });
   const available = ledger && endpoint.sandbox;
   /** Reveal the sandbox next to the schema. @returns Nothing. */
   function start() {
+    setFlow(false);
     setTrying(true);
   }
   /** Restore the examples. @returns Nothing. */
   function close() {
+    setTrace({ stages: [] });
     setTrying(false);
   }
   return (
     <>
       <Details
         endpoint={endpoint}
+        flow={flow}
+        toggle={
+          /** Switch diagrams without resetting edited JSON. @returns Nothing. */ () =>
+            setFlow(!flow)
+        }
         start={available ? start : undefined}
+        trace={trace}
         trying={Boolean(trying && available)}
       />
       {trying && available && ledger ? (
         <LabTryIt
+          filters={filters}
+          saved={saved}
+          restore={restore}
           endpoint={endpoint}
           drafts={drafts}
           ledger={ledger}
+          onTrace={setTrace}
           close={close}
         />
       ) : (
@@ -358,17 +425,68 @@ function Operation({
 }
 /** Filter and switch sources, using a compact selector on narrow screens. @returns API browser. */
 export function LabApiView({
+  initial,
   drafts,
   hidden,
 }: {
   drafts: SandboxDrafts;
   hidden: boolean;
+  initial?: Endpoint;
 }) {
-  const [internal, setInternal] = useState(false);
+  const items = useActivity();
+  const { ledger } = useWorkspace();
+  const requests = useRequestHistory().filter(
+    /** Restrict search to the active profile. @param row Snapshot. @returns Whether owned. */ (
+      row,
+    ) => row.owner === ledger?.profile.id,
+  );
+  const filters = useHistoryFilters(
+    requests.map(
+      /** Project request summaries. @param row Snapshot. @returns Summary. */ (
+        row,
+      ) => row.trace.activity,
+    ),
+    requests,
+  );
+  const [selection, setSelection] = useState({ id: '', version: 0 });
+  const saved = requests.find(
+    /** Match the current session. @param row Saved request. @returns Whether selected. */ (
+      row,
+    ) =>
+      row.owner === ledger?.profile.id &&
+      row.trace.activity.id === selection.id,
+  );
+  const latest = items[0];
+  const [mode, setMode] = useState<string | undefined>(
+    !initial &&
+      new URLSearchParams(window.location.search).get('view') === 'live'
+      ? 'live'
+      : initial
+        ? latest?.id
+        : undefined,
+  );
+  const [editor, setEditor] = useState<Endpoint | undefined>(
+    new URLSearchParams(window.location.search).get('view') === 'try'
+      ? core[0]
+      : undefined,
+  );
+  /** Return to the same endpoint and preserve pending JSON. @returns Nothing. */
+  function hideLive() {
+    setMode(latest?.id);
+  }
+  /** Open session playback. @returns Nothing. */
+  function showLive() {
+    setMode('live');
+  }
+  const [flow, setFlow] = useState(
+    !initial &&
+      new URLSearchParams(window.location.search).get('view') === 'flow',
+  );
+  const [internal, setInternal] = useState(Boolean(initial?.headers));
   const [query, setQuery] = useState('');
   const [moduleName, setModuleName] = useState('');
   const [sandboxOnly, setSandboxOnly] = useState(false);
-  const [choice, setChoice] = useState<Endpoint>();
+  const [choice, setChoice] = useState<Endpoint | undefined>(initial);
   const groups = new Map<string, Endpoint[]>();
   const matches: Endpoint[] = [];
   const catalog = internal ? agent : core;
@@ -389,9 +507,38 @@ export function LabApiView({
     matches.push(e);
   }
   const selected = choice && matches.includes(choice) ? choice : matches[0];
+  const trying = !!selected && editor === selected;
+  /** Open an observed endpoint without invoking the sandbox. @param entry Saved request. @returns Nothing. */
+  function restore(entry: SavedRequest) {
+    hideLive();
+    setFlow(false);
+    if (!matches.includes(entry.endpoint)) {
+      setInternal(false);
+      setModuleName('');
+      setQuery('');
+      setSandboxOnly(false);
+    }
+    setChoice(entry.endpoint);
+    setEditor(entry.endpoint);
+    setSelection({
+      id: entry.trace.activity.id,
+      version: selection.version + 1,
+    });
+  }
+  const live =
+    mode === 'live' ||
+    (!trying && latest?.source === 'Ứng dụng' && mode !== latest.id);
   return (
     <div className="lab-api" hidden={hidden}>
       <nav aria-label="Danh mục API">
+        <button
+          className="live-open"
+          title="Theo dõi thao tác từ ứng dụng và Try it"
+          aria-pressed={live}
+          onClick={live ? hideLive : showLive}
+        >
+          Lịch sử request <b>{items.length}</b>
+        </button>
         <select
           aria-label="Nguồn API"
           value={internal ? 'agent' : 'core'}
@@ -399,6 +546,8 @@ export function LabApiView({
             /** Switch source and reset filters. @returns Nothing. */ ({
               target,
             }) => {
+              hideLive();
+              setEditor(undefined);
               setInternal(target.value === 'agent');
               setModuleName('');
               setSandboxOnly(false);
@@ -446,7 +595,9 @@ export function LabApiView({
           </span>
           {!internal && (
             <button
-              aria-pressed={sandboxOnly}
+              role="switch"
+              aria-checked={sandboxOnly}
+              title="Chỉ hiện API có thể gửi bằng Try it"
               onClick={
                 /** Toggle runnable operations. @returns Nothing. */ () => {
                   setSandboxOnly(!sandboxOnly);
@@ -454,7 +605,7 @@ export function LabApiView({
                 }
               }
             >
-              Chỉ Try it
+              Có thể thử
             </button>
           )}
         </div>
@@ -476,8 +627,11 @@ export function LabApiView({
                       title={item.path}
                       aria-current={item === selected ? 'page' : undefined}
                       onClick={
-                        /** Read details. @returns Nothing. */ () =>
-                          setChoice(item)
+                        /** Read details. @returns Nothing. */ () => {
+                          hideLive();
+                          if (item !== selected) setEditor(undefined);
+                          setChoice(item);
+                        }
                       }
                     >
                       <b className="lab-method" data-method={item.method}>
@@ -497,8 +651,11 @@ export function LabApiView({
             aria-label="Endpoint"
             value={matches.indexOf(selected)}
             onChange={
-              /** Select by index. @returns Nothing. */ ({ target }) =>
-                setChoice(matches[Number(target.value)])
+              /** Select by index. @returns Nothing. */ ({ target }) => {
+                hideLive();
+                setEditor(undefined);
+                setChoice(matches[Number(target.value)]);
+              }
             }
           >
             {matches.map(
@@ -514,10 +671,33 @@ export function LabApiView({
           </select>
         )}
       </nav>
+      {live && !hidden && (
+        <LiveConsole
+          restore={restore}
+          requests={requests}
+          items={items}
+          close={hideLive}
+        />
+      )}
       {selected ? (
         <Operation
-          key={selected.method + selected.path}
+          filters={filters}
+          key={selected.method + selected.path + selection.version}
+          saved={trying && saved?.endpoint === selected ? saved : undefined}
+          restore={restore}
           endpoint={selected}
+          flow={flow && !hidden}
+          setFlow={setFlow}
+          trying={trying}
+          setTrying={
+            /** Keep app events from covering an active editor. @param active Whether Try it is open. @returns Nothing. */ (
+              active,
+            ) => {
+              hideLive();
+              setSelection({ id: '', version: selection.version });
+              setEditor(active ? selected : undefined);
+            }
+          }
           drafts={drafts}
         />
       ) : (

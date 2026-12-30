@@ -1,0 +1,94 @@
+/* Purpose: Distinguish active, completed and failed local steps on the shared map. */
+.lab-detail .sandbox-map {
+  margin: 16px auto 0;
+  max-width: 680px;
+  scroll-margin-block: 10px;
+}
+.sandbox-map-title,
+.sandbox-map-info {
+  padding: 11px 13px;
+  font-size: 13px;
+}
+.sandbox-map-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.sandbox-map-title span {
+  color: var(--brand-text);
+  font: 600 11px var(--lab-mono);
+}
+.sandbox-map-info {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  background: var(--surface-2);
+}
+.sandbox-map-info strong {
+  display: block;
+}
+.sandbox-map[data-state='failed'] .sandbox-map-info {
+  background: var(--danger-bg);
+  color: var(--neg);
+}
+.sandbox-map[data-state='failed'] .sandbox-map-title span {
+  color: var(--neg);
+}
+.sandbox-map[data-state='done'] .sandbox-map-info {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.sandbox-map .map-node[data-failed='true'] {
+  border-color: var(--neg);
+  background: var(--danger-bg);
+  color: var(--neg);
+  box-shadow: 0 0 0 3px var(--danger-bg);
+}
+.sandbox-map .map-node[data-failed='true']:after {
+  content: '!';
+  position: absolute;
+  top: -0.6em;
+  right: -0.5em;
+  border-radius: 50%;
+  background: var(--neg);
+  color: var(--surface);
+  width: 1.45em;
+  height: 1.45em;
+  text-align: center;
+}
+.sandbox-map [data-line='error'] {
+  stroke: var(--neg);
+  stroke-width: 3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sandbox-map[data-state='running'] .map-node[data-selected='true'] {
+    animation: sandbox-light 0.4s ease-out;
+  }
+  @keyframes sandbox-light {
+    from {
+      box-shadow: 0 0 0 0 var(--brand-text);
+    }
+    to {
+      box-shadow: 0 0 0 5px var(--brand-soft);
+    }
+  }
+}
+@container reader (min-width:748px) and (max-width:1040px) {
+  .lab-api:has(.sandbox-map) {
+    grid-template-columns: clamp(170px, 23%, 220px) minmax(0, 1.32fr) minmax(
+        255px,
+        1fr
+      );
+  }
+  .lab-detail:has(.sandbox-map) {
+    padding-inline: 12px;
+  }
+}
+@container reader (max-width:747px) {
+  .lab-detail .sandbox-map {
+    margin-top: 10px;
+  }
+}

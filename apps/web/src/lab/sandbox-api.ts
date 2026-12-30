@@ -32,6 +32,17 @@ type Draft = {
   transactionId: string | null;
   cancelled?: boolean;
 };
+export type SandboxStage =
+  | 'access'
+  | 'session'
+  | 'path'
+  | 'json'
+  | 'operation'
+  | 'dispatch'
+  | 'recognize'
+  | 'draft'
+  | 'receipt';
+export type SandboxProgress = (stage: SandboxStage) => Promise<void>;
 export type SandboxDrafts = Map<string, Draft>;
 export type SandboxRequest = { id: string; json: string };
 export type SandboxResponse = {
@@ -341,13 +352,15 @@ export function exampleRequest(
 function error(status: number, message: string): SandboxResponse {
   return { status, body: { message } };
 }
-/** Evaluate an allowlisted operation without an HTTP client or configurable destination. @param e Catalog endpoint. @param request Editable input. @param workspace Lab provider. @param drafts Session proposals. @returns Status and live result. */
+/** Evaluate an allowlisted operation without an HTTP client or configurable destination. @param e Catalog endpoint. @param request Editable input. @param workspace Lab provider. @param drafts Session proposals. @param progress Optional observer awaited at real processing boundaries. @returns Status and live result. */
 export async function runSandbox(
   e: Endpoint,
   request: SandboxRequest,
   workspace: Workspace,
   drafts: SandboxDrafts,
+  progress?: SandboxProgress,
 ): Promise<SandboxResponse> {
+  await progress?.('access');
   if (
     import.meta.env.VITE_LAB_MODE !== 'true' ||
     apiMode ||
@@ -355,12 +368,22 @@ export async function runSandbox(
     !e.sandbox
   )
     return error(403, 'Chỉ hỗ trợ sandbox cục bộ của Lab.');
-  const { ledger, account, dispatchFinance, dispatchRecurring } = workspace;
+  await progress?.('session');
+  const { ledger, account } = workspace;
+  /** Observe commands at the shared sandbox boundary. @param command Validated ledger write. @returns Updated snapshot. */
+  const dispatchFinance: Workspace['dispatchFinance'] = async (command) => {
+    await progress?.('dispatch');
+    const next = await workspace.dispatchFinance(command);
+    await progress?.('receipt');
+    return next;
+  };
   if (!ledger || !account || ledger.profile.id !== account.id)
     return error(401, 'Chưa có phiên sandbox.');
+  if (e.path.includes('{id}')) await progress?.('path');
   const id = request.id.trim();
   if (e.path.includes('{id}') && !id)
     return error(400, 'Nhập id trong đường dẫn.');
+  if (e.body || e.query) await progress?.('json');
   let data: unknown;
   try {
     if (e.body || e.query) data = JSON.parse(request.json);
@@ -383,6 +406,7 @@ export async function runSandbox(
       replay: Boolean(operationId && next.revision === ledger!.revision),
     };
   }
+  await progress?.('operation');
   try {
     switch (e.method + ' ' + e.path) {
       case 'GET ' + transactions: {
@@ -601,11 +625,13 @@ export async function runSandbox(
           )
         )
           return error(404, 'Không tìm thấy thông báo.');
-        await dispatchRecurring(
+        await progress?.('dispatch');
+        await workspace.dispatchRecurring(
           notificationId
             ? { type: 'markNotificationRead', notificationId }
             : { type: 'markAllNotificationsRead' },
         );
+        await progress?.('receipt');
         return { status: 204 };
       }
       case 'GET /api/v1/identity/profile':
@@ -629,6 +655,7 @@ export async function runSandbox(
           return error(404, 'Không tìm thấy bản nháp trong phiên Lab.');
         if (e.method === 'GET') return { status: 200, body: proposal(draft) };
         if (draft.transactionId) return error(422, 'Bản nháp đã được ghi sổ.');
+        await progress?.('draft');
         draft.cancelled = true;
         return { status: 204 };
       }
@@ -642,6 +669,7 @@ export async function runSandbox(
             return draft.text === text
               ? { status: 200, body: proposal(draft), replay: true }
               : error(422, 'Mã yêu cầu đã dùng cho nội dung khác.');
+        await progress?.('recognize');
         const result = prepareTextDraft(ledger, text);
         if (result.kind !== 'draft') return error(422, result.message);
         const draft = {
@@ -652,6 +680,7 @@ export async function runSandbox(
           input: result.draft,
           transactionId: null,
         };
+        await progress?.('draft');
         drafts.set(draft.id, draft);
         return { status: 200, body: proposal(draft) };
       }
