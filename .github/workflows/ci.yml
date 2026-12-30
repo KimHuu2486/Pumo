@@ -24,12 +24,15 @@ on:
         type: boolean
         default: true
   workflow_call:
+    inputs:
+      full_e2e:
+        description: 'Run full backend, frontend, and desktop+mobile Playwright matrix'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
-
-env:
-  PLAYWRIGHT_IMAGE_VERSION: '1.66.1'
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -44,31 +47,32 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       full_e2e: ${{ steps.filter.outputs.full_e2e }}
+      playwright_version: ${{ steps.filter.outputs.playwright_version }}
+      playwright_image: ${{ steps.filter.outputs.playwright_image }}
     steps:
       - name: Checkout repository history for diffing
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 0 || 1 }}
       - name: Determine affected CI scopes
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
-          DISPATCH_FULL_E2E: ${{ inputs.full_e2e && 'true' || 'false' }}
+          INPUT_FULL_E2E: ${{ inputs.full_e2e && 'true' || 'false' }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           FRONTEND_REGEX='^(apps/web/|tests/e2e/|tests/e2e-api/|scripts/mock-api/|playwright\.|package\.json|pnpm-lock\.yaml|eslint\.|vitest\.|tsconfig|\.github/workflows/ci\.yml)'
           BACKEND_REGEX='^(apps/.*\.(cs|csproj)|apps/([^/]+|(building-blocks|modules|shared|Startup)/.*)\.json|Pumo\.slnx|apphost\.cs|global\.json|Dockerfile|tests/api/|apps/pumi-agent/contracts/|\.github/workflows/ci\.yml)'
 
-          if [ "$EVENT_NAME" = "workflow_call" ]; then
+          if [ "$INPUT_FULL_E2E" = "true" ] || [ "$EVENT_NAME" = "workflow_call" ]; then
             BACKEND="true"
             FRONTEND="true"
             FULL_E2E="true"
           elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             BACKEND="true"
             FRONTEND="true"
-            FULL_E2E="$DISPATCH_FULL_E2E"
+            FULL_E2E="$INPUT_FULL_E2E"
           else
             FULL_E2E="false"
             DIFF_OK="false"
@@ -109,9 +113,18 @@ jobs:
             fi
           fi
 
+          PW_VERSION=$(node -p "String(require('./package.json').devDependencies['@playwright/test'] || '').replace(/^[~^]/, '')")
+          if ! [[ "$PW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Could not resolve exact @playwright/test version from package.json (got '${PW_VERSION}')."
+            exit 1
+          fi
+          PW_IMAGE="mcr.microsoft.com/playwright:v${PW_VERSION}-noble"
+
           echo "backend=${BACKEND}" | tee -a "$GITHUB_OUTPUT"
           echo "frontend=${FRONTEND}" | tee -a "$GITHUB_OUTPUT"
           echo "full_e2e=${FULL_E2E}" | tee -a "$GITHUB_OUTPUT"
+          echo "playwright_version=${PW_VERSION}" | tee -a "$GITHUB_OUTPUT"
+          echo "playwright_image=${PW_IMAGE}" | tee -a "$GITHUB_OUTPUT"
 
   web-quality:
     name: Web lint, typecheck, unit tests & dual-mode build
@@ -226,7 +239,7 @@ jobs:
       run:
         shell: bash
     container:
-      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      image: ${{ needs.changes.outputs.playwright_image }}
       options: --ipc=host
     strategy:
       fail-fast: false
@@ -243,20 +256,42 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Verify Playwright container matches installed package
+        env:
+          EXPECTED_VER: ${{ needs.changes.outputs.playwright_version }}
+          PW_IMAGE: ${{ needs.changes.outputs.playwright_image }}
         run: |
           INSTALLED_VER=$(node -p "require('./node_modules/@playwright/test/package.json').version")
-          if [ "$INSTALLED_VER" != "$PLAYWRIGHT_IMAGE_VERSION" ]; then
-            echo "ERROR: installed @playwright/test is ${INSTALLED_VER} but container is v${PLAYWRIGHT_IMAGE_VERSION}-noble."
+          if [ "$INSTALLED_VER" != "$EXPECTED_VER" ]; then
+            echo "ERROR: installed @playwright/test is ${INSTALLED_VER} but container is ${PW_IMAGE}."
             exit 1
           fi
       - name: Run Sandbox Playwright E2E (shard ${{ matrix.shard }}/2)
+        env:
+          FULL_E2E: ${{ needs.changes.outputs.full_e2e }}
+          PW_IMAGE: ${{ needs.changes.outputs.playwright_image }}
         run: |
-          if [ "${{ needs.changes.outputs.full_e2e }}" = "true" ]; then
+          START_TS=$(date +%s)
+          set +e
+          if [ "$FULL_E2E" = "true" ]; then
             pnpm exec playwright test --shard=${{ matrix.shard }}/2
           else
             mapfile -t SPECS < <(ls tests/e2e/*.spec.ts | grep -Ev 'layout-stability\.spec\.ts$')
             pnpm exec playwright test --project=desktop-chromium --shard=${{ matrix.shard }}/2 "${SPECS[@]}"
           fi
+          EXIT_CODE=$?
+          set -e
+          ELAPSED=$(( $(date +%s) - START_TS ))
+          STATUS=$([ "$EXIT_CODE" -eq 0 ] && echo "PASS" || echo "FAIL")
+          {
+            echo "### Playwright Sandbox E2E (shard ${{ matrix.shard }}/2)"
+            echo "| Metric | Value |"
+            echo "| --- | --- |"
+            echo "| Status | **${STATUS}** |"
+            echo "| Duration | \`${ELAPSED}s\` |"
+            echo "| Full E2E | \`${FULL_E2E}\` |"
+            echo "| Container | \`${PW_IMAGE}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$EXIT_CODE"
       - name: Upload Playwright Sandbox failure reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -276,7 +311,7 @@ jobs:
       run:
         shell: bash
     container:
-      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      image: ${{ needs.changes.outputs.playwright_image }}
       options: --ipc=host
     strategy:
       fail-fast: false
@@ -293,14 +328,37 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Verify Playwright container matches installed package
+        env:
+          EXPECTED_VER: ${{ needs.changes.outputs.playwright_version }}
+          PW_IMAGE: ${{ needs.changes.outputs.playwright_image }}
         run: |
           INSTALLED_VER=$(node -p "require('./node_modules/@playwright/test/package.json').version")
-          if [ "$INSTALLED_VER" != "$PLAYWRIGHT_IMAGE_VERSION" ]; then
-            echo "ERROR: installed @playwright/test is ${INSTALLED_VER} but container is v${PLAYWRIGHT_IMAGE_VERSION}-noble."
+          if [ "$INSTALLED_VER" != "$EXPECTED_VER" ]; then
+            echo "ERROR: installed @playwright/test is ${INSTALLED_VER} but container is ${PW_IMAGE}."
             exit 1
           fi
       - name: Run API-Mode Playwright E2E (shard ${{ matrix.shard }}/2)
-        run: pnpm exec playwright test --config playwright.api.config.ts --shard=${{ matrix.shard }}/2
+        env:
+          FULL_E2E: ${{ needs.changes.outputs.full_e2e }}
+          PW_IMAGE: ${{ needs.changes.outputs.playwright_image }}
+        run: |
+          START_TS=$(date +%s)
+          set +e
+          pnpm exec playwright test --config playwright.api.config.ts --shard=${{ matrix.shard }}/2
+          EXIT_CODE=$?
+          set -e
+          ELAPSED=$(( $(date +%s) - START_TS ))
+          STATUS=$([ "$EXIT_CODE" -eq 0 ] && echo "PASS" || echo "FAIL")
+          {
+            echo "### Playwright API E2E (shard ${{ matrix.shard }}/2)"
+            echo "| Metric | Value |"
+            echo "| --- | --- |"
+            echo "| Status | **${STATUS}** |"
+            echo "| Duration | \`${ELAPSED}s\` |"
+            echo "| Full E2E | \`${FULL_E2E}\` |"
+            echo "| Container | \`${PW_IMAGE}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$EXIT_CODE"
       - name: Upload Playwright API failure reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -344,6 +402,11 @@ jobs:
     steps:
       - name: Verify all quality gates succeeded
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          BACKEND_SCOPE: ${{ needs.changes.outputs.backend }}
+          FRONTEND_SCOPE: ${{ needs.changes.outputs.frontend }}
+          FULL_E2E_SCOPE: ${{ needs.changes.outputs.full_e2e }}
+          PW_IMAGE: ${{ needs.changes.outputs.playwright_image }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           WEB_RESULT: ${{ needs.web-quality.result }}
           DOTNET_RESULT: ${{ needs.dotnet-api-postgres.result }}
@@ -352,6 +415,21 @@ jobs:
           DOCKER_RESULT: ${{ needs.docker-build.result }}
         run: |
           echo "Gate results: changes=${CHANGES_RESULT}, web-quality=${WEB_RESULT}, dotnet-api-postgres=${DOTNET_RESULT}, e2e-sandbox=${E2E_SANDBOX_RESULT}, e2e-api=${E2E_API_RESULT}, docker-build=${DOCKER_RESULT}"
+          {
+            echo "## Pumo CI Quality Gate Summary"
+            echo "- **Event:** \`${EVENT_NAME}\`"
+            echo "- **Scope:** backend=\`${BACKEND_SCOPE}\`, frontend=\`${FRONTEND_SCOPE}\`, full_e2e=\`${FULL_E2E_SCOPE}\`"
+            echo "- **Playwright image:** \`${PW_IMAGE}\`"
+            echo ""
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            echo "| \`changes\` | \`${CHANGES_RESULT}\` |"
+            echo "| \`web-quality\` | \`${WEB_RESULT}\` |"
+            echo "| \`dotnet-api-postgres\` | \`${DOTNET_RESULT}\` |"
+            echo "| \`e2e-sandbox\` | \`${E2E_SANDBOX_RESULT}\` |"
+            echo "| \`e2e-api\` | \`${E2E_API_RESULT}\` |"
+            echo "| \`docker-build\` | \`${DOCKER_RESULT}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ "$CHANGES_RESULT" != "success" ]; then
             echo "ERROR: Scope detection job (changes) did not succeed (${CHANGES_RESULT})."
             exit 1
