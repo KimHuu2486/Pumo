@@ -11,22 +11,12 @@ import {
 } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { AppShell } from '../../components/AppShell';
-import { Modal } from '../../components/Modal';
 import { Phase2LoginPage } from '../../features/auth/Phase2LoginPage';
-import { AllocationDialog } from '../../features/budgets/AllocationDialog';
-import {
-  buildTargetLookup,
-  type PlanningTransferPrefill,
-} from '../../features/budgets/planning-helpers';
-import { PlanningActionModal } from '../../features/budgets/PlanningActionModal';
 import { ModLoginPage } from '../../features/mod/ModLoginPage';
 import { MinimalView } from '../../features/minimal/MinimalView';
 import { OverviewPage } from '../../features/overview/OverviewPage';
-import { PendingQueueModal } from '../../features/overview/PendingQueueModal';
 import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
 import { ReportsPage } from '../../features/reports/ReportsPage';
-import { ExpenseDialog } from '../../features/wallets/ExpenseDialog';
-import { TransactionQuickModal } from '../../features/wallets/TransactionQuickModal';
 import { apiMode } from '../data/api-client';
 import { resolveDemoTools } from '../platform/demo-tools';
 import { useUiPreferences } from '../platform/ui-preferences';
@@ -37,10 +27,6 @@ import {
 } from '../domain/phase2-accounts';
 import type { FinanceCommand } from '../domain/phase2-finance';
 import {
-  getLedgerSummary,
-  isActionablePendingTransaction,
-} from '../domain/phase2-selectors';
-import {
   getLastProgrammaticNavigateAt,
   getRouteGroup,
   isRoute,
@@ -50,8 +36,9 @@ import {
 import { resolveRootRoute } from '../portal-host';
 import { useHashRoute } from '../use-hash-route';
 import { useWorkspace } from '../use-workspace';
-import { LogoutScopeDialog, ResetSandboxDialog } from './GlobalDialogs';
 import { scrollActionOnNavigate } from './scroll-policy';
+import { WorkspaceBootstrap } from './WorkspaceBootstrap';
+import { WorkspaceDialogs, type RouteDialogState } from './WorkspaceDialogs';
 
 const RegistrationPage = lazy(
   /** Runs the callback for the current operation. @returns Result of the operation. */ async () => ({
@@ -155,183 +142,10 @@ function pageTitleForPath(path: string): string {
  * @returns Rendered interface.
  */
 export function PumoApplication(): JSX.Element {
-  const workspace = useWorkspace();
-  const [upgradePending, setUpgradePending] = useState(false);
-  const [upgradeError, setUpgradeError] = useState('');
-  const [recoverOpen, setRecoverOpen] = useState(false);
-
-  /** Handles upgrade.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function handleUpgrade(): Promise<void> {
-    if (upgradePending) {
-      return;
-    }
-    setUpgradePending(true);
-    setUpgradeError('');
-    try {
-      await workspace.upgrade();
-    } catch (failure) {
-      setUpgradeError(
-        failure instanceof Error
-          ? failure.message
-          : 'Chưa thể nâng cấp. Dữ liệu cũ được giữ nguyên.',
-      );
-    } finally {
-      setUpgradePending(false);
-    }
-  }
-
-  /** Confirms recovery.
-   * @returns Promise that settles when the operation finishes.
-   */
-  async function confirmRecovery(): Promise<void> {
-    if (upgradePending) {
-      return;
-    }
-    setUpgradePending(true);
-    try {
-      await workspace.reset('all');
-      setRecoverOpen(false);
-      await workspace.reload();
-    } catch (failure) {
-      setUpgradeError(
-        failure instanceof Error ? failure.message : 'Chưa thể khôi phục.',
-      );
-    } finally {
-      setUpgradePending(false);
-    }
-  }
-
-  /** Clears the local API session and returns to the appropriate login route.
-   * @returns Promise settling after session cleanup and navigation.
-   */
-  async function clearApiSessionAndReturn(): Promise<void> {
-    const modPortal = location.hash.startsWith('#/mod');
-    await workspace.clearSession();
-    navigate(modPortal ? '/mod-portal' : '/login', undefined, true);
-  }
-
-  if (workspace.loading) {
-    return (
-      <main className="status-page">
-        <h1>Pumo</h1>
-        <p>Đang tải dữ liệu…</p>
-      </main>
-    );
-  }
-
-  if (workspace.error) {
-    const isPostLoginFailure = apiMode && workspace.errorPhase === 'post-login';
-    return (
-      <main className="status-page">
-        <h1>
-          {isPostLoginFailure
-            ? 'Đã xác thực phiên nhưng chưa tải được dữ liệu'
-            : 'Chưa thể tải dữ liệu'}
-        </h1>
-        <p role="alert">{workspace.error}</p>
-
-        <div>
-          <button
-            className="primary"
-            onClick={
-              /** Retries loading workspace data using the saved session. @returns No value. */ () =>
-                void workspace.reload()
-            }
-          >
-            Thử lại
-          </button>
-          {apiMode ? (
-            <button
-              className="secondary"
-              onClick={
-                /** Clears local session token and navigates to login. @returns No value. */ () =>
-                  void clearApiSessionAndReturn()
-              }
-            >
-              Xóa phiên và về đăng nhập
-            </button>
-          ) : (
-            <button
-              className="secondary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  setRecoverOpen(true)
-              }
-            >
-              Khôi phục dữ liệu
-            </button>
-          )}
-        </div>
-        {!apiMode && recoverOpen && (
-          <Modal
-            title="Khôi phục dữ liệu?"
-            onClose={
-              /** Closes the current dialog. @returns No value. */ () =>
-                setRecoverOpen(false)
-            }
-          >
-            <p>
-              Dữ liệu hiện tại của ứng dụng sẽ được thay bằng dữ liệu ban đầu.
-            </p>
-            {upgradeError && <p role="alert">{upgradeError}</p>}
-            <div className="dialog-actions">
-              <button
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    setRecoverOpen(false)
-                }
-              >
-                Hủy
-              </button>
-              <button
-                className="primary"
-                onClick={confirmRecovery}
-                disabled={upgradePending}
-              >
-                Khôi phục
-              </button>
-            </div>
-          </Modal>
-        )}
-      </main>
-    );
-  }
-
-  if (workspace.migrationRaw) {
-    return (
-      <main className="status-page">
-        <section className="card phase2-upgrade">
-          <h1>Tiếp tục với dữ liệu đang có</h1>
-          <p>
-            Nâng cấp để sử dụng đầy đủ các chức năng mới. Giao dịch, phân bổ và
-            số dư được giữ nguyên.
-          </p>
-          {upgradeError && (
-            <p role="alert" className="error-banner">
-              {upgradeError}
-            </p>
-          )}
-          <div className="dialog-actions">
-            <button
-              className="primary"
-              disabled={upgradePending}
-              onClick={handleUpgrade}
-            >
-              {upgradePending ? 'Đang nâng cấp…' : 'Nâng cấp dữ liệu'}
-            </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
   return (
-    <Suspense fallback={<main className="status-page">Đang mở trang…</main>}>
+    <WorkspaceBootstrap>
       <PumoRoutes />
-    </Suspense>
+    </WorkspaceBootstrap>
   );
 }
 
@@ -460,24 +274,7 @@ function GuardedRouteView({
     dispatchRecurring,
   } = useWorkspace();
 
-  const [routeDialog, setRouteDialog] = useState<{
-    routeKey: string;
-    dialog:
-      | 'expense'
-      | 'allocation'
-      | 'transfer'
-      | 'transaction'
-      | 'pending-queue'
-      | 'reset'
-      | 'logout'
-      | null;
-    expenseGoalId?: string;
-    allocationTargetId?: string;
-    fixedAllocationTarget?: boolean;
-    allocationAmount?: string;
-    transferPrefill?: PlanningTransferPrefill;
-    transactionId?: string;
-  } | null>(null);
+  const [routeDialog, setRouteDialog] = useState<RouteDialogState | null>(null);
   const [transferPending, setTransferPending] = useState(false);
   const { uiMode, setUiMode } = useUiPreferences();
   const [deepLinkBypass, setDeepLinkBypass] = useState(
@@ -1181,103 +978,22 @@ function GuardedRouteView({
           </Suspense>
         </>
       )}
-      {dialog === 'expense' && (
-        <ExpenseDialog
-          state={ledger}
-          initialGoalId={
-            routeDialog?.routeKey === routeKey
-              ? routeDialog.expenseGoalId
-              : undefined
-          }
-          onClose={closeDialog}
-          onSuccess={handleDialogSuccess}
-        />
-      )}
-      {dialog === 'transaction' &&
-        routeDialog?.routeKey === routeKey &&
-        routeDialog.transactionId && (
-          <TransactionQuickModal
-            ledger={ledger}
-            transactionId={routeDialog.transactionId}
-            dispatch={executeFinance}
-            onClose={closeDialog}
-            onSuccess={handleDialogSuccess}
-          />
-        )}
-      {dialog === 'pending-queue' && (
-        <PendingQueueModal
-          title="Giao dịch chờ phân loại"
-          subtitle="Chọn một giao dịch để gán ví mục đích, ghép chuyển khoản nội bộ hoặc mục tiêu ngay tại chỗ."
-          transactions={ledger.transactions
-            .filter(
-              /** Keep actionable pending bank transactions. @param tx Transaction row. @returns Match flag. */ (
-                tx,
-              ) => isActionablePendingTransaction(ledger, tx),
-            )
-            .sort(
-              /** Sort pending entries newest first. @param a First entry. @param b Second entry. @returns Order value. */ (
-                a,
-                b,
-              ) => b.occurredAt.localeCompare(a.occurredAt),
-            )}
-          sourceNames={
-            new Map(
-              ledger.sources.map(
-                /** Map source ID to name. @param source Source wallet. @returns Tuple. */ (
-                  source,
-                ) => [source.id, source.name],
-              ),
-            )
-          }
-          onSelectTransaction={openTransaction}
-          onClose={closeDialog}
-        />
-      )}
-      {dialog === 'allocation' && (
-        <AllocationDialog
-          state={ledger}
-          purposeId={allocationTargetId}
-          fixedTarget={
-            routeDialog?.routeKey === routeKey &&
-            routeDialog.fixedAllocationTarget
-          }
-          initialAmount={allocationInitialAmount}
-          onClose={closeDialog}
-          onSuccess={handleDialogSuccess}
-        />
-      )}
-      {dialog === 'transfer' &&
-        routeDialog?.routeKey === routeKey &&
-        routeDialog.transferPrefill && (
-          <PlanningActionModal
-            mode="transfer"
-            selectedId=""
-            transferPrefill={routeDialog.transferPrefill}
-            ledger={ledger}
-            summary={getLedgerSummary(ledger)}
-            targetLookup={buildTargetLookup(ledger)}
-            dispatch={executeFinance}
-            onPendingChange={setTransferPending}
-            onClose={
-              /** Closes transfer modal when no save is in flight. @returns No value. */ () => {
-                if (!transferPending) closeDialog();
-              }
-            }
-            onSuccess={handleDialogSuccess}
-          />
-        )}
-      {dialog === 'reset' && (
-        <ResetSandboxDialog
-          onClose={closeDialog}
-          onConfirm={handleConfirmReset}
-        />
-      )}
-      {dialog === 'logout' && (
-        <LogoutScopeDialog
-          onClose={closeDialog}
-          onSelectScope={handleConfirmLogout}
-        />
-      )}
+      <WorkspaceDialogs
+        ledger={ledger}
+        routeKey={routeKey}
+        dialog={dialog}
+        routeDialog={routeDialog}
+        allocationTargetId={allocationTargetId}
+        allocationInitialAmount={allocationInitialAmount}
+        transferPending={transferPending}
+        setTransferPending={setTransferPending}
+        dispatchFinance={executeFinance}
+        onOpenTransaction={openTransaction}
+        onClose={closeDialog}
+        onSuccess={handleDialogSuccess}
+        onConfirmReset={handleConfirmReset}
+        onConfirmLogout={handleConfirmLogout}
+      />
     </AppShell>
   );
 }
