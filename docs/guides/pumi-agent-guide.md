@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/pumi-agent-guide.md)
-
 # Hướng dẫn kiến trúc và vận hành Pumi Agent
 
 Tài liệu này mô tả đầy đủ kiến trúc, tập công cụ, cơ chế kiểm duyệt chống bịa số, bộ nhớ hội thoại, ngân sách thời gian và cờ cấu hình của **Pumi Agent** trên nhánh `main`.

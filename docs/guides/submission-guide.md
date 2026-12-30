@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/submission-guide.md)
-
 # Nộp bài
 
 Báo cáo gốc ở `docs/`; output ở `build/reports/templateN/`; bộ nộp ở `submissions/templateN/1/` và `submissions/templateN/1.zip`. GroupID lấy từ `project.config.json`.

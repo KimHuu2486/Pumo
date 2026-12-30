@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../en/docs/audit.md)
-
 # Phạm vi kiểm tra tài liệu
 
 **Mốc đối chiếu** · [a231238](https://github.com/KimHuu2486/Pumo/commit/a231238) trên `main`. Bản phát hành gần nhất tại thời điểm rà soát là [v1.4.0](https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0). Mã trên nhánh chính có thể đi trước bản đang triển khai.
@@ -18,7 +16,7 @@ README và hướng dẫn Lab đã cập nhật thêm Pumo Tối giản và lị
 
 ## Cách sử dụng
 
-Các báo cáo Template 0–3, hồ sơ truy vết và AI log cá nhân đã nộp được giữ nguyên tiếng Việt. Các liên kết đến hồ sơ này mở bản gốc. Chọn **English** để mở đúng trang tiếng Anh và **Tiếng Việt** để quay lại. Bản tiếng Anh có hỗ trợ dịch máy cục bộ. Giữ nguyên mã định danh, ví dụ đầu vào, tên tệp và hình chụp gốc khi đối chiếu. Các hình gốc có thể chứa tiếng Việt.
+Chỉ trang giới thiệu gốc [README.md](../README.md) có bản tiếng Anh đi kèm tại [en/README.md](../en/README.md). Các hướng dẫn kỹ thuật, báo cáo Template 0–3, hồ sơ truy vết và AI log cá nhân được giữ nguyên tiếng Việt để đảm bảo chính xác thuật ngữ và tránh bản dịch máy lệch nghĩa. Giữ nguyên mã định danh, ví dụ đầu vào, tên tệp và hình chụp gốc khi đối chiếu.
 
 Kết quả kiểm thử đã ghi, ngày thực hiện, tỷ lệ đóng góp, thay đổi yêu cầu và AI log là hồ sơ theo thời điểm. Không dùng số liệu lịch sử làm số liệu CI hiện hành. Kiểm tra tự động bao phủ tệp Markdown, liên kết và cấu trúc. Chưa duyệt thủ công từng câu dịch, chưa xác thực lại các dịch vụ đang chạy hoặc tái thực thi toàn bộ ca kiểm thử đã ghi trong hồ sơ.
 

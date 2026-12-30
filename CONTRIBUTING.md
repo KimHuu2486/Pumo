@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](en/CONTRIBUTING.md)
-
 # Đóng góp
 
 Đọc [handbook](docs/guides/README.md) và [README](README.md) trước khi sửa. Quy trình chung: Issue → branch → thay đổi → kiểm tra → commit → PR → review/merge.
@@ -35,7 +33,3 @@
 
 - Khai báo trung thực AI hỗ trợ phân tích, thiết kế, code, test và tài liệu trong AI Log cá nhân tại `docs/ai-logs/`.
 - Mỗi thành viên chịu trách nhiệm hiểu, giải thích, kiểm chứng và hiệu chỉnh sản phẩm của mình. Giữ nguyên tài liệu nguồn trên nhánh `archive/course-references`. Không tự điền Git identity hoặc tỷ lệ đóng góp cho thành viên khác.
-
-## Tài liệu song ngữ
-
-Khi sửa một tệp Markdown tiếng Việt, cập nhật tệp cùng đường dẫn trong `en/` và kiểm tra liên kết chuyển ngôn ngữ hai chiều. Ví dụ, [Pumo Lab](docs/guides/lab.md) có bản tiếng Anh tại `en/docs/guides/lab.md`. Các bản dịch liên kết với nhau và dùng chung ảnh gốc. Giữ nguyên ID, tên trường, lệnh và dữ kiện có ngày. Xem [phạm vi kiểm tra](docs/audit.md).

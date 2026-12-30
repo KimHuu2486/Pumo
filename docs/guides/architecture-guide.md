@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/architecture-guide.md)
-
 # Pumo — Kiến trúc & Hướng dẫn Vận hành Hệ thống
 
 > Xem [README gốc](../../README.md) để thiết lập môi trường chạy cục bộ, biến môi trường và các lệnh kiểm tra chất lượng.

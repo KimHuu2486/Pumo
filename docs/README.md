@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../en/docs/README.md)
-
 # Tài liệu Pumo
 
 [Thử API trong Lab](guides/lab.md) · [Hợp đồng HTTP](guides/api-contract-guide.md) · [Phạm vi kiểm tra tài liệu](audit.md)

@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../en/scripts/README.md)
-
 # Công cụ dự án
 
 Chạy từ project root với Python 3.12 trở lên. Phần Python dùng standard library; Pandoc được tìm trong `.tools/pandoc/bin/` rồi đến PATH. HTML là mặc định. Luồng PDF từ Markdown cần engine được chọn; luồng in PDF từ HTML dùng Node, Playwright và Chromium đã cài. Các lệnh không tự cài công cụ.

@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/testing-guide.md)
-
 # Kiểm thử
 
 Chọn unit/integration cho logic và contract; dùng Playwright cho luồng trình duyệt trên cả hai chế độ Sandbox và API mode. Mỗi thành viên xây dựng và thực hiện test, lưu bằng chứng gắn với Issue và requirement. Fixture chỉ là dữ liệu thử, không phải kết quả thực tế.

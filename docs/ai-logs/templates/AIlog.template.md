@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../../en/docs/ai-logs/templates/AIlog.template.md)
-
 # AI Usage Log
 
 - Thành viên:

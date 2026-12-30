@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../en/submissions/README.md)
-
 # Bài nộp
 
 Mỗi đợt dùng `templateN/9.zip`, GroupID lấy từ `project.config.json`. Đây là nơi giữ artifact, không chỉnh sửa báo cáo gốc tại đây. Output báo cáo ở `build/reports/templateN/`.

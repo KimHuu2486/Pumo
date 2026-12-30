@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/apps/pumi-agent/README.md)
-
 # Pumi Agent · Khởi chạy server nội bộ
 
 FastAPI và LangGraph chạy độc lập. Mặc định Pumo API dùng các adapter .NET hiện tại. Không cần khởi động Agent để chạy web, xác nhận nháp hay sử dụng Pumi với cấu hình mặc định.

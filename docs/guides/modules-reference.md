@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/modules-reference.md)
-
 # Tham chiếu chi tiết từng module trong Pumo
 
 Tài liệu này tóm tắt ranh giới, dữ liệu, hợp đồng liên module, tác vụ nền và nhóm endpoint của toàn bộ **6 module Backend `.NET 10`** cùng **2 ứng dụng (`apps/web`, `apps/pumi-agent`)**. Mọi ranh giới phụ thuộc giữa các module được kiểm chứng tự động bởi `ArchitectureFitnessTests`.

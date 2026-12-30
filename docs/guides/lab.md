@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/lab.md)
-
 # Pumo Lab
 
 Dùng Lab để đối chiếu hợp đồng API với thao tác trên dữ liệu mẫu. [Danh mục](../../apps/web/src/lab/api-catalog.ts) mô tả 112 thao tác Core và 5 thao tác nội bộ của Pumi. Chỉ các thao tác được cho phép mới có **Try it**.

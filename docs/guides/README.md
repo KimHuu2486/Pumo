@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](../../en/docs/guides/README.md)
-
 # Handbook Pumo
 
 - [Thử API trong Pumo Lab](lab.md)

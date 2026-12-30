@@ -1,5 +1,3 @@
-**Tiếng Việt** · [English](en/AGENTS.md)
-
 # AGENTS.md — Chuẩn làm việc cho AI trên repository Pumo
 
 Tài liệu này là **nguồn quy tắc duy nhất (Single Source of Truth)** cho mọi AI coding/review agent làm việc trên Pumo (Codex, Antigravity, Claude Code, Cursor, GitHub Copilot, CodeRabbit).

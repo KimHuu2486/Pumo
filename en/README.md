@@ -11,9 +11,8 @@
     <a href="https://about.pumo.uk">Landing Page</a> ·
     <a href="https://pumo.uk">App</a> ·
     <a href="https://mod.pumo.uk">Mod Portal</a> ·
-    <a href="https://staging.pumo.uk">Staging</a> ·
     <a href="https://github.com/KimHuu2486/Pumo/releases/tag/v1.4.0">Release v1.4.0</a> ·
-    <a href="AGENTS.md">AGENTS.md</a>
+    <a href="../AGENTS.md">AGENTS.md</a>
   </p>
   <p>
     <a href="https://github.com/KimHuu2486/Pumo/actions/workflows/ci.yml"><img src="https://github.com/KimHuu2486/Pumo/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
@@ -48,7 +47,7 @@ flowchart LR
   B --> U
 ```
 
-[Try Pumo Lab](docs/guides/lab.md) · [Browse the documentation](docs/README.md) · [Check the HTTP contracts](docs/guides/api-contract-guide.md)
+[Try Pumo Lab](../docs/guides/lab.md) · [Browse the documentation](../docs/README.md) · [Check the HTTP contracts](../docs/guides/api-contract-guide.md)
 
 ## 2. System architecture
 
@@ -119,7 +118,7 @@ Two requests can read the same balance before either writes. Two replicas can al
 | `WorkerLeader`     | Background job               | Multiple replicas processing the same sweep                  |
 | `StartupMigration` | Schema migration             | Concurrent migrations during rollout                         |
 
-Business locks end with their transaction. Workers and startup migrations use session locks on dedicated connections. When using a transaction pooler, check `ConnectionStrings__PumoDirect` in the [operations guide](docs/guides/architecture-guide.md). Locking near the data avoids a separate coordination service, but long transactions increase wait times.
+Business locks end with their transaction. Workers and startup migrations use session locks on dedicated connections. When using a transaction pooler, check `ConnectionStrings__PumoDirect` in the [operations guide](../docs/guides/architecture-guide.md). Locking near the data avoids a separate coordination service, but long transactions increase wait times.
 
 ### 4.2. SePay webhook delivery
 
@@ -131,7 +130,7 @@ Locks serialize competing work, event identifiers prevent duplicate processing, 
 
 ![Pumi request and draft confirmation sequence](../docs/assets/pumo-zero-trust-sequence.png)
 
-Only the API calls the agent. The API authenticates the owner, validates arguments, runs permitted tools and verifies numbers. Drafts require an explicit user action. [Review the tool catalog and limits](docs/guides/pumi-agent-guide.md).
+Only the API calls the agent. The API authenticates the owner, validates arguments, runs permitted tools and verifies numbers. Drafts require an explicit user action. [Review the tool catalog and limits](../docs/guides/pumi-agent-guide.md).
 
 ### 4.4. Production trade-offs
 
@@ -161,9 +160,9 @@ The diagram omits supporting tables and physical foreign keys. `Account` defines
 | [apps/shared](../apps/shared)                   | Shared types and conventions                                 |
 | [apps/web](../apps/web)                         | React 19, TypeScript, Vite 8 and Tailwind CSS 4              |
 | [apps/landing](../apps/landing)                 | Static product page                                          |
-| [Pumi Agent](apps/pumi-agent/README.md)         | Python 3.12, FastAPI, LangGraph and the internal v1 contract |
-| [Documentation](docs/README.md)                 | Guides, diagrams and course reports                          |
-| [Scripts](scripts/README.md)                    | Local development, API mocks, reports and packaging          |
+| [Pumi Agent](../apps/pumi-agent/README.md)      | Python 3.12, FastAPI, LangGraph and the internal v1 contract |
+| [Documentation](../docs/README.md)              | Guides, diagrams and course reports                          |
+| [Scripts](../scripts/README.md)                 | Local development, API mocks, reports and packaging          |
 | [Tests](../tests)                               | API, browser, evaluation and live integration tests          |
 
 ### Workflow and deployment
@@ -174,7 +173,7 @@ GitHub Actions selects checks by changed paths. Documentation has its own checks
 
 ## 7. Environments and local development
 
-[Landing](https://about.pumo.uk) · [App](https://pumo.uk) · [Moderator portal](https://mod.pumo.uk) · [Staging](https://staging.pumo.uk) · [API](https://api.pumo.uk)
+[Landing](https://about.pumo.uk) · [App](https://pumo.uk) · [Moderator portal](https://mod.pumo.uk) · [API](https://api.pumo.uk)
 
 Install the .NET 10 SDK, Aspire CLI 17, Node.js 24 and pnpm 12.14.0. Start Docker, then run these commands from the repository root.
 
@@ -188,7 +187,7 @@ Open [the local app](http://127.0.0.1:5173/Pumo/). The default sandbox stores da
 
 ## 8. Further reading
 
-[Developer handbook](docs/guides/README.md) · [Requirements matrix (Vietnamese)](../docs/traceability/requirements-traceability-matrix.md) · [Contributing](CONTRIBUTING.md) · [Course references](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)
+[Developer handbook](../docs/guides/README.md) · [Requirements matrix (Vietnamese)](../docs/traceability/requirements-traceability-matrix.md) · [Contributing](../CONTRIBUTING.md) · [Course references](https://github.com/KimHuu2486/Pumo/tree/archive/course-references/references)
 
 <details>
 <summary>Configuration</summary>
@@ -221,6 +220,6 @@ Use [the example environment file](../.env.example) as a reference. A standalone
 | `pnpm format:check`, `pnpm docs:check`     | Check formatting, documentation and links              |
 | `pnpm report:build`, `pnpm submission:zip` | Preview a report or create a submission package        |
 
-See the [submission guide](docs/guides/submission-guide.md).
+See the [submission guide](../docs/guides/submission-guide.md).
 
 </details>
