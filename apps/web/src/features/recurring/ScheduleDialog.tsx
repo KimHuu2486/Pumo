@@ -1,11 +1,7 @@
 /** Purpose: Edit an expected schedule without recording any payment. */
 import { apiMode, PostWriteRefreshError } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
-import {
-  parseMoney,
-  MAX_API_MONEY_VND,
-  MAX_SANDBOX_MONEY_VND,
-} from '../../app/domain/money';
+import { parseMoney } from '../../app/domain/money';
 import { useState, type JSX, type FormEvent } from 'react';
 import type { LedgerState, Schedule } from '../../app/models/index';
 import { Modal } from '../../components/Modal';
@@ -144,11 +140,8 @@ export function ScheduleDialog({
             <div className="money-input">
               <input
                 id="schedule-amount"
-                type="number"
+                type="text"
                 inputMode="numeric"
-                min={1}
-                max={apiMode ? MAX_API_MONEY_VND : MAX_SANDBOX_MONEY_VND}
-                step={1}
                 placeholder="Ví dụ: 50000"
                 required
                 value={amount}

@@ -30,6 +30,7 @@ export function Modal({
   const titleId = useId();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const initialFields = useRef('');
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   /** Compare editable values only in opted-in forms. @param dialog Current dialog. @returns A local snapshot for accidental dismissals. */
   function fields(dialog: HTMLDialogElement): string {
     return JSON.stringify(
@@ -50,6 +51,11 @@ export function Modal({
   /** Protect unsaved edits on Escape, backdrop and X. Explicit Cancel remains available. @param dialog Active form. @returns Whether to keep the form open. */
   function needsConfirmation(dialog: HTMLDialogElement): boolean {
     if (!protectDraft || fields(dialog) === initialFields.current) return false;
+    returnFocusRef.current =
+      document.activeElement instanceof HTMLElement &&
+      dialog.contains(document.activeElement)
+        ? document.activeElement
+        : dialog;
     setConfirmDiscard(true);
     return true;
   }
@@ -187,6 +193,9 @@ export function Modal({
         dialog.removeEventListener('close', handleNativeClose);
         dialog.removeEventListener('pointerdown', onPointerDown);
         dialog.removeEventListener('pointerup', onPointerUp);
+        if (dialog.open && typeof dialog.close === 'function') {
+          dialog.close();
+        }
       };
     },
     [],
@@ -239,7 +248,7 @@ export function Modal({
             <button
               type="button"
               className="secondary danger-outline"
-              onClick={onClose}
+              onClick={discard}
             >
               Bỏ thay đổi
             </button>
@@ -251,8 +260,21 @@ export function Modal({
       )}
     </>
   );
+  /** Close discard confirmation and forward dismissal to the parent. @returns Nothing. */
+  function discard(): void {
+    setConfirmDiscard(false);
+    onClose();
+  }
   /** Keep the draft and return focus to its dialog. @returns Nothing. */
   function resume(): void {
     setConfirmDiscard(false);
+    window.requestAnimationFrame(
+      /** Restore keyboard focus after confirmation closes. @returns Nothing. */ () => {
+        const target = returnFocusRef.current?.isConnected
+          ? returnFocusRef.current
+          : dialogRef.current;
+        target?.focus({ preventScroll: true });
+      },
+    );
   }
 }
