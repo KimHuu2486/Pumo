@@ -45,6 +45,7 @@ export default defineConfig({
                 /^\/api\//,
                 /sepay-callback/,
                 /zalo-callback/,
+                /telegram-callback/,
               ],
             },
           }),

@@ -5,6 +5,7 @@ import {
   type ApiTelegramConfigDto,
 } from '../../app/adapters/http/identity-api';
 import {
+  consumePendingTelegramOAuthResult,
   launchTelegramOAuthPopup,
   type TelegramAuthCompletion,
 } from '../../app/platform/telegram-oauth';
@@ -83,6 +84,38 @@ export function TelegramLoginButton({
       };
     },
     [sandboxMode],
+  );
+
+  useEffect(
+    /** Completes a same-tab Telegram redirect fallback persisted by `telegram-callback.js`. @returns Cleanup flag cancelling stale state updates. */ () => {
+      if (sandboxMode || !config?.enabled) return;
+      const pending = consumePendingTelegramOAuthResult();
+      if (!pending) return;
+      let cancelled = false;
+      void Promise.resolve().then(
+        /** Runs pending Telegram completion asynchronously to avoid synchronous setState in effect. @returns Completion. */ async () => {
+          if (cancelled) return;
+          setStarting(true);
+          try {
+            await onCompleteRef.current(pending);
+          } catch (failure: unknown) {
+            if (!cancelled) {
+              onErrorRef.current?.(
+                failure instanceof Error
+                  ? failure.message
+                  : 'Chưa thể đăng nhập bằng Telegram.',
+              );
+            }
+          } finally {
+            if (!cancelled) setStarting(false);
+          }
+        },
+      );
+      return /** Cancels pending callback completion state updates on unmount. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [sandboxMode, config?.enabled],
   );
 
   /** Starts the Telegram Login popup or emits a Sandbox completion payload.

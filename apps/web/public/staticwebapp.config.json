@@ -8,6 +8,8 @@
       "/sepay-callback.js",
       "/zalo-callback.html",
       "/zalo-callback.js",
+      "/telegram-callback.html",
+      "/telegram-callback.js",
       "/manifest.webmanifest",
       "/sw.js",
       "/workbox-*.js"
