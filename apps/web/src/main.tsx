@@ -9,6 +9,23 @@ import './styles/index.css';
 captureSePayOAuthCallbackFromLocation();
 initializeUiPreferences();
 
+if (
+  import.meta.env.VITE_LAB_MODE !== 'true' &&
+  typeof navigator !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  navigator.serviceWorker.controller
+) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener(
+    'controllerchange',
+    /** Reload once when an active PWA service worker is replaced by a newer build. @returns Nothing. */ () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    },
+  );
+}
+
 const Root =
   import.meta.env.VITE_LAB_MODE === 'true'
     ? lazy(
