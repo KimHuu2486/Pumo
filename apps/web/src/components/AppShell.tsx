@@ -51,6 +51,8 @@ interface ShellProps {
     actionKind?: 'allocate' | 'transfer';
     fromPurposeId?: string;
   }) => void;
+  onOpenTransaction?: (transactionId: string) => void;
+  onOpenPendingQueue?: () => void;
 }
 
 const MOBILE_QUERY = '(max-width: 900px)';
@@ -108,6 +110,8 @@ export function AppShell({
   dispatchFinance,
   dispatchRecurring,
   onOpenBudgetSuggestion,
+  onOpenTransaction,
+  onOpenPendingQueue,
 }: ShellProps): JSX.Element {
   const isMobile = useSyncExternalStore(
     subscribeMobileViewport,
@@ -675,6 +679,36 @@ export function AppShell({
                   }
                 }
                 onOpenManual={onExpense}
+                onOpenTransaction={
+                  onOpenTransaction
+                    ? /** Open transaction modal in place without leaving the active route. @param id Transaction identifier. @returns Nothing. */ (
+                        id,
+                      ) => {
+                        if (isMobile) {
+                          setPanelState(
+                            /** Hide full-screen mobile panel before opening modal. @param prev Previous panel state. @returns Closed panel state. */ (
+                              prev,
+                            ) => ({ ...prev, open: false }),
+                          );
+                        }
+                        onOpenTransaction(id);
+                      }
+                    : undefined
+                }
+                onOpenPendingQueue={
+                  onOpenPendingQueue
+                    ? /** Open pending classification queue modal in place. @returns Nothing. */ () => {
+                        if (isMobile) {
+                          setPanelState(
+                            /** Hide full-screen mobile panel before opening modal. @param prev Previous panel state. @returns Closed panel state. */ (
+                              prev,
+                            ) => ({ ...prev, open: false }),
+                          );
+                        }
+                        onOpenPendingQueue();
+                      }
+                    : undefined
+                }
                 testTools={testTools}
                 onClose={closePumiPanel}
                 onOpenFullPage={

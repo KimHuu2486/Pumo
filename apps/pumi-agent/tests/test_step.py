@@ -200,4 +200,7 @@ def test_prompt_documents_new_tools_and_step_timeout_setting(client, gemini, mon
     assert "check_affordability" in prompt
     assert "get_spending_anomalies" in prompt
     assert "unclassified_only='true'" in prompt
+    assert "open_pending_classification" in prompt
+    assert "chưa phân loại" in prompt
+    assert "chưa phân bổ" in prompt
     assert "starting with '- '" in prompt

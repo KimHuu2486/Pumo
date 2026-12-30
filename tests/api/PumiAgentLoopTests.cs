@@ -202,7 +202,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     public void Definitions_AreTheAllowlistedToolsWithoutAnOwnerArgument()
     {
         Assert.Equal(
-            ["check_affordability", "compare_periods", "create_transaction_draft", "get_balances", "get_budget_status", "get_cashflow", "get_forecast", "get_goals", "get_spending_anomalies", "get_streak", "get_upcoming_recurring", "plan_spending", "query_transactions", "search_transactions", "suggest_budget"],
+            ["check_affordability", "compare_periods", "create_transaction_draft", "get_balances", "get_budget_status", "get_cashflow", "get_forecast", "get_goals", "get_spending_anomalies", "get_streak", "get_upcoming_recurring", "open_pending_classification", "plan_spending", "query_transactions", "search_transactions", "suggest_budget"],
             PumiToolbox.Definitions.Select(d => d.Name).Order());
         Assert.DoesNotContain(PumiToolbox.Definitions.SelectMany(d => d.Parameters), p =>
             p.Name.Contains("user", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("owner", StringComparison.OrdinalIgnoreCase) ||
@@ -359,7 +359,7 @@ public sealed class PumiAgentLoopTests : IDisposable
     {
         var script = new Script(Call(("get_budget_status", """{"purpose":"Ăn uống"}""")));
         var result = await Assistant(script).QueryAsync(_user, Guid.NewGuid(), Question);
-        Assert.Equal([12, 12, 12, 0], script.ToolCounts);
+        Assert.Equal([13, 13, 13, 0], script.ToolCounts);
         Assert.Equal(3, _audit.Records.Count(r => r is { Tool: "get_budget_status", Outcome: "ok" }));
         Assert.StartsWith("Ăn uống (Kỳ 01/11–30/11): thực cấp 1.000.000 ₫", result.Message);
     }
