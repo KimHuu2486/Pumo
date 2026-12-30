@@ -110,7 +110,13 @@ it('rejects invalid input, service operations and non-Lab builds', /** Verify de
     ['{', 400],
     [request.json.replace('45000', '12.5'), 422],
     [request.json.replace('45000', '-15'), 422],
-    [request.json.replace('{', '{"ownerId":"invalid",'), 422],
+    [
+      JSON.stringify({
+        ...(JSON.parse(request.json) as Record<string, unknown>),
+        ownerId: 'invalid',
+      }),
+      422,
+    ],
   ] as const) {
     expect((await send('Ghi giao dịch', { id: '', json })).status).toBe(status);
   }
