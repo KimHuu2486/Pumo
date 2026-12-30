@@ -331,6 +331,8 @@ public sealed class BrevoEmailSender(IHttpClientFactory httpClients, IOptions<Em
 {
     internal const string HttpClientName = "BrevoEmail";
 
+    public string AppBaseUrl => NotificationEmailFormatter.NormalizeAppBaseUrl(options.Value.AppUrl);
+
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(options.Value.ApiKey) &&
         MailAddress.TryCreate(options.Value.From, out _) &&

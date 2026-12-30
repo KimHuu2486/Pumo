@@ -8,6 +8,7 @@ namespace Pumo.Notifications;
 public interface IEmailSender
 {
     bool IsConfigured { get; }
+    string AppBaseUrl => NotificationEmailFormatter.DefaultAppBaseUrl;
     Task SendAsync(Guid deliveryId, string recipient, string subject, string message, CancellationToken ct);
 
     Task SendWithHtmlAsync(Guid deliveryId, string recipient, string subject, string message, string html, CancellationToken ct) =>
@@ -21,6 +22,7 @@ public sealed class EmailOptions
     public string? From { get; set; }
     public string FromName { get; set; } = "Pumo";
     public string BaseUrl { get; set; } = "https://api.brevo.com/v3/smtp/email";
+    public string AppUrl { get; set; } = NotificationEmailFormatter.DefaultAppBaseUrl;
 }
 
 /// <summary>Snapshot of a claimed email delivery together with its notification and preference state.</summary>
