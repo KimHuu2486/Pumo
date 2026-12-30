@@ -1,4 +1,6 @@
 // Purpose: Model Identity domain entities, roles, OTP challenges, sessions and domain rule exceptions.
+using System.Security.Cryptography;
+using System.Text;
 using Pumo.BuildingBlocks;
 
 namespace Pumo.Identity;
@@ -97,6 +99,7 @@ public sealed class Account : LoginLockout
     public string Email { get; set; } = "";
     public string Name { get; set; } = "";
     public string? GoogleSubject { get; set; }
+    public string? ZaloSubject { get; set; }
     public string PasswordHash { get; set; } = "";
     public AccountRole Role { get; private set; } = AccountRole.User;
     public bool Locked { get; private set; }
@@ -220,4 +223,23 @@ public sealed class AccountAvatar
     public string ContentType { get; set; } = "";
     public byte[] Image { get; set; } = [];
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Generates and identifies non-routable placeholder emails for Zalo-only accounts that have no email claim.</summary>
+public static class ZaloSyntheticEmail
+{
+    public const string DomainSuffix = "@zalo.pumo.invalid";
+
+    /// <summary>Computes a deterministic non-routable email placeholder scoped to a Zalo user subject.</summary>
+    public static string ForSubject(string subject)
+    {
+        var hash = Convert.ToHexStringLower(
+            SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.zalo.email.v1:{subject}")));
+        return $"zalo-{hash[..16]}{DomainSuffix}";
+    }
+
+    /// <summary>Returns true when an email address is a synthetic placeholder created for a Zalo-only account.</summary>
+    public static bool IsSynthetic(string? email) =>
+        !string.IsNullOrWhiteSpace(email) &&
+        email.Trim().EndsWith(DomainSuffix, StringComparison.OrdinalIgnoreCase);
 }

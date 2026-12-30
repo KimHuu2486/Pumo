@@ -63,7 +63,8 @@ export function isLoginEndpoint(path: string): boolean {
   const pathname = path.split('?')[0] ?? path;
   return (
     pathname.endsWith('/identity/login') ||
-    pathname.endsWith('/identity/google')
+    pathname.endsWith('/identity/google') ||
+    pathname.endsWith('/identity/zalo/complete')
   );
 }
 
@@ -81,6 +82,9 @@ export async function api<T = void>(
   body?: unknown,
 ): Promise<T> {
   const loginEndpoint = isLoginEndpoint(path);
+  const zaloOAuthEndpoint = /\/identity\/zalo\/(start|complete|link)$/.test(
+    path.split('?')[0] ?? path,
+  );
   const registrationEndpoint =
     /\/identity\/registration\/(request|confirm)$/.test(
       path.split('?')[0] ?? path,
@@ -95,6 +99,7 @@ export async function api<T = void>(
   );
   const response = await fetch(resolveApiUrl(path), {
     ...auth,
+    ...(zaloOAuthEndpoint ? { credentials: 'include' as const } : {}),
     method,
     headers: {
       ...auth.headers,

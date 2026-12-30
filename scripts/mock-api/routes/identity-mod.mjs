@@ -540,6 +540,164 @@ export async function handleIdentityAndModRoutes(store, req, res, url) {
     return true;
   }
 
+  if (method === 'GET' && pathname === '/api/v1/identity/zalo/config') {
+    sendJson(res, 200, { enabled: Boolean(store.zaloEnabled) });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/identity/zalo/start') {
+    if (!store.zaloEnabled) {
+      throw new MockHttpError(503, 'Đăng nhập Zalo chưa được cấu hình.');
+    }
+    const body = await readJsonBody(req);
+    const mode =
+      typeof body.mode === 'string' && body.mode.toLowerCase() === 'link'
+        ? 'link'
+        : 'login';
+    const redirectUri =
+      typeof body.redirectUri === 'string' ? body.redirectUri.trim() : '';
+    if (!redirectUri) {
+      throw domainError('Redirect URI Zalo không hợp lệ.');
+    }
+    let ownerId = null;
+    if (mode === 'link') {
+      const auth = requireAuth(store, req, 'User');
+      ownerId = auth.account.id;
+    }
+    const state = `zalo-state-${crypto.randomBytes(8).toString('hex')}`;
+    const codeVerifier = crypto
+      .randomBytes(32)
+      .toString('base64url')
+      .slice(0, 43);
+    store.zaloStates.set(state, { mode, ownerId, redirectUri, codeVerifier });
+    sendJson(res, 200, {
+      authorizeUrl: `https://oauth.zaloapp.com/v4/permission?redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`,
+      state,
+      codeVerifier,
+    });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/identity/zalo/complete') {
+    if (!store.zaloEnabled) {
+      throw new MockHttpError(503, 'Đăng nhập Zalo chưa được cấu hình.');
+    }
+    const body = await readJsonBody(req);
+    const pending = store.zaloStates.get(body.state);
+    if (
+      !pending ||
+      pending.mode !== 'login' ||
+      pending.redirectUri !== body.redirectUri ||
+      pending.codeVerifier !== body.codeVerifier
+    ) {
+      throw domainError(
+        'Phiên xác thực Zalo đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
+      );
+    }
+    store.zaloStates.delete(body.state);
+    const verified = store.zaloCodes.get(body.code);
+    if (!verified || !verified.subject) {
+      throw new MockHttpError(401, '');
+    }
+    let account = null;
+    for (const candidate of store.accounts.values()) {
+      if (candidate.zaloSubject === verified.subject) {
+        account = candidate;
+        break;
+      }
+    }
+    if (!account) {
+      const digest = crypto
+        .createHash('sha256')
+        .update(`pumo.zalo.email.v1:${verified.subject}`)
+        .digest('hex')
+        .slice(0, 16);
+      account = {
+        id: crypto.randomUUID(),
+        email: `zalo-${digest}@zalo.pumo.invalid`,
+        name:
+          typeof verified.name === 'string' && verified.name.trim()
+            ? verified.name.trim().slice(0, 100)
+            : 'Người dùng Zalo',
+        password: '',
+        role: 'User',
+        locked: false,
+        zaloSubject: verified.subject,
+      };
+      store.accounts.set(account.id, account);
+      store.bucket(account.id);
+    }
+    if (account.role !== 'User' || account.locked) {
+      throw new MockHttpError(401, '');
+    }
+    const session = createSessionForAccount(
+      store,
+      account,
+      resolveDevice(store, account, req),
+      body.deviceLabel,
+    );
+    recordLoginActivity(store, account, true, req, body.deviceLabel);
+    sendJson(res, 200, {
+      accessToken: session.accessToken,
+      expiresAt: session.expiresAt,
+    });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/v1/identity/zalo/link') {
+    if (!store.zaloEnabled) {
+      throw new MockHttpError(503, 'Đăng nhập Zalo chưa được cấu hình.');
+    }
+    const auth = requireAuth(store, req, 'User');
+    const body = await readJsonBody(req);
+    const pending = store.zaloStates.get(body.state);
+    if (
+      !pending ||
+      pending.mode !== 'link' ||
+      pending.ownerId !== auth.account.id ||
+      pending.redirectUri !== body.redirectUri ||
+      pending.codeVerifier !== body.codeVerifier
+    ) {
+      throw domainError(
+        'Phiên xác thực Zalo đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.',
+      );
+    }
+    store.zaloStates.delete(body.state);
+    const verified = store.zaloCodes.get(body.code);
+    if (!verified || !verified.subject) {
+      throw domainError('Không thể xác thực tài khoản Zalo.');
+    }
+    for (const candidate of store.accounts.values()) {
+      if (
+        candidate.id !== auth.account.id &&
+        candidate.zaloSubject === verified.subject
+      ) {
+        throw domainError(
+          'Tài khoản Zalo này đã được liên kết với một tài khoản Pumo khác.',
+        );
+      }
+    }
+    auth.account.zaloSubject = verified.subject;
+    sendJson(res, 200, toAccountSummary(auth.account));
+    return true;
+  }
+
+  if (method === 'DELETE' && pathname === '/api/v1/identity/zalo/link') {
+    const auth = requireAuth(store, req, 'User');
+    if (
+      auth.account.zaloSubject &&
+      !auth.account.password &&
+      !auth.account.googleSubject
+    ) {
+      throw domainError(
+        'Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.',
+      );
+    }
+    auth.account.zaloSubject = null;
+    sendJson(res, 200, toAccountSummary(auth.account));
+    return true;
+  }
+
   if (method === 'POST' && pathname === '/api/v1/identity/google') {
     if (!store.googleClientId) {
       throw new MockHttpError(503, 'Mock HTTP chưa cấu hình đăng nhập Google.');

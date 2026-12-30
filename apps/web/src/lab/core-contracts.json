@@ -513,6 +513,44 @@
       "output": "TokenResponse"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/identity/zalo/config",
+      "title": "Cấu hình Zalo",
+      "description": "Kiểm tra máy chủ đã bật đăng nhập Zalo OAuth v4 hay chưa.",
+      "output": "ZaloConfig"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/zalo/start",
+      "title": "Bắt đầu xác thực Zalo",
+      "description": "Sinh PKCE, state ký HMAC và URL ủy quyền Zalo OAuth v4.",
+      "input": "ZaloOAuthStartRequest",
+      "output": "ZaloOAuthStartResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/zalo/complete",
+      "title": "Hoàn tất đăng nhập Zalo",
+      "description": "Đổi authorization code lấy hồ sơ Zalo và tạo phiên Pumo.",
+      "input": "ZaloOAuthCompleteRequest",
+      "output": "TokenResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/identity/zalo/link",
+      "title": "Liên kết Zalo",
+      "description": "Gắn tài khoản Zalo đã xác thực vào tài khoản Pumo hiện tại.",
+      "input": "ZaloOAuthCompleteRequest",
+      "output": "AccountSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/identity/zalo/link",
+      "title": "Hủy liên kết Zalo",
+      "description": "Gỡ liên kết Zalo khi tài khoản còn mật khẩu hoặc Google.",
+      "output": "AccountSummary"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/identity/session-cookie",
       "title": "Chuyển sang cookie phiên",
@@ -1015,6 +1053,25 @@
     },
     "GoogleLoginRequest": {
       "credential": "string",
+      "deviceLabel": "string?"
+    },
+    "ZaloConfig": {
+      "enabled": "boolean"
+    },
+    "ZaloOAuthStartRequest": {
+      "redirectUri": "string",
+      "mode": "string?"
+    },
+    "ZaloOAuthStartResponse": {
+      "authorizeUrl": "string",
+      "state": "string",
+      "codeVerifier": "string"
+    },
+    "ZaloOAuthCompleteRequest": {
+      "code": "string",
+      "state": "string",
+      "redirectUri": "string",
+      "codeVerifier": "string",
       "deviceLabel": "string?"
     },
     "Health": {

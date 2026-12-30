@@ -4,7 +4,14 @@ import type { FormEvent, JSX } from 'react';
 import {
   type ApiActiveSessionDto,
   fetchActiveSessions,
+  fetchZaloConfig,
+  startZaloOAuth,
 } from '../../app/adapters/http/identity-api';
+import {
+  consumeSameTabZaloCompletion,
+  getZaloRedirectUri,
+  launchZaloOAuthHandshake,
+} from '../../app/platform/zalo-oauth';
 import { ApiError, apiMode } from '../../app/data/api-client';
 import type { LocalAccount } from '../../app/models/index';
 import type {
@@ -58,6 +65,35 @@ function isMobileDeviceLabel(label: string): boolean {
   return /iPhone|iPad|iOS|Android|Di động|Ứng dụng Pumo/i.test(label);
 }
 
+/** Checks whether an account uses a non-routable synthetic email created for Zalo-only sign-in.
+ * @param email Account email string.
+ * @returns True when the email is a synthetic Zalo placeholder.
+ */
+function isSyntheticZaloEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith('@zalo.pumo.invalid');
+}
+
+/** Formats the active login methods label for the security summary card.
+ * @param hasPassword Whether a local password is configured.
+ * @param hasGoogle Whether Google Sign-In is linked.
+ * @param hasZalo Whether Zalo Login is linked.
+ * @returns Human-readable Vietnamese summary.
+ */
+function formatLoginMethods(
+  hasPassword: boolean,
+  hasGoogle: boolean,
+  hasZalo: boolean,
+): string {
+  const methods: string[] = [];
+  if (hasPassword) methods.push('Email/mật khẩu');
+  if (hasGoogle) methods.push('Google');
+  if (hasZalo) methods.push('Zalo');
+  if (methods.length === 0) return 'Chưa thiết lập';
+  if (methods.length === 1) return methods[0]!;
+  if (methods.length === 2) return `${methods[0]} và ${methods[1]}`;
+  return `${methods.slice(0, -1).join(', ')} và ${methods.at(-1)}`;
+}
+
 /** Render an editable account profile with cancel, save-failure preservation and active device management.
  * @param props Current account and identity operations.
  * @returns Profile, security and active-session controls.
@@ -86,6 +122,8 @@ export function AccountPage({
   const [apiSessions, setApiSessions] = useState<ApiActiveSessionDto[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(apiMode);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [zaloEnabled, setZaloEnabled] = useState(!apiMode);
+  const [zaloBusy, setZaloBusy] = useState(false);
   const busy = useRef(false);
 
   const loadSessions = useCallback(
@@ -168,6 +206,107 @@ export function AccountPage({
     },
     [token, clearSession],
   );
+
+  useEffect(
+    /** Checks server Zalo OAuth availability and resumes pending same-tab link callbacks on mobile. @returns Cleanup flag. */ () => {
+      if (!apiMode || account.role !== 'user') return;
+      let cancelled = false;
+      fetchZaloConfig()
+        .then(
+          /** Stores whether Zalo linking is available on the API. @param config Server Zalo config. @returns No value. */ (
+            config,
+          ) => {
+            if (!cancelled) setZaloEnabled(Boolean(config.enabled));
+          },
+        )
+        .catch(
+          /** Keeps Zalo link controls hidden if config fetch fails. @returns No value. */ () => {
+            if (!cancelled) setZaloEnabled(false);
+          },
+        );
+      const pending = consumeSameTabZaloCompletion('link');
+      if (pending?.error) {
+        const messageText = pending.error;
+        void Promise.resolve().then(
+          /** Surfaces pending Zalo link callback error asynchronously. @returns No value. */ () => {
+            if (!cancelled) setError(messageText);
+          },
+        );
+      } else if (pending?.completion) {
+        void dispatch({ type: 'account.linkZalo', ...pending.completion })
+          .then(
+            /** Surfaces link completion status. @param result Dispatch result. @returns No value. */ (
+              result,
+            ) => {
+              if (cancelled) return;
+              if (result.error) setError(result.error);
+              else setMessage(result.message ?? 'Đã liên kết tài khoản Zalo.');
+            },
+          )
+          .catch(
+            /** Surfaces link completion error. @param cause Failure error. @returns No value. */ (
+              cause: unknown,
+            ) => {
+              if (!cancelled) {
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : 'Không thể liên kết tài khoản Zalo.',
+                );
+              }
+            },
+          );
+      }
+      return /** Cancels pending Zalo config updates. @returns No value. */ () => {
+        cancelled = true;
+      };
+    },
+    [account.role, dispatch],
+  );
+
+  /** Launches Zalo OAuth v4 (+ PKCE) in link mode or applies Sandbox linking.
+   * @returns Promise settling when linking finishes or same-tab redirect starts.
+   */
+  async function handleLinkZalo(): Promise<void> {
+    if (busy.current || zaloBusy) return;
+    if (!apiMode) {
+      await run({ type: 'account.linkZalo' });
+      return;
+    }
+    setZaloBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const redirectUri = getZaloRedirectUri();
+      const started = await startZaloOAuth(redirectUri, 'link', token);
+      const completion = await launchZaloOAuthHandshake({
+        mode: 'link',
+        authorizeUrl: started.authorizeUrl,
+        state: started.state,
+        codeVerifier: started.codeVerifier,
+        redirectUri,
+      });
+      if (completion) {
+        await run({ type: 'account.linkZalo', ...completion });
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Không thể liên kết tài khoản Zalo.',
+      );
+    } finally {
+      setZaloBusy(false);
+    }
+  }
+
+  /** Unlinks Zalo from this account when another sign-in method remains available.
+   * @returns Promise settling when unlinking finishes.
+   */
+  async function handleUnlinkZalo(): Promise<void> {
+    if (busy.current || zaloBusy) return;
+    await run({ type: 'account.unlinkZalo' });
+  }
 
   const activeSessions = useMemo<ApiActiveSessionDto[]>(
     /** Projects active sessions across HTTP API mode and local Sandbox mode. @returns Normalized active session list. */ () => {
@@ -442,7 +581,12 @@ export function AccountPage({
             </div>
             <InfoRows
               items={[
-                { label: 'Email', value: account.email },
+                {
+                  label: 'Email',
+                  value: isSyntheticZaloEmail(account.email)
+                    ? 'Chưa gắn email (Zalo)'
+                    : account.email,
+                },
                 ...(!apiMode
                   ? [{ label: 'Điện thoại', value: account.phone || 'Chưa có' }]
                   : []),
@@ -459,13 +603,11 @@ export function AccountPage({
           items={[
             {
               label: 'Phương thức đăng nhập',
-              value: (apiMode ? account.hasPassword : account.password)
-                ? account.google
-                  ? 'Email/mật khẩu và Google'
-                  : 'Email/mật khẩu'
-                : account.google
-                  ? 'Google'
-                  : 'Chưa thiết lập',
+              value: formatLoginMethods(
+                Boolean(apiMode ? account.hasPassword : account.password),
+                Boolean(account.google),
+                Boolean(account.zalo),
+              ),
             },
             {
               label: 'Trạng thái mật khẩu',
@@ -488,6 +630,8 @@ export function AccountPage({
             >
               Đổi mật khẩu
             </button>
+          ) : isSyntheticZaloEmail(account.email) ? (
+            <p>Tài khoản tạo qua Zalo chưa gắn email.</p>
           ) : (
             <>
               <p>Tài khoản Google chưa có mật khẩu.</p>
@@ -496,6 +640,47 @@ export function AccountPage({
               </button>
             </>
           )}
+          {account.role === 'user' &&
+            (account.zalo ? (
+              <button
+                type="button"
+                className="secondary"
+                disabled={
+                  pending ||
+                  zaloBusy ||
+                  (!account.google &&
+                    !(apiMode ? account.hasPassword : account.password))
+                }
+                title={
+                  !account.google &&
+                  !(apiMode ? account.hasPassword : account.password)
+                    ? 'Cần thiết lập mật khẩu hoặc liên kết Google trước khi hủy liên kết Zalo.'
+                    : undefined
+                }
+                onClick={
+                  /** Unlinks Zalo from this account. @returns No value. */ () => {
+                    void handleUnlinkZalo();
+                  }
+                }
+              >
+                Hủy liên kết Zalo
+              </button>
+            ) : (
+              zaloEnabled && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={pending || zaloBusy}
+                  onClick={
+                    /** Starts Zalo linking flow. @returns No value. */ () => {
+                      void handleLinkZalo();
+                    }
+                  }
+                >
+                  {zaloBusy ? 'Đang mở Zalo…' : 'Liên kết Zalo'}
+                </button>
+              )
+            ))}
           <button className="secondary" onClick={onLogout}>
             Đăng xuất
           </button>

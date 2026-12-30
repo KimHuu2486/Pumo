@@ -57,12 +57,18 @@ namespace Pumo.Identity.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ZaloSubject")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
                         .IsUnique();
 
                     b.HasIndex("GoogleSubject")
+                        .IsUnique();
+
+                    b.HasIndex("ZaloSubject")
                         .IsUnique();
 
                     b.ToTable("accounts", "identity");

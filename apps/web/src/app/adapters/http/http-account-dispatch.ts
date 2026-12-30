@@ -21,14 +21,17 @@ import {
 } from '../../platform/session-storage';
 import {
   confirmOtpChallenge,
+  linkZaloAccount,
   loginWithEmail,
   loginWithGoogle,
+  completeZaloLogin,
   logoutSession,
   requestOtpChallenge,
   resolveModerationAlert,
   revokeActiveSession,
   revokeOtherActiveSessions,
   setModerationAccountLock,
+  unlinkZaloAccount,
   updatePassword,
   updateProfileName,
 } from './identity-api';
@@ -76,18 +79,32 @@ export async function dispatchAccountCommand(
   try {
     switch (command.type) {
       case 'account.google':
+      case 'account.zalo':
       case 'account.login': {
         if (command.type === 'account.google' && !command.credential) {
           throw new Error('Thiếu thông tin xác thực Google.');
         }
+        if (
+          command.type === 'account.zalo' &&
+          (!command.code || !command.state || !command.redirectUri)
+        ) {
+          throw new Error('Thiếu thông tin xác thực Zalo.');
+        }
         const login =
           command.type === 'account.google'
             ? await loginWithGoogle(command.credential!)
-            : await loginWithEmail(
-                command.email,
-                command.password,
-                command.portal === 'mod',
-              );
+            : command.type === 'account.zalo'
+              ? await completeZaloLogin(
+                  command.code!,
+                  command.state!,
+                  command.redirectUri!,
+                  command.codeVerifier,
+                )
+              : await loginWithEmail(
+                  command.email,
+                  command.password,
+                  command.portal === 'mod',
+                );
         if (browserSessionEnabled() && !markerExpiry(login.accessToken)) {
           throw new Error('Máy chủ chưa hỗ trợ phiên đăng nhập bảo mật.');
         }
@@ -299,6 +316,49 @@ export async function dispatchAccountCommand(
           },
         };
       }
+      case 'account.linkZalo': {
+        if (!command.code || !command.state || !command.redirectUri) {
+          throw new Error('Thiếu thông tin liên kết Zalo.');
+        }
+        const updated = await linkZaloAccount(
+          current.token,
+          command.code,
+          command.state,
+          command.redirectUri,
+          command.codeVerifier,
+        );
+        const nextState = buildPhase2Envelope(
+          updated,
+          current.ledger,
+          { accounts: [], actions: [], activity: [], alerts: [] },
+          current.token,
+        );
+        return {
+          snapshot: { ...current, account: updated, state: nextState },
+          result: {
+            identities: nextState.identities,
+            account: updated,
+            message: 'Đã liên kết tài khoản Zalo.',
+          },
+        };
+      }
+      case 'account.unlinkZalo': {
+        const updated = await unlinkZaloAccount(current.token);
+        const nextState = buildPhase2Envelope(
+          updated,
+          current.ledger,
+          { accounts: [], actions: [], activity: [], alerts: [] },
+          current.token,
+        );
+        return {
+          snapshot: { ...current, account: updated, state: nextState },
+          result: {
+            identities: nextState.identities,
+            account: updated,
+            message: 'Đã hủy liên kết tài khoản Zalo.',
+          },
+        };
+      }
       case 'account.setStatus': {
         await setModerationAccountLock(
           current.token,
@@ -365,7 +425,8 @@ export async function dispatchAccountCommand(
       failure instanceof ApiError &&
       failure.status === 401 &&
       command.type !== 'account.login' &&
-      command.type !== 'account.google'
+      command.type !== 'account.google' &&
+      command.type !== 'account.zalo'
     ) {
       const sharedToken = await readSharedSessionToken();
       if (sharedToken && current.token && sharedToken !== current.token) {

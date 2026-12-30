@@ -6,6 +6,7 @@ import { errorMessage } from '../../app/workspace-context';
 import type { AccountDispatch } from '../../app/domain/phase2-accounts';
 import { GoogleLoginButton } from './GoogleLoginButton';
 import { GoogleConfirmationDialog } from './GoogleConfirmationDialog';
+import { ZaloLoginButton } from './ZaloLoginButton';
 import { Field } from '../../components/FormField';
 import { PasswordInput } from '../../components/PasswordInput';
 import { BrandLogo } from '../../components/BrandLogo';
@@ -182,6 +183,36 @@ export function Phase2LoginPage({
                 >
                   Tiếp tục với Google
                 </button>
+              )}
+              {portal === 'user' && (
+                <ZaloLoginButton
+                  sandboxMode={!apiMode}
+                  disabled={pending}
+                  onError={setFailure}
+                  onComplete={
+                    /** Submit Zalo OAuth v4 PKCE completion data to the active gateway. @param completion OAuth callback parameters. @returns Completion of Zalo sign-in. */ async (
+                      completion,
+                    ) => {
+                      if (busy.current) return;
+                      busy.current = true;
+                      setPending(true);
+                      setFailure('');
+                      try {
+                        const result = await dispatch({
+                          type: 'account.zalo',
+                          ...completion,
+                        });
+                        if (result.error) setFailure(result.error);
+                        if (result.session) onAuthenticated?.();
+                      } catch (cause) {
+                        setFailure(errorMessage(cause));
+                      } finally {
+                        busy.current = false;
+                        setPending(false);
+                      }
+                    }
+                  }
+                />
               )}
             </div>
             {portal === 'user' ? (

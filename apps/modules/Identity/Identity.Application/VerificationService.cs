@@ -43,6 +43,16 @@ public sealed class VerificationService(
         string? deviceId = null)
     {
         email = NormalizeEmail(email);
+        if (ZaloSyntheticEmail.IsSynthetic(email))
+        {
+            if (reset)
+            {
+                return null;
+            }
+
+            throw new IdentityRuleException("Email không hợp lệ.");
+        }
+
         if (!reset)
         {
             InputRules.Password.ValidateAndThrow(password);
@@ -265,5 +275,6 @@ public sealed class VerificationService(
             account.Locked,
             account.GoogleSubject is not null,
             account.PasswordHash.Length > 0,
-            avatarUpdatedAt);
+            avatarUpdatedAt,
+            account.ZaloSubject is not null);
 }

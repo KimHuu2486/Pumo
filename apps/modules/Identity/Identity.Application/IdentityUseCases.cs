@@ -39,10 +39,27 @@ public interface IGoogleTokenVerifier
     Task<GoogleIdentityPayload?> VerifyAsync(string credential, string clientId, CancellationToken ct = default);
 }
 
+/// <summary>Verified Zalo Social API identity claims resolved by Infrastructure.</summary>
+public sealed record ZaloIdentityPayload(string Subject, string? Name);
+
+/// <summary>Outbound port handling Zalo OAuth v4 (+ PKCE) authorization URLs and code exchanges.</summary>
+public interface IZaloAuthClient
+{
+    /// <summary>Indicates whether Zalo OAuth App ID and Secret are configured.</summary>
+    bool IsConfigured { get; }
+
+    /// <summary>Builds the Zalo OAuth v4 permission URL with PKCE challenge and signed state.</summary>
+    string BuildAuthorizeUrl(string redirectUri, string codeChallenge, string state);
+
+    /// <summary>Exchanges an authorization code and PKCE verifier for the Zalo user profile, returning null when rejected.</summary>
+    Task<ZaloIdentityPayload?> ExchangeCodeAsync(string code, string codeVerifier, CancellationToken ct = default);
+}
+
 /// <summary>Persistence port for Identity aggregates, sessions, OTP challenges and moderation logs.</summary>
 public interface IIdentityStore
 {
     Task<Account?> FindByGoogleSubjectAsync(string subject, CancellationToken ct);
+    Task<Account?> FindByZaloSubjectAsync(string subject, CancellationToken ct);
     Task<Account?> FindAccountByIdAsync(Guid id, CancellationToken ct);
     Task<Account?> FindAccountByEmailAsync(string email, CancellationToken ct);
     Task<string?> FindEmailByIdAsync(Guid id, bool userRoleOnly, CancellationToken ct);

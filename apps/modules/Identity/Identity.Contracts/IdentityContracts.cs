@@ -10,7 +10,8 @@ public sealed record AccountSummary(
     bool Locked,
     bool Google = false,
     bool HasPassword = true,
-    DateTimeOffset? AvatarUpdatedAt = null);
+    DateTimeOffset? AvatarUpdatedAt = null,
+    bool Zalo = false);
 
 /// <summary>Public projection of an active authenticated session.</summary>
 public sealed record SessionSummary(Guid Id, Guid AccountId, string Role, DateTimeOffset ExpiresAt);
