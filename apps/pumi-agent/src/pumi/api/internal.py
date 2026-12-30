@@ -184,9 +184,7 @@ async def dispatch(request: Request, operation: Operation) -> JSONResponse:
         result = {"error": error.code}
     if "result" in result:
         return JSONResponse(result["result"].model_dump(mode="json"))
-    safe_code, status = ERROR_RESPONSES.get(
-        result["error"], ("MODEL_UNAVAILABLE", 502)
-    )
+    safe_code, status = ERROR_RESPONSES.get(result["error"], ("MODEL_UNAVAILABLE", 502))
     return JSONResponse({"code": safe_code}, status)
 
 
