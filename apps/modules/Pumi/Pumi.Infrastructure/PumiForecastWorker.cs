@@ -25,10 +25,13 @@ public sealed class PumiForecastWorker(
             return;
         }
 
-        await ExecutePerOwnerAsync(
+        var failures = await ExecutePerOwnerAsync(
             await notifier.ListOwnersAsync(stoppingToken),
             (sp, owner, ct) => sp.GetRequiredService<PumiForecastNotifier>().ProcessOwnerAsync(owner, ct),
             stoppingToken);
-        _done = today;
+        if (failures == 0)
+        {
+            _done = today;
+        }
     }
 }

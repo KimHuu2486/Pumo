@@ -342,7 +342,9 @@ public sealed class RecurringService(
         if (occurrence.DueOn > today && schedule is { Status: not ScheduleStatus.Active })
         {
             store.RemoveOccurrence(occurrence);
-            if (schedule.Status == ScheduleStatus.Paused && occurrence.DueOn < schedule.NextDueOn)
+            if (schedule.Status == ScheduleStatus.Paused &&
+                occurrence.DueOn < schedule.NextDueOn &&
+                schedule.MatchesDueDate(occurrence.DueOn))
             {
                 schedule.NextDueOn = occurrence.DueOn;
             }

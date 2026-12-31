@@ -99,7 +99,13 @@ internal static class PumiConversationContext
     private static string AnswerOf(PumiInteraction turn)
     {
         var stored = JsonNode.Parse(turn.ResponseJson);
-        return (string?)stored?[PumiAssistantService.NarrationField] ?? (string?)stored?["message"] ?? "Không có câu trả lời.";
+        var narration = (string?)stored?[PumiAssistantService.NarrationField];
+        if (!string.IsNullOrWhiteSpace(narration))
+        {
+            return narration;
+        }
+        var message = (string?)stored?["message"];
+        return !string.IsNullOrWhiteSpace(message) ? message : "Không có câu trả lời.";
     }
 
     private static string Cut(string text, int length) => text.Length <= length ? text : $"{text[..length].TrimEnd()}…";

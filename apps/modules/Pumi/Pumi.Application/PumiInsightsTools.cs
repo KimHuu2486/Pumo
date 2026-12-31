@@ -29,9 +29,11 @@ internal sealed partial class PumiToolbox
         var source = FindSource(values, scope.ActiveSources);
         var purpose = FindPurpose(values, scope.ActivePurposes);
 
-        var sourceBalance = source is not null
-            ? source.ConfirmedBalanceVnd ?? source.BalanceVnd
-            : scope.ActiveSources.Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
+        var now = clock.GetUtcNow();
+        var includedSources = source is not null
+            ? [source]
+            : scope.ActiveSources.Where(w => w.ExcludeBalanceUntil is null || w.ExcludeBalanceUntil <= now).ToArray();
+        var sourceBalance = includedSources.Sum(w => w.ConfirmedBalanceVnd ?? w.BalanceVnd);
         var sourceLabel = source is not null ? $"ví {source.Name}" : "tổng các ví nguồn";
 
         var overview = await planning.GetBudgetOverviewAsync(scope.UserId, ct);
@@ -45,8 +47,9 @@ internal sealed partial class PumiToolbox
             var active = await recurring.ListActiveSchedulesAsync(scope.UserId, ct);
             var seen = pending.Select(x => (x.ScheduleId, x.DueOn)).ToHashSet();
             upcomingRecurring = pending.Where(x => x.IsExpense).Sum(x => x.ExpectedAmountVnd) +
-                active.Where(s => s.IsExpense && s.NextDueOn <= until && !seen.Contains((s.Id, s.NextDueOn)))
-                    .Sum(s => s.ExpectedAmountVnd);
+                ExpandActiveSchedules(active, until, seen)
+                    .Where(x => x.IsExpense)
+                    .Sum(x => x.ExpectedAmountVnd);
         }
 
         var output = new Output(facts);
@@ -62,6 +65,15 @@ internal sealed partial class PumiToolbox
             output.Money("Chi định kỳ sắp đến hạn", upcomingRecurring);
 
         var notes = new List<string>();
+        if (source is { ExcludeBalanceUntil: { } excluded } && excluded > now)
+        {
+            notes.Add($"Ví {source.Name} đang chờ đối soát hoặc chưa được tính vào số dư xác nhận.");
+        }
+        else if (includedSources.Any(w => w.AwaitingReconciliation))
+        {
+            notes.Add("Một số ví nguồn đang chờ đối soát số dư, kết quả có thể thay đổi sau khi đối soát.");
+        }
+
         var verdict = balanceAfter >= 0 ? "Đủ số dư để chi" : "Không đủ số dư để chi";
         if (openPeriod is not null && overview?.Budget is { } budget)
         {
@@ -74,7 +86,7 @@ internal sealed partial class PumiToolbox
             if (purpose is not null)
             {
                 var line = budget.Lines.FirstOrDefault(l => l.PurposeId == purpose.Id);
-                var purposeRemaining = line?.RemainingVnd ?? 0;
+                var purposeRemaining = (line?.AllocatedVnd ?? 0) - (line?.SpentVnd ?? 0);
                 output.Money($"{purpose.Name}, còn lại", purposeRemaining);
                 var afterPurpose = purposeRemaining - amount;
                 if (afterPurpose >= 0)
@@ -87,9 +99,13 @@ internal sealed partial class PumiToolbox
                 {
                     var over = -afterPurpose;
                     output.Money($"{purpose.Name}, vượt ngân sách sau khi mua", over);
-                    verdict = over <= safeUnallocated
+                    var budgetNote = over <= safeUnallocated
                         ? $"Vượt ngân sách {purpose.Name} nhưng còn đủ tiền chưa phân bổ an toàn để bù"
                         : $"Vượt ngân sách {purpose.Name} và thiếu tiền chưa phân bổ an toàn sau lịch định kỳ";
+                    if (balanceAfter >= 0)
+                        verdict = budgetNote;
+                    else
+                        notes.Add(budgetNote + ".");
                 }
             }
             else if (amount > safeUnallocated && balanceAfter >= 0)

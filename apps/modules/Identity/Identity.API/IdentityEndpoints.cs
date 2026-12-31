@@ -274,10 +274,12 @@ public static class IdentityEndpoints
             return Results.Ok(new { enabled = zaloAuth?.IsConfigured == true });
         });
 
-        routes.MapPost("/zalo/start", (
+        routes.MapPost("/zalo/start", async (
             ZaloOAuthStartRequest request,
+            SessionService sessions,
             TimeProvider clock,
-            HttpContext context) =>
+            HttpContext context,
+            CancellationToken ct) =>
         {
             var zaloAuth = context.RequestServices.GetService<IZaloAuthClient>();
             if (zaloAuth is not { IsConfigured: true } || zaloStateService is null)
@@ -300,6 +302,11 @@ public static class IdentityEndpoints
                 }
 
                 ownerId = RequestOwner.GetId(context.User);
+                var sessionId = RequestOwner.GetSessionId(context.User);
+                if (sessionId == Guid.Empty || !await sessions.IsActiveAsync(ownerId, sessionId, AccountRoleNames.User, ct))
+                {
+                    return Results.Unauthorized();
+                }
             }
 
             var redirectUri = zaloStateService.ValidateRedirectUri(request.RedirectUri);
@@ -799,6 +806,7 @@ public static class IdentityEndpoints
         {
             var userId = RequestOwner.GetId(user);
             await accounts.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, ct);
+            BrowserSession.Clear(context);
             if (user.IsInRole(AccountRoleNames.User))
             {
                 await ActivityLog.RecordAsync(context, userId, UserActivityEvents.PasswordChange, "authentication");

@@ -28,7 +28,9 @@ public sealed class FinancialNotificationEventHandler(
 
         var today = BusinessCalendar.Today(clock);
         var requests = new List<NotificationRequest>();
-        await ResolveClosedPeriodNoticesAsync(userId, today, requests, ct);
+        var allPurposes = await ledgerQueries.ListPurposeWalletsAsync(userId, ct);
+        var allPurposeIds = allPurposes.Select(p => p.Id).ToArray();
+        await ResolveClosedPeriodNoticesAsync(userId, today, allPurposeIds, requests, ct);
         var openPeriods = await planning.ListOpenPeriodsAsync(userId, today, ct);
         if (openPeriods.Count == 0)
         {
@@ -43,16 +45,17 @@ public sealed class FinancialNotificationEventHandler(
         var reserved = await goals.ReservedAsync(userId, ct);
         // BUG-13 (#118): a paused purpose has its unspent budget reclaimed, so spent == allocated is expected
         // and must not raise budget threshold alerts.
-        var pausedPurposes = (await ledgerQueries.ListPurposeWalletsAsync(userId, ct))
-            .Where(p => !p.IsActive).Select(p => p.Id).ToHashSet();
+        var pausedPurposes = allPurposes.Where(p => !p.IsActive).Select(p => p.Id).ToHashSet();
         foreach (var period in openPeriods)
         {
             var snapshot = await ledgerQueries.GetPeriodSnapshotAsync(userId, period.StartOn, period.EndOnExclusive, ct);
             var budget = await planning.SummarizeAsync(period, snapshot.ConfirmedBalanceVnd, reserved, snapshot.PurposeSpending, ct);
             await AddAllocationShortfallStateAsync(userId, period, budget, pausedPurposes, requests, ct);
 
+            var seenPurposeIds = new HashSet<Guid>();
             foreach (var item in budget.Lines)
             {
+                seenPurposeIds.Add(item.PurposeId);
                 var name = snapshot.PurposeNames.GetValueOrDefault(item.PurposeId, "Ví mục đích");
                 var paused = pausedPurposes.Contains(item.PurposeId);
                 var near = !paused && item.AllocatedVnd > 0 &&
@@ -79,6 +82,13 @@ public sealed class FinancialNotificationEventHandler(
                     "purpose",
                     item.PurposeId,
                     exceeded));
+            }
+
+            foreach (var purposeId in allPurposeIds)
+            {
+                if (seenPurposeIds.Contains(purposeId)) continue;
+                requests.Add(Resolved(userId, NotificationKinds.BudgetNear, $"budget:{period.Id}:{purposeId}:near", "purpose", purposeId));
+                requests.Add(Resolved(userId, NotificationKinds.BudgetExceeded, $"budget:{period.Id}:{purposeId}:exceeded", "purpose", purposeId));
             }
 
             requests.Add(new NotificationRequest(
@@ -135,7 +145,7 @@ public sealed class FinancialNotificationEventHandler(
                 var remainingNeed = Int128.Max(0, (Int128)goal.TargetVnd - goal.SpentVnd - goal.SavedVnd);
                 var netDeposits = await goals.NetSavingsAfterGrantAsync(userId, period, grant, ct);
                 var missing = (Int128)grant.PlannedVnd - grant.GrantedVnd - (Int128)netDeposits;
-                remainingMissing += Int128.Max(0, Int128.Min(missing, remainingNeed));
+                remainingMissing += Int128.Max(0, Int128.Min(Int128.Min(missing, (Int128)grant.PlannedVnd), remainingNeed));
             }
         }
 
@@ -154,12 +164,15 @@ public sealed class FinancialNotificationEventHandler(
     private async Task ResolveClosedPeriodNoticesAsync(
         Guid userId,
         DateOnly today,
+        IReadOnlyCollection<Guid> allPurposeIds,
         List<NotificationRequest> requests,
         CancellationToken ct)
     {
-        // Only recently closed periods can still hold active notices; older ones were resolved by earlier events.
         var closed = (await planning.ListPeriodsAsync(userId, ct))
-            .Where(p => p.EndOnExclusive <= today && p.EndOnExclusive > today.AddDays(-62)).ToArray();
+            .Where(p => p.EndOnExclusive <= today)
+            .OrderByDescending(p => p.EndOnExclusive)
+            .Take(24)
+            .ToArray();
         if (closed.Length == 0) return;
         var purposes = (await planning.ListAllocationPurposeIdsByPeriodsAsync(closed.Select(p => p.Id).ToArray(), ct))
             .ToLookup(x => x.PeriodId, x => x.PurposeId);
@@ -167,8 +180,7 @@ public sealed class FinancialNotificationEventHandler(
         {
             requests.Add(Resolved(userId, NotificationKinds.FundsShortfall, $"funds:{period.Id}", "budget-period", period.Id));
             requests.Add(Resolved(userId, NotificationKinds.AllocationShortfall, $"allocation:{period.Id}", "budget-period", period.Id));
-            var purposeIds = purposes[period.Id];
-            foreach (var purposeId in purposeIds)
+            foreach (var purposeId in purposes[period.Id].Union(allPurposeIds))
             {
                 requests.Add(Resolved(userId, NotificationKinds.BudgetNear, $"budget:{period.Id}:{purposeId}:near", "purpose", purposeId));
                 requests.Add(Resolved(userId, NotificationKinds.BudgetExceeded, $"budget:{period.Id}:{purposeId}:exceeded", "purpose", purposeId));

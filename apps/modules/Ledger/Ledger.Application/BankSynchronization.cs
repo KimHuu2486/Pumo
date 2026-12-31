@@ -215,7 +215,8 @@ public sealed class BankSynchronization(
             existingWalletId,
             name,
             expectedManualBalanceVnd,
-            initialBalanceVnd);
+            initialBalanceVnd,
+            requireBankConnection: true);
     }
 
     /// <summary>Explicitly heals a missing SePay webhook registration and runs best-effort backfill on linked wallets.</summary>
@@ -273,9 +274,18 @@ public sealed class BankSynchronization(
         await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            var linked = await store.ListActiveLinkedWalletsAsync(userId, SePayConnectionService.Provider, token);
-            var target = linked.FirstOrDefault(w => string.Equals(w.ProviderAccountId, subAccount, StringComparison.OrdinalIgnoreCase))
-                ?? linked.FirstOrDefault(w => string.Equals(w.ProviderAccountId, movement.AccountId, StringComparison.OrdinalIgnoreCase));
+            var nonDeletedLinked = await store.ListNonDeletedLinkedWalletsAsync(userId, SePayConnectionService.Provider, token);
+            SourceWallet? target = null;
+            if (!string.IsNullOrWhiteSpace(subAccount))
+            {
+                target = nonDeletedLinked.FirstOrDefault(w => string.Equals(w.ProviderAccountId, subAccount, StringComparison.OrdinalIgnoreCase));
+                if (target is { ArchivedAt: not null })
+                {
+                    return;
+                }
+            }
+            target ??= nonDeletedLinked.FirstOrDefault(w =>
+                w.ArchivedAt is null && string.Equals(w.ProviderAccountId, movement.AccountId, StringComparison.OrdinalIgnoreCase));
             if (target is null || movement.OccurredAt.ToUniversalTime() < target.LinkedAt ||
                 await store.OwnerProviderMovementExistsAsync(userId, SePayConnectionService.Provider, movement.Id, token))
                 return;
@@ -304,11 +314,16 @@ public sealed class BankSynchronization(
         Guid? existingWalletId = null,
         string? displayName = null,
         long? expectedBalance = null,
-        long? initialBalanceVnd = null) =>
+        long? initialBalanceVnd = null,
+        bool requireBankConnection = false) =>
         unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
             await unitOfWork.AcquireKeyLockAsync($"{provider}:{account.Id}", AdvisoryLockNamespaces.ProviderAccount, token);
+            if (requireBankConnection && await store.FindBankConnectionAsync(userId, provider, token) is null)
+            {
+                throw new LedgerRuleException("Bạn chưa kết nối tài khoản SePay. Hãy bấm Kết nối SePay trước.");
+            }
 
             SourceWallet? existing = null;
             if (existingWalletId is Guid id)
@@ -394,8 +409,13 @@ public sealed class BankSynchronization(
                 throw new LedgerRuleException("Liên kết đã thay đổi. Hãy tải lại ví.");
             }
 
+            if (confirmedBalanceVnd.HasValue && wallet.DeltaBaselineAt is { } existingBaseline && started < existingBaseline)
+            {
+                throw new LedgerRuleException("Số dư đã được xác nhận mới hơn. Hãy tải lại ví.");
+            }
+
             var linkedSePayAccountIds = provider == SePayConnectionService.Provider
-                ? (await store.ListActiveLinkedWalletsAsync(owner, provider, token))
+                ? (await store.ListNonDeletedLinkedWalletsAsync(owner, provider, token))
                     .Select(w => w.ProviderAccountId!)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);

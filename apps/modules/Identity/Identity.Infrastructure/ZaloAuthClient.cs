@@ -62,6 +62,10 @@ public sealed class ZaloHttpAuthClient(
         {
             throw new ExternalAuthUnavailableException(error);
         }
+        catch (JsonException error)
+        {
+            throw new ExternalAuthUnavailableException(error);
+        }
         catch (OperationCanceledException error) when (!ct.IsCancellationRequested)
         {
             throw new ExternalAuthUnavailableException(error);

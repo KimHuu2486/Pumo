@@ -239,6 +239,9 @@ public static class ZaloSyntheticEmail
         return $"zalo-{hash[..16]}{DomainSuffix}";
     }
 
+    /// <summary>Computes a unique non-routable email placeholder scoped to the local account id, stable across unlink and relogin.</summary>
+    public static string ForAccount(Guid accountId) => $"zalo-{accountId:N}{DomainSuffix}";
+
     /// <summary>Returns true when an email address is a synthetic placeholder created for a Zalo-only account.</summary>
     public static bool IsSynthetic(string? email) =>
         !string.IsNullOrWhiteSpace(email) &&
@@ -257,6 +260,9 @@ public static class TelegramSyntheticEmail
             SHA256.HashData(Encoding.UTF8.GetBytes($"pumo.telegram.email.v1:{subject}")));
         return $"tg-{hash[..16]}{DomainSuffix}";
     }
+
+    /// <summary>Computes a unique non-routable email placeholder scoped to the local account id, stable across unlink and relogin.</summary>
+    public static string ForAccount(Guid accountId) => $"tg-{accountId:N}{DomainSuffix}";
 
     /// <summary>Returns true when an email address is a synthetic placeholder created for a Telegram-only account.</summary>
     public static bool IsSynthetic(string? email) =>

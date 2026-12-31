@@ -44,7 +44,8 @@ public static partial class TelegramGroupExpenseParser
         string? botUsername,
         string payerDisplayName,
         out ParsedGroupSplit? parsed,
-        out string? error)
+        out string? error,
+        string? payerUsername = null)
     {
         parsed = null;
         error = null;
@@ -98,11 +99,12 @@ public static partial class TelegramGroupExpenseParser
         var descriptionSource = combinedWithoutAmount;
 
         // 1. Prefer @mentions (excluding payer self-mention, case-insensitive dedup).
+        var payerClean = payerDisplayName.Trim().TrimStart('@');
+        var payerUserClean = payerUsername?.Trim().TrimStart('@');
         var mentionMatches = MentionPattern().Matches(combinedWithoutAmount);
         if (mentionMatches.Count > 0)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var payerClean = payerDisplayName.Trim().TrimStart('@');
             var named = new List<ParsedGroupDebtor>();
             foreach (Match m in mentionMatches)
             {
@@ -110,6 +112,7 @@ public static partial class TelegramGroupExpenseParser
                 if (handle.Length == 0) continue;
                 if (!string.IsNullOrWhiteSpace(cleanBot) && string.Equals(handle, cleanBot, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!string.IsNullOrWhiteSpace(payerClean) && string.Equals(handle, payerClean, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrWhiteSpace(payerUserClean) && string.Equals(handle, payerUserClean, StringComparison.OrdinalIgnoreCase)) continue;
                 if (seen.Add(handle))
                 {
                     named.Add(new ParsedGroupDebtor($"@{handle.ToLowerInvariant()}", $"@{handle}", true));
@@ -167,6 +170,9 @@ public static partial class TelegramGroupExpenseParser
                 foreach (var p in parts)
                 {
                     var key = p.ToLowerInvariant();
+                    var cleanPart = p.TrimStart('@');
+                    if (!string.IsNullOrWhiteSpace(payerClean) && string.Equals(cleanPart, payerClean, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.IsNullOrWhiteSpace(payerUserClean) && string.Equals(cleanPart, payerUserClean, StringComparison.OrdinalIgnoreCase)) continue;
                     if (seen.Add(key))
                     {
                         named.Add(new ParsedGroupDebtor($"name:{key}", p, true));
@@ -250,14 +256,18 @@ public static partial class TelegramGroupExpenseParser
             }
         }
 
-        // 2. Unit amounts: "680k", "1.2tr", "1,5 triệu", "680 nghìn", "680 ngàn"
+        // 2. Unit amounts: "680k", "1.200k", "1.2tr", "1,5 triệu", "680 nghìn", "680 ngàn"
         var unit = UnitAmountPattern().Match(text);
         if (unit.Success)
         {
-            var numText = unit.Groups["num"].Value.Replace(',', '.');
+            var rawNum = unit.Groups["num"].Value;
+            var unitRaw = unit.Groups["unit"].Value.ToLowerInvariant();
+            var isThousandUnit = unitRaw is "k" or "nghìn" or "nghin" or "ngàn" or "ngan";
+            var numText = isThousandUnit && GroupedThousandsPattern().IsMatch(rawNum)
+                ? rawNum.Replace(".", "", StringComparison.Ordinal).Replace(",", "", StringComparison.Ordinal)
+                : rawNum.Replace(',', '.');
             if (decimal.TryParse(numText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
             {
-                var unitRaw = unit.Groups["unit"].Value.ToLowerInvariant();
                 var factor = unitRaw is "tr" or "triệu" or "trieu" or "m" ? 1_000_000m : 1_000m;
                 if (value > MaxAmountVnd / factor)
                 {
@@ -302,19 +312,22 @@ public static partial class TelegramGroupExpenseParser
     [GeneratedRegex(@"@(?<user>[\p{L}\p{N}_]{2,64})", RegexOptions.CultureInvariant, 250)]
     private static partial Regex MentionPattern();
 
-    [GeneratedRegex(@"(?:(?<!\d)(?<n>\d{1,2})\s*(?:người|nguoi|ng|mem|bạn|ban|slot)\b|(?:chia\s*(?:đều|deu)?)\s*(?<n>\d{1,2})\b|/\s*(?<n>\d{1,2})\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"(?:(?<!\d)(?<n>\d{1,2})\s*(?:người|nguoi|ng|mem|bạn|ban|slot)\b|(?:chia\s*(?:đều|deu)?)\s*(?<n>\d{1,2})\b|(?<=^|\s)/\s*(?<n>\d{1,2})\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex ExplicitCountPattern();
 
     [GeneratedRegex(@"(?:^|\s)(?<n>\d{1,2})\s*$", RegexOptions.CultureInvariant, 250)]
     private static partial Regex TrailingCountPattern();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?<major>\d{1,3})\s*(?:tr|triệu|trieu)(?<minor>\d{1,3})(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"(?<![\d/\-\p{L}])(?<major>\d{1,3})\s*(?:tr|triệu|trieu)(?<minor>\d{1,3})(?!(?:[.,]\d)|[\d/\-\p{L}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex CompoundMillionPattern();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?<num>\d+(?:[.,]\d{1,2})?)\s*(?<unit>triệu|trieu|nghìn|nghin|ngàn|ngan|tr|k|m)(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex GroupedThousandsPattern();
+
+    [GeneratedRegex(@"(?<![\d/\-\p{L}])(?<num>\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(?<unit>triệu|trieu|nghìn|nghin|ngàn|ngan|tr|k|m)(?!(?:[.,]\d)|[\d/\-\p{L}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex UnitAmountPattern();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?<num>\d{1,3}(?:[.,]\d{3})+|\d{4,10})(?:\s*(?:đ|d|vnd|vnđ))?(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"(?<![\d/\-\p{L}])(?<num>\d{1,3}(?:[.,]\d{3})+|\d{4,10})(?:\s*(?:đ|d|vnd|vnđ))?(?!(?:[.,]\d)|[\d/\-\p{L}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex PlainAmountPattern();
 
     [GeneratedRegex(@"\b(?:chia\s*đều|chia\s*deu|tôi\s*trả\s*trước|toi\s*tra\s*truoc|mình\s*trả\s*trước|minh\s*tra\s*truoc|em\s*trả\s*trước|anh\s*trả\s*trước|trả\s*trước|tra\s*truoc|tôi\s*trả|mình\s*trả|split|chia)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
@@ -333,7 +346,7 @@ public sealed class TelegramGroupExpenseService(
 {
     public const string CallbackPrefix = "grp:";
     private const int MaxOpenExpensesListed = 30;
-    private const int MaxInlineShareButtons = 6;
+    private const int MaxInlineShareButtons = 30;
 
     internal const string GroupHelpText =
         "👥 Chi tiêu nhóm với Pumi:\n" +
@@ -417,8 +430,13 @@ public sealed class TelegramGroupExpenseService(
             return new BotReply("Chưa xác định được người tạo khoản chi.");
         }
 
-        var payerName = ClampName(string.IsNullOrWhiteSpace(incoming.SenderName) ? "Bạn" : incoming.SenderName.Trim());
-        if (!TelegramGroupExpenseParser.TryParseSplit(incoming.Text ?? "", cleanBot, payerName, out var parsed, out var error) ||
+        var rawPayerName = string.IsNullOrWhiteSpace(incoming.SenderName) ? "Bạn" : incoming.SenderName.Trim();
+        var cleanUsername = incoming.SenderUsername?.Trim().TrimStart('@');
+        var payerName = ClampName(
+            !string.IsNullOrWhiteSpace(cleanUsername) && !rawPayerName.StartsWith('@') && !rawPayerName.Contains($"(@{cleanUsername})", StringComparison.OrdinalIgnoreCase)
+                ? $"{rawPayerName} (@{cleanUsername})"
+                : rawPayerName);
+        if (!TelegramGroupExpenseParser.TryParseSplit(incoming.Text ?? "", cleanBot, rawPayerName, out var parsed, out var error, cleanUsername) ||
             parsed is null)
         {
             return new BotReply(error ?? GroupHelpText);
@@ -758,6 +776,11 @@ public sealed class TelegramGroupExpenseService(
         if (trimmed.StartsWith('@') && trimmed.Length >= 2)
         {
             return trimmed.ToLowerInvariant();
+        }
+        var handleStart = trimmed.LastIndexOf("(@", StringComparison.Ordinal);
+        if (handleStart >= 0 && trimmed.EndsWith(')') && handleStart + 3 < trimmed.Length)
+        {
+            return trimmed[(handleStart + 1)..^1].ToLowerInvariant();
         }
         return !string.IsNullOrWhiteSpace(trimmed)
             ? $"name:{trimmed.ToLowerInvariant()}"

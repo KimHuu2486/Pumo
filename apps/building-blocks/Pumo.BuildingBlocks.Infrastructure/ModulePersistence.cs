@@ -132,12 +132,14 @@ public static class ModulePersistence
     private static bool IsKeyValueTransactionPooler(string raw, out string normalized)
     {
         var hasPgBouncerHint = false;
+        var strippedPgBouncer = false;
         var filteredParts = new List<string>();
         foreach (var segment in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             var eq = segment.IndexOf('=');
             if (eq > 0 && segment[..eq].Trim().Equals("pgbouncer", StringComparison.OrdinalIgnoreCase))
             {
+                strippedPgBouncer = true;
                 var val = segment[(eq + 1)..].Trim();
                 if (val.Equals("true", StringComparison.OrdinalIgnoreCase) || val == "1")
                 {
@@ -150,7 +152,7 @@ public static class ModulePersistence
             filteredParts.Add(segment);
         }
 
-        var candidate = hasPgBouncerHint ? string.Join(';', filteredParts) : raw;
+        var candidate = strippedPgBouncer ? string.Join(';', filteredParts) : raw;
         try
         {
             var builder = new NpgsqlConnectionStringBuilder(candidate);

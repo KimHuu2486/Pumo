@@ -45,11 +45,48 @@ internal sealed record PumiNarrowQuery(string Metric, string GroupBy, bool Expen
             {
                 "count" => g.Sum(d => (long)d.EntryCount),
                 "largest" => g.Max(d => d.LargestVnd),
-                "average_per_day" => g.Sum(d => d.TotalVnd) / (to.DayNumber - from.DayNumber + 1),
+                "average_per_day" => g.Sum(d => d.TotalVnd) / Math.Max(1, BucketDays(g.Key.Order, from, to)),
                 _ => g.Sum(d => d.TotalVnd)
             }));
         var ordered = Lowest ? rows.OrderBy(r => r.Value) : rows.OrderByDescending(r => r.Value);
         return [.. ordered.ThenBy(r => r.Order).ThenBy(r => r.Name, StringComparer.Ordinal).Select(r => new Row(r.Name, r.Value))];
+    }
+
+    private int BucketDays(int order, DateOnly from, DateOnly to)
+    {
+        var totalDays = to.DayNumber - from.DayNumber + 1;
+        switch (GroupBy)
+        {
+            case "day":
+                return 1;
+            case "week":
+            {
+                var monday = DateOnly.FromDayNumber(order);
+                var sunday = monday.AddDays(6);
+                var start = monday < from ? from : monday;
+                var end = sunday > to ? to : sunday;
+                return Math.Max(1, end.DayNumber - start.DayNumber + 1);
+            }
+            case "month":
+            {
+                var year = (order - 1) / 12;
+                var month = ((order - 1) % 12) + 1;
+                var start = new DateOnly(year, month, 1);
+                var end = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+                if (start < from) start = from;
+                if (end > to) end = to;
+                return Math.Max(1, end.DayNumber - start.DayNumber + 1);
+            }
+            case "weekday":
+            {
+                var fromDow = ((int)from.DayOfWeek + 6) % 7;
+                var firstOffset = (order - fromDow + 7) % 7;
+                if (firstOffset >= totalDays) return 1;
+                return 1 + ((totalDays - 1 - firstOffset) / 7);
+            }
+            default:
+                return totalDays;
+        }
     }
 
     /// <summary>Every date group of the range in calendar order, including those without entries.</summary>

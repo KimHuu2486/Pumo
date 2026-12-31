@@ -255,8 +255,9 @@ public static class RecurringModule
 
 internal sealed class RecurringPurposeWalletUsageChecker(RecurringDbContext db) : IPurposeWalletUsageChecker
 {
-    public Task<bool> HasReferencesAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
-        db.Schedules.AnyAsync(s => s.UserId == userId && s.SuggestedPurposeId == purposeId, ct);
+    public async Task<bool> HasReferencesAsync(Guid userId, Guid purposeId, CancellationToken ct = default) =>
+        await db.Schedules.AnyAsync(s => s.UserId == userId && s.SuggestedPurposeId == purposeId, ct) ||
+        await db.Occurrences.AnyAsync(o => o.UserId == userId && o.SuggestedPurposeId == purposeId, ct);
 }
 
 internal sealed class ClearArchivedScheduleSource(IRecurringStore store) : IIntegrationEventHandler<SourceWalletArchivedEvent>

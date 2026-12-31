@@ -241,7 +241,7 @@ public sealed class SePayConnectionService(
             saved = true;
         }, ct: ct);
 
-        if (rotating && disconnected && !string.IsNullOrWhiteSpace(remoteWebhookId))
+        if (disconnected && !string.IsNullOrWhiteSpace(remoteWebhookId))
             await TryDeleteWebhookAsync(accessToken, remoteWebhookId, ct);
         if (reassertSecret is not null)
         {
@@ -575,20 +575,25 @@ public sealed class SePayConnectionService(
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.BankConnection, token);
             var current = await store.FindBankConnectionAsync(userId, Provider, token);
-            if (current is not null)
+            if (current is null)
             {
-                if (current.AccessTokenExpiresAt > refreshed.ExpiresAt)
-                {
-                    winnerAccessToken = UnprotectToken(current.ProtectedAccessToken);
-                    return;
-                }
-
-                current.ProtectedAccessToken = protectedAccess;
-                current.ProtectedRefreshToken = protectedRefresh;
-                current.AccessTokenExpiresAt = refreshed.ExpiresAt;
-                current.UpdatedAt = clock.GetUtcNow();
-                await store.SaveChangesAsync(token);
+                throw new LedgerRuleException("Bạn chưa kết nối tài khoản SePay. Hãy bấm Kết nối SePay trước.");
             }
+
+            if (current.Id != connection.Id ||
+                !string.Equals(current.ProtectedAccessToken, connection.ProtectedAccessToken, StringComparison.Ordinal) ||
+                !string.Equals(current.ProtectedRefreshToken, connection.ProtectedRefreshToken, StringComparison.Ordinal) ||
+                current.AccessTokenExpiresAt != connection.AccessTokenExpiresAt)
+            {
+                winnerAccessToken = UnprotectToken(current.ProtectedAccessToken);
+                return;
+            }
+
+            current.ProtectedAccessToken = protectedAccess;
+            current.ProtectedRefreshToken = protectedRefresh;
+            current.AccessTokenExpiresAt = refreshed.ExpiresAt;
+            current.UpdatedAt = clock.GetUtcNow();
+            await store.SaveChangesAsync(token);
         }, ct: ct);
 
         return winnerAccessToken ?? refreshed.AccessToken;

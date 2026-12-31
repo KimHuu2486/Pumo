@@ -104,17 +104,25 @@ internal sealed partial class PumiToolbox
             new PumiAssistantResponse("answer", string.Join("\n", lines), 0, Visual: PumiVisuals.Goals(goals))));
     }
 
-    private static string BuildShortForecast(PumiAnswerPayload payload)
+    private static string? BuildShortForecast(PumiAnswerPayload payload)
     {
         var lines = payload.Wallets.Where(w => !w.IsUnknown).Take(MaxRows).Select(w =>
         {
             var remaining = (w.AllocatedVnd ?? 0) - (w.SpentVnd ?? 0);
             return $"{w.Name} {(remaining < 0 ? "đã vượt" : "còn")} {PumiMessageFormatter.FormatVnd(Math.Abs(remaining))}";
-        });
+        }).ToArray();
         var warnings = PumiMessageFormatter.BuildInsights(payload.Forecasts ?? [], includeSafeDaily: false)
             .Where(i => i.Status is "overspend" or "runway-low")
-            .Select(i => i.Message);
-        return string.Join("\n\n", warnings.Prepend(string.Join("\n", lines)));
+            .Select(i => i.Message)
+            .ToArray();
+        if (lines.Length == 0 && warnings.Length == 0)
+        {
+            return null;
+        }
+
+        return lines.Length == 0
+            ? string.Join("\n\n", warnings)
+            : string.Join("\n\n", warnings.Prepend(string.Join("\n", lines)));
     }
 
     private static void AddForecast(Output output, PumiWalletBalanceFact item, long remaining, PumiAnswerPayload payload)
@@ -228,9 +236,16 @@ internal sealed partial class PumiToolbox
                 output.Money($"{line.Name}, đang được cấp", line.CurrentVnd);
             }
 
-            if (amounts.TryGetValue(line.Id, out var wanted) && wanted != line.ProposedVnd)
+            var perDayUnit = Choice(values, "amount_unit", PlanUnits) == "day";
+            if (amounts.TryGetValue(line.Id, out var wanted))
             {
-                output.Note($"{line.Name}: đã chi hơn mức người dùng nêu nên giữ bằng số đã chi.");
+                var expected = perDayUnit
+                    ? long.CreateSaturating((Int128)wanted * plan.Days + (plan.Current ? line.SpentVnd : 0))
+                    : wanted;
+                if (plan.Current && line.ProposedVnd > expected)
+                {
+                    output.Note($"{line.Name}: đã chi hơn mức người dùng nêu nên giữ bằng số đã chi.");
+                }
             }
         }
 
@@ -288,9 +303,7 @@ internal sealed partial class PumiToolbox
         var seen = pending.Select(p => (p.ScheduleId, p.DueOn)).ToHashSet();
         var items = pending
             .Select(p => (p.Name, p.DueOn, p.ExpectedAmountVnd, p.IsExpense))
-            .Concat(active
-                .Where(s => s.NextDueOn <= until && !seen.Contains((s.Id, s.NextDueOn)))
-                .Select(s => (s.Name, DueOn: s.NextDueOn, s.ExpectedAmountVnd, s.IsExpense)))
+            .Concat(ExpandActiveSchedules(active, until, seen))
             .OrderBy(i => i.DueOn)
             .ThenBy(i => i.Name, StringComparer.Ordinal)
             .ToArray();
@@ -335,5 +348,36 @@ internal sealed partial class PumiToolbox
             ? $"Có {items.Length} khoản định kỳ (tổng chi dự kiến {PumiMessageFormatter.FormatVnd(expenseTotal)}):"
             : $"Có {items.Length} khoản định kỳ:";
         return output.Done(items.Length, (PumiInteractionKind.CashflowQuery, new PumiAssistantResponse("answer", $"{summary}\n{string.Join('\n', lines)}", 0)));
+    }
+
+    internal static IEnumerable<(string Name, DateOnly DueOn, long ExpectedAmountVnd, bool IsExpense)> ExpandActiveSchedules(
+        IEnumerable<ScheduleSummary> schedules,
+        DateOnly until,
+        HashSet<(Guid ScheduleId, DateOnly DueOn)> seen)
+    {
+        foreach (var s in schedules)
+        {
+            if (s.Interval <= 0 || s.NextDueOn > until) continue;
+            var first = s.FirstDueOn;
+            var current = s.NextDueOn;
+            var guard = 0;
+            while (current <= until && guard++ < 120)
+            {
+                if (!seen.Contains((s.Id, current)))
+                {
+                    yield return (s.Name, current, s.ExpectedAmountVnd, s.IsExpense);
+                }
+
+                var next = s.Frequency switch
+                {
+                    "daily" => current.AddDays(s.Interval),
+                    "weekly" => current.AddDays(7 * s.Interval),
+                    "monthly" => first.AddMonths((current.Year - first.Year) * 12 + current.Month - first.Month + s.Interval),
+                    _ => first.AddYears(current.Year - first.Year + s.Interval)
+                };
+                if (next <= current) break;
+                current = next;
+            }
+        }
     }
 }

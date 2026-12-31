@@ -377,12 +377,19 @@ internal sealed partial class PumiToolbox(
 
     private static string Percent(decimal value) => string.Create(CultureInfo.InvariantCulture, $"{value:0.0}%");
 
-    // Digits only, so a wrong unit or a word such as "triệu" is refused instead of guessed.
-    private static long Amount(string text, string name) =>
-        long.TryParse(text.Replace(".", "", StringComparison.Ordinal).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var amount) &&
-        amount <= MaxAmountVnd
+    // Digits only (or valid vi-VN dot-grouped thousands), so decimals like "100000.0" are refused instead of scaled.
+    private static long Amount(string text, string name)
+    {
+        var trimmed = text.Trim();
+        var digits = System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\d{1,3}(?:\.\d{3})+$")
+            ? trimmed.Replace(".", "", StringComparison.Ordinal)
+            : trimmed;
+        return digits.All(char.IsAsciiDigit) &&
+               long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var amount) &&
+               amount <= MaxAmountVnd
             ? amount
             : throw new ToolArgumentException($"Số tiền trong {name} chỉ được gồm chữ số, đơn vị đồng.");
+    }
 
     private static long PositiveAmount(string text, string name)
     {

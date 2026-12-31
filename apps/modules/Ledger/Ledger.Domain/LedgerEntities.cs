@@ -151,8 +151,14 @@ public sealed class SourceWallet
             throw new LedgerRuleException("Số dư xác nhận không hợp lệ.");
         }
 
-        SetProviderBalance(confirmedBalanceVnd, confirmedAt);
-        DeltaBaselineAt = confirmedAt.ToUniversalTime();
+        var normalizedConfirmedAt = confirmedAt.ToUniversalTime();
+        if (DeltaBaselineAt is { } existing && normalizedConfirmedAt < existing)
+        {
+            throw new LedgerRuleException("Số dư đã được xác nhận mới hơn. Hãy tải lại ví.");
+        }
+
+        SetProviderBalance(confirmedBalanceVnd, normalizedConfirmedAt);
+        DeltaBaselineAt = normalizedConfirmedAt;
         AwaitingReconciliation = false;
         ClearReconciliationHold();
         ExcludeBalanceUntil = null;

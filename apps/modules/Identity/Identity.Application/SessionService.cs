@@ -167,10 +167,11 @@ public sealed class SessionService(
             var account = await store.FindByZaloSubjectAsync(subject, token);
             if (account is null)
             {
+                var accountId = Guid.NewGuid();
                 account = new Account
                 {
-                    Id = Guid.NewGuid(),
-                    Email = ZaloSyntheticEmail.ForSubject(subject),
+                    Id = accountId,
+                    Email = ZaloSyntheticEmail.ForAccount(accountId),
                     Name = InputRules.Name.Validate(displayName).IsValid ? displayName!.Trim() : "Người dùng Zalo",
                     ZaloSubject = subject
                 };
@@ -203,10 +204,11 @@ public sealed class SessionService(
             var account = await store.FindByTelegramSubjectAsync(subject, token);
             if (account is null)
             {
+                var accountId = Guid.NewGuid();
                 account = new Account
                 {
-                    Id = Guid.NewGuid(),
-                    Email = TelegramSyntheticEmail.ForSubject(subject),
+                    Id = accountId,
+                    Email = TelegramSyntheticEmail.ForAccount(accountId),
                     Name = InputRules.Name.Validate(displayName).IsValid ? displayName!.Trim() : "Người dùng Telegram",
                     TelegramSubject = subject
                 };

@@ -54,7 +54,7 @@ public static class SePayJsonParsing
     /// <summary>Reads a trimmed string property from a JSON object.</summary>
     public static string? ReadString(JsonElement obj, string propertyName) =>
         obj.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString()?.Trim()
+            ? prop.GetString()?.Replace("\0", string.Empty, StringComparison.Ordinal).Trim()
             : null;
 
     /// <summary>Reads a string or numeric identifier property from a JSON object.</summary>

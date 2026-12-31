@@ -188,6 +188,33 @@ public sealed class Schedule
         }
     }
 
+    /// <summary>Checks whether <paramref name="date"/> lies on this schedule's current recurrence grid starting at <see cref="FirstDueOn"/>.</summary>
+    public bool MatchesDueDate(DateOnly date)
+    {
+        if (date < FirstDueOn || Interval <= 0)
+        {
+            return false;
+        }
+
+        switch (Frequency)
+        {
+            case "daily":
+                return (date.DayNumber - FirstDueOn.DayNumber) % Interval == 0;
+            case "weekly":
+                return (date.DayNumber - FirstDueOn.DayNumber) % (7 * Interval) == 0;
+            case "monthly":
+            {
+                var elapsedMonths = (date.Year - FirstDueOn.Year) * 12 + date.Month - FirstDueOn.Month;
+                return elapsedMonths >= 0 && elapsedMonths % Interval == 0 && FirstDueOn.AddMonths(elapsedMonths) == date;
+            }
+            default:
+            {
+                var elapsedYears = date.Year - FirstDueOn.Year;
+                return elapsedYears >= 0 && elapsedYears % Interval == 0 && FirstDueOn.AddYears(elapsedYears) == date;
+            }
+        }
+    }
+
     /// <summary>Checks whether a candidate due date falls in the same recurrence cycle as an already retained occurrence date.</summary>
     public bool IsInSameCycle(DateOnly existingDate, DateOnly candidateDate) => Frequency switch
     {

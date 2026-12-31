@@ -25,7 +25,8 @@ public sealed record TelegramBotIncomingUpdate(
     string? SenderName,
     string? Text,
     string? CallbackQueryId = null,
-    string? CallbackData = null);
+    string? CallbackData = null,
+    string? SenderUsername = null);
 
 /// <summary>Outbound client and webhook signature verifier for the Telegram Bot API.</summary>
 public interface ITelegramBotClient
@@ -254,19 +255,28 @@ public sealed partial class PumiTelegramBotService(
         var action = match.Groups["action"].Value.ToLowerInvariant();
         if (action == "cancel")
         {
-            var reply = await HandleCancelDraftAsync(link, draftId, ct);
-            return new BotReply(reply, Toast: "Đã hủy bản nháp.");
+            var (reply, cancelToast) = await HandleCancelDraftWithToastAsync(link, draftId, ct);
+            return new BotReply(reply, Toast: cancelToast);
         }
 
         int? walletIndex = null;
-        if (match.Groups["idx"].Success &&
-            int.TryParse(match.Groups["idx"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
-            parsed is >= 1 and <= 20)
+        string? walletPrefix = null;
+        if (match.Groups["idx"].Success)
         {
-            walletIndex = parsed;
+            var token = match.Groups["idx"].Value;
+            if (token.Length <= 2)
+            {
+                // Legacy numeric index.
+                if (int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed is >= 1 and <= 20)
+                    walletIndex = parsed;
+            }
+            else
+            {
+                walletPrefix = token;
+            }
         }
 
-        var (confirmReply, confirmKeyboard, toast) = await HandleConfirmDraftAsync(link, draftId, walletIndex, ct);
+        var (confirmReply, confirmKeyboard, toast) = await HandleConfirmDraftAsync(link, draftId, walletIndex, ct, walletPrefix);
         return new BotReply(confirmReply, confirmKeyboard, toast);
     }
 
@@ -327,7 +337,7 @@ public sealed partial class PumiTelegramBotService(
             }
 
             var reply = command == "/sodu"
-                ? await BotQuickCommands.BalanceAsync(link.UserId, ledger, ct)
+                ? await BotQuickCommands.BalanceAsync(link.UserId, ledger, clock, ct)
                 : await BotQuickCommands.BudgetAsync(link.UserId, ledger, planning!, ct);
             link.LastInteractionAt = clock.GetUtcNow();
             await UpdateLinkAsync(link, ct, activityOnly: true);
@@ -411,15 +421,31 @@ public sealed partial class PumiTelegramBotService(
         }, ct: ct);
     }
 
-    private async Task<string> HandleCancelDraftAsync(TelegramBotLink link, Guid draftId, CancellationToken ct)
+    private async Task<string> HandleCancelDraftAsync(TelegramBotLink link, Guid draftId, CancellationToken ct) =>
+        (await HandleCancelDraftWithToastAsync(link, draftId, ct)).Reply;
+
+    private async Task<(string Reply, string Toast)> HandleCancelDraftWithToastAsync(TelegramBotLink link, Guid draftId, CancellationToken ct)
     {
+        var alreadySaved = false;
         try
         {
-            await draftWorkflow.CancelAsync(link.UserId, draftId, ct);
+            alreadySaved = (await assistant.ReadDraftAsync(link.UserId, draftId, ct)).TransactionId.HasValue;
         }
         catch (DraftRuleException)
         {
-            // Draft may already be cancelled or confirmed on web; clear the stale pointer cleanly.
+            // Missing draft: fall through to the cancel path, which clears the pointer.
+        }
+
+        if (!alreadySaved)
+        {
+            try
+            {
+                await draftWorkflow.CancelAsync(link.UserId, draftId, ct);
+            }
+            catch (DraftRuleException)
+            {
+                // Draft may already be cancelled or confirmed on web; clear the stale pointer cleanly.
+            }
         }
 
         if (link.PendingDraftId == draftId)
@@ -428,14 +454,17 @@ public sealed partial class PumiTelegramBotService(
         }
         link.LastInteractionAt = clock.GetUtcNow();
         await UpdateLinkAsync(link, ct);
-        return "Đã hủy bản nháp giao dịch.";
+        return alreadySaved
+            ? ("Bản nháp này đã được lưu trước đó rồi, không thể hủy.", "Bản nháp này đã được lưu trước đó rồi, không thể hủy.")
+            : ("Đã hủy bản nháp giao dịch.", "Đã hủy bản nháp.");
     }
 
     private async Task<(string Reply, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard, string Toast)> HandleConfirmDraftAsync(
         TelegramBotLink link,
         Guid draftId,
         int? walletIndex,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? walletPrefix = null)
     {
         DraftSummary draft;
         try
@@ -468,9 +497,22 @@ public sealed partial class PumiTelegramBotService(
 
         var wallets = draft.CandidateSourceWallets ?? [];
         Guid? sourceWalletId = null;
-        if (walletIndex.HasValue)
+        if (walletPrefix is not null)
         {
-            if (walletIndex.Value <= wallets.Count)
+            var matched = wallets.Where(w => w.Id.ToString("N").StartsWith(walletPrefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matched.Count != 1)
+            {
+                return ("Ví này không còn trong danh sách lựa chọn. Hãy chọn lại ví nguồn.", BuildDraftKeyboard(draft), "Ví không hợp lệ.");
+            }
+            sourceWalletId = matched[0].Id;
+        }
+        else if (walletIndex.HasValue)
+        {
+            if (wallets.Count == 0 && draft.SourceWalletId.HasValue)
+            {
+                sourceWalletId = draft.SourceWalletId.Value;
+            }
+            else if (walletIndex.Value <= wallets.Count)
             {
                 sourceWalletId = wallets[walletIndex.Value - 1].Id;
             }
@@ -524,7 +566,19 @@ public sealed partial class PumiTelegramBotService(
             await UpdateLinkAsync(link, ct);
             return (ex.Message, null, "Chưa thể lưu giao dịch.");
         }
+        catch (DomainRuleException ex)
+        {
+            // Keep PendingDraftId so the user can fix the cause and retry.
+            return (ex.Message, wallets.Count > 1 ? BuildDraftKeyboard(draft) : null, "Chưa thể lưu giao dịch.");
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return (FirstValidationMessage(ex), wallets.Count > 1 ? BuildDraftKeyboard(draft) : null, "Chưa thể lưu giao dịch.");
+        }
     }
+
+    private static string FirstValidationMessage(FluentValidation.ValidationException ex) =>
+        ex.Errors.Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? ex.Message;
 
     private async Task<(string Reply, IReadOnlyList<IReadOnlyList<TelegramInlineButton>>? Keyboard)> HandleAssistantQueryAsync(
         TelegramBotLink link,
@@ -537,9 +591,13 @@ public sealed partial class PumiTelegramBotService(
         {
             response = await assistant.QueryAsync(link.UserId, requestId, incoming.Text!.Trim(), ct, link.ConversationId);
         }
-        catch (DraftRuleException ex)
+        catch (DomainRuleException ex)
         {
             return (ex.Message, null);
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return (FirstValidationMessage(ex), null);
         }
         catch (PumiProviderBusyException ex)
         {
@@ -558,7 +616,7 @@ public sealed partial class PumiTelegramBotService(
             return (BotReplyFormatter.FormatDraftPrompt(draft, response.Message, inlineButtons: true), BuildDraftKeyboard(draft));
         }
 
-        await UpdateLinkAsync(link, ct);
+        await UpdateLinkAsync(link, ct, activityOnly: true);
         return (BotReplyFormatter.FormatAssistantReply(response, telegram: true), null);
     }
 
@@ -587,17 +645,19 @@ public sealed partial class PumiTelegramBotService(
         {
             var row = new List<TelegramInlineButton>
             {
-                new($"Lưu ({TrimLabel(wallets[i].Name)})", $"ok:{draft.Id:N}:{i + 1}")
+                new($"Lưu ({TrimLabel(wallets[i].Name)})", $"ok:{draft.Id:N}:{WalletKey(wallets[i])}")
             };
             if (i + 1 < limit)
             {
-                row.Add(new TelegramInlineButton($"Lưu ({TrimLabel(wallets[i + 1].Name)})", $"ok:{draft.Id:N}:{i + 2}"));
+                row.Add(new TelegramInlineButton($"Lưu ({TrimLabel(wallets[i + 1].Name)})", $"ok:{draft.Id:N}:{WalletKey(wallets[i + 1])}"));
             }
             rows.Add(row);
         }
         rows.Add([new TelegramInlineButton("❌ Hủy", $"cancel:{draft.Id:N}")]);
         return rows;
     }
+
+    private static string WalletKey(PumiNamedOption wallet) => wallet.Id.ToString("N")[..8];
 
     private static string TrimLabel(string name)
     {
@@ -639,6 +699,6 @@ public sealed partial class PumiTelegramBotService(
     [GeneratedRegex(@"^(?:ok|xác\s+nhận|xac\s+nhan|lưu|luu|đồng\s+ý|dong\s+y)(?:\s+(?<idx>\d{1,2}))?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 250)]
     private static partial Regex ConfirmCommandPattern();
 
-    [GeneratedRegex(@"^(?<action>ok|cancel):(?<draftId>[0-9a-fA-F-]{32,36})(?::(?<idx>\d{1,2}))?$", RegexOptions.CultureInvariant, 250)]
+    [GeneratedRegex(@"^(?<action>ok|cancel):(?<draftId>[0-9a-fA-F-]{32,36})(?::(?<idx>\d{1,2}|[0-9a-fA-F]{8}))?$", RegexOptions.CultureInvariant, 250)]
     private static partial Regex CallbackDataPattern();
 }

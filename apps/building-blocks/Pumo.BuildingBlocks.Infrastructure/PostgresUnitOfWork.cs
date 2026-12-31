@@ -10,6 +10,21 @@ public sealed class PostgresUnitOfWork(
     ScopedDatabaseSession session,
     InProcessIntegrationEventBus eventBus) : IUnitOfWork
 {
+    private readonly List<Func<CancellationToken, Task>> _afterCommit = [];
+
+    /// <inheritdoc />
+    public Task RunAfterCommitAsync(Func<CancellationToken, Task> callback, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        if (session.CurrentTransaction is null)
+        {
+            return callback(ct);
+        }
+
+        _afterCommit.Add(callback);
+        return Task.CompletedTask;
+    }
+
     /// <inheritdoc />
     public async Task ExecuteInTransactionAsync(
         Func<CancellationToken, Task> operation,
@@ -54,11 +69,34 @@ public sealed class PostgresUnitOfWork(
         catch
         {
             eventBus.Clear();
+            _afterCommit.Clear();
             throw;
         }
         finally
         {
             await session.EndTransactionAsync(transaction, clearTrackedState: !committed);
+            if (committed)
+            {
+                await DrainAfterCommitAsync(ct);
+            }
+        }
+    }
+
+    private async Task DrainAfterCommitAsync(CancellationToken ct)
+    {
+        if (_afterCommit.Count == 0) return;
+        var callbacks = _afterCommit.ToArray();
+        _afterCommit.Clear();
+        foreach (var callback in callbacks)
+        {
+            try
+            {
+                await callback(ct);
+            }
+            catch
+            {
+                // Best-effort side effects must not fail an already committed operation.
+            }
         }
     }
 
