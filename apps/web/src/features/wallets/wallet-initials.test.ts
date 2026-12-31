@@ -56,5 +56,13 @@ it(
       expect(label).toBe(expected);
       expect(walletInitials({ ...bank, name })).toBeUndefined();
     }
+    expect(
+      walletInitials({
+        ...bank,
+        name: 'Ví MoMo'.normalize('NFD'),
+        sourceType: 'ewallet',
+        icon: 'ewallet',
+      }),
+    ).toBe('MM');
   },
 );

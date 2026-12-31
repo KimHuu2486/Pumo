@@ -47,6 +47,10 @@ export function walletInitials(wallet: Wallet): string | undefined {
   )
     return;
   return wallet.sourceType === 'ewallet'
-    ? ewallets.get(bankKey(wallet.name.replace(/^ví(?: điện tử)?\s+/i, '')))
+    ? ewallets.get(
+        bankKey(
+          wallet.name.normalize('NFC').replace(/^ví(?: điện tử)?\s+/i, ''),
+        ),
+      )
     : banks.get(bankKey(wallet.name));
 }

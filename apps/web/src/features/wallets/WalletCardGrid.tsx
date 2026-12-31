@@ -75,7 +75,15 @@ function WalletActivity({
       /** Sort newest first. @param a First transaction. @param b Second transaction. @returns Sort order. */ (
         a,
         b,
-      ) => b.occurredAt.localeCompare(a.occurredAt) || b.sequence - a.sequence,
+      ) => {
+        const diff = Date.parse(b.occurredAt) - Date.parse(a.occurredAt);
+        return (
+          (Number.isFinite(diff) && diff !== 0
+            ? diff
+            : b.occurredAt.localeCompare(a.occurredAt)) ||
+          b.sequence - a.sequence
+        );
+      },
     )
     .slice(0, 3);
   return (

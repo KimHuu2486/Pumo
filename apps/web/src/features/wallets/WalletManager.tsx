@@ -710,7 +710,7 @@ export function WalletManager({
   return (
     <div
       className="phase2-workspace wallet-workspace"
-      data-has-pending={waiting.length > 0 && section !== 'pending'}
+      data-has-pending={activeWaitingCount > 0 && section !== 'pending'}
     >
       <PageHeader
         title="Ví & Giao dịch"
