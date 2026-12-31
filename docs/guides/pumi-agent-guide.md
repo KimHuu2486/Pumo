@@ -106,4 +106,4 @@ Ngoài giao diện Web PWA, Pumi còn nhận tin nhắn trực tiếp từ **Tel
 - [Hợp đồng OpenAPI v1](../../apps/pumi-agent/contracts/v1/openapi.json)
 - [Hướng dẫn kiểm thử (bao gồm Pumi U501–U506)](testing-guide.md)
 - [Khởi chạy và kiểm thử `apps/pumi-agent`](../../apps/pumi-agent/README.md)
-- [Tham chiếu các module toàn hệ thống](modules-reference.md)
+- [Kiến trúc, 6 module & Concurrency](architecture-guide.md)

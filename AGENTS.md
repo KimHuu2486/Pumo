@@ -36,11 +36,11 @@ scripts/                          # check-documentation.{mjs,py}, docs/report.py
 
 | Tác vụ                                       | Đọc trước                                                                 | Nơi sửa chính                                                                               |
 | -------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Sửa module / thêm endpoint `.NET`            | [Tham chiếu 6 module](docs/guides/modules-reference.md)                   | `apps/modules/<M>/` + đồng bộ `apps/web/src/lab/core-contracts.json`                        |
-| Sửa transaction, lock, chống trùng, worker   | [Concurrency & Execution](docs/guides/concurrency-and-execution.md)       | `apps/building-blocks/`                                                                     |
+| Sửa module / thêm endpoint `.NET`            | [Kiến trúc & 6 module](docs/guides/architecture-guide.md) (Mục 2)         | `apps/modules/<M>/` + đồng bộ `apps/web/src/lab/core-contracts.json`                        |
+| Sửa transaction, lock, chống trùng, worker   | [Kiến trúc & Concurrency](docs/guides/architecture-guide.md) (Mục 4.4)    | `apps/building-blocks/`                                                                     |
 | Tra hợp đồng HTTP, DTO, mã lỗi               | Tìm theo heading trong [Hợp đồng HTTP](docs/guides/api-contract-guide.md) | (tệp tra cứu lớn ~84 KB, không đọc toàn bộ) hoặc xem `apps/web/src/lab/core-contracts.json` |
 | Sửa Pumi AI, 16 công cụ, Bot Telegram / Zalo | [Pumi Agent Guide](docs/guides/pumi-agent-guide.md)                       | `apps/modules/Pumi/` + `apps/pumi-agent/`                                                   |
-| Sửa giao diện Web, Sandbox, Pumo Lab         | [Pumo Lab Guide](docs/guides/lab.md)                                      | `apps/web/src/app/ports/workspace-gateway.ts` + `apps/web/src/features/<feature>/`          |
+| Sửa giao diện Web, Sandbox, Pumo Lab         | [Kiểm thử & Pumo Lab](docs/guides/testing-guide.md)                       | `apps/web/src/app/ports/workspace-gateway.ts` + `apps/web/src/features/<feature>/`          |
 | Chạy kiểm thử / sửa CI/CD                    | [Hướng dẫn kiểm thử](docs/guides/testing-guide.md)                        | `.github/workflows/`                                                                        |
 
 > **Bỏ qua khi làm kỹ thuật:** Không quét `docs/template0-proposal/`..`docs/template3-testing/`, `docs/ai-logs/`, `docs/traceability/`, `submissions/` (~2,9 MB hồ sơ học phần lịch sử) trừ khi tác vụ yêu cầu trực tiếp.
@@ -91,4 +91,4 @@ scripts/                          # check-documentation.{mjs,py}, docs/report.py
 | **Tài liệu & cấu hình**         | `pnpm format:check`, `pnpm docs:check` (`report.py check --links`, `check-documentation.mjs`, `check-documentation.py`)                                     |
 | **Phụ thuộc & Docker**          | Đối chiếu manifest, lockfile, cả hai stage Python trong `Dockerfile` và target `pumi-staging`                                                               |
 
-Xem thêm [CONTRIBUTING.md](CONTRIBUTING.md) và [Handbook](docs/guides/README.md).
+Xem thêm [CONTRIBUTING.md](CONTRIBUTING.md) và [Bản đồ tri thức](docs/README.md).

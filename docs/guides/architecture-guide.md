@@ -4,6 +4,17 @@
 
 **Pumo** là ứng dụng quản lý tài chính cá nhân đa nền tảng (Web / PWA, dùng được trên trình duyệt Android và iOS), hỗ trợ quản lý ví nguồn & ví mục đích, sổ giao dịch thu/chi/chuyển khoản, lập ngân sách theo kỳ, mục tiêu tiết kiệm, lịch thu/chi định kỳ, thông báo, quản trị kiểm duyệt (Moderation), trợ lý nhập liệu thông minh (**Pumi**), Bot **Telegram / Zalo**, và liên kết ngân hàng thật đa người dùng qua **SePay Open Banking (OAuth 2.0 + Webhook)**. Bộ mô phỏng `Pumo.XePay` trước đây đã được lưu trữ trên nhánh prototype (`0218245`), không còn là project riêng trên `main`.
 
+> **Mục lục nhanh** (tệp gộp toàn bộ Kiến trúc, Tham chiếu 6 module & Concurrency — AI/dev chỉ cần đọc đúng mục liên quan):
+>
+> - **Mục 1:** Bức tranh toàn cảnh & Điều phối hệ thống (`apphost.cs`, `apps/Startup/*`)
+> - **Mục 2:** Tham chiếu chi tiết 6 module (`Identity`, `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi`), `apps/web`, `apps/pumi-agent` & ranh giới `ArchitectureFitnessTests`
+> - **Mục 3:** Bản đồ API Endpoints
+> - **Mục 4:** Giao tiếp xuyên module, Transaction nguyên tử, **4 lớp Concurrency**, **12 ranh giới chống trùng**, **9 Advisory Locks**, **Worker đa replica** & Đồng bộ/Bất đồng bộ
+> - **Mục 5:** Vòng đời một HTTP Request trong `Pumo.Api`
+> - **Mục 6:** Kiến trúc Frontend (`apps/web`) — Ports & Adapters
+> - **Mục 7–8:** Cấu trúc thư mục, lộ trình đọc code & CI/CD (`.github/workflows/`)
+> - **Mục 9–10:** Hướng mở rộng Production & tiến hóa kiến trúc
+
 ## 1. Bức tranh toàn cảnh & Điều phối hệ thống (`apphost.cs` & `apps/Startup/*`)
 
 ![Kiến trúc tổng thể hệ thống Pumo](../assets/pumo-architecture.png)
@@ -25,20 +36,96 @@ graph LR
     API -. "Bot API / Opt-in Alerts" .-> ZaloBot["Zalo Bot Platform"]
 ```
 
-## 2. Kiến trúc backend và trách nhiệm của sáu module
+## 2. Kiến trúc backend và tham chiếu chi tiết sáu module
 
-Trên nhánh `main`, cả 6 module nghiệp vụ cùng 5 background worker (`ArchiveExpiryWorker`, `BudgetPlanWorker`, `RecurringWorker`, `EmailDeliveryWorker`, `UnclassifiedDigestWorker`) đều hoạt động đầy đủ. Các worker quét định kỳ theo chủ sở hữu kế thừa `LeaderPeriodicWorker` kết hợp `PostgresWorkerLeaderLock` để chỉ một replica giữ quyền quét tại mỗi thời điểm và cô lập lỗi theo từng người dùng (`ExecutePerOwnerAsync`).
+Trên nhánh `main`, cả 6 module nghiệp vụ cùng 6 tác vụ nền (`ArchiveExpiryWorker`, `BudgetPlanWorker`, `RecurringWorker`, `EmailDeliveryWorker`, `UnclassifiedDigestWorker`, `PumiForecastWorker`) đều hoạt động đầy đủ. Các worker quét định kỳ theo chủ sở hữu kế thừa `LeaderPeriodicWorker` kết hợp `PostgresWorkerLeaderLock` để chỉ một replica giữ quyền quét tại mỗi thời điểm và cô lập lỗi theo từng người dùng (`ExecutePerOwnerAsync`).
 
 Thay vì gom chung toàn bộ code vào các thư mục kỹ thuật (`Controllers/`, `Services/`, `Models/`) hay tách sớm thành nhiều Microservices phức tạp, `Pumo.Api` áp dụng kiến trúc **Modular Monolith**: triển khai đơn giản như một ứng dụng duy nhất (`apps/Program.cs`), nhưng bên trong chia thành **6 Bounded Context (Module nghiệp vụ độc lập)** nằm tại `apps/modules/`:
 
-| Module              | Trách nhiệm cốt lõi                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`Identity`**      | Tài khoản, đăng ký + OTP qua Brevo HTTPS (`BrevoOtpEmailSender` nối sang `IEmailSender`), đăng nhập mật khẩu / Google OAuth ID Token / **Zalo OAuth 2.0 v4 (+ PKCE, tùy chọn VN Graph Relay)** / **Telegram Login** (`ZaloSubject`, `TelegramSubject`), JWT, quản lý ảnh đại diện hồ sơ nhị phân (`AccountAvatar` trong `identity.account_avatars`, kiểm tra header và kích thước khung `<= 1024×1024` px, `<= 128 KiB` JPEG/PNG/WebP qua `AvatarImageInspector`), quản lý & thu hồi thiết bị đang đăng nhập (`DeviceLabel`), theo dõi thiết bị đã biết (`KnownDevices`), và cổng kiểm duyệt (Mod khóa/mở khóa).                                                      |
-| **`Ledger`**        | **Sổ cái tài chính (Module lõi).** Các dịch vụ chuyên biệt (`WalletService`, `LedgerService`, `LedgerTransfers`, `BankSynchronization`, `SePayConnectionService`, `SePayOAuthStateService`, `SePayWebhookParser`; endpoints tách thành `LedgerEndpoints`, `SePayEndpoints`, `XePayEndpoints`), hỗ trợ đối soát lại mốc số dư `ConfirmedBalanceVnd`, tự phục hồi webhook `POST /api/v1/sepay/heal`, đổi khóa webhook `POST /api/v1/sepay/webhook-secret/rotate`, gỡ liên kết ví SePay kể cả khi `AwaitingReconciliation`, `ArchiveExpiryWorker` (mỗi 1 giờ) và báo cáo dòng tiền.                                                                                      |
-| **`Planning`**      | Kế hoạch ngân sách theo kỳ và phân bổ ví mục đích (`PlanningService`, `GoalService`, `BudgetPlanProcessor`, `PlanningWorkflow`, `PlanningQueryFacade`, `PlanningEventHandlers`), `BudgetPlanWorker` (mỗi 10 phút), cân bằng lại ưu tiên chống tràn số bằng `Int128` (`RebalanceOnSourceArchive`), và mục tiêu tiết kiệm có cập nhật metadata an toàn (`Goal.UpdateDetails`).                                                                                                                                                                                                                                                                                          |
-| **`Recurring`**     | Lịch thu/chi định kỳ (`RecurringService` quét bù tối đa `MaxCatchUpDays = 14` ngày + nhìn trước 7 ngày, lô tối đa `500` kỳ chờ), `OccurrenceWorkflow` xử lý kỳ phát sinh (xác nhận + ghi sổ, bỏ qua kỳ, hoặc gắn với mục tiêu) và `RecurringWorker` (mỗi 10 phút).                                                                                                                                                                                                                                                                                                                                                                                                    |
-| **`Notifications`** | Trung tâm thông báo trong app (chống trùng lặp bằng `DeduplicationKey`, hỗ trợ phát đơn lẻ `PublishAsync` và theo lô `PublishBatchAsync`), cài đặt nhận email theo loại, hàng đợi gửi email (`EmailDeliveryWorker` mỗi 10 giây, tối đa 20 email/lượt) và gộp nhắc giao dịch chưa phân loại (`UnclassifiedDigestWorker` mỗi 15 phút, mở cửa sổ từ 09:00 UTC+7).                                                                                                                                                                                                                                                                                                        |
-| **`Pumi`**          | Trợ lý tài chính AI (`DraftService`, `DraftWorkflow`, `PumiAssistantService`, `PumiAgentLoop`, `PumiToolbox` 16 công cụ, `PumiFactSheet`, `GeminiRecognizer` / `LocalHeuristicTextRecognizer`): bóc tách giao dịch từ **văn bản** và **ảnh hóa đơn (Gemini OCR)** thành bản nháp (`Draft`), trả lời truy vấn tài chính (bảng `pumi.interactions` có `ConversationId`, hạn mức 15 lượt/ngày). Tích hợp **Telegram Bot** (1-1 inline drafts, `/sodu`, `/ngansach`, cảnh báo chủ động, chia bill nhóm `/chia`, `/congno`) và **Zalo Bot Platform** (`/ketnoi`, `/sodu`, `/ngansach`, cảnh báo opt-in) qua `BotDelivery` lease 3 phút và `BotQuickCommands` (0 quota AI). |
+![1 cơ sở dữ liệu với 6 đảo schema và quyền sở hữu độc lập](../assets/pumo-data-model.png)
+
+### Identity (`identity` schema — Epic 1)
+
+![Identity: 4 kênh xác thực hội tụ về 1 định danh và phiên an toàn](../assets/pumo-identity-flows.png)
+
+- **Không sở hữu:** số dư ví, giao dịch, kế hoạch ngân sách hay nội dung email marketing.
+- **Bất biến cốt lõi:** thứ tự khóa `#12 IdentityLookup → #0 Owner` và `#11 Email → #24 ModAlert`; tại một thời điểm chỉ tồn tại tối đa một cảnh báo `ModAlert` đang `pending` cho mỗi cặp `(AccountId, Kind)`.
+- **Trách nhiệm:** Đăng ký xác thực OTP email qua Brevo HTTPS (`BrevoOtpEmailSender`), đăng nhập mật khẩu, Google OAuth 2.0, **Zalo OAuth 2.0 v4 (+ PKCE, hỗ trợ VN egress relay)** hoặc **Telegram Login** (popup desktop / redirect mobile cô lập `flow`), quản lý ảnh đại diện nhị phân (`AccountAvatar` trong `identity.account_avatars`, `<= 1024×1024` px, `<= 128 KiB` JPEG/PNG/WebP qua `AvatarImageInspector`), quản lý và thu hồi thiết bị đang đăng nhập (`DeviceLabel`), khóa tài khoản tạm thời theo từng trình duyệt đã biết (`KnownDevices`), cùng Mod Portal.
+- **Thực thể chính:** `accounts` (thêm `ZaloSubject`, `TelegramSubject`), `sessions`, `verification_codes`, `known_devices`, `moderation_actions`, `activity_logs`, `mod_alerts`.
+- **Contracts:** `IIdentityDirectory` và các DTO tài khoản/phiên; phát email OTP qua `IOtpEmailSender`.
+- **Bảo mật phiên:** Phiên trình duyệt dùng cookie `HttpOnly`, `Secure`, `SameSite=Strict` giới hạn đúng host API (`__Host-pumo-user`, `__Host-pumo-mod`, `__Host-pumo-staging`, `__Host-pumo-staging-mod`); hỗ trợ Bearer JWT cho tích hợp API/kiểm thử. User hết hạn sau 30 ngày, Mod sau 1 ngày.
+- **API Endpoints:** `/api/v1/identity/*` (đăng ký, đăng nhập, `/google`, `/zalo/*`, `/telegram/*`, `/sessions`, `/profile`, `/profile/avatar`, `/password/reset/*`) và `/api/v1/mod/*` (chỉ role `Mod`: accounts, actions, activity, alerts).
+
+### Ledger (`ledger` schema — Epic 2)
+
+![Ledger: ghi sổ kép nội bộ cân bằng 0 và retry an toàn sau xóa mềm](../assets/pumo-ledger-posting.png)
+
+- **Không sở hữu:** phân bổ ngân sách, quỹ mục tiêu, lịch định kỳ hay phiên đăng nhập.
+- **Bất biến cốt lõi:** chuyển tiền nội bộ luôn tạo 2 bút toán đối ứng cùng `TransferId` ($\Delta = 0$); retry cùng `(UserId, RequestId)` sau khi xóa mềm vẫn được chặn qua `FindEntryIncludingDeletedByRequestAsync`; SePay dedupe theo `UNIQUE (SourceWalletId, ProviderEventId)` và bỏ qua trường `accumulated`.
+- **Trách nhiệm:** Quản lý ví nguồn (thủ công và liên kết SePay OAuth 2.0 / XePay dev), ví mục đích (tạm ngưng/kích hoạt lại), giao dịch thu/chi (chi thủ công không bắt buộc ví mục đích và vẫn đánh dấu `IsClassified = true`), chuyển tiền nội bộ hai vế (hỗ trợ sửa/xóa đồng bộ hai đầu), đối soát lại mốc số dư `ConfirmedBalanceVnd`, tự phục hồi webhook `POST /api/v1/sepay/heal`, đổi khóa webhook `POST /api/v1/sepay/webhook-secret/rotate`, gỡ liên kết ví SePay kể cả khi `AwaitingReconciliation`, lưu trữ 30 ngày/khôi phục ví nguồn, báo cáo dòng tiền và tìm kiếm giao dịch lẻ.
+- **Thực thể chính:** `source_wallets`, `purpose_wallets`, `entries`, `bank_connections` (token SePay mã hóa AES-256-GCM và `WebhookSecret` riêng từng tài khoản).
+- **Contracts:**
+  - `ILedgerQueryFacade`: `GetConfirmedBalanceAsync`, `GetPeriodSnapshotAsync`, `ListSourceWalletsAsync`, `ListPurposeWalletsAsync`, `GetScopedReportAsync`, `GetDailySpendingAsync`, `SearchEntriesAsync` (hỗ trợ lọc `keyword`, khoảng tiền, ví, `isExpense`, `isClassified`), `CountUnclassifiedEntriesAsync`.
+  - `ILedgerCommandFacade`: `RecordManualEntryInTransactionAsync`, `AssignGoalInTransactionAsync`, `ClassifyInTransactionAsync`, `AdjustManualGoalExpenseInTransactionAsync`, `ResumeUnreconciledBalancesFromAsync`.
+  - Integration events: `FinancialStateChangedEvent`, `SourceWalletArchivedEvent`, `PurposeWalletPausedEvent`, `LedgerEntryRemovedEvent`.
+- **Tác vụ nền:** `ArchiveExpiryWorker` (mỗi 1 giờ, xóa hẳn ví đã lưu trữ quá 30 ngày, giữ lịch sử dưới nhãn `"Ví đã xóa"`).
+- **API Endpoints:** `/api/v1/ledger/*`, `/api/v1/sepay/*`, `/api/v1/xepay/*` (dev).
+
+### Planning (`planning` schema — Epic 3)
+
+![Planning: waterfall bảo toàn Unallocated và thu hồi ngân sách](../assets/pumo-planning-balance.png)
+
+- **Không sở hữu:** số dư thực tế của ví nguồn, lịch sử giao dịch thô hay gửi email/bot ra ngoài.
+- **Bất biến cốt lõi:** `Unallocated = Sum(SourceWallets) − Sum(PurposeAllocations) − Sum(Goals)`; mọi lệnh ghi đều đi dưới khóa `#0 Owner`; `RebalanceOnSourceArchive` dùng `Int128` chống tràn số.
+- **Trách nhiệm:** Quản lý kỳ ngân sách, phân bổ hạn mức (thủ công và tự động đầu kỳ), kế hoạch chi tiêu theo phiên bản, mục tiêu tiết kiệm (nạp, thu hồi, chi gắn mục tiêu, cập nhật metadata an toàn qua `Goal.UpdateDetails`, hủy và xóa mục tiêu đã hủy) và cảnh báo ngưỡng ngân sách. Mọi thao tác ghi mục tiêu đều đi qua `PlanningWorkflow` dưới khóa `Owner`.
+- **Thực thể chính:** `budget_periods`, `allocations`, `automatic_grants`, `budget_plan_versions`, `goals`, `goal_movements`, `goal_expenses`.
+- **Contracts:**
+  - `IPlanningQueryFacade`: `IsGoalActiveAsync`, `ListGoalsAsync`, `GetBudgetOverviewAsync`, `ListPeriodOwnersAsync`.
+  - `IPlanningCommandFacade`: cập nhật/thu hồi ngân sách và mục tiêu trong cùng transaction với Ledger.
+  - Integration events: lắng nghe các sự kiện từ Ledger và phát sự kiện cảnh báo sang Notifications.
+- **Tác vụ nền:** `BudgetPlanWorker` (mỗi 10 phút, tự động mở kỳ ngân sách mới và cấp tự động theo kế hoạch).
+- **API Endpoints:** `/api/v1/planning/*` (periods, allocations, plan, goals).
+
+### Recurring (`recurring` schema — Epic 4)
+
+![Recurring: timeline kỳ hạn và hàng rào Unique chống sinh trùng](../assets/pumo-recurring-occurrence.png)
+
+- **Không sở hữu:** bút toán gốc trong sổ cái hay tính toán số dư ngân sách.
+- **Bất biến cốt lõi:** `UNIQUE (ScheduleId, DueOn)` và `UNIQUE (TransactionId)` chặn tuyệt đối sinh/gắn trùng kỳ hạn dù sweep có chạy lặp; xóa mềm giao dịch tự gỡ liên kết kỳ hạn qua `LedgerEntryRemovedEvent`.
+- **Trách nhiệm:** Quản lý lịch thu/chi định kỳ (`daily`, `weekly`, `monthly`, `yearly`), quét bù tối đa `MaxCatchUpDays = 14` ngày + sinh các kỳ đến hạn trước 7 ngày (lô tối đa `500` kỳ chờ), xác nhận bằng giao dịch mới/có sẵn, bỏ qua hoặc hoàn tác xác nhận kỳ (`OccurrenceWorkflow`), và cung cấp danh sách khoản sắp đến hạn cho Pumi.
+- **Thực thể chính:** `schedules`, `occurrences` (có chỉ mục một phần `ix_occurrences_pending_due` cho các kỳ chưa xử lý).
+- **Contracts:** `IRecurringQueryFacade` gồm `HasLinkedOccurrenceAsync`, `ListActiveSchedulesAsync`, `ListPendingOccurrencesDueUntilAsync`.
+- **Tác vụ nền:** `RecurringWorker` (chu kỳ 10 phút, sinh kỳ cho 7 ngày kế tiếp).
+- **API Endpoints:** `/api/v1/recurring/*` (schedules, occurrences, confirm, skip).
+
+### Notifications (`notifications` schema — Epic 4)
+
+![Notifications: hai đường phân phối với hai mức cam kết khác nhau](../assets/pumo-notifications-delivery.png)
+
+- **Không sở hữu:** quy tắc phát sinh nghiệp vụ tài chính hay trạng thái hội thoại của bot.
+- **Bất biến cốt lõi:** chống spam theo `(UserId, DeduplicationKey)`; ghi hàng đợi email outbox nguyên tử cùng transaction; đẩy `BotDelivery` best-effort sau `COMMIT` để lỗi mạng không bao giờ rollback sổ cái.
+- **Trách nhiệm:** Lưu trữ thông báo trong ứng dụng có khử trùng lặp (`DeduplicationKey`), quản lý tùy chọn nhận email theo từng loại thông báo, và gửi email bất đồng bộ qua Brevo HTTPS cổng 443. Toàn bộ endpoint yêu cầu vai trò `User`.
+- **Thực thể chính:** `notifications`, `email_deliveries` (mô hình Outbox có `LeaseToken`/`LeaseUntil`), `notification_preferences`.
+- **Contracts:** `INotificationPublisher` để các module khác phát thông báo nguyên tử (`PublishAsync`, `PublishBatchAsync`, `ResolveAsync`, `ResolveManyAsync`) và `IEnumerable<INotificationBotDispatcher>` để đẩy cảnh báo chủ động sang Telegram/Zalo với chung deadline **8 giây/lô** (tối đa 5 tin mới, không chặn lỗi lẫn nhau).
+- **Tác vụ nền:** `EmailDeliveryWorker` (quét gửi mỗi 10 giây, tối đa 20 email/lượt) và `UnclassifiedDigestWorker` (mỗi 15 phút, mở cửa sổ từ 09:00 UTC+7).
+- **API Endpoints:** `/api/v1/notifications/*` (danh sách, đánh dấu đã đọc, preferences, email-deliveries).
+
+### Pumi (`pumi` schema — Epic 5)
+
+![Định tuyến Bot Telegram và Zalo: lệnh xác định bỏ qua AI](../assets/pumo-bot-routing.png)
+
+- **Không sở hữu:** mật khẩu database, quyền tự ý ghi sổ hay tính toán số tiền VND cuối cùng.
+- **Bất biến cốt lõi:** Python sidecar chỉ nghe loopback `127.0.0.1:8000` và không có thông tin đăng nhập DB; 100% con số tài chính do `.NET 10` kiểm chứng qua `PumiFactSheet` trước khi trả lời; mọi lệnh ghi tạo thẻ nháp chờ người dùng xác nhận.
+- **Trách nhiệm:** Trợ lý tài chính hỗ trợ nhận diện văn bản/hóa đơn OCR thành bản nháp (hạn mức 15 lượt/ngày, idempotent theo `requestId`), vòng lặp Agentic 16 công cụ trong danh mục (`PumiAgentLoop`, `PumiToolbox`), kiểm duyệt con số (`PumiFactSheet`), dự báo chi tiêu, đề xuất kế hoạch ngân sách, biểu đồ và chuỗi ghi chép (streak). Đồng thời tích hợp **Telegram Bot** (1-1 nút bấm xác nhận, `/sodu`, `/ngansach`, cảnh báo chủ động, **chia tiền nhóm `/chia`, `/congno`**) và **Zalo Bot Platform** (`/ketnoi`, `/sodu`, `/ngansach`, cảnh báo opt-in) qua `BotDelivery` (lease 3 phút, retry `503` chỉ lỗi tạm thời) và `BotQuickCommands` (0 quota AI).
+- **Thực thể chính:** `drafts` (không lưu byte ảnh hóa đơn, chỉ lưu SHA-256), `interactions` (có `ConversationId`), `preferences`, `zalo_bot_links` (`AlertsEnabled` mặc định `false`), `zalo_bot_link_codes`, `zalo_bot_processed_messages`, `telegram_bot_links` (`AlertsEnabled` mặc định `true`), `telegram_bot_link_codes`, `telegram_bot_processed_messages`, `telegram_group_expenses`, `telegram_group_expense_shares`.
+- **Contracts:** Tham chiếu chỉ `Contracts` của `Ledger`, `Planning`, `Recurring`, `Notifications`; gọi dịch vụ Python qua hợp đồng nội bộ v1 (`PythonAgentClient`).
+- **Tác vụ nền:** `PumiForecastWorker` (tạo thông báo dự báo khi bật `Pumi__ForecastNotices`).
+- **API Endpoints:** `/api/v1/pumi/*` (drafts, assistant/query, assistant/compare, conversations, insights, streak, style, `/zalo-bot/*`, `/telegram-bot/*`). Xem chi tiết tại [Hướng dẫn Pumi Agent](pumi-agent-guide.md).
+
+### Ứng dụng Web (`apps/web`) & Dịch vụ Pumi Agent (`apps/pumi-agent`)
+
+- **Web (`apps/web`):** React 19, TypeScript, Vite 8, Tailwind CSS 4, Vitest, Playwright (Web Desktop & Web Mobile PWA — bản ứng dụng Capacitor native đã lưu trữ tại nhánh `archive/mobile-capacitor`). Chế độ kép (Sandbox cục bộ; API Mode gọi backend qua adapter HTTP, đồng bộ đa thiết bị qua `pollLiveLedger`). Triển khai Production trên **Azure Static Web Apps** (`pumo.uk`, `mod.pumo.uk`) và Staging trên **Cloudflare Pages** (`staging.pumo.uk`, `mod.staging.pumo.uk`).
+- **Pumi Agent (`apps/pumi-agent`):** Python 3.12, FastAPI, LangGraph, Pydantic v2, `httpx`, kiểm thử bằng `pytest`. Cung cấp 5 endpoint nội bộ `/internal/v1/*` (`interpret`, `recognize/text`, `recognize/receipt`, `narrate`, `agent/step`) xác thực bằng Bearer `PUMI_SERVICE_TOKEN` và giới hạn deadline tuyệt đối `X-Pumi-Deadline-Ms`. Không giữ trạng thái, không kết nối CSDL, không có quyền ghi sổ. Chạy colocated qua `target: pumi-staging` trên cả Staging (Render) và Production (Azure Container Apps Consumption, từ `v1.4.0`); có thể tắt nhanh qua `PUMI_COLOCATED=false`.
 
 ### Cấu trúc 5 tầng chuẩn trong MỖI Module
 
@@ -95,7 +182,7 @@ Mọi thay đổi mới ở cả Backend và Frontend đều **bắt buộc** tu
 
 ## 3. Bản đồ API Endpoints
 
-Xem [bảng hợp đồng HTTP](api-contract-guide.md) để tra phương thức, dữ liệu gửi và phản hồi của từng route. [Pumo Lab](lab.md) hỗ trợ thử một tập con bằng dữ liệu mẫu.
+Xem [bảng hợp đồng HTTP](api-contract-guide.md) để tra phương thức, dữ liệu gửi và phản hồi của từng route. Pumo Lab (xem mục Pumo Lab trong [Hướng dẫn kiểm thử](testing-guide.md)) hỗ trợ thử một tập con bằng dữ liệu mẫu.
 
 Toàn bộ API được xây dựng bằng **ASP.NET Core Minimal APIs**. Các route nghiệp vụ và cụm probe sức khỏe (`/health`, `/health/live`, `/health/ready` dùng `DatabaseReadinessProbe` single-flight `SELECT 1`, cache trạng thái khỏe 2 giây, không cache trạng thái lỗi và trả kèm `commit` từ `PUMO_BUILD_COMMIT` khi đóng gói container) được lắp ráp tại Composition Root (`apps/Program.cs` phối hợp cùng `apps/Startup/*`), còn dịch vụ mô phỏng ngân hàng chạy trên host `Pumo.XePay` riêng khi thử nghiệm Development:
 
@@ -166,19 +253,13 @@ _(Cơ chế chống trùng lặp bằng `HashSet` theo từng lượt giúp gom 
 
 ![6 DbContext hội tụ vào một Transaction PostgreSQL nguyên tử](../assets/pumo-atomic-commit.png)
 
-> Chi tiết 4 lớp chống race/trùng, thứ tự chống deadlock (`#12 → #0`, `#11 → #24`), so sánh `#0 Owner` vs `xmin`/`RowVersion` và cơ chế `PumoDirect` xem tại [Concurrency, Chống trùng & Đồng bộ/Bất đồng bộ](concurrency-and-execution.md).
-
-**Bài toán đặt ra:** 6 module có **6 `DbContext` riêng biệt** và **6 schema riêng** trong cùng database `pumo` (mỗi module tự quản lý bảng `__EFMigrationsHistory` của mình). Làm sao để khi `Recurring` ghi 1 giao dịch sang `Ledger`, rồi `Ledger` phát event để `Planning` nhận và gọi tiếp sang `Notifications` qua `INotificationPublisher`, **tất cả cùng thành công hoặc cùng Rollback nếu có lỗi ở bước cuối?**
+**Bài toán đặt ra:** 6 module có **6 `DbContext` riêng biệt** và **6 schema riêng** trong cùng database `pumo` (mỗi module tự quản lý bảng `__EFMigrationsHistory` của mình). Khi `Recurring` ghi 1 giao dịch sang `Ledger`, rồi `Ledger` phát event để `Planning` nhận và gọi tiếp sang `Notifications` qua `INotificationPublisher`, tất cả phải **cùng thành công hoặc cùng Rollback**.
 
 Pumo giải quyết bằng bộ 3 trong `Pumo.BuildingBlocks.Infrastructure`:
 
-1. **`ScopedDatabaseSession` (Chia sẻ kết nối theo nhu cầu, nhả về pool ngay sau transaction):** Trong mỗi DI scope (ví dụ một HTTP request hoặc một lượt chạy của Background Worker), toàn bộ các `DbContext` (đều kế thừa `ModuleDbContext`) dùng chung `DbConnection` do `ScopedDatabaseSession` quản lý. Kết nối chỉ được mở khi cần và được trả về connection pool ngay khi transaction kết thúc (`Commit` hoặc `Rollback`, kèm `ChangeTracker.Clear()` khi rollback) để các bước gọi HTTP ra ngoài sau transaction (như gửi OTP qua Brevo) không giữ chiếm kết nối PostgreSQL.
-
-2. **Tự động tham gia Transaction (`Track` & `UseTransaction`):** Ngay khi một `ModuleDbContext` được khởi tạo trong scope, nó tự đăng ký với `ScopedDatabaseSession`. Các `DbContext` tạo **trước `BEGIN`** sẽ được gắn transaction khi `PostgresUnitOfWork` mở transaction; các `DbContext` tạo **sau `BEGIN`** cũng được gắn ngay vào transaction hiện hành tại thời điểm đăng ký.
-
-3. **Tuần tự hóa truy cập đồng thời (Advisory Lock phân tách không gian khóa):** Trước khi thay đổi số dư, ngân sách hoặc tài nguyên dùng chung, dịch vụ ứng dụng gọi `AcquireOwnerLockAsync(userId)` hoặc `AcquireKeyLockAsync(namespaceId, key)`. `AdvisoryLockNamespaces` tách biệt **9** không gian khóa (`Owner = 0`, `Email = 11`, `IdentityLookup = 12`, `ProviderAccount = 13`, `BankConnection = 14`, `Notification = 23`, `ModAlert = 24`, `WorkerLeader = 91`, `StartupMigration = 97`) để thực thi `SELECT pg_advisory_xact_lock(hashtextextended(@key, @ns))`, đồng thời `ScopedDatabaseSession.AcquireAdvisoryLockAsync` tự khử trùng lặp (`_heldAdvisoryLocks`) các lời gọi lấy cùng khóa `(namespaceId, key)` trong cùng một transaction.
-
-4. **Commit nguyên tử (Pre-commit Event Dispatch):**
+1. **`ScopedDatabaseSession`:** Trong mỗi DI scope (một HTTP request hoặc một lượt chạy worker), toàn bộ 6 `DbContext` (kế thừa `ModuleDbContext`) dùng chung một `DbConnection` và trả kết nối về pool ngay khi transaction kết thúc (`Commit`/`Rollback`, kèm `ChangeTracker.Clear()` khi rollback) để các bước gọi HTTP ngoài sau transaction không giữ chiếm kết nối PostgreSQL.
+2. **Tự động tham gia Transaction (`Track` & `UseTransaction`):** Mọi `ModuleDbContext` tạo trước hoặc sau `BEGIN` đều tự động được gắn vào transaction hiện hành trong DI scope.
+3. **Commit nguyên tử (Pre-commit Event Dispatch):**
 
 ```mermaid
 sequenceDiagram
@@ -205,7 +286,108 @@ sequenceDiagram
     Note over UoW,DB: Nếu bất kỳ bước nào lỗi -> Clear Queue & Rollback toàn bộ!
 ```
 
-### 4.4. Giao tiếp giữa `Pumo.Api` và `Pumo.XePay` (Signed Webhook — Lịch sử Dev Simulator)
+### 4.4. Concurrency, Chống trùng (Idempotency) & Đồng bộ / Bất đồng bộ
+
+Ví dụ xuyên suốt: ví nguồn có **100.000 ₫ chưa phân bổ**. Hai thiết bị gửi gần như cùng lúc hai yêu cầu khác nhau: thiết bị A phân bổ **80.000 ₫** (`RequestId = A1`), thiết bị B phân bổ **70.000 ₫** (`RequestId = B2`). Ngay sau đó, mạng chập chờn làm thiết bị A timeout và tự gửi lại `RequestId = A1`. Dưới đây là cách Pumo giữ đúng số dư **20.000 ₫** mà không dùng Redis, không dùng `xmin` trên từng dòng và không chạy 2PC.
+
+#### Bốn lớp phòng thủ (không phải 4 bước tuần tự)
+
+| Lớp                                              | Chặn lỗi nào?                                                | Cơ chế chính trên PostgreSQL 18                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| **1. Idempotency & Chống trùng**                 | Cùng một ý định bị gửi lại (retry, webhook phát lại)         | `RequestId`, composite unique index, partial unique index, bảng `*_processed_messages` |
+| **2. Serialization (TX Lock)**                   | Hai ý định khác nhau cùng sửa chung một bất biến số dư       | `pg_advisory_xact_lock` với 7 namespace (`#0`, `#11`–`#14`, `#23`–`#24`)               |
+| **3. Multi-replica Coordination (Session Lock)** | Nhiều bản sao API cùng chạy sweep định kỳ hoặc migration DDL | `pg_try_advisory_lock` trên kết nối trực tiếp `PumoDirect` (`#91`, `#97`)              |
+| **4. Concurrent Queue Claiming**                 | Nhiều replica tranh giành cùng một email outbox cần gửi      | `FOR UPDATE SKIP LOCKED` + lease 2 phút trong `EmailDeliveryWorker`                    |
+
+#### 12 ranh giới chống trùng thực tế
+
+Unique constraint chỉ cứu được trường hợp **cùng mã yêu cầu** (`A1 == A1`), không chặn được hai yêu cầu hợp lệ khác nhau (`A1 ≠ B2`) cùng tiêu thụ số dư.
+
+| Nguồn                    | Khóa / Constraint chống trùng                                         | Phạm vi                        |
+| ------------------------ | --------------------------------------------------------------------- | ------------------------------ |
+| Giao dịch `Ledger`       | `(UserId, RequestId)`                                                 | `ledger.transactions`          |
+| Phân bổ `Planning`       | `(UserId, RequestId)`                                                 | `planning.allocations`         |
+| Biến động mục tiêu       | `(UserId, RequestId)`                                                 | `planning.goal_movements`      |
+| Hội thoại `Pumi`         | `(UserId, RequestId)`                                                 | `pumi.interactions`            |
+| Webhook SePay            | `UNIQUE (SourceWalletId, ProviderEventId)` + kiểm tra event cấp owner | `ledger.transactions`          |
+| Telegram Bot 1-1         | `telegram_bot_processed_messages`                                     | Theo `update_id` / message     |
+| Zalo Bot 1-1             | `zalo_bot_processed_messages`                                         | Theo message ID                |
+| Chia bill nhóm Telegram  | `UNIQUE (TelegramChatId, MessageDedupKey)`                            | `pumi.telegram_group_expenses` |
+| Thông báo trong app      | `(UserId, DeduplicationKey)`                                          | `notifications.notifications`  |
+| Kỳ định kỳ (`Recurring`) | `UNIQUE (ScheduleId, DueOn)`                                          | `recurring.occurrences`        |
+| Gắn giao dịch định kỳ    | `UNIQUE (TransactionId)`                                              | `recurring.occurrences`        |
+| Cảnh báo Mod đang chờ    | `UNIQUE (AccountId, Kind) WHERE "Status" = 'pending'`                 | `identity.mod_alerts`          |
+
+- **Retry sau soft delete:** `LedgerService` gọi `FindEntryIncludingDeletedByRequestAsync(userId, requestId)` bên trong khóa `#0 Owner` để lần retry muộn của một giao dịch đã xóa mềm không âm thầm ghi lại khoản chi thứ hai.
+- **Partial unique index trên `mod_alerts`:** điều kiện `WHERE "Status" = 'pending'` cho phép lưu nhiều cảnh báo lịch sử đã đóng, nhưng chỉ tối đa 1 cảnh báo đang mở cho cặp `(AccountId, Kind)`.
+
+#### Chống Data Race bằng 9 Advisory Locks (`AdvisoryLockNamespaces.cs`)
+
+![Idempotency chặn gửi trùng và Owner Lock chặn tranh chấp số dư](../assets/pumo-owner-race.png)
+
+- Không có `#0 Owner`: cả A (`80.000 ₫`) và B (`70.000 ₫`) cùng đọc snapshot `100.000 ₫`, cùng commit và làm `Unallocated` rơi xuống **`−50.000 ₫`** (write-skew đa bảng).
+- Có `#0 Owner`: A giữ khóa trước, commit xong (`Unallocated = 20.000 ₫`) rồi PostgreSQL tự nhả khóa. B đọc lại giá trị mới `20.000 ₫`, bị từ chối và rollback. Khi A timeout gửi lại `A1`, khóa `#0` thấy `(UserId, A1)` đã tồn tại và trả kết quả cũ.
+
+```sql
+-- Khóa theo giao dịch (ScopedDatabaseSession.AcquireAdvisoryLockAsync)
+SELECT pg_advisory_xact_lock(hashtextextended(@key, @ns));
+
+-- Khóa theo phiên (PostgresWorkerLeaderLock)
+SELECT pg_try_advisory_lock(hashtextextended($1, $2));
+```
+
+`ScopedDatabaseSession` lưu tập `_heldAdvisoryLocks` trong phạm vi một transaction để tránh gửi lặp SQL lấy khóa khi các module lồng nhau cùng yêu cầu một cặp `(namespaceId, key)`.
+
+![Hai vòng đời của 9 PostgreSQL Advisory Locks và thứ tự chống deadlock](../assets/pumo-lock-scopes.png)
+
+| Namespace | Tên                | Vòng đời               | Bảo vệ tài nguyên                                                                                        |
+| --------: | ------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------- |
+|      `#0` | `Owner`            | Transaction            | Trạng thái tài chính của một người dùng xuyên `Ledger`, `Planning`, `Recurring`, `Notifications`, `Pumi` |
+|     `#11` | `Email`            | Transaction            | Đăng ký, đăng nhập, OTP, đổi mật khẩu và kiểm duyệt theo email                                           |
+|     `#12` | `IdentityLookup`   | Transaction            | Ánh xạ subject OAuth/OIDC ngoài (Google, Zalo, Telegram)                                                 |
+|     `#13` | `ProviderAccount`  | Transaction            | Liên kết tài khoản ngân hàng ngoài tránh hai người dùng gắn trùng                                        |
+|     `#14` | `BankConnection`   | Transaction            | Làm mới token OAuth SePay và đăng ký webhook theo user                                                   |
+|     `#23` | `Notification`     | Transaction            | Phát, gộp và cập nhật tùy chọn thông báo                                                                 |
+|     `#24` | `ModAlert`         | Transaction            | Gộp cảnh báo bảo mật theo `(userId, alertKind)` cho Mod Portal                                           |
+|     `#91` | `WorkerLeader`     | Session (`PumoDirect`) | Chỉ 1 replica chạy mỗi periodic sweep trong từng chu kỳ                                                  |
+|     `#97` | `StartupMigration` | Session (`PumoDirect`) | Tuần tự hóa EF Core migration khi rolling deploy                                                         |
+
+- **Thứ tự chống deadlock (theo nghiệp vụ, không theo số namespace):** `AccountService` (liên kết Zalo / Telegram) luôn lấy **`#12 IdentityLookup` → `#0 Owner`**; `ModerationService` luôn lấy **`#11 Email` → `#24 ModAlert`**.
+- **Vì sao chọn `#0 Owner` thay vì `xmin`/`RowVersion` hay `Serializable`:** Optimistic lock theo dòng không chặn được write-skew/phantom allocation trải dài nhiều bảng và schema (`Unallocated = Sum(SourceWallets) − Sum(PurposeAllocations) − Sum(Goals)`); `Serializable` đòi xây vòng retry `40001` trên toàn bộ đường ghi. `#0 Owner` tuần tự hóa đúng theo từng user, user khác nhau vẫn chạy song song và tự nhả khi `COMMIT`/`ROLLBACK`.
+- **Vì sao `#91` và `#97` bắt buộc dùng `PumoDirect`:** Session-scoped lock bám theo backend session PostgreSQL; qua transaction pooler (`6543` / `pgbouncer=true`), hai transaction có thể rơi vào hai session khác nhau và để lại khóa mồ côi. `PostgresWorkerLeaderLock` tách riêng kết nối non-pooled `ConnectionStrings:PumoDirect`. Nếu thiếu `PumoDirect` khi gặp pooler, lớp này ghi cảnh báo và bypass session lock; ngoài Development, `EnsurePumoAdvisoryLockSafety` chặn fail-fast lúc khởi động.
+
+#### Điều phối Worker & Hàng đợi đa Replica
+
+![So sánh Leader Election và Concurrent Outbox Claiming](../assets/pumo-worker-claims.png)
+
+- **Leader Election (`LeaderPeriodicWorker` · `#91`):** mỗi chu kỳ các replica gọi `pg_try_advisory_lock`; replica thắng chạy `ExecutePerOwnerAsync` (mỗi user một `AsyncScope` riêng để lỗi cô lập).
+- **Concurrent Claiming (`EmailDeliveryWorker`):** mọi replica rút song song mỗi 10 giây (tối đa 20 email/lượt) qua `ORDER BY "NextAttemptAt", "Id" LIMIT 1 FOR UPDATE SKIP LOCKED` kèm lease 2 phút.
+
+| Worker                       | Chu kỳ             | Cơ chế                       | Việc chính                                           |
+| ---------------------------- | ------------------ | ---------------------------- | ---------------------------------------------------- |
+| `worker:archive-expiry`      | 1 giờ              | `#91` Leader                 | Xóa hẳn ví nguồn đã lưu trữ quá 30 ngày              |
+| `worker:recurring`           | 10 phút            | `#91` Leader                 | Sinh kỳ định kỳ đến hạn trước 7 ngày                 |
+| `worker:budget-plan`         | 10 phút            | `#91` Leader                 | Mở kỳ ngân sách mới và cấp tự động                   |
+| `worker:unclassified-digest` | 15 phút            | `#91` Leader                 | Gom thông báo giao dịch chờ phân loại từ 09:00 UTC+7 |
+| `worker:pumi-forecast`       | 15 phút            | `#91` Leader                 | Đánh giá cảnh báo dự báo chi tiêu                    |
+| `EmailDeliveryWorker`        | 10 giây (batch 20) | `SKIP LOCKED` + lease 2 phút | Gửi email qua Brevo HTTPS API (tối đa 8 lần thử)     |
+
+`#97 StartupMigration` cũng dùng `PostgresWorkerLeaderLock` nhưng chỉ chạy lúc khởi động để tuần tự hóa DDL.
+
+#### Đồng bộ vs. Bất đồng bộ & Ba mức cam kết phân phối
+
+| Mức cam kết           | Thành phần                                                                                                        | Ý nghĩa khi xảy ra lỗi                                                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Atomic**            | Ghi sổ, phân bổ, chuyển nội bộ, `*.Contracts`, `InProcessIntegrationEventBus`, ghi dòng outbox `email_deliveries` | Cùng `COMMIT` hoặc cùng `ROLLBACK`; không có trạng thái ghi dở dang                                                                                          |
+| **Durable**           | `EmailDeliveryWorker` → Brevo HTTPS API                                                                           | Sống sót qua restart và retry đa replica; `SKIP LOCKED` chống tranh chấp claim (không tự đảm bảo _exactly-once_ nếu tiến trình chết ngay sau khi Brevo nhận) |
+| **Best-effort**       | `BotDelivery` (Telegram / Zalo proactive alerts)                                                                  | Chạy sau `COMMIT`, tổng deadline lô 8 giây, CTS riêng 5 giây để lưu trạng thái reply; bot lỗi không bao giờ rollback sổ cái                                  |
+| **Human-in-the-loop** | `Pumi` AI Agentic Loop (`8,5s` hard cap)                                                                          | Không giữ transaction DB trong lúc chờ người dùng bấm xác nhận; mỗi lần xác nhận là một HTTP request và transaction mới                                      |
+
+Các lệnh nhanh qua Telegram/Zalo (`/sodu`, `/ngansach`, `/chia`, `/congno`) đi đường tắt xác định ngay trong `.NET 10`: đồng bộ, `< 150 ms`, tốn **0 lượt AI**.
+
+Bản đồ mã nguồn đối chiếu: [`AdvisoryLockNamespaces.cs`](../../apps/building-blocks/Pumo.BuildingBlocks.Abstractions/AdvisoryLockNamespaces.cs) · [`ScopedDatabaseSession.cs`](../../apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/ScopedDatabaseSession.cs) · [`PostgresUnitOfWork.cs`](../../apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/PostgresUnitOfWork.cs) · [`InProcessIntegrationEventBus.cs`](../../apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/InProcessIntegrationEventBus.cs) · [`PostgresWorkerLeaderLock.cs`](../../apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/PostgresWorkerLeaderLock.cs) · [`LeaderPeriodicWorker.cs`](../../apps/building-blocks/Pumo.BuildingBlocks.Infrastructure/LeaderPeriodicWorker.cs) · [`ArchitectureFitnessTests.cs`](../../tests/api/ArchitectureFitnessTests.cs).
+
+### 4.5. Giao tiếp giữa `Pumo.Api` và `Pumo.XePay` (Signed Webhook — Lịch sử Dev Simulator)
 
 > Project giả lập `Pumo.XePay` (`apps/xepay`) đã được lưu trữ trên nhánh prototype (`0218245`) và không còn nằm trên `main`. Tuy nhiên `Pumo.Api` vẫn giữ các endpoint `/api/v1/xepay/*` (`XePayEndpoints.cs`, chỉ bật ở `Development`) để phục vụ kiểm thử đối soát webhook HMAC. Ngân hàng thật đa người dùng đi qua **SePay OAuth 2.0** (`/api/v1/sepay/*`).
 
@@ -221,7 +403,7 @@ Khi có biến động số dư phát sinh trên ngân hàng giả lập `Pumo.X
 
 5. `WebhookDispatcher` kiểm tra HTTP Status Code trả về: nếu là `2xx` (`204`), `SimulatedBank` cập nhật `sent_at = now()` để chốt đơn; nếu lỗi mạng hoặc nhận `4xx`/`5xx`, nó hẹn `next_attempt_at = now() + 5s` để tự động retry cho tới khi thành công.
 
-### 4.5. Giao tiếp giữa Pumo và AI (Module `Pumi` — Heuristic, Gemini OCR & Truy vấn Tài chính)
+### 4.6. Giao tiếp giữa Pumo và AI (Module `Pumi` — Heuristic, Gemini OCR & Truy vấn Tài chính)
 
 Khi người dùng gửi câu hỏi/mô tả giao dịch (`POST /api/v1/pumi/drafts/text`, `POST /api/v1/pumi/assistant/query`), so sánh hai kỳ (`POST /api/v1/pumi/assistant/compare`), hoặc ảnh hóa đơn PNG/JPEG ≤ 5 MB (`POST /api/v1/pumi/drafts/receipt`) vào trợ lý `Pumi`:
 
@@ -237,7 +419,7 @@ Khi người dùng gửi câu hỏi/mô tả giao dịch (`POST /api/v1/pumi/dra
 
 4. Khi người dùng bấm xác nhận (`PUT /api/v1/pumi/drafts/{id}/confirmation`), `DraftWorkflow` mở `PostgresUnitOfWork` và gọi đồng bộ sang `ILedgerCommandFacade` (ghi giao dịch thật vào `Ledger`) + `IPlanningCommandFacade` (nếu gắn mục tiêu tiết kiệm), rồi đánh dấu bản nháp đã hoàn tất trong cùng 1 Transaction. Nếu không dùng nữa, user hủy nháp qua `POST /api/v1/pumi/drafts/{id}/cancel`.
 
-### 4.6. Cơ chế Thông báo & Gửi Email ngầm (Module `Notifications` — Outbox + Worker)
+### 4.7. Cơ chế Thông báo & Gửi Email ngầm (Module `Notifications` — Outbox + Worker)
 
 ![Ranh giới COMMIT và ba mức cam kết phân phối](../assets/pumo-sync-async.png)
 
