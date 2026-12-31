@@ -35,18 +35,41 @@ test(
     const icon = dialog.getByLabel('Biểu tượng', { exact: true });
     await color.fill('#123456');
     await icon.selectOption('travel');
+    let release!: () => void;
+    const pending = new Promise<void>(
+      /** Keep the first request in flight while testing dismissal. @param resolve Resume the request. @returns Nothing. */ (
+        resolve,
+      ) => {
+        release = resolve;
+      },
+    );
     await page.route(
       `**/ledger/source-wallets/${wallet.id}`,
-      /** Reject the first save to exercise retry. @param route Mocked wallet endpoint. @returns Failed response. */ (
+      /** Reject the first save to exercise retry. @param route Mocked wallet endpoint. @returns Failed response. */ async (
         route,
-      ) =>
-        route.fulfill({
+      ) => {
+        await pending;
+        await route.fulfill({
           status: 400,
           json: { title: 'Chưa lưu được giao diện.' },
-        }),
+        });
+      },
       { times: 1 },
     );
     await save.click();
+    try {
+      await expect(
+        dialog.getByRole('button', { name: 'Đang lưu…' }),
+      ).toBeDisabled();
+      await expect(
+        dialog.getByRole('button', { name: 'Đóng', exact: true }),
+      ).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await page.mouse.click(5, 5);
+      await expect(dialog).toBeVisible();
+    } finally {
+      release();
+    }
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(color).toHaveValue('#123456');
     await expect(icon).toHaveValue('travel');

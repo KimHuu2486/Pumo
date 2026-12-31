@@ -149,7 +149,11 @@ export function TransactionQuickModal({
 
   if (review) {
     return (
-      <Modal title={reviewTitle(review)} onClose={close}>
+      <Modal
+        title={reviewTitle(review)}
+        onClose={close}
+        dismissDisabled={pending}
+      >
         {previewNext && (
           <ImpactPreview before={ledger} after={previewNext} command={review} />
         )}

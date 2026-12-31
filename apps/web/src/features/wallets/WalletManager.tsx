@@ -818,6 +818,7 @@ export function WalletManager({
       {((currentDialog && !transferDetail) || review) && (
         <Modal
           title={review ? reviewTitle(review) : dialogTitle(currentDialog!)}
+          dismissDisabled={pending}
           onClose={close}
           wide={apiMode && !review && currentDialog?.kind === 'link'}
         >

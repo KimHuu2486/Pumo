@@ -9,6 +9,7 @@ interface ModalProps {
   onClose: () => void;
   wide?: boolean;
   protectDraft?: boolean;
+  dismissDisabled?: boolean;
   variant?: 'center' | 'drawer';
 }
 
@@ -21,6 +22,7 @@ export function Modal({
   children,
   onClose,
   protectDraft = false,
+  dismissDisabled = false,
   wide = false,
   variant = 'center',
 }: ModalProps): JSX.Element {
@@ -115,7 +117,8 @@ export function Modal({
     /** Trigger animated close from effect event listeners. @param dialog Dialog element. @returns Nothing. */ (
       dialog: HTMLDialogElement,
     ): void => {
-      if (!needsConfirmation(dialog)) runAnimatedClose(dialog, handleDismiss);
+      if (!dismissDisabled && !needsConfirmation(dialog))
+        runAnimatedClose(dialog, handleDismiss);
     },
   );
 
@@ -234,6 +237,7 @@ export function Modal({
             type="button"
             className="icon-button dialog-close"
             aria-label="Đóng"
+            disabled={dismissDisabled}
             onClick={requestClose}
           >
             ×
