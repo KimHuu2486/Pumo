@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import type { LedgerState } from '../../apps/web/src/app/models/index';
 import {
   cardByHeading,
+  openWallet,
   chooseCardAction,
   confirmPreview,
   login,
@@ -33,15 +34,19 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Tên ví', { exact: true }).fill('Ví vòng đời');
   await page.getByLabel('Số dư ban đầu').fill('200000');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  await cardByHeading(page, 'Ví vòng đời')
-    .getByRole('button', { name: 'Ví vòng đời', exact: true })
-    .click();
+  await chooseCardAction(
+    await openWallet(page, 'Ví vòng đời'),
+    'Tùy chọn ví Ví vòng đời',
+    'Sửa ví',
+  );
   await page.getByLabel('Tên ví', { exact: true }).fill('Ví vòng đời sửa');
   await page.getByLabel('Loại ví nguồn').selectOption('bank');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  await cardByHeading(page, 'Ví vòng đời sửa')
-    .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-    .click();
+  await chooseCardAction(
+    await openWallet(page, 'Ví vòng đời sửa'),
+    'Tùy chọn ví Ví vòng đời sửa',
+    'Đổi biểu tượng & màu sắc',
+  );
   await page.getByLabel('Màu nhận diện', { exact: true }).fill('#123456');
   await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
   await page
@@ -54,30 +59,34 @@ async function wallets({ page }: { page: Page }): Promise<void> {
     .click();
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích vòng đời');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  const newPurpose = cardByHeading(page, 'Mục đích vòng đời');
+  const newPurpose = await openWallet(page, 'Mục đích vòng đời');
   await expect(newPurpose).toContainText('Chưa phân bổ ngân sách');
   await expect(newPurpose.getByRole('meter')).toHaveCount(0);
-  await newPurpose
-    .getByRole('button', { name: 'Mục đích vòng đời', exact: true })
-    .click();
+  await chooseCardAction(
+    newPurpose,
+    'Tùy chọn mục đích Mục đích vòng đời',
+    'Sửa ví',
+  );
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích sửa');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
   await chooseCardAction(
-    cardByHeading(page, 'Mục đích sửa'),
+    await openWallet(page, 'Mục đích sửa'),
     'Tùy chọn mục đích Mục đích sửa',
     'Tạm ngưng sử dụng',
   );
   await confirmPreview(page);
   expect((await readOwnerLedger(page)).purposes.at(-1)?.active).toBe(false);
   await chooseCardAction(
-    cardByHeading(page, 'Mục đích sửa'),
+    await openWallet(page, 'Mục đích sửa'),
     'Tùy chọn mục đích Mục đích sửa',
     'Kích hoạt lại',
   );
   await confirmPreview(page);
-  await cardByHeading(page, 'Mục đích sửa')
-    .getByRole('button', { name: 'Đổi biểu tượng & màu sắc', exact: true })
-    .click();
+  await chooseCardAction(
+    await openWallet(page, 'Mục đích sửa'),
+    'Tùy chọn mục đích Mục đích sửa',
+    'Đổi biểu tượng & màu sắc',
+  );
   await page.getByLabel('Màu nhận diện', { exact: true }).fill('#654321');
   await page.getByLabel('Biểu tượng', { exact: true }).selectOption('food');
   await page
@@ -133,7 +142,7 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   expect(edited.manualUsage).toEqual(recorded.manualUsage);
   await page.goto('./#/wallets/sources');
   await chooseCardAction(
-    cardByHeading(page, 'Ví vòng đời sửa'),
+    await openWallet(page, 'Ví vòng đời sửa'),
     'Tùy chọn ví Ví vòng đời sửa',
     'Lưu trữ / Xóa ví',
   );
@@ -141,7 +150,7 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   expect((await readOwnerLedger(page)).sources.at(-1)?.status).toBe('archived');
   await page.goto('./#/wallets/purposes');
   await chooseCardAction(
-    cardByHeading(page, 'Mục đích sửa'),
+    await openWallet(page, 'Mục đích sửa'),
     'Tùy chọn mục đích Mục đích sửa',
     'Lưu trữ / Xóa ví',
   );

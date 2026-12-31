@@ -2,6 +2,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   cardByHeading,
+  openWallet,
+  openBankLink,
   chooseCardAction,
   confirmPreview,
   login,
@@ -157,9 +159,7 @@ test(
 async function linkedRecurring({ page }: { page: Page }): Promise<void> {
   await pinDemoClock(page);
   await login(page, '/wallets/sources');
-  await page
-    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
-    .click();
+  await openBankLink(page);
   await page
     .getByLabel('Tên hiển thị ví', { exact: true })
     .fill('Ngân hàng định kỳ');
@@ -171,7 +171,9 @@ async function linkedRecurring({ page }: { page: Page }): Promise<void> {
   await page
     .getByLabel('Kịch bản đồng bộ mô phỏng cục bộ', { exact: true })
     .selectOption('expense');
-  await cardByHeading(page, 'Ngân hàng định kỳ')
+  await (
+    await openWallet(page, 'Ngân hàng định kỳ')
+  )
     .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
     .click();
   await confirmPreview(page);
@@ -229,9 +231,7 @@ async function occurrenceRankingAndClassificationChoices({
 }): Promise<void> {
   await pinDemoClock(page);
   await login(page, '/wallets/sources');
-  await page
-    .getByRole('button', { name: 'Liên kết ngân hàng', exact: true })
-    .click();
+  await openBankLink(page);
   await page
     .getByLabel('Tên hiển thị ví', { exact: true })
     .fill('Ngân hàng lựa chọn');
@@ -243,7 +243,9 @@ async function occurrenceRankingAndClassificationChoices({
   await page
     .getByLabel('Kịch bản đồng bộ mô phỏng cục bộ', { exact: true })
     .selectOption('expense');
-  await cardByHeading(page, 'Ngân hàng lựa chọn')
+  await (
+    await openWallet(page, 'Ngân hàng lựa chọn')
+  )
     .getByRole('button', { name: 'Đồng bộ mô phỏng', exact: true })
     .click();
   await confirmPreview(page);

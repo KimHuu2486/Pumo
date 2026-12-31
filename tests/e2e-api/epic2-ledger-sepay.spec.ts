@@ -25,6 +25,8 @@ test(
     await startEmptyLedger(page);
     const wallet = await createLedgerWallet(page, 'Ví du lịch', 500000);
     await page.goto('#/wallets/sources');
+    await page.getByRole('button', { name: 'Chi tiết ví Ví du lịch' }).click();
+    await page.getByRole('button', { name: 'Tùy chọn ví Ví du lịch' }).click();
     await page
       .getByRole('button', { name: 'Đổi biểu tượng & màu sắc' })
       .click();
@@ -111,8 +113,12 @@ test(
       balanceVnd: 500000,
     });
     await page
-      .getByRole('button', { name: 'Tiền mặt du lịch', exact: true })
+      .getByRole('button', { name: 'Chi tiết ví Tiền mặt du lịch' })
       .click();
+    await page
+      .getByRole('button', { name: 'Tùy chọn ví Tiền mặt du lịch' })
+      .click();
+    await page.getByRole('button', { name: 'Sửa ví', exact: true }).click();
     await page.getByLabel('Tên ví').fill('Quỹ du lịch');
     await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
     await expect(
@@ -127,6 +133,7 @@ test(
       note: 'Thu trước lưu trữ',
     });
     await page.reload();
+    await page.getByRole('button', { name: 'Chi tiết ví Quỹ du lịch' }).click();
     await page.getByRole('button', { name: 'Tùy chọn ví Quỹ du lịch' }).click();
     await page
       .getByRole('button', { name: 'Lưu trữ / Xóa ví', exact: true })
@@ -183,6 +190,7 @@ test(
       await ledgerApi<LedgerTestBudget>(page, `planning/periods/${period.id}`),
     ).toMatchObject({ confirmedBalanceVnd: 900000, availableVnd: 600000 });
     await page.goto('#/wallets/purposes');
+    await page.getByRole('button', { name: 'Chi tiết ví Ăn trưa' }).click();
     await page
       .getByRole('button', { name: 'Tùy chọn mục đích Ăn trưa' })
       .click();
@@ -235,10 +243,20 @@ test(
     const card = page.getByRole('article').filter({
       has: page.getByRole('heading', { name: 'Ngân hàng đối soát' }),
     });
-    await expect(card).toContainText('Chờ đối soát');
+    await expect(card.locator('.wallet-row-toggle')).toContainText(
+      'Chờ đối soát',
+    );
+    await card
+      .getByRole('button', { name: 'Chi tiết ví Ngân hàng đối soát' })
+      .click();
+    const options = card.getByRole('button', {
+      name: 'Tùy chọn ví Ngân hàng đối soát',
+    });
+    await options.click();
     await expect(
       card.getByRole('button', { name: 'Ngắt liên kết', exact: true }),
     ).toBeDisabled();
+    await page.keyboard.press('Escape');
     await pushLedgerMovement(
       page,
       accountId,
@@ -254,6 +272,7 @@ test(
     expect(
       (await ledgerApi<LedgerTestWallet[]>(page, 'ledger/source-wallets'))[0],
     ).toMatchObject({ balanceVnd: 550000, awaitingReconciliation: false });
+    await options.click();
     await card
       .getByRole('button', { name: 'Ngắt liên kết', exact: true })
       .click();

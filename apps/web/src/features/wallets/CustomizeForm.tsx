@@ -6,6 +6,7 @@ import { Icon } from '../../components/Button';
 import { ColorSwatchRow } from '../../components/ColorSwatchRow';
 import { Field } from '../../components/FormField';
 import { failureMessage, walletIcon } from './wallet-helpers';
+import { walletInitials } from './wallet-initials';
 import type { Wallet, WorkflowProps } from './wallet-types';
 
 /** Renders the customize form component.
@@ -69,6 +70,7 @@ export function CustomizeForm({
       ? 'dark'
       : 'light';
   const shownColor = displayColor(color, activeTheme);
+  const previewInitials = walletInitials({ ...wallet, icon });
 
   return (
     <form className="phase2-form" onSubmit={submit}>
@@ -109,7 +111,13 @@ export function CustomizeForm({
         >
           <div className="wallet-card-identity">
             <span className="wallet-icon-pill" style={{ color: shownColor }}>
-              <Icon name={walletIcon(icon)} />
+              {previewInitials ? (
+                <span className="wallet-initials" aria-hidden="true">
+                  {previewInitials}
+                </span>
+              ) : (
+                <Icon name={walletIcon(icon)} />
+              )}
             </span>
             <h2>{wallet.name}</h2>
           </div>

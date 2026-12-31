@@ -136,3 +136,140 @@ it.each([
     }
   },
 );
+
+it(
+  'includes earlier unassigned expenses when filtered by purposeId=unassigned without from',
+  /** Verifies unassigned purposeId matches empty-purpose expenses when computing the default earliest date. @returns No value. */ () => {
+    const state = createPhase2Ledger();
+    state.transactions = [
+      {
+        id: 'early-unassigned',
+        amount: 55_000,
+        type: 'expense',
+        sourceId: state.sources[0]!.id,
+        purposeId: '',
+        occurredAt: '2026-10-15T09:00:00+07:00',
+        note: 'Chi chua phan loai',
+        sequence: 1,
+        internal: false,
+        origin: 'manual',
+        classification: 'confirmed',
+      },
+    ];
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    try {
+      act(
+        /** Mount history filtered to unassigned expenses. @returns No value. */ () => {
+          root.render(
+            <TransactionHistory
+              state={state}
+              query={new URLSearchParams({ purposeId: 'unassigned' })}
+            />,
+          );
+        },
+      );
+      const row = container.querySelector('.transaction-row');
+      expect(row?.getAttribute('data-id')).toBe('early-unassigned');
+    } finally {
+      act(
+        /** Unmount the history list. @returns No value. */ () =>
+          root.unmount(),
+      );
+    }
+  },
+);
+
+it(
+  'preserves a valid URL end date earlier than the first loaded wallet transaction',
+  /** Verifies missing from is clamped to requested to instead of triggering an invalid-range reset. @returns No value. */ () => {
+    const state = createPhase2Ledger();
+    const sourceId = state.sources[0]!.id;
+    state.transactions = [
+      {
+        id: 'late-entry',
+        amount: 80_000,
+        type: 'expense',
+        sourceId,
+        purposeId: state.purposes[0]!.id,
+        occurredAt: '2026-11-20T10:00:00+07:00',
+        note: 'Sau ngay to',
+        sequence: 1,
+        internal: false,
+        origin: 'manual',
+        classification: 'confirmed',
+      },
+    ];
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    try {
+      act(
+        /** Mount history with sourceId and to before the earliest transaction. @returns No value. */ () => {
+          root.render(
+            <TransactionHistory
+              state={state}
+              query={new URLSearchParams({ sourceId, to: '2026-11-10' })}
+            />,
+          );
+        },
+      );
+      expect(container.querySelector('.warning')).toBeNull();
+      expect(container.querySelector('.transaction-row')).toBeNull();
+    } finally {
+      act(
+        /** Unmount the history list. @returns No value. */ () =>
+          root.unmount(),
+      );
+    }
+  },
+);
+
+it(
+  'keeps the truncation notice visible when hitEntryCap is true and oldestLoadedDate precedes the earliest loaded row',
+  /** Verifies the all-history range uses oldestLoadedDate when history is capped. @returns No value. */ () => {
+    const state = createPhase2Ledger();
+    const sourceId = state.sources[0]!.id;
+    state.hitEntryCap = true;
+    state.oldestLoadedDate = '2026-11-05';
+    state.transactions = [
+      {
+        id: 'newer-entry',
+        amount: 40_000,
+        type: 'expense',
+        sourceId,
+        purposeId: state.purposes[0]!.id,
+        occurredAt: '2026-11-10T10:00:00+07:00',
+        note: 'Giao dich gan',
+        sequence: 1,
+        internal: false,
+        origin: 'manual',
+        classification: 'confirmed',
+      },
+    ];
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    try {
+      act(
+        /** Mount history filtered by sourceId under entry cap. @returns No value. */ () => {
+          root.render(
+            <TransactionHistory
+              state={state}
+              query={new URLSearchParams({ sourceId })}
+            />,
+          );
+        },
+      );
+      expect(
+        container.querySelector('.empty-notice[role="status"]')?.textContent,
+      ).toContain('05/11/2026');
+      expect(
+        container.querySelector<HTMLSelectElement>('.wallet-period')?.value,
+      ).toBe('all');
+    } finally {
+      act(
+        /** Unmount the history list. @returns No value. */ () =>
+          root.unmount(),
+      );
+    }
+  },
+);

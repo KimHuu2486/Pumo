@@ -1,7 +1,11 @@
 /** Purpose: Render day-grouped ledger history with daily nets, sliding type filter, note search and detailed filter modal. */
 import { useCallback, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, JSX, MouseEvent } from 'react';
-import { getLatestReportDate } from '../../app/domain/dates';
+import {
+  addCalendarDays,
+  MIN_REPORT_DATE,
+  getLatestReportDate,
+} from '../../app/domain/dates';
 import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import {
@@ -65,12 +69,54 @@ export function TransactionHistory({
     onDeleteTransfer?.(transferId);
   }
 
+  const sourceId = query.get('sourceId');
+  const purposeId = query.get('purposeId');
+  const goalId = query.get('goalId');
+  const latest = getLatestReportDate(state);
+  let earliest = latest;
+  for (const tx of state.transactions) {
+    if (sourceId && tx.sourceId !== sourceId) continue;
+    const txGoalId = 'goalId' in tx ? tx.goalId : undefined;
+    const txClassification =
+      'classification' in tx ? tx.classification : undefined;
+    if (purposeId) {
+      const matched =
+        purposeId === 'pending'
+          ? txClassification === 'pending'
+          : purposeId === 'unassigned'
+            ? tx.type === 'expense' && !tx.purposeId && !txGoalId
+            : tx.purposeId === purposeId || txGoalId === purposeId;
+      if (!matched) continue;
+    }
+    if (goalId && txGoalId !== goalId) continue;
+    const date = tx.occurredAt.slice(0, 10);
+    if (date < earliest && date >= MIN_REPORT_DATE) earliest = date;
+  }
+  const oldestLoaded =
+    'hitEntryCap' in state &&
+    state.hitEntryCap === true &&
+    state.oldestLoadedDate &&
+    state.oldestLoadedDate >= MIN_REPORT_DATE
+      ? state.oldestLoadedDate
+      : undefined;
+  const allFrom =
+    oldestLoaded && oldestLoaded < earliest ? oldestLoaded : earliest;
+  const byWallet = Boolean(sourceId || purposeId || goalId);
+  const requestedTo = query.get('to') ?? latest;
+  let defaultFrom = byWallet ? allFrom : state.period.start;
+  if (
+    !query.get('from') &&
+    /^\d{4}-\d{2}-\d{2}$/.test(requestedTo) &&
+    requestedTo >= MIN_REPORT_DATE &&
+    requestedTo < defaultFrom
+  )
+    defaultFrom = requestedTo;
   const filter: TransactionFilter = {
-    from: query.get('from') ?? state.period.start,
-    to: query.get('to') ?? getLatestReportDate(state),
-    sourceId: query.get('sourceId') ?? undefined,
-    purposeId: query.get('purposeId') ?? undefined,
-    goalId: query.get('goalId') ?? undefined,
+    from: query.get('from') ?? defaultFrom,
+    to: requestedTo,
+    sourceId: sourceId ?? undefined,
+    purposeId: purposeId ?? undefined,
+    goalId: goalId ?? undefined,
     classification:
       query.get('classification') === 'pending'
         ? 'pending'
@@ -256,6 +302,47 @@ export function TransactionHistory({
             )}
           </div>
 
+          <select
+            className="wallet-period"
+            aria-label="Khoảng thời gian"
+            value={
+              filter.to !== latest
+                ? 'custom'
+                : filter.from === state.period.start
+                  ? 'period'
+                  : filter.from === allFrom
+                    ? 'all'
+                    : filter.from === addCalendarDays(latest, -6)
+                      ? 'week'
+                      : 'custom'
+            }
+            onChange={
+              /** Apply a shortcut and retain existing filters. @param event Selected range. @returns Nothing. */ (
+                event,
+              ) => {
+                const value = event.target.value;
+                if (value === 'custom') {
+                  openFilters();
+                  return;
+                }
+                apply({
+                  ...filter,
+                  from:
+                    value === 'all'
+                      ? allFrom
+                      : value === 'week'
+                        ? addCalendarDays(latest, -6)
+                        : state.period.start,
+                  to: latest,
+                });
+              }
+            }
+          >
+            <option value="period">Kỳ này</option>
+            <option value="week">7 ngày qua</option>
+            <option value="all">Toàn bộ</option>
+            <option value="custom">Tùy chỉnh</option>
+          </select>
           <button
             type="button"
             className="secondary filter-button"
