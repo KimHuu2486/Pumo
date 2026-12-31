@@ -815,7 +815,8 @@ input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
 
 /* Keep every route visible when the user cannot see the ends of the tab strip. */
 @media (max-width: 580px) {
-  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) {
+  :where(:not(.wallet-workspace))
+    > nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) {
     flex-wrap: wrap;
     overflow: visible;
     mask-image: none;
@@ -823,7 +824,9 @@ input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
     gap: 4px;
     margin-bottom: 16px;
   }
-  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) > a {
+  :where(:not(.wallet-workspace))
+    > nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4))
+    > a {
     flex: 1 1 auto;
     min-height: 40px;
     justify-content: center;
@@ -834,12 +837,16 @@ input[type='file']:not(.sr-only):not([hidden])::file-selector-button:hover {
     background: var(--surface);
     border: 1px solid var(--line);
   }
-  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) > a.active {
+  :where(:not(.wallet-workspace))
+    > nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4))
+    > a.active {
     background: var(--surface-tint);
     color: var(--brand-text);
     border-color: currentColor;
   }
-  nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4)) .tab-indicator {
+  :where(:not(.wallet-workspace))
+    > nav.phase2-tabs.feature-tabs:has(> a:nth-of-type(4))
+    .tab-indicator {
     visibility: hidden;
   }
 }

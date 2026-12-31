@@ -54,7 +54,10 @@ async function wallets({ page }: { page: Page }): Promise<void> {
     .click();
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích vòng đời');
   await page.getByRole('button', { name: 'Lưu ví', exact: true }).click();
-  await cardByHeading(page, 'Mục đích vòng đời')
+  const newPurpose = cardByHeading(page, 'Mục đích vòng đời');
+  await expect(newPurpose).toContainText('Chưa phân bổ ngân sách');
+  await expect(newPurpose.getByRole('meter')).toHaveCount(0);
+  await newPurpose
     .getByRole('button', { name: 'Mục đích vòng đời', exact: true })
     .click();
   await page.getByLabel('Tên ví', { exact: true }).fill('Mục đích sửa');

@@ -1,19 +1,94 @@
 /* Purpose: Style the redesigned Planning Budgets tab hero, paced budget rows, goal ProgressRing panel and Goals tab polish. */
 
 .plan-hero {
+  container-type: inline-size;
+  min-width: 0;
   margin-bottom: var(--gap-section);
 }
-
-.plan-hero-sub {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
+.shortfall-banner + .plan-hero {
+  margin-top: var(--gap-section);
 }
-
+.plan-panel .plan-row-usage {
+  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.plan-row-usage strong {
+  font-weight: 550;
+  color: var(--ink-2);
+}
+.plan-row-usage span {
+  margin-left: auto;
+  font-weight: 600;
+}
+.plan-row-name h3,
+.plan-row-remaining,
+.plan-goal-meta {
+  overflow-wrap: anywhere;
+}
+.plan-row .plan-row-name .phase2-badge {
+  font-size: 12px;
+}
+.plan-panel .plan-row .budget-bar {
+  height: 7px;
+}
+.plan-panel .plan-row.exhausted .chip {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.plan-goals .subtle-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-goals .subtle-link .icon {
+  width: 15px;
+  height: 15px;
+}
+.plan-goals .panel-empty {
+  background: var(--paper);
+  border-radius: var(--radius-control);
+  padding: 22px 12px;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.plan-goals .panel-empty p {
+  margin: 0;
+}
+.plan-goals .panel-empty > .icon {
+  color: var(--brand-text);
+  width: 32px;
+  height: 32px;
+}
+.plan-panel-head .budget-period-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.plan-panel-head .budget-period-select select {
+  max-width: 100%;
+  font-size: 13px;
+}
+.phase2-workspace--budgets .page-actions-mobile > button {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+@media (max-width: 360px) {
+  .phase2-workspace--budgets .page-actions-mobile > button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+}
 .plan-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(296px, 1fr);
   gap: var(--gap-section);
   align-items: start;
 }
@@ -297,6 +372,13 @@
       'right right';
   }
 
+  .plan-row-right .plan-row-actions {
+    margin-left: auto;
+    grid-column: 3;
+  }
+  .plan-row-right:empty {
+    display: none;
+  }
   .plan-row-icon {
     width: 36px;
     height: 36px;
@@ -324,7 +406,7 @@
   .plan-row-right {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .plan-row-actions {
+  .plan-row-right .plan-row-actions {
     grid-column: 2;
     grid-row: 1 / 3;
   }

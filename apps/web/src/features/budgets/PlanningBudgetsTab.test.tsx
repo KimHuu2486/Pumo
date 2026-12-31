@@ -91,3 +91,64 @@ describe(
     );
   },
 );
+
+it(
+  'distinguishes spent, overspent and unallocated envelopes without a false progress bar',
+  /** Check the summary and labels when all money assigned to one wallet has been spent. @returns Rendered budget assertions. */
+  async () => {
+    const ledger = createPhase2Ledger();
+    ledger.transactions = ledger.transactions.filter(
+      /** Limit current expenses to the food envelope. @param item Ledger movement. @returns Whether included. */
+      (item) => item.purposeId === 'purpose-food',
+    );
+    ledger.allocations = ledger.allocations.filter(
+      /** Retain the food allocation only. @param item Budget allocation. @returns Whether included. */
+      (item) => item.purposeId === 'purpose-food',
+    );
+    const allocation = ledger.allocations[0]!;
+    allocation.amount = 760000;
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    /** Render the current fixture into the test container. @returns Completion after React flush. */
+    async function renderBudget(): Promise<void> {
+      await act(
+        /** Render the selected period. @returns Mounted budget panel. */
+        async () => {
+          root!.render(
+            <PlanningBudgetsTab
+              ledger={ledger}
+              summary={getLedgerSummary(ledger)}
+              periodId={ledger.period.id}
+              viewedPeriod={ledger.period}
+              viewedPeriodStatus={{ label: 'Đang mở', tone: 'ok' }}
+              activeTheme="light"
+              focusedPurposeRef={createRef()}
+              onSelectPeriod={vi.fn()}
+              onOpenMode={vi.fn()}
+            />,
+          );
+        },
+      );
+    }
+    await renderBudget();
+    expect(host.querySelector('.plan-hero')?.textContent).toContain('760.000');
+    expect(host.querySelector('.plan-row.exhausted')?.textContent).toContain(
+      'Đã dùng hết',
+    );
+    expect(host.querySelector('.plan-row.unallocated')?.textContent).toContain(
+      'Chưa phân bổ ngân sách',
+    );
+    expect(
+      host.querySelector('.plan-row.unallocated [role="progressbar"]'),
+    ).toBeNull();
+    allocation.amount = 700000;
+    await renderBudget();
+    expect(host.querySelector('.plan-row.over')?.textContent).toContain(
+      'Vượt ngân sách',
+    );
+    expect(
+      host.querySelector('.plan-row.over .plan-row-remaining')?.textContent,
+    ).toContain('60.000');
+  },
+);

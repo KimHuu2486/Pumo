@@ -7,7 +7,9 @@ import { formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import {
+  countsTowardsAssets,
   getLedgerBudget,
+  getLedgerReport,
   getLedgerSourceBalance,
   getWalletRestoreDaysRemaining,
 } from '../../app/domain/phase2-selectors';
@@ -30,6 +32,7 @@ export interface WalletCardGridProps {
   ledger: LedgerState;
   sources: LedgerSource[];
   purposes: LedgerPurpose[];
+  budgets: ReadonlyMap<string, ReturnType<typeof getLedgerBudget>>;
   archived: Wallet[];
   waiting: LedgerTransaction[];
   focusedSourceId: string;
@@ -58,6 +61,123 @@ function sourceModeLabel(source: LedgerSource): string {
   return source.awaitingReconciliation ? 'Chờ đối soát' : 'Đã liên kết';
 }
 
+/** Describe current spending without drawing a full bar for an unallocated wallet.
+ * @param props Current expense envelope.
+ * @returns Balance, spending detail and an accessible usage indicator when funded.
+ */
+function PurposeBudget({
+  budget,
+}: {
+  budget: ReturnType<typeof getLedgerBudget>;
+}): JSX.Element {
+  const exceeded = budget.over > 0;
+  const used =
+    budget.ratio === null
+      ? null
+      : Math.floor((budget.spent * 100) / budget.limit);
+  return (
+    <div
+      className="purpose-amounts"
+      data-status={exceeded ? 'over' : budget.status}
+    >
+      <div className="purpose-figure">
+        <div>
+          <p className="caption">
+            {exceeded ? 'Vượt ngân sách' : 'Còn lại kỳ này'}
+          </p>
+          <p className="wallet-card-balance">
+            {formatMoney(exceeded ? budget.over : budget.remaining)}
+          </p>
+        </div>
+        {used !== null && (
+          <span className="purpose-percent">{used}% đã dùng</span>
+        )}
+      </div>
+      {used === null ? (
+        <p className="purpose-details">
+          {budget.spent > 0
+            ? 'Đã chi khi chưa phân bổ'
+            : 'Chưa phân bổ ngân sách'}
+        </p>
+      ) : (
+        <>
+          <div
+            className="purpose-meter"
+            role="meter"
+            aria-label="Ngân sách đã dùng"
+            aria-valuenow={Math.min(100, used)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuetext={`${formatMoney(budget.spent)} trên ${formatMoney(budget.limit)}`}
+          >
+            <span
+              style={{ width: `${Math.min(100, (budget.ratio ?? 0) * 100)}%` }}
+            />
+          </div>
+          <p className="purpose-details">
+            Đã chi <strong>{formatMoney(budget.spent)}</strong> /{' '}
+            {formatMoney(budget.limit)}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Show only realized income from the selected period, with no implied target.
+ * @param props Filtered ledger report and wallet identity.
+ * @returns Income total, trend and recency.
+ */
+function PurposeIncome({
+  report,
+  color,
+  name,
+}: {
+  report: ReturnType<typeof getLedgerReport>;
+  color: string;
+  name: string;
+}): JSX.Element {
+  const today = getScenarioDate();
+  const values: number[] = [];
+  let latest: LedgerTransaction | undefined;
+  for (const tx of report.transactions) {
+    if (!latest || Date.parse(tx.occurredAt) > Date.parse(latest.occurredAt))
+      latest = tx;
+  }
+  for (const day of report.intervals) {
+    if (day.to <= today) values.push(day.cumulativeIncome);
+  }
+  return (
+    <div className="purpose-amounts">
+      <div className="purpose-figure">
+        <div>
+          <p className="caption">
+            {report.transactions.length} khoản thu kỳ này
+          </p>
+          <p className="wallet-card-balance">{formatMoney(report.income)}</p>
+        </div>
+        {values.length > 1 && (values.at(-1) ?? 0) > 0 && (
+          <Sparkline
+            values={values}
+            color={color}
+            label={`Thu nhập lũy kế · ${name}`}
+          />
+        )}
+      </div>
+      <p className="purpose-details">
+        {latest ? (
+          <>
+            Gần nhất <strong>{formatMoney(latest.amount)}</strong> ·{' '}
+            {formatDate(latest.occurredAt.slice(0, 10))}
+          </>
+        ) : (
+          'Chưa có khoản thu trong kỳ'
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** Renders the card grid for active sources, purposes, archived wallets or pending synced transactions.
  * @param props Derived wallet lists, focus ref and parent callbacks.
  * @returns Card grid section.
@@ -67,6 +187,7 @@ export function WalletCardGrid({
   ledger,
   sources,
   purposes,
+  budgets,
   archived,
   waiting,
   focusedSourceId,
@@ -85,6 +206,19 @@ export function WalletCardGrid({
    */
   function sourceCard(source: LedgerSource): JSX.Element {
     const balance = getLedgerSourceBalance(ledger, source.id);
+    const included = countsTowardsAssets(source);
+    const reconcile =
+      source.mode === 'linked' &&
+      source.provider === 'sepay' &&
+      source.awaitingReconciliation;
+    const canReceive =
+      source.mode === 'manual' &&
+      source.active &&
+      sources.some(
+        /** Check for a different manual wallet to pay from. @param other Candidate source. @returns Whether eligible. */
+        (other) =>
+          other.id !== source.id && other.active && other.mode === 'manual',
+      );
     const isFocused = source.id === focusedSourceId;
 
     const walletColor = displayColor(source.color, activeTheme);
@@ -94,7 +228,7 @@ export function WalletCardGrid({
       ) => tx.sourceId === source.id,
     ).length;
     const sparkValues =
-      txCount > 0
+      txCount > 0 && !ledger.hitEntryCap
         ? getSourceDailyBalances(
             ledger,
             source.id,
@@ -140,9 +274,17 @@ export function WalletCardGrid({
               </h2>
               <p className="caption">
                 <span className="meta-phrase">
-                  {sourceTypeLabel(source.sourceType)},
+                  {sourceTypeLabel(source.sourceType)}
                 </span>{' '}
-                <span className="meta-phrase">{sourceModeLabel(source)}</span>
+                <span
+                  className="meta-phrase wallet-mode"
+                  data-waiting={source.awaitingReconciliation}
+                  data-linked={
+                    source.mode === 'linked' && !source.awaitingReconciliation
+                  }
+                >
+                  {sourceModeLabel(source)}
+                </span>
               </p>
             </div>
           </div>
@@ -173,11 +315,18 @@ export function WalletCardGrid({
         <div className="source-balance">
           <div>
             <p className="wallet-card-balance">{formatMoney(balance)}</p>
-            {txCount === 0 ? (
+            {ledger.hitEntryCap ? (
+              <p className="wallet-empty-note">Lịch sử chưa đầy đủ</p>
+            ) : txCount === 0 ? (
               <p className="wallet-empty-note">Chưa có giao dịch</p>
             ) : (
               sparkValues.length > 1 && (
-                <p className="wallet-delta">
+                <p
+                  className="wallet-delta"
+                  data-direction={
+                    change > 0 ? 'up' : change < 0 ? 'down' : undefined
+                  }
+                >
                   <span>
                     {change > 0 ? '+' : ''}
                     {formatMoney(change)}
@@ -195,7 +344,13 @@ export function WalletCardGrid({
             />
           )}
         </div>
-        {source.balanceConfirmedAt && (
+        {!included && (
+          <p className="source-excluded">
+            <Icon name="info" />
+            Chưa tính vào tổng tài sản
+          </p>
+        )}
+        {source.balanceConfirmedAt && !reconcile && (
           <p className="caption">
             Xác nhận gần nhất:{' '}
             {new Date(source.balanceConfirmedAt).toLocaleString('vi-VN', {
@@ -204,32 +359,27 @@ export function WalletCardGrid({
           </p>
         )}
 
-        {source.mode === 'linked' &&
-          source.provider === 'sepay' &&
-          source.awaitingReconciliation && (
-            <SePayReconcileForm
-              source={source}
-              pending={pending}
-              onConfirm={
-                /** Confirms the typed bank balance. @param value Confirmed balance in VND. @returns No value. */ (
-                  value,
-                ) => void onConfirmSePayBalance(source, value)
-              }
-            />
-          )}
+        {reconcile && (
+          <SePayReconcileForm
+            source={source}
+            pending={pending}
+            onConfirm={
+              /** Confirms the typed bank balance. @param value Confirmed balance in VND. @returns No value. */ (
+                value,
+              ) => void onConfirmSePayBalance(source, value)
+            }
+          />
+        )}
 
-        <div className="wallet-card-footer">
-          {txCount > 0 && (
-            <span className="wallet-tx-count">{txCount} giao dịch</span>
-          )}
+        <div className="wallet-card-footer source-footer">
           <div className="wallet-card-footer-actions">
-            {txCount === 0 && (
+            {txCount === 0 && !ledger.hitEntryCap && canReceive && (
               <button
                 type="button"
                 className="secondary compact-button"
                 onClick={
                   /** Open transfer dialog to fund an empty wallet. @returns Nothing. */ () =>
-                    onOpenDialog('transfer')
+                    onOpenDialog('transfer', source)
                 }
               >
                 Chuyển tiền vào
@@ -289,12 +439,16 @@ export function WalletCardGrid({
                 Ngắt liên kết
               </button>
             )}
-            {txCount > 0 && (
+            {(txCount > 0 || ledger.hitEntryCap) && (
               <a
                 className="subtle-link"
                 href={`#/wallets/transactions?sourceId=${encodeURIComponent(source.id)}`}
               >
-                Xem giao dịch
+                Xem giao dịch{' '}
+                {!ledger.hitEntryCap && (
+                  <span className="source-count">{txCount}</span>
+                )}{' '}
+                <Icon name="arrow" />
               </a>
             )}
           </div>
@@ -308,14 +462,22 @@ export function WalletCardGrid({
    * @returns Rendered interface.
    */
   function purposeCard(purpose: LedgerPurpose): JSX.Element {
-    const budget =
-      purpose.kind === 'expense' ? getLedgerBudget(ledger, purpose.id) : null;
+    const budget = budgets.get(purpose.id);
     const txCount = ledger.transactions.filter(
       /** Count transactions assigned to this purpose wallet. @param tx Transaction row. @returns Match flag. */ (
         tx,
       ) => tx.purposeId === purpose.id,
     ).length;
 
+    const income =
+      purpose.active && purpose.kind === 'income' && !ledger.hitEntryCap
+        ? getLedgerReport(ledger, {
+            from: ledger.period.start,
+            to: ledger.period.end,
+            purposeId: purpose.id,
+            type: 'income',
+          })
+        : null;
     const purposeColor = displayColor(purpose.color, activeTheme);
     return (
       <article
@@ -354,7 +516,7 @@ export function WalletCardGrid({
               </h2>
               <div className="wallet-status">
                 <span className="caption">
-                  {purpose.kind === 'expense' ? 'Mục đích chi' : 'Mục đích thu'}
+                  {purpose.kind === 'expense' ? 'Ví chi' : 'Ví thu'}
                 </span>
                 <span
                   className={`phase2-badge${purpose.active ? '' : ' phase2-badge--closed'}`}
@@ -410,30 +572,40 @@ export function WalletCardGrid({
           </ActionPopover>
         </div>
 
-        {budget && (
-          <div className="purpose-card-budget">
-            <div className="budget-usage">
-              <span className="caption">Còn lại kỳ này</span>
-              <strong>{formatMoney(budget.remaining)}</strong>
-            </div>
-            <div className="progress">
-              <i
-                style={{
-                  width: `${Math.min((budget.ratio ?? 0) * 100, 100)}%`,
-                  background: purposeColor,
-                }}
-              />
-            </div>
-          </div>
+        {purpose.active && budget && <PurposeBudget budget={budget} />}
+        {income && (
+          <PurposeIncome
+            report={income}
+            color={purposeColor}
+            name={purpose.name}
+          />
         )}
-
+        {purpose.active && purpose.kind === 'income' && ledger.hitEntryCap && (
+          <p className="caption">Chưa đủ dữ liệu để tính tổng thu trong kỳ.</p>
+        )}
         <div className="wallet-card-footer">
-          <span className="wallet-tx-count">{txCount} giao dịch</span>
+          {!purpose.active && (
+            <button
+              type="button"
+              className="wallet-resume"
+              disabled={pending}
+              aria-label={`Kích hoạt lại ${purpose.name}`}
+              onClick={
+                /** Review activation for this paused purpose. @returns Nothing. */ () =>
+                  onTriggerLifecycle(purpose.id, 'resume')
+              }
+            >
+              <Icon name="play" /> Kích hoạt lại
+            </button>
+          )}
+          {!ledger.hitEntryCap && (
+            <span className="wallet-tx-count">{txCount} giao dịch</span>
+          )}
           <a
             className="subtle-link"
             href={`#/wallets/transactions?purposeId=${encodeURIComponent(purpose.id)}`}
           >
-            Xem giao dịch
+            Xem giao dịch <Icon name="arrow" />
           </a>
         </div>
       </article>
@@ -579,6 +751,54 @@ export function WalletCardGrid({
     );
   }
 
+  if (section === 'purposes' && purposes.length) {
+    const active = purposes.filter(
+      /** Keep enabled purposes in the main grid. @param item Purpose. @returns Enabled flag. */ (
+        item,
+      ) => item.active,
+    );
+    const paused = purposes.filter(
+      /** Keep paused purposes accessible below active wallets. @param item Purpose. @returns Paused flag. */ (
+        item,
+      ) => !item.active,
+    );
+    return (
+      <>
+        {active.length > 0 && (
+          <section className="wallet-group">
+            <h2 className="wallet-group-title">
+              Đang sử dụng <span>{active.length}</span>
+            </h2>
+            <div className="phase2-grid wallet-collection">
+              {active.map(purposeCard)}
+            </div>
+          </section>
+        )}
+        {paused.length > 0 && (
+          <section className="wallet-group">
+            <h2 className="wallet-group-title">
+              Ví tạm ngưng <span>{paused.length}</span>
+            </h2>
+            <div className="phase2-grid wallet-paused-list">
+              {paused.map(purposeCard)}
+            </div>
+          </section>
+        )}
+      </>
+    );
+  }
+  if (section === 'sources' && sources.length) {
+    return (
+      <section className="wallet-group">
+        <h2 className="wallet-group-title">
+          Ví nguồn của bạn <span>{sources.length}</span>
+        </h2>
+        <div className="phase2-grid wallet-collection source-collection">
+          {sources.map(sourceCard)}
+        </div>
+      </section>
+    );
+  }
   return (
     <div
       className={
@@ -587,42 +807,36 @@ export function WalletCardGrid({
           : 'phase2-grid'
       }
     >
-      {section === 'sources' &&
-        (sources.length ? (
-          sources.map(sourceCard)
-        ) : (
-          <div className="phase2-empty">
-            <p>Chưa có ví nguồn nào.</p>
-            <button
-              type="button"
-              className="primary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  onOpenDialog('source')
-              }
-            >
-              + Tạo ví nguồn đầu tiên
-            </button>
-          </div>
-        ))}
-      {section === 'purposes' &&
-        (purposes.length ? (
-          purposes.map(purposeCard)
-        ) : (
-          <div className="phase2-empty">
-            <p>Chưa có ví mục đích nào.</p>
-            <button
-              type="button"
-              className="primary"
-              onClick={
-                /** Handles activation of this control. @returns No value. */ () =>
-                  onOpenDialog('purpose')
-              }
-            >
-              + Tạo ví mục đích
-            </button>
-          </div>
-        ))}
+      {section === 'sources' && (
+        <div className="phase2-empty">
+          <p>Chưa có ví nguồn nào.</p>
+          <button
+            type="button"
+            className="primary"
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                onOpenDialog('source')
+            }
+          >
+            + Tạo ví nguồn đầu tiên
+          </button>
+        </div>
+      )}
+      {section === 'purposes' && (
+        <div className="phase2-empty">
+          <p>Chưa có ví mục đích nào.</p>
+          <button
+            type="button"
+            className="primary"
+            onClick={
+              /** Handles activation of this control. @returns No value. */ () =>
+                onOpenDialog('purpose')
+            }
+          >
+            + Tạo ví mục đích
+          </button>
+        </div>
+      )}
       {section === 'archived' &&
         (archived.length ? (
           archived.map(archivedCard)

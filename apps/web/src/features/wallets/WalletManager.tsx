@@ -25,6 +25,8 @@ import { resolveDemoTools } from '../../app/platform/demo-tools';
 import { hasPendingSePayOAuthResult } from '../../app/platform/sepay-oauth';
 import { preferredScrollBehavior } from '../../app/platform/ui-preferences';
 import { useWorkspace } from '../../app/use-workspace';
+import { Icon } from '../../components/Button';
+import { usePageChrome } from '../../components/page-chrome-context';
 import { PageHeader, Tabs } from '../../components/FeatureUI';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
@@ -38,6 +40,7 @@ import { TransactionEditor } from './TransactionEditor';
 import { TransactionDetails } from './TransactionDetails';
 import { TransactionHistory } from './TransactionHistory';
 import { TransferForm } from './TransferForm';
+import { WalletTotals } from './WalletTotals';
 import { WalletCardGrid } from './WalletCardGrid';
 import { WalletForm } from './WalletForm';
 import { reconcileSePayBalance } from './sepay-reconciliation';
@@ -146,6 +149,19 @@ export function WalletManager({
       item,
     ) => item.status === 'active',
   );
+  const budgets = new Map<string, ReturnType<typeof getLedgerBudget>>();
+  const spending =
+    section === 'purposes' ? { limit: 0, spent: 0, remaining: 0 } : undefined;
+  if (spending) {
+    for (const purpose of purposes) {
+      if (purpose.kind !== 'expense') continue;
+      const budget = getLedgerBudget(ledger, purpose.id);
+      budgets.set(purpose.id, budget);
+      spending.limit += budget.limit;
+      spending.spent += budget.spent;
+      spending.remaining += budget.remaining;
+    }
+  }
   const archived = [...ledger.sources, ...ledger.purposes].filter(
     /** Filters entries for this view.
      * @param item Current item in the collection.
@@ -575,60 +591,77 @@ export function WalletManager({
     </span>
   );
 
+  const mobile = usePageChrome()?.isMobile ?? false;
+  const walletTab = section === 'sources' || section === 'purposes';
+  const createLabel =
+    section === 'sources' ? '+ Tạo ví nguồn' : '+ Tạo ví mục đích';
+  const createWallet = walletTab && (
+    <button
+      type="button"
+      className="primary wallet-create"
+      aria-label={createLabel}
+      onClick={
+        /** Open the creation form for this tab. @returns Nothing. */ () =>
+          openDialog(section === 'sources' ? 'source' : 'purpose')
+      }
+    >
+      {mobile ? (
+        <>
+          <Icon name="plus" /> Tạo ví
+        </>
+      ) : (
+        createLabel
+      )}
+    </button>
+  );
+  const sourceActions = section === 'sources' && (
+    <>
+      <button
+        type="button"
+        className="secondary"
+        aria-label="Chuyển giữa ví"
+        onClick={
+          /** Transfer between source wallets. @returns Nothing. */ () =>
+            openDialog('transfer')
+        }
+      >
+        {mobile && <Icon name="swap" />} Chuyển giữa ví
+      </button>
+      <button
+        type="button"
+        className="secondary"
+        aria-label="Liên kết ngân hàng"
+        onClick={
+          /** Link a bank account. @returns Nothing. */ () => openDialog('link')
+        }
+      >
+        {mobile ? (
+          <>
+            <Icon name="bank" /> Liên kết
+          </>
+        ) : (
+          'Liên kết ngân hàng'
+        )}
+      </button>
+    </>
+  );
   return (
-    <div className="phase2-workspace">
+    <div className="phase2-workspace wallet-workspace">
       <PageHeader
         title="Ví & Giao dịch"
         inlineActionsFrom={1360}
+        mobileAction={createWallet}
         actions={
-          section === 'sources' ? (
-            <>
-              {sandboxQuotaBadge}
-              <button
-                type="button"
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openDialog('transfer')
-                }
-              >
-                Chuyển giữa ví
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openDialog('link')
-                }
-              >
-                Liên kết ngân hàng
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openDialog('source')
-                }
-              >
-                + Tạo ví nguồn
-              </button>
-            </>
-          ) : section === 'purposes' ? (
-            <>
-              {sandboxQuotaBadge}
-              <button
-                type="button"
-                className="primary"
-                onClick={
-                  /** Handles activation of this control. @returns No value. */ () =>
-                    openDialog('purpose')
-                }
-              >
-                + Tạo ví mục đích
-              </button>
-            </>
+          walletTab ? (
+            mobile ? (
+              sandboxQuotaBadge
+            ) : (
+              <>
+                {sandboxQuotaBadge}
+                {sourceActions}
+                {createWallet}
+              </>
+            )
           ) : section === 'transactions' ? (
             <>
               {sandboxQuotaBadge}
@@ -705,17 +738,29 @@ export function WalletManager({
 
       {section !== 'transactions' && (
         <section className="wallet-summary">
-          <FigureRow
-            hero={
-              <MoneyHero
-                label="Tổng tài sản ví nguồn"
-                amount={summary.assets}
+          {section === 'sources' || section === 'purposes' ? (
+            <WalletTotals
+              summary={summary}
+              period={ledger.period}
+              spending={spending}
+              actions={mobile && sourceActions}
+            />
+          ) : (
+            <FigureRow
+              hero={
+                <MoneyHero
+                  label="Tổng tài sản ví nguồn"
+                  amount={summary.assets}
+                />
+              }
+            >
+              <KpiFigure
+                label="Tiền chưa phân bổ"
+                amount={summary.unallocated}
               />
-            }
-          >
-            <KpiFigure label="Tiền chưa phân bổ" amount={summary.unallocated} />
-            <KpiFigure label="Tiền đang dành" amount={summary.reserved} />
-          </FigureRow>
+              <KpiFigure label="Tiền đang dành" amount={summary.reserved} />
+            </FigureRow>
+          )}
           {summary.shortfall > 0 && (
             <p role="alert" className="warning">
               Thiếu hụt: {formatMoney(summary.shortfall)}
@@ -782,6 +827,7 @@ export function WalletManager({
           ledger={ledger}
           sources={sources}
           purposes={purposes}
+          budgets={budgets}
           archived={archived}
           waiting={waiting}
           focusedSourceId={focusedSourceId}
@@ -873,7 +919,12 @@ export function WalletManager({
               />
             )}
             {currentDialog?.kind === 'transfer' && (
-              <TransferForm ledger={ledger} onSave={preview} onClose={close} />
+              <TransferForm
+                destinationId={currentDialog.wallet?.id}
+                ledger={ledger}
+                onSave={preview}
+                onClose={close}
+              />
             )}
             {currentDialog?.kind === 'transaction' &&
               selectedTransaction &&

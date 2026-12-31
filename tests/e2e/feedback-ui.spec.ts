@@ -6,6 +6,9 @@ import {
   confirmPreview,
   login,
   readOwnerLedger,
+  pinDemoClock,
+  fillExpense,
+  saveExpense,
 } from './prototype-helpers';
 
 /** Serialize the owner ledger for preservation assertions. @param page Isolated browser page. @returns Serialized owner ledger. */
@@ -108,6 +111,80 @@ for (const scope of ['current', 'all'] as const) {
   );
 }
 
+/** Keep the title, scrolling navigation and transfer target usable on narrow screens.
+ * @param context Browser page.
+ * @returns Verified controls and preselected destination.
+ */
+async function sourceControls({ page }: { page: Page }): Promise<void> {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await login(page, '/wallets/sources');
+  const tabs = page.locator('[data-page-tabs]');
+  await expect(tabs.getByRole('link')).toHaveCount(5);
+  expect(
+    await tabs.evaluate(
+      /** Measure a single scrolling row. @param bar Wallet navigation. @returns Whether the row fits vertically. */
+      (bar) => bar.scrollWidth > bar.clientWidth && bar.clientHeight <= 48,
+    ),
+  ).toBe(true);
+  await expect(
+    page.getByRole('button', { name: '+ Tạo ví nguồn', exact: true }),
+  ).toBeVisible();
+  const actions = page.locator('.wallet-total-actions');
+  await expect(
+    actions.getByRole('button', { name: 'Liên kết ngân hàng' }),
+  ).toBeVisible();
+  await expect(
+    actions.getByRole('button', { name: 'Chuyển giữa ví' }),
+  ).toBeVisible();
+  await tabs.getByRole('link', { name: /Lưu trữ/ }).click();
+  await expect(tabs.locator('.active')).toBeInViewport();
+  await tabs.getByRole('link', { name: 'Ví nguồn' }).click();
+  await cardByHeading(page, 'Ví dự phòng')
+    .getByRole('button', { name: 'Chuyển tiền vào' })
+    .click();
+  await expect(page.getByLabel('Ví nhận', { exact: true })).toHaveValue(
+    'source-reserve',
+  );
+  await expect(page.getByLabel('Ví chuyển', { exact: true })).not.toHaveValue(
+    'source-reserve',
+  );
+}
+test('mobile source controls and transfer destination', sourceControls);
+
+/** Verify the two summary scopes, income, funded and overspent envelopes. @param context Isolated page. @returns Verified wallet totals. */
+async function walletFigures({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
+  await login(page, '/wallets/sources');
+  const hero = page.locator('.wallet-summary .money-hero');
+  await expect(hero).toContainText('Tổng tài sản ví nguồn');
+  await expect(hero).toContainText('3.955.000');
+  await page.goto('./#/wallets/purposes');
+  await expect(hero).toContainText('Ngân sách còn lại');
+  await expect(hero).toContainText('1.555.000');
+  const food = cardByHeading(page, 'Ăn uống');
+  await expect(food.getByRole('meter')).toHaveAttribute('aria-valuenow', '63');
+  const income = cardByHeading(page, 'Thu nhập khác');
+  await expect(income).toContainText('2.450.000');
+  await expect(income).toContainText('3 khoản thu kỳ này');
+  await expect(income).toContainText('10/11/2026');
+  await expect(
+    income.getByRole('img', { name: /Thu nhập lũy kế/ }),
+  ).toBeVisible();
+  await expect(income.getByRole('meter')).toHaveCount(0);
+  await fillExpense(page, '500000');
+  await saveExpense(page);
+  await page.goto('./#/wallets/purposes');
+  await expect(food).toContainText('Vượt ngân sách');
+  await expect(food.locator('.wallet-card-balance')).toContainText('60.000');
+  await expect(food.getByRole('meter')).toHaveAttribute('aria-valuenow', '100');
+  await expect(page.locator('.wallet-excess')).toContainText('60.000');
+  await expect(hero).toContainText('1.115.000');
+}
+test(
+  'wallet totals distinguish source assets and each purpose budget',
+  walletFigures,
+);
+
 /** Pausing retains a visible status across reload and resuming restores the active appearance without changing money. @param context Isolated browser page. @returns Confirmed purpose lifecycle. */
 async function pausedWallet({ page }: { page: Page }): Promise<void> {
   await login(page, '/wallets/purposes');
@@ -132,7 +209,11 @@ async function pausedWallet({ page }: { page: Page }): Promise<void> {
     ) => getComputedStyle(element).backgroundColor,
   );
   expect(pausedBackground).not.toBe(activeBackground);
-  await chooseCardAction(wallet, 'Tùy chọn mục đích Ăn uống', 'Kích hoạt lại');
+  await expect(wallet.getByRole('meter')).toHaveCount(0);
+  await expect(
+    wallet.getByRole('link', { name: 'Xem giao dịch' }),
+  ).toBeVisible();
+  await wallet.getByRole('button', { name: 'Kích hoạt lại Ăn uống' }).click();
   await confirmPreview(page);
   await expect(wallet.locator('.phase2-badge')).toHaveText('Đang dùng');
   const after = await readOwnerLedger(page);
