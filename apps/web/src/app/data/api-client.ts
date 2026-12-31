@@ -209,10 +209,11 @@ export class PostWriteRefreshError extends Error {
 const LAB_DATE = '2026-11-11';
 
 /** Returns the current time with a Vietnamese business date and offset.
+ * @param timestamp Optional Unix timestamp in milliseconds; defaults to `Date.now()`.
  * @returns Computed text.
  */
-export function businessNow(): string {
-  const now = businessTimestamp(Date.now());
+export function businessNow(timestamp: number = Date.now()): string {
+  const now = businessTimestamp(timestamp);
   // Period rollover and transaction validation must share the Lab screen day.
   // Authentication and event timestamps continue to use the actual clock.
   return import.meta.env.VITE_LAB_MODE === 'true'

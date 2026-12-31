@@ -9,7 +9,7 @@ import {
   type LocalAccount,
 } from '../models/index';
 import { STATE_KEY, type PrototypeStorage } from './local-prototype-repository';
-import { businessTimestamp } from './api-client';
+import { businessNow } from './api-client';
 import { catchUpLinkedSources } from './simulated-integrations';
 import { createTestScenario, type TestScenario } from './phase2-test-fixtures';
 import { createPhase2Fixture } from './phase2-fixture';
@@ -164,7 +164,7 @@ export class LocalPhase2Repository {
                 name: account.name,
                 email: account.email,
               },
-              businessTimestamp(this.clock()),
+              businessNow(this.clock()),
             );
           const ledger = next.ledgers[account.id];
           if (ledger)
@@ -274,7 +274,7 @@ export class LocalPhase2Repository {
                 name: account.name,
                 email: account.email,
               },
-              businessTimestamp(this.clock()),
+              businessNow(this.clock()),
             );
       next.revision += 1;
       return this.persist(next);
