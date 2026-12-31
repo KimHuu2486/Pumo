@@ -266,7 +266,7 @@ describe(
 
         const ledger = await loadAssembledLedger('jwt-token', TEST_ACCOUNT);
 
-        expect(requestedPaths).toHaveLength(11);
+        expect(requestedPaths).toHaveLength(12);
         // R2-WEB-09 (#136): manual allocations are not evidence of automatic processing.
         expect(ledger.periods[0]?.processed).toBe(true);
         expect(ledger.periods[1]?.processed).toBe(false);

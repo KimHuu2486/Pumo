@@ -493,9 +493,40 @@ public sealed class LedgerEntry
         IsClassified = true;
     }
 
-    public bool Classify(Guid? purposeId, bool purposeIsActive, string? note = null)
+    public bool Classify(Guid? purposeId, bool purposeIsActive, string? note = null, bool skip = false)
     {
-        if (ProviderEventId is null || TransferId.HasValue || GoalId.HasValue || IsExpense != purposeId.HasValue)
+        if (ProviderEventId is null || TransferId.HasValue || GoalId.HasValue)
+        {
+            throw new LedgerRuleException("Phân loại không hợp lệ cho giao dịch này.");
+        }
+
+        if (skip)
+        {
+            if (purposeId.HasValue)
+            {
+                throw new LedgerRuleException("Phân loại không hợp lệ cho giao dịch này.");
+            }
+
+            if (IsClassified)
+            {
+                if (PurposeWalletId is not null)
+                {
+                    throw new LedgerRuleException("Giao dịch đã được phân loại.");
+                }
+
+                return false;
+            }
+
+            PurposeWalletId = null;
+            if (!IsExpense && note is not null)
+            {
+                Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+            }
+            IsClassified = true;
+            return true;
+        }
+
+        if (IsExpense != purposeId.HasValue)
         {
             throw new LedgerRuleException("Phân loại không hợp lệ cho giao dịch này.");
         }
@@ -573,4 +604,62 @@ public sealed class BankConnection
     public string? RemoteWebhookId { get; set; }
     public DateTimeOffset ConnectedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>User-owned keyword rule used solely to pre-fill classification suggestions (never auto-commits).</summary>
+public sealed class ClassificationRule
+{
+    public const int MinPatternLength = 3;
+    public const int MaxPatternLength = 100;
+    public const int MaxRulesPerUser = 100;
+
+    private static readonly HashSet<string> BlockedPatterns = new(StringComparer.Ordinal)
+    {
+        "QR", "CK", "MB", "VCB", "TCB", "ACB", "BIDV", "TPB", "VIB", "MSB", "VPB", "OCB",
+        "GD", "FT", "IBFT", "NAPAS", "VIETQR", "MOMO", "ZALOPAY",
+        "CHUYEN TIEN", "CHUYEN KHOAN", "THANH TOAN",
+        "CHUYỂN TIỀN", "CHUYỂN KHOẢN", "THANH TOÁN"
+    };
+
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public string Pattern { get; set; } = "";
+    public string NormalizedPattern { get; set; } = "";
+    public bool IsExpense { get; set; } = true;
+    public Guid PurposeWalletId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    private static string CollapseAndNormalize(string raw) =>
+        string.Join(' ', (raw ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Normalize(System.Text.NormalizationForm.FormC);
+
+    /// <summary>Trims, collapses whitespace and normalizes a keyword rule pattern for case-insensitive matching.</summary>
+    public static string NormalizePattern(string raw) =>
+        CollapseAndNormalize(raw).ToUpperInvariant();
+
+    /// <summary>Validates a keyword rule pattern and rejects short, invisible or overly generic banking tokens.</summary>
+    public static (string Clean, string Normalized) ValidatePattern(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Any(ch =>
+                char.IsControl(ch) ||
+                ch == '\0' ||
+                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format))
+        {
+            throw new LedgerRuleException("Từ khóa gợi ý không hợp lệ.");
+        }
+
+        var clean = CollapseAndNormalize(raw);
+        if (clean.Length is < MinPatternLength or > MaxPatternLength)
+        {
+            throw new LedgerRuleException($"Từ khóa gợi ý cần từ {MinPatternLength} đến {MaxPatternLength} ký tự.");
+        }
+
+        var normalized = clean.ToUpperInvariant();
+        if (BlockedPatterns.Contains(normalized))
+        {
+            throw new LedgerRuleException("Từ khóa quá chung chung. Hãy nhập tên cửa hàng hoặc nội dung cụ thể hơn.");
+        }
+
+        return (clean, normalized);
+    }
 }

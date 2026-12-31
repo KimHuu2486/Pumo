@@ -318,7 +318,39 @@ public static class PlanningModule
         // Reclaim paused purpose remainders before notifications evaluate the resulting budget (BUG-13).
         services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, ReclaimPausedPurposeRemainderHandler>();
         services.AddScoped<IIntegrationEventHandler<FinancialStateChangedEvent>, FinancialNotificationEventHandler>();
+        services.AddScoped<IPurposeWalletUsageChecker, PlanningPurposeWalletUsageChecker>();
         services.AddHostedService<BudgetPlanWorker>();
         return services;
+    }
+}
+
+internal sealed class PlanningPurposeWalletUsageChecker(PlanningDbContext db) : IPurposeWalletUsageChecker
+{
+    public async Task<bool> HasReferencesAsync(Guid userId, Guid purposeId, CancellationToken ct = default)
+    {
+        if (await db.Entries.AnyAsync(e => e.PurposeId == purposeId && db.Periods.Any(p => p.Id == e.PeriodId && p.UserId == userId), ct))
+        {
+            return true;
+        }
+
+        if (await db.AutomaticGrants.AnyAsync(g => g.TargetId == purposeId && db.Periods.Any(p => p.Id == g.PeriodId && p.UserId == userId), ct))
+        {
+            return true;
+        }
+
+        var planJsons = await db.Plans.AsNoTracking()
+            .Where(p => p.UserId == userId)
+            .Select(p => p.ItemsJson)
+            .ToListAsync(ct);
+        foreach (var json in planJsons)
+        {
+            var items = System.Text.Json.JsonSerializer.Deserialize<BudgetPlanRule[]>(json);
+            if (items is not null && items.Any(item => item.TargetId == purposeId))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

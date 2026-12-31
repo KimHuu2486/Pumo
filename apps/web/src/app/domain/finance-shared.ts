@@ -88,6 +88,8 @@ export type FinanceCommand = Identity &
       }
     | { type: 'customizeWallet'; walletId: string; color: string; icon: string }
     | { type: 'archiveWallet'; walletId: string }
+    | { type: 'deleteArchivedWallet'; walletId: string }
+    | { type: 'deleteUnusedPurpose'; purposeId: string }
     | { type: 'restoreWallet'; walletId: string; name?: string }
     | {
         type: 'unlinkSource';
@@ -169,7 +171,23 @@ export type FinanceCommand = Identity &
         transactionId: string;
         purposeId?: string;
         goalId?: string;
+        skip?: boolean;
+        rememberPattern?: string;
       }
+    | {
+        type: 'batchClassifyTransactions';
+        items: {
+          transactionId: string;
+          purposeId?: string;
+          skip?: boolean;
+        }[];
+      }
+    | {
+        type: 'upsertClassificationRule';
+        pattern: string;
+        purposeId: string;
+      }
+    | { type: 'deleteClassificationRule'; ruleId: string }
     | {
         type: 'pairLinkedManual';
         transactionId: string;

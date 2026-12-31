@@ -3,6 +3,10 @@ import { useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode } from '../../app/data/api-client';
 import { formatMoney } from '../../app/domain/money';
+import {
+  suggestRulePattern,
+  validateRulePattern,
+} from '../../app/domain/classification-rules';
 import type { FinanceCommand } from '../../app/domain/phase2-finance';
 import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
 import type { LedgerTransaction } from '../../app/models/index';
@@ -71,6 +75,17 @@ export function ClassificationForm({
       ? (manualSources[0]?.id ?? '')
       : '',
   );
+  const [trackedTxId, setTrackedTxId] = useState(transaction.id);
+  const [rememberRule, setRememberRule] = useState(false);
+  const [rulePattern, setRulePattern] = useState(
+    /** Seeds an editable keyword suggestion from the transaction note. @returns Suggested pattern. */ () =>
+      suggestRulePattern(transaction.note),
+  );
+  if (trackedTxId !== transaction.id) {
+    setTrackedTxId(transaction.id);
+    setRememberRule(false);
+    setRulePattern(suggestRulePattern(transaction.note));
+  }
   const [error, setError] = useState('');
 
   /** Handles eligible linked for the current view.
@@ -198,6 +213,10 @@ export function ClassificationForm({
           operationId,
         };
       } else {
+        const trimmedPattern =
+          mode === 'purpose' && transaction.type === 'expense' && rememberRule
+            ? validateRulePattern(rulePattern).clean
+            : undefined;
         command = {
           type: 'classifyTransaction',
           transactionId: transaction.id,
@@ -206,6 +225,7 @@ export function ClassificationForm({
             : mode === 'purpose'
               ? { purposeId: target }
               : {}),
+          ...(trimmedPattern ? { rememberPattern: trimmedPattern } : {}),
           operationId,
         };
       }
@@ -421,6 +441,47 @@ export function ClassificationForm({
             {mode === 'existing-manual' && eligibleManualRows.map(linkedOption)}
           </select>
         </Field>
+      )}
+      {mode === 'purpose' && transaction.type === 'expense' && (
+        <div className="phase2-plan-row">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={rememberRule}
+              onChange={
+                /** Toggles saving a suggest-only keyword rule. @param event Checkbox change event. @returns No value. */ (
+                  event,
+                ) => {
+                  setRememberRule(event.target.checked);
+                  setError('');
+                }
+              }
+            />
+            <span>
+              Nhớ từ khóa gợi ý cho lần sau (chỉ điền sẵn, không tự chốt)
+            </span>
+          </label>
+          {rememberRule && (
+            <Field label="Từ khóa nhận diện" id="classify-rule-pattern">
+              <input
+                id="classify-rule-pattern"
+                type="text"
+                maxLength={100}
+                placeholder="Ví dụ: GRABFOOD, HIGHLANDS"
+                value={rulePattern}
+                aria-invalid={Boolean(error && rememberRule)}
+                onChange={
+                  /** Updates the editable rule pattern text. @param event Input change event. @returns No value. */ (
+                    event,
+                  ) => {
+                    setRulePattern(event.target.value);
+                    setError('');
+                  }
+                }
+              />
+            </Field>
+          )}
+        </div>
       )}
       {mode === 'manual' && manualSources.length === 0 && (
         <div className="phase2-plan-row">

@@ -8,7 +8,7 @@ import {
 } from '../../app/domain/dates';
 import { formatAmountNumber, formatMoney } from '../../app/domain/money';
 import { displayColor } from '../../app/domain/palette';
-import { isActionablePendingTransaction } from '../../app/domain/phase2-selectors';
+import { isActivePendingTransaction } from '../../app/domain/phase2-selectors';
 import {
   getDefaultReportRange,
   getReport,
@@ -130,7 +130,7 @@ export function MinimalView({
       let overdue = 0;
 
       for (const tx of ledger.transactions) {
-        if (isActionablePendingTransaction(ledger, tx)) {
+        if (isActivePendingTransaction(ledger, tx)) {
           pending += 1;
         }
       }

@@ -40,6 +40,12 @@ public static class LedgerEndpoints
         routes.MapPost("/source-wallets/{id:guid}/archive", (ClaimsPrincipal principal, Guid id, WalletService wallets, CancellationToken ct) =>
             wallets.ArchiveAsync(RequestOwner.GetId(principal), id, ct));
 
+        routes.MapDelete("/source-wallets/{id:guid}", async (ClaimsPrincipal principal, Guid id, WalletService wallets, CancellationToken ct) =>
+        {
+            await wallets.DeleteArchivedAsync(RequestOwner.GetId(principal), id, ct);
+            return TypedResults.NoContent();
+        });
+
         routes.MapPost("/source-wallets/{id:guid}/restore", (
             ClaimsPrincipal principal,
             Guid id,
@@ -78,6 +84,12 @@ public static class LedgerEndpoints
                 null,
                 null,
                 ct));
+
+        routes.MapDelete("/purpose-wallets/{id:guid}", async (ClaimsPrincipal principal, Guid id, WalletService wallets, CancellationToken ct) =>
+        {
+            await wallets.DeleteUnusedPurposeAsync(RequestOwner.GetId(principal), id, ct);
+            return TypedResults.NoContent();
+        });
     }
 
     private static void MapTransactions(RouteGroupBuilder routes)
@@ -94,7 +106,22 @@ public static class LedgerEndpoints
                 request.PurposeWalletId, request.IsExpense, request.AmountVnd, request.OccurredAt, request.Note, ct)));
 
         routes.MapPut("/transactions/{id:guid}/classification", (ClaimsPrincipal principal, Guid id, ClassifyTransactionRequest request, LedgerService ledger, CancellationToken ct) =>
-            ledger.ClassifyAsync(RequestOwner.GetId(principal), id, request.PurposeWalletId, ct, request.Note));
+            ledger.ClassifyAsync(RequestOwner.GetId(principal), id, request.PurposeWalletId, ct, request.Note, request.Skip, request.RememberPattern));
+
+        routes.MapPost("/transactions/classify-batch", (ClaimsPrincipal principal, BatchClassifyRequest request, LedgerService ledger, CancellationToken ct) =>
+            ledger.BatchClassifyAsync(RequestOwner.GetId(principal), request.Items, ct));
+
+        routes.MapGet("/classification-rules", (ClaimsPrincipal principal, LedgerService ledger, CancellationToken ct) =>
+            ledger.ListClassificationRulesAsync(RequestOwner.GetId(principal), ct));
+
+        routes.MapPost("/classification-rules", (ClaimsPrincipal principal, UpsertClassificationRuleRequest request, LedgerService ledger, CancellationToken ct) =>
+            ledger.UpsertClassificationRuleAsync(RequestOwner.GetId(principal), request.Pattern, request.IsExpense, request.PurposeWalletId, ct));
+
+        routes.MapDelete("/classification-rules/{id:guid}", async (ClaimsPrincipal principal, Guid id, LedgerService ledger, CancellationToken ct) =>
+        {
+            await ledger.DeleteClassificationRuleAsync(RequestOwner.GetId(principal), id, ct);
+            return TypedResults.NoContent();
+        });
 
         routes.MapPut("/transactions/{id:guid}", async (ClaimsPrincipal principal, Guid id, EditManualEntryRequest request, LedgerService ledger, CancellationToken ct) =>
             TypedResults.Ok(await ledger.ChangeManualAsync(

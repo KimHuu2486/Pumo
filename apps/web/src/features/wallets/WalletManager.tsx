@@ -15,6 +15,7 @@ import {
   getManualUsage,
   getVisibleGoal,
   isActionablePendingTransaction,
+  isActivePendingTransaction,
 } from '../../app/domain/phase2-selectors';
 import type {
   LedgerSource,
@@ -180,6 +181,13 @@ export function WalletManager({
      */
     (tx) => isActionablePendingTransaction(ledger, tx),
   );
+  const activeWaitingCount = waiting.filter(
+    /** Counts only pending movements on active source wallets for the tab badge.
+     * @param tx Ledger transaction.
+     * @returns True when active source wallet is pending.
+     */
+    (tx) => isActivePendingTransaction(ledger, tx),
+  ).length;
   const refreshedPendingRef = useRef(false);
 
   useEffect(
@@ -237,6 +245,8 @@ export function WalletManager({
     review &&
     (pausedRemaining > 0 ||
       review.type === 'archiveWallet' ||
+      review.type === 'deleteArchivedWallet' ||
+      review.type === 'deleteUnusedPurpose' ||
       review.type === 'deleteTransaction' ||
       review.type === 'deleteTransferSources'),
   );
@@ -408,7 +418,13 @@ export function WalletManager({
    */
   function triggerLifecycle(
     id: string,
-    action: 'pause' | 'resume' | 'archive' | 'restore',
+    action:
+      | 'pause'
+      | 'resume'
+      | 'archive'
+      | 'restore'
+      | 'delete-archived'
+      | 'delete-purpose',
   ): void {
     let command: FinanceCommand;
     if (action === 'pause' || action === 'resume') {
@@ -417,6 +433,10 @@ export function WalletManager({
         purposeId: id,
         active: action === 'resume',
       };
+    } else if (action === 'delete-archived') {
+      command = { type: 'deleteArchivedWallet', walletId: id };
+    } else if (action === 'delete-purpose') {
+      command = { type: 'deleteUnusedPurpose', purposeId: id };
     } else {
       command = {
         type: action === 'restore' ? 'restoreWallet' : 'archiveWallet',
@@ -426,6 +446,34 @@ export function WalletManager({
     setReview({ ...command, operationId: crypto.randomUUID() });
     setError('');
     setNotice('');
+  }
+
+  /** Executes inline classification, skip, batch approval or rule deletion directly without a review modal.
+   * @param command Finance command to dispatch.
+   * @returns Promise settling after dispatch.
+   */
+  async function quickClassify(command: FinanceCommand): Promise<void> {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    setError('');
+    try {
+      await dispatch(command);
+      setNotice(
+        command.type === 'deleteClassificationRule'
+          ? 'Đã xóa quy tắc gợi ý.'
+          : command.type === 'batchClassifyTransactions'
+            ? `Đã duyệt ${command.items.length} giao dịch.`
+            : command.type === 'classifyTransaction' && command.skip
+              ? 'Đã bỏ qua giao dịch.'
+              : 'Đã phân loại giao dịch.',
+      );
+    } catch (failure) {
+      setError(failureMessage(failure));
+    } finally {
+      setPending(false);
+    }
   }
 
   /** Confirms the owner's real bank balance for a SePay wallet awaiting reconciliation (BUG-07).
@@ -722,7 +770,7 @@ export function WalletManager({
             label: 'Chờ phân loại',
             href: '#/wallets/pending',
             active: section === 'pending',
-            badge: waiting.length,
+            badge: activeWaitingCount,
           },
           {
             label: 'Lưu trữ',
@@ -853,6 +901,7 @@ export function WalletManager({
               setReview({ ...command, operationId: crypto.randomUUID() });
             }
           }
+          onQuickClassify={quickClassify}
         />
       )}
 

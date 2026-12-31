@@ -8,7 +8,9 @@ internal sealed record CreatePurposeWalletRequest(string Name, string? Color, st
 internal sealed record UpdateWalletRequest(string? Name, string? SourceType, bool? IsActive, string? Color, string? Icon, long? ConfirmedBalanceVnd = null);
 internal sealed record SetPurposeStatusRequest(bool? IsActive);
 internal sealed record CreateTransactionRequest(Guid RequestId, Guid SourceWalletId, Guid? PurposeWalletId, bool IsExpense, long AmountVnd, DateTimeOffset OccurredAt, string? Note);
-internal sealed record ClassifyTransactionRequest(Guid? PurposeWalletId, string? Note = null);
+internal sealed record ClassifyTransactionRequest(Guid? PurposeWalletId, string? Note = null, bool Skip = false, string? RememberPattern = null);
+internal sealed record BatchClassifyRequest(IReadOnlyList<BatchClassifyItem> Items);
+internal sealed record UpsertClassificationRuleRequest(string Pattern, bool IsExpense, Guid PurposeWalletId);
 internal sealed record EditManualEntryRequest(long AmountVnd, DateTimeOffset OccurredAt, Guid? PurposeWalletId, string? Note, Guid? SourceWalletId = null);
 internal sealed record PairTransferRequest(Guid OutgoingId, Guid IncomingId);
 internal sealed record CreateCounterpartRequest(Guid LinkedEntryId, Guid ManualWalletId);

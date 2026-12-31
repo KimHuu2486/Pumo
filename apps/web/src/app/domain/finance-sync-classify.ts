@@ -6,6 +6,10 @@ import type {
   LedgerTransaction,
 } from '../models/index';
 import { getLedgerSourceBalance } from './phase2-selectors';
+import {
+  MAX_RULES_PER_USER,
+  validateRulePattern,
+} from './classification-rules';
 import { transactionDate } from './finance-planning';
 import {
   activeGoal,
@@ -178,12 +182,23 @@ export function classify(
   if (source.status !== 'active' || tx.origin !== 'sync' || tx.internal)
     fail('read-only', 'Giao dịch không thể phân loại');
   if (tx.classification === 'confirmed') {
+    if (command.skip) {
+      if (!tx.purposeId && !tx.goalId) return;
+      fail('conflict', 'Giao dịch đã được xác nhận phân loại');
+    }
     if (
       tx.purposeId === (command.purposeId ?? '') &&
       tx.goalId === command.goalId
     )
       return;
     fail('conflict', 'Giao dịch đã được xác nhận phân loại');
+  }
+  if (command.skip) {
+    if (command.goalId || command.purposeId)
+      fail('validation', 'Bỏ qua không đi kèm ví mục đích hoặc mục tiêu');
+    tx.purposeId = '';
+    tx.classification = 'confirmed';
+    return;
   }
   if (
     apiMode &&
@@ -204,8 +219,48 @@ export function classify(
   } else {
     activePurpose(state, command.purposeId!, tx.type);
     tx.purposeId = command.purposeId!;
+    if (command.rememberPattern?.trim() && tx.type === 'expense') {
+      upsertRule(state, command.rememberPattern, command.purposeId!);
+    }
   }
   tx.classification = 'confirmed';
+}
+
+/** Creates or updates a suggest-only keyword rule in sandbox state. @param state Candidate ledger. @param rawPattern Pattern text. @param purposeId Active expense purpose ID. @returns Nothing. */
+export function upsertRule(
+  state: LedgerState,
+  rawPattern: string,
+  purposeId: string,
+): void {
+  const { clean, normalized } = validateRulePattern(rawPattern);
+  activePurpose(state, purposeId, 'expense');
+  const rules = (state.classificationRules ??= []);
+  const existing = rules.find(
+    /** Matches existing rule by normalized pattern. @param item Existing rule. @returns Match flag. */ (
+      item,
+    ) =>
+      item.isExpense &&
+      item.pattern
+        .trim()
+        .replace(/\s+/g, ' ')
+        .normalize('NFC')
+        .toUpperCase() === normalized,
+  );
+  if (existing) {
+    existing.pattern = clean;
+    existing.purposeId = purposeId;
+    return;
+  }
+  if (rules.length >= MAX_RULES_PER_USER) {
+    fail('validation', `Tối đa ${MAX_RULES_PER_USER} quy tắc gợi ý.`);
+  }
+  rules.unshift({
+    id: crypto.randomUUID(),
+    pattern: clean,
+    isExpense: true,
+    purposeId,
+    createdAt: businessNow(),
+  });
 }
 
 /** Require a selectable linked pending row. @param state Ledger. @param id Transaction. @returns Row. */

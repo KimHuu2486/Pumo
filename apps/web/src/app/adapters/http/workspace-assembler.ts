@@ -1,5 +1,9 @@
 /** Purpose: Assemble persisted bounded-context API responses into the unified LedgerState view model without N+1 queries. */
-import { businessNow, businessTimestamp } from '../../data/api-client';
+import {
+  ApiError,
+  businessNow,
+  businessTimestamp,
+} from '../../data/api-client';
 import { addCalendarDays, startOfCalendarWeek } from '../../domain/dates';
 import {
   createEmptyLedger,
@@ -8,6 +12,7 @@ import {
 } from '../../models/index';
 import {
   fetchAllLedgerEntries,
+  fetchClassificationRules,
   LEDGER_RECENT_ENTRIES_CAP,
   fetchPurposeWallets,
   fetchSourceWallets,
@@ -136,6 +141,7 @@ export async function loadAssembledLedger(
     schedules,
     occurrences,
     notifications,
+    classificationRules,
   ] = await Promise.all([
     fetchSourceWallets(token),
     fetchPurposeWallets(token),
@@ -148,6 +154,22 @@ export async function loadAssembledLedger(
     fetchSchedules(token),
     fetchOccurrences(token),
     fetchNotifications(token),
+    fetchClassificationRules(token).then(
+      /** Wraps loaded rules with load status. @param items Loaded rule list. @returns Success marker. */ (
+        items,
+      ) => ({ items, failed: false }),
+      /** Preserves auth failures while flagging transient rules load errors. @param error Caught error. @returns Fallback marker. */ (
+        error: unknown,
+      ) => {
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          throw error;
+        }
+        return { items: [], failed: true };
+      },
+    ),
   ]);
 
   state.hitEntryCap = recentEntries.length >= LEDGER_RECENT_ENTRIES_CAP;
@@ -514,5 +536,17 @@ export async function loadAssembledLedger(
   }
 
   state.notifications = notifications;
+  state.classificationRulesLoadFailed = classificationRules.failed;
+  state.classificationRules = classificationRules.items.map(
+    /** Maps API classification rule DTO to frontend model. @param rule API rule DTO. @returns Frontend rule. */ (
+      rule,
+    ) => ({
+      id: rule.id,
+      pattern: rule.pattern,
+      isExpense: rule.isExpense,
+      purposeId: rule.purposeWalletId,
+      createdAt: rule.createdAt,
+    }),
+  );
   return state;
 }

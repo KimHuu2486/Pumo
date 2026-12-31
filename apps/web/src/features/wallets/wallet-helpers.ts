@@ -93,6 +93,10 @@ export function reviewTitle(command: FinanceCommand): string {
       return 'Xác nhận ghép giao dịch';
     case 'archiveWallet':
       return 'Xác nhận lưu trữ ví';
+    case 'deleteArchivedWallet':
+      return 'Xác nhận xóa vĩnh viễn ví nguồn';
+    case 'deleteUnusedPurpose':
+      return 'Xác nhận xóa vĩnh viễn ví mục đích';
     case 'restoreWallet':
       return 'Xác nhận khôi phục ví';
     case 'updatePurpose':

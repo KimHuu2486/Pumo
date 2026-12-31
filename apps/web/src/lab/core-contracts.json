@@ -32,6 +32,13 @@
       "output": "WalletSummary"
     },
     {
+      "method": "DELETE",
+      "path": "/api/v1/ledger/source-wallets/{id}",
+      "title": "Xóa vĩnh viễn ví nguồn lưu trữ",
+      "description": "Đánh dấu xóa hẳn ví nguồn đang ở trạng thái Lưu trữ, giữ lịch sử giao dịch dưới nhãn Ví đã xóa.",
+      "status": 204
+    },
+    {
       "method": "POST",
       "path": "/api/v1/ledger/source-wallets/{id}/restore",
       "title": "Khôi phục ví nguồn",
@@ -80,6 +87,13 @@
       "output": "PurposeSummary"
     },
     {
+      "method": "DELETE",
+      "path": "/api/v1/ledger/purpose-wallets/{id}",
+      "title": "Xóa ví mục đích chưa dùng",
+      "description": "Xóa hẳn ví mục đích khi chưa có giao dịch, phân bổ ngân sách hoặc lịch định kỳ tham chiếu.",
+      "status": 204
+    },
+    {
       "method": "GET",
       "path": "/api/v1/ledger/report",
       "title": "Báo cáo thu chi",
@@ -96,9 +110,39 @@
       "method": "PUT",
       "path": "/api/v1/ledger/transactions/{id}/classification",
       "title": "Phân loại giao dịch",
-      "description": "Gán mục đích và ghi chú cho giao dịch cần phân loại.",
+      "description": "Gán mục đích, bỏ qua hoặc lưu kèm quy tắc gợi ý cho giao dịch đồng bộ.",
       "input": "ClassifyTransactionRequest",
       "output": "EntrySummary"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/transactions/classify-batch",
+      "title": "Phân loại hàng loạt giao dịch",
+      "description": "Duyệt hoặc bỏ qua tối đa 100 giao dịch chờ phân loại trong một transaction.",
+      "input": "BatchClassifyRequest",
+      "output": "BatchClassifyResult"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ledger/classification-rules",
+      "title": "Danh sách quy tắc gợi ý phân loại",
+      "description": "Đọc các quy tắc từ khóa chỉ dùng để điền sẵn gợi ý (không tự chốt).",
+      "output": "ClassificationRuleSummary[]"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ledger/classification-rules",
+      "title": "Tạo hoặc cập nhật quy tắc gợi ý",
+      "description": "Lưu từ khóa gợi ý ví mục đích chi cho các biến động ngân hàng sau.",
+      "input": "UpsertClassificationRuleRequest",
+      "output": "ClassificationRuleSummary"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ledger/classification-rules/{id}",
+      "title": "Xóa quy tắc gợi ý phân loại",
+      "description": "Gỡ bỏ một quy tắc gợi ý của chủ tài khoản.",
+      "status": 204
     },
     {
       "method": "DELETE",
@@ -1015,7 +1059,35 @@
     },
     "ClassifyTransactionRequest": {
       "purposeWalletId": "UUID?",
+      "note": "string?",
+      "skip": "boolean?",
+      "rememberPattern": "string?"
+    },
+    "BatchClassifyItem": {
+      "entryId": "UUID",
+      "purposeWalletId": "UUID?",
+      "skip": "boolean?",
       "note": "string?"
+    },
+    "BatchClassifyRequest": {
+      "items": "BatchClassifyItem[]"
+    },
+    "BatchClassifyResult": {
+      "classifiedCount": "int32",
+      "skippedCount": "int32",
+      "entries": "EntrySummary[]"
+    },
+    "ClassificationRuleSummary": {
+      "id": "UUID",
+      "pattern": "string",
+      "isExpense": "boolean",
+      "purposeWalletId": "UUID",
+      "createdAt": "date-time"
+    },
+    "UpsertClassificationRuleRequest": {
+      "pattern": "string",
+      "isExpense": "boolean",
+      "purposeWalletId": "UUID"
     },
     "CloseGoalRequest": {
       "completed": "boolean"
