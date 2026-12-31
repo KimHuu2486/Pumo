@@ -15,6 +15,7 @@ import { Phase2LoginPage } from '../../features/auth/Phase2LoginPage';
 import { ModLoginPage } from '../../features/mod/ModLoginPage';
 import { MinimalView } from '../../features/minimal/MinimalView';
 import { OverviewPage } from '../../features/overview/OverviewPage';
+import { clearStoredPumiChat } from '../../features/pumi/pumi-chat-context';
 import { PumiChatProvider } from '../../features/pumi/PumiChatProvider';
 import { ReportsPage } from '../../features/reports/ReportsPage';
 import { apiMode } from '../data/api-client';
@@ -158,6 +159,18 @@ function PumoRoutes(): JSX.Element {
   const prevPathRef = useRef<string | null>(null);
   const lastLinkClickAtRef = useRef(0);
   const isHistoryNavRef = useRef(false);
+  const pumiUserId =
+    workspace.account?.role === 'user' ? workspace.account.id : undefined;
+  const prevPumiUserIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(
+    /** Clear the previous user's persisted Pumi thread on logout or account switch. @returns Nothing. */ () => {
+      const prev = prevPumiUserIdRef.current;
+      if (prev && prev !== pumiUserId) clearStoredPumiChat(prev);
+      prevPumiUserIdRef.current = pumiUserId;
+    },
+    [pumiUserId],
+  );
 
   useEffect(
     /** Tracks anchor link clicks and popstate events to distinguish browser Back/Forward history navigation from in-app links. @returns Cleanup removing listeners. */ () => {
@@ -230,11 +243,8 @@ function PumoRoutes(): JSX.Element {
 
   return (
     <PumiChatProvider
-      key={
-        workspace.account?.role === 'user'
-          ? `${workspace.account.id}:${workspace.token}`
-          : 'guest'
-      }
+      key={pumiUserId ? `${pumiUserId}:${workspace.token}` : 'guest'}
+      storageKey={pumiUserId}
     >
       <GuardedRouteView
         routeKey={route.key}
