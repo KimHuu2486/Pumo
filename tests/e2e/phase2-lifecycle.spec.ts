@@ -45,9 +45,9 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Màu nhận diện', { exact: true }).fill('#123456');
   await page.getByLabel('Biểu tượng', { exact: true }).selectOption('bank');
   await page
-    .getByRole('button', { name: 'Xem trước thay đổi', exact: true })
+    .getByRole('button', { name: 'Lưu giao diện', exact: true })
     .click();
-  await confirmPreview(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('./#/wallets/purposes');
   await page
     .getByRole('button', { name: '+ Tạo ví mục đích', exact: true })
@@ -78,9 +78,9 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Màu nhận diện', { exact: true }).fill('#654321');
   await page.getByLabel('Biểu tượng', { exact: true }).selectOption('food');
   await page
-    .getByRole('button', { name: 'Xem trước thay đổi', exact: true })
+    .getByRole('button', { name: 'Lưu giao diện', exact: true })
     .click();
-  await confirmPreview(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const created = await readOwnerLedger(page);
   const source = created.sources.at(-1)!;
   const purpose = created.purposes.at(-1)!;
@@ -121,7 +121,7 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   await page.getByLabel('Số tiền', { exact: true }).fill('45000');
   await page.getByLabel('Ghi chú', { exact: true }).fill('Khoản đã sửa');
   await page
-    .getByRole('button', { name: 'Xem trước sửa giao dịch', exact: true })
+    .getByRole('button', { name: 'Kiểm tra giao dịch', exact: true })
     .click();
   await confirmPreview(page);
   const edited = await readOwnerLedger(page);

@@ -2,7 +2,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   cardByHeading,
-  confirmPreview,
   fillExpense,
   login,
   pinDemoClock,
@@ -15,7 +14,7 @@ test.use({
   hasTouch: false,
 });
 
-/** Change a purpose wallet's color through its card menu. @param page Signed-in page. @param name Wallet name. @param color Hex color. @returns Completion after confirmation. */
+/** Change a purpose wallet's color through its card menu. @param page Signed-in page. @param name Wallet name. @param color Hex color. @returns Completion after the direct save. */
 async function recolor(page: Page, name: string, color: string): Promise<void> {
   await page.goto('./#/wallets/purposes');
   await cardByHeading(page, name)
@@ -23,9 +22,9 @@ async function recolor(page: Page, name: string, color: string): Promise<void> {
     .click();
   await page.getByLabel('Màu nhận diện', { exact: true }).fill(color);
   await page
-    .getByRole('button', { name: 'Xem trước thay đổi', exact: true })
+    .getByRole('button', { name: 'Lưu giao diện', exact: true })
     .click();
-  await confirmPreview(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 /** Collect each visible strip label's text, hidden state and horizontal extent. @param page Overview page. @returns Label facts. */

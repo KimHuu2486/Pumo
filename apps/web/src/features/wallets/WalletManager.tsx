@@ -44,6 +44,7 @@ import { reconcileSePayBalance } from './sepay-reconciliation';
 import {
   MAX_WALLET_VND,
   dialogTitle,
+  reviewTitle,
   failureMessage,
   transactionIdFromQuery,
 } from './wallet-helpers';
@@ -334,7 +335,11 @@ export function WalletManager({
         setDialog(null);
         setResumeClassifyTx(null);
         setReview(null);
-        setNotice('Đã lưu thông tin ví.');
+        setNotice(
+          command.type === 'customizeWallet'
+            ? 'Đã lưu giao diện ví.'
+            : 'Đã lưu thông tin ví.',
+        );
       }
     } finally {
       setPending(false);
@@ -812,13 +817,7 @@ export function WalletManager({
       )}
       {((currentDialog && !transferDetail) || review) && (
         <Modal
-          title={
-            review?.type === 'deleteTransferSources'
-              ? 'Xác nhận xóa khoản chuyển'
-              : review
-                ? 'Xem trước thay đổi'
-                : dialogTitle(currentDialog!)
-          }
+          title={review ? reviewTitle(review) : dialogTitle(currentDialog!)}
           onClose={close}
           wide={apiMode && !review && currentDialog?.kind === 'link'}
         >
@@ -843,9 +842,9 @@ export function WalletManager({
             )}
             {currentDialog?.kind === 'customize' && currentDialog.wallet && (
               <CustomizeForm
-                ledger={ledger}
+                pending={pending}
                 wallet={currentDialog.wallet}
-                onSave={preview}
+                onSave={saveWallet}
                 onClose={close}
               />
             )}
