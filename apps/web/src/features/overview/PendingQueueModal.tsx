@@ -56,8 +56,11 @@ export function PendingQueueModal({
                         {formatDate(tx.occurredAt)} · {sourceLabel}
                       </small>
                     </div>
-                    <strong className="pending-queue-amount">
-                      −{formatMoney(tx.amount)}
+                    <strong
+                      className={`pending-queue-amount${tx.type === 'income' ? ' is-income' : ''}`}
+                    >
+                      {tx.type === 'income' ? '+' : '−'}
+                      {formatMoney(tx.amount)}
                     </strong>
                     <span className="pending-queue-cta">Phân loại →</span>
                   </button>

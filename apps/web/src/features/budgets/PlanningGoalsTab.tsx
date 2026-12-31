@@ -236,7 +236,7 @@ export function PlanningGoalsTab({
                 onOpenMode('goal-create')
             }
           >
-            + Tạo mục tiêu đầu tiên
+            + Tạo mục tiêu
           </button>
         </div>
       )}

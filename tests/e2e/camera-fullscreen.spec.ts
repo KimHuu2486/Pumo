@@ -1,6 +1,6 @@
 /** Purpose: Verify the fullscreen receipt camera overlay fills the viewport and reviews captures in place on desktop and mobile. */
 import { expect, test } from '@playwright/test';
-import { login, pinDemoClock } from './prototype-helpers';
+import { login, pinDemoClock, readOwnerLedger } from './prototype-helpers';
 
 test.use({
   launchOptions: {
@@ -68,5 +68,33 @@ test(
     await expect(
       overlay.getByRole('button', { name: 'Dùng ảnh', exact: true }),
     ).toBeVisible();
+  },
+);
+
+test(
+  'Overview scan opens the camera and only submitting the photo consumes one Pumi turn',
+  /** Verify the shortcut and receipt usage. @param args Browser fixtures. @returns Completion. */ async ({
+    page,
+  }) => {
+    await pinDemoClock(page);
+    await login(page, '/overview');
+    const before = (await readOwnerLedger(page)).pumiUsage.length;
+    await page.getByRole('button', { name: 'Quét hóa đơn' }).click();
+    await expect(page).toHaveURL(/#\/overview/);
+    const overlay = page.getByRole('dialog', { name: 'Chụp hóa đơn' });
+    await overlay.getByRole('button', { name: 'Chụp', exact: true }).click();
+    const usePhoto = overlay.getByRole('button', {
+      name: 'Dùng ảnh',
+      exact: true,
+    });
+    await expect(usePhoto).toBeVisible();
+    expect((await readOwnerLedger(page)).pumiUsage).toHaveLength(before);
+    await usePhoto.click();
+    await expect
+      .poll(
+        /** Count persisted turns. @returns Current usage. */ async () =>
+          (await readOwnerLedger(page)).pumiUsage.length,
+      )
+      .toBe(before + 1);
   },
 );

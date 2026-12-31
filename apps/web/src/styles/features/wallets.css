@@ -983,13 +983,14 @@
   .wallet-summary .money-hero-label {
     font-weight: 450;
   }
-  .wallet-workspace[data-has-pending='true'] .tabs-more::after {
+  .wallet-workspace[data-has-pending='true'] .tabs-more > span::after {
     content: '';
     position: absolute;
-    right: 6px;
-    top: 6px;
-    width: 6px;
-    height: 6px;
+    right: 5px;
+    top: 5px;
+    width: 8px;
+    height: 8px;
+    pointer-events: none;
     border-radius: 50%;
     background: var(--status-dot-bg);
   }

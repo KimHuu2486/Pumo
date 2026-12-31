@@ -37,7 +37,6 @@ import { Icon } from '../../components/Button';
 import { PumiDraft } from './PumiDraft';
 import { PumiInsightStrip } from './PumiInsightStrip';
 import { PumiStreak } from './PumiStreak';
-import { PumiStyleSettings } from './PumiStyleSettings';
 import { ReceiptInput } from './ReceiptInput';
 import { CapturePreview } from './CapturePreview';
 import { PumiTurnCard, type PumiDraftTarget } from './PumiTurnCard';
@@ -690,7 +689,6 @@ export function PumiConversation({
           }
         }
       >
-        {apiMode && <PumiStyleSettings token={token} />}
         {turns.length > 0 && (
           <button
             type="button"
