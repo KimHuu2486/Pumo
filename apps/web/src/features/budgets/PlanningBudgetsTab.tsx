@@ -212,7 +212,9 @@ export function PlanningBudgetsTab({
                           </>
                         ) : (
                           <p className="plan-row-usage">
-                            Chưa phân bổ ngân sách
+                            {budget.spent > 0
+                              ? 'Đã chi khi chưa phân bổ'
+                              : 'Chưa phân bổ ngân sách'}
                           </p>
                         )}
                       </div>

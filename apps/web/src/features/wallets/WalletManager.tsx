@@ -151,7 +151,9 @@ export function WalletManager({
   );
   const budgets = new Map<string, ReturnType<typeof getLedgerBudget>>();
   const spending =
-    section === 'purposes' ? { limit: 0, spent: 0, remaining: 0 } : undefined;
+    section === 'purposes'
+      ? { limit: 0, spent: 0, remaining: 0, over: 0 }
+      : undefined;
   if (spending) {
     for (const purpose of purposes) {
       if (purpose.kind !== 'expense') continue;
@@ -160,6 +162,7 @@ export function WalletManager({
       spending.limit += budget.limit;
       spending.spent += budget.spent;
       spending.remaining += budget.remaining;
+      spending.over += budget.over;
     }
   }
   const archived = [...ledger.sources, ...ledger.purposes].filter(

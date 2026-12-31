@@ -598,6 +598,11 @@ export function WalletCardGrid({
               <Icon name="play" /> Kích hoạt lại
             </button>
           )}
+          {!purpose.active && budget && budget.spent > 0 && (
+            <span className="wallet-tx-count">
+              Đã chi {formatMoney(budget.spent)} kỳ này
+            </span>
+          )}
           {!ledger.hitEntryCap && (
             <span className="wallet-tx-count">{txCount} giao dịch</span>
           )}

@@ -11,7 +11,7 @@ interface WalletTotalsProps {
   actions?: ReactNode;
   summary: ReturnType<typeof getLedgerSummary>;
   period: LedgerState['period'];
-  spending?: { limit: number; spent: number; remaining: number };
+  spending?: { limit: number; spent: number; remaining: number; over: number };
 }
 
 /** Show a total with the two supporting amounts relevant to this tab.
@@ -25,9 +25,7 @@ export function WalletTotals({
   actions,
 }: WalletTotalsProps): JSX.Element {
   // An overspent wallet does not draw down other envelopes.
-  const excess = spending
-    ? spending.remaining + spending.spent - spending.limit
-    : 0;
+  const excess = spending?.over ?? 0;
   return (
     <BalanceSummary
       label={spending ? 'Ngân sách còn lại' : 'Tổng tài sản ví nguồn'}
