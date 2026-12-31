@@ -100,7 +100,8 @@ export function TransferForm({
     } catch (failure) {
       validation = failureMessage(failure);
     }
-    if (amount > available) validation = 'Ví chuyển không đủ tiền.';
+    if (!validation && amount > available)
+      validation = 'Ví chuyển không đủ tiền.';
   }
   const ready = Boolean(from && to && from !== to && amount && !validation);
   /** Validate and record the transfer command. @param event Form submit event. @returns Promise settling on completion. */

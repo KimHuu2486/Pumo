@@ -737,17 +737,15 @@ export function WalletManager({
         inlineActionsFrom={1360}
         mobileAction={createWallet}
         actions={
-          walletTab ? (
-            mobile ? null : (
-              sandboxQuotaBadge
-            )
-          ) : section === 'transactions' ? (
-            getManualUsage(ledger, getScenarioDate()) >= 180 ? (
-              sandboxQuotaBadge
-            ) : null
-          ) : (
-            sandboxQuotaBadge
-          )
+          walletTab
+            ? mobile
+              ? null
+              : sandboxQuotaBadge
+            : section === 'transactions'
+              ? getManualUsage(ledger, getScenarioDate()) >= 180
+                ? sandboxQuotaBadge
+                : null
+              : sandboxQuotaBadge
         }
       />
 

@@ -54,14 +54,17 @@ export function EditTransactionForm({
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     try {
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time))
+      const timeMatch = /^(\d{1,2}):([0-5]\d)$/.exec(draft.time.trim());
+      const hour = timeMatch ? Number(timeMatch[1]) : -1;
+      if (!timeMatch || hour < 0 || hour > 23)
         throw new Error('Nhập giờ theo định dạng 24 giờ, ví dụ 15:30.');
+      const normalizedTime = `${String(hour).padStart(2, '0')}:${timeMatch[2]}`;
       const command: Extract<FinanceCommand, { type: 'updateTransaction' }> = {
         type: 'updateTransaction',
         transactionId: transaction.id,
         amount: parseMoney(draft.amount),
         date: draft.date,
-        time: draft.time,
+        time: normalizedTime,
         note: draft.note,
         operationId: crypto.randomUUID(),
       };
@@ -206,6 +209,7 @@ export function EditTransactionForm({
             id="edit-time"
             name="time"
             type="text"
+            inputMode="numeric"
             placeholder="HH:mm"
             maxLength={5}
             value={draft.time}

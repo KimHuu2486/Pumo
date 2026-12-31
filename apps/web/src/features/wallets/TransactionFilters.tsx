@@ -55,7 +55,7 @@ export function TransactionFilters({
     getVisibleGoal(state.goals, filter.goalId)
       ? filter.goalId
       : '';
-  const [draft, setDraft] = useState({
+  const initialDraft = {
     from: filter.from,
     to: filter.to,
     sourceId: filter.sourceId ?? '',
@@ -64,7 +64,14 @@ export function TransactionFilters({
     search: filter.search ?? '',
     goalId: validGoalId,
     classification: filter.classification ?? '',
-  });
+  };
+  const [draft, setDraft] = useState(initialDraft);
+  const [removedChips, setRemovedChips] = useState<
+    Set<keyof TransactionFilter>
+  >(
+    /** Initialize empty removed-chip set. @returns Empty set. */ () =>
+      new Set(),
+  );
   const expensePurposes = state.purposes.filter(
     /** Include past expense purposes. @param p Wallet. @returns Expense flag. */ (
       p,
@@ -161,8 +168,9 @@ export function TransactionFilters({
               ) => {
                 const key = chip.key;
                 if (
-                  draft[key] !== filter[key] ||
-                  (key === 'from' && draft.to !== filter.to)
+                  removedChips.has(key) ||
+                  draft[key] !== initialDraft[key] ||
+                  (key === 'from' && draft.to !== initialDraft.to)
                 )
                   return null;
                 return (
@@ -172,6 +180,11 @@ export function TransactionFilters({
                     aria-label={'Bỏ lọc ' + chip.label}
                     onClick={
                       /** Clear this field in the draft. @returns Nothing. */ () => {
+                        setRemovedChips(
+                          /** Mark chip as dismissed. @param prev Previous set. @returns Updated set. */ (
+                            prev,
+                          ) => new Set(prev).add(key),
+                        );
                         setDraft(
                           key === 'from'
                             ? {
@@ -249,6 +262,15 @@ export function TransactionFilters({
           className="text-link history-reset"
           onClick={
             /** Reset draft only until applied. @returns Nothing. */ () => {
+              setRemovedChips(
+                new Set(
+                  chips.map(
+                    /** Extract chip key. @param chip Active filter chip. @returns Filter key. */ (
+                      chip,
+                    ) => chip.key,
+                  ),
+                ),
+              );
               setDraft({
                 from: state.period.start,
                 to: getLatestReportDate(state),
