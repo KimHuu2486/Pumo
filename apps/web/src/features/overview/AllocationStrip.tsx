@@ -135,7 +135,17 @@ export function AllocationStrip({
           source,
         ) => !smallSources.includes(source),
       ),
-      { id: 'other', color: null, label: 'Khác', value },
+      {
+        id: 'other',
+        color: null,
+        label: 'Khác',
+        value,
+        parts: smallSources.map(
+          /** Map small source wallet to tooltip row. @param source Source wallet. @returns Tooltip label and value. */ (
+            source,
+          ) => ({ label: source.label, value: source.value }),
+        ),
+      },
     ];
   }
 

@@ -20,7 +20,7 @@ import {
   countsTowardsAssets,
   filterLedgerTransactions,
   getAllocationSegments,
-  isActionablePendingTransaction,
+  isActivePendingTransaction,
   type AllocationSegment,
 } from '../../app/domain/phase2-selectors';
 import {
@@ -352,21 +352,42 @@ export function OverviewPage({
   const [queueModal, setQueueModal] = useState<
     'pending' | 'unclassified' | null
   >(null);
+  const isDefaultRange = from === defaults.from && to === defaults.to;
+  const periodServer = useServerReport(
+    state,
+    defaults.from,
+    defaults.to,
+    !isDefaultRange,
+  );
+  const periodTotalIncomplete =
+    hitEntryCap &&
+    (isDefaultRange ? !activeGroups : !periodServer.activeGroups);
   const reconciliation = useMemo(
     /** Reconcile budgeted vs out-of-budget spending for the active period. @returns Non-overlapping breakdown. */ () => {
-      if (from === defaults.from && to === defaults.to)
+      if (isDefaultRange)
         return reconcileOverviewBudgets(state, report, expense);
       const periodReport = getReport(state, {
         from: defaults.from,
         to: defaults.to,
       });
-      return reconcileOverviewBudgets(
-        state,
-        periodReport,
-        periodReport.expense,
-      );
+      let periodExpense = periodReport.expense;
+      if (periodServer.activeGroups) {
+        periodExpense = 0;
+        for (const group of periodServer.activeGroups) {
+          if (group.isExpense) periodExpense += group.totalVnd;
+        }
+      }
+      return reconcileOverviewBudgets(state, periodReport, periodExpense);
     },
-    [state, report, expense, from, to, defaults.from, defaults.to],
+    [
+      state,
+      report,
+      expense,
+      isDefaultRange,
+      defaults.from,
+      defaults.to,
+      periodServer.activeGroups,
+    ],
   );
   const isCurrentPeriod =
     report.intervals[0]?.from === state.period.start &&
@@ -685,7 +706,7 @@ export function OverviewPage({
           )}
           {reconciliation.budgetLimit > 0 &&
             !reconciliation.hasOutOfBudget &&
-            !hitEntryCap && (
+            !periodTotalIncomplete && (
               <div className="overview-out-total overview-simple-total">
                 <span>Tổng chi trong kỳ</span>
                 <strong>{formatMoney(reconciliation.totalAccounted)}</strong>
@@ -775,7 +796,7 @@ export function OverviewPage({
                     ) : (
                       <a
                         className="overview-out-row overview-out-row--action"
-                        href="#/wallets/transactions"
+                        href="#/wallets/transactions?purposeId=unassigned&type=expense"
                       >
                         <span>
                           Chưa gắn mục đích{' '}
@@ -808,10 +829,12 @@ export function OverviewPage({
                   )}
                 </div>
               </details>
-              <div className="overview-out-total">
-                <span>Tổng chi trong kỳ</span>
-                <strong>{formatMoney(reconciliation.totalAccounted)}</strong>
-              </div>
+              {!periodTotalIncomplete && (
+                <div className="overview-out-total">
+                  <span>Tổng chi trong kỳ</span>
+                  <strong>{formatMoney(reconciliation.totalAccounted)}</strong>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -871,7 +894,7 @@ export function OverviewPage({
                               : [purpose?.name, sourceLabel]
                                   .filter(Boolean)
                                   .join(' · ');
-                            const pending = isActionablePendingTransaction(
+                            const pending = isActivePendingTransaction(
                               state,
                               tx,
                             );
@@ -947,7 +970,7 @@ export function OverviewPage({
                                         : undefined
                                     }
                                     href={
-                                      isActionablePendingTransaction(state, tx)
+                                      isActivePendingTransaction(state, tx)
                                         ? `#/wallets/pending?transactionId=${tx.id}`
                                         : `#/wallets/manage?transactionId=${tx.id}`
                                     }
