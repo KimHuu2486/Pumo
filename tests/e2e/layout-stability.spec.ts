@@ -162,6 +162,7 @@ test(
     const tabbedRoutes: readonly { path: string; title: string }[] = [
       { path: '/wallets/sources', title: 'Ví & Giao dịch' },
       { path: '/wallets/transactions', title: 'Ví & Giao dịch' },
+      { path: '/wallets/pending', title: 'Ví & Giao dịch' },
       { path: '/budgets', title: 'Kế hoạch' },
       { path: '/goals', title: 'Kế hoạch' },
       { path: '/recurring', title: 'Lịch định kỳ' },

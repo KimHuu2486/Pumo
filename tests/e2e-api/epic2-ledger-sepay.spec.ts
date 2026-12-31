@@ -388,14 +388,14 @@ test(
     await page.goto('#/wallets/pending');
     await page
       .getByRole('article')
-      .filter({ has: page.getByRole('heading', { name: 'Đi chợ đồng bộ' }) })
+      .filter({ hasText: 'Đi chợ đồng bộ' })
       .getByRole('button', { name: 'Phân loại ngay', exact: true })
       .click();
     await page
-      .getByLabel('Ví mục đích', { exact: true })
-      .selectOption(purpose.id);
+      .getByLabel(/^(Ví mục đích|Mục đích \/ Mục tiêu)$/)
+      .selectOption('purpose:' + purpose.id);
     await page
-      .getByRole('dialog')
+      .locator('.pending-panel')
       .getByRole('button', { name: 'Lưu phân loại', exact: true })
       .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -448,13 +448,13 @@ test(
     await page.reload();
     await page
       .getByRole('article')
-      .filter({ has: page.getByRole('heading', { name: 'Chuyển A sang B' }) })
+      .filter({ hasText: 'Chuyển A sang B' })
       .getByRole('button', { name: 'Phân loại ngay', exact: true })
       .click();
     await page.getByLabel('Phân loại là').selectOption('linked');
     await page.getByLabel('Biến động đối ứng').selectOption(counterpart.id);
     await page
-      .getByRole('dialog')
+      .locator('.pending-panel')
       .getByRole('button', { name: 'Tiếp tục', exact: true })
       .click();
     await page

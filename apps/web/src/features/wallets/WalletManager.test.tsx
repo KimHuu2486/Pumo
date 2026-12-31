@@ -193,7 +193,7 @@ it(
       const classify = Array.from(container.querySelectorAll('button')).find(
         /** Finds the classify action. @param button Rendered button. @returns Match flag. */ (
           button,
-        ) => button.textContent === 'Phân loại ngay',
+        ) => button.getAttribute('aria-label') === 'Phân loại ngay',
       );
       expect(classify?.disabled).toBe(true);
     } finally {
@@ -410,9 +410,24 @@ it(
           );
         },
       );
+      expect(container.textContent).toContain('Gợi ý · ' + expensePurpose.name);
+      expect(container.querySelector('.pending-panel')).toBeNull();
+      act(
+        /** Expand active row. @returns Nothing. */ () =>
+          container
+            .querySelector<HTMLButtonElement>('.pending-toggle:not([disabled])')
+            ?.click(),
+      );
       expect(container.textContent).toContain('Gợi ý theo quy tắc: GRABFOOD');
-      expect(container.textContent).toContain('Duyệt 1 khoản chi đã chọn');
-      expect(container.textContent).toContain('Bỏ qua');
+      expect(
+        container.querySelector<HTMLSelectElement>('#classify-target')?.value,
+      ).toBe('purpose:' + expensePurpose.id);
+      expect(
+        container.querySelector('#classify-mode option[value=goal]'),
+      ).toBeNull();
+      expect(container.querySelector('.classification-skip')?.textContent).toBe(
+        'Bỏ qua',
+      );
       const pendingTab = container.querySelector('a[href="#/wallets/pending"]');
       expect(pendingTab?.textContent).toContain('1');
       expect(pendingTab?.textContent).not.toContain('2');
@@ -502,6 +517,120 @@ it(
         /** Unmounts the workspace. @returns No value. */ () => root.unmount(),
       );
       container.remove();
+    }
+  },
+);
+
+/** Mount pending items with two eligible expenses in the first wallet. @returns Filtered manager and rerender controls. */
+function filteredInbox() {
+  const ledger = createPhase2Ledger();
+  const [first, second] = ledger.sources;
+  const purpose = ledger.purposes.find(
+    /** Identify usable purpose. @param item Wallet. @returns Match. */ (
+      item,
+    ) => item.active && item.kind === 'expense',
+  )!;
+  ledger.transactions = [first!, second!, first!].map(
+    /** Generate matched rows with equal timestamps. @param source Wallet. @param index Position. @returns Pending expense. */ (
+      source,
+      index,
+    ) => ({
+      id: 'row-' + index,
+      sourceId: source.id,
+      amount: 10000,
+      purposeId: '',
+      internal: false,
+      origin: 'sync' as const,
+      type: 'expense' as const,
+      classification: 'pending' as const,
+      sequence: index + 1,
+      occurredAt: '2026-11-11T09:00:00+07:00',
+      note: 'GRABFOOD ' + index,
+    }),
+  );
+  ledger.classificationRules = [
+    {
+      id: 'food-rule',
+      pattern: 'GRABFOOD',
+      isExpense: true,
+      purposeId: purpose.id,
+      createdAt: '2026-11-10T00:00:00+07:00',
+    },
+  ];
+  const dispatch = vi.fn().mockResolvedValue(undefined);
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  /** Apply a new snapshot to the same component. @returns Nothing. */
+  function render() {
+    act(
+      /** Refresh pending transactions. @returns Nothing. */ () =>
+        root.render(
+          <WalletManager
+            ledger={{ ...ledger }}
+            dispatch={dispatch}
+            section="pending"
+          />,
+        ),
+    );
+  }
+  render();
+  act(
+    /** Reveal filters. @returns Nothing. */ () =>
+      container.querySelector<HTMLButtonElement>('.filter-button')!.click(),
+  );
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="Ví nguồn"]',
+  )!;
+  act(
+    /** Filter by source. @returns Nothing. */ () => {
+      select.value = first!.id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+  );
+  return { container, select, dispatch, ledger, render, root };
+}
+
+it(
+  'approves only matching rows in descending sequence for equal timestamps',
+  /** Verify the filtered batch payload. @returns Completion. */ async () => {
+    const { root, dispatch, container } = filteredInbox();
+    try {
+      await act(
+        /** Send current batch. @returns Completion. */ async () => {
+          container
+            .querySelector<HTMLButtonElement>(
+              '.wallet-pending-toolbar .primary',
+            )!
+            .click();
+        },
+      );
+      expect(dispatch.mock.calls[0]![0].items).toEqual([
+        expect.objectContaining({ transactionId: 'row-2' }),
+        expect.objectContaining({ transactionId: 'row-0' }),
+      ]);
+    } finally {
+      act(/** Release manager. @returns Nothing. */ () => root.unmount());
+    }
+  },
+);
+
+it(
+  'clears a depleted wallet filter and shows remaining movements',
+  /** Verify the filter, count and rows stay aligned. @returns Nothing. */ () => {
+    const { root, container, ledger, select, render } = filteredInbox();
+    try {
+      expect(container.querySelectorAll('.pending-item')).toHaveLength(2);
+      ledger.transactions = [ledger.transactions[1]!];
+      render();
+      expect(select.value).toBe('');
+      expect(
+        container.querySelector('.filter-button')?.textContent?.trim(),
+      ).toBe('Lọc');
+      expect(container.querySelector('.pending-item')?.textContent).toContain(
+        'GRABFOOD 1',
+      );
+    } finally {
+      act(/** Release manager. @returns Nothing. */ () => root.unmount());
     }
   },
 );
