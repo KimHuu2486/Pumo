@@ -138,14 +138,20 @@ test(
     await page
       .getByRole('button', { name: 'Lưu trữ / Xóa ví', exact: true })
       .click();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Lưu trữ ví', exact: true })
+      .click();
     await expect(
       page.getByRole('heading', { name: 'Quỹ du lịch', exact: true }),
     ).toHaveCount(0);
     await page.getByRole('link', { name: /^Lưu trữ/ }).click();
     await expect(page.getByText('Còn 30 ngày để khôi phục')).toBeVisible();
     await page.getByRole('button', { name: 'Khôi phục ví' }).click();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Khôi phục ví', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(
       (await ledgerApi<LedgerTestWallet[]>(page, 'ledger/source-wallets'))[0],
@@ -196,7 +202,10 @@ test(
       .click();
     await page.getByRole('button', { name: 'Tạm ngưng sử dụng' }).click();
     await expect(page.getByRole('dialog')).toContainText('300.000');
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Tạm ngưng', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(
       await ledgerApi<LedgerTestBudget>(page, `planning/periods/${period.id}`),
@@ -385,8 +394,10 @@ test(
     await page
       .getByLabel('Ví mục đích', { exact: true })
       .selectOption(purpose.id);
-    await page.getByRole('button', { name: 'Xem trước phân loại' }).click();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Lưu phân loại', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await ledgerApi(
       page,
@@ -442,8 +453,14 @@ test(
       .click();
     await page.getByLabel('Phân loại là').selectOption('linked');
     await page.getByLabel('Biến động đối ứng').selectOption(counterpart.id);
-    await page.getByRole('button', { name: 'Xem trước phân loại' }).click();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Tiếp tục', exact: true })
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Ghép giao dịch', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(
       await ledgerApi<LedgerTestWallet[]>(page, 'ledger/source-wallets'),
@@ -559,11 +576,10 @@ test(
       .selectOption(`purpose:${newPurpose.id}`);
     await page.getByLabel('Số tiền', { exact: true }).fill('120000');
     await page.getByLabel('Ghi chú', { exact: true }).fill('Sách đã sửa');
-    await page.getByRole('button', { name: 'Kiểm tra giao dịch' }).click();
-    await expect(
-      page.getByRole('dialog', { name: 'Xác nhận sửa giao dịch' }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Lưu thay đổi', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(
       await ledgerApi<LedgerTestWallet[]>(page, 'ledger/source-wallets'),
@@ -587,7 +603,10 @@ test(
     await page
       .getByRole('button', { name: 'Xóa giao dịch', exact: true })
       .click();
-    await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Xóa giao dịch', exact: true })
+      .click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(
       await ledgerApi<LedgerTestEntry[]>(page, 'ledger/transactions'),

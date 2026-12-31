@@ -37,6 +37,7 @@ export type Dialog = {
 };
 
 export interface WorkflowProps {
+  pending?: boolean;
   ledger: LedgerState;
   onSave: (command: FinanceCommand) => Promise<void>;
   onClose: () => void;

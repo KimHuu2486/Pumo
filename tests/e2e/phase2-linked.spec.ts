@@ -6,6 +6,7 @@ import {
   openWallet,
   openBankLink,
   confirmPreview,
+  failNextSave,
   login,
   readOwnerLedger,
 } from './prototype-helpers';
@@ -14,9 +15,7 @@ import {
 async function link(page: Page, account: string): Promise<void> {
   await openBankLink(page);
   await page.getByLabel('Tài khoản mẫu', { exact: true }).selectOption(account);
-  await page
-    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
   await confirmPreview(page);
 }
 
@@ -70,7 +69,7 @@ async function linkedPairs({ page }: { page: Page }): Promise<void> {
   await page
     .getByLabel('Biến động đối ứng', { exact: true })
     .selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Xem trước phân loại' }).click();
+  await page.getByRole('button', { name: 'Tiếp tục' }).click();
   await confirmPreview(page);
   const paired = await readOwnerLedger(page);
   const internal = paired.transactions.filter(
@@ -103,27 +102,10 @@ async function linkedPairs({ page }: { page: Page }): Promise<void> {
   const manualId = await page
     .getByLabel('Ví thủ công đối ứng', { exact: true })
     .inputValue();
-  await page.getByRole('button', { name: 'Xem trước phân loại' }).click();
+  await page.getByRole('button', { name: 'Tiếp tục' }).click();
   await page.evaluate(failNextSave);
-  /** Reject one finance write to exercise the unchanged confirmation draft. @returns Nothing. */
-  function failNextSave(): void {
-    const original = Storage.prototype.setItem;
-    let rejected = false;
-    Storage.prototype.setItem = reject;
-    /** Reject one ledger write, then allow the retry. @param this Browser storage receiver. @param key Storage key. @param value Serialized value. @returns Nothing. */
-    function reject(this: Storage, key: string, value: string): void {
-      if (key === 'pumo.prototype.state.v2' && !rejected) {
-        rejected = true;
-        throw new DOMException(
-          'Simulated storage write failure',
-          'QuotaExceededError',
-        );
-      }
-      original.call(this, key, value);
-    }
-  }
   await page
-    .getByRole('button', { name: 'Xác nhận thay đổi', exact: true })
+    .getByRole('button', { name: 'Ghép giao dịch', exact: true })
     .click();
   await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
   expect((await readOwnerLedger(page)).transactions).toEqual(
@@ -167,8 +149,8 @@ async function classify({ page }: { page: Page }): Promise<void> {
   await page
     .getByLabel('Ví mục đích', { exact: true })
     .selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Xem trước phân loại' }).click();
-  await confirmPreview(page);
+  await page.getByRole('button', { name: 'Lưu phân loại' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const after = await readOwnerLedger(page);
   expect(after.sources).toEqual(before.sources);
   expect(after.transactions).toHaveLength(before.transactions.length);

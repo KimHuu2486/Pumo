@@ -329,7 +329,7 @@ it.each([true, false])(
         'Mục tiêu đã xóa',
       );
       expect(container.querySelector('dialog')?.textContent).not.toContain(
-        'Sửa hoặc xóa',
+        'Chỉnh sửa',
       );
     } finally {
       act(

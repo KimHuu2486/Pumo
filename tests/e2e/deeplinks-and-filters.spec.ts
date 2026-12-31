@@ -158,9 +158,7 @@ async function reportBreakdownDrilldownAndLegacyFilter({
   await page
     .getByLabel('Tài khoản mẫu', { exact: true })
     .selectOption('bank-a');
-  await page
-    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
   await confirmPreview(page);
   await (
     await openWallet(page, 'Ngân hàng A')
@@ -179,10 +177,10 @@ async function reportBreakdownDrilldownAndLegacyFilter({
   await expect(page).toHaveURL(/type=expense/);
   expect(page.url()).not.toContain('purposeId=');
 
-  // Open filters -> #filter-goal shows goal-reserve; clear to "Tất cả" -> Apply -> list has > 0 rows
+  // Open filters -> #filter-target shows goal-reserve; clear to "Tất cả" -> Apply -> list has > 0 rows
   await page.getByRole('button', { name: 'Lọc', exact: true }).click();
-  await expect(page.locator('#filter-goal')).toHaveValue('goal-reserve');
-  await page.locator('#filter-goal').selectOption('');
+  await expect(page.locator('#filter-target')).toHaveValue('goal:goal-reserve');
+  await page.locator('#filter-target').selectOption('');
   await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
   await expect(page.locator('.transaction-row').first()).toBeVisible();
 
@@ -196,10 +194,10 @@ async function reportBreakdownDrilldownAndLegacyFilter({
   await expect(page).toHaveURL(/type=expense/);
   expect(page.url()).not.toContain('classification=');
 
-  // 5. Open legacy bookmarked URL ?purposeId=pending -> #filter-purpose shows "Tất cả mục đích" (empty value) and Apply clears hidden filter
+  // 5. Open legacy bookmarked URL ?purposeId=pending -> #filter-target shows "Tất cả" (empty value) and Apply clears hidden filter
   await page.goto('./#/wallets/transactions?purposeId=pending');
   await page.getByRole('button', { name: 'Lọc', exact: true }).click();
-  await expect(page.locator('#filter-purpose')).toHaveValue('');
+  await expect(page.locator('#filter-target')).toHaveValue('');
   await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
   expect(page.url()).not.toContain('purposeId=pending');
   await expect(page.locator('.transaction-row').first()).toBeVisible();
@@ -207,4 +205,55 @@ async function reportBreakdownDrilldownAndLegacyFilter({
 test(
   'Reports ExpenseBreakdown drill-down on Goal and Unclassified slices maps to goalId/classification query params without filter deadlock',
   reportBreakdownDrilldownAndLegacyFilter,
+);
+
+/** Check search, transfer filtering and individual filter removal. @param context Browser page. @returns Verified history. */
+async function historyControls({ page }: { page: Page }): Promise<void> {
+  await pinDemoClock(page);
+  await login(page, '/wallets/transactions');
+  const search = page.getByLabel('Tìm ghi chú');
+  const filters = page.getByRole('button', { name: 'Lọc', exact: true });
+  const rows = page.locator('.history-day-rows .transaction-row');
+  await expect(page.locator('.history-toolbar > *')).toHaveCount(2);
+  const totals = page.locator('.history-totals');
+  await expect(totals).toBeHidden();
+  await page.getByRole('button', { name: 'Tổng kết' }).click();
+  await expect(totals).toBeVisible();
+  await expect(page.locator('.history-totals')).toContainText('505.000');
+  await search.fill('tien nuoc');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Tiền nước');
+  await filters.click();
+  await page
+    .getByLabel('Loại giao dịch', { exact: true })
+    .selectOption('transfer');
+  await page.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(rows).toHaveCount(0);
+  await filters.click();
+  await page.getByRole('button', { name: 'Bỏ lọc Chuyển tiền' }).click();
+  await page.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(rows).toHaveCount(1);
+  await filters.click();
+  await page.getByRole('button', { name: 'Đặt lại', exact: true }).click();
+  await page.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(search).toHaveValue('');
+  await expect(rows).toHaveCount(24);
+  await filters.click();
+  const target = page.locator('#filter-target');
+  await target.selectOption('goal:goal-reserve');
+  await page.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(page).toHaveURL(/goalId=goal-reserve/);
+  await filters.click();
+  const purpose = await target
+    .locator('option[value^="purpose:"]')
+    .first()
+    .getAttribute('value');
+  await target.selectOption(purpose!);
+  await page.getByRole('button', { name: 'Áp dụng' }).click();
+  await expect(page).toHaveURL(/purposeId=/);
+  await expect(page).not.toHaveURL(/goalId=/);
+}
+test(
+  'history controls filter notes and remove active conditions',
+  historyControls,
 );

@@ -13,7 +13,7 @@ import {
 import {
   formatDate,
   getLatestReportDate,
-  getScenarioDate,
+  addCalendarDays,
   MIN_REPORT_DATE,
   startOfCalendarMonth,
   startOfCalendarWeek,
@@ -21,7 +21,10 @@ import {
 import { errorMessage } from '../../app/workspace-context';
 import { Field } from '../../components/FormField';
 import { Modal } from '../../components/Modal';
+import { TargetOptions } from './TransactionFormCore';
 interface FilterProps {
+  earliest?: string;
+  chips?: readonly { key: keyof TransactionFilter; label: string }[];
   state: PrototypeState;
   filter: TransactionFilter;
   onClose: () => void;
@@ -29,6 +32,8 @@ interface FilterProps {
 }
 /** Render history filter controls with inclusive local dates. @param props Snapshot, active filter and callbacks. @returns Filter dialog. */
 export function TransactionFilters({
+  earliest = MIN_REPORT_DATE,
+  chips = [],
   state,
   filter,
   onClose,
@@ -54,12 +59,31 @@ export function TransactionFilters({
     from: filter.from,
     to: filter.to,
     sourceId: filter.sourceId ?? '',
-    purposeId: validPurposeId,
+    purposeId: validGoalId ? '' : validPurposeId,
     type: filter.type ?? '',
     search: filter.search ?? '',
     goalId: validGoalId,
     classification: filter.classification ?? '',
   });
+  const expensePurposes = state.purposes.filter(
+    /** Include past expense purposes. @param p Wallet. @returns Expense flag. */ (
+      p,
+    ) => p.kind === 'expense',
+  );
+  const incomePurposes = state.purposes.filter(
+    /** Include past income purposes. @param p Wallet. @returns Income flag. */ (
+      p,
+    ) => p.kind === 'income',
+  );
+  /** Replace both filter keys when switching between purposes and goals. @param event Selected target. @returns Nothing. */
+  function changeTarget(event: ChangeEvent<HTMLSelectElement>): void {
+    const value = event.target.value;
+    setDraft({
+      ...draft,
+      purposeId: value.startsWith('purpose:') ? value.slice(8) : '',
+      goalId: value.startsWith('goal:') ? value.slice(5) : '',
+    });
+  }
   const [error, setError] = useState('');
   /** Update a filter draft field. @param event Native input. @returns No value. */
   function change(
@@ -70,16 +94,22 @@ export function TransactionFilters({
   }
   /** Choose a calendar preset while keeping the actual day-level range editable. @param event Preset button. @returns Nothing. */
   function preset(event: React.MouseEvent<HTMLButtonElement>): void {
-    const today = getScenarioDate();
+    const today = getLatestReportDate(state);
     const kind = event.currentTarget.dataset.period;
     setDraft({
       ...draft,
       from:
-        kind === 'day'
-          ? today
-          : kind === 'week'
-            ? startOfCalendarWeek(today)
-            : startOfCalendarMonth(today),
+        kind === 'period'
+          ? state.period.start
+          : kind === 'all'
+            ? earliest
+            : kind === 'last7'
+              ? addCalendarDays(today, -6)
+              : kind === 'day'
+                ? today
+                : kind === 'week'
+                  ? startOfCalendarWeek(today)
+                  : startOfCalendarMonth(today),
       to: today,
     });
     setError('');
@@ -122,9 +152,72 @@ export function TransactionFilters({
   }
   return (
     <Modal title="Lọc giao dịch" onClose={onClose}>
-      <form noValidate onSubmit={submit}>
+      <form className="ledger-history-filter-form" noValidate onSubmit={submit}>
+        {chips.length > 0 && (
+          <div className="history-chips">
+            {chips.map(
+              /** Render removable active filters. @param chip Initial filter. @returns Draft chip. */ (
+                chip,
+              ) => {
+                const key = chip.key;
+                if (
+                  draft[key] !== filter[key] ||
+                  (key === 'from' && draft.to !== filter.to)
+                )
+                  return null;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-label={'Bỏ lọc ' + chip.label}
+                    onClick={
+                      /** Clear this field in the draft. @returns Nothing. */ () => {
+                        setDraft(
+                          key === 'from'
+                            ? {
+                                ...draft,
+                                from: state.period.start,
+                                to: getLatestReportDate(state),
+                              }
+                            : { ...draft, [key]: '' },
+                        );
+                        setError('');
+                      }
+                    }
+                  >
+                    {chip.label} <span aria-hidden="true">×</span>
+                  </button>
+                );
+              },
+            )}
+          </div>
+        )}
         {'goals' in state && (
-          <div className="phase2-tabs" aria-label="Khoảng ngày nhanh">
+          <div className="history-presets" aria-label="Khoảng ngày nhanh">
+            <button
+              type="button"
+              className="secondary"
+              data-period="period"
+              onClick={preset}
+            >
+              Kỳ này
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-period="last7"
+              onClick={preset}
+            >
+              7 ngày qua
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-period="all"
+              onClick={preset}
+            >
+              Toàn bộ
+            </button>
             <button
               className="secondary"
               type="button"
@@ -151,40 +244,65 @@ export function TransactionFilters({
             </button>
           </div>
         )}
-        {draft.from && draft.to && !error && (
-          <p className="caption" aria-live="polite">
-            Khoảng lọc (ngày/tháng/năm) · {formatDate(draft.from)} –{' '}
-            {formatDate(draft.to)}
-          </p>
-        )}
-        <div className="form-grid">
+        <button
+          type="button"
+          className="text-link history-reset"
+          onClick={
+            /** Reset draft only until applied. @returns Nothing. */ () => {
+              setDraft({
+                from: state.period.start,
+                to: getLatestReportDate(state),
+                sourceId: '',
+                purposeId: '',
+                goalId: '',
+                classification: '',
+                search: '',
+                type: '',
+              });
+              setError('');
+            }
+          }
+        >
+          Đặt lại
+        </button>
+        <div className="form-grid history-fields">
           <Field label="Từ ngày" id="filter-from">
-            <input
-              id="filter-from"
-              name="from"
-              type="date"
-              value={draft.from}
-              onChange={change}
-              onBlur={blur}
-              max={getLatestReportDate(state)}
-              min={MIN_REPORT_DATE}
-              aria-invalid={!!error}
-              aria-describedby={error ? 'filter-error' : undefined}
-            />
+            <span className="history-date">
+              <input
+                id="filter-from"
+                name="from"
+                type="date"
+                value={draft.from}
+                onChange={change}
+                onBlur={blur}
+                max={getLatestReportDate(state)}
+                min={MIN_REPORT_DATE}
+                aria-invalid={!!error}
+                aria-describedby={error ? 'filter-error' : undefined}
+              />
+              <span aria-hidden="true">
+                {formatDate(draft.from) || 'dd/mm/yyyy'}
+              </span>
+            </span>
           </Field>
           <Field label="Đến ngày" id="filter-to">
-            <input
-              id="filter-to"
-              name="to"
-              type="date"
-              value={draft.to}
-              onChange={change}
-              onBlur={blur}
-              max={getLatestReportDate(state)}
-              min={MIN_REPORT_DATE}
-              aria-invalid={!!error}
-              aria-describedby={error ? 'filter-error' : undefined}
-            />
+            <span className="history-date">
+              <input
+                id="filter-to"
+                name="to"
+                type="date"
+                value={draft.to}
+                onChange={change}
+                onBlur={blur}
+                max={getLatestReportDate(state)}
+                min={MIN_REPORT_DATE}
+                aria-invalid={!!error}
+                aria-describedby={error ? 'filter-error' : undefined}
+              />
+              <span aria-hidden="true">
+                {formatDate(draft.to) || 'dd/mm/yyyy'}
+              </span>
+            </span>
           </Field>
           <Field label="Ví nguồn" id="filter-source">
             <select
@@ -193,7 +311,7 @@ export function TransactionFilters({
               value={draft.sourceId}
               onChange={change}
             >
-              <option value="">Tất cả ví nguồn</option>
+              <option value="">Tất cả</option>
               {state.sources.map(
                 /** Render source option. @param source Source entity. @returns Option. */ (
                   source,
@@ -205,24 +323,29 @@ export function TransactionFilters({
               )}
             </select>
           </Field>
-          <Field label="Mục đích" id="filter-purpose">
+          <Field label="Mục đích / Mục tiêu" id="filter-target">
             <select
-              id="filter-purpose"
-              name="purposeId"
-              value={draft.purposeId}
-              onChange={change}
+              className="transaction-target"
+              id="filter-target"
+              value={
+                draft.goalId
+                  ? 'goal:' + draft.goalId
+                  : draft.purposeId
+                    ? 'purpose:' + draft.purposeId
+                    : ''
+              }
+              onChange={changeTarget}
             >
-              <option value="">Tất cả mục đích</option>
-              <option value="unassigned">Chưa phân loại</option>
-              {state.purposes.map(
-                /** Render purpose option. @param purpose Purpose entity. @returns Option. */ (
-                  purpose,
-                ) => (
-                  <option key={purpose.id} value={purpose.id}>
-                    {purpose.name}
-                  </option>
-                ),
-              )}
+              <option value="">Tất cả</option>
+              <option value="purpose:unassigned">Chưa phân loại</option>
+              <TargetOptions
+                showGoalBalance={false}
+                purposes={expensePurposes}
+                incomePurposes={incomePurposes}
+                goals={
+                  'goals' in state ? state.goals.filter(isVisibleGoal) : []
+                }
+              />
             </select>
           </Field>
           <Field label="Loại giao dịch" id="filter-type">
@@ -232,7 +355,7 @@ export function TransactionFilters({
               value={draft.type}
               onChange={change}
             >
-              <option value="">Tất cả thu/chi</option>
+              <option value="">Tất cả</option>
               <option value="expense">Chi</option>
               <option value="income">Thu</option>
               {'goals' in state && (
@@ -241,31 +364,18 @@ export function TransactionFilters({
             </select>
           </Field>
           {'goals' in state && (
-            <>
-              <Field label="Mục tiêu để dành" id="filter-goal">
-                <select
-                  id="filter-goal"
-                  name="goalId"
-                  value={draft.goalId}
-                  onChange={change}
-                >
-                  <option value="">Tất cả</option>
-                  {state.goals.filter(isVisibleGoal).map(goalOption)}
-                </select>
-              </Field>
-              <Field label="Trạng thái phân loại" id="filter-classification">
-                <select
-                  id="filter-classification"
-                  name="classification"
-                  value={draft.classification}
-                  onChange={change}
-                >
-                  <option value="">Tất cả</option>
-                  <option value="pending">Chờ phân loại</option>
-                  <option value="confirmed">Đã xác nhận</option>
-                </select>
-              </Field>
-            </>
+            <Field label="Trạng thái phân loại" id="filter-classification">
+              <select
+                id="filter-classification"
+                name="classification"
+                value={draft.classification}
+                onChange={change}
+              >
+                <option value="">Tất cả</option>
+                <option value="pending">Chờ phân loại</option>
+                <option value="confirmed">Đã xác nhận</option>
+              </select>
+            </Field>
           )}
         </div>
         {error && (
@@ -284,14 +394,4 @@ export function TransactionFilters({
       </form>
     </Modal>
   );
-  /** Render a goal filter without changing money. @param goal Owner goal. @returns Option. */
-  function goalOption(
-    goal: import('../../app/models/index').LedgerGoal,
-  ): JSX.Element {
-    return (
-      <option key={goal.id} value={goal.id}>
-        {goal.name}
-      </option>
-    );
-  }
 }

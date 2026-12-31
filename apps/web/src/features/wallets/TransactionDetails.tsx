@@ -10,6 +10,7 @@ import {
   getVisibleGoal,
   isActivePendingTransaction,
 } from '../../app/domain/phase2-selectors';
+import { Icon } from '../../components/Button';
 import { formatDate } from '../../app/domain/prototype-selectors';
 import {
   getTransferDirections,
@@ -23,6 +24,7 @@ interface DetailProps {
   transaction: PrototypeState['transactions'][number];
   onClose: () => void;
   onDeleteTransfer?: ((transferId: string) => void) | undefined;
+  onDelete?: (() => void) | undefined;
   onEdit?: ((transaction: LedgerTransaction) => void) | undefined;
   onClassify?: ((transaction: LedgerTransaction) => void) | undefined;
 }
@@ -32,6 +34,7 @@ export function TransactionDetails({
   transaction,
   onClose,
   onDeleteTransfer,
+  onDelete,
   onEdit,
   onClassify,
 }: DetailProps): JSX.Element {
@@ -79,7 +82,10 @@ export function TransactionDetails({
     !hasClosedGoal;
   return (
     <Modal title="Chi tiết giao dịch" onClose={onClose}>
-      <p className="detail-amount">
+      <p
+        className="detail-amount"
+        data-kind={isInternal ? 'transfer' : transaction.type}
+      >
         {transaction.type === 'income' ? '+' : '−'}
         {formatMoney(transaction.amount)}
       </p>
@@ -134,20 +140,25 @@ export function TransactionDetails({
           <dt>Ghi chú</dt>
           <dd>{transaction.note || 'Không có ghi chú'}</dd>
         </div>
+        {'classification' in transaction && (
+          <div>
+            <dt>Phân loại</dt>
+            <dd>
+              {transaction.classification === 'pending'
+                ? 'Chờ phân loại/ghép'
+                : 'Đã xác nhận'}
+            </dd>
+          </div>
+        )}
+        {'occurrenceId' in transaction && transaction.occurrenceId && (
+          <div>
+            <dt>Kỳ định kỳ</dt>
+            <dd>
+              <a href="#/recurring/history">Xem kỳ liên quan</a>
+            </dd>
+          </div>
+        )}
       </dl>
-      {'classification' in transaction && (
-        <p>
-          Phân loại:{' '}
-          {transaction.classification === 'pending'
-            ? 'Chờ phân loại/ghép'
-            : 'Đã xác nhận'}
-        </p>
-      )}
-      {'occurrenceId' in transaction && transaction.occurrenceId && (
-        <p>
-          Kỳ định kỳ: <a href="#/recurring/history">Xem kỳ liên quan</a>
-        </p>
-      )}
       {isInternal && !deletableTransferId && (
         <p className="caption">
           Giao dịch chuyển nội bộ này chỉ được phép xem. Để điều chỉnh, ghi nhận
@@ -155,24 +166,35 @@ export function TransactionDetails({
         </p>
       )}
       <div className="dialog-actions">
+        {mutable && onDelete && (
+          <button
+            type="button"
+            aria-label="Xóa giao dịch"
+            title="Xóa giao dịch"
+            onClick={onDelete}
+            className="secondary danger-outline history-delete"
+          >
+            <Icon name="trash" />
+          </button>
+        )}
         {mutable &&
           (onEdit ? (
             <button
               type="button"
-              className="secondary"
+              className="primary"
               onClick={
                 /** Open transaction editor in place without switching routes. @returns No value. */ () =>
                   onEdit(transaction as LedgerTransaction)
               }
             >
-              Sửa hoặc xóa
+              Chỉnh sửa
             </button>
           ) : (
             <a
               className="secondary"
               href={`#/wallets/manage?transactionId=${transaction.id}`}
             >
-              Sửa hoặc xóa
+              Chỉnh sửa
             </a>
           ))}
         {isActivePendingTransaction(state, transaction) &&
@@ -201,9 +223,11 @@ export function TransactionDetails({
             Xóa khoản chuyển
           </button>
         )}
-        <button className="primary" onClick={onClose}>
-          Đóng
-        </button>
+        {!(mutable && onDelete) && (
+          <button className="primary" onClick={onClose}>
+            Đóng
+          </button>
+        )}
       </div>
     </Modal>
   );

@@ -3,7 +3,8 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, JSX } from 'react';
 import { apiMode, businessTime } from '../../app/data/api-client';
 import { getScenarioDate } from '../../app/domain/dates';
-import { parseMoney } from '../../app/domain/money';
+import { getLedgerSourceBalance } from '../../app/domain/phase2-selectors';
+import { formatMoney, parseMoney } from '../../app/domain/money';
 import { Field } from '../../components/FormField';
 import { SourceOptions, TransactionFormFooter } from './TransactionFormCore';
 import { failureMessage, getAvailableManualSources } from './wallet-helpers';
@@ -13,9 +14,10 @@ import type { WorkflowProps } from './wallet-types';
 export function TransferForm({
   ledger,
   destinationId,
+  pending = false,
   onSave,
   onClose,
-}: WorkflowProps & { destinationId?: string }): JSX.Element {
+}: WorkflowProps & { destinationId?: string; pending?: boolean }): JSX.Element {
   const eligible = getAvailableManualSources(ledger);
   const destination =
     eligible.find(
@@ -79,15 +81,38 @@ export function TransferForm({
     setError('');
   }
 
-  /** Validate and preview the transfer command. @param event Form submit event. @returns Promise settling on completion. */
+  const from = eligible.find(
+    /** Locate the sending wallet. @param item Eligible wallet. @returns Match flag. */ (
+      item,
+    ) => item.id === draft.from,
+  );
+  const to = eligible.find(
+    /** Locate the receiving wallet. @param item Eligible wallet. @returns Match flag. */ (
+      item,
+    ) => item.id === draft.to,
+  );
+  const available = from ? getLedgerSourceBalance(ledger, from.id) : 0;
+  let amount = 0;
+  let validation = '';
+  if (draft.amount) {
+    try {
+      amount = parseMoney(draft.amount);
+    } catch (failure) {
+      validation = failureMessage(failure);
+    }
+    if (amount > available) validation = 'Ví chuyển không đủ tiền.';
+  }
+  const ready = Boolean(from && to && from !== to && amount && !validation);
+  /** Validate and record the transfer command. @param event Form submit event. @returns Promise settling on completion. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (pending || !ready) return;
     try {
       await onSave({
         type: 'transferSources',
         fromSourceId: draft.from,
         toSourceId: draft.to,
-        amount: parseMoney(draft.amount),
+        amount,
         date: draft.date,
         time: draft.time,
         note: draft.note,
@@ -117,6 +142,7 @@ export function TransferForm({
             autoFocus
             inputMode="numeric"
             value={draft.amount}
+            disabled={pending}
             onChange={change}
             placeholder="0"
           />
@@ -129,6 +155,7 @@ export function TransferForm({
             id="transfer-from"
             name="from"
             value={eligible.length > 0 ? draft.from : ''}
+            disabled={pending}
             onChange={change}
           >
             {sourceOptions}
@@ -139,6 +166,7 @@ export function TransferForm({
             id="transfer-to"
             name="to"
             value={eligible.length > 0 ? draft.to : ''}
+            disabled={pending}
             onChange={change}
           >
             <SourceOptions
@@ -156,6 +184,23 @@ export function TransferForm({
             />
           </select>
         </Field>
+        {ready && from && to && (
+          <section className="transfer-result" aria-live="polite">
+            <strong>Số dư sau khi chuyển</strong>
+            <dl>
+              <div>
+                <dt>{from.name}</dt>
+                <dd>{formatMoney(available - amount)}</dd>
+              </div>
+              <div>
+                <dt>{to.name}</dt>
+                <dd>
+                  {formatMoney(getLedgerSourceBalance(ledger, to.id) + amount)}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        )}
         <Field label="Ngày chuyển" id="transfer-date">
           <input
             id="transfer-date"
@@ -163,6 +208,7 @@ export function TransferForm({
             type="date"
             max={getScenarioDate()}
             value={draft.date}
+            disabled={pending}
             onChange={change}
           />
         </Field>
@@ -172,6 +218,7 @@ export function TransferForm({
             name="time"
             type="time"
             value={draft.time}
+            disabled={pending}
             onChange={change}
           />
         </Field>
@@ -182,18 +229,17 @@ export function TransferForm({
           name="note"
           value={draft.note}
           maxLength={apiMode ? 500 : 200}
+          disabled={pending}
           onChange={change}
           placeholder="Ví dụ: Rút tiền mặt, nạp ví điện tử…"
         />
       </Field>
-      <p className="caption">
-        Hai phía ghi nhận cùng số tiền; tổng tài sản được bảo toàn và không tính
-        vào thu chi.
-      </p>
+      <p className="caption">Khoản chuyển này không tính vào thu chi.</p>
       <TransactionFormFooter
-        error={error}
-        submitDisabled={eligible.length < 2}
-        submitLabel="Xem trước chuyển tiền"
+        error={error || validation}
+        pending={pending}
+        submitDisabled={!ready}
+        submitLabel={pending ? 'Đang lưu…' : 'Lưu khoản chuyển'}
         onCancel={onClose}
       />
     </form>

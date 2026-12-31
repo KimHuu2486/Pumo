@@ -163,9 +163,7 @@ async function linkedRecurring({ page }: { page: Page }): Promise<void> {
   await page
     .getByLabel('Tên hiển thị ví', { exact: true })
     .fill('Ngân hàng định kỳ');
-  await page
-    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
   await confirmPreview(page);
   await page.goto('./?demoTools=1#/wallets/sources');
   await page
@@ -235,9 +233,7 @@ async function occurrenceRankingAndClassificationChoices({
   await page
     .getByLabel('Tên hiển thị ví', { exact: true })
     .fill('Ngân hàng lựa chọn');
-  await page
-    .getByRole('button', { name: 'Xem trước liên kết', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
   await confirmPreview(page);
   await page.goto('./?demoTools=1#/wallets/sources');
   await page

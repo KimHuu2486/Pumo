@@ -15,7 +15,12 @@ import { ClassificationForm } from './ClassificationForm';
 import { EditTransactionForm } from './EditTransactionForm';
 import { ImpactPreview } from './ImpactPreview';
 import { TransactionDetails } from './TransactionDetails';
-import { failureMessage, reviewTitle } from './wallet-helpers';
+import {
+  failureMessage,
+  directSaveNotice,
+  reviewAction,
+  reviewTitle,
+} from './wallet-helpers';
 
 export interface TransactionQuickModalProps {
   ledger: LedgerState;
@@ -66,12 +71,24 @@ export function TransactionQuickModal({
     !closedGoal,
   );
 
-  /** Stages a finance command for impact preview before saving.
+  /** Saves routine submissions and stages operations requiring review.
    * @param command Validated finance command.
    * @returns Completion promise.
    */
-  async function preview(command: FinanceCommand): Promise<void> {
+  async function submitCommand(command: FinanceCommand): Promise<void> {
+    if (pending) return;
     setError('');
+    const notice = directSaveNotice(command);
+    if (notice) {
+      setPending(true);
+      try {
+        await dispatch(command);
+        onSuccess(notice);
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
     setReview(command);
   }
 
@@ -79,7 +96,7 @@ export function TransactionQuickModal({
    * @returns No value.
    */
   function previewDelete(): void {
-    void preview({
+    void submitCommand({
       type: 'deleteTransaction',
       transactionId: transaction!.id,
       operationId: crypto.randomUUID(),
@@ -91,7 +108,7 @@ export function TransactionQuickModal({
    * @returns No value.
    */
   function previewTransferDelete(transferId: string): void {
-    void preview({
+    void submitCommand({
       type: 'deleteTransferSources',
       transferId,
       operationId: crypto.randomUUID(),
@@ -126,9 +143,7 @@ export function TransactionQuickModal({
           ? 'Đã xóa giao dịch.'
           : review.type === 'deleteTransferSources'
             ? 'Đã xóa khoản chuyển.'
-            : review.type === 'updateTransaction'
-              ? 'Đã cập nhật giao dịch.'
-              : 'Đã lưu phân loại giao dịch.';
+            : 'Đã lưu phân loại giao dịch.';
       onSuccess(message);
     } catch (caught) {
       setError(failureMessage(caught));
@@ -180,7 +195,7 @@ export function TransactionQuickModal({
             }
             disabled={pending || Boolean(previewError)}
           >
-            {pending ? 'Đang lưu…' : 'Xác nhận'}
+            {pending ? 'Đang lưu…' : reviewAction(review)}
           </button>
         </div>
       </Modal>
@@ -189,11 +204,16 @@ export function TransactionQuickModal({
 
   if (pendingClassify) {
     return (
-      <Modal title="Phân loại / ghép giao dịch" onClose={close}>
+      <Modal
+        title="Phân loại / ghép giao dịch"
+        onClose={close}
+        dismissDisabled={pending}
+      >
         <ClassificationForm
+          pending={pending}
           ledger={ledger}
           transaction={transaction}
-          onSave={preview}
+          onSave={submitCommand}
           onClose={close}
         />
       </Modal>
@@ -213,17 +233,23 @@ export function TransactionQuickModal({
 
   if (mutable) {
     return (
-      <Modal title="Chi tiết & chỉnh sửa giao dịch" onClose={close}>
+      <Modal
+        title="Chi tiết & chỉnh sửa giao dịch"
+        onClose={close}
+        dismissDisabled={pending}
+      >
         <EditTransactionForm
+          pending={pending}
           ledger={ledger}
           transaction={transaction}
-          onSave={preview}
+          onSave={submitCommand}
           onClose={close}
         />
         <div className="dialog-danger-zone">
           <button
             type="button"
             className="secondary danger-outline"
+            disabled={pending}
             onClick={previewDelete}
           >
             Xóa giao dịch

@@ -63,7 +63,7 @@ export function dialogTitle(dialog: Dialog): string {
   if (dialog.kind === 'customize') return 'Tùy chỉnh giao diện ví';
   if (dialog.kind === 'link') return 'Liên kết tài khoản ngân hàng / ví';
   if (dialog.kind === 'transfer') return 'Chuyển tiền giữa hai ví';
-  if (dialog.kind === 'transaction') return 'Chi tiết & chỉnh sửa giao dịch';
+  if (dialog.kind === 'transaction') return 'Sửa giao dịch';
   if (dialog.kind === 'classify') return 'Phân loại giao dịch đồng bộ';
   return dialog.kind === 'income' ? 'Ghi khoản thu' : 'Ghi khoản chi';
 }
@@ -193,4 +193,51 @@ export function getAvailableManualSources<T extends PrototypeState>(
  */
 export function transactionIdFromQuery(query?: URLSearchParams): string {
   return query?.get('transactionId') ?? '';
+}
+
+/** Identifies routine submissions that finish in the form. @param command Submitted operation. @returns Success message or undefined when review is needed. */
+export function directSaveNotice(command: FinanceCommand): string | undefined {
+  switch (command.type) {
+    case 'recordExpense':
+    case 'recordIncome':
+      return command.origin === 'pumi' ? undefined : 'Đã lưu giao dịch.';
+    case 'classifyTransaction':
+      return 'Đã lưu phân loại giao dịch.';
+    case 'updateTransaction':
+      return 'Đã cập nhật giao dịch.';
+    default:
+      return undefined;
+  }
+}
+
+/** Names the operation performed after review. @param command Reviewed operation. @returns Final button label. */
+export function reviewAction(command: FinanceCommand): string {
+  switch (command.type) {
+    case 'pairLinkedManual':
+    case 'pairLinkedTransactions':
+      return 'Ghép giao dịch';
+    case 'linkSource':
+      return 'Liên kết ví';
+    case 'unlinkSource':
+      return 'Ngắt liên kết và tự ghi giao dịch từ bây giờ';
+    case 'receiveSyncBatch':
+      return 'Đồng bộ giao dịch';
+    case 'archiveWallet':
+      return 'Lưu trữ ví';
+    case 'restoreWallet':
+      return 'Khôi phục ví';
+    case 'deleteArchivedWallet':
+    case 'deleteUnusedPurpose':
+      return 'Xóa vĩnh viễn';
+    case 'deleteTransaction':
+      return 'Xóa giao dịch';
+    case 'deleteTransferSources':
+      return 'Xóa cả hai giao dịch';
+    case 'updatePurpose':
+      if (command.active !== undefined)
+        return command.active ? 'Kích hoạt lại' : 'Tạm ngưng';
+      return 'Lưu thay đổi';
+    default:
+      return 'Lưu thay đổi';
+  }
 }

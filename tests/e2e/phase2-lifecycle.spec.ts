@@ -128,14 +128,12 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   expect(recorded.manualUsage['2026-11-11']).toBe(1);
   await page.goto('./#/wallets/transactions');
   await page.getByRole('button', { name: /^Chi tiết Khoản vòng đời,/ }).click();
-  await page.getByRole('button', { name: 'Sửa hoặc xóa', exact: true }).click();
+  await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click();
   await expect(page).toHaveURL(/#\/wallets\/transactions/);
   await page.getByLabel('Số tiền', { exact: true }).fill('45000');
   await page.getByLabel('Ghi chú', { exact: true }).fill('Khoản đã sửa');
-  await page
-    .getByRole('button', { name: 'Kiểm tra giao dịch', exact: true })
-    .click();
-  await confirmPreview(page);
+  await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const edited = await readOwnerLedger(page);
   expect(balance(edited, source.id)).toBe(155000);
   expect(edited.transactions).toHaveLength(recorded.transactions.length);
@@ -173,7 +171,6 @@ async function wallets({ page }: { page: Page }): Promise<void> {
   expect(restored.purposes.at(-1)?.status).toBe('active');
   await page.goto('./#/wallets/transactions');
   await page.getByRole('button', { name: /^Chi tiết Khoản đã sửa,/ }).click();
-  await page.getByRole('button', { name: 'Sửa hoặc xóa', exact: true }).click();
   await expect(page).toHaveURL(/#\/wallets\/transactions/);
   await page
     .getByRole('button', { name: 'Xóa giao dịch', exact: true })
