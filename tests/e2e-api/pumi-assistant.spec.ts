@@ -223,8 +223,8 @@ test(
 );
 
 test(
-  'TC-116..TC-126: the Pumi conversation is kept in memory only, while the daily usage persists on the server',
-  /** Verifies RAM-only conversation after a page reload. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
+  'TC-116..TC-126: the active Pumi conversation persists across reload and clears on new conversation',
+  /** Verifies same-tab sessionStorage continuity across reload and reset via New Conversation. @param fixtures Playwright page fixture. @returns Promise settling after assertions. */ async ({
     page,
   }) => {
     await resetMockAndClock(page, 'seeded');
@@ -241,6 +241,14 @@ test(
 
     await page.reload();
     await expect(page.getByLabel('Yêu cầu của bạn')).toBeVisible();
+    await expect(page.getByLabel('Dữ kiện tài chính')).toContainText(
+      'Tiền mặt',
+    );
+    await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).click();
+    await expect(page.getByLabel('Dữ kiện tài chính')).toHaveCount(0);
+    await page.reload();
     await expect(page.getByLabel('Dữ kiện tài chính')).toHaveCount(0);
     await expect(page.getByText('1/15 lượt hôm nay')).toBeVisible();
   },
