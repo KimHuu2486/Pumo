@@ -1016,6 +1016,196 @@ export async function handleLedgerAndXePayRoutes(
     return true;
   }
 
+  const MIN_RULE_PATTERN_LENGTH = 3;
+  const MAX_RULE_PATTERN_LENGTH = 100;
+  const MAX_RULES_PER_USER = 100;
+  const BLOCKED_RULE_PATTERNS = new Set([
+    'QR',
+    'CK',
+    'MB',
+    'VCB',
+    'TCB',
+    'ACB',
+    'BIDV',
+    'TPB',
+    'VIB',
+    'MSB',
+    'VPB',
+    'OCB',
+    'GD',
+    'FT',
+    'IBFT',
+    'NAPAS',
+    'VIETQR',
+    'MOMO',
+    'ZALOPAY',
+    'CHUYEN TIEN',
+    'CHUYEN KHOAN',
+    'THANH TOAN',
+    'CHUYỂN TIỀN',
+    'CHUYỂN KHOẢN',
+    'THANH TOÁN',
+  ]);
+
+  /** Validates and normalizes a classification rule keyword to match backend domain rules.
+   * @param raw Raw pattern input.
+   * @returns Clean and normalized pattern strings.
+   */
+  function validateRulePatternMock(raw) {
+    if (
+      typeof raw !== 'string' ||
+      !raw.trim() ||
+      /[\p{Cc}\p{Cf}\0]/u.test(raw)
+    ) {
+      throw domainError('Từ khóa gợi ý không hợp lệ.');
+    }
+    const clean = raw.trim().replace(/\s+/g, ' ').normalize('NFC');
+    if (
+      clean.length < MIN_RULE_PATTERN_LENGTH ||
+      clean.length > MAX_RULE_PATTERN_LENGTH
+    ) {
+      throw domainError(
+        `Từ khóa gợi ý cần từ ${MIN_RULE_PATTERN_LENGTH} đến ${MAX_RULE_PATTERN_LENGTH} ký tự.`,
+      );
+    }
+    const normalized = clean.toUpperCase();
+    if (BLOCKED_RULE_PATTERNS.has(normalized)) {
+      throw domainError(
+        'Từ khóa quá chung chung. Hãy nhập tên cửa hàng hoặc nội dung cụ thể hơn.',
+      );
+    }
+    return { clean, normalized };
+  }
+
+  /** Validates and upserts a suggest-only classification rule for an active expense purpose wallet.
+   * @param user Mock user bucket.
+   * @param rawPattern Keyword text.
+   * @param isExpense Must be true (expense-only).
+   * @param purposeWalletId Target purpose wallet ID.
+   * @returns Created or updated rule object.
+   */
+  function upsertClassificationRuleMock(
+    user,
+    rawPattern,
+    isExpense,
+    purposeWalletId,
+  ) {
+    if (!isExpense) {
+      throw domainError('Quy tắc gợi ý hiện chỉ áp dụng cho khoản chi.');
+    }
+    const { clean, normalized } = validateRulePatternMock(rawPattern);
+    if (!isUuid(purposeWalletId)) {
+      throw validationError('purposeWalletId', 'Mã ví mục đích không hợp lệ.');
+    }
+    const purpose = user.purposeWallets.find(
+      /** Finds purpose wallet by ID. @param item Purpose wallet. @returns Match flag. */ (
+        item,
+      ) => item.id === purposeWalletId,
+    );
+    if (!purpose || !purpose.isActive) {
+      throw domainError('Chọn ví mục đích đang hoạt động.');
+    }
+    const rules = (user.classificationRules ??= []);
+    const existing = rules.find(
+      /** Finds existing rule by normalized pattern. @param r Rule row. @returns Match flag. */ (
+        r,
+      ) =>
+        r.pattern.trim().replace(/\s+/g, ' ').normalize('NFC').toUpperCase() ===
+        normalized,
+    );
+    if (existing) {
+      existing.pattern = clean;
+      existing.purposeWalletId = purposeWalletId;
+      return existing;
+    }
+    if (rules.length >= MAX_RULES_PER_USER) {
+      throw domainError(`Tối đa ${MAX_RULES_PER_USER} quy tắc gợi ý.`);
+    }
+    const rule = {
+      id: crypto.randomUUID(),
+      pattern: clean,
+      isExpense: true,
+      purposeWalletId,
+      createdAt: store.nowIso(),
+    };
+    rules.unshift(rule);
+    return rule;
+  }
+
+  /** Validates a single classification or skip action without mutating store state.
+   * @param user Mock user bucket.
+   * @param item Request item with entryId, purposeWalletId, skip and optional rememberPattern.
+   * @returns Validated entry and resolved fields.
+   */
+  function validateClassifyItemMock(user, item) {
+    if (!item || typeof item !== 'object') {
+      throw domainError('Danh sách giao dịch không hợp lệ.');
+    }
+    const entryId = item.entryId;
+    if (!isUuid(entryId)) {
+      throw validationError('entryId', 'Mã giao dịch không hợp lệ.');
+    }
+    const entry = user.entries.find(
+      /** Finds transaction by ID. @param row Ledger entry. @returns Match flag. */ (
+        row,
+      ) => row.id === entryId && !row.isDeleted,
+    );
+    if (!entry) {
+      throw domainError('Không tìm thấy giao dịch.');
+    }
+    const source = user.sourceWallets.find(
+      /** Finds source wallet by ID. @param w Source wallet. @returns Match flag. */ (
+        w,
+      ) => w.id === entry.sourceWalletId,
+    );
+    if (!source || source.archivedAt || source.deletedAt) {
+      throw domainError('Giao dịch thuộc ví đã lưu trữ.');
+    }
+    const skip = Boolean(item.skip);
+    const purposeWalletId = item.purposeWalletId ?? null;
+    if (purposeWalletId !== null && !isUuid(purposeWalletId)) {
+      throw validationError('purposeWalletId', 'Ví mục đích không hợp lệ.');
+    }
+    if (
+      !entry.providerEventId ||
+      entry.transferId ||
+      entry.goalId ||
+      (skip
+        ? Boolean(purposeWalletId)
+        : entry.isExpense !== Boolean(purposeWalletId))
+    ) {
+      throw domainError('Phân loại không hợp lệ cho giao dịch này.');
+    }
+    const hasRemember =
+      typeof item.rememberPattern === 'string' && item.rememberPattern.trim();
+    if (hasRemember && (skip || !entry.isExpense || !purposeWalletId)) {
+      throw domainError('Quy tắc gợi ý chỉ áp dụng khi phân loại khoản chi.');
+    }
+    if (entry.isClassified) {
+      if (skip) {
+        if (entry.purposeWalletId !== null) {
+          throw domainError('Giao dịch đã được phân loại.');
+        }
+        return { entry, skip, purposeWalletId: null, changed: false };
+      }
+      if (entry.purposeWalletId !== purposeWalletId) {
+        throw domainError('Giao dịch đã được phân loại.');
+      }
+      return { entry, skip, purposeWalletId, changed: false };
+    }
+    if (!skip && purposeWalletId) {
+      const purpose = user.purposeWallets.find(
+        /** Finds purpose wallet by ID. @param row Purpose wallet. @returns Match flag. */ (
+          row,
+        ) => row.id === purposeWalletId,
+      );
+      if (!purpose || !purpose.isActive) {
+        throw domainError('Chọn ví mục đích đang hoạt động.');
+      }
+    }
+    return { entry, skip, purposeWalletId, changed: true };
+  }
+
   if (method === 'GET' && pathname === '/api/v1/ledger/classification-rules') {
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
@@ -1027,35 +1217,12 @@ export async function handleLedgerAndXePayRoutes(
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const body = await readJsonBody(req);
-    if (!body.isExpense) {
-      throw domainError('Quy tắc gợi ý hiện chỉ áp dụng cho khoản chi.');
-    }
-    const pattern = requireTrimmedText(body.pattern, 'pattern', 100, 'Từ khóa');
-    const purposeWalletId = body.purposeWalletId;
-    if (!isUuid(purposeWalletId)) {
-      throw validationError('purposeWalletId', 'Mã ví mục đích không hợp lệ.');
-    }
-    const rules = (user.classificationRules ??= []);
-    const normalized = pattern.replace(/\s+/g, ' ').toUpperCase();
-    const existing = rules.find(
-      /** Finds existing rule by normalized pattern. @param r Rule row. @returns Match flag. */ (
-        r,
-      ) => r.pattern.replace(/\s+/g, ' ').toUpperCase() === normalized,
+    const rule = upsertClassificationRuleMock(
+      user,
+      body.pattern,
+      Boolean(body.isExpense),
+      body.purposeWalletId,
     );
-    if (existing) {
-      existing.pattern = pattern;
-      existing.purposeWalletId = purposeWalletId;
-      sendJson(res, 200, existing);
-      return true;
-    }
-    const rule = {
-      id: crypto.randomUUID(),
-      pattern,
-      isExpense: true,
-      purposeWalletId,
-      createdAt: store.nowIso(),
-    };
-    rules.unshift(rule);
     sendJson(res, 200, rule);
     return true;
   }
@@ -1085,27 +1252,34 @@ export async function handleLedgerAndXePayRoutes(
     const auth = requireAuth(store, req, 'User');
     const user = store.bucket(auth.userId);
     const body = await readJsonBody(req);
-    const items = Array.isArray(body.items) ? body.items : [];
+    const items = body.items;
+    if (!Array.isArray(items) || items.length < 1 || items.length > 100) {
+      throw domainError('Chọn từ 1 đến 100 giao dịch hợp lệ để phân loại.');
+    }
+    const seen = new Set();
+    const validated = items.map(
+      /** Validates every item before mutating any entry. @param item Batch item. @returns Validated entry plan. */ (
+        item,
+      ) => {
+        const result = validateClassifyItemMock(user, item);
+        if (seen.has(result.entry.id)) {
+          throw domainError('Danh sách giao dịch có mục bị trùng.');
+        }
+        seen.add(result.entry.id);
+        return result;
+      },
+    );
     const results = [];
     let classifiedCount = 0;
     let skippedCount = 0;
-    for (const item of items) {
-      const entry = user.entries.find(
-        /** Finds entry by ID. @param e Entry row. @returns Match flag. */ (
-          e,
-        ) => e.id === item.entryId && !e.isDeleted,
-      );
-      if (!entry) throw domainError('Không tìm thấy giao dịch.');
-      if (item.skip) {
-        entry.purposeWalletId = null;
-        entry.isClassified = true;
-        skippedCount += 1;
-      } else {
-        entry.purposeWalletId = item.purposeWalletId ?? null;
-        entry.isClassified = true;
-        classifiedCount += 1;
+    for (const plan of validated) {
+      if (plan.changed) {
+        plan.entry.purposeWalletId = plan.skip ? null : plan.purposeWalletId;
+        plan.entry.isClassified = true;
+        if (plan.skip) skippedCount += 1;
+        else classifiedCount += 1;
       }
-      results.push(toEntrySummary(entry));
+      results.push(toEntrySummary(plan.entry));
     }
     syncUnclassifiedNotification(store, auth.userId);
     evaluateFinancialNotifications(store, auth.userId);
@@ -1123,84 +1297,34 @@ export async function handleLedgerAndXePayRoutes(
     if (!isUuid(entryId)) {
       throw validationError('id', 'Mã giao dịch không hợp lệ.');
     }
-    const entry = user.entries.find(
-      /** Finds transaction by ID.
-       * @param item Ledger entry.
-       * @returns Match flag.
-       */
-      (item) => item.id === entryId && !item.isDeleted,
-    );
-    if (!entry) {
-      throw domainError('Không tìm thấy giao dịch.');
-    }
     const body = await readJsonBody(req);
-    const skip = Boolean(body.skip);
-    const purposeWalletId = body.purposeWalletId ?? null;
-    if (purposeWalletId !== null && !isUuid(purposeWalletId)) {
-      throw validationError('purposeWalletId', 'Ví mục đích không hợp lệ.');
+    const plan = validateClassifyItemMock(user, {
+      entryId,
+      purposeWalletId: body.purposeWalletId,
+      skip: body.skip,
+      rememberPattern: body.rememberPattern,
+    });
+    const hasRemember =
+      typeof body.rememberPattern === 'string' && body.rememberPattern.trim();
+    if (hasRemember) {
+      // Validate rule before mutating entry so invalid rule keeps the request atomic.
+      validateRulePatternMock(body.rememberPattern);
     }
-    if (
-      !entry.providerEventId ||
-      entry.transferId ||
-      entry.goalId ||
-      (skip
-        ? Boolean(purposeWalletId)
-        : entry.isExpense !== Boolean(purposeWalletId))
-    ) {
-      throw domainError('Phân loại không hợp lệ cho giao dịch này.');
+    if (plan.changed) {
+      plan.entry.purposeWalletId = plan.skip ? null : plan.purposeWalletId;
+      plan.entry.isClassified = true;
     }
-    if (entry.isClassified) {
-      if (entry.purposeWalletId !== purposeWalletId) {
-        throw domainError('Giao dịch đã được phân loại.');
-      }
-      sendJson(res, 200, toEntrySummary(entry));
-      return true;
-    }
-    if (purposeWalletId) {
-      const purpose = user.purposeWallets.find(
-        /** Finds purpose wallet by ID.
-         * @param item Purpose wallet.
-         * @returns Match flag.
-         */
-        (item) => item.id === purposeWalletId,
+    if (hasRemember && plan.purposeWalletId) {
+      upsertClassificationRuleMock(
+        user,
+        body.rememberPattern,
+        true,
+        plan.purposeWalletId,
       );
-      if (!purpose || !purpose.isActive) {
-        throw domainError('Chọn ví mục đích đang hoạt động.');
-      }
-    }
-    entry.purposeWalletId = skip ? null : purposeWalletId;
-    entry.isClassified = true;
-    if (
-      !skip &&
-      typeof body.rememberPattern === 'string' &&
-      body.rememberPattern.trim() &&
-      purposeWalletId &&
-      entry.isExpense
-    ) {
-      const clean = body.rememberPattern.trim().replace(/\s+/g, ' ');
-      const normalized = clean.toUpperCase();
-      const rules = (user.classificationRules ??= []);
-      const existing = rules.find(
-        /** Finds existing rule by normalized pattern. @param r Rule row. @returns Match flag. */ (
-          r,
-        ) => r.pattern.replace(/\s+/g, ' ').toUpperCase() === normalized,
-      );
-      if (existing) {
-        existing.pattern = clean;
-        existing.purposeWalletId = purposeWalletId;
-      } else {
-        rules.unshift({
-          id: crypto.randomUUID(),
-          pattern: clean,
-          isExpense: true,
-          purposeWalletId,
-          createdAt: store.nowIso(),
-        });
-      }
     }
     syncUnclassifiedNotification(store, auth.userId);
     evaluateFinancialNotifications(store, auth.userId);
-    sendJson(res, 200, toEntrySummary(entry));
+    sendJson(res, 200, toEntrySummary(plan.entry));
     return true;
   }
 

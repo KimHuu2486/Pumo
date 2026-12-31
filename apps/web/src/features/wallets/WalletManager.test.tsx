@@ -405,11 +405,92 @@ it(
         },
       );
       expect(container.textContent).toContain('Gợi ý theo quy tắc: GRABFOOD');
-      expect(container.textContent).toContain('Duyệt tất cả đã chọn (1)');
+      expect(container.textContent).toContain('Duyệt 1 khoản chi đã chọn');
       expect(container.textContent).toContain('Bỏ qua');
       const pendingTab = container.querySelector('a[href="#/wallets/pending"]');
       expect(pendingTab?.textContent).toContain('1');
       expect(pendingTab?.textContent).not.toContain('2');
+    } finally {
+      act(
+        /** Unmounts the workspace. @returns No value. */ () => root.unmount(),
+      );
+      container.remove();
+    }
+  },
+);
+
+it(
+  'caps batch approve label at 100 items and surfaces quickClassify errors outside modal',
+  /** Verifies batch slice capping and inline error display when quick classify fails. @returns Completion after assertions. */ async () => {
+    const ledger = createPhase2Ledger();
+    const activeSource = ledger.sources[0]!;
+    const expensePurpose = ledger.purposes.find(
+      /** Finds an active expense purpose. @param p Purpose wallet. @returns Match flag. */ (
+        p,
+      ) => p.kind === 'expense' && p.active,
+    )!;
+    ledger.sources = [activeSource];
+    ledger.transactions = Array.from(
+      { length: 105 },
+      /** Generates pending expense rows matching GRABFOOD. @param _ Unused item. @param index Row index. @returns Pending transaction. */ (
+        _,
+        index,
+      ) => ({
+        id: `pending-${index}`,
+        amount: 10_000,
+        type: 'expense' as const,
+        sourceId: activeSource.id,
+        purposeId: '',
+        occurredAt: '2026-11-11T09:00:00+07:00',
+        note: `GRABFOOD ${index}`,
+        sequence: index + 1,
+        internal: false,
+        origin: 'sync' as const,
+        classification: 'pending' as const,
+      }),
+    );
+    ledger.classificationRules = [
+      {
+        id: 'rule-grabfood',
+        pattern: 'GRABFOOD',
+        isExpense: true,
+        purposeId: expensePurpose.id,
+        createdAt: '2026-11-10T00:00:00+07:00',
+      },
+    ];
+    const dispatch = vi.fn().mockRejectedValueOnce(new Error('Lỗi batch 409'));
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      act(
+        /** Renders pending tab with 105 matched expenses. @returns No value. */ () => {
+          root.render(
+            <WalletManager
+              ledger={ledger}
+              dispatch={dispatch}
+              section="pending"
+            />,
+          );
+        },
+      );
+      const batchButton = Array.from(container.querySelectorAll('button')).find(
+        /** Finds the batch approval button. @param button Button element. @returns Match flag. */ (
+          button,
+        ) => button.textContent?.includes('Duyệt 100/105 khoản chi'),
+      );
+      expect(batchButton).toBeTruthy();
+      await act(
+        /** Clicks batch approval to verify payload cap and error surfacing. @returns Completion promise. */ async () => {
+          batchButton!.click();
+          await Promise.resolve();
+        },
+      );
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch.mock.calls[0]![0].items).toHaveLength(100);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'Lỗi batch 409',
+      );
     } finally {
       act(
         /** Unmounts the workspace. @returns No value. */ () => root.unmount(),

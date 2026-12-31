@@ -86,6 +86,88 @@ describe(
         expect(usedPurposeId).toBeTruthy();
         expect(isUnusedPurposeWallet(ledger, usedPurposeId!)).toBe(false);
         expect(isUnusedPurposeWallet(ledger, 'never-used-purpose')).toBe(true);
+        expect(
+          isUnusedPurposeWallet(
+            { ...ledger, hitEntryCap: true },
+            'never-used-purpose',
+          ),
+        ).toBe(false);
+        expect(
+          isUnusedPurposeWallet(
+            {
+              ...ledger,
+              periodBundles: [
+                {
+                  periodId: 'old-period',
+                  lines: [
+                    {
+                      purposeId: 'bundled-purpose',
+                      allocatedVnd: 0,
+                      spentVnd: 50_000,
+                      remainingVnd: 0,
+                      truncatedSpentVnd: 0,
+                    },
+                  ],
+                },
+              ],
+            },
+            'bundled-purpose',
+          ),
+        ).toBe(false);
+      },
+    );
+
+    it(
+      'requires token boundaries for short keywords to avoid false positives',
+      /** Checks short pattern matching such as ANH vs THANH TOAN. @returns Nothing. */ () => {
+        const rules = [
+          {
+            id: 'r-anh',
+            pattern: 'ANH',
+            isExpense: true,
+            purposeId: 'family',
+            createdAt: '2026-11-01T00:00:00+07:00',
+          },
+          {
+            id: 'r-grab',
+            pattern: 'GRAB',
+            isExpense: true,
+            purposeId: 'transport',
+            createdAt: '2026-11-01T00:00:00+07:00',
+          },
+        ];
+        const active = new Set(['family', 'transport']);
+        expect(
+          matchClassificationRule(
+            rules,
+            { type: 'expense', note: 'THANH TOAN DON HANG' },
+            active,
+          ),
+        ).toBeUndefined();
+        expect(
+          matchClassificationRule(
+            rules,
+            { type: 'expense', note: 'CHUYEN TIEN ANH' },
+            active,
+          )?.purposeId,
+        ).toBe('family');
+        expect(
+          matchClassificationRule(
+            rules,
+            { type: 'expense', note: 'GRAB FOOD HCM' },
+            active,
+          )?.purposeId,
+        ).toBe('transport');
+      },
+    );
+
+    it(
+      'rejects invisible Unicode format characters',
+      /** Ensures zero-width space cannot bypass blocked tokens. @returns Nothing. */ () => {
+        expect(
+          /** Runs validator expecting error. @returns Validation output. */ () =>
+            validateRulePattern('MOMO\u200B'),
+        ).toThrow();
       },
     );
   },

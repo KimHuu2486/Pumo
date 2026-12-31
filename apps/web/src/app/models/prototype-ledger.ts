@@ -182,6 +182,7 @@ const ledgerShape = z.object({
   notifications: z.array(notificationSchema),
   pumiUsage: z.array(pumiUsageSchema),
   classificationRules: z.array(classificationRuleSchema).optional(),
+  classificationRulesLoadFailed: z.boolean().optional(),
 });
 export type LedgerState = z.infer<typeof ledgerShape>;
 export type LedgerSource = z.infer<typeof ledgerSourceSchema>;

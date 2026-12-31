@@ -1384,6 +1384,14 @@ public sealed class SePayOAuthTests
             Entries.AddRange(entries);
             return Task.CompletedTask;
         }
+        public Task<bool> HasAnyEntriesForPurposeAsync(Guid userId, Guid purposeId, CancellationToken ct) => throw new NotSupportedException();
+        public void RemovePurposeWallet(PurposeWallet wallet) => throw new NotSupportedException();
+        public Task<List<ClassificationRuleSummary>> ListClassificationRulesAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ClassificationRule?> FindClassificationRuleByPatternAsync(Guid userId, string normalizedPattern, bool isExpense, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ClassificationRule?> FindClassificationRuleByIdAsync(Guid userId, Guid ruleId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CountClassificationRulesAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddClassificationRuleAsync(ClassificationRule rule, CancellationToken ct) => throw new NotSupportedException();
+        public void RemoveClassificationRule(ClassificationRule rule) => throw new NotSupportedException();
     }
 
     private sealed class StubWalletBudgetCalendar : IWalletBudgetCalendar

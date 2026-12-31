@@ -896,6 +896,98 @@ button.wallet-icon-pill:active {
   }
 }
 
+/* ---------- Pending classification toolbar, inline actions and rule chips ---------- */
+.wallet-pending-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wallet-pending-toolbar-actions,
+.wallet-pending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.wallet-pending-actions {
+  justify-content: flex-end;
+}
+
+.wallet-pending-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.wallet-rule-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.wallet-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding-inline-end: 2px;
+}
+
+.wallet-rule-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+}
+
+.wallet-rule-remove:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.wallet-rule-remove:focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .wallet-rule-remove {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wallet-pending-select {
+    width: 100%;
+  }
+
+  .wallet-pending-toolbar-actions,
+  .wallet-pending-toolbar-actions > button {
+    width: 100%;
+  }
+
+  .wallet-pending-actions {
+    justify-content: flex-start;
+  }
+}
+
 /* ---------- Synced transaction classification summary ---------- */
 .classify-tx-card {
   padding: 12px 14px;

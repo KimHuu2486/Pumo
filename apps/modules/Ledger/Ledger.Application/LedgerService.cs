@@ -150,25 +150,54 @@ public sealed class LedgerService(
         IReadOnlyList<BatchClassifyItem> items,
         CancellationToken ct = default)
     {
-        if (items is null || items.Count is < 1 or > 100)
+        if (items is null || items.Count is < 1 or > 100 || items.Any(x => x is null))
         {
-            throw new LedgerRuleException("Chọn từ 1 đến 100 giao dịch để phân loại.");
+            throw new LedgerRuleException("Chọn từ 1 đến 100 giao dịch hợp lệ để phân loại.");
+        }
+
+        var seen = new HashSet<Guid>();
+        foreach (var item in items)
+        {
+            if (!seen.Add(item.EntryId))
+            {
+                throw new LedgerRuleException("Danh sách giao dịch có mục bị trùng.");
+            }
         }
 
         return unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             await unitOfWork.AcquireOwnerLockAsync(userId, AdvisoryLockNamespaces.Owner, token);
-            var seen = new HashSet<Guid>();
+            var ownedSources = new Dictionary<Guid, bool>();
+            var activePurposes = new Dictionary<Guid, bool>();
             var entries = new List<EntrySummary>(items.Count);
             var classifiedCount = 0;
             var skippedCount = 0;
+            var anyEntryChanged = false;
             foreach (var item in items)
             {
-                if (!seen.Add(item.EntryId)) continue;
-                var summary = await ClassifyInTransactionAsync(userId, item.EntryId, item.PurposeWalletId, token, item.Note, item.Skip);
+                var (summary, changed, _) = await ClassifyEntryWithoutSaveAsync(
+                    userId,
+                    item.EntryId,
+                    item.PurposeWalletId,
+                    item.Note,
+                    item.Skip,
+                    rememberPattern: null,
+                    ownedSources,
+                    activePurposes,
+                    token);
                 entries.Add(summary);
-                if (item.Skip) skippedCount++;
-                else classifiedCount++;
+                if (changed)
+                {
+                    anyEntryChanged = true;
+                    if (item.Skip) skippedCount++;
+                    else classifiedCount++;
+                }
+            }
+
+            if (anyEntryChanged)
+            {
+                await store.SaveChangesAsync(token);
+                events.Publish(new FinancialStateChangedEvent(userId));
             }
 
             return new BatchClassifyResult(classifiedCount, skippedCount, entries);
@@ -379,27 +408,19 @@ public sealed class LedgerService(
         bool skip,
         string? rememberPattern = null)
     {
-        var entry = await store.FindEntryAsync(userId, entryId, ct)
-            ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
-        if (!await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct))
-            throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
-        var purposeIsActive = !skip && purposeId is Guid id && await store.IsPurposeActiveAsync(userId, id, ct);
-        if (note?.Length > 500)
-            throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
-        if (note is not null && note.Contains('\0'))
-            throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
-
-        var changed = entry.Classify(purposeId, purposeIsActive, note, skip);
-        var savedRule = false;
-        if (!skip && !string.IsNullOrWhiteSpace(rememberPattern) && purposeId is Guid targetPurpose && entry.IsExpense)
-        {
-            await UpsertRuleInTransactionAsync(userId, rememberPattern, isExpense: true, targetPurpose, ct);
-            savedRule = true;
-        }
-
+        var (summary, changed, savedRule) = await ClassifyEntryWithoutSaveAsync(
+            userId,
+            entryId,
+            purposeId,
+            note,
+            skip,
+            rememberPattern,
+            ownedSources: null,
+            activePurposes: null,
+            ct);
         if (!changed && !savedRule)
         {
-            return Describe(entry);
+            return summary;
         }
 
         await store.SaveChangesAsync(ct);
@@ -408,7 +429,70 @@ public sealed class LedgerService(
             events.Publish(new FinancialStateChangedEvent(userId));
         }
 
-        return Describe(entry);
+        return summary;
+    }
+
+    private async Task<(EntrySummary Summary, bool EntryChanged, bool RuleSaved)> ClassifyEntryWithoutSaveAsync(
+        Guid userId,
+        Guid entryId,
+        Guid? purposeId,
+        string? note,
+        bool skip,
+        string? rememberPattern,
+        Dictionary<Guid, bool>? ownedSources,
+        Dictionary<Guid, bool>? activePurposes,
+        CancellationToken ct)
+    {
+        var entry = await store.FindEntryAsync(userId, entryId, ct)
+            ?? throw new LedgerRuleException("Không tìm thấy giao dịch.");
+        bool ownsSource;
+        if (ownedSources is not null && ownedSources.TryGetValue(entry.SourceWalletId, out var cachedOwned))
+        {
+            ownsSource = cachedOwned;
+        }
+        else
+        {
+            ownsSource = await store.OwnsSourceWalletAsync(userId, entry.SourceWalletId, ct);
+            if (ownedSources is not null) ownedSources[entry.SourceWalletId] = ownsSource;
+        }
+
+        if (!ownsSource)
+            throw new LedgerRuleException("Giao dịch thuộc ví đã lưu trữ.");
+
+        var purposeIsActive = false;
+        if (!skip && purposeId is Guid id)
+        {
+            if (activePurposes is not null && activePurposes.TryGetValue(id, out var cachedActive))
+            {
+                purposeIsActive = cachedActive;
+            }
+            else
+            {
+                purposeIsActive = await store.IsPurposeActiveAsync(userId, id, ct);
+                if (activePurposes is not null) activePurposes[id] = purposeIsActive;
+            }
+        }
+
+        if (note?.Length > 500)
+            throw new LedgerRuleException("Ghi chú tối đa 500 ký tự.");
+        if (note is not null && note.Contains('\0'))
+            throw new LedgerRuleException("Ghi chú chứa ký tự không hợp lệ.");
+
+        var hasRemember = !string.IsNullOrWhiteSpace(rememberPattern);
+        if (hasRemember && (skip || !entry.IsExpense || purposeId is null))
+        {
+            throw new LedgerRuleException("Quy tắc gợi ý chỉ áp dụng khi phân loại khoản chi.");
+        }
+
+        var changed = entry.Classify(purposeId, purposeIsActive, note, skip);
+        var savedRule = false;
+        if (hasRemember && purposeId is Guid targetPurpose)
+        {
+            await UpsertRuleInTransactionAsync(userId, rememberPattern!, isExpense: true, targetPurpose, ct);
+            savedRule = true;
+        }
+
+        return (Describe(entry), changed, savedRule);
     }
 
     private async Task<ClassificationRule> UpsertRuleInTransactionAsync(

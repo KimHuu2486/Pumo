@@ -629,23 +629,26 @@ public sealed class ClassificationRule
     public Guid PurposeWalletId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
-    /// <summary>Trims, collapses whitespace and normalizes a keyword rule pattern for case-insensitive matching.</summary>
-    public static string NormalizePattern(string raw)
-    {
-        var collapsed = string.Join(' ', (raw ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return collapsed.Normalize(System.Text.NormalizationForm.FormC).ToUpperInvariant();
-    }
+    private static string CollapseAndNormalize(string raw) =>
+        string.Join(' ', (raw ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Normalize(System.Text.NormalizationForm.FormC);
 
-    /// <summary>Validates a keyword rule pattern and rejects short or overly generic banking tokens.</summary>
+    /// <summary>Trims, collapses whitespace and normalizes a keyword rule pattern for case-insensitive matching.</summary>
+    public static string NormalizePattern(string raw) =>
+        CollapseAndNormalize(raw).ToUpperInvariant();
+
+    /// <summary>Validates a keyword rule pattern and rejects short, invisible or overly generic banking tokens.</summary>
     public static (string Clean, string Normalized) ValidatePattern(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw) || raw.Any(ch => char.IsControl(ch) || ch == '\0'))
+        if (string.IsNullOrWhiteSpace(raw) || raw.Any(ch =>
+                char.IsControl(ch) ||
+                ch == '\0' ||
+                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format))
         {
             throw new LedgerRuleException("Từ khóa gợi ý không hợp lệ.");
         }
 
-        var clean = string.Join(' ', raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Normalize(System.Text.NormalizationForm.FormC);
+        var clean = CollapseAndNormalize(raw);
         if (clean.Length is < MinPatternLength or > MaxPatternLength)
         {
             throw new LedgerRuleException($"Từ khóa gợi ý cần từ {MinPatternLength} đến {MaxPatternLength} ký tự.");

@@ -49,7 +49,7 @@ export function validateRulePattern(raw: string): {
   clean: string;
   normalized: string;
 } {
-  if (!raw || /[\p{Cc}\0]/u.test(raw)) {
+  if (!raw || /[\p{Cc}\p{Cf}\0]/u.test(raw)) {
     throw new Error('Từ khóa gợi ý không hợp lệ.');
   }
   const clean = raw.trim().replace(/\s+/g, ' ').normalize('NFC');
@@ -98,6 +98,27 @@ export function suggestRulePattern(note: string | undefined): string {
   return cleaned.length >= MIN_RULE_PATTERN_LENGTH ? cleaned : '';
 }
 
+/** Escapes a literal pattern for use inside a RegExp. @param value Raw normalized text. @returns Escaped regex source. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Checks whether a normalized bank note matches a normalized rule pattern without short-word false positives.
+ * @param noteNorm Normalized uppercase note.
+ * @param patNorm Normalized uppercase pattern.
+ * @returns True when matched.
+ */
+function matchesNormalizedPattern(noteNorm: string, patNorm: string): boolean {
+  if (patNorm.length <= 4) {
+    const boundary = new RegExp(
+      `(?<![\\p{L}\\p{N}])${escapeRegExp(patNorm)}(?![\\p{L}\\p{N}])`,
+      'u',
+    );
+    return boundary.test(noteNorm);
+  }
+  return noteNorm.includes(patNorm);
+}
+
 /** Finds the best matching suggest-only rule for a pending expense transaction (never mutates state).
  * @param rules Saved classification rules for the current owner.
  * @param tx Pending transaction candidate.
@@ -118,7 +139,7 @@ export function matchClassificationRule(
     const patNorm = normalizeRulePattern(rule.pattern);
     if (
       patNorm.length < MIN_RULE_PATTERN_LENGTH ||
-      !noteNorm.includes(patNorm)
+      !matchesNormalizedPattern(noteNorm, patNorm)
     ) {
       continue;
     }
@@ -144,6 +165,27 @@ export function isUnusedPurposeWallet(
   state: LedgerState,
   purposeId: string,
 ): boolean {
+  if (state.hitEntryCap) {
+    return false;
+  }
+  if (
+    state.periodBundles?.some(
+      /** Checks historical period bundle references. @param bundle Period bundle summary. @returns Whether the purpose was used. */ (
+        bundle,
+      ) =>
+        bundle.lines.some(
+          /** Checks a single budget line. @param line Budget line summary. @returns Whether it references the purpose with activity. */ (
+            line,
+          ) =>
+            line.purposeId === purposeId &&
+            (line.allocatedVnd !== 0 ||
+              line.spentVnd > 0 ||
+              line.truncatedSpentVnd > 0),
+        ),
+    )
+  ) {
+    return false;
+  }
   if (
     state.transactions.some(
       /** Checks transaction reference. @param tx Transaction row. @returns Whether it references the purpose. */ (

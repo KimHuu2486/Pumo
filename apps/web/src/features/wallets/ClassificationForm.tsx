@@ -75,11 +75,17 @@ export function ClassificationForm({
       ? (manualSources[0]?.id ?? '')
       : '',
   );
+  const [trackedTxId, setTrackedTxId] = useState(transaction.id);
   const [rememberRule, setRememberRule] = useState(false);
   const [rulePattern, setRulePattern] = useState(
     /** Seeds an editable keyword suggestion from the transaction note. @returns Suggested pattern. */ () =>
       suggestRulePattern(transaction.note),
   );
+  if (trackedTxId !== transaction.id) {
+    setTrackedTxId(transaction.id);
+    setRememberRule(false);
+    setRulePattern(suggestRulePattern(transaction.note));
+  }
   const [error, setError] = useState('');
 
   /** Handles eligible linked for the current view.
@@ -463,6 +469,7 @@ export function ClassificationForm({
                 maxLength={100}
                 placeholder="Ví dụ: GRABFOOD, HIGHLANDS"
                 value={rulePattern}
+                aria-invalid={Boolean(error && rememberRule)}
                 onChange={
                   /** Updates the editable rule pattern text. @param event Input change event. @returns No value. */ (
                     event,

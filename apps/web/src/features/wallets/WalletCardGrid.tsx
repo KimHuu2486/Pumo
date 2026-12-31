@@ -243,11 +243,28 @@ export function WalletCardGrid({
     matchedPattern: string | undefined;
   } {
     const matched = matchClassificationRule(rules, tx, activeExpensePurposeIds);
-    const chosen =
-      draftSelections[tx.id] !== undefined
-        ? draftSelections[tx.id]!
-        : (matched?.purposeId ?? '');
+    const rawDraft = draftSelections[tx.id];
+    const hasValidDraft =
+      rawDraft !== undefined &&
+      (rawDraft === '' || activeExpensePurposeIds.has(rawDraft));
+    const chosen = hasValidDraft ? rawDraft : (matched?.purposeId ?? '');
     return { purposeId: chosen, matchedPattern: matched?.pattern };
+  }
+
+  /** Clears handled transaction IDs from inline draft selections after a successful save.
+   * @param ids Transaction IDs that were committed.
+   * @returns Nothing.
+   */
+  function clearDrafts(ids: readonly string[]): void {
+    setDraftSelections(
+      /** Removes committed IDs without dropping untouched drafts. @param prev Previous selections. @returns Updated map. */ (
+        prev,
+      ) => {
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      },
+    );
   }
   /** Handles source card for the current view.
    * @param source Source wallet.
@@ -825,12 +842,10 @@ export function WalletCardGrid({
           {transaction.type === 'income' ? '+' : '−'}
           {formatMoney(transaction.amount)}
         </strong>
-        <div
-          className="phase2-actions"
-          style={{ flexWrap: 'wrap', justifyContent: 'flex-end', gap: '6px' }}
-        >
+        <div className="phase2-actions wallet-pending-actions">
           {isActiveSource && isExpense && activeExpensePurposes.length > 0 && (
             <select
+              className="wallet-pending-select"
               aria-label={`Chọn ví mục đích cho ${transaction.note || 'giao dịch'}`}
               value={purposeId}
               disabled={pending}
@@ -866,13 +881,19 @@ export function WalletCardGrid({
               className="primary compact-button"
               disabled={pending}
               onClick={
-                /** Approves the selected purpose inline without opening a popup. @returns No value. */ () =>
-                  void onQuickClassify({
-                    type: 'classifyTransaction',
-                    transactionId: transaction.id,
-                    purposeId,
-                    operationId: crypto.randomUUID(),
-                  })
+                /** Approves the selected purpose inline without opening a popup. @returns No value. */ async () => {
+                  try {
+                    await onQuickClassify({
+                      type: 'classifyTransaction',
+                      transactionId: transaction.id,
+                      purposeId,
+                      operationId: crypto.randomUUID(),
+                    });
+                    clearDrafts([transaction.id]);
+                  } catch {
+                    // Error banner is surfaced by WalletManager; keep user draft for retry.
+                  }
+                }
               }
             >
               Duyệt
@@ -901,13 +922,19 @@ export function WalletCardGrid({
               className="secondary compact-button"
               disabled={pending}
               onClick={
-                /** Skips this pending entry without assigning a purpose wallet. @returns No value. */ () =>
-                  void onQuickClassify({
-                    type: 'classifyTransaction',
-                    transactionId: transaction.id,
-                    skip: true,
-                    operationId: crypto.randomUUID(),
-                  })
+                /** Skips this pending entry without assigning a purpose wallet. @returns No value. */ async () => {
+                  try {
+                    await onQuickClassify({
+                      type: 'classifyTransaction',
+                      transactionId: transaction.id,
+                      skip: true,
+                      operationId: crypto.randomUUID(),
+                    });
+                    clearDrafts([transaction.id]);
+                  } catch {
+                    // Error banner is surfaced by WalletManager; keep user draft for retry.
+                  }
+                }
               }
             >
               Bỏ qua
@@ -995,6 +1022,11 @@ export function WalletCardGrid({
           },
         )
       : [];
+  const batchSlice = batchItems.slice(0, 100);
+  const batchButtonLabel =
+    batchItems.length > 100
+      ? `Duyệt ${batchSlice.length}/${batchItems.length} khoản chi`
+      : `Duyệt ${batchItems.length} khoản chi đã chọn`;
   return (
     <div
       className={
@@ -1041,33 +1073,43 @@ export function WalletCardGrid({
         ))}
       {section === 'pending' && (
         <>
+          {ledger.classificationRulesLoadFailed && (
+            <p className="caption" role="status">
+              Không tải được danh sách quy tắc gợi ý. Bạn vẫn có thể phân loại
+              thủ công.
+            </p>
+          )}
           {(batchItems.length > 0 || rules.length > 0) && (
             <div className="card filter-bar-card">
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <div className="wallet-pending-toolbar">
+                <div className="wallet-pending-toolbar-actions">
                   {batchItems.length > 0 && (
                     <button
                       type="button"
                       className="primary compact-button"
                       disabled={pending}
                       onClick={
-                        /** Approves all pending expense rows with a chosen or rule-suggested purpose. @returns No value. */ () =>
-                          void onQuickClassify({
-                            type: 'batchClassifyTransactions',
-                            items: batchItems,
-                            operationId: crypto.randomUUID(),
-                          })
+                        /** Approves up to 100 pending expense rows with a chosen or rule-suggested purpose. @returns No value. */ async () => {
+                          try {
+                            await onQuickClassify({
+                              type: 'batchClassifyTransactions',
+                              items: batchSlice,
+                              operationId: crypto.randomUUID(),
+                            });
+                            clearDrafts(
+                              batchSlice.map(
+                                /** Selects committed transaction ID. @param item Batch entry. @returns Transaction ID. */ (
+                                  item,
+                                ) => item.transactionId,
+                              ),
+                            );
+                          } catch {
+                            // Error banner is surfaced by WalletManager; preserve drafts for retry.
+                          }
+                        }
                       }
                     >
-                      Duyệt tất cả đã chọn ({batchItems.length})
+                      {batchButtonLabel}
                     </button>
                   )}
                   {rules.length > 0 && (
@@ -1092,14 +1134,7 @@ export function WalletCardGrid({
                 </span>
               </div>
               {showRules && rules.length > 0 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '6px',
-                    marginTop: '10px',
-                  }}
-                >
+                <div className="wallet-rule-list">
                   {rules.map(
                     /** Renders a removable saved keyword rule chip. @param rule Classification rule. @returns Rule chip element. */ (
                       rule,
@@ -1112,17 +1147,13 @@ export function WalletCardGrid({
                       return (
                         <span
                           key={rule.id}
-                          className="phase2-badge"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                          }}
+                          className="phase2-badge wallet-rule-chip"
                         >
                           {rule.pattern} →{' '}
                           {targetPurpose?.name ?? 'Ví mục đích'}
                           <button
                             type="button"
+                            className="wallet-rule-remove"
                             aria-label={`Xóa quy tắc ${rule.pattern}`}
                             disabled={pending}
                             onClick={
@@ -1133,13 +1164,6 @@ export function WalletCardGrid({
                                   operationId: crypto.randomUUID(),
                                 })
                             }
-                            style={{
-                              border: 'none',
-                              background: 'transparent',
-                              cursor: 'pointer',
-                              padding: 0,
-                              color: 'inherit',
-                            }}
                           >
                             ×
                           </button>
